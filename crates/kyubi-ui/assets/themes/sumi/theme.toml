@@ -1,0 +1,91 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# One stick of ink in many dilutions. Colour is left to what warns and, very
+# faintly, to who is speaking.
+# Its high-contrast schemes are made by Kyubi from these two.
+
+name = "Sumi"
+description = "Black, white and the greys between them."
+author = "The Kyubi contributors"
+licence = "GPL-3.0-or-later"
+
+[light]
+background = "#ededed"
+surface = "#fafafa"
+surface_raised = "#ffffff"
+overlay = "#ffffff"
+border = "#868686"
+divider = "#dcdcdc"
+text = "#111111"
+text_muted = "#575757"
+text_disabled = "#989898"
+link = "#2b2b2b"
+code_background = "#f1f1f1"
+accent = "#2b2b2b"
+on_accent = "#ffffff"
+focus_ring = "#2b2b2b"
+selection = "#dadada"
+hover = "#ececec"
+danger = "#9c2b26"
+warning = "#6f5200"
+success = "#2f5f3c"
+mention_highlight = "#e8e8e8"
+unread_badge = "#e3e3e3"
+highlight_badge = "#2b2b2b"
+own_message = "#f2f2f2"
+spoiler = "#cbcbcb"
+hint_label_background = "#111111"
+hint_label_text = "#fafafa"
+identity = [
+  "#644441",
+  "#614735",
+  "#574c30",
+  "#455238",
+  "#375545",
+  "#2d5555",
+  "#414d66",
+  "#5a455b",
+]
+
+[dark]
+background = "#0e0e0e"
+surface = "#161616"
+surface_raised = "#202020"
+overlay = "#242424"
+border = "#727272"
+divider = "#323232"
+text = "#f0f0f0"
+text_muted = "#ababab"
+text_disabled = "#6f6f6f"
+link = "#e2e2e2"
+code_background = "#101010"
+accent = "#dcdcdc"
+on_accent = "#161616"
+focus_ring = "#dcdcdc"
+selection = "#383838"
+hover = "#232323"
+danger = "#f59a90"
+warning = "#e2be6c"
+success = "#9bcfa6"
+mention_highlight = "#292929"
+unread_badge = "#2c2c2c"
+highlight_badge = "#dcdcdc"
+own_message = "#1e1e1e"
+spoiler = "#424242"
+hint_label_background = "#f0f0f0"
+hint_label_text = "#161616"
+identity = [
+  "#ddbbb7",
+  "#d9beac",
+  "#cec4a7",
+  "#bccaaf",
+  "#afcdbb",
+  "#a7cdcc",
+  "#b8c4df",
+  "#d2bcd3",
+]
+
+[shape]
+corners = 3
+shadows = 10

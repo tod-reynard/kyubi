@@ -15,4 +15,7 @@ for library in libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-xkb.so.1; do
   package=$(dpkg -S "$(readlink -f "$path")" | cut -d: -f1)
   cp "/usr/share/doc/$package/copyright" "$1/$package.copyright"
 done
+# The C++ library is inside the programs (scripts/release_build.py).
+package=$(dpkg -S "$(readlink -f "$(g++ -print-file-name=libstdc++.a)")" | cut -d: -f1)
+cp "/usr/share/doc/$package/copyright" "$1/$package.copyright"
 ls -l "$1"

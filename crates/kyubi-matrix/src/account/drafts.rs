@@ -27,6 +27,7 @@ use super::mentions::{DraftMention, DraftText, MentionTo};
 use super::quotes::DraftQuote;
 use super::rows::{Keys, RoomKey, RowKey};
 use super::threads::{ThreadKey, ThreadKeys};
+use crate::fault::{self, Fault};
 use crate::log_events;
 use crate::storage::StoreKey;
 use crate::storage::sealed::{Purpose, open, seal};
@@ -74,12 +75,26 @@ impl std::fmt::Debug for StoredReply {
 }
 
 /// A draft as the UI gives it to be stored, and gets it back.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Draft {
     /// The text and its mentions.
     pub text: DraftText,
     /// The message it answers.
     pub answers: Option<Answers>,
+    /// Whether such an answer notifies the person who wrote the message: the
+    /// bell's choice (D695).
+    pub notify: bool,
+}
+
+impl Default for Draft {
+    /// Nothing typed. An answer notifies unless it is told not to.
+    fn default() -> Self {
+        Self {
+            text: DraftText::default(),
+            answers: None,
+            notify: true,
+        }
+    }
 }
 
 /// What reading the stored drafts gave.
@@ -167,6 +182,10 @@ struct Saved {
     mentions: Vec<SavedMention>,
     #[serde(default, rename = "a", skip_serializing_if = "Option::is_none")]
     answers: Option<OwnedEventId>,
+    /// Whether the answer notifies nobody by itself. Kept only then, so that
+    /// a draft stored before there was a choice reads as it was meant.
+    #[serde(default, rename = "q", skip_serializing_if = "std::ops::Not::not")]
+    silent: bool,
 }
 
 /// The stored drafts of one room: its own, and its threads' by their root.
@@ -180,6 +199,13 @@ struct SavedRoom {
 
 /// Everything stored, by room.
 type SavedDrafts = BTreeMap<OwnedRoomId, SavedRoom>;
+
+/// A draft to be stored, with the event of the message it answers.
+pub(crate) struct GivenDraft {
+    pub(crate) text: DraftText,
+    pub(crate) answers: Option<OwnedEventId>,
+    pub(crate) notify: bool,
+}
 
 /// A draft that was given and is not written yet.
 struct Given {
@@ -228,9 +254,7 @@ impl DraftStore {
     pub(crate) async fn finish(&mut self) {
         self.write_given().await;
         if let Some(saved) = self.saved.as_ref().filter(|_| self.unwritten) {
-            self.unwritten = !write(&self.client, &self.key, saved).await;
-            let written = !self.unwritten;
-            tracing::info!(name: log_events::ACCOUNT_DRAFTS_WRITTEN, written);
+            self.unwritten = !wrote(write(&self.client, &self.key, saved).await);
         }
     }
 
@@ -246,12 +270,15 @@ impl DraftStore {
                 !matches!(state, Some(RoomState::Left | RoomState::Banned))
             });
             if saved.len() < before {
-                let written = write(&self.client, &self.key, saved).await;
-                tracing::info!(name: log_events::ACCOUNT_DRAFTS_WRITTEN, written);
+                let _written = wrote(write(&self.client, &self.key, saved).await);
             }
         }
         let saved = self.saved.as_ref();
-        tracing::info!(name: log_events::ACCOUNT_DRAFTS_READ, read = saved.is_some());
+        log_events::ended!(
+            saved.is_some(), debug | warn,
+            name: log_events::ACCOUNT_DRAFTS_READ,
+            read = saved.is_some()
+        );
         let mut drafts = Vec::new();
         for (room, held) in saved? {
             let key = self.keys.room(room);
@@ -268,14 +295,13 @@ impl DraftStore {
     }
 
     /// Takes `draft` to be stored for `place`, or none to take away what is
-    /// stored for it; [`Self::write_given`] writes it. The event is the
-    /// message it answers, and `whole` whether that is all the UI gave.
+    /// stored for it; [`Self::write_given`] writes it. `whole` says whether that is all the UI gave.
     /// `done` is answered whether the store took it whole. A place the
     /// account does not know stores nothing.
     pub(crate) fn give(
         &mut self,
         place: DraftPlace,
-        draft: Option<(DraftText, Option<OwnedEventId>)>,
+        draft: Option<GivenDraft>,
         whole: bool,
         done: oneshot::Sender<bool>,
     ) {
@@ -283,7 +309,7 @@ impl DraftStore {
             let _gone = done.send(false);
             return;
         };
-        let draft = draft.map(|(text, answers)| self.saved(text, answers));
+        let draft = draft.map(|draft| self.saved(draft));
         self.given.push_back(Given {
             room,
             root,
@@ -304,12 +330,13 @@ impl DraftStore {
             let written = match (&mut self.saved, self.given.front()) {
                 (Some(saved), Some(given)) => {
                     put(saved, given);
-                    self.unwritten = !write(&self.client, &self.key, saved).await;
-                    !self.unwritten
+                    let written = write(&self.client, &self.key, saved).await;
+                    self.unwritten = written.is_err();
+                    written
                 }
-                _ => false,
+                _ => Err("not_read"),
             };
-            tracing::info!(name: log_events::ACCOUNT_DRAFTS_WRITTEN, written);
+            let written = wrote(written);
             if let Some(given) = self.given.pop_front() {
                 let _gone = given.done.send(written && given.whole);
             }
@@ -334,21 +361,24 @@ impl DraftStore {
             return;
         }
         // Drafts that do not open or are not drafts are as good as none.
-        self.saved = self
-            .client
-            .state_store()
-            .get_custom_value(DRAFTS_KEY)
-            .await
-            .ok()
-            .map(|held| {
-                held.and_then(|sealed| open(self.key.as_bytes(), Purpose::Drafts, &sealed).ok())
-                    .and_then(|json| serde_json::from_slice(&json).ok())
-                    .unwrap_or_default()
-            });
+        match self.client.state_store().get_custom_value(DRAFTS_KEY).await {
+            Ok(held) => {
+                let drafts = held
+                    .and_then(|sealed| open(self.key.as_bytes(), Purpose::Drafts, &sealed).ok())
+                    .and_then(|json| serde_json::from_slice(&json).ok());
+                self.saved = Some(drafts.unwrap_or_default());
+            }
+            Err(error) => fault::failed("read_drafts", &error),
+        }
     }
 
     /// A draft as the store holds it.
-    fn saved(&self, text: DraftText, answers: Option<OwnedEventId>) -> Saved {
+    fn saved(&self, draft: GivenDraft) -> Saved {
+        let GivenDraft {
+            text,
+            answers,
+            notify,
+        } = draft;
         let mentions = text.mentions.into_iter().filter_map(|mention| {
             let to = match mention.to {
                 MentionTo::User(key) => SavedTo::User(self.keys.user_id(key)?),
@@ -368,6 +398,7 @@ impl DraftStore {
         Saved {
             mentions: mentions.collect(),
             text: text.text,
+            silent: answers.is_some() && !notify,
             answers,
         }
     }
@@ -394,6 +425,7 @@ impl DraftStore {
                 .answers
                 .clone()
                 .map(|e| Answers::Stored(StoredReply(e))),
+            notify: !saved.silent,
         }
     }
 }
@@ -432,18 +464,31 @@ fn put(saved: &mut SavedDrafts, given: &Given) {
 
 /// Seals `saved` and writes it; false when the store did not take it. With
 /// no draft left the value is taken away.
-async fn write(client: &Client, key: &StoreKey, saved: &SavedDrafts) -> bool {
+///
+/// # Errors
+///
+/// With the log's word for what kept the drafts from the store.
+async fn write(client: &Client, key: &StoreKey, saved: &SavedDrafts) -> Result<(), &'static str> {
     let store = client.state_store();
     if saved.is_empty() {
-        return store.remove_custom_value(DRAFTS_KEY).await.is_ok();
+        let removed = store.remove_custom_value(DRAFTS_KEY).await;
+        return removed.map(|_value| ()).map_err(|_store| "store");
     }
-    let sealed = serde_json::to_vec(saved)
-        .ok()
-        .and_then(|json| seal(key.as_bytes(), Purpose::Drafts, &json).ok());
-    match sealed {
-        Some(sealed) => store.set_custom_value(DRAFTS_KEY, sealed).await.is_ok(),
-        None => false,
-    }
+    let json = serde_json::to_vec(saved).map_err(|_json| "json")?;
+    let sealed = seal(key.as_bytes(), Purpose::Drafts, &json).map_err(|e| Fault::of(&e).why)?;
+    let stored = store.set_custom_value(DRAFTS_KEY, sealed).await;
+    stored.map(|_value| ()).map_err(|_store| "store")
+}
+
+/// Logs how a write of the drafts ended, and whether it went well.
+fn wrote(ended: Result<(), &'static str>) -> bool {
+    let (written, why) = (ended.is_ok(), ended.err());
+    log_events::ended!(
+        written, debug | warn,
+        name: log_events::ACCOUNT_DRAFTS_WRITTEN,
+        written, why
+    );
+    written
 }
 
 #[cfg(test)]
@@ -455,22 +500,28 @@ mod tests {
     use matrix_sdk::test_utils::mocks::MatrixMockServer;
     use matrix_sdk_test::LeftRoomBuilder;
 
-    use matrix_sdk::ruma::OwnedEventId;
     use tokio::sync::oneshot;
 
-    use super::{Answers, DRAFTS_KEY, Draft, DraftPlace, DraftStore, StoredReply};
+    use super::{
+        Answers, DRAFTS_KEY, Draft, DraftPlace, DraftStore, GivenDraft, Saved, StoredReply,
+    };
     use crate::account::mentions::{DraftMention, DraftText, MentionTo};
     use crate::account::rows::Keys;
     use crate::account::threads::ThreadKeys;
     use crate::storage::{AcctId, FileStore, StoreKey};
 
+    /// A draft of `text`, which answers nothing.
+    fn given(text: impl Into<DraftText>) -> GivenDraft {
+        GivenDraft {
+            text: text.into(),
+            answers: None,
+            notify: true,
+        }
+    }
+
     impl DraftStore {
         /// Gives one draft and writes it; whether the store took it.
-        async fn store(
-            &mut self,
-            place: DraftPlace,
-            draft: Option<(DraftText, Option<OwnedEventId>)>,
-        ) -> bool {
+        async fn store(&mut self, place: DraftPlace, draft: Option<GivenDraft>) -> bool {
             let (done, written) = oneshot::channel();
             self.give(place, draft, true, done);
             self.write_given().await;
@@ -524,10 +575,13 @@ mod tests {
             ],
             ..DraftText::default()
         };
-        store
-            .store(whole, Some((written.clone(), Some(answered.clone()))))
-            .await;
-        store.store(thread, Some(("secret".into(), None))).await;
+        let silent = GivenDraft {
+            answers: Some(answered.clone()),
+            notify: false,
+            ..given(written.clone())
+        };
+        store.store(whole, Some(silent)).await;
+        store.store(thread, Some(given("secret"))).await;
 
         let held = client
             .state_store()
@@ -561,13 +615,14 @@ mod tests {
                     Draft {
                         text: back,
                         answers: Some(Answers::Stored(StoredReply(answered))),
+                        notify: false,
                     }
                 ),
                 (
                     thread,
                     Draft {
                         text: "secret".into(),
-                        answers: None,
+                        ..Draft::default()
                     }
                 ),
             ]
@@ -604,7 +659,7 @@ mod tests {
                 room: keys.room(room),
                 thread: None,
             };
-            assert!(store.store(place, Some(("text".into(), None))).await);
+            assert!(store.store(place, Some(given("text"))).await);
         }
         server.sync_room(&client, LeftRoomBuilder::new(left)).await;
         for _start in 0..2 {
@@ -637,7 +692,7 @@ mod tests {
             room: keys.room(room_id!("!room:hs.test")),
             thread: None,
         };
-        store.store(place, Some(("again".into(), None))).await;
+        store.store(place, Some(given("again"))).await;
         assert_eq!(store.load().await.map(|drafts| drafts.len()), Some(1));
 
         // A write that failed is made again, and only that.
@@ -679,7 +734,7 @@ mod tests {
             let mut store = start();
             let answers = ["half a", "half a tho"].map(|text| {
                 let (done, written) = oneshot::channel();
-                store.give(place, Some((text.into(), None)), true, done);
+                store.give(place, Some(given(text)), true, done);
                 written
             });
             let ended = {
@@ -713,6 +768,23 @@ mod tests {
         let _removed = std::fs::remove_dir_all(dir);
     }
 
+    /// A reply stored before there was a bell notifies whom it answers, as it
+    /// did then (D695), and one whose bell is on is stored as it was then.
+    #[test]
+    fn a_reply_stored_before_the_bell_notifies() {
+        let before = r#"{"x":"hi","a":"$answered:hs.test"}"#;
+        let saved: Saved = serde_json::from_str(before).expect("a stored draft");
+        assert!(!saved.silent);
+        let again = serde_json::to_string(&saved).expect("JSON");
+        assert_eq!(again, before);
+        let silent = Saved {
+            silent: true,
+            ..saved
+        };
+        let stored = serde_json::to_string(&silent).expect("JSON");
+        assert_eq!(serde_json::from_str::<Saved>(&stored).ok(), Some(silent));
+    }
+
     /// What people wrote and whom they answer is not printed.
     #[test]
     fn a_draft_prints_no_content() {
@@ -721,6 +793,7 @@ mod tests {
             answers: Some(Answers::Stored(StoredReply(owned_event_id!(
                 "$answered:hs.test"
             )))),
+            notify: true,
         };
         let printed = format!("{draft:?}");
         assert!(!printed.contains("secret") && !printed.contains("hs.test"));

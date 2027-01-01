@@ -15,8 +15,8 @@
 //! inside a panel focuses that panel first, as the panel's own press does,
 //! and then the target's click handler runs. A label whose last letter was
 //! typed with `shift` runs the target's split instead, where it has one. A
-//! cancel puts focus back where it was. No shell code assigns or narrows a
-//! label.
+//! cancel, the same start again (D1143) or a press of the mouse puts focus
+//! back where it was. No shell code assigns or narrows a label.
 //!
 //! The labels are drawn from `keyboard.hint_alphabet` as the focused
 //! panel's scope resolves it: the profile of the account the panel is
@@ -37,7 +37,7 @@ use kyubi_core::room_sidebar::SidebarList;
 use super::{Workspace, node_name, room_sidebar};
 use crate::a11y::{Pressables, Pressed};
 use crate::snapshot::HintSnap;
-use crate::theme::scaled;
+use crate::theme::{RADIUS_SMALL, scaled};
 use crate::views::ViewKind;
 
 /// The alphabet when `keyboard.hint_alphabet` cannot be read: the
@@ -51,7 +51,8 @@ pub mod actions {
         [
             /// Label every visible element that can be pressed; typing a
             /// label does what a click on it does, and finishing the label
-            /// with `shift` opens it in a split where it can be.
+            /// with `shift` opens it in a split where it can be. Run again
+            /// while the labels show, it takes them away.
             Start,
             /// Show hints that open their target in a split: as
             /// `hint::Start`, but running a target's "open in a split"
@@ -145,6 +146,13 @@ impl HintUi {
         found.map(|(_, bounds)| *bounds)
     }
 
+    /// The panel the last frame drew at `at`.
+    pub(super) fn panel_at(&self, at: gpui::Point<Pixels>) -> Option<PanelId> {
+        let seen = self.seen.borrow();
+        let found = seen.panels.iter().rev().find(|(_, b)| b.contains(&at));
+        found.map(|(panel, _)| *panel)
+    }
+
     /// The labels on screen, for the snapshot.
     pub(super) fn running(&self) -> bool {
         self.active.is_some()
@@ -175,7 +183,7 @@ fn letters(label: &[u32]) -> String {
 }
 
 /// Whole pixels, as the core takes bounds.
-fn whole(value: Pixels) -> i64 {
+pub(super) fn whole(value: Pixels) -> i64 {
     // Rounded and clamped first, so the cast keeps the value: a window is
     // far smaller than the clamp.
     #[expect(
@@ -283,26 +291,31 @@ impl Workspace {
     /// window's for a panel bound to none. The default when the setting
     /// cannot be read.
     fn hint_alphabet(&self, cx: &gpui::App) -> Vec<u32> {
-        let profile = self
-            .panel_account(self.layout.focused_panel())
-            .and_then(|account| self.accounts.get(account))
-            .filter(|model| !model.removed)
-            .map_or(self.window_profile(), |model| model.profile.as_str());
-        let read = cx
-            .try_global::<crate::settings::SettingsGlobal>()
-            .and_then(|settings| {
-                settings
-                    .0
-                    .stack(&kyubi_settings::store::Context::Window { profile })
-                    .and_then(|stack| stack.group::<kyubi_settings::groups::Keyboard>())
-                    .ok()
-            })
+        let read = self
+            .window_settings::<kyubi_settings::groups::Keyboard>(cx)
             .map(|keyboard| keyboard.hint_alphabet);
         read.as_deref()
             .unwrap_or(DEFAULT_ALPHABET)
             .chars()
             .map(u32::from)
             .collect()
+    }
+
+    /// The settings of group `G`, one a profile may hold, for the focused
+    /// panel: of the profile of the account the panel is bound to (D37), or
+    /// of the window's for a panel bound to none. `None` when they cannot be
+    /// read.
+    pub(super) fn window_settings<G: kyubi_settings::Setting>(&self, cx: &gpui::App) -> Option<G> {
+        let profile = self
+            .panel_account(self.layout.focused_panel())
+            .and_then(|account| self.accounts.get(account))
+            .filter(|model| !model.removed)
+            .map_or(self.window_profile(), |model| model.profile.as_str());
+        cx.try_global::<crate::settings::SettingsGlobal>()?
+            .0
+            .stack(&kyubi_settings::store::Context::Window { profile })
+            .and_then(|stack| stack.group::<G>())
+            .ok()
     }
 
     /// The targets a start in `mode` labels, from the last frame: the tab
@@ -336,8 +349,13 @@ impl Workspace {
     }
 
     /// `hint::Start`, `hint::StartSplit`, `link::SetTarget` and
-    /// `link::ToggleFilter`: labels the last frame's targets.
+    /// `link::ToggleFilter`: labels the last frame's targets, or where the
+    /// same start already did, ends that as `escape` does (D1143).
     fn start_hints(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let running = self.hints.active.as_ref();
+        if running.is_some_and(|running| running.mode == mode) {
+            return self.cancel_hints(window, cx);
+        }
         // Over the media viewer the labels are its own elements', and there
         // is no group to choose.
         let in_viewer = self.viewer.is_some();
@@ -371,11 +389,11 @@ impl Workspace {
             return;
         };
         if labels.is_empty() {
-            self.status = Some("Refused: nothing to label".into());
+            self.status = Some("Refused: nothing here can be pressed".into());
             cx.notify();
             return;
         }
-        // Started again while it runs, hint mode goes back where the first
+        // Started another way while it runs, hint mode goes back where the first
         // start came from, not to its own element, which an end stops
         // drawing (B68).
         let back = match self.hints.active.as_ref() {
@@ -429,7 +447,7 @@ impl Workspace {
                 // run, before the target acts: the overlay that had it is
                 // not drawn again.
                 if let Some(back) = &active.back {
-                    window.focus(back, cx);
+                    self.leave_hints(back, window, cx);
                 }
                 let chosen = usize::try_from(target)
                     .ok()
@@ -441,13 +459,30 @@ impl Workspace {
                 }
                 cx.notify();
             }
-            HintState::Cancelled => {
-                if let Some(back) = self.hints.active.take().and_then(|a| a.back) {
-                    window.focus(&back, cx);
-                }
-                cx.notify();
-            }
+            HintState::Cancelled => self.cancel_hints(window, cx),
         }
+    }
+
+    /// Ends hint mode with nothing pressed, and gives the keys back.
+    fn cancel_hints(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(back) = self.hints.active.take().and_then(|a| a.back) {
+            self.leave_hints(&back, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Gives the keys back to `back`, which had them when hint mode began.
+    /// Where that is a panel's own element, the panel's rule says again who
+    /// takes them: a dialog may have opened in it meanwhile (B599). So does
+    /// it where `back` is no longer drawn (B569).
+    fn leave_hints(&mut self, back: &FocusHandle, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let own = self.focus_handles.values().any(|own| own == back);
+        let to = if own || !back.is_rendered(window) {
+            self.focus_target(self.layout.focused_panel(), cx)
+        } else {
+            back.clone()
+        };
+        window.focus(&to, cx);
     }
 
     /// Carries out a completed label; `split` runs a pressed target's
@@ -595,33 +630,53 @@ impl Workspace {
                         .left(bounds.origin.x)
                         .top(bounds.origin.y)
                         .px(scaled(4.))
-                        .rounded(scaled(3.))
+                        .rounded(RADIUS_SMALL)
                         .bg(t.hint_label_background)
                         .text_color(t.hint_label_text)
-                        .font_family(crate::assets::MONO)
+                        .font_family(crate::theme::fonts::code())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_size(scaled(11.))
+                        // What holds the labels has no size, so a text that
+                        // may wrap would after each letter (B1430).
+                        .whitespace_nowrap()
+                        .debug_selector(|| format!("hint-{text}"))
                         .child(rest)
                         .into_any_element(),
                 )
             })
             .collect();
+        // The element with the keys has no size: GPUI gives the keys to what
+        // is pressed, and a press goes to what lies under the labels (B569).
+        let keys = div()
+            .id("hint-mode")
+            .role(Role::Group)
+            .aria_label("Hint mode")
+            .accessibility_id("kyubi.hint_mode")
+            .key_context("HintMode")
+            .track_focus(&handle)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                this.hint_key_down(event, window, cx);
+            }))
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_0()
+            .children(labels);
         Some(
             div()
-                .id("hint-mode")
-                .role(Role::Group)
-                .aria_label("Hint mode")
-                .accessibility_id("kyubi.hint_mode")
-                .key_context("HintMode")
-                .track_focus(&handle)
-                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                    this.hint_key_down(event, window, cx);
-                }))
                 .absolute()
                 .top_0()
                 .left_0()
                 .size_full()
-                .children(labels)
+                // A press chooses without a label, so it ends the hints, and
+                // then does what it does without them.
+                .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                    if let Some(back) = this.hints.active.take().and_then(|a| a.back) {
+                        this.leave_hints(&back, window, cx);
+                    }
+                    cx.notify();
+                }))
+                .child(keys)
                 .into_any_element(),
         )
     }

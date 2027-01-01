@@ -20,35 +20,51 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use eyeball_im::Vector;
+use kyubi_core::device_name::NameDialog;
 use kyubi_core::egress::Stage;
+use kyubi_core::history_ahead::AfterJoin;
+use kyubi_core::history_share::ShareYes;
 use kyubi_core::identity_reset::ResetStep;
 use kyubi_core::key_pool::EnabledRead;
+use kyubi_core::moderation::Act;
 use kyubi_core::network::Environment;
 use kyubi_e2e_peer::relay::{Fault, Relay};
 use kyubi_e2e_peer::{Fixture, Peer, PeerError};
 use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, SendError, SendOutcome,
-    SessionWriter,
+    SessionWriter, ShownIn,
 };
 use kyubi_matrix::account::crypto::{
     CryptoError, CryptoOutcome, DeviceStatus, FlowKey, FlowOutcome, IdentityOutcome,
     IdentityStatus, InviteKey, Invitee, OtherUser, RecoveryKey, VerificationStep,
 };
 use kyubi_matrix::account::edits::{Change, ChangeMessage, Place};
+use kyubi_matrix::account::history_share::ahead::{
+    AheadChoice, AheadPlan, AheadRun, AheadStep, LackingKeys,
+};
+use kyubi_matrix::account::history_share::offers::{OfferedHistory, TakeOutcome, Taken};
+use kyubi_matrix::account::history_share::{HistoryCommand, ShareEnd, ShareOutcome};
+use kyubi_matrix::account::identities::{IdentityChange, IdentityNotice};
 use kyubi_matrix::account::identity_reset::{
     Cause, Outcome, ResetMove, ResetReport, ResetStage, Said,
 };
+use kyubi_matrix::account::links::{LinkCommand, LinkOutcome};
+use kyubi_matrix::account::members::{MembersCommand, Membership};
+use kyubi_matrix::account::moderation::{self, Answer, Batch, ModerationCommand};
+use kyubi_matrix::account::own_users::{EveryAccount, OwnUsers};
 use kyubi_matrix::account::pins::{PinCommand, PinError, PinOutcome};
+use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::reporting::{ReportCommand, ReportError, ReportOutcome, Subject};
 use kyubi_matrix::account::rows::{
     RoomEntry, RoomKey, RowContent, RowKey, RowPool, SendFailure, SendState, TimelineRow,
 };
 use kyubi_matrix::account::send_as::{SendAs, Target};
+use kyubi_matrix::account::steer::stopper;
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
 use kyubi_matrix::account::{
-    AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, login_password, url_parts,
+    AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, login_password, restore, url_parts,
 };
-use kyubi_matrix::key_pool::KeyPool;
+use kyubi_matrix::key_pool::{KeyLookup, KeyPool};
 use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
 use matrix_sdk::encryption::identities::Device;
@@ -162,6 +178,14 @@ struct Account {
     new_key: Option<RecoveryKey>,
     /// The rows of each open thread timeline.
     threads: HashMap<ThreadKey, Vector<TimelineRow>>,
+    /// What others offer to share of each room (D1101).
+    offers: HashMap<RoomKey, Vec<OfferedHistory>>,
+    /// What went along with invitations to spaces (D1104).
+    ahead: Vec<AheadRun>,
+    /// Who lacks keys of each room (D1105).
+    lacking: HashMap<RoomKey, Vec<LackingKeys>>,
+    /// What the open rooms say of changed identities.
+    notices: HashMap<RoomKey, IdentityNotice>,
 }
 
 impl Account {
@@ -204,16 +228,36 @@ impl Account {
             ipv4_only: false,
             require_tor: false,
             detect_environment: true,
+            key_exchange: kyubi_matrix::account::KeyExchange::default(),
             backup_download: how.backup,
             receive_from: how.receive_from,
             send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
             threading: kyubi_matrix::account::Threading::Off,
             versions: kyubi_matrix::account::Versions::Discover,
         };
-        let (client, _session) =
+        let (mut client, session) =
             login_password(&spec, &user.localpart, &user.password, &|_host| {})
                 .await
                 .expect("kyubi logs in to the harness through its own constructors");
+        let mut history = None;
+        let mut own_users = None;
+        if how.shares_history {
+            // As the account manager does it: sharing needs the store that
+            // the client holds, and the list of the user's own accounts.
+            drop(client);
+            let restored = restore(&spec, session).await.expect("the session restores");
+            client = restored.0;
+            // Of the accounts in this test each kyubi holds its own alone.
+            let held = vec![user.user_id.clone()];
+            let every = EveryAccount::new(move || {
+                let held = held.clone();
+                async move { Some(held) }
+            });
+            history = Some(restored.1.history.with_accounts(every));
+            let users = OwnUsers::new();
+            users.record(acct, "own", &user.user_id);
+            own_users = Some(users.profile("own"));
+        }
         let writer = SessionWriter {
             store,
             data: dirs.data.clone(),
@@ -237,11 +281,17 @@ impl Account {
             }),
             notify: None,
             facts_timer: None,
-            own_users: None,
+            own_users,
+            linked: None,
+            index: None,
+            sharing: history,
+            indexes: None,
             restart_bounds: None,
+            history_times: None,
             threading: kyubi_matrix::account::Threading::Off,
             tor: None,
             halt: None,
+            decoder: kyubi_decoder::Decoder::in_process(),
         };
         let (handle, events) = actor::start_with(acct, client, writer, options)
             .await
@@ -259,6 +309,10 @@ impl Account {
             reset: None,
             new_key: None,
             threads: HashMap::new(),
+            offers: HashMap::new(),
+            ahead: Vec::new(),
+            lacking: HashMap::new(),
+            notices: HashMap::new(),
         }
     }
 
@@ -277,9 +331,20 @@ impl Account {
             }
             AccountEvent::Verification { flow, step } => self.steps.push((flow, step)),
             AccountEvent::Device(status) => self.device = Some(status),
+            AccountEvent::IdentityNotice { room, notice } => {
+                self.notices.remove(&room);
+                self.notices.extend(notice.map(|notice| (room, notice)));
+            }
             AccountEvent::InviteFailed { invite, .. } => self.failed_invites.push(invite),
             AccountEvent::IdentityReset(report) => self.reset = Some(report),
             AccountEvent::NewRecoveryKey(key) => self.new_key = Some(key),
+            AccountEvent::OfferedHistory { room, offers } => {
+                self.offers.insert(room, offers);
+            }
+            AccountEvent::SharingAhead(run) => self.ahead.push(run),
+            AccountEvent::LackingKeys { room, people } => {
+                self.lacking.insert(room, people);
+            }
             AccountEvent::Threads(ThreadEvent::Timeline { thread, diffs, .. }) => {
                 let rows = self.threads.entry(thread).or_default();
                 for diff in diffs {
@@ -288,6 +353,8 @@ impl Account {
             }
             AccountEvent::State(_)
             | AccountEvent::Spaces(_)
+            | AccountEvent::OutsideSpaces(_)
+            | AccountEvent::SpaceOrderNotShared
             | AccountEvent::TabRooms { .. }
             | AccountEvent::TorRequired
             | AccountEvent::DatabaseShut
@@ -299,10 +366,15 @@ impl Account {
             | AccountEvent::Notification(_)
             | AccountEvent::ReadUpTo { .. }
             | AccountEvent::Deleted(_)
+            | AccountEvent::Arrived(_)
             | AccountEvent::Activity(_)
+            | AccountEvent::Unread(_)
+            | AccountEvent::Looks(_)
             | AccountEvent::RoomSettings { .. }
             | AccountEvent::SpaceSettings { .. }
             | AccountEvent::Levels(_)
+            | AccountEvent::RoomMentions(_)
+            | AccountEvent::AccountMuted(_)
             | AccountEvent::Hierarchy { .. }
             | AccountEvent::SpaceChildren(_)
             | AccountEvent::Profile(_)
@@ -310,20 +382,33 @@ impl Account {
             | AccountEvent::Preview { .. }
             | AccountEvent::TextPreview { .. }
             | AccountEvent::FileFacts { .. }
+            | AccountEvent::OlderPhotos(_)
             | AccountEvent::ImagePacks { .. }
+            | AccountEvent::BotCommands { .. }
+            | AccountEvent::ReactionUses(_)
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
             | AccountEvent::Quotes { .. }
             | AccountEvent::Focused(_)
             | AccountEvent::Members(_)
             | AccountEvent::Moderation(_)
+            | AccountEvent::Requests(_)
+            | AccountEvent::Answered(_)
             | AccountEvent::Search(_)
+            | AccountEvent::History(_)
             | AccountEvent::RoomInfo(_)
             | AccountEvent::Person(_)
+            | AccountEvent::RoomPreview(_)
+            | AccountEvent::NetworkPulse(_)
             | AccountEvent::Typing { .. }
             | AccountEvent::Mutes(_)
+            | AccountEvent::PutOut(_)
+            | AccountEvent::DeletedByOthers(_)
+            | AccountEvent::PutOutNotifies(_)
             | AccountEvent::RedactRights { .. }
             | AccountEvent::Held { .. }
+            | AccountEvent::AheadNotNoted { .. }
+            | AccountEvent::OwnIdentity { .. }
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }
@@ -431,7 +516,14 @@ impl Account {
             .expect("the actor takes commands");
     }
 
-    async fn send(&mut self, room: RoomKey, body: &str) {
+    /// The one direct room the account is in.
+    fn direct_room(&self) -> RoomKey {
+        let direct = self.rooms.iter().find(|e| e.direct);
+        direct.expect("a direct room").room
+    }
+
+    /// Whether the actor takes a message for `room`.
+    async fn try_send(&self, room: RoomKey, body: &str) -> Result<(), SendError> {
         let (done, sent) = oneshot::channel();
         self.handle
             .command(Command::SendText {
@@ -441,9 +533,12 @@ impl Account {
                 done,
             })
             .expect("the actor takes commands");
-        sent.await
-            .expect("the actor answers")
-            .expect("the message is queued");
+        sent.await.expect("the actor answers")
+    }
+
+    async fn send(&mut self, room: RoomKey, body: &str) {
+        let taken = self.try_send(room, body).await;
+        taken.expect("the message is queued");
         self.until("the message to be sent", |a| {
             a.rows.get(&room).is_some_and(|rows| {
                 rows.iter().any(|r| {
@@ -594,6 +689,8 @@ struct How {
     /// `composer.confirm_send` for every room; none, and the account has no
     /// settings route.
     confirm_send: Option<&'static str>,
+    /// Whether it can share a room's older messages and take them (D1100).
+    shares_history: bool,
 }
 
 impl How {
@@ -1013,21 +1110,24 @@ async fn pair(fixture: &Fixture, homeserver: &str) -> Pair {
 
 /// Has kyubi ask the peer to verify, and returns the request on both sides.
 async fn ask_the_peer(pair: &mut Pair) -> (FlowKey, VerificationRequest) {
+    let user = OtherUser(pair.peer_user.user_id.clone());
+    ask_the_peer_by(pair, |done| Command::RequestVerification { user, done }).await
+}
+
+/// The same, by the command `ask` makes.
+async fn ask_the_peer_by(
+    pair: &mut Pair,
+    ask: impl FnOnce(oneshot::Sender<FlowOutcome>) -> Command,
+) -> (FlowKey, VerificationRequest) {
     let Pair {
         peer,
-        peer_user,
         kyubi,
         direct,
         ..
     } = pair;
     let mut requests = peer.verification_requests();
 
-    let requested: FlowOutcome = kyubi
-        .ask(|done| Command::RequestVerification {
-            user: OtherUser(peer_user.user_id.clone()),
-            done,
-        })
-        .await;
+    let requested: FlowOutcome = kyubi.ask(ask).await;
     let flow = requested.expect("kyubi asks the peer to verify");
     let deadline = tokio::time::Instant::now() + STEP;
     let request = loop {
@@ -1049,22 +1149,17 @@ async fn ask_the_peer(pair: &mut Pair) -> (FlowKey, VerificationRequest) {
     (flow, request)
 }
 
-/// Verification between two users: a kyubi account asks a peer user to
-/// verify, which sends the request in the direct room the two share (the
-/// spec has two users verify in a room); the peer accepts, kyubi starts
-/// SAS, the peer accepts it, both see the same seven emoji and confirm.
-/// Each ends trusting the other's device and, through a signature of its
-/// user-signing key, the other's identity.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
-async fn sas_verification_between_two_users_verifies_both_identities() {
-    let fixture = fixture();
-    let mut pair = pair(&fixture, &fixture.homeserver).await;
-    let (flow, request) = ask_the_peer(&mut pair).await;
+/// Takes kyubi's `request` through SAS, until each side trusts the other's
+/// identity. Returns the peer's SAS.
+async fn verify_each_other(
+    pair: &mut Pair,
+    flow: FlowKey,
+    request: &VerificationRequest,
+) -> SasVerification {
     let Pair {
         peer,
         peer_user,
-        mut kyubi,
+        kyubi,
         kyubi_user,
         ..
     } = pair;
@@ -1080,7 +1175,7 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
         .flow_command(|done| Command::StartSas { flow, done })
         .await;
     let peer_sas = std::sync::Mutex::new(None);
-    peer_until(&peer, "kyubi's SAS start at the peer", async || {
+    peer_until(peer, "kyubi's SAS start at the peer", async || {
         let sas = peer
             .client()
             .encryption()
@@ -1096,7 +1191,7 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
     sas.accept().await.expect("the peer accepts SAS");
     // The peer moves on only while it syncs, so it waits first; kyubi's
     // events reach it at once, and kyubi's wait covers the peer's.
-    peer_until_within(&peer, "the peer's emoji", IN_ROOM_STEP, async || {
+    peer_until_within(peer, "the peer's emoji", IN_ROOM_STEP, async || {
         sas.emoji().is_some()
     })
     .await;
@@ -1130,12 +1225,9 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
         .flow_command(|done| Command::ConfirmSas { flow, done })
         .await;
     sas.confirm().await.expect("the peer confirms");
-    peer_until_within(
-        &peer,
-        "the peer's SAS to finish",
-        IN_ROOM_STEP,
-        async || sas.is_done(),
-    )
+    peer_until_within(peer, "the peer's SAS to finish", IN_ROOM_STEP, async || {
+        sas.is_done()
+    })
     .await;
     kyubi
         .until_within("kyubi's SAS to finish", IN_ROOM_STEP, |a| {
@@ -1165,10 +1257,29 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
             |s| s == IdentityStatus::Verified,
         )
         .await;
-    peer_until(&peer, "the peer to trust kyubi's identity", async || {
-        peer_trusts_identity(&peer, &kyubi_user.user_id).await
+    peer_until(peer, "the peer to trust kyubi's identity", async || {
+        peer_trusts_identity(peer, &kyubi_user.user_id).await
     })
     .await;
+    sas
+}
+
+/// Verification between two users: a kyubi account asks a peer user to
+/// verify, which sends the request in the direct room the two share (the
+/// spec has two users verify in a room); the peer accepts, kyubi starts
+/// SAS, the peer accepts it, both see the same seven emoji and confirm.
+/// Each ends trusting the other's device and, through a signature of its
+/// user-signing key, the other's identity.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn sas_verification_between_two_users_verifies_both_identities() {
+    let fixture = fixture();
+    let mut pair = pair(&fixture, &fixture.homeserver).await;
+    let (flow, request) = ask_the_peer(&mut pair).await;
+    let sas = verify_each_other(&mut pair, flow, &request).await;
+    let Pair {
+        peer, kyubi_user, ..
+    } = &pair;
     let kyubi_device = peer
         .client()
         .encryption()
@@ -1177,6 +1288,63 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
         .expect("the device")
         .expect("kyubi's device");
     assert!(kyubi_device.is_verified(), "the peer trusts kyubi's device");
+}
+
+/// Somebody the account verified resets their identity (D870 to D873): the
+/// room says so and holds back what is encrypted, in the timeline and as
+/// the actor's answer. The new verification goes out in the direct room all
+/// the same, which matrix-sdk alone would refuse, the room stays held back
+/// while it runs, and once it is through it says nothing and sends again.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_verified_users_reset_holds_back_until_they_are_verified_again() {
+    let fixture = fixture();
+    let mut pair = pair(&fixture, &fixture.homeserver).await;
+    let (flow, request) = ask_the_peer(&mut pair).await;
+    let _sas = verify_each_other(&mut pair, flow, &request).await;
+
+    let room = pair.kyubi.direct_room();
+    pair.kyubi.open(room);
+    pair.kyubi.send(room, "before").await;
+    pair.peer
+        .reset_cross_signing(&pair.peer_user.password)
+        .await
+        .expect("the peer resets its identity");
+    // The homeserver tells of the change with the peer's next sync at most.
+    pair.kyubi
+        .until("the room to say that the identity changed", |a| {
+            a.notices
+                .get(&room)
+                .is_some_and(|n| n.change == IdentityChange::Broken && n.holds)
+        })
+        .await;
+    let refused = |outcome: Result<(), SendError>| {
+        assert!(
+            matches!(outcome, Err(SendError::HeldBack(HeldBack::IdentityBroken))),
+            "{outcome:?}"
+        );
+    };
+    refused(pair.kyubi.try_send(room, "to whom?").await);
+
+    let notice = pair.kyubi.notices[&room].clone();
+    let [person] = notice.people.as_slice() else {
+        panic!("the peer alone: {notice:?}");
+    };
+    let (user, seen) = (person.person.user, person.seen);
+    let (flow, request) = ask_the_peer_by(&mut pair, |done| Command::RequestMemberVerification {
+        user,
+        shown: Some(seen),
+        done,
+    })
+    .await;
+    refused(pair.kyubi.try_send(room, "still?").await);
+    let _sas = verify_each_other(&mut pair, flow, &request).await;
+    pair.kyubi
+        .until("the room to say nothing more", |a| {
+            !a.notices.contains_key(&room)
+        })
+        .await;
+    pair.kyubi.send(room, "after").await;
 }
 
 /// The other side's "ready" handled before the key that opens it moves the
@@ -1697,7 +1865,8 @@ async fn a_second_device_recovers_and_reads_old_messages_from_the_backup() {
 /// fails the download of the whole backup, so it holds the backup's key and
 /// no room key. Under `once-and-per-message` each row it then opens has its
 /// key fetched from the backup, and shows its message (KS-42); under `once`
-/// the rows stay undecryptable. No other device of the user runs then.
+/// the rows stay undecryptable until the user asks for one's key (D773). No
+/// other device of the user runs then.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
 async fn a_row_fetches_its_key_from_the_backup_when_the_setting_says_so() {
@@ -1764,6 +1933,28 @@ async fn a_row_fetches_its_key_from_the_backup_when_the_setting_says_so() {
             !bodies.iter().any(|b| device.shows(b)),
             "nothing fetches under `once`"
         );
+        // The user asks for one message, and the key opens both (D773).
+        let row = device.rows.get(&room).and_then(|rows| {
+            rows.iter()
+                .find(|r| r.content == RowContent::Undecryptable)
+                .map(|r| r.key)
+        });
+        let row = row.expect("a locked row");
+        let shown_in = ShownIn::Room;
+        let answer: KeyLookup = device
+            .ask(|done| Command::LookForKey {
+                room,
+                shown_in,
+                row,
+                done,
+            })
+            .await;
+        assert_eq!(answer, KeyLookup::KeyCame);
+        device
+            .until("the messages of that key to decrypt", |a| {
+                bodies.iter().all(|b| a.shows(b))
+            })
+            .await;
         device.stop().await;
     }
 }
@@ -2347,6 +2538,7 @@ async fn msc4268_invite_shares_history_with_the_invitee() {
             room,
             user: Invitee(b.user_id.clone()),
             reason: Reason::given("for the plans"),
+            own: None,
             done,
         })
         .await;
@@ -2390,6 +2582,370 @@ async fn msc4268_invite_shares_history_with_the_invitee() {
             |k| bodies.iter().all(|b| k.shows(b)),
         )
         .await;
+    // MSC4268 has a client say whose word that is (B1240).
+    let by = Some(a.user_id.to_string());
+    assert_eq!(sharers(&invitee, at_invitee, &bodies), [by.clone(), by]);
+}
+
+/// The rows of the older messages `bodies` that `a` shows in `room`, each as
+/// the user ID and name of who shared its key.
+fn sharers(a: &Account, room: RoomKey, bodies: &[String]) -> Vec<Option<String>> {
+    let shared = |body: &String| {
+        let source = a.row_of(room, body)?.source.as_ref()?;
+        let shared = source.shared.as_ref()?;
+        Some(shared.by.user_id().to_owned())
+    };
+    bodies.iter().map(shared).collect()
+}
+
+/// D1100 to D1102, in the case the design starts from: a room of a space
+/// that its members join by themselves. Whoever joined can read nothing said
+/// before; another member shares the keys, nothing is fetched until the user
+/// says so, and each message then says who shared its key.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_member_shares_history_with_somebody_who_joined_through_the_space() {
+    let fixture = fixture();
+    let a = new_user(&fixture, "keys-a").await;
+    let b = new_user(&fixture, "keys-b").await;
+    let how = || How {
+        shares_history: true,
+        ..How::default()
+    };
+    let mut sharer = Account::login_with(&fixture.homeserver, &a, "keys-a", how()).await;
+    let mut joiner = Account::login_with(&fixture.homeserver, &b, "keys-b", how()).await;
+    let creator = new_user(&fixture, "keys-space").await;
+    let peer = Peer::login(
+        &fixture.homeserver,
+        &creator.localpart,
+        &creator.password,
+        None,
+    )
+    .await
+    .expect("the creator logs in");
+    let both = [a.user_id.clone(), b.user_id.clone()];
+    let space = peer
+        .create_space("keys-space", &both, &[])
+        .await
+        .expect("the creator makes a space");
+    let room_id = peer
+        .create_space_members_room("keys-room", &space)
+        .await
+        .expect("the creator makes a room for its members");
+
+    let at_sharer = joined_through_the_space(&mut sharer, &room_id).await;
+    let bodies = [
+        format!("before one {}", fixture.run_id),
+        format!("before two {}", fixture.run_id),
+    ];
+    for body in &bodies {
+        sharer.send(at_sharer, body).await;
+    }
+    let at_joiner = joined_through_the_space(&mut joiner, &room_id).await;
+    joiner
+        .until("the older messages, which it cannot read", |k| {
+            let rows = k.rows.get(&at_joiner);
+            let hidden = |r: &&TimelineRow| matches!(r.content, RowContent::Undecryptable);
+            rows.is_some_and(|rows| rows.iter().filter(hidden).count() == bodies.len())
+        })
+        .await;
+
+    let deadline = tokio::time::Instant::now() + STEP;
+    let person = loop {
+        let members = sharer
+            .ask(|done| {
+                Command::Members(MembersCommand::Everybody {
+                    room: at_sharer,
+                    done,
+                })
+            })
+            .await;
+        let found = members
+            .into_iter()
+            .flatten()
+            .find(|m| m.user_id == b.user_id && m.membership == Membership::Joined);
+        if let Some(member) = found {
+            break member.user;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "the joiner is seen");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    };
+    let share = |yes| {
+        move |done| {
+            Command::ShareHistory(HistoryCommand::Share {
+                room: at_sharer,
+                user: person,
+                yes,
+                done,
+            })
+        }
+    };
+    let first: ShareOutcome = sharer.ask(share(ShareYes::NotAsked)).await;
+    let Ok(ShareEnd::Ask(mentions)) = first else {
+        unreachable!("the user is asked first: {first:?}");
+    };
+    let sent = sharer.ask(share(ShareYes::Answered(mentions))).await;
+    assert!(
+        matches!(sent, Ok(ShareEnd::Sent { devices: 1, sessions }) if sessions >= 1),
+        "{sent:?}"
+    );
+
+    joiner
+        .until_within("the offer", TO_DEVICE_STEP, |k| {
+            k.offers.get(&at_joiner).is_some_and(|o| !o.is_empty())
+        })
+        .await;
+    let offer = joiner.offers[&at_joiner][0].clone();
+    assert_eq!(offer.user_id, a.user_id.as_str());
+    assert!(!joiner.shows(&bodies[0]), "nothing is fetched unasked");
+    let shown_as = offer.known_as.expect("it can be approved");
+    let taken: TakeOutcome = joiner
+        .ask(|done| {
+            Command::ShareHistory(HistoryCommand::Take {
+                key: offer.key,
+                shown_as,
+                done,
+            })
+        })
+        .await;
+    assert!(
+        matches!(taken, Ok(Taken::Here { sessions }) if sessions >= 1),
+        "{taken:?}"
+    );
+    joiner
+        .until("the older messages to decrypt", |k| {
+            bodies.iter().all(|b| k.shows(b)) && k.offers[&at_joiner].is_empty()
+        })
+        .await;
+    let by = Some(a.user_id.to_string());
+    assert_eq!(
+        sharers(&joiner, at_joiner, &bodies),
+        [by.clone(), by],
+        "each says who shared its key"
+    );
+    assert_eq!(sharers(&sharer, at_sharer, &bodies), [None, None]);
+}
+
+/// Has `account` accept the invitation to `keys-space` and then join
+/// `room_id` by itself, which that space's members may, and opens it.
+async fn joined_through_the_space(account: &mut Account, room_id: &OwnedRoomId) -> RoomKey {
+    let space = account.room("keys-space").await;
+    account.join(space).await;
+    joined_by_link(account, room_id, "keys-room").await
+}
+
+/// Has `account` join `room_id`, which has the name `name`, by its address,
+/// and opens it as the user does.
+async fn joined_by_link(account: &mut Account, room_id: &OwnedRoomId, name: &str) -> RoomKey {
+    let server = room_id.server_name().map_or("localhost", |s| s.as_str());
+    let link = format!("https://matrix.to/#/{room_id}?via={server}");
+    let opened: LinkOutcome = account
+        .ask(|done| {
+            Command::Links(LinkCommand::Open {
+                href: link,
+                confirmed: true,
+                reason: None,
+                own: None,
+                done,
+            })
+        })
+        .await;
+    opened.expect("a member of the space joins the room");
+    let room = account.room(name).await;
+    account.open(room);
+    account
+        .handle
+        .command(Command::ShareHistory(HistoryCommand::Visited { room }))
+        .expect("the actor takes commands");
+    room
+}
+
+/// D1104 to D1107: an invitation to a space takes the older messages of the
+/// two rooms ticked on it along. Whoever accepts it reads both after joining
+/// them, without a question. A message that somebody wrote in between is
+/// missing, the inviter's room says so, and sharing from there closes the
+/// gap.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_space_invitation_shares_the_history_of_its_rooms() {
+    let fixture = fixture();
+    let a = new_user(&fixture, "ahead-a").await;
+    let b = new_user(&fixture, "ahead-b").await;
+    let how = || How {
+        shares_history: true,
+        ..How::default()
+    };
+    let mut inviter = Account::login_with(&fixture.homeserver, &a, "ahead-a", how()).await;
+    let mut invited = Account::login_with(&fixture.homeserver, &b, "ahead-b", how()).await;
+    let creator = new_user(&fixture, "ahead-space").await;
+    let peer = Peer::login(
+        &fixture.homeserver,
+        &creator.localpart,
+        &creator.password,
+        None,
+    )
+    .await
+    .expect("the creator logs in");
+    let space_id = peer
+        .create_space("keys-space", std::slice::from_ref(&a.user_id), &[])
+        .await
+        .expect("the creator makes a space");
+    let names = ["ahead-one", "ahead-two"];
+    let mut ids = Vec::new();
+    for name in names {
+        let room = peer
+            .create_space_members_room(name, &space_id)
+            .await
+            .expect("the creator makes a room for its members");
+        peer.add_child(&space_id, &room)
+            .await
+            .expect("the space lists the room");
+        ids.push(room);
+    }
+    let space = inviter.room("keys-space").await;
+    inviter.join(space).await;
+    let bodies = names.map(|name| format!("before in {name} {}", fixture.run_id));
+    let mut rooms = Vec::new();
+    for (at, name) in names.into_iter().enumerate() {
+        let room = joined_by_link(&mut inviter, &ids[at], name).await;
+        inviter.send(room, &bodies[at]).await;
+        rooms.push(room);
+    }
+
+    let person = inviter
+        .ask(|done| {
+            Command::Moderation(ModerationCommand::Person {
+                id: b.user_id.to_string(),
+                done,
+            })
+        })
+        .await
+        .expect("it is a user ID");
+    let deadline = tokio::time::Instant::now() + STEP;
+    let plan = loop {
+        let plans: Vec<AheadPlan> = inviter
+            .ask(|done| {
+                Command::ShareHistory(HistoryCommand::AheadRooms {
+                    spaces: vec![space],
+                    people: vec![person],
+                    done,
+                })
+            })
+            .await;
+        let whole = |p: &AheadPlan| p.rooms.len() == 2 && p.people[0].1.is_some();
+        if let Some(plan) = plans.into_iter().find(whole) {
+            break plan;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "both rooms can go");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    };
+    let (_stopper, stop) = stopper();
+    let (answers, mut answered) = mpsc::unbounded_channel();
+    inviter
+        .handle
+        .command(Command::Moderation(ModerationCommand::Act {
+            batch: Batch {
+                act: Act::Invite,
+                pairs: vec![moderation::Pair {
+                    room: space,
+                    user: person,
+                    agreed: None,
+                    own: None,
+                }],
+                reason: None,
+                answers: false,
+                pattern: false,
+                yes: false,
+                unshared: false,
+                ahead: vec![Arc::new(AheadChoice {
+                    space,
+                    rooms: plan.rooms.iter().map(|room| (*room, true)).collect(),
+                    after_join: AfterJoin::Ask,
+                    people: vec![(person, plan.people[0].1.expect("it is known"))],
+                })],
+            },
+            stop,
+            answers,
+        }))
+        .expect("the actor takes commands");
+    assert_eq!(answered.recv().await, Some((0, Answer::Done)));
+    inviter
+        .until("the rooms to go", |k| !k.ahead.is_empty())
+        .await;
+    let mut run = inviter.ahead.remove(0);
+    for at in 0..2 {
+        let step = tokio::time::timeout(STEP, run.steps.recv())
+            .await
+            .expect("a room goes in time");
+        assert_eq!(step, Some((at, AheadStep::Shared(1))));
+    }
+
+    // What the creator writes now has a key that nobody shared.
+    let between = format!("in between {}", fixture.run_id);
+    peer.send_text(&ids[0], &between)
+        .await
+        .expect("the creator writes");
+    inviter
+        .until("the creator's message", |k| k.shows(&between))
+        .await;
+
+    let at_invited = invited.room("keys-space").await;
+    invited.join(at_invited).await;
+    let first = joined_by_link(&mut invited, &ids[0], names[0]).await;
+    invited
+        .until_within("the first room to be read", TO_DEVICE_STEP, |k| {
+            k.shows(&bodies[0])
+        })
+        .await;
+    let second = joined_by_link(&mut invited, &ids[1], names[1]).await;
+    invited
+        .until_within("the second room to be read", TO_DEVICE_STEP, |k| {
+            k.shows(&bodies[1])
+        })
+        .await;
+    let asked = |k: &Account, room| k.offers.get(&room).is_some_and(|o| !o.is_empty());
+    assert!(!asked(&invited, first) && !asked(&invited, second));
+    let by = Some(a.user_id.to_string());
+    assert_eq!(sharers(&invited, first, &bodies[..1]), [by]);
+    assert!(!invited.shows(&between), "that key was not shared");
+
+    inviter
+        .until("the room to say who lacks keys", |k| {
+            k.lacking.get(&rooms[0]).is_some_and(|l| !l.is_empty())
+        })
+        .await;
+    let lacking = &inviter.lacking[&rooms[0]];
+    assert_eq!(lacking.len(), 1);
+    assert_eq!((lacking[0].user, lacking[0].sessions), (person, 1));
+    assert!(lacking[0].last_ms.is_some());
+    let share = |yes| {
+        let room = rooms[0];
+        move |done| {
+            Command::ShareHistory(HistoryCommand::Share {
+                room,
+                user: person,
+                yes,
+                done,
+            })
+        }
+    };
+    let Ok(ShareEnd::Ask(mentions)) = inviter.ask(share(ShareYes::NotAsked)).await else {
+        unreachable!("a share by hand asks");
+    };
+    let sent: ShareOutcome = inviter.ask(share(ShareYes::Answered(mentions))).await;
+    assert!(matches!(sent, Ok(ShareEnd::Sent { .. })), "{sent:?}");
+    inviter
+        .until("nobody to lack keys", |k| k.lacking[&rooms[0]].is_empty())
+        .await;
+    invited
+        .until_within("the message in between", TO_DEVICE_STEP, |k| {
+            k.shows(&between)
+        })
+        .await;
+    assert!(
+        inviter.lacking.get(&rooms[1]).is_none_or(Vec::is_empty),
+        "the second room lacks nothing"
+    );
 }
 
 /// MSC4268's failure path (Q70): the history share fails (the relay in
@@ -2422,6 +2978,7 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
             room,
             user: Invitee(b.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;
@@ -2503,6 +3060,7 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
             room,
             user: Invitee(c.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;
@@ -2562,6 +3120,7 @@ async fn invite_into_an_unknown_room_keeps_nothing() {
             room: RoomKey(u64::MAX),
             user: Invitee(b.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;
@@ -2618,18 +3177,21 @@ async fn other_device_name(peer: &Peer) -> Option<Option<String>> {
 }
 
 /// Renames kyubi's device through its actor, as the account manager's
-/// dialog does, and returns the answer.
+/// dialog `dialog` does, and returns the answer.
 async fn rename_device(
     kyubi: &mut Account,
+    dialog: &mut NameDialog,
     name: &str,
-    confirmed: bool,
+    anyway: bool,
 ) -> kyubi_matrix::account::device::RenameOutcome {
+    let ask = dialog
+        .ask(name.to_owned(), anyway)
+        .expect("the dialog is at its field");
     kyubi
         .ask(|done| {
             Command::RenameDevice(kyubi_matrix::account::device::RenameCommand {
                 device: None,
-                name: name.to_owned(),
-                confirmed,
+                ask,
                 done,
             })
         })
@@ -2639,16 +3201,19 @@ async fn rename_device(
 /// The E2EE scenario's device-name steps for a password login
 /// ([D23](../../../docs/architecture.md#decision-records)): after the
 /// login, `GET /devices` lists kyubi's device with no display name. A
-/// rename the actor refuses (an empty name; a name holding the account's
-/// localpart that the user has not confirmed) reaches the server not at
-/// all, and one it lets go is what `GET /devices` then shows, byte for
-/// byte. A name the user confirmed goes as typed. The warning the dialog
+/// rename the actor refuses (a name of spaces alone; a name holding the
+/// account's localpart that the user has not confirmed) reaches the server
+/// not at all, and one it lets go is what `GET /devices` then shows, byte
+/// for byte. A name the user confirmed goes as typed. A name the user takes
+/// away leaves none or a blank one, and what kyubi says of it is what the
+/// server then has (D545). The warning the dialog
 /// shows first is the view tests'; the OAuth steps wait on an OAuth login
 /// (Q12).
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
 async fn a_password_login_names_no_device_and_a_sent_name_reaches_the_server() {
-    use kyubi_matrix::account::device::{Avoided, RenameError};
+    use kyubi_core::device_name::RemovalOutcome;
+    use kyubi_matrix::account::device::{Avoided, RemoveNameCommand, RenameError, name_dialog};
 
     let fixture = fixture();
     let user = new_user(&fixture, "rename").await;
@@ -2663,17 +3228,25 @@ async fn a_password_login_names_no_device_and_a_sent_name_reaches_the_server() {
         "after the password login the server lists kyubi's device with no display name"
     );
 
-    let empty = rename_device(&mut kyubi, "", false).await;
+    let dialog = |kyubi: &Account| {
+        let mut dialog = name_dialog(kyubi.acct);
+        assert!(dialog.go_on(), "past the warning");
+        dialog
+    };
+    let mut first = dialog(&kyubi);
+    let blank = rename_device(&mut kyubi, &mut first, "  ", false).await;
     assert!(
-        matches!(empty, Err(RenameError::Empty)),
-        "an empty name is refused"
+        matches!(blank, Err(RenameError::Blank)),
+        "a name of spaces alone is refused"
     );
     let holds = format!("desk of {}", user.localpart);
-    let flagged = rename_device(&mut kyubi, &holds, false).await;
-    assert!(
-        matches!(flagged, Err(RenameError::Flagged(Avoided::Localpart))),
-        "a name holding the localpart is refused until the user confirms it"
-    );
+    let mut flagging = dialog(&kyubi);
+    let flagged = rename_device(&mut kyubi, &mut flagging, &holds, false).await;
+    let Err(RenameError::Flagged(flag)) = flagged else {
+        panic!("a name holding the localpart is refused until the user confirms it");
+    };
+    assert_eq!(Avoided::of(&flag), Avoided::Localpart);
+    assert!(flagging.flagged(flag), "the dialog shows the flag");
     assert_eq!(
         other_device_name(&reader).await,
         Some(None),
@@ -2681,7 +3254,8 @@ async fn a_password_login_names_no_device_and_a_sent_name_reaches_the_server() {
     );
 
     let typed = format!("lantern {}", random_tag());
-    rename_device(&mut kyubi, &typed, false)
+    let mut naming = dialog(&kyubi);
+    rename_device(&mut kyubi, &mut naming, &typed, false)
         .await
         .expect("a name that holds nothing it is checked against is sent");
     assert_eq!(
@@ -2689,13 +3263,36 @@ async fn a_password_login_names_no_device_and_a_sent_name_reaches_the_server() {
         Some(Some(typed)),
         "the server shows the name as typed"
     );
-    rename_device(&mut kyubi, &holds, true)
+    rename_device(&mut kyubi, &mut flagging, &holds, true)
         .await
         .expect("a flagged name the user confirmed is sent");
     assert_eq!(
         other_device_name(&reader).await,
         Some(Some(holds)),
         "the confirmed name is sent as typed"
+    );
+
+    let mut removing = dialog(&kyubi);
+    assert!(removing.propose_removal(), "the question is open");
+    let ask = removing.confirm_removal().expect("the user says yes");
+    let outcome = kyubi
+        .ask(|done| {
+            Command::RemoveDeviceName(RemoveNameCommand {
+                device: None,
+                ask,
+                done,
+            })
+        })
+        .await;
+    let left = match outcome {
+        RemovalOutcome::NoName { already: false } => None,
+        RemovalOutcome::EmptyName { already: false } => Some(String::new()),
+        other => panic!("the name was not taken away: {other:?}"),
+    };
+    assert_eq!(
+        other_device_name(&reader).await,
+        Some(left),
+        "the server has what kyubi says it has"
     );
     reader.logout().await.expect("the reading device logs out");
 }
@@ -2845,6 +3442,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
                 room: at_b,
             },
             body: "unconfirmed".to_owned().into(),
+            notify: true,
             confirmed: false,
             done,
         })
@@ -2904,7 +3502,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
         .ask(|done| {
             Command::Pins(PinCommand::Pin {
                 room: at_b,
-                row,
+                rows: vec![row],
                 confirmed: false,
                 done,
             })
@@ -2918,7 +3516,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
         .ask(|done| {
             Command::Pins(PinCommand::Unpin {
                 room: at_b,
-                row,
+                rows: vec![row],
                 confirmed: false,
                 done,
             })
@@ -2957,6 +3555,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
                 room: at_b,
             },
             body: "no account confirmed".into(),
+            notify: true,
             confirmed: true,
             done,
         })
@@ -2976,6 +3575,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
                 room: at_b,
             },
             body: reply.clone().into(),
+            notify: true,
             confirmed: true,
             done,
         })
@@ -3171,6 +3771,7 @@ async fn key_pool_asks_again_when_another_account_receives_the_key() {
             room: at_s,
             user: Invitee(a.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;

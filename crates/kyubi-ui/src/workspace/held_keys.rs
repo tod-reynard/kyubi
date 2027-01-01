@@ -28,16 +28,19 @@ use super::{
     account_connection_actions as connection, account_deed_actions as deed,
     account_removal_actions as removal, acting_actions as moderate,
     attachment_review_actions as review, broadcast_actions as broadcast,
-    context_menu_actions as menu, device_rename_actions as rename, emoji_picker_actions as emoji,
-    file_facts_actions as facts, forward_actions as forward, invite_actions as invite,
-    link_actions as link, manage_actions as manage, media_actions as media,
-    media_viewer_actions as viewer, members_actions as members,
+    button_form_actions as form, buttons_actions as buttons, context_menu_actions as menu,
+    create_join_actions as create, device_rename_actions as rename, emoji_picker_actions as emoji,
+    file_facts_actions as facts, forward_actions as forward, identity_actions as identity,
+    invite_actions as invite, link_actions as link, manage_actions as manage,
+    media_actions as media, media_viewer_actions as viewer, members_actions as members,
     membership_actions::leave_question as leave, message_edit_actions as edits,
-    poll_dialog_actions as poll, quiet_actions as quiet, report_dialog_actions as report,
-    room_commands_actions as rooms, unsent_actions as unsent, verification_actions as verification,
+    person_actions as person, poll_dialog_actions as poll, quiet_actions as quiet,
+    report_dialog_actions as report, room_commands_actions as rooms, unsent_actions as unsent,
+    verification_actions as verification,
 };
-use crate::accounts::{self, composer, paste, pooled_row, send_as};
+use crate::accounts::{self, composer, long_message, paste, pooled_row, send_as};
 use crate::actions::{palette, switcher};
+use crate::settings_editor;
 
 /// The actions of the spaces module that answer a question, which this crate
 /// knows by name.
@@ -135,6 +138,23 @@ impl HeldKeys {
     }
 }
 
+/// Presses `escape` once the key that is down has been dealt with, which
+/// stays the one that is held.
+pub(super) fn press_escape(held: &Rc<RefCell<HeldKeys>>, window: &mut Window, cx: &mut App) {
+    let held = Rc::clone(held);
+    window.defer(cx, move |window, cx| {
+        let Ok(escape) = Keystroke::parse("escape") else {
+            return;
+        };
+        let down = held.borrow().down.clone();
+        let _taken = window.dispatch_keystroke(escape, cx);
+        let mut held = held.borrow_mut();
+        held.down = down;
+        // No release of `escape` will come.
+        held.spent = None;
+    });
+}
+
 /// Whether `key` ends the sequence that `window` waits to complete, with no
 /// binding for it.
 fn ends_a_sequence(event: &KeystrokeEvent, window: &Window, cx: &App) -> bool {
@@ -164,7 +184,10 @@ fn once_a_press(action: &dyn Action) -> bool {
         || name == BROADCAST
         || [
             accounts::React::name_for_type(),
+            accounts::QuickReact::name_for_type(),
             accounts::ToggleNthReaction::name_for_type(),
+            buttons::PressButton::name_for_type(),
+            form::Send::name_for_type(),
             accounts::PickReaction::name_for_type(),
             accounts::Reply::name_for_type(),
             accounts::Quote::name_for_type(),
@@ -174,6 +197,8 @@ fn once_a_press(action: &dyn Action) -> bool {
             accounts::MentionSender::name_for_type(),
             pooled_row::Continue::name_for_type(),
             send_as::Confirm::name_for_type(),
+            long_message::SendAsFile::name_for_type(),
+            long_message::SendAsMessage::name_for_type(),
             paste::Confirm::name_for_type(),
             palette::Confirm::name_for_type(),
             switcher::Open::name_for_type(),
@@ -184,6 +209,9 @@ fn once_a_press(action: &dyn Action) -> bool {
             menu::Open::name_for_type(),
             quiet::Confirm::name_for_type(),
             link::Confirm::name_for_type(),
+            link::OpenWith::name_for_type(),
+            link::ToggleRemember::name_for_type(),
+            link::NextScope::name_for_type(),
             edits::Confirm::name_for_type(),
             edits::EditMessage::name_for_type(),
             edits::DeleteMessage::name_for_type(),
@@ -191,8 +219,12 @@ fn once_a_press(action: &dyn Action) -> bool {
             forward::Send::name_for_type(),
             unsent::SendAgain::name_for_type(),
             unsent::GiveUp::name_for_type(),
+            identity::VerifyIdentity::name_for_type(),
+            identity::AcceptIdentity::name_for_type(),
             report::Send::name_for_type(),
             invite::Send::name_for_type(),
+            create::Submit::name_for_type(),
+            person::StartChat::name_for_type(),
             poll::Send::name_for_type(),
             media::Save::name_for_type(),
             media::Open::name_for_type(),
@@ -200,15 +232,24 @@ fn once_a_press(action: &dyn Action) -> bool {
             facts::HideWarning::name_for_type(),
             facts::TellSender::name_for_type(),
             facts::ShowExposed::name_for_type(),
+            facts::CheckOlderPhotos::name_for_type(),
+            facts::StopCheckingPhotos::name_for_type(),
             viewer::Save::name_for_type(),
             viewer::ToggleSource::name_for_type(),
             viewer::CopyText::name_for_type(),
+            viewer::TogglePlay::name_for_type(),
+            viewer::ToggleMute::name_for_type(),
             review::Send::name_for_type(),
             review::SendToRooms::name_for_type(),
             broadcast::Send::name_for_type(),
             broadcast::Confirm::name_for_type(),
             members::StartDm::name_for_type(),
+            person::StartChat::name_for_type(),
+            person::BlockHere::name_for_type(),
+            person::BlockForAll::name_for_type(),
+            person::BlockForOthers::name_for_type(),
             verification::Confirm::name_for_type(),
+            verification::NoteIdentity::name_for_type(),
             verification::ConfirmQuestion::name_for_type(),
             verification::SubmitResetPassword::name_for_type(),
             verification::ResetApproved::name_for_type(),
@@ -224,12 +265,23 @@ fn once_a_press(action: &dyn Action) -> bool {
             rename::Continue::name_for_type(),
             rename::Submit::name_for_type(),
             rename::SendAnyway::name_for_type(),
+            rename::ConfirmRemoval::name_for_type(),
             moderate::Confirm::name_for_type(),
+            super::deleting::actions::Confirm::name_for_type(),
+            super::knocking_actions::question::Confirm::name_for_type(),
+            super::share_history::actions::Confirm::name_for_type(),
             leave::Confirm::name_for_type(),
             rooms::Confirm::name_for_type(),
             manage::Save::name_for_type(),
             manage::Confirm::name_for_type(),
             super::room_settings_actions::ConfirmReset::name_for_type(),
+            // The key that opened a link to a setting holds on over it
+            // (D710).
+            super::rich_rows::actions::OpenLink::name_for_type(),
+            settings_editor::Edit::name_for_type(),
+            settings_editor::Apply::name_for_type(),
+            settings_editor::Reset::name_for_type(),
+            settings_editor::OpenFile::name_for_type(),
         ]
         .contains(&name)
 }

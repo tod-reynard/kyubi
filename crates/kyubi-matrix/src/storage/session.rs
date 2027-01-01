@@ -107,8 +107,8 @@ pub fn session_path(data_dir: &Path, acct: AcctId) -> PathBuf {
 
 /// Stores `session` in the keyring, or, when the keyring refuses it as too
 /// large, in `session.enc` sealed under `key`; then removes the copy in the
-/// other place, so only one exists. Called after login and after every
-/// token refresh.
+/// other place, so only one exists, but in the week after the keys came back
+/// from a passphrase. Called after login and after every token refresh.
 ///
 /// # Errors
 ///
@@ -133,6 +133,18 @@ pub fn persist(
         _ => CorePlace::Keyring,
     };
     match (place, written) {
+        // While the key file of a passphrase is kept, because the keyring may
+        // forget (D634), so is the session it would open.
+        (CorePlace::Keyring, Ok(()))
+            if data_dir
+                .join(super::key_move::OLD_KEYS_FILE)
+                .try_exists()
+                .unwrap_or(false) =>
+        {
+            write_sealed(&file, key.as_bytes(), Purpose::Session, &bytes)
+                .map_err(SessionError::Seal)?;
+            Ok(SessionPlace::Keyring)
+        }
         (CorePlace::Keyring, Ok(())) => {
             match std::fs::remove_file(&file) {
                 Ok(()) => {}

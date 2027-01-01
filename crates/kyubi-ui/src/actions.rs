@@ -75,10 +75,14 @@ actions!(
         Shorter,
         /// Make the focused group taller.
         Taller,
+        /// Activate the last tab, however many there are.
+        LastTab,
         /// Activate the next tab.
         NextTab,
         /// Activate the previous tab.
         PrevTab,
+        /// List the tabs of the group, to go to one of them.
+        ListTabs,
     ]
 );
 
@@ -241,6 +245,56 @@ pub mod appearance {
         /// Which contrast.
         pub contrast: Contrast,
     }
+
+    /// Use a theme, one that comes with Kyubi or one of your own, by saving
+    /// `appearance.theme` in the settings file of the window's profile.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = appearance)]
+    pub struct SelectTheme {
+        /// The name of the theme's folder.
+        pub theme: String,
+    }
+
+    gpui::actions!(
+        appearance,
+        [
+            /// Use Kyubi's own theme, and take no colours from another.
+            UseKyubiTheme,
+            /// Remove the colours of your own from the settings of the window's profile.
+            RemoveOwnColours,
+            /// Open the folder your own themes are in, and make it if there is none.
+            OpenThemesFolder,
+            /// Read your own themes again.
+            ReloadThemes,
+            /// Use the fonts that the theme brings, now and whenever a theme has the same files.
+            UseThemeFonts,
+            /// Draw in Kyubi's own fonts in place of those that the theme brings.
+            KeepOwnFonts,
+        ]
+    );
+}
+
+/// The answers to the question about a link from outside Kyubi (D711).
+pub mod link_question {
+    gpui::actions!(
+        link_question,
+        [
+            /// Go to the question about a link that came from outside Kyubi.
+            GoTo,
+            /// Choose the next answer to it.
+            Next,
+            /// Choose the answer before.
+            Prev,
+            /// Give the chosen answer.
+            Confirm,
+            /// Open nothing.
+            Dismiss,
+            /// Scroll a long link down.
+            ScrollDown,
+            /// Scroll a long link up.
+            ScrollUp,
+        ]
+    );
 }
 
 /// The profiles' actions (D240): which one the window shows, and which are
@@ -263,15 +317,42 @@ pub mod profile {
             UnloadSelected,
             /// Rename the profile selected in the switcher.
             RenameSelected,
+            /// Ask what becomes of the accounts of the profile selected in the switcher, then delete it.
+            DeleteSelected,
+            /// Delete the profile although accounts to be signed out may lose their encrypted history.
+            ConfirmKeyLoss,
+            /// Connect the profile selected in the switcher, which waits, now.
+            ConnectSelectedNow,
         ]
     );
 
-    /// Show a profile, connecting its accounts if it is not connected.
-    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    /// Show a profile, connecting its accounts if it is not connected. Where
+    /// one that never runs together with it is connected, ask first.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = profile)]
     pub struct Switch {
         /// The profile's name, as its settings directory has it.
         pub name: String,
+        /// The names of the profiles that may be disconnected for it, where
+        /// they never run together with it; it then connects after a random
+        /// wait.
+        #[serde(default)]
+        pub disconnect: Vec<String>,
+    }
+
+    /// Connect a profile that waits for its time without the rest of its
+    /// wait. It never connects one while another that is kept apart from it
+    /// runs.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = profile)]
+    pub struct ConnectNow {
+        /// The profile's name; none for the one that waits.
+        #[serde(default)]
+        pub name: Option<String>,
+        /// Whether what this gives away was read; without it, Kyubi says so
+        /// and asks.
+        #[serde(default)]
+        pub agreed: bool,
     }
 
     /// Disconnect a profile: its accounts stop and its stores close. While
@@ -310,8 +391,18 @@ pub mod profile {
         pub new: Option<String>,
     }
 
-    /// Change what a profile is called; its name on disk stays. With no
-    /// label, ask for one.
+    /// Delete a profile, once it is chosen for each of its accounts whether
+    /// it moves to another profile or is signed out and removed: this asks.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = profile)]
+    pub struct Delete {
+        /// The profile's name; none for the one shown.
+        #[serde(default)]
+        pub name: Option<String>,
+    }
+
+    /// Rename a profile, its settings folder included; one that is connected
+    /// disconnects for it and connects again. With no label, ask for one.
     #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = profile)]
     pub struct Rename {
@@ -338,6 +429,8 @@ pub mod palette {
             SelectNext,
             /// Select the previous entry.
             SelectPrev,
+            /// Put the keyboard in the filter of a new tab, from its list.
+            FocusFilter,
             /// Run the selected action.
             Confirm,
         ]
@@ -368,12 +461,20 @@ actions!(
     [
         /// Quit kyubi.
         Quit,
+        /// Lock kyubi until the passphrase is entered: it ends and starts
+        /// again.
+        Lock,
+        /// Do what `escape` does where the keyboard is. On a key that copies
+        /// too, what is there to copy is copied first.
+        Escape,
         /// Zoom in: draw everything in the window one step larger.
         ZoomIn,
         /// Zoom out: draw everything in the window one step smaller.
         ZoomOut,
         /// Reset the zoom to 100 %.
         ResetZoom,
+        /// Give the window the whole screen, or take it back.
+        ToggleFullScreen,
     ]
 );
 
@@ -419,9 +520,9 @@ pub struct FocusGroup {
     pub group: usize,
 }
 
-/// The actions on one panel: keeping a preview (D99), closing a panel by
-/// its number (D160) and dropping a
-/// dragged panel, room (D100) or group (D102).
+/// The actions on one panel: keeping a preview (D99), pinning a tab (D963),
+/// closing a panel by its number (D160) and dropping a dragged panel, room
+/// (D100) or group (D102).
 pub mod panel {
     use gpui::Action;
     use schemars::JsonSchema;
@@ -435,6 +536,17 @@ pub mod panel {
         /// The panel's number, as in its `kyubi.panel.<view>.<p>` ID. The
         /// focused panel when absent, or the navigator's preview while the
         /// navigator has focus.
+        #[serde(default)]
+        pub panel: Option<u64>,
+    }
+
+    /// Pin a tab, or unpin it (D963): it stands first in its group, shows
+    /// its icon only, and stays when others close.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = panel)]
+    pub struct TogglePin {
+        /// The panel's number, as in `KeepOpen`. The focused panel when
+        /// absent.
         #[serde(default)]
         pub panel: Option<u64>,
     }

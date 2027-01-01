@@ -11,7 +11,9 @@ use std::sync::Arc;
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
-use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_core::settings::{
+    Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph, System,
+};
 use kyubi_settings::accounts::MemoryVault;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::read::Severity;
@@ -28,7 +30,7 @@ const ROOM: &str = "!r:example.org";
 const TOR: &str = "network.require_tor";
 const CAPTURE: &str = "privacy.screen_capture.exclude";
 const AUTOLOAD: &str = "privacy.media.autoload";
-const RECEIPTS: &str = "privacy.receipts.public";
+const TYPING: &str = "privacy.typing.send";
 const SPACE: &str = "!s:example.org";
 
 fn config(test: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -113,6 +115,7 @@ fn in_room(settings: &Settings, key: &str, direct: bool) -> Value {
         place: Place::Room {
             id: ROOM,
             facts: Facts {
+                os: System::Linux,
                 direct,
                 encrypted: false,
                 join_rule: JoinRule::Invite,
@@ -234,6 +237,86 @@ fn a_lost_layer_keeps_its_place() {
     assert!(report.stands_in());
 }
 
+/// Where the core names no safest value, the store says that a value was
+/// lost, for the setting alone, for a whole file and for nothing else.
+#[test]
+fn a_value_that_nothing_stands_in_for_is_lost() {
+    const APART: &str = "privacy.timing.apart";
+    let good = r#"{ "privacy.timing.apart": [["a", "b"]], "network.require_tor": 7 }"#;
+    let one = r#"{ "privacy.timing.apart": 7, "network.require_tor": true }"#;
+    for (text, lost) in [(good, false), (one, true), ("{", true), ("{}", false)] {
+        let dir = config("lost", &[("settings.jsonc", text)]);
+        let settings = load(&dir);
+        let stack = settings.stack(&account()).expect("a stack");
+        assert_eq!(stack.is_lost(APART), lost, "{text}");
+        assert!(!stack.is_lost(TOR), "{text}: a value stands in for it");
+    }
+    // A profile's file can't set it, so nothing of it is lost with that.
+    let files = [
+        ("settings.jsonc", good),
+        ("profiles/work/settings.jsonc", "{"),
+    ];
+    let settings = load(&config("lost_elsewhere", &files));
+    assert!(!settings.stack(&account()).expect("a stack").is_lost(APART));
+}
+
+/// What the accounts delete by has no answer where a file may have set it and
+/// could not be read: neither the default nor a broader layer's value stands in,
+/// since what those had deleted would not come back with the file (D894).
+#[test]
+fn nothing_answers_for_a_lost_setting_that_deletes() {
+    const KEYS: [&str; 3] = ["search.history", "search.delete_after", "search.max_disk"];
+    let keys = KEYS.map(ToOwned::to_owned);
+    let facts = Facts {
+        os: System::Linux,
+        direct: false,
+        encrypted: false,
+        join_rule: JoinRule::Invite,
+        membership: Membership::Join,
+        low_priority: false,
+        favourite: false,
+        thread: false,
+    };
+    let answers = |test: &str, files: &[(&str, &str)]| {
+        let mut settings = load(&config(test, files));
+        settings
+            .set_rooms(ACCT, RoomsText::Text("{}".to_owned()))
+            .expect("the store takes it");
+        let graph = SpaceGraph { rooms: Vec::new() };
+        let of_account = settings.account_values(ACCT, &keys);
+        let of_room = KEYS.map(|key| {
+            let mut found = settings.in_rooms(ACCT, &[(ROOM, facts)], &graph, key);
+            found.remove(0).map(|found| found.value)
+        });
+        assert_eq!(of_account, of_room, "{test}");
+        of_room
+    };
+    let good = r#"{ "search.delete_after": "30-days", "search.max_disk": 50 }"#;
+    let read = [json!("ask"), json!("30-days"), json!(50)].map(Some);
+    let profile = "profiles/work/settings.jsonc";
+    assert_eq!(answers("deletes-read", &[(profile, good)]), read);
+    assert_eq!(
+        answers("deletes-lost", &[(profile, "{")]),
+        [None, None, None]
+    );
+    let files = [("settings.jsonc", "{"), (profile, good)];
+    assert_eq!(answers("deletes-above", &files), [None, None, None]);
+    let one = r#"{ "search.delete_after": 30, "search.max_disk": 50 }"#;
+    let one = answers("deletes-one", &[(profile, one)]);
+    assert_eq!(one, [Some(json!("ask")), None, Some(json!(50))]);
+
+    // What the room itself says may be lost alone.
+    let mut settings = load(&config("deletes-room", &[(profile, good)]));
+    settings
+        .set_rooms(ACCT, RoomsText::Unread)
+        .expect("the store takes it");
+    let graph = SpaceGraph { rooms: Vec::new() };
+    assert_eq!(
+        settings.room_values(ACCT, ROOM, facts, &graph, &keys),
+        [None, None, Some(json!(50))]
+    );
+}
+
 /// One setting that cannot be read counts as the safest in its own layer,
 /// and the settings beside it keep their values.
 #[test]
@@ -252,12 +335,12 @@ fn a_key_that_cannot_be_read_counts_as_the_safest() {
             test,
             &[(
                 "profiles/work/settings.jsonc",
-                &format!(r#"{{ {tor}, "privacy.receipts.public": true }}"#),
+                &format!(r#"{{ {tor}, "privacy.typing.send": true }}"#),
             )],
         );
         let settings = load(&dir);
         assert_eq!(value(&settings, TOR), json!(true), "{test}");
-        assert_eq!(value(&settings, RECEIPTS), json!(true), "{test}");
+        assert_eq!(value(&settings, TYPING), json!(true), "{test}");
     }
     // An account may not require Tor, so what its file says of it was never
     // in force; nor was a setting no kyubi has.
@@ -396,18 +479,14 @@ fn a_lost_base_profile_counts_as_the_safest() {
         write(
             &dir,
             &format!("profiles/{name}/settings.jsonc"),
-            &format!(r#"{{ "extends": "{base}", "privacy.receipts.public": true }}"#),
+            &format!(r#"{{ "extends": "{base}", "privacy.typing.send": true }}"#),
         );
     }
     write(&dir, "profiles/i/settings.jsonc", "{}");
     let settings = load(&dir);
     assert_eq!(settings.profile_chain("work").len(), 8);
     assert_eq!(value(&settings, TOR), json!(true));
-    assert_eq!(
-        value(&settings, RECEIPTS),
-        json!(true),
-        "above the lost base"
-    );
+    assert_eq!(value(&settings, TYPING), json!(true), "above the lost base");
     let eight = Context::Window { profile: "b" };
     assert_eq!(inspect(&settings, &eight, TOR).value, json!(false));
 }
@@ -417,15 +496,12 @@ fn a_lost_base_profile_counts_as_the_safest() {
 #[test]
 fn a_file_that_stops_parsing_keeps_its_last_good_values() {
     let file = "profiles/work/settings.jsonc";
-    let dir = config(
-        "reload",
-        &[(file, r#"{ "privacy.receipts.public": true }"#)],
-    );
+    let dir = config("reload", &[(file, r#"{ "privacy.typing.send": true }"#)]);
     let mut settings = load(&dir);
     for broken in ["{", "{ \"privacy"] {
         write(&dir, file, broken);
         settings.reload().expect("reloads");
-        assert_eq!(value(&settings, RECEIPTS), json!(true));
+        assert_eq!(value(&settings, TYPING), json!(true));
         assert_eq!(value(&settings, TOR), json!(false));
         assert_eq!(settings.unread_files().count(), 0);
     }
@@ -490,6 +566,7 @@ fn under_space(settings: &Settings, key: &str, space_itself: bool) -> Value {
         ],
     };
     let facts = Facts {
+        os: System::Linux,
         direct: false,
         encrypted: false,
         join_rule: JoinRule::Invite,
@@ -677,13 +754,13 @@ fn a_name_that_leads_to_no_file_counts_as_the_safest() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::symlink;
-        let tor = r#"{ "network.require_tor": true, "privacy.receipts.public": true }"#;
+        let tor = r#"{ "network.require_tor": true, "privacy.typing.send": true }"#;
         let dir = config("links", &[("elsewhere/settings.jsonc", tor)]);
         std::fs::create_dir_all(dir.join("profiles")).expect("a directory");
         symlink(dir.join("elsewhere"), dir.join("profiles/work")).expect("a link");
         let settings = load(&dir);
         assert_eq!(value(&settings, TOR), json!(true));
-        assert_eq!(value(&settings, RECEIPTS), json!(true), "it is read");
+        assert_eq!(value(&settings, TYPING), json!(true), "it is read");
         assert_eq!(settings.unread_files().count(), 0);
 
         let dir = config("link-gone", &[("settings.jsonc", "{}")]);
@@ -711,14 +788,15 @@ fn a_lost_ipv4_only_counts_as_on() {
     }
 }
 
-/// A key whose setting is gone, as `features.spaces` is since D650, is
+/// A key whose setting is gone, as the switches of finished features are
+/// since D651, is
 /// unknown and was never in force: each file that still holds it, one
 /// room's sealed file included, draws a warning and is read as if the key
 /// were not there. Nothing counts as its safest value for it.
 #[test]
 fn a_setting_that_is_gone_leaves_its_file_readable() {
-    let gone = r#"{ "features.spaces": false, "[dm]": { "features.spaces": false } }"#;
-    let toml = "[features]\nspaces = false\n";
+    let gone = r#"{ "features.spaces": false, "[dm]": { "features.threads": false } }"#;
+    let toml = "[features]\npins = false\npolls = true\nreporting = false\nbroadcast = false\n";
     let mut settings = load(&config(
         "gone",
         &[
@@ -727,7 +805,7 @@ fn a_setting_that_is_gone_leaves_its_file_readable() {
             ("accounts/acct-a/settings.jsonc", gone),
         ],
     ));
-    let table = json!({ "features.spaces": false });
+    let table = json!({ "features.polls": false });
     let sealed = json!({ "rooms": { ROOM: table }, "spaces": { SPACE: table } });
     settings
         .set_rooms(ACCT, RoomsText::Text(sealed.to_string()))
@@ -750,7 +828,7 @@ fn a_setting_that_is_gone_leaves_its_file_readable() {
     // As where no file holds the key: the defaults, not the safest values.
     let without = load(&config("gone-without", &[("settings.toml", "")]));
     assert_eq!(value(&settings, TOR), json!(false));
-    for key in [TOR, CAPTURE, AUTOLOAD, RECEIPTS] {
+    for key in [TOR, CAPTURE, AUTOLOAD, "privacy.receipts.send"] {
         assert_eq!(value(&settings, key), value(&without, key), "{key}");
         for direct in [false, true] {
             let here = in_room(&settings, key, direct);
@@ -758,5 +836,14 @@ fn a_setting_that_is_gone_leaves_its_file_readable() {
         }
     }
     let stack = settings.stack(&account()).expect("a stack");
-    stack.get("features.spaces").unwrap_err();
+    for id in [
+        "spaces",
+        "threads",
+        "pins",
+        "polls",
+        "reporting",
+        "broadcast",
+    ] {
+        stack.get(&format!("features.{id}")).unwrap_err();
+    }
 }

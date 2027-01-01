@@ -16,6 +16,7 @@ use tokio::sync::mpsc;
 
 use super::{Forward, StateCell};
 use crate::account::ReceiveFrom;
+use crate::account::history::Loads;
 use crate::account::polls::Polls;
 use crate::account::readers::ReadBy;
 use crate::account::rows::Keys;
@@ -61,9 +62,11 @@ async fn the_room_timeline_reports_its_rows_again_when_asked() {
         polls: polls.watch(),
         roots: threads.roots(),
         read_by: ReadBy::new(keys.clone(), None),
+        mention_marks: crate::account::everyone::MentionMarks::default(),
         keys,
         pinned: Mutex::new(Vec::new()),
         sdk_room: fixture.room.clone(),
+        loads: Loads::default(),
         timeline: Arc::downgrade(&fixture.timeline),
         fills: Mutex::default(),
         carried: Mutex::default(),

@@ -1,0 +1,141 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Full Linux end-to-end, OS-level network-leak, and live GUI tiers run after
+# every landing on `master` (and by hand), monitored by `just attention`, so
+# landings stay in the ~6-9 minute range without losing E2E/GUI coverage.
+#
+# Actions are pinned by commit SHA; each comment names the tag the SHA was
+# read from.
+name: ci-e2e
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["docs/**", "*.md", ".agents/**", ".claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_BUILD_WARNINGS: deny
+  CARGO_TERM_COLOR: always
+
+jobs:
+  e2e:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: .github/scripts/linux-deps.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: e2e
+          workspaces: |
+            . -> target
+            tor -> target
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.152
+      - run: just e2e-setup
+      - name: The end-to-end tiers
+        shell: bash
+        run: |
+          just e2e | tee e2e.log
+          for tier in mock real leak tor; do
+            grep -q "^RAN tier=$tier " e2e.log || { echo "the $tier tier did not run" >&2; exit 1; }
+          done
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-logs-${{ github.sha }}
+          path: |
+            target/e2e/artifacts/
+            target/e2e/*.log
+            target/e2e/*.err
+          if-no-files-found: ignore
+          retention-days: 14
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-junit-${{ github.sha }}
+          path: target/e2e/junit/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  leak-os-linux:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: .github/scripts/linux-deps.sh
+      - run: sudo apt-get install -y --no-install-recommends tcpdump strace
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: gui-linux
+          save-if: false
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.152
+      - name: The OS-level leak tier in a network namespace
+        shell: bash
+        run: |
+          sh e2e/harness/leak-os.sh | tee leak-os.log
+          grep -q '^RAN tier=leak-os ' leak-os.log
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: leak-os-linux-${{ github.sha }}
+          path: target/leak/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  gui-linux:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: .github/scripts/linux-deps.sh
+      - name: Install Xvfb, Mesa lavapipe, a D-Bus session and AT-SPI (no Orca)
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-vulkan-drivers dbus-x11 at-spi2-core libglib2.0-bin \
+            fonts-dejavu-core
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: gui-linux
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.152
+      - run: just e2e-setup --no-tor
+      - name: The gui tier in a window under Xvfb
+        shell: bash
+        run: |
+          Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &
+          export DISPLAY=:99
+          export XDG_RUNTIME_DIR=$(mktemp -d) && chmod 700 "$XDG_RUNTIME_DIR"
+          eval "$(dbus-launch --sh-syntax)"
+          /usr/libexec/at-spi-bus-launcher --launch-immediately &
+          sleep 2
+          gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+            --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>'
+          export KYUBI_E2E_WINDOW=shown
+          just e2e --tier gui | tee e2e.log
+          grep -q '^RAN tier=gui' e2e.log
+          just e2e --tier gui-order | tee e2e-order.log
+          grep -q '^RAN tier=gui-order-pool ' e2e-order.log
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gui-linux-junit-${{ github.sha }}
+          path: target/e2e/junit/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: The app's stderr, when a launch failed
+        if: failure()
+        run: |
+          find "${XDG_DATA_HOME:-$HOME/.local/share}/kyubi-ctl" -name launch-stderr.log -exec sh -c 'echo "== $1"; tail -n 60 "$1"' _ {} \; 2>/dev/null || true

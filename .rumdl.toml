@@ -4,7 +4,13 @@
 
 [global]
 # .claude/skills is a generated copy of .agents/skills (`just sync-skills`).
-exclude = [".claude/skills/**", "target/**", "tor/target/**"]
+# The README of matrix-sdk-base is upstream's, kept as published (D1095).
+exclude = [
+  ".claude/skills/**",
+  "crates/matrix-sdk-base/README.md",
+  "target/**",
+  "tor/target/**",
+]
 respect-gitignore = true
 
 [MD013]

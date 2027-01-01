@@ -9,6 +9,8 @@
 
 #[path = "../client.rs"]
 mod client;
+#[path = "../downloads.rs"]
+mod downloads;
 #[path = "../family.rs"]
 mod family;
 #[path = "../gates.rs"]

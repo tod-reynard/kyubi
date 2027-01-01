@@ -39,6 +39,9 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+# A cloud machine has git put the privacy guard in every new repository
+# (scripts/cloud.sh); these are for a moment and commit much.
+os.environ["GIT_TEMPLATE_DIR"] = ""
 
 import attention  # noqa: E402
 import land  # noqa: E402
@@ -52,9 +55,6 @@ app = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(app)
 
 failures: list[str] = []
-# Whether the landings of a test share a CI run (D220) or have one each. What
-# holds for both ways is tested in both.
-together = True
 
 
 def expect(label: str, got: object, want: object) -> None:
@@ -176,14 +176,10 @@ class Sandbox:
         attention.show = lambda _env: print("attention shown")
         land.time.sleep = lambda _seconds: self.on_wait()
         origin_repo.environment = lambda: {"GH_REPO": "owner/name"}
-        args = argparse.Namespace(message=str(self.tmp / "message"),
-                                  first=[first, str(self.tmp / "spec")] if first else None)
+        sys.argv = ["land", "-F", str(self.tmp / "message"), *(("--first", first, str(self.tmp / "spec")) if first else ())]
         text = io.StringIO()
-        with contextlib.redirect_stdout(text), self.second():
-            try:
-                return (land_together if together else land).land_feature(args), text.getvalue()
-            except land.Stop as stop:
-                return stop.status, f"{text.getvalue()}{stop}"
+        with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text), self.second():
+            return land.main(), text.getvalue()
 
 
 @contextlib.contextmanager
@@ -192,6 +188,17 @@ def sandbox():
         # Two sandboxes can hold commits of the same name.
         land_together.SETTLED.clear()
         yield Sandbox(Path(tmp))
+
+
+def test_a_session_link_stays_out() -> None:
+    with sandbox() as box:
+        box.commit("step one", b="b1\n")
+        before = box.git("ls-remote", "origin")
+        for line in ("Claude-Session: https://claude.ai/code/session_x", "See https://claude.ai/code/session_x."):
+            (box.tmp / "message").write_text(f"Land the feature\n\n{line}\n", encoding="utf-8")
+            status, report = box.land()
+            expect("a message with a session link does not land", (status, "account" in report), (2, True))
+        expect("and nothing was pushed", box.git("ls-remote", "origin"), before)
 
 
 def test_landing() -> None:
@@ -230,6 +237,78 @@ def test_failure() -> None:
         expect("a failed gate fails the landing", (status, "gate" in report), (1, True))
         expect("leaves master alone", box.remote("refs/heads/master"), before)
         expect("and frees the lock", box.remote(land.LOCK), "")
+
+
+def test_unanswered() -> None:
+    """GitHub's answers run out while CI checks a feature (B689)."""
+
+    def landing(silent: object, runs: object = None) -> tuple[int, str, float, bool]:
+        """A landing whose CI takes three hours, with a clock that only its
+        waits move. `silent(call, minutes)` says which of gh's calls fail."""
+        with sandbox() as box:
+            box.commit("mine", b="b\n")
+            box.conclusion = ""
+            now, real, judge = [0.0], land.time.monotonic, box.gh
+            minutes = lambda: now[0] / 60
+
+            def on_wait() -> None:
+                now[0] += 300
+                if minutes() >= 180:
+                    box.conclusion = "success"
+
+            def gh(env: object, *args: str) -> object:
+                if silent(args[:2], minutes()):
+                    return None
+                return runs if args[:2] == ("run", "list") and runs is not None else judge(env, *args)
+
+            box.on_wait, box.gh, land.time.monotonic = on_wait, gh, lambda: now[0]  # type: ignore[method-assign]
+            try:
+                status, report = box.land()
+            finally:
+                land.time.monotonic = real
+            box.git("fetch", "-q", "origin")
+            subject = box.git("log", "-1", "--format=%s", "origin/master")
+            return status, report, minutes(), subject == "Land the feature"
+
+    for what, call in (("the list of runs", ("run", "list")), ("the run's jobs", ("run", "view"))):
+        status, _, _, there = landing(lambda args, at, call=call: args == call and at == 30)
+        expect(f"one failed question for {what} does not end a landing", (status, there), (0, True))
+    status, _, _, there = landing(lambda _args, at: at < 60)
+    expect("nor does an hour without an answer from the start", (status, there), (0, True))
+    status, _, _, there = landing(lambda _args, at: 20 <= at < 80 or 90 <= at < 150)
+    expect("nor do two such hours with an answer between", (status, there), (0, True))
+    status, report, after, there = landing(lambda _args, at: at >= 20)
+    expect("a GitHub that never answers again does, and is named", (
+        status, "GitHub has answered nothing" in report, "no CI run appeared" in report, 90 <= after <= 100, there),
+        (1, True, False, True, False))
+    status, report, after, there = landing(lambda _args, _at: False, runs=[])
+    expect("a push without a run still does", (
+        status, "no CI run appeared" in report, after <= 15, there), (1, True, True, False))
+    status, report, after, there = landing(lambda _args, at: at < 30, runs=[])
+    expect("counted from GitHub's first answer", (
+        status, "no CI run appeared" in report, 39 <= after <= 45, there), (1, True, True, False))
+
+
+def test_forgotten_failure() -> None:
+    """A run whose verdict GitHub does not give is asked about again: its
+    culprit would be forgotten (B689)."""
+    with sandbox() as box:
+        box.ask("two", c="c\n")
+        box.commit("mine", b="b\n")
+        land.ROOT = box.clone
+        land_together.fetch()
+        waiting = land_together.requests()
+        tip = land_together.put_on(land.MASTER, waiting[0])
+        box.git("push", "-q", "origin", f"{tip}:refs/heads/tried")
+        box.checked, box.conclusion = [tip], "failure"
+        known: dict[str, frozenset] = {}
+        with contextlib.redirect_stdout(io.StringIO()):
+            land.gh_json = lambda env, *args: None if "--commit" in args else box.gh(env, *args)
+            silent = land_together.failures({}, waiting, known)
+            land.gh_json = box.gh
+            answered = land_together.failures({}, waiting, known)
+        expect("a failed batch is not forgotten when GitHub gives no answer", (silent, answered),
+               ([], [frozenset({waiting[0].who})]))
 
 
 def test_lock() -> None:
@@ -436,9 +515,24 @@ def test_batch() -> None:
             status, sorted(box.git("log", "-3", "--format=%s", "origin/master").split("\n"))),
             (0, ["Land four", "Land three", "Land two"]))
 
+    # So does one of a full batch, which leaves the rest of the line waiting.
+    with sandbox() as box:
+        names = [f"n{number:02}" for number in range(13)]
+        for name in names:
+            box.ask(name, **{name: "x\n"})
+        box.commit("mine", b="b\n")
+        box.bad = lambda files: "b" in files
+        status, _ = box.land()
+        runs = [box.git("log", "--format=%s", f"master..{sha}").split("\n") for sha in dict.fromkeys(box.checked)]
+        expect("a full batch holds twelve, the oldest first after the one that starts it", sorted(runs[0]),
+               sorted(["Land the feature", *(f"Land {name}" for name in names[:11])]))
+        expect("its culprit is alone after four that fail", (status, [len(batch) for batch in runs], len(box.waiting())),
+               (1, [12, 6, 3, 2, 1], 13))
+
 
 def test_place() -> None:
-    """A request that is replaced while it waits keeps its place."""
+    """A request that is replaced while it waits keeps its place, and so does
+    one whose script stopped at a conflict with master (D797)."""
     with sandbox() as box:
         def line() -> list[str]:
             land.ROOT = box.clone
@@ -468,6 +562,52 @@ def test_place() -> None:
         land_together.fetch()
         again("t3/two")
         expect("and so does the next feature of a branch that landed one", line(), ["t3/one", "t3/two"])
+
+
+    # A conflict with master ends the script, and its place is kept (D797).
+    with sandbox() as box:
+        box.commit("mine", a="mine\n")
+        box.move_master(a="theirs\n")
+        status, report = box.land()
+        expect("a conflict with master leaves the request, and says so",
+               (status, box.waiting(), "takes its place in the line" in report), (2, ["t3/work"], True))
+        box.ask("later", d="d\n")
+        box.git("reset", "-q", "--hard", "origin/master")
+        box.commit("mine, refitted", b="b\n")
+        box.conclusion = ""
+        orders = []
+
+        def look() -> None:
+            land_together.fetch()
+            orders.append([r.ref.removeprefix(land_together.REQUESTS) for r in land_together.requests()])
+            box.conclusion = "success"
+
+        box.on_wait = look
+        status, _ = box.land()
+        expect("the refitted feature stands where the first one did, and lands", (status, orders[:1]),
+               (0, [["t3/work", "t3/later"]]))
+
+
+def test_unblocks() -> None:
+    """A repair that says what it unblocks goes before the others that wait
+    (D336)."""
+    with sandbox() as box:
+        box.ask("one", c="c\n")
+        box.ask("in-prose", "Land in-prose\n\nUnblocks-Landings: said\nin the text.\n\nCo-Authored-By: a\n", d="d\n")
+        box.ask("of-nothing", "Land of-nothing\n\nUnblocks-Landings:\n", e="e\n")
+        box.ask("repair", "Land repair\n\nUnblocks-Landings: a flaky test\nCo-Authored-By: a\n", f="f\n")
+        box.commit("mine", b="b\n")
+        land.ROOT = box.clone
+        land_together.fetch()
+        expect("a repair of what stops the others is first, by a filled line among the trailers",
+               [r.ref.removeprefix(land_together.REQUESTS) for r in land_together.requests()],
+               ["t3/repair", "t3/one", "t3/in-prose", "t3/of-nothing"])
+        before = box.remote("refs/heads/master")
+        status, _ = box.land()
+        box.git("fetch", "-q", "origin")
+        expect("and lands after the feature of the script that starts the run", (
+            status, box.git("log", "--reverse", "--format=%s", f"{before}..origin/master").split("\n")),
+            (0, ["Land the feature", "Land repair", "Land one", "Land in-prose", "Land of-nothing"]))
 
 
 def test_prepared() -> None:
@@ -505,6 +645,71 @@ def test_prepared() -> None:
             (0, ["Land three", "Land the feature"]))
         expect("and nothing is merged once that run is over", late, [])
         expect("a conflict in it is told once, when the batch starts", report.count("land/t3/with-two conflicts"), 1)
+
+
+def test_lock_deleted() -> None:
+    """GitHub deletes the lock of a run that failed while a script merges,
+    after it saw the lock and before its push."""
+    with sandbox() as box:
+        holder = box.locked()
+        box.commit("mine", b="b\n")
+        box.checked.append(holder)
+        box.bad = lambda files: "c" in files
+        real, built = land_together.build, []
+
+        def build(*args: object, **more: object) -> object:
+            answer = real(*args, **more)
+            if not built:
+                box.git("push", "-q", "origin", f":{land.LOCK}")
+            built.append(answer[0])
+            return answer
+
+        land_together.build = build
+        try:
+            status, _ = box.land()
+        finally:
+            land_together.build = real
+        expect("a lock that is deleted meanwhile is taken with the commit made for it", (status, len(built)), (0, 1))
+
+
+def test_hurry() -> None:
+    """A script merges a long queue in good time."""
+    with sandbox() as box:
+        box.commit("mine", b="b\n")
+        box.ask("one", c="c\n")
+        box.ask("stale", a="theirs\n")
+        box.ask("two", d="d\n")
+        box.ask("with-one", c="other\n")
+        box.move_master(a="master's\n")
+        land.ROOT = box.clone
+        land_together.fetch()
+        one_, stale, two, with_one = land_together.requests()
+        base = land.out("rev-parse", land.MASTER)
+        real, tried = land_together.merged, []
+
+        def merged(on: str, asked: land_together.Request) -> str:
+            tried.append(asked)
+            return real(on, asked)
+
+        def batch(waiting: list, seconds: float | None = None) -> list:
+            tried.clear()
+            return land_together.build(base, one_, waiting, [], say=lambda _: None, seconds=seconds)[1]
+
+        land_together.merged = merged
+        try:
+            expect("what conflicts stays out of a batch", batch([stale, two, with_one]), [one_, two])
+            expect("what conflicts is tried on the base alone too", tried, [one_, stale, stale, two, with_one, with_one])
+            batch([with_one, stale, two])
+            expect("and what conflicts there is not merged again", stale in tried, False)
+            land_together.SETTLED.clear()
+            batch([two])
+            expect("without time left a batch holds what was merged before", batch([two, with_one], seconds=-1),
+                   [one_, two])
+            expect("and nothing is merged for it", tried, [])
+            land_together.SETTLED.clear()
+            expect("or this landing alone", batch([two, with_one], seconds=-1), [one_])
+        finally:
+            land_together.merged = real
 
 
 def test_batch_of_others() -> None:
@@ -604,7 +809,8 @@ def test_batch_of_others() -> None:
         expect("a withdrawn culprit leaves the others in one run", (status, sizes, box.waiting()),
                (0, [4, 3], ["t3/four", "t3/three"]))
 
-    # A conflict that turns up after a batch failed takes the request back.
+    # A conflict that turns up after a batch failed ends the script and leaves
+    # the request, for the refitted one to take its place (D797).
     with sandbox() as box:
         box.commit("mine", b="b\n")
         box.ask("two", c="c\n")
@@ -618,8 +824,8 @@ def test_batch_of_others() -> None:
 
         box.bad = bad
         status, _ = box.land()
-        expect("a feature that conflicts after its batch failed waits no longer", (status, box.waiting()),
-               (2, ["t3/two"]))
+        expect("a feature that conflicts after its batch failed keeps its request", (status, box.waiting()),
+               (2, ["t3/two", "t3/work"]))
 
     # A withdrawn landing leaves the run, and its script stops.
     with sandbox() as box:
@@ -653,34 +859,6 @@ def test_leases() -> None:
         master = box.remote("refs/heads/master")
         expect("and its own move to master where they cannot be deleted", (
             box.remote(old.ref), box.remote(land.LOCK)), (master, master))
-
-
-def test_last_day() -> None:
-    """From TOGETHER_UNTIL on, a feature lands alone (D220)."""
-    global together
-    now = land.dt.datetime.now(land.dt.timezone.utc)
-    ran = []
-    land.land_feature = lambda _args: ran.append("alone") or 0
-    land_together.land_feature = lambda _args: ran.append("together") or 0
-    sys.argv = ["land", "-F", "message"]
-    for until in (now + land.dt.timedelta(hours=1), now):
-        land.TOGETHER_UNTIL = until
-        land.main()
-    expect("features share a run until the day the owner set, and not after it", ran, ["together", "alone"])
-    importlib.reload(land)
-    importlib.reload(land_together)
-    expect("which is 4 January", str(land.TOGETHER_UNTIL), "2027-01-04 00:00:00+00:00")
-    for together in (True, False):
-        with sandbox() as box:
-            box.commit("mine", b="b\n")
-            box.ask("two", c="c\n")
-            land.TOGETHER_UNTIL = now
-            before = box.remote("refs/heads/master")
-            status, _ = box.land()
-            box.git("fetch", "-q", "origin")
-            expect(f"a script started {'before' if together else 'after'} it takes no other feature along", (
-                status, box.git("log", "--format=%s", f"{before}..origin/master"), box.waiting()),
-                (0, "Land the feature", ["t3/two"]))
 
 
 def test_records() -> None:
@@ -1184,23 +1362,20 @@ def test_local_master() -> None:
             (0, landed, "b2\n", "theirs\n", False))
 
 
-BOTH = (test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits,
-        test_records)
-TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_prepared, test_batch_of_others,
-                                   test_leases, test_last_day, test_shared_entry, test_additions, test_protocol,
-                                   test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
+TESTS = (test_attention, test_landing, test_a_session_link_stays_out, test_local_master, test_failure, test_unanswered,
+         test_lock, test_free, test_refusals, test_two_commits, test_records, test_batch, test_place, test_unblocks,
+         test_prepared, test_lock_deleted, test_hurry, test_batch_of_others, test_forgotten_failure, test_leases,
+         test_shared_entry, test_additions, test_protocol, test_removals, test_install, test_urls)
 
 
 def run(number: int) -> tuple[str, list[str]]:
     """One test's report and failures, in a process of its own: a test puts
     made-up functions into the modules it tests."""
-    global together
-    test, together = TESTS[number]
-    land.TOGETHER_UNTIL = land.dt.datetime.max.replace(tzinfo=land.dt.timezone.utc)
+    test = TESTS[number]
     failures.clear()
     text = io.StringIO()
     with contextlib.redirect_stdout(text):
-        print(f"land-test: {test.__name__}{'' if together else ', one feature a run'}")
+        print(f"land-test: {test.__name__}")
         test()
     return text.getvalue(), list(failures)
 

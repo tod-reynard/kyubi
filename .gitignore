@@ -19,6 +19,9 @@
 .env.local
 .tmp/
 
+# What Python compiles, which holds the paths of the machine it ran on.
+__pycache__/
+
 # Markdown lint cache.
 .rumdl_cache/
 

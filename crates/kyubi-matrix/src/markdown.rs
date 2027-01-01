@@ -42,8 +42,8 @@ use kyubi_core::rich_text::{
 /// as JSON writes them, for the message to go out formatted. The
 /// specification caps an event at 65,536 bytes, and in an encrypted room the
 /// content grows by a third as base64; the rest is left for the event's other
-/// fields.
-pub const MAX_FORMATTED: usize = 44 * 1024;
+/// fields, so that a message with formatting always fits (D670).
+pub const MAX_FORMATTED: usize = 42 * 1024;
 
 /// How often a draft is parsed again to close code blocks where a chat does
 /// ([`Source`]). The ones after that many stay open to the draft's end, as
@@ -69,6 +69,15 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
+    /// Whether it hides text until it is clicked. What a person typed is
+    /// escaped, so that a tag is one of the message's own.
+    #[must_use]
+    pub fn hides(&self) -> bool {
+        self.html
+            .as_deref()
+            .is_some_and(|html| html.contains("<span data-mx-spoiler"))
+    }
+
     /// `text` as it was typed, with no formatting.
     #[must_use]
     pub fn plain(text: &str) -> Self {
@@ -383,7 +392,7 @@ fn compose(root: Node<'_>, source: &Source, stood: &Stood<'_>, draft: &str) -> C
 }
 
 /// How many bytes `text` takes in a JSON string.
-fn json_len(text: &str) -> usize {
+pub(crate) fn json_len(text: &str) -> usize {
     text.bytes()
         .map(|byte| match byte {
             b'"' | b'\\' | b'\n' | b'\r' | b'\t' | 0x08 | 0x0c => 2,
@@ -1056,7 +1065,9 @@ impl Flat {
     }
 }
 
-/// Whether the sanitizer keeps a link to `url`.
+/// Whether the sanitizer keeps a link to `url`, and other clients do. They
+/// may drop the target of an app link (D710), whose scheme the specification
+/// does not list, so one is sent as the text it was typed as.
 fn target_kept(url: &str) -> bool {
     let tokens = [
         HtmlToken::Open {
@@ -1065,7 +1076,10 @@ fn target_kept(url: &str) -> bool {
         },
         HtmlToken::Close,
     ];
-    matches!(kept(&tokens).tokens().first(), Some(RichToken::Open { .. }))
+    matches!(
+        kept(&tokens).tokens().first(),
+        Some(RichToken::Open { kind, .. }) if !matches!(kind, Kind::AppLink { .. })
+    )
 }
 
 /// Whether a link or an image goes out as a link. `<http::Error>` is a path
@@ -1211,7 +1225,7 @@ fn tag(kind: &Kind) -> &'static str {
         Kind::Code { .. } => "code",
         Kind::Superscript => "sup",
         Kind::Subscript => "sub",
-        Kind::Link { .. } | Kind::MatrixLink { .. } => "a",
+        Kind::Link { .. } | Kind::MatrixLink { .. } | Kind::AppLink { .. } => "a",
         Kind::Colour { .. } | Kind::Spoiler { .. } => "span",
     }
 }
@@ -1239,7 +1253,7 @@ fn html(input: &[HtmlToken], rich: &RichText) -> String {
                         escape(&mut out, language);
                         out.push('"');
                     }
-                    Kind::Link { href } | Kind::MatrixLink { href } => {
+                    Kind::Link { href } | Kind::MatrixLink { href } | Kind::AppLink { href } => {
                         out.push_str(" href=\"");
                         escape(&mut out, href);
                         out.push('"');
@@ -1368,7 +1382,11 @@ fn plain_text(input: &[HtmlToken], rich: &RichText, mentions: &BTreeSet<usize>) 
                     lists.pop();
                     out.block();
                 }
-                Some((Kind::Link { href } | Kind::MatrixLink { href }, start, false)) => {
+                Some((
+                    Kind::Link { href } | Kind::MatrixLink { href } | Kind::AppLink { href },
+                    start,
+                    false,
+                )) => {
                     let named = out.text.get(start..).unwrap_or_default().trim();
                     if !href.ends_with(named) || named.is_empty() {
                         out.text(&format!(" ({href})"));
@@ -1401,8 +1419,17 @@ fn plain_text(input: &[HtmlToken], rich: &RichText, mentions: &BTreeSet<usize>) 
 /// each spoiler, or nothing when the sanitizer kept no text. A link to a
 /// person or a room in Matrix is its text alone, as the message shows it.
 pub(crate) fn without_spoilers(html: &str) -> Option<String> {
-    let tokens = crate::html::tokens(html);
-    let rich = kept(&tokens);
+    said(&crate::html::tokens(html))
+}
+
+/// [`without_spoilers`], or nothing where reading `html` costs more than
+/// [`crate::html::tokens_within`] allows.
+pub(crate) fn said_within(html: &str, most: usize, until: std::time::Instant) -> Option<String> {
+    said(&crate::html::tokens_within(html, most, until)?)
+}
+
+fn said(tokens: &[HtmlToken]) -> Option<String> {
+    let rich = kept(tokens);
     let mentions = rich.tokens().iter().filter_map(|token| match token {
         RichToken::Open {
             kind: Kind::MatrixLink { .. },
@@ -1410,7 +1437,7 @@ pub(crate) fn without_spoilers(html: &str) -> Option<String> {
         } => Some(*source),
         _ => None,
     });
-    let text = plain_text(&tokens, &rich, &mentions.collect());
+    let text = plain_text(tokens, &rich, &mentions.collect());
     (!text.is_empty()).then_some(text)
 }
 

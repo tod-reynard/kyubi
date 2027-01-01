@@ -1,7 +1,7 @@
 # Audit: Fable's second look at the high-stakes specifications
 
 Dated 2026-12-19. Read at `3541d61e7`, whose tree landed on `master` as
-`0c26abd4c`. A dated record like the research records: it is not
+`92226de02`. A dated record like the research records: it is not
 maintained, and later work cites it rather than editing it. What became
 of a finding is in [TODO.md](../../TODO.md),
 [open-questions.md](../open-questions.md) and

@@ -28,6 +28,7 @@ use gpui::{
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::command_search::{Command, command_order};
+use kyubi_settings::groups::KeymapPreset;
 
 use crate::a11y::Pressable as _;
 use crate::accounts::Text;
@@ -35,15 +36,20 @@ use crate::actions::{self, RegionArg, Side};
 use crate::assets::{Icon, icon};
 use crate::features::{self, PaletteOffer};
 use crate::live_region;
-use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
+use crate::theme::{
+    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, row_height, scaled, shape::Depth as _, spaced,
+};
 use crate::workspace::Workspace;
+use crate::workspace::buttons_actions::PressButton;
 use crate::workspace::forward::{Tick, actions as forward};
 use crate::workspace::key_tip::key_cap;
 use crate::workspace::switcher::{Destination, How, Places};
 use catalogue::Row;
 
 /// The height of an entry, at the interface's own size.
-const ROW_HEIGHT: f32 = 28.;
+fn entry_height() -> f32 {
+    row_height(28., 18.)
+}
 
 /// How many entries are in view at once; the list scrolls to the others.
 const IN_VIEW: f32 = 12.;
@@ -219,6 +225,8 @@ pub struct Offer {
     pub profiles: Vec<(String, String)>,
     /// The layouts the profile saved, by name (D480).
     pub layouts: Vec<String>,
+    /// The themes that are not chosen, by id and by what they are called.
+    pub themes: Vec<(String, String)>,
     /// Whether a layout was replaced, which can come back.
     pub replaced: bool,
     /// The places it lists; empty for the actions and the reactions.
@@ -227,6 +235,10 @@ pub struct Offer {
     pub accounts: Vec<(usize, Text)>,
     /// Those of them that can have a new Tor circuit.
     pub over_tor: Vec<usize>,
+    /// Those of them that can be paused.
+    pub pausable: Vec<usize>,
+    /// Those of them that rest, and can be connected.
+    pub resting: Vec<usize>,
     /// The one of them the navigator browses.
     pub browsed: usize,
     /// Whether the focused panel, or the selection in it, names an account.
@@ -266,14 +278,31 @@ pub struct Offer {
     /// Whether the focused panel or the navigator's selection is of a room,
     /// which can be muted (D340).
     pub mutable: bool,
+    /// Whether `@room` counts as a mention in that room.
+    pub everyone_counts: bool,
     /// Whether the navigator shows a space's tab.
     pub on_space: bool,
+    /// Whether a space that is not on the space rail is selected in the
+    /// navigator's list.
+    pub pinnable: bool,
+    /// Whether the shown space can move up, and down, on the space rail.
+    pub space_steps: [bool; 2],
+    /// Whether the browsed account can move left, and right, on the account
+    /// rail.
+    pub account_steps: [bool; 2],
+    /// Whether the focused navigator has a space selected.
+    pub space_selected: bool,
     /// Whether that room is muted for a while.
     pub muted: bool,
     /// The accounts that are muted for a while, by their position from 1.
     pub muted_accounts: Vec<usize>,
     /// The reactions the focused timeline's selected message has.
     pub reactions: Vec<String>,
+    /// The buttons a bot put under the selected message, by what they are
+    /// called.
+    pub buttons: Vec<(PressButton, Text)>,
+    /// The user's own quick reactions there: each one's place and name.
+    pub quick_reactions: Vec<(usize, String)>,
     /// Whether an invite of the focused timeline's room failed and waits
     /// for a choice.
     pub failed_invite: bool,
@@ -295,10 +324,13 @@ impl Offer {
             listing: Listing::Actions,
             query: None,
             layouts: Vec::new(),
+            themes: vec![("kyubi".to_owned(), "Kyubi".to_owned())],
             replaced: true,
             places: Places::default(),
             accounts: Vec::new(),
             over_tor: Vec::new(),
+            pausable: Vec::new(),
+            resting: Vec::new(),
             browsed: 0,
             account_known: true,
             spaces: Vec::new(),
@@ -316,10 +348,17 @@ impl Offer {
             room: true,
             message: true,
             mutable: true,
+            everyone_counts: true,
             on_space: true,
+            pinnable: true,
+            space_steps: [true; 2],
+            account_steps: [true; 2],
+            space_selected: true,
             muted: true,
             muted_accounts: Vec::new(),
             reactions: Vec::new(),
+            buttons: Vec::new(),
+            quick_reactions: Vec::new(),
             failed_invite: true,
             status_bar: kyubi_settings::groups::StatusBar::default(),
             own_settings: [true; 2],
@@ -659,12 +698,9 @@ impl Palette {
         self.select(0, cx);
     }
 
-    /// With Vim's keys everywhere, the listed entry that Vim calls `typed`.
+    /// In the `vim` preset, the listed entry that Vim calls `typed`.
     fn vim_named(&self, typed: &str, cx: &App) -> Option<usize> {
-        if !cx
-            .try_global::<crate::workspace::VimEverywhere>()
-            .is_some_and(|e| e.0)
-        {
+        if crate::keymap::preset(cx) != KeymapPreset::Vim {
             return None;
         }
         let (action, _) = catalogue::VIM_NAMES
@@ -807,7 +843,7 @@ impl Palette {
                 });
             })
             .w_full()
-            .h(scaled(ROW_HEIGHT))
+            .h(scaled(entry_height()))
             .flex()
             .flex_row()
             .items_center()
@@ -926,9 +962,9 @@ impl Palette {
             .gap_x(scaled(14.))
             .gap_y(scaled(4.))
             .px(scaled(9.))
-            .pt(scaled(6.))
-            .pb(scaled(2.))
-            .border_t_1()
+            .pt(spaced(6.))
+            .pb(spaced(2.))
+            .border_t(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(11.))
             .text_color(t.text_muted)
@@ -1039,7 +1075,7 @@ impl Render for Palette {
         // Its own height rather than `ListSizingBehavior::Infer` under a
         // maximum: a box around an inferred list is as tall as every entry
         // (B116). It gives way in a window too short for it.
-        .h(scaled(ROW_HEIGHT * in_view))
+        .h(scaled(entry_height() * in_view))
         .min_h_0();
         // Said rather than leaving the list empty.
         let nothing = (listed == 0).then(|| {
@@ -1048,7 +1084,7 @@ impl Render for Palette {
                 .role(Role::Status)
                 .aria_label(NOTHING)
                 .px(scaled(9.))
-                .py(scaled(5.))
+                .py(spaced(5.))
                 .text_color(t.text_muted)
                 .child(NOTHING)
         });
@@ -1096,10 +1132,10 @@ impl Render for Palette {
             .gap(scaled(6.))
             .p(scaled(7.))
             .bg(t.overlay)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .rounded(RADIUS_OVERLAY)
-            .shadow_lg()
+            .floats()
             .occlude()
             // A press outside closes the palette, as `escape` does, and then
             // acts where it fell. Left open, the palette would hold the keys
@@ -1160,7 +1196,7 @@ impl Render for Palette {
                     .flex_row()
                     .items_center()
                     .gap(scaled(9.))
-                    .border_b_1()
+                    .border_b(OUTLINE)
                     .border_color(t.divider)
                     .child(icon(Icon::Search, 14.).text_color(t.text_muted))
                     .child(div().flex_1().child(Input::new(&self.input))),

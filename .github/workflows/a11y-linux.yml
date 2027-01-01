@@ -11,6 +11,8 @@
 # it, so master's push does not repeat it (D93).
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
+# In a new GitHub repository it exists only once a push to master has changed
+# this file (`just github-setup` says which are missing).
 name: a11y-linux
 
 on:

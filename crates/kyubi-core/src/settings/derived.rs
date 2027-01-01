@@ -35,7 +35,7 @@ verus! {
 pub const REQUIRE_TOR: &str = "network.require_tor";
 
 /// The key of the setting that turns calls on.
-pub const CALLS: &str = "features.calls";
+pub const CALLS: &str = "calls.enabled";
 
 /// The key of the derived policy layer: a plain policy layer whose source is
 /// `Derived`, the highest of the three policy sources (SR-4).
@@ -95,7 +95,7 @@ pub open spec fn spec_derived_policy(
 ///
 /// It holds `network.require_tor = true` exactly when the environment facts
 /// classify as Tails or Whonix and `detect_environment` is true, and
-/// `features.calls = false` exactly when `account` is `tor`, `tor-external`
+/// `calls.enabled = false` exactly when `account` is `tor`, `tor-external`
 /// or `proxy` (D48). Each value is the safe end of its key's safety order, so
 /// adding the layer can only make a result safer. The result depends on the
 /// three inputs alone: `account` is `None` for a context without an account.
@@ -148,7 +148,7 @@ pub proof fn lemma_sr15_tor_is_required_on_the_system_in_force(
 }
 
 /// SR-15. What the derived policy layer holds: `network.require_tor = true`
-/// exactly when Tor is required, `features.calls = false` exactly when calls
+/// exactly when Tor is required, `calls.enabled = false` exactly when calls
 /// are off, and no other key.
 pub proof fn lemma_sr15_derived_policy_holds_exactly_its_rules(
     env: EnvFindings,
@@ -182,7 +182,7 @@ pub proof fn lemma_sr15_derived_policy_holds_exactly_its_rules(
 
 /// SR-15. Every value of the derived policy layer is the safe end of its
 /// key's safety order: `network.require_tor` is ordered `true ⊑ false` and
-/// `features.calls` has `safe = false`.
+/// `calls.enabled` has `safe = false`.
 pub proof fn lemma_sr15_derived_values_are_safe_ends(
     env: EnvFindings,
     detect_environment: bool,

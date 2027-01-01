@@ -1,7 +1,7 @@
 # Kyubi design specification
 
 This directory holds Kyubi's **living design specification**: brand
-assets, canonical theme files, chrome and avatar rules, a token showcase
+assets, theme files, chrome and avatar rules, a token showcase
 ([index.html](index.html)), and an interactive offline workspace mockup
 ([mockups/workspace.html](mockups/workspace.html)).
 
@@ -83,16 +83,18 @@ name, icon URL, device display name, or custom User-Agent over the wire.
 
 ## Colour tokens and built-in themes
 
-Canonical theme definitions live in [themes/](themes/):
+Kyubi's own colours are in its
+[theme.toml](../../crates/kyubi-ui/assets/themes/kyubi/theme.toml), the
+file the app itself reads ([D880](../architecture.md#decision-records)).
+Its `light` and `dark` schemes are held to WCAG 2.2 AA (`>= 4.5:1` text,
+`>= 3.0:1` UI) and the two high-contrast ones to AAA (`>= 7.0:1` text,
+`>= 4.5:1` UI). The ports of other themes are beside it. Two sketches
+stay in [themes/](themes/):
 
-| File | Role | Contrast target |
+| File | Role | Builds on |
 |---|---|---|
-| [themes/kyubi-dark.toml](themes/kyubi-dark.toml) | Built-in dark mode (default, D91) | WCAG 2.2 AA (`>= 4.5:1` text, `>= 3.0:1` UI) |
-| [themes/kyubi-light.toml](themes/kyubi-light.toml) | Built-in light mode (D91) | WCAG 2.2 AA (`>= 4.5:1` text, `>= 3.0:1` UI) |
-| [themes/kyubi-high-contrast-dark.toml](themes/kyubi-high-contrast-dark.toml) | Built-in high-contrast dark mode | WCAG 2.2 AAA (`>= 7.0:1` text, `>= 4.5:1` UI) |
-| [themes/kyubi-high-contrast-light.toml](themes/kyubi-high-contrast-light.toml) | Built-in high-contrast light mode | WCAG 2.2 AAA (`>= 7.0:1` text, `>= 4.5:1` UI) |
-| [themes/suzuri-floating-cards.toml](themes/suzuri-floating-cards.toml) | Illustrative runtime-theming child (cards & bubbles) | Inherits `kyubi-dark` |
-| [themes/iron-98.toml](themes/iron-98.toml) | Illustrative runtime-theming child (inset bevels & gradient warning demo) | Inherits `kyubi-light` |
+| [themes/suzuri-floating-cards.toml](themes/suzuri-floating-cards.toml) | Sketch in the first form of theme files, which D880 replaced (cards & bubbles) | `kyubi-dark` |
+| [themes/iron-98.toml](themes/iron-98.toml) | Sketch in the first form of theme files, which D880 replaced (inset bevels) | `kyubi-light` |
 
 ### Account colours
 
@@ -104,9 +106,9 @@ are in this file's history.
 
 ### Computed WCAG 2.2 contrast ratios
 
-Checked on 2026-12-17 directly from the four built-in TOML files in
-[themes/](themes/) (every figure is a worst-case minimum across the
-applicable surfaces):
+Checked on 2026-12-17 from the four files that Kyubi's `theme.toml`
+replaced on 2026-12-25 with the same values (every figure is a
+worst-case minimum across the applicable surfaces):
 
 | Check | `kyubi-dark` | `kyubi-light` | `hc-dark` | `hc-light` |
 |---|---|---|---|---|
@@ -262,15 +264,39 @@ data.
 
 Key query parameters on `mockups/workspace.html`:
 
+- `?scene=bots` (`&bots=menu|buttons|form`) shows the commands and
+  buttons of bots.
 - `?frameless=1` hides the top mockup control bar for clean captures.
-- `?theme=dark|light|hc-dark|hc-light` selects a built-in colour mode.
-- `?style=flush|cards|iron98|irc` applies a declarative style recipe.
+- `?theme=dark|light|hc-dark|hc-light` selects a colour scheme.
+- `?look=kyubi|system|fluent|macos|adwaita|breeze|gruvbox|aizome|iron|terminal|clear`
+  chooses a theme ([runtime-theming.md](../plans/runtime-theming.md),
+  [native-platform-looks.md](../plans/native-platform-looks.md)).
+  `?platform=windows|macos|gnome|kde` simulates the host desktop for
+  `system` dispatch and cross-OS material fallbacks; optional
+  `?controls=system|left|right|none`,
+  `?controls_style=auto|system|theme|fluent|macos|adwaita|breeze`,
+  `?focus=room|accent|neutral|dim|tab-only`, `?cards=0|1`,
+  `?status=0|1`, `?sys_colours=theme|accent|off`, and
+  `?a11y=reduced-transparency|reduced-motion|large-text` exercise the
+  native chrome and accessibility overrides. Their values are sketches
+  until each is built.
+- `?scene=video&video=row|playing|waiting|index|changed|refused` shows a
+  video in a room and in the player.
+- `?scene=theming&tab=colours|shape|text|icons|window` opens the theme
+  editor at a tab.
+- `?scene=tabs&overflow=scroll|shrink|wrap` shows more tabs than fit
+  (`&names=1`, `&list=1`, `&menu=pinned` for variants).
 - `?menu=create-join` opens the space-rail `+` Create / Join popover.
-- `?scene=single|split|threads|redact|tasks|privacy|vpn|theming|i18n|plugins|ai|translate`
+- `?scene=single|split|threads|redact|tasks|search|network|rooms|privacy|vpn|links|theming|avatars|i18n|plugins|ai|translate`
   selects a scene (`&layout=nested`, `&rail=wide&multi=1`, `&locale=pl`,
   `&ai=spam|script|injection|setup`, `&place=dock|split|tab`,
-  `&tr=timeline|setup`, `&slash=1`, `&display=below`, `&trpop=1` for
-  variants).
+  `&square=1`, `&unsaid=1`, `&tr=timeline|setup`, `&slash=1`,
+  `&display=below`, `&trpop=1`,
+  `&link=tor|other-site|tor-open|settings`,
+  `&net_acct=all|wrk|tor|prv|alt`, `&net_size=dual|members|activity`,
+  `&net_cutoff=24h|7d|30d|all`, `&net_scale=dense`, `&net_select=<id>`,
+  `&step=select|more|manage|review|review-room|settings|leave|running`
+  for variants).
 
 ### Rendered frameless PNGs (`1440 × 900`)
 
@@ -284,13 +310,38 @@ Key query parameters on `mockups/workspace.html`:
 | Multi-account split | [mockups/workspace-split-dark.png](mockups/workspace-split-dark.png) | Side-by-side splits across accounts with room avatars and D92 composers |
 | Nested 3-panel split | [mockups/workspace-split-nested.png](mockups/workspace-split-nested.png) | Nested vertical + horizontal splits with `On screen` list |
 | Wide rail & multi-select | [mockups/workspace-split-multi.png](mockups/workspace-split-multi.png) | Wide named space rail, `+ Create or join` row, multi-account room tree |
+| More tabs than fit, scrolling | [mockups/workspace-tabs-scroll.png](mockups/workspace-tabs-scroll.png) | `tabs.overflow = "scroll"`: the button that counts the hidden tabs, its list, and two pinned tabs |
+| More tabs than fit, shrinking | [mockups/workspace-tabs-shrink.png](mockups/workspace-tabs-shrink.png) | `tabs.overflow = "shrink"`, and a pinned tab's menu |
+| More tabs than fit, in rows | [mockups/workspace-tabs-wrap.png](mockups/workspace-tabs-wrap.png) | `tabs.overflow = "wrap"`, and pinned tabs with their names |
 | Thread inbox | [mockups/workspace-threads-dark.png](mockups/workspace-threads-dark.png) | Cross-account inbox, per-thread policies, standalone thread panel |
 | Attachment redaction | [mockups/workspace-redact-dark.png](mockups/workspace-redact-dark.png) | Pre-send redaction editor and hashed filename controls |
-| Background tasks | [mockups/workspace-tasks-dark.png](mockups/workspace-tasks-dark.png) | Bottom dock tasks view with rate-limit backoff |
+| Videos and sounds in a room | [mockups/workspace-video-room-dark.png](mockups/workspace-video-room-dark.png) | A video's card with its thumbnail, length and size, a voice message that plays, a sound file |
+| Video player | [mockups/workspace-video-player-dark.png](mockups/workspace-video-player-dark.png) | The media viewer's page for a video that still loads: the bar shows what was seen and what is here; the other states are waiting ahead of the download, an index at the file's end, a hash that differs, and a file that can't be played ([plan](../plans/video-playback.md)) |
+| Tasks | [mockups/workspace-tasks-dark.png](mockups/workspace-tasks-dark.png) | Bottom dock tasks view with rate-limit backoff |
+| Search — All accounts | [mockups/workspace-search-dark.png](mockups/workspace-search-dark.png) | One search across accounts, what it covers, results by meaning, and fetching old messages as background tasks (`?scene=search`) |
+| Search — The question asked once | [mockups/workspace-search-ask-dark.png](mockups/workspace-search-ask-dark.png) | How far back to fetch, asked at a profile's first search (`&search=ask`) |
+| Search — Settings | [mockups/workspace-search-setup-dark.png](mockups/workspace-search-setup-dark.png) | Depth, age and space limits, finding by meaning, and per-room choices (`&search=setup`) |
+| Network map — Profile | [mockups/workspace-network-dark.png](mockups/workspace-network-dark.png) | 2D offline `d3-force`-style profile graph: Kyubi identity hues, entity shapes (hexagon spaces, rounded-square rooms, circular people, framed account chips), dual room encoding (footprint = memberships, inner core + halo = msgs/day), solid canonical parent vs dashed non-canonical space arcs, and live message comets (`?scene=network`) |
+| Network map — Room inspector | [mockups/workspace-network-inspector-dark.png](mockups/workspace-network-inspector-dark.png) | Inspecting a room (`Tor Harness`) with dual membership/activity bars, multi-account visibility, canonical parent (`Infrastructure`) vs non-canonical space listing (`Security Audits`), and live incoming message pulses (`?scene=network&net_select=rm:wrk:tor-harness`) |
 | Privacy dashboard | [mockups/workspace-privacy-dark.png](mockups/workspace-privacy-dark.png) | Privacy findings, exclusive groups, account startup modes |
 | VPN proxy pools | [mockups/workspace-vpn-dark.png](mockups/workspace-vpn-dark.png) | Per-account SOCKS5 relay assignments and reroll |
-| Runtime theming — Cards | [mockups/workspace-theming-cards.png](mockups/workspace-theming-cards.png) | `suzuri-floating-cards.toml` live recipe |
-| Runtime theming — Iron 98 | [mockups/workspace-theming-iron98.png](mockups/workspace-theming-iron98.png) | `iron-98.toml` inset bevels and gradient contrast warning |
+| Links — Choosing a browser | [mockups/workspace-links-dark.png](mockups/workspace-links-dark.png) | The panel at a clicked link: full address, the browsers found with the last one marked, `Don't ask again` for a room, account or profile (D900) |
+| Links — Account over Tor | [mockups/workspace-links-tor-dark.png](mockups/workspace-links-tor-dark.png) | The same browsers under a warning, with Tor Browser marked (D901) |
+| Links — Settings | [mockups/workspace-links-settings-dark.png](mockups/workspace-links-settings-dark.png) | Which browser opens links, which ones are offered and in what order, private windows, and what may open without asking outside Tor or a proxy |
+| Theme editor — Kyubi | [mockups/workspace-theme-editor-dark.png](mockups/workspace-theme-editor-dark.png) | The editor beside a live room, a colour open with its contrast |
+| Theme editor — Aizome | [mockups/workspace-theme-editor-aizome.png](mockups/workspace-theme-editor-aizome.png) | Round corners, gaps, shadows and grain; the Shape tab |
+| Theme editor — Iron 98 | [mockups/workspace-theme-editor-iron98.png](mockups/workspace-theme-editor-iron98.png) | Raised edges and square corners; the lock keeps Kyubi's colour on its own ground |
+| Theme editor — System | [mockups/workspace-theme-editor-system.png](mockups/workspace-theme-editor-system.png) | Platform-adaptive `System` dispatcher, explicit material names with realised-material honesty readout, native controls, and OS accessibility overrides |
+| Native Windows 11 — Light | [mockups/workspace-native-fluent-light.png](mockups/workspace-native-fluent-light.png) | Fluent 2 / WinUI 3: pure Mica borderless navigator with 3 × 16 px accent pill, translucent Layer sheet and hairline cards, 46 × 32 caption buttons (`?look=fluent&theme=light`) |
+| Native Windows 11 — Dark splits | [mockups/workspace-native-fluent-split-dark.png](mockups/workspace-native-fluent-split-dark.png) | Fluent 2 splits: Mica Alt connected tabs, 6 px Mica gutters, Smoke dim on unfocused panes (`?look=fluent&theme=dark&scene=split`) |
+| Native macOS — Light | [mockups/workspace-native-macos-light.png](mockups/workspace-native-macos-light.png) | Tahoe 26 Liquid Glass: floating inset glass sidebar with specular rim, left traffic lights, opaque crisp content sheet (`?look=macos&theme=light`) |
+| Native macOS — Dark splits | [mockups/workspace-native-macos-split-dark.png](mockups/workspace-native-macos-split-dark.png) | macOS splits: floating glass sidebar, 1 px internal splitters, capsule tabs with left close button, subtle Smoke dim (`?look=macos&theme=dark&scene=split`) |
+| Native GNOME — Light | [mockups/workspace-native-adwaita-light.png](mockups/workspace-native-adwaita-light.png) | Libadwaita 1.9 / Fractal aesthetic: flat solid tonal surfaces, two-tone split headerbar, 24 px circular controls, neutral pill selection, 12 px boxed cards (`?look=adwaita&theme=light`) |
+| Native GNOME — Dark splits | [mockups/workspace-native-adwaita-split-dark.png](mockups/workspace-native-adwaita-split-dark.png) | Libadwaita splits: full-width stretch `AdwTabBar` tabs, 1 px hairline splitters, `tab-only` focus (`?look=adwaita&theme=dark&scene=split`) |
+| Native KDE Plasma — Light | [mockups/workspace-native-breeze-light.png](mockups/workspace-native-breeze-light.png) | Breeze / NeoChat aesthetic: shaded Breeze header, crisp 1 px frames, full-width Plasma Blue selection, circular-hover chevron controls (`?look=breeze&theme=light`) |
+| Native KDE Plasma — Dark splits | [mockups/workspace-native-breeze-split-dark.png](mockups/workspace-native-breeze-split-dark.png) | Breeze splits: top-accented Breeze tabs, crisp frames, Smoke dim on unfocused panes (`?look=breeze&theme=dark&scene=split`) |
+| SVG avatars — Dark | [mockups/workspace-svg-avatars-dark.png](mockups/workspace-svg-avatars-dark.png) | Setting a room's SVG avatar, its look in the four themes and as a PNG elsewhere, the three settings, and avatars filled with the room's colour in the room list |
+| SVG avatars — Light, filled square | [mockups/workspace-svg-avatars-light.png](mockups/workspace-svg-avatars-light.png) | The warning for a picture with a filled background, and an avatar set for Sable filled by the third setting |
 | Localisation (Polski) | [mockups/workspace-i18n-pl.png](mockups/workspace-i18n-pl.png) | Fluent plural forms, bidi isolation, and wire barrier |
 | Plugins (exploratory) | [mockups/workspace-plugins-dark.png](mockups/workspace-plugins-dark.png) | Capability-scoped WASM plugin permissions |
 | AI Agent — Right dock | [mockups/workspace-ai-dock-dark.png](mockups/workspace-ai-dock-dark.png) | VS Code-style right dock, `/ai` composer bar, NanoGPT Private Mode (EHBP), wire inspector and de-obfuscated approval card |
@@ -299,6 +350,13 @@ Key query parameters on `mockups/workspace.html`:
 | Translation — Timeline & composer | [mockups/workspace-translate-dark.png](mockups/workspace-translate-dark.png) | Silent local language detection, quiet clickable translate icon beside the timestamp (`g o` to toggle original), right-click menu, and slim outgoing composer preview |
 | Translation — Bilingual & `/translate` | [mockups/workspace-translate-slash-dark.png](mockups/workspace-translate-slash-dark.png) | Optional bilingual stacked view, per-room translation popover, and `/translate` composer slash command draft preview |
 | Translation — Engines & LLM privacy | [mockups/workspace-translate-setup-dark.png](mockups/workspace-translate-setup-dark.png) | Pure-Rust GlotLID, Bergamot (`fxtranslate`) vs `Hy-MT3-1.8B` vs opt-in AI Agent LLMs, privacy packs, fail-closed remote/auto gates (D16 item 9), and sealed per-space/per-room overrides |
+| Bots — Commands | [mockups/workspace-bots-menu-dark.png](mockups/workspace-bots-menu-dark.png) | Bots' commands in the `/` menu, grouped by bot; Kyubi's own `/ban` keeps the bare name |
+| Bots — Buttons & marks | [mockups/workspace-bots-buttons-dark.png](mockups/workspace-bots-buttons-dark.png) | Buttons under a bot's message, the "Bot" tag, "AI-generated" behind the text, the command that a press sent, and the typing line of a known bot |
+| Bots — Values of a command | [mockups/workspace-bots-form-dark.png](mockups/workspace-bots-form-dark.png) | The form a button opens when its command needs values |
+| Several rooms — Selected | [mockups/workspace-rooms-select.png](mockups/workspace-rooms-select.png) | Checkboxes in the navigator and on the space rail, the bar with what can be done to the ticked rooms |
+| Several rooms — Manage | [mockups/workspace-rooms-manage.png](mockups/workspace-rooms-manage.png) | Rooms with different values on one page, an edited setting and what it changes |
+| Several rooms — Review | [mockups/workspace-rooms-review.png](mockups/workspace-rooms-review.png) | Every change by room, old and new value, before anything is sent |
+| Several rooms — Leave | [mockups/workspace-rooms-leave.png](mockups/workspace-rooms-leave.png) | The question before leaving several rooms, with what cannot be taken back |
 
 Note that several scenes above illustrate post-M6 designs recorded under
 [../plans/](../plans/README.md) rather than behaviour already shipped in

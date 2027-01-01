@@ -16,13 +16,14 @@ use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, PageAnswer};
+use kyubi_matrix::account::changes::What;
 use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, RowThread, TimelineRow};
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::AcctId;
 
 use super::super::{PanelKind, Workspace};
-use super::{feed, message_row, workspace};
+use super::{change, feed, message_row, workspace};
 use crate::snapshot::ModelSnap;
 
 /// How a fake actor answers one request for older rows.
@@ -225,6 +226,23 @@ fn the_in_thread_link_opens_an_unloaded_root_in_an_event_panel(cx: &mut TestAppC
         Some(("thread", "shown", vec![50, 51], Some(51))),
         "the root and its context, the divider left out"
     );
+
+    // D709: a message that came in late is marked here too.
+    let times = [50, 51].map(|key| {
+        let mut row = message_row(key, false);
+        row.time = Some(1_766_000_000_000 + key);
+        row
+    });
+    workspace.update(cx, |ws, _| {
+        ws.show_focused_rows(focus, 0, times.to_vec(), Some(RowKey(51)));
+    });
+    super::row_notes::an_hour_late(&workspace, cx, 51, 1_766_000_000_000);
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let late = |cx: &mut VisualTestContext, key: u64| {
+        let selector = format!("row-{}-{key}-late", panel.raw());
+        cx.debug_bounds(selector.leak()).is_some()
+    };
+    assert!(late(cx, 51) && !late(cx, 50));
 }
 
 /// Opening a target an event panel shows already focuses that panel and
@@ -415,6 +433,53 @@ fn the_rows_carry_pool_marks_and_page_through_the_watch(cx: &mut TestAppContext)
     assert_eq!(items(&workspace, cx), Some(5), "the list left as it was");
 }
 
+/// Older rows that come to rows that fit the panel go above what it shows:
+/// it stays there and does not go on asking until the room's first row
+/// (B521).
+#[gpui::test]
+fn older_rows_do_not_move_a_panel_its_rows_fit(cx: &mut TestAppContext) {
+    let (workspace, cx, heard, _acct) = setup(cx);
+    let timeline = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    workspace.update_in(cx, |ws, window, cx| {
+        let target = FocusTarget::Link(3);
+        ws.open_focused(timeline, 0, RoomKey(1), target, window, cx);
+    });
+    cx.run_until_parked();
+    let (_, _, focus) = last_focus(&heard).expect("asked for");
+    said(&heard);
+    let rows = |keys: std::ops::Range<u64>| keys.map(|k| message_row(k, false));
+    workspace.update(cx, |ws, cx| {
+        let around = [divider(1)].into_iter().chain(rows(500..505)).collect();
+        ws.show_focused_rows(focus, 0, around, Some(RowKey(502)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(said(&heard), [format!("page {focus}")]);
+
+    workspace.update(cx, |ws, cx| {
+        let page = rows(460..500).rev();
+        let diffs = page.map(|value| VectorDiff::Insert { index: 1, value });
+        ws.change_focused_rows(focus, 0, diffs.collect());
+        cx.notify();
+    });
+    let answer = heard.lock().ok().and_then(|mut h| h.pages.pop());
+    answer.expect("a request")(PageAnswer::Loaded {
+        reached_start: false,
+    });
+    cx.run_until_parked();
+    let shown = cx.update(|_, cx| {
+        let list = workspace.read(cx).focused.list_of(focus);
+        list.map(|list| list.logical_scroll_top().item_ix)
+    });
+    assert!(shown.is_some_and(|top| top > 0), "not at the oldest row");
+    let bounds = cx.update(|_, cx| {
+        let list = workspace.read(cx).focused.list_of(focus);
+        list.is_some_and(|list| list.bounds_for_item(43).is_some())
+    });
+    assert!(bounds, "the message is still drawn");
+    assert_eq!(said(&heard), Vec::<String>::new(), "nothing more is asked");
+}
+
 /// The event panel's selection moves as a timeline panel's does (D25):
 /// `event::SelectPrevRow` and `SelectNextRow` step over a row that draws
 /// nothing and over a membership row, and rest on a row the panel draws
@@ -440,7 +505,7 @@ fn the_keys_move_the_selection_and_page_through_the_watch(cx: &mut TestAppContex
     cx.run_until_parked();
     let (_, _, focus) = last_focus(&heard).expect("asked for");
     // Thirty rows, the event at place 25, a day divider before it, a
-    // membership row and an unknown state event after it: far enough from
+    // deleted message and an unknown state event after it: far enough from
     // the start that the selection asks for nothing.
     let rows = (100..130)
         .map(|k| match k {
@@ -452,9 +517,7 @@ fn the_keys_move_the_selection_and_page_through_the_watch(cx: &mut TestAppContex
             }
             128 => {
                 let mut row = message_row(k, false);
-                row.content = RowContent::OtherState {
-                    event_type: "org.example.state".to_owned(),
-                };
+                row.content = change("org.example.state", What::Other);
                 row
             }
             _ => message_row(k, false),
@@ -505,13 +568,13 @@ fn the_keys_move_the_selection_and_page_through_the_watch(cx: &mut TestAppContex
     assert_eq!(
         selected(&workspace, cx),
         Some(128),
-        "the unknown state event, drawn as the panel's stub"
+        "the unknown state event, which is a line of its own"
     );
     cx.dispatch_action(event::SelectPrevRow);
     assert_eq!(
         selected(&workspace, cx),
         Some(126),
-        "the membership row is not selected, as on a timeline panel"
+        "the deleted message is not selected, as on a timeline panel"
     );
     assert_eq!(said(&heard), Vec::<String>::new(), "nothing near the start");
 
@@ -535,6 +598,24 @@ fn the_keys_move_the_selection_and_page_through_the_watch(cx: &mut TestAppContex
     cx.dispatch_action(event::SelectPrevRow);
     assert_eq!(selected(&workspace, cx), Some(100), "no wrap at the oldest");
     assert_eq!(said(&heard), Vec::<String>::new(), "one request at a time");
+
+    // With motion the list slides to where it goes without (D1040).
+    let mut newest = |less: bool| {
+        cx.update(|_, cx| cx.set_reduce_motion(true));
+        cx.dispatch_action(event::SelectOldestRow);
+        cx.update(|_, cx| cx.set_reduce_motion(less));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.dispatch_action(event::SelectNewestRow);
+        let slid = super::smooth::frames(&workspace, cx);
+        assert_eq!(slid > 5, !less, "{slid}");
+        let list = workspace.read_with(cx, |ws, _| ws.focused.list_of(focus).cloned());
+        list.expect("the panel's list")
+            .scroll_px_offset_for_scrollbar()
+    };
+    let plain = newest(true);
+    assert!(plain.y < gpui::px(-1.), "{plain:?}");
+    assert_eq!(newest(false), plain);
 }
 
 /// The selection of an event panel stays where it is as rows come and go,

@@ -14,11 +14,13 @@ use std::io::{Cursor, Read as _};
 use std::sync::Arc;
 use std::time::Duration;
 
+use kyubi_decoder::Palette;
 use kyubi_matrix::account::actor::Busy;
 use kyubi_matrix::account::avatars::AuthenticatedMedia;
 use kyubi_matrix::account::downloads::{
     Downloads, InternetMark, NotFetched, NotSaved, ReceivedFile, SentFile, Writes,
 };
+use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::previews::PreviewAnswer;
 use kyubi_matrix::account::rows::{FileKind, Keys, RowFile, row};
 use kyubi_matrix::storage::AcctId;
@@ -92,6 +94,7 @@ impl Account {
             keys.clone(),
             busy.clone(),
             None,
+            Pictures::new(kyubi_decoder::Decoder::in_process()),
         );
         Self {
             server,
@@ -153,7 +156,8 @@ impl Account {
     async fn view(&mut self, file: &SentFile) -> PreviewAnswer {
         let (done, answer) = oneshot::channel();
         let key = self.keys.file(file.clone());
-        self.downloads.view(key, self.keys.room(joined()), done);
+        self.downloads
+            .view(key, self.keys.room(joined()), Palette::PAPER, done);
         in_time(answer).await
     }
 
@@ -222,7 +226,7 @@ fn bytes_of(file: &ReceivedFile) -> Vec<u8> {
     let _gone = std::fs::remove_file(&target);
     assert!(matches!(
         mark,
-        Ok(InternetMark::Set | InternetMark::Unknown)
+        Ok(InternetMark::Set | InternetMark::NoRoom | InternetMark::Unknown)
     ));
     assert_eq!(again, Err(NotSaved::Exists));
     bytes.expect("it is read")
@@ -258,7 +262,111 @@ async fn an_encrypted_file_is_decrypted_and_checked() {
     let other = Account::new().await;
     let source = other.encrypted("notes", b"Another file.\n").await;
     let refused = account.fetch(&sent(source, "notes.md")).await;
-    assert_eq!(refused, Err(NotFetched::Failed));
+    assert_eq!(refused, Err(NotFetched::Altered));
+}
+
+/// The viewer draws an SVG by its bytes, larger than a message does, and one
+/// over 1 MiB not at all, though it can be saved (D931).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_viewer_draws_an_svg() {
+    let mut account = Account::new().await;
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 2 1\"/>";
+    account.serves("fox", svg.into()).await;
+    let answer = account.view(&sent(plain("fox"), "fox.svg")).await;
+    assert!(
+        matches!(&answer, PreviewAnswer::Drawn(p, shown)
+            if (p.width, p.height) == (2560, 1280) && shown.place.is_none()),
+        "{answer:?}"
+    );
+    let mut large = svg.as_bytes().to_vec();
+    large.resize(1_048_577, b' ');
+    account.serves("large", large.clone()).await;
+    let file = sent(plain("large"), "large.svg");
+    assert_eq!(account.view(&file).await, PreviewAnswer::Refused);
+    let saved = account.fetch(&file).await.expect("it is fetched");
+    assert_eq!(bytes_of(&saved), large);
+}
+
+/// Where kyubi keeps the encrypted file of `source`. Everybody who can read
+/// the message can work it out.
+fn place_of(source: &MediaSource) -> MediaSource {
+    let MediaSource::Encrypted(file) = source else {
+        return source.clone();
+    };
+    let named = blake3::hash(json!(file).to_string().as_bytes());
+    MediaSource::Plain(OwnedMxcUri::from(format!(
+        "mxc://preview.invalid/{}",
+        named.to_hex()
+    )))
+}
+
+/// An event can't have a file kept in the place of another (B889): the server
+/// would give the bytes, and the other file would be shown and saved so.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_event_names_the_place_of_another_file() {
+    let mut account = Account::new().await;
+    let source = account.encrypted("hare", PIXEL).await;
+    let place = place_of(&source);
+    let id = match &place {
+        MediaSource::Plain(uri) => uri.media_id().expect("a media ID").to_owned(),
+        MediaSource::Encrypted(_) => String::new(),
+    };
+    let elsewhere = format!("/_matrix/client/v1/media/download/preview.invalid/{id}");
+    Mock::given(matchers::path(elsewhere))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(PIXEL.to_vec(), "image/png"))
+        .mount(account.server.server())
+        .await;
+    let crafted = sent(place, "fox.png");
+    let hare = sent(source, "hare.png");
+    assert_eq!(account.view(&crafted).await, PreviewAnswer::Failed);
+    assert_eq!(account.fetch(&crafted).await, Err(NotFetched::Failed));
+    assert_eq!(account.asked().await, 0);
+    // The file itself comes from the homeserver, as nothing lies in its place.
+    assert!(is_pixel(&account.view(&hare).await));
+    assert_eq!(account.asked().await, 1);
+    // Now it does, and the other event is still given nothing of it.
+    assert_eq!(account.view(&crafted).await, PreviewAnswer::Failed);
+    assert_eq!(account.fetch(&crafted).await, Err(NotFetched::Failed));
+    assert_eq!(account.asked().await, 1);
+}
+
+/// What lies in an image's place in the store without having its hash is not
+/// shown and does not stay there: the image is fetched and kept instead.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_image_is_compared_before_it_is_shown() {
+    let mut account = Account::new().await;
+    let source = account.encrypted("hare", PIXEL).await;
+    account.stores(&place_of(&source), b"no picture").await;
+    for _ in 0..2 {
+        let answer = account.view(&sent(source.clone(), "hare.png")).await;
+        assert!(is_pixel(&answer));
+        assert_eq!(account.asked().await, 1);
+    }
+}
+
+/// What lies in a file's place in the store without having its hash is not
+/// saved: the file is fetched instead.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_file_is_compared_before_it_is_saved() {
+    let mut account = Account::new().await;
+    let source = account.encrypted("notes", b"The fox is in.\n").await;
+    account
+        .stores(&place_of(&source), b"The fox is out.\n")
+        .await;
+    let file = sent(source.clone(), "notes.md");
+    let fetched = account.fetch(&file).await.expect("it is fetched");
+    assert_eq!(bytes_of(&fetched), b"The fox is in.\n");
+    assert_eq!(account.asked().await, 1);
+    // One that has it is, with no request.
+    account
+        .stores(&place_of(&source), b"The fox is in.\n")
+        .await;
+    let kept = account.fetch(&file).await.expect("it is there");
+    assert_eq!(
+        kept.into_parts().expect("it may be sent on").0,
+        b"The fox is in.\n"
+    );
+    assert_eq!(account.asked().await, 1);
 }
 
 /// Saving knows no limit, declared or true.
@@ -312,7 +420,7 @@ async fn an_image_over_the_limit_is_not_viewed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn what_is_no_image_is_not_viewed_and_not_kept() {
     let mut account = Account::new().await;
-    account.serves("fox", b"<svg/>".to_vec()).await;
+    account.serves("fox", b"No picture.".to_vec()).await;
     let file = sent(plain("fox"), "fox.png");
     for asks in 1..=2 {
         assert_eq!(account.view(&file).await, PreviewAnswer::Refused);
@@ -353,7 +461,7 @@ async fn a_fetch_ends_with_its_asker() {
     account.rests().await;
 
     let (done, answer) = oneshot::channel();
-    account.downloads.view(key, room, done);
+    account.downloads.view(key, room, Palette::PAPER, done);
     account.downloads.stop().await;
     assert!(answer.await.is_err(), "it was answered after the stop");
     assert_eq!(account.busy.get(), 0);

@@ -86,6 +86,25 @@ pub mod actions {
         pub account: Option<usize>,
     }
 
+    /// Pause an account: end its connection until you connect it again.
+    /// Nothing is fetched or sent for it meanwhile, and nothing notifies.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = account)]
+    pub struct Pause {
+        /// The account, as in `account::Edit`.
+        #[serde(default)]
+        pub account: Option<usize>,
+    }
+
+    /// Connect an account that is paused.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = account)]
+    pub struct Resume {
+        /// The account, as in `account::Edit`.
+        #[serde(default)]
+        pub account: Option<usize>,
+    }
+
     /// Ask an account's homeserver for the account's devices, and show
     /// them.
     #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
@@ -205,6 +224,10 @@ const NEW_CIRCUIT: &str = "A new circuit reaches the homeserver from another Tor
 const LEFT_STOPPED: &str = "This account is not connected: its new connection could not be saved. \
      Kyubi did not go back by itself, because the old connection shows an IP address. It is \
      used again when Kyubi starts next.";
+
+/// What it says while kyubi's own Tor has given up (RS-5).
+const NO_TOR: &str = "Kyubi's own Tor did not start, so this account is not connected. It does not \
+     connect any other way.";
 
 /// What it says of removing the account here.
 const REMOVING: &str = "Signs this device out and deletes what Kyubi stored of the account. The \
@@ -339,13 +362,13 @@ impl Workspace {
     }
 
     /// The page of account manager `p`'s selected account.
-    pub(super) fn render_account_page(&self, p: u64) -> Option<AnyElement> {
+    pub(super) fn render_account_page(&self, p: u64, cx: &gpui::App) -> Option<AnyElement> {
         use super::verification::actions as verification;
 
         let account = self.manager_selection(p)?;
         let model = self.accounts.get(account)?;
         let base = format!("kyubi.panel.account_manager.{p}.account");
-        let connection = self.connection_section(p, &base, account, model.policy);
+        let connection = self.connection_section(p, &base, account, model.policy, cx);
         let devices = self.section(
             &base,
             "devices",
@@ -508,7 +531,9 @@ impl Workspace {
         base: &str,
         account: usize,
         policy: NetworkPolicy,
+        cx: &gpui::App,
     ) -> gpui::Div {
+        let no_tor = policy == NetworkPolicy::Tor && self.tor_gave_up(cx);
         let stopped = self.reroutes.left_stopped(account);
         let note = |name: &str, role, text: &'static str| {
             self.form_note(
@@ -524,6 +549,30 @@ impl Workspace {
                 "connect_as_before",
                 "Connect as before".to_owned(),
                 actions::ConnectAsBefore::default(),
+            ));
+        }
+        if no_tor {
+            answers.push(Answer::strong(
+                "restart_tor",
+                "Restart Tor".to_owned(),
+                super::add_account::actions::Restart,
+            ));
+        }
+        let rests = self.rest_words(account, cx);
+        let at_rest = self.rests(account);
+        if at_rest {
+            answers.push(Answer::strong(
+                "resume",
+                "Connect".to_owned(),
+                actions::Resume::default(),
+            ));
+        }
+        // One that rests by the user's hand is paused again only to save it.
+        if self.can_pause(account) && (!at_rest || self.rests.by_hand(account)) {
+            answers.push(Answer::plain(
+                "pause",
+                "Pause".to_owned(),
+                actions::Pause::default(),
             ));
         }
         answers.push(Answer::plain(
@@ -543,6 +592,10 @@ impl Workspace {
             note("state", Role::Status, "Reconnecting…")
         } else if stopped {
             note("state", Role::Alert, LEFT_STOPPED)
+        } else if let Some(rests) = rests {
+            note("state", Role::Status, rests)
+        } else if no_tor {
+            note("state", Role::Alert, NO_TOR)
         } else {
             note("state", Role::Paragraph, connected_words(policy))
         };

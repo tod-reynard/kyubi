@@ -8,8 +8,8 @@
 //! At its left stands what belongs to the focused panel: the view, the room
 //! and the account that acts there, and the keys that lead on, or in their
 //! stead what the last action said. At its right stands what belongs to the
-//! window: "Do not disturb", the log, the inbox and the accounts. Every part is a
-//! button that dispatches a named action (D25).
+//! window: "Do not disturb", the log, the background tasks, the inbox and the
+//! accounts. Every part is a button that dispatches a named action (D25).
 //!
 //! How long a message stays, whether the bar is drawn, how an account's
 //! state counts, whether routes are said, which accounts are drawn and what
@@ -29,20 +29,23 @@ use kyubi_core::account_state::AccountState;
 use kyubi_core::action_answer::TextKind;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::{PanelId, Region, Visibility};
+use kyubi_core::log_badge::LogBadge;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::status_bar::{
     Tone, ViewPlace, ViewPress, bar_drawn, drawn_accounts, message_time, routes_said, state_tone,
     view_press,
 };
 use kyubi_settings::edit::EditOp;
+use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::write::{Edit, Target};
 
 use self::actions::Part;
+use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{At, Open as OpenMenu, Subject};
-use super::identity::Element;
 use super::key_tip::Words;
-use super::navigator_view::{id_text, id_tip};
+use super::navigator_view::{count_text, id_text, pill};
+use super::pointing::Shows as _;
 use super::questions::module_action;
 use super::status::{Serial, StatusLine};
 use super::zoom::held_by;
@@ -50,10 +53,18 @@ use super::{PanelKind, Workspace, notifier};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, Reader, navigator as nav_actions};
 use crate::actions as workspace_actions;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::settings::SettingsGlobal;
-use crate::theme::scaled;
+use crate::theme::{OUTLINE, Place, RADIUS_SMALL, fonts, scaled, spaced};
 use crate::views::ViewKind;
+use kyubi_settings::theme::Token;
+
+/// The actions of a button that shows a view: the one that only shows it
+/// and the one a press runs, which puts it away too.
+pub(super) struct Ways {
+    pub(super) open: Box<dyn Action>,
+    pub(super) toggle: Box<dyn Action>,
+}
 
 /// The bar's height.
 const HEIGHT: f32 = 25.;
@@ -61,6 +72,26 @@ const HEIGHT: f32 = 25.;
 const BUTTON: f32 = 19.;
 /// The most keys it names.
 const MOST_KEYS: usize = 3;
+
+/// The name of the log's button, with what its badge says (D814).
+fn log_words(badge: Option<LogBadge>) -> String {
+    let Some(LogBadge {
+        warnings, errors, ..
+    }) = badge
+    else {
+        return "Log".to_owned();
+    };
+    let of = |count: u64, one: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {one}s")),
+    };
+    let new: Vec<String> = [of(errors, "error"), of(warnings, "warning")]
+        .into_iter()
+        .flatten()
+        .collect();
+    format!("Log, {} not seen yet", new.join(" and "))
+}
 
 /// The status bar's actions (D25).
 pub(crate) mod actions {
@@ -81,6 +112,9 @@ pub(crate) mod actions {
         Accounts,
         /// The button that shows the log: `appearance.status_bar.log`.
         Log,
+        /// The button that shows the background tasks:
+        /// `appearance.status_bar.tasks`.
+        Tasks,
         /// Whether a message stays until it is dismissed:
         /// `appearance.status_bar.keep_messages`.
         KeepMessages,
@@ -110,9 +144,10 @@ pub(crate) mod actions {
 
 impl Part {
     /// Every part, in the order the menu and the palette list them.
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Keys,
         Self::Log,
+        Self::Tasks,
         Self::Accounts,
         Self::KeepMessages,
         Self::Shown,
@@ -124,6 +159,7 @@ impl Part {
             Self::Shown => "appearance.status_bar.shown",
             Self::Keys => "appearance.status_bar.keys",
             Self::Log => "appearance.status_bar.log",
+            Self::Tasks => "appearance.status_bar.tasks",
             Self::Accounts => "appearance.status_bar.accounts",
             Self::KeepMessages => "appearance.status_bar.keep_messages",
         }
@@ -135,6 +171,7 @@ impl Part {
             Self::Shown => bar.shown,
             Self::Keys => bar.keys,
             Self::Log => bar.log,
+            Self::Tasks => bar.tasks,
             Self::Accounts => bar.accounts,
             Self::KeepMessages => bar.keep_messages,
         }
@@ -157,6 +194,16 @@ impl Part {
                 "log",
                 "Show the log button",
                 "Show the log button in the status bar",
+            ),
+            (Self::Tasks, true) => (
+                "tasks",
+                "Hide the tasks button",
+                "Hide the tasks button in the status bar",
+            ),
+            (Self::Tasks, false) => (
+                "tasks",
+                "Show the tasks button",
+                "Show the tasks button in the status bar",
             ),
             (Self::Accounts, true) => (
                 "accounts",
@@ -191,6 +238,10 @@ pub(super) enum Lead {
     WriteInThread,
     /// To a reply to the selected message.
     Reply,
+    /// Ticks the selected member, to act on several.
+    Select,
+    /// Ticks the selected message, to act on several (D1011).
+    SelectMessage,
     /// Sends the draft.
     Send,
     /// Back to the messages.
@@ -209,10 +260,12 @@ pub(super) enum Lead {
 
 impl Lead {
     /// In the order they are named.
-    pub(super) const ALL: [Self; 10] = [
+    pub(super) const ALL: [Self; 12] = [
         Self::Write,
         Self::WriteInThread,
         Self::Reply,
+        Self::Select,
+        Self::SelectMessage,
         Self::Send,
         Self::Messages,
         Self::Normal,
@@ -228,7 +281,13 @@ impl Lead {
         Some(match self {
             Self::Write => Box::new(accounts::FocusComposer),
             Self::Reply => Box::new(accounts::Reply),
+            Self::Select => Box::new(super::members::actions::Mark),
+            Self::SelectMessage => Box::new(super::message_ticks::actions::Mark),
             Self::Send => Box::new(accounts::composer::Send::default()),
+            // `escape` stays in the composer there (D568).
+            Self::Messages if crate::keymap::preset(cx) == KeymapPreset::Standard => {
+                Box::new(accounts::composer::LeaveUp)
+            }
             Self::Messages => Box::new(accounts::composer::Leave),
             Self::Normal => Box::new(super::vim_actions::Press {
                 keys: "escape".to_owned(),
@@ -246,6 +305,7 @@ impl Lead {
         match self {
             Self::Write | Self::WriteInThread => "write",
             Self::Reply => "reply",
+            Self::Select | Self::SelectMessage => "select",
             Self::Send => "send",
             Self::Messages => "messages",
             Self::Normal => "normal",
@@ -261,6 +321,7 @@ impl Lead {
             Self::Write => "Write a message",
             Self::WriteInThread => "Write a reply in the thread",
             Self::Reply => "Reply to the selected message",
+            Self::Select | Self::SelectMessage => "Select this one, to act on several",
             Self::Send => "Send the message",
             Self::Messages => "Go to the messages",
             Self::Normal => "Go to Vim's Normal mode",
@@ -430,7 +491,12 @@ impl Workspace {
         Lead::ALL
             .into_iter()
             .filter(|lead| match lead {
-                Lead::Reply => self.active_list(panel).is_none() && self.selected_row().is_some(),
+                Lead::Reply | Lead::SelectMessage => {
+                    self.active_list(panel).is_none() && self.selected_row().is_some()
+                }
+                Lead::Select => {
+                    self.members_have_boxes(panel) && self.members_selected(panel).is_some()
+                }
                 Lead::OpenThread => {
                     let focused = self.panel_kind(self.layout.focused_panel());
                     (matches!(focused, PanelKind::ThreadList(..))
@@ -450,7 +516,8 @@ impl Workspace {
     /// (BA-3). How far a message to several rooms is counts as something to
     /// say: the button that stops it is there.
     pub(super) fn render_status_bar(&self, cx: &App) -> Option<AnyElement> {
-        let message = self.message();
+        // The media viewer lies over the bar and shows the message itself.
+        let message = self.message().filter(|_| self.viewer.is_none());
         let broadcast = self.render_broadcast_status();
         if !bar_drawn(
             self.status_bar.shown,
@@ -496,6 +563,7 @@ impl Workspace {
             .gap(scaled(2.))
             .children(notifier::do_not_disturb(cx).then(|| self.status_quiet()))
             .children(self.status_bar.log.then(|| self.status_log()))
+            .children(self.status_bar.tasks.then(|| self.render_tasks_button()))
             .child(self.render_inbox_button())
             .children(self.status_bar.accounts.then(|| self.status_accounts()));
         let bar = div()
@@ -511,8 +579,8 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .bg(t.background)
-            .border_t_1()
+            .bg(t.through(Place::Bars, t.background))
+            .border_t(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(11.5))
             .text_color(t.text_muted)
@@ -547,8 +615,8 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(5.))
-            .rounded(scaled(3.))
-            .hover(|d| d.bg(t.hover).text_color(t.text))
+            .rounded(RADIUS_SMALL)
+            .hover(|d| d.bg(t.bar_hover()).text_color(t.text))
     }
 
     /// The focused view's name. A click opens the panel's menu, where it has
@@ -560,11 +628,12 @@ impl Workspace {
         let chip = |d: Stateful<gpui::Div>| {
             d.flex_none()
                 .px(scaled(7.))
-                .py(scaled(1.))
-                .rounded(scaled(3.))
+                .py(spaced(1.))
+                .rounded(RADIUS_SMALL)
                 .bg(t.accent)
+                .shows(Token::Accent)
                 .text_color(t.on_accent)
-                .font_family(MONO)
+                .font_family(fonts::code())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(scaled(10.5))
                 .child(name)
@@ -584,7 +653,7 @@ impl Workspace {
             .pressable("kyubi.status.view", move |event, window, cx| {
                 window.dispatch_action(Box::new(open(Some(at_click(event)))), cx);
             })
-            .tooltip(self.key_tip(
+            .key_tipped(self.badge_tip(
                 Words::say("What this panel can do"),
                 None,
                 Box::new(OpenMenu::default()),
@@ -642,7 +711,7 @@ impl Workspace {
                 .text_size(scaled(11.))
                 // GPUI finds where to cut a text by the widths of the
                 // element's own face, not of the text's runs.
-                .when(m.drawn_id().is_some(), |d| d.font_family(MONO))
+                .when(m.drawn_id().is_some(), |d| d.font_family(fonts::code()))
                 .child(id_text(name, m.drawn_id().as_slice()))
         });
         let place = div()
@@ -675,28 +744,63 @@ impl Workspace {
             "Show in the room list",
             a11y::click_handler(None, action()),
         )
-        .tooltip(self.key_tip(Words::say("Show in the room list"), None, action()))
+        .key_tipped(self.badge_tip(Words::say("Show in the room list"), None, action()))
         .max_w_full()
         .child(place)
         .into_any_element()
+    }
+
+    /// The bar's message for the media viewer, which covers the bar.
+    pub(super) fn viewer_message(&self) -> Option<AnyElement> {
+        self.message().map(|message| self.status_message(message))
     }
 
     /// What the last action said. A click dismisses it; one too long for
     /// the bar is whole in its tooltip.
     fn status_message(&self, message: &StatusLine) -> AnyElement {
         let t = &self.tokens;
+        let again = self.offers_ask_again(message).then(|| {
+            let action = Box::new(super::link_opener::actions::AskAgain);
+            self.status_button(
+                "ask_again",
+                "Ask again which browser opens links here",
+                a11y::click_handler(None, action),
+            )
+            .border(OUTLINE)
+            .border_color(t.border)
+            .text_color(t.text)
+            .child("Ask again")
+        });
+        let said = self.status_said(message);
+        if again.is_none() {
+            return said;
+        }
+        div()
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(6.))
+            .child(said)
+            .children(again)
+            .into_any_element()
+    }
+
+    /// [`Self::status_message`] without what it offers.
+    fn status_said(&self, message: &StatusLine) -> AnyElement {
+        let t = &self.tokens;
         let (mark, colour) = match message.kind() {
             TextKind::Said => (None, t.text),
             TextKind::Refused => (Some(Icon::Warning), t.warning),
             TextKind::Failed => (Some(Icon::Warning), t.danger),
         };
-        let text = message.text();
+        let text = message.drawn();
         self.status_button(
             "dismiss",
             "Dismiss the message",
             a11y::click_handler(None, Box::new(actions::Dismiss)),
         )
-        .tooltip(id_tip(format!("{text}\nClick to dismiss"), &[]))
+        .tooltip(self.id_tip(format!("{text}\nClick to dismiss"), &[]))
         .flex_shrink(1.)
         .min_w_0()
         .children(mark.map(|mark| icon(mark, 13.).text_color(colour)))
@@ -704,7 +808,7 @@ impl Workspace {
             div()
                 .id("status-line")
                 .role(Role::Status)
-                .aria_label(text.clone())
+                .aria_label(message.text())
                 .accessibility_id("kyubi.status")
                 .min_w_0()
                 .truncate()
@@ -731,7 +835,7 @@ impl Workspace {
                     a11y::click_handler(None, action),
                 )
                 .aria_keyshortcuts(keys.clone())
-                .tooltip(id_tip(lead.says(), &[]))
+                .tooltip(self.id_tip(lead.says(), &[]))
                 .child(self.key_cap(keys))
                 .child(lead.word()),
             )
@@ -759,36 +863,70 @@ impl Workspace {
         let action = || Box::new(crate::notify::actions::DoNotDisturb::default());
         let says = "Do not disturb is on; turn it off";
         self.status_button("quiet", says, a11y::click_handler(None, action()))
-            .tooltip(self.key_tip(Words::say(says), None, action()))
+            .key_tipped(self.badge_tip(Words::say(says), None, action()))
             .child(icon(Icon::BellOff, 13.).text_color(self.tokens.text_muted))
             .child("Do not disturb")
             .into_any_element()
     }
 
+    /// The number beside the log's icon (D814): as quiet as the tasks'
+    /// with warnings alone, and in the danger colour behind an exclamation
+    /// mark with an error among them.
+    fn log_pill(&self, badge: LogBadge) -> gpui::Div {
+        let t = &self.tokens;
+        if badge.loud {
+            pill(
+                format!("!{}", count_text(badge.count)),
+                t.danger,
+                t.background,
+            )
+        } else {
+            self.count_pill(badge.count)
+        }
+    }
+
     /// The log's button. A click shows the log, or puts it away.
     fn status_log(&self) -> AnyElement {
-        let action = Box::new(workspace_actions::ToggleLog);
-        self.status_view_button("log", "Log", "Log", ViewKind::Log, action)
-            .child(icon(Icon::Log, 13.))
+        let ways = Ways {
+            open: Box::new(workspace_actions::OpenLog),
+            toggle: Box::new(workspace_actions::ToggleLog),
+        };
+        let t = &self.tokens;
+        let badge = self.log_badge();
+        let says = log_words(badge);
+        let ink = if badge.is_some() {
+            t.text
+        } else {
+            t.text_muted
+        };
+        self.status_view_button("log", says.clone(), says, ViewKind::Log, ways)
+            .child(icon(Icon::Log, 13.).text_color(ink))
+            .children(badge.map(|badge| self.log_pill(badge)))
             .into_any_element()
     }
 
     /// A button that shows `view` and puts it away again (D436), on a
-    /// ground of its own while a press would put it away.
+    /// ground of its own while a press would put it away. Its tooltip has
+    /// the key of either action that does what a press does now.
     pub(super) fn status_view_button(
         &self,
         id: &str,
         label: impl Into<SharedString>,
-        tip: &'static str,
+        tip: impl Into<SharedString>,
         view: ViewKind,
-        toggle: Box<dyn Action>,
+        ways: Ways,
     ) -> Stateful<gpui::Div> {
         let shown = self.press_on(view) != ViewPress::Open;
-        let tip = self.key_tip(Words::say(tip), None, toggle.boxed_clone());
-        self.status_button(id, label, a11y::click_handler(None, toggle))
+        let Ways { open, toggle } = ways;
+        let press = a11y::click_handler(None, toggle.boxed_clone());
+        let tip = self.badge_tip_for(Words::say(tip), None, move |_| {
+            let open = (!shown).then(|| open.boxed_clone());
+            [toggle.boxed_clone()].into_iter().chain(open).collect()
+        });
+        self.status_button(id, label, press)
             .aria_toggled(shown.into())
             .when(shown, |d| d.bg(self.tokens.selection))
-            .tooltip(tip)
+            .key_tipped(tip)
     }
 
     /// What a press on `view`'s button does now: the core's answer (BA-10,
@@ -813,8 +951,13 @@ impl Workspace {
         }))
     }
 
-    /// `notifications::ToggleInbox` and `workspace::ToggleLog`: shows
-    /// `view`, or puts its dock away while it is on screen there.
+    /// Whether a press on `view`'s button would put the view away.
+    pub(super) fn goes_away(&self, view: ViewKind) -> bool {
+        self.press_on(view) != ViewPress::Open
+    }
+
+    /// `notifications::ToggleInbox`, `workspace::ToggleLog` and
+    /// `tasks::Toggle`: shows `view`, or puts its dock away while it is on screen there.
     pub(super) fn toggle_view(
         &mut self,
         view: ViewKind,
@@ -854,7 +997,7 @@ impl Workspace {
             let action = || Box::new(workspace_actions::OpenAccountManager);
             let says = format!("{} more accounts", drawn.more);
             self.status_button("more", says.clone(), a11y::click_handler(None, action()))
-                .tooltip(self.key_tip(Words::say(says), None, action()))
+                .key_tipped(self.badge_tip(Words::say(says), None, action()))
                 .child(format!("+{}", drawn.more))
         });
         div()
@@ -898,9 +1041,9 @@ impl Workspace {
                 },
             )
             .menu_of(subject)
-            .tooltip(id_tip(tip, model.drawn_id().as_slice()))
+            .tooltip(self.id_tip(tip, model.drawn_id().as_slice()))
             .child(
-                self.account_avatar(i, 14., Element::StatusBarAvatar)
+                self.account_face(i, 14.)
                     .debug_selector(|| format!("status-{i}-avatar")),
             )
             .children(word.map(|word| {
@@ -930,6 +1073,7 @@ impl Workspace {
             PanelKind::Event(..) => "Message",
             PanelKind::Members(..) => "Members",
             PanelKind::Manage(..) => "Manage",
+            PanelKind::Several(..) => "Several rooms",
             PanelKind::Search(..) => "Search",
             PanelKind::RoomInfo(..) => "Room info",
             PanelKind::Person(..) => "Profile",

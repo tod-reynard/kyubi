@@ -58,6 +58,13 @@ pub enum BookError {
     /// Every label number or every order is taken (ST-6, ST-7).
     #[error("no label number or order is left for a new account")]
     Exhausted,
+    /// The registry was to be written and that failed, and it cannot be read
+    /// back to see which of the two is on the disk.
+    #[error("it is not known whether the account registry was written")]
+    Unknown,
+    /// The account registry is there, and the key it is sealed under is not.
+    #[error("the key of the account registry is not in the key storage")]
+    NoKey,
     /// The lock was poisoned by a panic in another writer.
     #[error("the account registry lock was poisoned")]
     Poisoned,
@@ -140,6 +147,28 @@ impl AccountBook {
             registry: Mutex::new(registry),
             set_aside,
         })
+    }
+
+    /// Opens the book of `data` for a program that only works on accounts
+    /// that are there, such as `kyubi config edit`: it makes no key and no
+    /// registry, and moves none aside. `None` when there is no account yet.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open`], and [`BookError::NoKey`] when a registry is there
+    /// and its key is not.
+    pub fn open_existing(store: &dyn SecretStore, data: &Path) -> Result<Option<Self>, BookError> {
+        let key = StateKey::read(store).map_err(BookError::Key)?;
+        let exists = data
+            .join(REGISTRY_FILE)
+            .try_exists()
+            .map_err(BookError::Look)?;
+        match kyubi_core::storage::state_key_action(store.kind(), key.is_some(), exists) {
+            StateKeyAction::Refuse => Err(BookError::NotThisStores),
+            StateKeyAction::UseExisting if exists => Self::open(store, data).map(Some),
+            StateKeyAction::UseExisting | StateKeyAction::CreateFresh => Ok(None),
+            StateKeyAction::SetAsideRegistry => Err(BookError::NoKey),
+        }
     }
 
     /// The file an unreadable registry was moved to at opening, if one was.
@@ -248,6 +277,72 @@ impl AccountBook {
         self.set(acct, |entry| profile.clone_into(&mut entry.profile))
     }
 
+    /// Records that every account of profile `from` belongs to `to` from now
+    /// on, in one write of the sealed registry, and answers which they are,
+    /// with their `order` (D243). Blocking: call it from `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// When the registry was not written, in which case every entry keeps its
+    /// profile in memory too; [`BookError::Unknown`] when that cannot be
+    /// told.
+    pub fn rename_profile(&self, from: &str, to: &str) -> Result<Vec<(AcctId, u32)>, BookError> {
+        self.reassign(|entry| (entry.profile == from).then(|| to.to_owned()))
+    }
+
+    /// Records that each account of `moves` belongs to the profile named with
+    /// it from now on, in one write of the sealed registry, and answers which
+    /// were there, with their `order` (D244). Blocking: call it from
+    /// `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::rename_profile`].
+    pub fn set_profiles(
+        &self,
+        moves: &[(AcctId, String)],
+    ) -> Result<Vec<(AcctId, u32)>, BookError> {
+        self.reassign(|entry| {
+            let to = moves.iter().find(|(acct, _)| *acct == entry.acct);
+            to.map(|(_, profile)| profile.clone())
+        })
+    }
+
+    /// Puts every account that `to` answers a profile for in that profile,
+    /// in one write.
+    fn reassign(
+        &self,
+        to: impl Fn(&RegistryEntry) -> Option<String>,
+    ) -> Result<Vec<(AcctId, u32)>, BookError> {
+        let mut registry = self
+            .registry
+            .lock()
+            .map_err(|_poison| BookError::Poisoned)?;
+        let mut next = registry.clone();
+        let mut changed = Vec::new();
+        for entry in &mut next.accounts {
+            if let Some(profile) = to(entry) {
+                entry.profile = profile;
+                changed.push((entry.acct, entry.order));
+            }
+        }
+        if changed.is_empty() {
+            return Ok(changed);
+        }
+        if let Err(failed) = next.save(&self.data, &self.key) {
+            // The new file may be in place all the same, if the last step
+            // alone failed. What follows takes the old settings away or the
+            // new ones, so it goes by what the file says.
+            match Registry::load(&self.data, &self.key) {
+                Ok(Some(there)) if there == next => {}
+                Ok(Some(there)) if there == *registry => return Err(BookError::Registry(failed)),
+                _ => return Err(BookError::Unknown),
+            }
+        }
+        *registry = next;
+        Ok(changed)
+    }
+
     /// Gives the account's entry the connection `network` and writes the
     /// registry (D541). Answers whether it is there. Blocking: call it from
     /// `spawn_blocking`.
@@ -258,6 +353,81 @@ impl AccountBook {
     /// its connection in memory too.
     pub fn set_network(&self, acct: AcctId, network: &NetworkPolicy) -> Result<bool, BookError> {
         self.set(acct, |entry| entry.network = network.clone())
+    }
+
+    /// Moves `acct` to the place of `onto` among the accounts of its profile
+    /// (D941), with the numbers the core deals out (`arrange_accounts`,
+    /// RA-10), and writes the registry. Answers each account of the profile
+    /// with its number, in the order they stand in afterwards; `None` where
+    /// the two are not in one profile or the core has no number left, and
+    /// nothing is written then. Blocking: call it from `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// When the registry cannot be written, in which case the accounts keep
+    /// their places in memory too.
+    pub fn arrange(
+        &self,
+        acct: AcctId,
+        onto: AcctId,
+    ) -> Result<Option<Vec<(AcctId, u32)>>, BookError> {
+        let mut registry = self
+            .registry
+            .lock()
+            .map_err(|_poison| BookError::Poisoned)?;
+        let Some(profile) = registry
+            .accounts
+            .iter()
+            .find(|e| e.acct == acct)
+            .map(|e| e.profile.clone())
+        else {
+            return Ok(None);
+        };
+        let mut rail: Vec<(u64, &RegistryEntry)> = (0..)
+            .zip(&registry.accounts)
+            .filter(|(_, e)| e.profile == profile)
+            .collect();
+        rail.sort_by_key(|(_, e)| e.order);
+        let place = |acct| rail.iter().position(|(_, e)| e.acct == acct);
+        let (Some(from), Some(to)) = (place(acct), place(onto)) else {
+            return Ok(None);
+        };
+        let numbers: Vec<(u64, u32)> = rail.iter().map(|(at, e)| (*at, e.order)).collect();
+        let Some(arranged) = kyubi_core::rail_order::arrange_accounts(&numbers, from, to) else {
+            return Ok(None);
+        };
+        let mut next = registry.clone();
+        let mut placed = Vec::new();
+        for (entry, at) in next.accounts.iter_mut().zip(0_u64..) {
+            if let Some((_, order)) = arranged.iter().find(|(id, _)| *id == at) {
+                entry.order = *order;
+                placed.push((entry.acct, entry.order));
+            }
+        }
+        placed.sort_by_key(|(_, order)| *order);
+        if arranged != numbers {
+            next.save(&self.data, &self.key)
+                .map_err(BookError::Registry)?;
+            *registry = next;
+        }
+        Ok(Some(placed))
+    }
+
+    /// Has the account's entry say whether the account is `enabled`, and
+    /// writes the registry where that is something else (D594). Answers
+    /// whether it is there. Blocking: call it from `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// When the registry cannot be written, in which case the entry stays as
+    /// it was in memory too.
+    pub fn set_enabled(&self, acct: AcctId, enabled: bool) -> Result<bool, BookError> {
+        let registry = self.registry()?;
+        match registry.accounts.iter().find(|entry| entry.acct == acct) {
+            Some(entry) if entry.enabled == enabled => Ok(true),
+            Some(_) => self.set(acct, |entry| entry.enabled = enabled),
+            None => Ok(false),
+        }
     }
 
     /// Changes the account's entry and writes the registry.

@@ -84,11 +84,11 @@ change.
   swap, rotate, flip axis, collapse, zoom, resize, equalize, tabs, and
   directional focus movement. All layout state lives in `kyubi-core`;
   `kyubi-ui` reconciles GPUI entities from it.
-- **Full keyboard control.** A default keymap of single chords with a
-  chord-only `standard` preset beside it, optional Vim keys with a modal
-  composer on top of either (`keymap.modal = "vim"`), fuzzy-ranked
-  command palette (`:`), `which-key` overlay for pending key sequences,
-  and hint mode (`secondary-j`, which is `ctrl-j`, or `cmd-j` on macOS).
+- **Full keyboard control.** A default keymap of single chords, a
+  `standard` preset with the keys of a browser and a `vim` preset with a
+  modal composer beside it (`keymap.preset`), fuzzy-ranked command
+  palette (`:`), `which-key` overlay for pending key sequences, and hint
+  mode (`secondary-j`, which is `ctrl-j`, or `cmd-j` on macOS).
 - **Themes.** Built-in light and dark themes that follow the operating
   system's appearance or the `appearance.mode` setting, with their own
   bundled typefaces and contrast checked by the verified core.
@@ -147,9 +147,12 @@ change.
 - **Three formats (`kyubi-settings`).** JSONC, TOML, and YAML files with
   lossless UI editing, JSON Schema validation, file watching, and
   security-ordered tightening rules enforced by `kyubi-core::settings`.
+- **One configuration for every system.** A block such as
+  `"[os=windows]"` holds settings for one system, and `os=macos` in
+  `when` does the same for an entry of your keyboard shortcuts file.
 - **CLI inspection.** `kyubi config check`, `path`, `defaults`,
-  `schema`, and `get <key> [--explain] [--profile <name>]` read and
-  validate settings without starting the GUI or network.
+  `schema`, `convert` and `get <key> [--explain] [--profile <name>]`
+  read and validate settings without starting the GUI or network.
 
 ### Modular features and MSCs
 
@@ -166,6 +169,7 @@ fallback renderer and source viewer for unclaimed events:
 | `kyubi-feature-pins` | Pinned events (`m.room.pinned_events`) and pinned-events list | Built and tested |
 | `kyubi-feature-reporting` | Reporting rooms, users, and events (MSC4151, MSC4260, MSC4277) | Built and tested |
 | `kyubi-feature-broadcast` | Sending one message to several rooms (`/broadcast`), chosen in a picker or by what is open | Built and tested |
+| `kyubi-feature-bots` | The commands that a room's bots offer (MSC4391), in the composer's `/` menu | Built; off by default |
 
 Core timeline support also includes replies, edits, reactions, rich text
 with `matrix:` and `matrix.to` links, avatars, a filterable member list
@@ -217,8 +221,7 @@ Work remaining for M6, M7 and beyond is tracked in [TODO.md](TODO.md)
 and [docs/open-questions.md](docs/open-questions.md). Notable gaps
 today:
 
-- Platform icons and mascot art, high-contrast themes, theme files, and
-  showing images in the timeline.
+- Platform icons and mascot art, and showing images in the timeline.
 - User keymap file loading, named/saved layouts, and palette entries for
   actions that take arguments.
 - Remaining accessibility click handlers, splitters, masked password
@@ -227,9 +230,8 @@ today:
   ([Q131](docs/open-questions.md#settled-by-a-test-or-prototype); the
   flat-review gap is in [TODO.md](TODO.md#accessibility)).
 - User-configured HTTP/SOCKS proxy route wiring (currently refused
-  rather than falling back), passphrase fallback when no OS keyring is
-  available, HEIC/AVIF conversion via `ffmpeg`, and concealed clipboard
-  marking on macOS and Linux.
+  rather than falling back), and concealed clipboard marking on macOS
+  and Linux.
 - Post-first-release modules in
   [docs/features-and-mscs.md](docs/features-and-mscs.md#roadmap):
   MatrixRTC calls, image packs, live location, extended profiles, and
@@ -268,7 +270,7 @@ local/CI workflow and `just ctl-fetch`.
 
 | Path | What it is |
 |---|---|
-| `crates/` | Root Cargo workspace: `kyubi`, `kyubi-ui`, `kyubi-core`, `kyubi-matrix`, `kyubi-net`, `kyubi-media`, `kyubi-settings`, `kyubi-feature-api`, six `kyubi-feature-*` modules, `kyubi-platform`, vendored `gpui_tokio`, and dev-only automation/e2e crates |
+| `crates/` | Root Cargo workspace: `kyubi`, `kyubi-ui`, `kyubi-core`, `kyubi-matrix`, `kyubi-net`, `kyubi-media`, `kyubi-decoder`, `kyubi-fonts`, `kyubi-settings`, `kyubi-feature-api`, six `kyubi-feature-*` modules, `kyubi-platform`, vendored `gpui_tokio`, and dev-only automation/e2e crates |
 | `tor/` | Separate Cargo workspace for `kyubi-tor` (`arti-client`) and `kyubi-socks` (Verus-verified SOCKS5 parser) |
 | `fuzz/` | Nightly `cargo-fuzz` targets |
 | `lint-canary/` | Standalone crate checking that disallowed-method lints reject unauthorized network/sleep calls |

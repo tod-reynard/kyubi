@@ -1991,6 +1991,7 @@ proof fn lemma_card_beside_rows(text: Seq<char>, at: int, line: int, window: int
         let rest = spec_rows_from(text, next, line + 1, true, window);
         assert(rows =~= seq![RowModel { from: at, to: stop, line, first: true }] + rest);
         assert(card.len() == 1 + more.len());
+        assert(rows.len() == 1 + rest.len());
         assert forall|k: int| 0 <= k < card.len() implies {
             let row = #[trigger] card[k];
             &&& row.from == rows[k].from
@@ -2006,6 +2007,11 @@ proof fn lemma_card_beside_rows(text: Seq<char>, at: int, line: int, window: int
                 assert(card[k] == more[k - 1]);
                 assert(rows[k] == rest[k - 1]);
             }
+        }
+    } else {
+        assert(spec_card_from(text, at, line).len() == 0);
+        if line <= CARD_LINES {
+            assert(spec_rows_from(text, at, line, true, window).len() == 0);
         }
     }
 }

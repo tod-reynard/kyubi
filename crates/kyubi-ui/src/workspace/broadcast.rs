@@ -31,12 +31,12 @@
 //! steps from the third on are the same.
 //!
 //! Everything decided over plain data is the core's
-//! (`kyubi_core::broadcast`, BR-1 to BR-14). Nothing of a run is written to
+//! (`kyubi_core::broadcast`, BR-1 to BR-20). Nothing of a run is written to
 //! disk or logged but counts: which rooms one message reached links the
 //! accounts it went through.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,18 +48,21 @@ use gpui::{
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::account_state::AccountState;
 use kyubi_core::broadcast::{
-    self as rules, Barred, Checks, ConfirmAccounts, Heard, Listed, Next, PanelAt, Plan, Planned,
-    Question, Refusal, Relations, Run, Selection, Target, TargetFacts,
+    self as rules, Barred, Calls, Checks, ConfirmAccounts, Heard, KeepsOut, Listed, Next, PanelAt,
+    Plan, Planned, Question, Refusal, Relations, Run, Selection, Target, TargetFacts, Told,
 };
 use kyubi_core::layout::{AcctRef, Drawn, NodeId, NodeView, PanelId, Region};
 use kyubi_core::navigator::Step;
+use kyubi_core::send::PrivacyRead;
+use kyubi_core::tasks::Item;
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::host::{Broadcast, HostError};
 use kyubi_matrix::account::actor::{AccountHandle, Command, SendError};
-use kyubi_matrix::account::attachments::ReviewedFile;
+use kyubi_matrix::account::attachments::{NotSent, ReviewedFile};
 use kyubi_matrix::account::broadcast::{
-    BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend, reply,
+    BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend, KeptOut, reply,
 };
+use kyubi_matrix::account::long_messages::fits_every;
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::RoomKey;
@@ -73,10 +76,11 @@ use kyubi_settings::store::Context as SettingsContext;
 use super::broadcast_tree::{
     AccountRooms, Entry, Kind, Leaf, Panels, Shown, TargetKey, Tree, acct_ref, index, key,
 };
-use super::focused_row::PanelRow;
+use super::forward::Picked;
 use super::staged::InPlace as _;
 use super::status::{Serial, StatusLine};
-use super::{PanelKind, Workspace, move_in, nav_style, slash};
+use super::tasks::{About, What};
+use super::{PanelKind, Workspace, draft_text, move_in, nav_style, slash};
 use crate::accounts::{Reader, Text};
 use crate::palette::fold;
 use crate::picture::Picture;
@@ -166,8 +170,8 @@ pub mod actions {
 }
 
 /// How long the accounts have to name their rooms. The answer is read from
-/// the local store, so an account that has not given one by then is stuck,
-/// and the others do not wait for it.
+/// the local store, so an account that has not given one by then is starting,
+/// or busy with its homeserver, and the others do not wait for it.
 const ANSWER_WAIT: Duration = Duration::from_secs(3);
 
 /// The profiles with a run that has not ended, across every window.
@@ -196,6 +200,7 @@ struct Known {
     space: bool,
     upgraded: bool,
     encrypted: bool,
+    clear: bool,
     may_send_message: bool,
     may_send_encrypted: bool,
     may_notify: bool,
@@ -203,6 +208,10 @@ struct Known {
     /// threads, whose settings may differ.
     read_only: bool,
     threads_read_only: bool,
+    /// What the account read of `broadcast.keep_out` there (D237).
+    keep_out: PrivacyRead,
+    /// Whether it is a space the room is in that keeps it out.
+    out_by_space: bool,
 }
 
 impl Known {
@@ -234,8 +243,8 @@ enum Origin {
     /// They are those ticked there.
     Forward {
         targets: Vec<Target>,
-        /// The message, to choose its rooms again.
-        message: Option<PanelRow>,
+        /// The message or messages, to choose the rooms again.
+        message: Option<Picked>,
     },
     /// They are those a run did not reach.
     Again {
@@ -293,7 +302,17 @@ pub(super) struct Flow {
     origin: Origin,
     composer: AcctRef,
     panel: PanelId,
+    /// What is sent. It never holds a key of the composer's account, which
+    /// would name somebody else to another one.
     text: DraftText,
+    /// The message as the composer's account wrote it, until that account
+    /// has said whom it mentions in a way all of them can send (D236).
+    uncarried: Option<DraftText>,
+    /// The account the message was written in, whose links it holds.
+    author: AcctRef,
+    /// Whom it notifies in each target, as the picker or the question last
+    /// said. A target neither showed is not in it (BR-15).
+    said: HashMap<TargetKey, Calls>,
     /// The file it sends, whose caption is the text.
     file: Option<SeveralFile>,
     /// What the composer held, to clear when the run starts.
@@ -302,6 +321,17 @@ pub(super) struct Flow {
     pub(super) was_reply: bool,
     stage: Stage,
     rooms: Rooms,
+    /// What each account last read of `broadcast.keep_out`, by room. It is
+    /// kept while the account is asked again.
+    told: HashMap<usize, HashMap<u64, PrivacyRead>>,
+    /// The accounts that were asked for that and have not answered (D237).
+    /// They are asked again with every later asking.
+    pub(super) silent: BTreeSet<usize>,
+    /// The rooms that these keep out, for every account of the profile
+    /// (D237).
+    kept_out: HashMap<u64, KeepsOut>,
+    /// Those that a tick on several rooms, a flag or a retry passed over.
+    passed: BTreeSet<u64>,
     /// Which asking of the accounts is out, and how many answers it waits
     /// for.
     round: u64,
@@ -433,9 +463,112 @@ impl Flow {
         self.file.as_ref()
     }
 
-    /// How many rooms a flag or a retry left out.
+    /// How many rooms a flag or a retry left out because they cannot
+    /// receive.
     pub(super) fn left_out(&self) -> usize {
         self.left_out
+    }
+
+    /// That the rooms passed over are kept out, by their names, if there are
+    /// any (D237).
+    pub(super) fn passed_text(&self) -> Option<String> {
+        passed_text(&self.passed_rooms())
+    }
+
+    /// The rooms passed over, each with the accounts that name it.
+    fn passed_rooms(&self) -> Vec<Passed> {
+        let mut passed: Vec<Passed> = Vec::new();
+        for number in &self.passed {
+            let mut accounts: Vec<(usize, &str)> = self
+                .rooms
+                .iter()
+                .filter_map(|(at, rooms)| {
+                    let room = rooms.values().find(|k| k.number == *number)?;
+                    Some((*at, room.name.as_str()))
+                })
+                .collect();
+            accounts.sort_unstable();
+            passed.extend(accounts.first().map(|(_, name)| Passed {
+                name: (*name).to_owned(),
+                accounts: accounts.iter().map(|(at, _)| *at).collect(),
+            }));
+        }
+        passed.sort_by(|a, b| a.name.cmp(&b.name));
+        passed
+    }
+
+    /// Notes which of `listed` are kept out and so passed over.
+    fn pass_over(&mut self, listed: &[Listed]) {
+        self.passed.extend(kept_out(listed));
+    }
+
+    /// Ticks or unticks all of `listed`, by the core's rule, and notes the
+    /// rooms that ticking them passed over.
+    fn toggle_all(&mut self, listed: &[Listed], rail: &[AcctRef]) {
+        let unticks = self.selection.checks(listed) == Checks::All;
+        self.left_first = self.selection.toggle_all(listed, self.composer, rail);
+        if unticks {
+            for room in kept_out(listed) {
+                self.passed.remove(&room);
+            }
+        } else {
+            self.pass_over(listed);
+        }
+    }
+
+    /// Ticks all of `listed` that can be.
+    fn check_all(&mut self, listed: &[Listed], rail: &[AcctRef]) {
+        self.left_first = self.selection.check_all(listed, self.composer, rail);
+        self.pass_over(listed);
+    }
+
+    /// `account` told of its rooms.
+    fn hear_rooms(&mut self, account: usize, rooms: HashMap<u64, Known>) {
+        self.hear_reads(
+            account,
+            rooms.values().map(|k| (k.number, k.keep_out)).collect(),
+        );
+        self.rooms.insert(account, rooms);
+    }
+
+    /// `account` told what it read of `broadcast.keep_out`.
+    fn hear_reads(&mut self, account: usize, read: HashMap<u64, PrivacyRead>) {
+        self.silent.remove(&account);
+        self.told.insert(account, read);
+        self.find_kept_out();
+    }
+
+    /// Which rooms are kept out follows from what every account last said.
+    fn find_kept_out(&mut self) {
+        let mut told: HashMap<u64, Vec<Told>> = HashMap::new();
+        for (room, read) in self.told.values().flatten() {
+            let (room, read) = (*room, *read);
+            told.entry(room).or_default().push(Told { room, read });
+        }
+        self.kept_out = told
+            .iter()
+            .filter_map(|(room, told)| Some((*room, rules::room_kept_out(told, *room)?)))
+            .collect();
+        let kept_out = &self.kept_out;
+        self.passed.retain(|room| kept_out.contains_key(room));
+    }
+
+    /// The asking is over, and `account` has not answered. What it says of
+    /// its rooms, those it told of and `joined`, could not be read, but for
+    /// one it had said is kept out. Since others may be, every room asks
+    /// before the send.
+    fn stays_silent(&mut self, account: usize, joined: &[u64]) {
+        let told = self.told.entry(account).or_default();
+        for room in joined {
+            told.entry(*room).or_insert(PrivacyRead::Failed);
+        }
+        for read in told.values_mut() {
+            if *read != PrivacyRead::Value(true) {
+                *read = PrivacyRead::Failed;
+            }
+        }
+        self.quiet.clear();
+        self.find_kept_out();
     }
 
     /// Whether saying no to the question leads back to where the rooms were
@@ -466,18 +599,34 @@ impl Flow {
     pub(super) fn barred_text(&self, listed: Listed) -> Option<&'static str> {
         let why = listed.barred()?;
         let target = listed.target();
-        let read_only = self.known(target).is_some_and(|k| k.reads_only(target));
-        Some(if why == Barred::CannotSend && read_only {
-            "read-only for this account"
-        } else {
-            barred_text(why)
+        let known = self.known(target);
+        let read_only = known.is_some_and(|k| k.reads_only(target));
+        let by_space = known.is_some_and(|k| k.out_by_space);
+        // Another account of the profile keeps it out for this one too.
+        let by_another = known.is_some_and(|k| k.keep_out != PrivacyRead::Value(true));
+        Some(match why {
+            Barred::CannotSend if read_only => "read-only for this account",
+            Barred::KeptOut(KeepsOut::Set) if by_another => {
+                "kept out by another account's settings"
+            }
+            Barred::KeptOut(KeepsOut::Set) if by_space => "kept out by a space it is in",
+            _ => barred_text(why),
         })
     }
 
-    /// Whether the message holds `@room`, which notifies a whole room where
-    /// the account may.
+    /// Whether the message notifies whole rooms (`@room`), where the account
+    /// may. A file's caption mentions nobody.
     fn calls_room(&self) -> bool {
-        self.text.text.contains("@room")
+        self.file.is_none() && self.text.calls_room()
+    }
+
+    /// How many people the message mentions.
+    pub(super) fn people(&self) -> usize {
+        if self.file.is_some() {
+            0
+        } else {
+            self.text.people()
+        }
     }
 
     /// Whether `@room` stands in the message and will notify nobody in
@@ -497,6 +646,36 @@ impl Flow {
         })
     }
 
+    /// Whom the message notifies in `target`. A room whose level is not
+    /// known counts as one `@room` notifies, so that a doubt asks.
+    fn calls_in(&self, target: Target) -> Calls {
+        Calls {
+            people: self.people() > 0,
+            everyone: self.calls_room() && self.known(target).is_none_or(|k| k.may_notify),
+        }
+    }
+
+    /// The user sees whom the message notifies in the ticked rooms.
+    fn say_calls(&mut self) {
+        self.said = self
+            .targets()
+            .iter()
+            .map(|t| (key(*t), self.calls_in(*t)))
+            .collect();
+    }
+
+    /// Whether the message notifies somebody in `target` whom the user was
+    /// not shown there.
+    fn calls_unseen(&self, target: Target) -> bool {
+        let said = self.said.get(&key(target)).copied();
+        rules::calls_unseen(self.calls_in(target), said)
+    }
+
+    /// The same of any ticked room.
+    fn any_unseen(&self) -> bool {
+        self.targets().iter().any(|t| self.calls_unseen(*t))
+    }
+
     /// Whether the list a message is forwarded from draws its rooms.
     pub(super) fn lists(&self) -> bool {
         matches!(self.origin, Origin::List { .. })
@@ -504,7 +683,7 @@ impl Flow {
 
     /// The forwarded message and the rooms it was to go to, for them to be
     /// chosen again.
-    fn forwarded(&self) -> Option<(PanelRow, Vec<(usize, RoomKey)>)> {
+    fn forwarded(&self) -> Option<(Picked, Vec<(usize, RoomKey)>)> {
         let Origin::Forward { targets, message } = &self.origin else {
             return None;
         };
@@ -512,7 +691,7 @@ impl Flow {
             .iter()
             .filter_map(|t| Some((index(t.account)?, self.room(*t)?.0)))
             .collect();
-        Some(((*message)?, rooms))
+        Some((message.clone()?, rooms))
     }
 
     /// What changes with the ticks, the filter or the rooms.
@@ -554,6 +733,7 @@ struct Running {
     profile: String,
     run: Run,
     text: DraftText,
+    author: AcctRef,
     file: Option<SeveralFile>,
     composer: Option<AcctRef>,
     again: bool,
@@ -567,8 +747,13 @@ struct Running {
     carried: Vec<Missed>,
     /// How many rooms a flag named that cannot receive.
     left_out: usize,
+    /// That others were passed over, by their names (D237).
+    passed: Vec<Passed>,
     /// Whether the message was written as a reply, which it is not sent as.
     was_reply: bool,
+    /// The background task it is listed as, and which step each room is.
+    task: u64,
+    places: HashMap<TargetKey, usize>,
 }
 
 /// The rooms that did not get a run's message, until the user has it sent
@@ -577,11 +762,15 @@ pub(super) struct Unsent {
     profile: String,
     composer: Option<AcctRef>,
     text: DraftText,
+    /// The account the message was written in, whose links it holds.
+    author: AcctRef,
     file: Option<SeveralFile>,
     pub(super) missed: Vec<Missed>,
     /// What the status bar said when the run ended. A failure stays there
     /// until it is dismissed, and goes with this.
     said: Option<Serial>,
+    /// The background task of that run.
+    task: u64,
 }
 
 /// A room or thread that did not get a run's message.
@@ -608,6 +797,12 @@ enum Why {
     AsksThere,
     /// The room's settings refuse a file with what was found in this one.
     RefusesFile,
+    /// The system gave no random bytes to name the file of this room by.
+    NoName,
+    /// Its settings keep it out of messages to several rooms (D237).
+    KeptOut,
+    /// Whether they do could not be read.
+    Unread,
     /// It was not sent, and waits in the room's queue or may, which may still
     /// send it. Sent again, the room would get it twice.
     MayStillGo,
@@ -619,7 +814,10 @@ impl Why {
             BroadcastError::HeldUp => Self::HeldUp,
             BroadcastError::StillQueued => Self::MayStillGo,
             BroadcastError::Thread(ThreadError::NeedsConfirmation) => Self::AsksThere,
+            BroadcastError::Refused(SendError::NotSent(NotSent::NoName)) => Self::NoName,
             BroadcastError::Refused(SendError::NotSent(_)) => Self::RefusesFile,
+            BroadcastError::KeptOut(KeptOut::Set) => Self::KeptOut,
+            BroadcastError::KeptOut(KeptOut::Unread) => Self::Unread,
             _ => Self::NotTaken,
         }
     }
@@ -632,13 +830,19 @@ impl Why {
             Self::HeldUp => Some("an earlier message there has not gone out"),
             Self::AsksThere => Some("reply there yourself"),
             Self::RefusesFile => Some("its settings refuse what was found in the file"),
+            Self::NoName => Some("the system gave no random name"),
+            Self::KeptOut => Some("kept out by its settings"),
+            Self::Unread => Some("its settings could not be read"),
             Self::MayStillGo => Some("it may still go out"),
         }
     }
 
     /// Whether sending it again is offered.
     fn again(self) -> bool {
-        !matches!(self, Self::MayStillGo | Self::AsksThere | Self::RefusesFile)
+        !matches!(
+            self,
+            Self::MayStillGo | Self::AsksThere | Self::RefusesFile | Self::KeptOut
+        )
     }
 }
 
@@ -760,6 +964,8 @@ pub struct BroadcastFlowSnap {
     pub accounts: Vec<(usize, usize)>,
     /// How many rooms a flag or a retry left out.
     pub left_out: usize,
+    /// How many were passed over because they are kept out.
+    pub passed_over: usize,
     /// How many rooms the last tick left with their first account.
     pub left_first: usize,
 }
@@ -783,6 +989,8 @@ fn barred_text(why: Barred) -> &'static str {
         Barred::Upgraded => "replaced by a newer room",
         Barred::CannotSend => "you may not write here",
         Barred::NoThreads => "threads are off here",
+        Barred::KeptOut(KeepsOut::Set) => "kept out by its settings",
+        Barred::KeptOut(KeepsOut::Unread) => "its settings could not be read",
         Barred::Offline => "not connected",
     }
 }
@@ -794,9 +1002,18 @@ fn barred_name(why: Barred) -> &'static str {
         Barred::Upgraded => "upgraded",
         Barred::CannotSend => "cannot_send",
         Barred::NoThreads => "no_threads",
+        Barred::KeptOut(KeepsOut::Set) => "kept_out",
+        Barred::KeptOut(KeepsOut::Unread) => "keep_out_unread",
         Barred::Offline => "offline",
     }
 }
+
+/// Why a text that does not fit into one message goes to no room.
+const TOO_LONG: &str = "the text is too long for one message. Attach it as a file, which can \
+                        go to several rooms too";
+
+/// The same of what is written beside a file.
+const CAPTION_TOO_LONG: &str = "the text beside the file is too long for one message";
 
 fn refusal_text(why: Refusal) -> &'static str {
     match why {
@@ -816,6 +1033,38 @@ pub(super) fn rooms_text(n: usize) -> String {
     }
 }
 
+/// The rooms of `listed` that are kept out of messages to several rooms.
+fn kept_out(listed: &[Listed]) -> impl Iterator<Item = u64> {
+    listed
+        .iter()
+        .filter(|l| matches!(l.barred(), Some(Barred::KeptOut(_))))
+        .map(|l| l.target().room)
+}
+
+/// How many of `listed` cannot receive for another reason than that.
+fn barred_else(listed: &[Listed]) -> usize {
+    listed.iter().filter(|l| l.barred().is_some()).count() - kept_out(listed).count()
+}
+
+/// A room that was passed over, and the accounts that name it.
+struct Passed {
+    name: String,
+    accounts: Vec<usize>,
+}
+
+/// That these rooms were passed over, if there are any.
+fn passed_text(passed: &[Passed]) -> Option<String> {
+    let names: Vec<&str> = passed.iter().map(|p| p.name.as_str()).collect();
+    let (rooms, takes) = match names[..] {
+        [] => return None,
+        [one] => (one.to_owned(), "takes"),
+        [one, two] => (format!("{one} and {two}"), "take"),
+        [one, two, three] => (format!("{one}, {two} and {three}"), "take"),
+        [one, two, ref rest @ ..] => (format!("{one}, {two} and {} more", rest.len()), "take"),
+    };
+    Some(format!("{rooms} {takes} no messages to several rooms"))
+}
+
 /// The core's form of the relation an action names.
 fn relations(relation: actions::Relation) -> Relations {
     Relations {
@@ -828,7 +1077,13 @@ fn relations(relation: actions::Relation) -> Relations {
 /// What a room is to the core. `threads` says whether threads are active
 /// there, which it reads for a thread alone. In a read-only room the account
 /// may send nothing (D350).
-fn listed(known: &Known, target: Target, threads: bool, online: bool) -> Listed {
+fn listed(
+    known: &Known,
+    target: Target,
+    threads: bool,
+    kept_out: Option<KeepsOut>,
+    online: bool,
+) -> Listed {
     let writes = !known.reads_only(target);
     Listed::new(
         target,
@@ -840,6 +1095,7 @@ fn listed(known: &Known, target: Target, threads: bool, online: bool) -> Listed 
             may_send_message: writes && known.may_send_message,
             may_send_encrypted: writes && known.may_send_encrypted,
             threads_active: threads,
+            kept_out,
             online,
         },
     )
@@ -925,20 +1181,19 @@ impl Workspace {
         // what the composer holds alone.
         let own_command = slash::split(&held).is_err_and(|typed| typed.name == "broadcast");
         let (text, draft) = match asked.text {
-            Some(text) => {
-                // A command's message is the end of its draft.
-                let from_it = own_command && held.text.ends_with(&text);
-                (text, from_it.then_some(held))
-            }
+            // A command's message is the end of its draft, with whom it
+            // mentions.
+            Some(text) => match draft_text::ending(&held, &text).filter(|_| own_command) {
+                Some(message) => (message, Some(held)),
+                None => (text.into(), None),
+            },
             None => match slash::split(&held) {
-                // A mention goes out as its name and calls nobody: whom it
-                // names is one of this account's room (D410).
                 Ok(message) => {
                     if let Some(why) = self.slipped(&held, account, room, cx) {
                         self.broadcast_says(why, cx);
                         return Ok(());
                     }
-                    (message.text, Some(held))
+                    (message, Some(held))
                 }
                 Err(_) if own_command => {
                     let _ran = self.compose(account, room, &held, window, cx);
@@ -950,7 +1205,7 @@ impl Workspace {
                 }
             },
         };
-        if text.trim().is_empty() {
+        if text.text.trim().is_empty() {
             self.broadcast_says("Refused: write the message first", cx);
             return Ok(());
         }
@@ -976,12 +1231,13 @@ impl Workspace {
 
     /// Begins to send `file`, which the review dialog of the timeline panel
     /// `panel` showed, with `caption`: to `rooms`, or to those the user ticks
-    /// next. The composer's draft stays.
+    /// next, who is told where the dialog called it a reply (`was_reply`),
+    /// since it is none there. The composer's draft stays.
     pub(super) fn open_file_broadcast(
         &mut self,
         panel: PanelId,
         file: SeveralFile,
-        caption: String,
+        (caption, was_reply): (String, bool),
         rooms: Option<Vec<Target>>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -999,6 +1255,7 @@ impl Workspace {
         });
         let mut flow = self.new_flow(origin, composer, panel, caption, window, cx);
         flow.file = Some(file);
+        flow.was_reply = was_reply;
         self.status = None;
         self.begin_flow(flow, window, cx);
     }
@@ -1040,13 +1297,17 @@ impl Workspace {
             }
         });
         self.broadcasts.next += 1;
+        let text: DraftText = text.into();
         Flow {
             id: self.broadcasts.next,
             profile: self.window_profile().to_owned(),
             origin,
             composer,
             panel,
-            text: text.into(),
+            uncarried: text.has_keys().then(|| text.clone()),
+            text: text.for_any_account(),
+            author: composer,
+            said: HashMap::new(),
             file: None,
             draft: None,
             was_reply: false,
@@ -1056,6 +1317,10 @@ impl Workspace {
             pending: 0,
             quiet: HashSet::new(),
             selection: Selection::empty(),
+            told: HashMap::new(),
+            silent: BTreeSet::new(),
+            kept_out: HashMap::new(),
+            passed: BTreeSet::new(),
             left_out: 0,
             left_first: 0,
             note: None,
@@ -1106,7 +1371,7 @@ impl Workspace {
     /// Asks `accounts` for their rooms, and which of `quiet`'s do not ask
     /// before a send. The next step follows when all have answered, or
     /// without those that have not in [`ANSWER_WAIT`].
-    fn ask_rooms(
+    pub(super) fn ask_rooms(
         &mut self,
         accounts: Vec<usize>,
         quiet: &HashMap<usize, Vec<(RoomKey, LookupFor)>>,
@@ -1124,6 +1389,7 @@ impl Workspace {
             // Whatever it said before does not count: an account that does
             // not answer now has no rooms.
             flow.rooms.remove(&account);
+            flow.silent.remove(&account);
             let Some(model) = self.accounts.get(account).filter(|m| !m.removed) else {
                 continue;
             };
@@ -1131,8 +1397,10 @@ impl Workspace {
             let asked = Command::Broadcast(BroadcastCommand::Rooms { done });
             if model.handle.command(asked).is_ok() {
                 flow.pending += 1;
+                flow.silent.insert(account);
                 cx.spawn_in(window, async move |this, cx| {
-                    let rooms = answer.await.unwrap_or_default();
+                    // None from an account that stopped first.
+                    let rooms = answer.await.ok();
                     let _gone = this.in_place(cx, |this, window, cx| {
                         this.rooms_told(id, round, account, rooms, window, cx);
                     });
@@ -1153,6 +1421,22 @@ impl Workspace {
                     let places = answer.await.unwrap_or_default();
                     let _gone = this.in_place(cx, |this, window, cx| {
                         this.quiet_told(id, round, account, &places, window, cx);
+                    });
+                })
+                .detach();
+            }
+        }
+        if let Some(draft) = flow.uncarried.clone()
+            && let Some(model) = index(flow.composer).and_then(|at| self.accounts.get(at))
+        {
+            let (done, answer) = reply();
+            let asked = Command::Broadcast(BroadcastCommand::Carry { draft, done });
+            if !model.removed && model.handle.command(asked).is_ok() {
+                flow.pending += 1;
+                cx.spawn_in(window, async move |this, cx| {
+                    let carried = answer.await.ok();
+                    let _gone = this.in_place(cx, |this, window, cx| {
+                        this.message_carried(id, round, carried, window, cx);
                     });
                 })
                 .detach();
@@ -1192,11 +1476,28 @@ impl Workspace {
         id: u64,
         round: u64,
         account: usize,
-        rooms: Vec<BroadcastRoom>,
+        rooms: Option<Vec<BroadcastRoom>>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.flow_in(id, round).is_none_or(|f| f.pending == 0) {
+        let Some(late) = self.flow_in(id, round).map(|f| f.pending == 0) else {
+            return;
+        };
+        let Some(rooms) = rooms else {
+            self.one_told(id, round, window, cx);
+            return;
+        };
+        if late {
+            // The others did not wait for it. What it says counts from now on,
+            // and it is asked again before anything goes.
+            let read = |r: BroadcastRoom| (self.joined.rooms.id(&r.handle), r.keep_out);
+            let read = rooms.into_iter().map(read).collect();
+            if let Some(flow) = self.flow_in(id, round) {
+                flow.hear_reads(account, read);
+                flow.silent.insert(account);
+                self.data_revision += 1;
+                cx.notify();
+            }
             return;
         }
         let rooms: HashMap<u64, Known> = rooms
@@ -1210,17 +1511,39 @@ impl Workspace {
                     space: r.space,
                     upgraded: r.upgraded,
                     encrypted: r.encrypted,
+                    clear: r.clear,
                     may_send_message: r.may_send_message,
                     may_send_encrypted: r.may_send_encrypted,
                     may_notify: r.may_notify,
                     read_only: r.read_only,
                     threads_read_only: self.features.read_only(account, r.room, LookupFor::Thread),
+                    keep_out: r.keep_out,
+                    out_by_space: r.out_by_space,
                 };
                 (r.room.0, known)
             })
             .collect();
         if let Some(flow) = self.flow_in(id, round) {
-            flow.rooms.insert(account, rooms);
+            flow.hear_rooms(account, rooms);
+        }
+        self.one_told(id, round, window, cx);
+    }
+
+    /// The composer's account said whom the message mentions, or stopped
+    /// before it did.
+    fn message_carried(
+        &mut self,
+        id: u64,
+        round: u64,
+        carried: Option<DraftText>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(flow) = self.flow_in(id, round).filter(|f| f.pending > 0)
+            && let Some(carried) = carried
+        {
+            flow.text = carried.for_any_account();
+            flow.uncarried = None;
         }
         self.one_told(id, round, window, cx);
     }
@@ -1332,7 +1655,8 @@ impl Workspace {
             .accounts
             .get(account)
             .is_some_and(|m| !m.removed && m.state == AccountState::Syncing);
-        Some(listed(known, target, threads, online))
+        let kept_out = flow.kept_out.get(&target.room).copied();
+        Some(listed(known, target, threads, kept_out, online))
     }
 
     /// The targets `wanted` names now, and how many panels it names whose
@@ -1572,10 +1896,22 @@ impl Workspace {
         let Some(mut flow) = self.broadcasts.flow.take() else {
             return;
         };
+        for account in flow.silent.clone() {
+            flow.stays_silent(account, self.joined.of(account));
+        }
         if flow.profile != self.window_profile() {
             // The window shows another profile now, where these accounts
             // are not.
             self.review_stays(&flow, cx);
+            return;
+        }
+        if flow.uncarried.is_some() {
+            // Sent now, the mentions would be names and notify nobody.
+            self.close_broadcast(*flow, window, cx);
+            self.broadcast_says(
+                "Refused: this account did not say whom the message mentions. Try again",
+                cx,
+            );
             return;
         }
         if flow.lists() {
@@ -1601,7 +1937,7 @@ impl Workspace {
             Stage::Picking => {}
             Stage::Reading if picker => {
                 let start = self.broadcast_start(&flow, cx);
-                flow.left_first = flow.selection.check_all(&start, flow.composer, &rail);
+                flow.check_all(&start, &rail);
                 flow.stale();
                 if let Some(at) = start.first().and_then(|l| {
                     // The room written in, where its account lists it.
@@ -1623,12 +1959,11 @@ impl Workspace {
                     }
                     Origin::Picker | Origin::List { .. } => 0,
                 };
-                let barred = offered.iter().filter(|l| l.barred().is_some()).count();
-                flow.left_out = missing + barred;
-                let _with_first = flow.selection.check_all(&offered, flow.composer, &rail);
+                flow.left_out = missing + barred_else(&offered);
+                flow.check_all(&offered, &rail);
+                flow.left_first = 0;
                 if flow.selection.targets().is_empty() {
-                    self.close_broadcast(*flow, window, cx);
-                    self.broadcast_says("Refused: none of the rooms can receive the message", cx);
+                    self.refuse_empty(*flow, window, cx);
                     return;
                 }
                 flow.stage = Stage::Checking;
@@ -1637,17 +1972,29 @@ impl Workspace {
                 return;
             }
             Stage::Checking => {
-                let dropped = keep_offered(&mut flow, &offered);
+                let (dropped, others) = keep_offered(&mut flow, &offered);
                 if picker && dropped > 0 {
                     flow.note = Some(dropped_text(dropped));
                 } else {
-                    flow.left_out += dropped;
+                    flow.left_out += others;
                     self.plan_broadcast(flow, &rail, window, cx);
                     return;
                 }
             }
             // The user went back, or was never asked.
             Stage::Asking(question) => flow.stage = Stage::Asking(question),
+            // It notifies somebody the question did not name: it is asked
+            // anew.
+            Stage::Confirming(_) if flow.any_unseen() => {
+                let (dropped, others) = keep_offered(&mut flow, &offered);
+                if picker && dropped > 0 {
+                    flow.note = Some(dropped_text(dropped));
+                } else {
+                    flow.left_out += others;
+                    self.plan_broadcast(flow, &rail, window, cx);
+                    return;
+                }
+            }
             Stage::Confirming(question) => {
                 let running = is_running(&flow.profile, cx);
                 match question.confirm(running, &offered) {
@@ -1656,7 +2003,7 @@ impl Workspace {
                         return;
                     }
                     Err(why) => {
-                        let dropped = keep_offered(&mut flow, &offered);
+                        let (dropped, others) = keep_offered(&mut flow, &offered);
                         if picker {
                             flow.note = Some(if dropped > 0 {
                                 dropped_text(dropped)
@@ -1665,7 +2012,7 @@ impl Workspace {
                             });
                         } else {
                             // What is left is asked about anew.
-                            flow.left_out += dropped;
+                            flow.left_out += others;
                             self.plan_broadcast(flow, &rail, window, cx);
                             return;
                         }
@@ -1720,9 +2067,28 @@ impl Workspace {
                 places.entry(account).or_default().push(place);
             }
         }
-        let mut accounts: Vec<usize> = places.keys().copied().collect();
+        // Every account that has one of the rooms may keep it out, and one
+        // that has not answered may have any (D237).
+        let mut accounts: Vec<usize> = flow
+            .told
+            .iter()
+            .filter(|(_, told)| flow.targets().iter().any(|t| told.contains_key(&t.room)))
+            .map(|(account, _)| *account)
+            .chain(places.keys().copied())
+            .chain(flow.silent.iter().copied())
+            .collect();
         accounts.sort_unstable();
+        accounts.dedup();
         self.ask_rooms(accounts, &places, window, cx);
+    }
+
+    /// None of the rooms that a flag, a forward or a retry named is left:
+    /// says why, without the picker to say it in.
+    fn refuse_empty(&mut self, flow: Flow, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let why = flow.passed_text().filter(|_| flow.left_out == 0);
+        let why = why.unwrap_or_else(|| "none of the rooms can receive the message".to_owned());
+        self.close_broadcast(flow, window, cx);
+        self.broadcast_says(format!("Refused: {why}"), cx);
     }
 
     /// Asks the core whether the ticked rooms may be sent to.
@@ -1733,6 +2099,19 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let picker = matches!(flow.origin, Origin::Picker);
+        if !picker && flow.selection.targets().is_empty() {
+            self.refuse_empty(*flow, window, cx);
+            return;
+        }
+        // Before the first room, so that none gets what another cannot
+        // (D670).
+        let clear = |target: &Target| flow.known(*target).is_some_and(|room| room.clear);
+        let file = flow.file.as_ref().map(|file| file.name.as_str());
+        if !fits_every(&flow.text, file, flow.targets().iter().all(clear)) {
+            let why = file.map_or(TOO_LONG, |_| CAPTION_TOO_LONG);
+            return self.refuse_plan(flow, why, window, cx);
+        }
         // An unread setting asks.
         let confirm = self
             .broadcast_settings(cx)
@@ -1745,10 +2124,13 @@ impl Workspace {
             Origin::Flag(_) => Some(flow.composer),
             Origin::Again { composer, .. } => *composer,
         };
+        // A target where the message notifies somebody the user was not
+        // shown asks, whatever its settings say (BR-15).
         let quiet: Vec<Target> = flow
             .targets()
             .iter()
             .copied()
+            .filter(|t| !flow.calls_unseen(*t))
             .filter(|t| {
                 index(t.account)
                     .zip(flow.known(*t))
@@ -1763,25 +2145,37 @@ impl Workspace {
             Planned::Ready(plan) => self.start_broadcast(*flow, plan, window, cx),
             Planned::Ask(question) => {
                 flow.stage = Stage::Asking(question);
-                flow.note = None;
+                flow.note = (!flow.said.is_empty() && flow.any_unseen())
+                    .then(|| "@room notifies more rooms than was said before.".to_owned());
+                flow.say_calls();
                 self.broadcasts.flow = Some(flow);
                 self.focus_broadcast(window, cx);
                 self.data_revision += 1;
                 cx.notify();
             }
-            Planned::Refused(why) if matches!(flow.origin, Origin::Picker) => {
-                flow.stage = Stage::Picking;
-                flow.note = Some(format!("Not sent: {}", refusal_text(why)));
-                self.broadcasts.flow = Some(flow);
-                self.focus_broadcast(window, cx);
-                self.data_revision += 1;
-                cx.notify();
-            }
-            Planned::Refused(why) => {
-                self.close_broadcast(*flow, window, cx);
-                self.broadcast_says(format!("Refused: {}", refusal_text(why)), cx);
-            }
+            Planned::Refused(why) => self.refuse_plan(flow, refusal_text(why), window, cx),
         }
+    }
+
+    /// Says why the ticked rooms are not sent to: in the picker, which stays
+    /// open, or in the status line.
+    fn refuse_plan(
+        &mut self,
+        mut flow: Box<Flow>,
+        why: &str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !matches!(flow.origin, Origin::Picker) {
+            self.close_broadcast(*flow, window, cx);
+            return self.broadcast_says(format!("Refused: {why}"), cx);
+        }
+        flow.stage = Stage::Picking;
+        flow.note = Some(format!("Not sent: {why}"));
+        self.broadcasts.flow = Some(flow);
+        self.focus_broadcast(window, cx);
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// The file of `flow` did not go: its review, if it is still open, can be
@@ -1961,12 +2355,12 @@ impl Workspace {
         Some(rooms.collect::<Vec<_>>()).filter(|rooms| !rooms.is_empty())
     }
 
-    /// Sends `text`, the message `message` of the panel `panel`, to `targets`
+    /// Sends `text`, of the messages `message` of the panel `panel`, to `targets`
     /// by the rules of any message to several rooms.
     pub(super) fn forward_text(
         &mut self,
         panel: PanelId,
-        message: PanelRow,
+        message: Picked,
         text: DraftText,
         targets: Vec<Target>,
         window: &mut Window,
@@ -2007,6 +2401,7 @@ impl Workspace {
                     flow.round += 1;
                     flow.pending = 0;
                     flow.stage = Stage::Picking;
+                    flow.note = None;
                     self.focus_broadcast(window, cx);
                 } else if let Some(flow) = self.broadcasts.flow.take() {
                     let again = flow.forwarded();
@@ -2030,6 +2425,7 @@ impl Workspace {
                     if flow.targets().is_empty() {
                         flow.note = Some("Tick at least one room.".to_owned());
                     } else {
+                        flow.say_calls();
                         flow.stage = Stage::Checking;
                         self.check_broadcast(window, cx);
                         return;
@@ -2058,7 +2454,7 @@ impl Workspace {
         if matches!(flow.stage, Stage::Picking) {
             let (related, _) = self.related(&flow, relations(relation));
             flow.note = None;
-            flow.left_first = flow.selection.check_all(&related, flow.composer, &rail);
+            flow.check_all(&related, &rail);
             flow.stale();
             self.data_revision += 1;
             cx.notify();
@@ -2097,7 +2493,7 @@ impl Workspace {
         if let Origin::Forward {
             message: Some(message),
             ..
-        } = flow.origin
+        } = &flow.origin
             && let Some(why) = self.no_longer_says(message, &flow.text)
         {
             self.close_broadcast(flow, window, cx);
@@ -2119,10 +2515,25 @@ impl Workspace {
                 .collect()
         };
         let names = known(&|k| k.name.clone());
-        let rooms = targets
+        let rooms: HashMap<TargetKey, RoomKey> = targets
             .iter()
             .filter_map(|t| Some((key(*t), flow.known(*t)?.key)))
             .collect();
+        let steps = targets
+            .iter()
+            .map(
+                |t| match (index(t.account), rooms.get(&key(*t)), names.get(&key(*t))) {
+                    (Some(account), Some(room), Some(name)) => About::Sent {
+                        account,
+                        room: *room,
+                        name: name.clone(),
+                    },
+                    _ => About::Unnamed,
+                },
+            )
+            .collect();
+        let places = targets.iter().enumerate().map(|(at, t)| (key(*t), at));
+        let places = places.collect();
         tracing::info!(
             name: log_events::BROADCAST_PLANNED,
             rooms = targets.len(),
@@ -2143,6 +2554,14 @@ impl Workspace {
         // What is sent to again leaves the list, and comes back if it fails;
         // the rest stays on it.
         let again = matches!(flow.origin, Origin::Again { .. });
+        // The run that is sent again is this task's from here on.
+        if let Some(before) = self.broadcasts.unsent.as_ref().filter(|_| again) {
+            self.drop_task(before.task, cx);
+        }
+        let what = What::Broadcast {
+            file: flow.file.is_some(),
+        };
+        let task = self.begin_task(None, what, steps, None, cx);
         let carried: Vec<Missed> = self
             .broadcasts
             .unsent
@@ -2152,7 +2571,12 @@ impl Workspace {
             .into_iter()
             .filter(|m| !targets.contains(&m.target))
             .map(|m| Missed {
-                why: if m.why.again() { Why::Barred } else { m.why },
+                why: match flow.kept_out.get(&m.target.room) {
+                    _ if !m.why.again() => m.why,
+                    Some(KeepsOut::Set) => Why::KeptOut,
+                    Some(KeepsOut::Unread) => Why::Unread,
+                    None => Why::Barred,
+                },
                 ..m
             })
             .collect();
@@ -2161,6 +2585,7 @@ impl Workspace {
             profile: flow.profile.clone(),
             run,
             text: flow.text.clone(),
+            author: flow.author,
             file: flow.file.clone(),
             composer: match &flow.origin {
                 Origin::Picker | Origin::List { .. } | Origin::Forward { .. } => None,
@@ -2175,7 +2600,14 @@ impl Workspace {
             whys: HashMap::new(),
             carried,
             left_out: if again { 0 } else { flow.left_out },
+            passed: if again {
+                Vec::new()
+            } else {
+                flow.passed_rooms()
+            },
             was_reply: flow.was_reply,
+            task,
+            places,
         });
         self.status = None;
         self.close_broadcast(flow, window, cx);
@@ -2189,7 +2621,7 @@ impl Workspace {
             return;
         }
         // Sending from a preview keeps it (D99).
-        self.keep_preview(raw, cx);
+        self.keep_used(raw, cx);
         let composer = self
             .composers
             .get(&raw)
@@ -2213,9 +2645,12 @@ impl Workspace {
     fn send_to(&mut self, mut next: Vec<Target>, cx: &mut Context<'_, Self>) {
         while let Some(target) = next.pop() {
             if self.send_one(target, cx) {
+                self.broadcast_step_is(target, Item::Out, None, cx);
                 continue;
             }
             step_logged(false);
+            let why = Some("Not sent: the account has stopped");
+            self.broadcast_step_is(target, Item::Failed, why, cx);
             let Some(running) = self.broadcasts.run.as_mut() else {
                 return;
             };
@@ -2270,12 +2705,21 @@ impl Workspace {
             let gone = this
                 .update(cx, |this, cx| {
                     let running = this.broadcasts.run.as_mut().filter(|r| r.id == id);
+                    let Some(running) = running else {
+                        return;
+                    };
                     let heard = match why {
-                        None => Heard::Sent(target),
+                        None => {
+                            this.broadcast_step_is(target, Item::Done, None, cx);
+                            Heard::Sent(target)
+                        }
                         Some(why) => {
-                            if let Some(running) = running {
-                                running.whys.insert(key(target), why);
-                            }
+                            running.whys.insert(key(target), why);
+                            let item = match why {
+                                Why::MayStillGo => Item::Unclear,
+                                _ => Item::Failed,
+                            };
+                            this.broadcast_step_is(target, item, why.text(), cx);
                             Heard::Failed(target)
                         }
                     };
@@ -2294,6 +2738,66 @@ impl Workspace {
         true
     }
 
+    /// How the send to `target` stands, for the run's background task.
+    fn broadcast_step_is(
+        &mut self,
+        target: Target,
+        item: Item,
+        why: Option<&str>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(running) = self.broadcasts.run.as_ref() else {
+            return;
+        };
+        if let Some(at) = running.places.get(&key(target)) {
+            let (task, at) = (running.task, *at);
+            self.task_heard(task, at, item, why.map(super::command_line::sentence), cx);
+        }
+    }
+
+    /// The run of background task `task`, while it goes on.
+    fn run_of(&self, task: u64) -> Option<u64> {
+        let running = self.broadcasts.run.as_ref()?;
+        (running.task == task).then_some(running.id)
+    }
+
+    /// Whether what background task `task` did not send can be sent again.
+    pub(super) fn broadcast_goes_again(&self, task: u64) -> bool {
+        let unsent = self.broadcasts.unsent.as_ref();
+        unsent.is_some_and(|u| u.task == task && u.again())
+    }
+
+    /// Whether the user paused the run.
+    pub(super) fn broadcast_is_held(&self) -> bool {
+        let running = self.broadcasts.run.as_ref();
+        running.is_some_and(|running| running.run.held())
+    }
+
+    /// Begins no other send of `task`'s run until the user goes on with it.
+    /// What an account has in hand still goes out.
+    pub(super) fn hold_broadcast(&mut self, task: u64, cx: &mut Context<'_, Self>) {
+        if let Some(id) = self.run_of(task) {
+            self.broadcast_heard(id, Heard::Hold, cx);
+        }
+    }
+
+    /// Goes on with the held run of `task`.
+    pub(super) fn go_on_with_broadcast(&mut self, task: u64, cx: &mut Context<'_, Self>) {
+        if self.run_of(task).is_some()
+            && let Some(running) = self.broadcasts.run.as_mut()
+        {
+            let next = running.run.go_on();
+            self.send_to(next, cx);
+        }
+    }
+
+    /// Sends nothing more for the run of `task`.
+    pub(super) fn end_broadcast(&mut self, task: u64, cx: &mut Context<'_, Self>) {
+        if let Some(id) = self.run_of(task) {
+            self.broadcast_heard(id, Heard::Stop, cx);
+        }
+    }
+
     /// Tells the run `id` what happened, and does what follows.
     fn broadcast_heard(&mut self, id: u64, heard: Heard, cx: &mut Context<'_, Self>) {
         let Some(running) = self.broadcasts.run.as_mut().filter(|r| r.id == id) else {
@@ -2310,8 +2814,8 @@ impl Workspace {
 
     /// `broadcast::Stop`.
     pub(super) fn stop_broadcast(&mut self, cx: &mut Context<'_, Self>) {
-        match self.broadcasts.run.as_ref().map(|r| r.id) {
-            Some(id) => self.broadcast_heard(id, Heard::Stop, cx),
+        match self.broadcasts.run.as_ref().map(|r| r.task) {
+            Some(task) => self.end_task(task, cx),
             None => self.broadcast_says("Refused: nothing is being sent to several rooms", cx),
         }
     }
@@ -2321,14 +2825,16 @@ impl Workspace {
         let Some(running) = self.broadcasts.run.take() else {
             return;
         };
+        self.task_let_rest_go(running.task, cx);
         let ended = (cx.entity_id(), running.id);
         cx.default_global::<Sending>().end(&running.profile, ended);
         let tally = running.run.tally();
-        tracing::info!(
+        log_events::ended!(
+            tally.failed == 0, info | warn,
             name: log_events::BROADCAST_DONE,
             sent = tally.sent,
             failed = tally.failed,
-            not_reached = tally.waiting,
+            not_reached = tally.waiting
         );
         let said = if tally.waiting > 0 {
             format!("Stopped: sent to {} of {}", tally.sent, running.total)
@@ -2346,7 +2852,9 @@ impl Workspace {
         } else {
             ""
         };
-        let said = format!("{said}{left_out}{reply}");
+        let passed = passed_text(&running.passed);
+        let passed = passed.map_or_else(String::new, |text| format!(". {text}"));
+        let said = format!("{said}{left_out}{reply}{passed}");
         self.status = Some(if tally.failed > 0 {
             StatusLine::failed(said)
         } else {
@@ -2371,13 +2879,22 @@ impl Workspace {
             })
             .collect();
         if !missed.is_empty() {
+            let gone = index(running.author)
+                .and_then(|at| self.accounts.get(at))
+                .is_none_or(|model| model.removed);
             self.broadcasts.unsent = Some(Unsent {
                 profile: running.profile,
                 composer: running.composer,
-                text: running.text,
+                text: if gone {
+                    running.text.names_only()
+                } else {
+                    running.text
+                },
+                author: running.author,
                 file: running.file,
                 missed,
                 said: self.status.as_ref().map(StatusLine::serial),
+                task: running.task,
             });
         }
         self.data_revision += 1;
@@ -2412,6 +2929,7 @@ impl Workspace {
             composer: unsent.composer,
         };
         let (text, file) = (unsent.text.clone(), unsent.file.clone());
+        let author = unsent.author;
         let Some(composer) = unsent.composer.or(first) else {
             return;
         };
@@ -2419,6 +2937,7 @@ impl Workspace {
         self.status = None;
         let mut flow = self.new_flow(origin, composer, panel, text, window, cx);
         flow.file = file;
+        flow.author = author;
         self.begin_flow(flow, window, cx);
     }
 
@@ -2433,10 +2952,35 @@ impl Workspace {
         }
     }
 
-    /// The account at `account` was removed: nothing of its rooms is kept.
-    /// A run goes on, and its sends through the account fail.
+    /// The account at `account` was removed: nothing of its rooms is kept,
+    /// and a message written in it that has not gone out keeps the names it
+    /// mentions, without the links (D236). A run goes on, and its sends
+    /// through the account fail. No room is kept out by it any more (D237).
     pub(super) fn forget_broadcast_account(&mut self, account: usize) {
         let of = |m: &Missed| index(m.target.account) != Some(account);
+        if let Some(flow) = self.broadcasts.flow.as_deref_mut() {
+            flow.rooms.remove(&account);
+            flow.told.remove(&account);
+            flow.silent.remove(&account);
+            flow.find_kept_out();
+        }
+        if let Some(running) = self.broadcasts.run.as_mut() {
+            for passed in &mut running.passed {
+                passed.accounts.retain(|at| *at != account);
+            }
+            running.passed.retain(|p| !p.accounts.is_empty());
+        }
+        let flow = self.broadcasts.flow.as_deref_mut();
+        let unsent = self.broadcasts.unsent.as_mut();
+        let texts = [
+            flow.map(|f| (f.author, &mut f.text)),
+            unsent.map(|u| (u.author, &mut u.text)),
+        ];
+        for (author, text) in texts.into_iter().flatten() {
+            if index(author) == Some(account) {
+                *text = std::mem::take(text).names_only();
+            }
+        }
         if let Some(unsent) = self.broadcasts.unsent.as_mut() {
             unsent.missed.retain(of);
             if unsent.missed.is_empty() {
@@ -2540,6 +3084,7 @@ impl Workspace {
                 .map(|(account, n)| (account + 1, n))
                 .collect(),
             left_out: flow.left_out,
+            passed_over: flow.passed.len(),
             left_first: flow.left_first,
         }
     }
@@ -2605,7 +3150,7 @@ fn pick(flow: &mut Flow, step: BroadcastStep, rail: &[AcctRef]) {
         BroadcastStep::ToggleMatches => {
             if flow.shown.filtered() {
                 let found = flow.tree.matches(&flow.shown);
-                flow.left_first = flow.selection.toggle_all(&found, flow.composer, rail);
+                flow.toggle_all(&found, rail);
                 flow.stale();
             } else {
                 flow.note = Some("Type part of a room's name first.".to_owned());
@@ -2613,6 +3158,7 @@ fn pick(flow: &mut Flow, step: BroadcastStep, rail: &[AcctRef]) {
         }
         BroadcastStep::Clear => {
             flow.selection = Selection::empty();
+            flow.passed.clear();
             flow.left_first = 0;
             flow.stale();
         }
@@ -2641,7 +3187,7 @@ fn toggle(flow: &mut Flow, rail: &[AcctRef]) {
         flow.selection.toggle_one(own);
     } else {
         let under = flow.tree.under(at, &flow.shown);
-        flow.left_first = flow.selection.toggle_all(&under, flow.composer, rail);
+        flow.toggle_all(&under, rail);
     }
     flow.stale();
 }
@@ -2664,12 +3210,22 @@ fn set_fold(flow: &mut Flow, folded: bool) {
     flow.relist();
 }
 
-/// Unticks what cannot receive any more, and says how many that were.
-fn keep_offered(flow: &mut Flow, offered: &[Listed]) -> usize {
-    let before = flow.selection.targets().len();
+/// Unticks what cannot receive any more. Says how many that were, and how
+/// many of them for another reason than being kept out: those that are kept
+/// out are noted as passed over.
+fn keep_offered(flow: &mut Flow, offered: &[Listed]) -> (usize, usize) {
+    let before = flow.selection.targets().to_vec();
     flow.selection.keep_offered(offered);
+    // By target: a room has a row in each place of the list it stands in.
+    let dropped: Vec<Listed> = before
+        .iter()
+        .filter(|t| !flow.selection.holds(**t))
+        .filter_map(|t| offered.iter().find(|l| l.target() == *t).copied())
+        .collect();
+    flow.pass_over(&dropped);
     flow.stale();
-    before - flow.selection.targets().len()
+    let all = before.len() - flow.selection.targets().len();
+    (all, all - kept_out(&dropped).count())
 }
 
 fn dropped_text(n: usize) -> String {
@@ -2689,8 +3245,9 @@ fn is_running(profile: &str, cx: &gpui::App) -> bool {
 /// Logs the end of one send. It names neither the room nor the account: two
 /// accounts named by one broadcast's lines would be linked.
 fn step_logged(sent: bool) {
-    tracing::info!(
+    log_events::ended!(
+        sent, debug | warn,
         name: log_events::BROADCAST_STEP,
-        outcome = if sent { "sent" } else { "failed" },
+        outcome = if sent { "sent" } else { "failed" }
     );
 }

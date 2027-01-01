@@ -52,6 +52,8 @@ pub struct PollView {
     pub complete: bool,
     /// Whether the account voted.
     pub voted: bool,
+    /// Whether one vote may name several of the answers.
+    pub several: bool,
 }
 
 impl std::fmt::Debug for PollView {
@@ -65,6 +67,7 @@ impl std::fmt::Debug for PollView {
             .field("may_end", &self.may_end)
             .field("complete", &self.complete)
             .field("voted", &self.voted)
+            .field("several", &self.several)
             .finish_non_exhaustive()
     }
 }
@@ -104,6 +107,7 @@ impl PollView {
             may_end: !closed && own.is_some_and(|o| may_end(creator, o, relations.own_can_redact)),
             complete: relations.complete,
             voted: mine(&voters),
+            several: start.max_selections > 1 && start.answers.len() > 1,
         }
     }
 

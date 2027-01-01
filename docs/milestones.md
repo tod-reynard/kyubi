@@ -68,14 +68,15 @@ intertwined code.
 **Models.** The main session runs on Opus 5.5. Verus work is split (the
 owner's choice, 2026-12-06, with the models of 2026-12-16,
 [D89](architecture.md#decision-records)). The `verus-specifier` subagent
-([.claude/agents/verus-specifier.md](../.claude/agents/verus-specifier.md)),
-on Opus 5.5 at `high`, writes each component's properties, spec
-functions and exec signatures and commits them frozen, and reviews any
-spec a prover says is wrong. The `verus-auditor`
-([.claude/agents/verus-auditor.md](../.claude/agents/verus-auditor.md)),
+([.agents/agents/verus-specifier.md](../.agents/agents/verus-specifier.md),
+synced to `.claude/agents/` and `.codex/agents/`), on Opus 5.5 at
+`high`, writes each component's properties, spec functions and exec
+signatures and commits them frozen, and reviews any spec a prover says
+is wrong. The `verus-auditor`
+([.agents/agents/verus-auditor.md](../.agents/agents/verus-auditor.md)),
 on Fable 5.2 at `high`, audits the frozen spec against the design before
 its proof. The `verus-prover` subagent
-([.claude/agents/verus-prover.md](../.claude/agents/verus-prover.md)),
+([.agents/agents/verus-prover.md](../.agents/agents/verus-prover.md)),
 on Opus 5.5 at `high`, proves against the frozen spec and may not change
 it. Before 2026-12-06 one Fable `verus-prover` did both; until
 2026-12-16 Fable wrote the specs. Every verification attempt records the
@@ -488,7 +489,8 @@ also asked for every *Verified core* item to be closed, which moved to
 1. "kyubi's single-instance lock on `<data>`";
 2. "Ask before one of the user's accounts reaches another";
 3. "Storage and removal, the shell's part", for D-3 (Windows' `<data>`
-   in the roaming profile), and "The Unix startup check of file modes";
+   in the roaming profile), and "The Unix startup check of file modes"
+   (done);
 4. "Attachment review, what the audit found and is left", for AT-3
    (audio files);
 5. "Network decisions not yet made", for onion addresses that end in a
@@ -635,4 +637,4 @@ under *Verified core*. The owner's notes of 2026-12-18 added items there
 that are not yet placed in a milestone: images in the timeline and the
 media design, a log viewer, a profile switcher, the window's
 user-visible words and context menus. All but the context menus have a
-proposed plan in [plans/](plans/README.md) since that day (`cf4b70523`).
+proposed plan in [plans/](plans/README.md) since that day (`c824c5f4c`).

@@ -62,6 +62,7 @@ async fn client_and_writer(
         ipv4_only: false,
         require_tor: false,
         detect_environment: true,
+        key_exchange: kyubi_matrix::account::KeyExchange::default(),
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
         send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
@@ -259,6 +260,60 @@ async fn server_facts_read_versions_flags_and_capabilities() {
     // No key asked, no `/capabilities` read.
     let facts = server_facts(&client, Policy::Direct, &[]).await;
     assert_eq!(facts.capabilities, Vec::<(String, bool)>::new());
+    let _removed = std::fs::remove_dir_all(dir);
+}
+
+/// B1262: the facts are read beside the commands, and only the last reading
+/// counts: one asked for with older inputs, whose answer would come after
+/// it, is not told.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_last_reading_is_told() {
+    let server = MatrixMockServer::new().await;
+    server
+        .mock_versions()
+        .with_simplified_sliding_sync()
+        .ok()
+        .mount()
+        .await;
+    server
+        .mock_get_homeserver_capabilities()
+        .with_delay(Duration::from_secs(1))
+        .ok_with_capabilities(change_password(false))
+        .mount()
+        .await;
+    server
+        .mock_sliding_sync()
+        .ok_json(serde_json::json!({ "pos": "0" }))
+        .mount()
+        .await;
+    let (client, dir, writer) = client_and_writer(&server, "last-reading").await;
+    let acct = writer.acct;
+    let (handle, mut events) = actor::start_with(acct, client, writer, Options::default())
+        .await
+        .expect("the actor starts");
+    for capabilities in [vec!["m.change_password".to_owned()], Vec::new()] {
+        handle
+            .command(Command::RefreshServerFacts {
+                policy: Policy::Direct,
+                capabilities,
+            })
+            .expect("the actor runs");
+    }
+    let mut told = Vec::new();
+    let _over = tokio::time::timeout(Duration::from_secs(3), async {
+        while let Some(event) = events.recv().await {
+            if let AccountEvent::ServerFacts(facts) = event {
+                told.push(facts.capabilities);
+            }
+        }
+    })
+    .await;
+    assert_eq!(told, [Vec::new()]);
+    let (done, stopped) = tokio::sync::oneshot::channel();
+    handle
+        .command(Command::Stop { done })
+        .expect("the actor runs");
+    stopped.await.expect("the actor stopped");
     let _removed = std::fs::remove_dir_all(dir);
 }
 

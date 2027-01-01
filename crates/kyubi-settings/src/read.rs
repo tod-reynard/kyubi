@@ -16,6 +16,8 @@ use std::ops::Range;
 
 use serde_json::{Map, Value};
 
+use crate::convert;
+use crate::registry::STAYS;
 use crate::schema::{PermitFn, Refusal, Slot, SlotPermit};
 use crate::tree::{Entry, LineCol, Node, NodeValue, line_col};
 use crate::{Registry, Scope, SettingMeta};
@@ -262,7 +264,13 @@ pub fn parse_condition_key(key: &str) -> Option<Vec<String>> {
         let inner = rest.strip_prefix('[')?;
         let close = inner.find(']')?;
         let id = inner.get(..close)?;
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+        let word =
+            !id.is_empty() && id != "os" && id.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+        let system = || {
+            id.strip_prefix(convert::SYSTEM_CONDITION)
+                .is_some_and(|name| convert::system(name).is_some())
+        };
+        if !word && !system() {
             return None;
         }
         ids.push(id.to_owned());
@@ -278,6 +286,23 @@ pub fn parse_condition_key(key: &str) -> Option<Vec<String>> {
 
 fn looks_like_block(key: &str) -> bool {
     key.starts_with('[')
+}
+
+/// What is wrong with a key that starts as a block key does and is none.
+fn no_block_message(key: &str) -> String {
+    let asks_system = |id: &str| {
+        id.trim_start().strip_prefix("os").is_some_and(|rest| {
+            !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+                && rest
+                    .strip_prefix('=')
+                    .is_none_or(|name| convert::system(name).is_none())
+        })
+    };
+    if key.split(['[', ']']).any(asks_system) {
+        format!("`{key}` names no system; write `[os=linux]`, `[os=macos]` or `[os=windows]`")
+    } else {
+        format!("`{key}` is not a condition block such as `[dm]`")
+    }
 }
 
 fn pointer_escape(segment: &str) -> String {
@@ -520,7 +545,7 @@ impl Reader<'_, '_> {
                         Severity::Error,
                         "unknown-key",
                         None,
-                        format!("`{}` is not a condition block such as `[dm]`", e.key),
+                        no_block_message(&e.key),
                     ),
                 }
             } else {
@@ -665,7 +690,10 @@ impl Reader<'_, '_> {
             let mut hit = None;
             for i in 1..=segments.len() {
                 let candidate = segments.get(..i).map_or_default(|s| s.join("."));
-                if let Some(meta) = self.registry.get(&candidate) {
+                if let Some(meta) = self.registry.named(&candidate) {
+                    if meta.key != candidate && !STAYS.contains(&candidate.as_str()) {
+                        self.renamed(e, &candidate, meta.key);
+                    }
                     hit = Some((meta, i));
                     break;
                 }
@@ -703,13 +731,9 @@ impl Reader<'_, '_> {
                         // A group's name with a value that is no object: the
                         // group's settings are lost.
                         None if self.registry.is_key_or_prefix(&joined) => {
-                            let group = format!("{joined}.");
-                            found.lost.extend(
-                                self.registry
-                                    .settings()
-                                    .map(|m| m.key)
-                                    .filter(|key| key.starts_with(&group)),
-                            );
+                            found
+                                .lost
+                                .extend(self.registry.in_group(&joined).map(|m| m.key));
                             self.unknown(e);
                         }
                         _ => self.unknown(e),
@@ -717,6 +741,17 @@ impl Reader<'_, '_> {
                 }
             }
         }
+    }
+
+    /// Says that `e` gives the setting `key` by a name it had before.
+    fn renamed(&mut self, e: &Entry, former: &str, key: &'static str) {
+        self.diag(
+            e.key_span.clone(),
+            Severity::Warning,
+            "renamed",
+            Some(key),
+            format!("`{former}` is now called `{key}`: the value counts, but use the new name"),
+        );
     }
 
     fn unknown(&mut self, e: &Entry) {
@@ -764,7 +799,10 @@ fn slot(kind: FileKind, section: &Section) -> Slot {
     };
     Slot {
         scope,
-        condition_block: section.condition.is_some(),
+        condition: section
+            .condition
+            .as_ref()
+            .map(|names| convert::conditions(names).unwrap_or_else(convert::no_conditions)),
     }
 }
 
@@ -917,7 +955,7 @@ pub fn read(root: &Node, text: &str, kind: FileKind, cx: &ReadContext<'_>) -> Re
 fn refusal_message(reason: Refusal, key: &str, meta: &SettingMeta, slot: Slot) -> String {
     match reason {
         Refusal::BlockContent => format!(
-            "`{key}` cannot be set in a condition block; blocks hold only settings a room may set"
+            "`{key}` cannot be set in this condition block; only a block of `[os=…]` alone holds settings a room may not set"
         ),
         Refusal::OnHomeserver => {
             format!("`{key}` is stored on your homeserver, not in a settings file")

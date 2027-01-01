@@ -8,10 +8,11 @@
 //! refused before a request. Every identifier is synthetic.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use kyubi_core::attachment::NameMode;
 use kyubi_matrix::account::actor::{
     AccountHandle as _, Command, Options, RestartBounds, SendError,
 };
@@ -21,8 +22,9 @@ use kyubi_matrix::account::edits::{Change, ChangeMessage, Done, Place, RedactRig
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::What;
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
+use kyubi_matrix::account::previews::PlayAnswer;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, SendState};
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, SendState, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
 use kyubi_matrix::storage::AcctId;
@@ -47,10 +49,10 @@ const OTHER: &str = "@carol:hs.test";
 
 /// The answers of the room list's connection, in order; then nothing new.
 #[derive(Clone, Default)]
-struct Queue(Arc<Mutex<VecDeque<Value>>>);
+pub(crate) struct Queue(Arc<Mutex<VecDeque<Value>>>);
 
 impl Queue {
-    fn push(&self, answer: Value) {
+    pub(crate) fn push(&self, answer: Value) {
         self.0.lock().expect("the queue").push_back(answer);
     }
 }
@@ -147,7 +149,7 @@ fn first() -> Value {
 }
 
 /// A started account whose room is open and that may send and redact.
-async fn start(name: &str) -> (Account, Queue) {
+pub(crate) async fn start(name: &str) -> (Account, Queue) {
     start_with(name, slow()).await
 }
 
@@ -165,7 +167,7 @@ fn slow() -> Options {
 }
 
 /// [`start`] with `options`.
-async fn start_with(name: &str, options: Options) -> (Account, Queue) {
+pub(crate) async fn start_with(name: &str, options: Options) -> (Account, Queue) {
     let (mut account, queue) = start_over(name, options, async |_| {}).await;
     account.open(TimelineClaims::none()).await;
     account.settle().await;
@@ -178,8 +180,18 @@ async fn start_over(
     options: Options,
     earlier: impl AsyncFnOnce(&Client),
 ) -> (Account, Queue) {
+    start_from(name, first(), options, earlier).await
+}
+
+/// [`start_over`] with the room list's first answer.
+async fn start_from(
+    name: &str,
+    first: Value,
+    options: Options,
+    earlier: impl AsyncFnOnce(&Client),
+) -> (Account, Queue) {
     let queue = Queue::default();
-    queue.push(first());
+    queue.push(first);
     let account = Account::start_over(name, queue.clone(), options, earlier).await;
     account
         .server
@@ -213,7 +225,7 @@ async fn start_over(
 }
 
 /// The row whose message reads `text`.
-fn row(account: &Account, text: &str) -> RowKey {
+pub(crate) fn row(account: &Account, text: &str) -> RowKey {
     account
         .rows
         .iter()
@@ -259,7 +271,7 @@ fn place(account: &Account, text: &str) -> Place {
 }
 
 /// The bodies of the requests whose path holds `part`, once `count` came.
-async fn requests(account: &Account, part: &str, count: usize) -> Vec<(String, Value)> {
+pub(crate) async fn requests(account: &Account, part: &str, count: usize) -> Vec<(String, Value)> {
     tokio::time::timeout(STEP, async {
         loop {
             let seen = seen(account, part).await;
@@ -273,7 +285,7 @@ async fn requests(account: &Account, part: &str, count: usize) -> Vec<(String, V
     .expect("the requests reach the homeserver")
 }
 
-async fn seen(account: &Account, part: &str) -> Vec<(String, Value)> {
+pub(crate) async fn seen(account: &Account, part: &str) -> Vec<(String, Value)> {
     let requests = account.server.server().received_requests().await;
     requests
         .unwrap_or_default()
@@ -397,7 +409,9 @@ async fn only_what_the_account_may_change_is_changed() {
     // The row no longer shows the message, and it is not deleted twice.
     account.settle().await;
     let left = account.rows.iter().find(|r| r.key == text.row);
-    assert!(left.is_none_or(|r| r.content == RowContent::Other));
+    let deleted =
+        |r: &TimelineRow| matches!(&r.content, RowContent::Change(c) if c.is_deleted_message());
+    assert!(left.is_none_or(deleted));
     assert!(change(&mut account, text, DELETE).await.is_err());
 
     // A moderator deletes another's message, and still does not edit it.
@@ -460,7 +474,7 @@ fn in_threads(confirm: &'static str) -> RoomSettingsLookups {
 
 /// The thread under "a text" opened, with its two replies loaded: its root's
 /// row in the room, and the thread.
-async fn open_thread(account: &mut Account) -> (RowKey, ThreadKey) {
+pub(crate) async fn open_thread(account: &mut Account) -> (RowKey, ThreadKey) {
     let room = account.room;
     let event = |id: &str, body: &str, thread: bool| {
         let mut content = json!({ "msgtype": "m.text", "body": body });
@@ -514,7 +528,7 @@ async fn open_thread(account: &mut Account) -> (RowKey, ThreadKey) {
 }
 
 /// The row of the open thread that says `text`.
-fn reply(account: &Account, text: &str) -> Option<RowKey> {
+pub(crate) fn reply(account: &Account, text: &str) -> Option<RowKey> {
     let mut rows = account.thread_rows.iter();
     let found =
         rows.find(|r| matches!(&r.content, RowContent::Message { body, .. } if body == text));
@@ -722,6 +736,16 @@ async fn a_thread_opened_again_keeps_its_rows() {
 /// Sends `body` as the account and waits until it is queued; a reply to
 /// `reply`, if given.
 async fn send(account: &mut Account, body: impl Into<DraftText>, reply: Option<RowKey>) {
+    send_as_bell(account, body, reply, true).await;
+}
+
+/// The same, with a reply's bell as `notify` says.
+async fn send_as_bell(
+    account: &mut Account,
+    body: impl Into<DraftText>,
+    reply: Option<RowKey>,
+    notify: bool,
+) {
     let acct = account.handle.acct();
     let room = account.room;
     let send_as = SendAs::new(acct);
@@ -740,6 +764,7 @@ async fn send(account: &mut Account, body: impl Into<DraftText>, reply: Option<R
             row,
             target: Target { acct, room },
             body,
+            notify,
             confirmed: false,
             done,
         },
@@ -827,8 +852,51 @@ async fn a_message_says_whom_it_mentions() {
     account.stop().await;
 }
 
-/// A draft is stored with the message it answers and comes back; the row it
-/// answers is found while the room's timeline holds it.
+/// A reply mentions who wrote the message it answers exactly when its bell is
+/// on (D695). With it off, whom its text names is mentioned all the same, and
+/// an edit doesn't bring the other back. One's own message mentions nobody.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_mentions_whom_its_bell_says() {
+    let (mut account, _queue) = start("reply-bell").await;
+    let others = Some(row(&account, "another's"));
+    let own = Some(row(&account, "a text"));
+    let named = DraftText {
+        text: "@Carol too".to_owned(),
+        mentions: vec![DraftMention {
+            range: 0..6,
+            to: MentionTo::Link(format!("https://matrix.to/#/{OTHER}")),
+        }],
+        ..DraftText::default()
+    };
+    let hers = json!({ "user_ids": [OTHER] });
+    let nobody = json!({});
+    let path = "/send/m.room.message/";
+    let replies = [
+        (DraftText::from("loud"), others, true, &hers),
+        (named, others, false, &hers),
+        ("to myself".into(), own, true, &nobody),
+        ("quiet".into(), others, false, &nobody),
+    ];
+    for (n, (body, answers, notify, mentions)) in replies.into_iter().enumerate() {
+        send_as_bell(&mut account, body, answers, notify).await;
+        let sent = &requests(&account, path, n + 1).await[n].1;
+        assert_eq!(&sent["m.mentions"], mentions, "message {n}");
+        assert!(sent["m.relates_to"]["m.in_reply_to"].is_object());
+    }
+
+    let quiet = place(&account, "quiet");
+    change(&mut account, quiet, edit("still quiet"))
+        .await
+        .expect("the edit is queued");
+    let edited = &requests(&account, path, 5).await[4].1;
+    assert_eq!(edited["m.new_content"]["body"], "still quiet");
+    assert_eq!(edited["m.new_content"]["m.mentions"], nobody);
+    assert_eq!(edited["m.mentions"], nobody);
+    account.stop().await;
+}
+
+/// A draft is stored with the message it answers and its bell, and comes back;
+/// the row it answers is found while the room's timeline holds it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_draft_is_stored_and_read_again() {
     let (mut account, _queue) = start("drafts").await;
@@ -847,6 +915,7 @@ async fn a_draft_is_stored_and_read_again() {
     let draft = Draft {
         text: "half a tho".into(),
         answers: Some(Answers::Row(answered)),
+        notify: false,
     };
     let store = |account: &mut Account, draft| {
         let (done, written) = oneshot::channel();
@@ -861,6 +930,7 @@ async fn a_draft_is_stored_and_read_again() {
         panic!("one draft is stored");
     };
     assert_eq!((*at, &back.text), (place, &"half a tho".into()));
+    assert!(!back.notify, "the bell stays off");
     let Some(Answers::Stored(reply)) = back.answers.clone() else {
         panic!("the draft answers a message");
     };
@@ -896,7 +966,7 @@ async fn drafts_given_before_a_stop_are_written() {
     let written = ["half a", "half a tho"].map(|text| {
         let draft = Some(Draft {
             text: text.into(),
-            answers: None,
+            ..Draft::default()
         });
         let (done, written) = oneshot::channel();
         account.command(Command::Drafts(DraftCommand::Store { place, draft, done }));
@@ -1166,6 +1236,91 @@ async fn a_change_that_failed_is_sent_again_or_given_up() {
     account.stop().await;
 }
 
+/// Whichever way a file is named, it is sent under the name its dialog
+/// showed: a random one too, which is drawn when the file is prepared and
+/// anew for each file (D583).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_is_sent_under_the_name_that_was_shown() {
+    let (mut account, _queue) = start("names").await;
+    let server = &account.server;
+    let limits = server
+        .mock_authenticated_media_config()
+        .ignore_access_token();
+    limits.ok_default().mount().await;
+    // An address of its own for each upload, as every homeserver gives.
+    let uploads = AtomicUsize::new(0);
+    Mock::given(path_regex("/upload"))
+        .respond_with(move |_: &Request| {
+            let number = uploads.fetch_add(1, Ordering::SeqCst);
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "content_uri": format!("mxc://hs.test/{number}") }))
+        })
+        .mount(account.server.server())
+        .await;
+    account.command(Command::RefreshServerFacts {
+        policy: kyubi_core::egress::NetworkPolicy::Direct,
+        capabilities: Vec::new(),
+    });
+    let room = account.room;
+    let mut shown = Vec::new();
+    for name in [
+        NameMode::Neutral,
+        NameMode::Random,
+        NameMode::Random,
+        NameMode::Hash,
+        NameMode::Original,
+    ] {
+        let (done, review) = oneshot::channel();
+        account.command(Command::PrepareAttachment {
+            room,
+            thread: None,
+            attachment: Attachment {
+                bytes: b"a note".to_vec(),
+                name: "note.txt".to_owned(),
+            },
+            original_quality: None,
+            done,
+        });
+        let review = account.answer(review).await.expect("it is prepared");
+        shown.push(review.sent_name(name).expect("a name"));
+        let (done, queued) = oneshot::channel();
+        account.command(Command::SendAttachment {
+            send_as: SendAs::new(account.handle.acct()),
+            room,
+            target: Target {
+                acct: account.handle.acct(),
+                room,
+            },
+            thread: None,
+            answers: None,
+            notify: true,
+            send: AttachmentSend {
+                item: review.item,
+                caption: None,
+                name,
+                confirmed: review.findings.iter().map(|f| f.id).collect(),
+            },
+            confirmed: false,
+            done,
+        });
+        account.answer(queued).await.expect("it is queued");
+    }
+    let sent: Vec<String> = requests(&account, "/send/", shown.len())
+        .await
+        .iter()
+        .filter_map(|(_, body)| body["body"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(sent, shown);
+    assert_eq!(
+        (shown[0].as_str(), shown[4].as_str()),
+        ("file.txt", "note.txt")
+    );
+    assert_ne!(shown[1], shown[2], "drawn anew");
+    // The first digits of the SHA-256 of "a note".
+    assert_eq!(shown[3], "f63e34a034f19a24.txt");
+    account.stop().await;
+}
+
 /// Deleting a message whose edit the homeserver refused drops the edit: it
 /// would hold the deletion back for good, with the message shown as
 /// deleted.
@@ -1308,16 +1463,8 @@ async fn taking_back_what_waits_sends_nothing() {
     account.stop().await;
 }
 
-/// A file whose upload fails on the way holds back the text written after
-/// it, and the SDK lists the file last. It is the file that is named and
-/// given up, never the text.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_file_that_failed_is_not_taken_for_the_text_after_it() {
-    let (mut account, _queue) = start("file").await;
-    Mock::given(path_regex("/upload"))
-        .respond_with(ResponseTemplate::new(503).set_delay(Duration::from_millis(300)))
-        .mount(account.server.server())
-        .await;
+/// Queues a small file with a caption.
+async fn attach(account: &mut Account) {
     // Which steps a file needs depends on the network policy.
     account.command(Command::RefreshServerFacts {
         policy: kyubi_core::egress::NetworkPolicy::Direct,
@@ -1327,6 +1474,7 @@ async fn a_file_that_failed_is_not_taken_for_the_text_after_it() {
     let (done, review) = oneshot::channel();
     account.command(Command::PrepareAttachment {
         room,
+        thread: None,
         attachment: Attachment {
             bytes: b"a note".to_vec(),
             name: "note.txt".to_owned(),
@@ -1340,15 +1488,36 @@ async fn a_file_that_failed_is_not_taken_for_the_text_after_it() {
     account.command(Command::SendAttachment {
         send_as: SendAs::new(account.handle.acct()),
         room,
+        target: Target {
+            acct: account.handle.acct(),
+            room,
+        },
+        thread: None,
+        answers: None,
         send: AttachmentSend {
             item: review.item,
             caption: Some("a file".to_owned()),
-            keep_name: false,
+            name: NameMode::Neutral,
             confirmed,
         },
+        notify: true,
+        confirmed: false,
         done,
     });
     account.answer(queued).await.expect("it is queued");
+}
+
+/// A file whose upload fails on the way holds back the text written after
+/// it, and the SDK lists the file last. It is the file that is named and
+/// given up, never the text.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_failed_is_not_taken_for_the_text_after_it() {
+    let (mut account, _queue) = start("file").await;
+    Mock::given(path_regex("/upload"))
+        .respond_with(ResponseTemplate::new(503).set_delay(Duration::from_millis(300)))
+        .mount(account.server.server())
+        .await;
+    attach(&mut account).await;
     send(&mut account, "after it", None).await;
 
     let held = until_held(&mut account, What::Message).await;
@@ -1359,6 +1528,55 @@ async fn a_file_that_failed_is_not_taken_for_the_text_after_it() {
     until_free(&mut account).await;
     let sent = requests(&account, "/send/", 1).await;
     assert_eq!(sent[0].1["body"], "after it");
+    account.stop().await;
+}
+
+/// An animation that is reviewed plays from the item the account holds, as it
+/// would be sent (D750), and no longer once the item is given up.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reviewed_animation_plays_until_it_is_given_up() {
+    let options = Options {
+        decoder: kyubi_decoder::Decoder::in_process(),
+        ..slow()
+    };
+    let (mut account, _queue) = start_with("animation", options).await;
+    let mut file = Vec::new();
+    {
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut file);
+        for shade in [40, 200] {
+            let pixels = image::RgbaImage::from_pixel(8, 8, image::Rgba([shade, 0, 0, 255]));
+            encoder
+                .encode_frame(image::Frame::new(pixels))
+                .expect("a frame encodes");
+        }
+    }
+    // Which steps a file needs depends on the network policy.
+    account.command(Command::RefreshServerFacts {
+        policy: kyubi_core::egress::NetworkPolicy::Direct,
+        capabilities: Vec::new(),
+    });
+    let room = account.room;
+    let (done, review) = oneshot::channel();
+    account.command(Command::PrepareAttachment {
+        room,
+        thread: None,
+        attachment: Attachment {
+            bytes: file,
+            name: "fox.gif".to_owned(),
+        },
+        original_quality: None,
+        done,
+    });
+    let item = account.answer(review).await.expect("it is prepared").item;
+    let (done, played) = oneshot::channel();
+    account.command(Command::PlayAttachment { item, done });
+    let answer = account.answer(played).await;
+    assert!(matches!(answer, PlayAnswer::Playing(_)), "{answer:?}");
+    account.command(Command::DiscardAttachment { item });
+    let (done, played) = oneshot::channel();
+    account.command(Command::PlayAttachment { item, done });
+    let answer = account.answer(played).await;
+    assert!(matches!(answer, PlayAnswer::Failed), "{answer:?}");
     account.stop().await;
 }
 
@@ -1411,6 +1629,165 @@ async fn what_failed_on_the_way_is_said_until_it_went_by_itself() {
     let sent = requests(&account, "/send/", 6).await;
     let bodies: Vec<_> = sent.iter().map(|(_, content)| &content["body"]).collect();
     assert_eq!(bodies[3..], ["failed", "failed", "after it"]);
+    account.stop().await;
+}
+
+/// Has the homeserver answer redactions with a fault of its own while what is
+/// returned holds true.
+async fn faulty_redactions(account: &Account) -> Arc<AtomicBool> {
+    let down = Arc::new(AtomicBool::new(true));
+    let answers = Arc::clone(&down);
+    Mock::given(path_regex("/redact/"))
+        .respond_with(move |_: &Request| {
+            if answers.load(Ordering::SeqCst) {
+                ResponseTemplate::new(503)
+            } else {
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "event_id": "$redaction:hs.test" }))
+            }
+        })
+        .with_priority(1)
+        .mount(account.server.server())
+        .await;
+    down
+}
+
+/// B208: a deletion that the homeserver answers with a fault has not failed
+/// and holds back what is written after it, which is said within half a
+/// minute. It can be neither sent again nor given up. Once it is through, so
+/// is what waited.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deletion_that_takes_long_is_said() {
+    let (mut account, _queue) = start("slow-deletion").await;
+    let down = faulty_redactions(&account).await;
+    let text = place(&account, "a text");
+    let begun = tokio::time::Instant::now();
+    change(&mut account, text, DELETE)
+        .await
+        .expect("the redaction is queued");
+    send(&mut account, "after it", None).await;
+    let held = until_held(&mut account, What::Deletion).await;
+    let waited = begun.elapsed();
+    assert!(waited > Duration::from_secs(14), "{waited:?}");
+    assert!(waited < Duration::from_secs(30), "{waited:?}");
+    assert!(account.held.is_some_and(|held| held.why.is_none()));
+    let anywhere = no_row(&account);
+    for way in [Change::SendAgain { held }, Change::GiveUp { held }] {
+        let refused = change(&mut account, anywhere, way).await;
+        assert!(matches!(refused, Err(SendError::NothingFailed)));
+    }
+    assert_eq!(seen(&account, "/send/").await, []);
+
+    down.store(false, Ordering::SeqCst);
+    let sent = requests(&account, "/send/", 1).await;
+    assert_eq!(sent[0].1["body"], "after it");
+    until_free(&mut account).await;
+    account.stop().await;
+}
+
+/// D794: a text that waits for a file's upload is not called slow, however
+/// long the upload takes, nor when it goes out itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_upload_is_not_said() {
+    let (mut account, _queue) = start("slow-upload").await;
+    let server = &account.server;
+    let limits = server.mock_authenticated_media_config().ok_default();
+    limits.mount().await;
+    server
+        .mock_media_config()
+        .ok(1_000_u32.into())
+        .mount()
+        .await;
+    Mock::given(path_regex("/upload"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "content_uri": "mxc://hs.test/a" }))
+                .set_delay(Duration::from_secs(18)),
+        )
+        .mount(account.server.server())
+        .await;
+    attach(&mut account).await;
+    send(&mut account, "after it", None).await;
+    let begun = tokio::time::Instant::now();
+    while begun.elapsed() < Duration::from_secs(17) {
+        account.settle().await;
+        assert!(account.held.is_none(), "{:?}", account.held);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let sent = requests(&account, "/send/", 2).await;
+    assert_eq!(sent[1].1["body"], "after it");
+    account.settle().await;
+    assert!(account.held.is_none());
+    account.stop().await;
+}
+
+/// D794: the SDK redacts a message that was taken back on its way with the
+/// room's queue locked. The account does not wait with it: what would send is
+/// refused with the reason, the bar says that something is on its way, and
+/// the room opens again once the queue is free.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_account_does_not_wait_for_a_locked_queue() {
+    let (mut account, _queue) = start("locked-queue").await;
+    let down = faulty_redactions(&account).await;
+    Mock::given(path_regex("/send/"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "event_id": "$sent:hs.test" }))
+                .set_delay(Duration::from_secs(6)),
+        )
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(account.server.server())
+        .await;
+    send(&mut account, "taken back", None).await;
+    requests(&account, "/send/", 1).await;
+    account.settle().await;
+    let unsent = place(&account, "taken back");
+    let take_back = Change::Delete {
+        confirmed: false,
+        unsent: true,
+        reason: None,
+    };
+    change(&mut account, unsent, take_back)
+        .await
+        .expect("the message is taken back");
+    requests(&account, "/redact/", 1).await;
+
+    let begun = tokio::time::Instant::now();
+    let text = place(&account, "a text");
+    let refused = change(&mut account, text, DELETE).await;
+    assert!(matches!(refused, Err(SendError::Busy)), "{refused:?}");
+    let room = account.room;
+    account.command(Command::CloseTimeline { room });
+    account.command(Command::OpenTimeline {
+        room,
+        claims: TimelineClaims::none(),
+    });
+    // The account's turn comes before the room can be opened.
+    account.command(Command::FetchTimelines);
+    // Another command is served, though the room cannot be opened yet.
+    let (done, answer) = oneshot::channel();
+    account.command(Command::Drafts(DraftCommand::Load { done }));
+    account.answer(answer).await.expect("the actor serves");
+    assert!(begun.elapsed() < Duration::from_secs(12));
+    until_held(&mut account, What::Unknown).await;
+    assert!(account.held.is_some_and(|held| held.why.is_none()));
+    let subscribed = async |account: &Account| {
+        let requests = account.sync_requests().await;
+        let to = |r: &Value| r["room_subscriptions"].get(ROOM).is_some();
+        requests.iter().filter(|r| to(r)).count()
+    };
+    let before = subscribed(&account).await;
+
+    down.store(false, Ordering::SeqCst);
+    until_free(&mut account).await;
+    account.settle().await;
+    let after = subscribed(&account).await;
+    assert!(after > before, "the room opened late is asked about");
+    let text = place(&account, "a text");
+    change(&mut account, text, DELETE)
+        .await
+        .expect("the room is open and its queue takes it");
     account.stop().await;
 }
 
@@ -1471,4 +1848,57 @@ async fn a_queue_that_is_off_for_no_known_reason_is_said() {
     assert_eq!(sent[0].1["body"], "waiting");
     until_free(&mut account).await;
     account.stop().await;
+}
+
+/// D594, D320: an account that is asked what waits to be sent says it and
+/// sends nothing for that, also not what an earlier run left in a room while
+/// the room list is not complete. What was refused for good waits for the
+/// user, and what stands behind it too.
+#[tokio::test(flavor = "multi_thread")]
+async fn asking_what_waits_sends_nothing() {
+    for refuse in [false, true] {
+        // So many rooms that the list is not complete before the end.
+        let mut first = first();
+        first["lists"]["all_rooms"]["count"] = json!(1_000_000);
+        let name = if refuse { "count-refused" } else { "count" };
+        let (account, _queue) = start_from(name, first, slow(), async |client| {
+            let one = leave(client, "one").await;
+            leave(client, "two").await;
+            if refuse {
+                let why = QueueWedgeError::GenericApiError {
+                    msg: "no".to_owned(),
+                };
+                client
+                    .state_store()
+                    .update_send_queue_request_status(room_id!("!history:hs.test"), &one, Some(why))
+                    .await
+                    .expect("the store takes it");
+            }
+        })
+        .await;
+        // The room is known, so that the SDK could make its queue.
+        let known = async {
+            while account
+                .client
+                .get_room(room_id!("!history:hs.test"))
+                .is_none()
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(STEP, known).await.expect("the room");
+        for _ in 0..2 {
+            let (done, counted) = oneshot::channel();
+            account
+                .handle
+                .command(Command::CountWaiting { done })
+                .expect("the account runs");
+            let waiting = tokio::time::timeout(STEP, counted).await;
+            let waiting = waiting.expect("in time").expect("an answer");
+            assert_eq!(waiting, if refuse { 0 } else { 2 });
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        assert_eq!(seen(&account, "/send/").await, []);
+        account.stop().await;
+    }
 }

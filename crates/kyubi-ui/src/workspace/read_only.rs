@@ -23,7 +23,7 @@ use gpui::{
 use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::room_settings::LookupFor;
 
-use super::identity::Element;
+use super::badges::Badged as _;
 use super::key_tip::Words;
 use super::navigator_view::id_wrap;
 use super::timeline_view::click_all;
@@ -31,7 +31,7 @@ use super::{PanelKind, Workspace, room_settings};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::assets::{Icon, icon};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// What the status line says of an action that would write in a read-only
 /// room.
@@ -44,8 +44,14 @@ fn notice(name: &str) -> String {
 
 impl Workspace {
     /// Whether `panel` shows a room its account only reads, by the setting's
-    /// value as the account's actor last resolved it for the room.
+    /// value as the account's actor last resolved it for the room, or since
+    /// the account is out of it (D438).
     pub(super) fn reads_only(&self, panel: PanelId) -> bool {
+        self.is_out_of(panel) || self.read_only_by_setting(panel)
+    }
+
+    /// Whether the setting says so.
+    pub(super) fn read_only_by_setting(&self, panel: PanelId) -> bool {
         match self.panel_kind(panel) {
             PanelKind::Timeline(account, room) => {
                 self.features.read_only(account, room, LookupFor::Room)
@@ -60,7 +66,11 @@ impl Workspace {
     /// Says in the status line that `panel`'s account only reads there, if
     /// so.
     pub(super) fn refuse_read_only(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> bool {
-        let refused = self.reads_only(panel);
+        if self.is_out_of(panel) {
+            self.refuse("Refused: this account is no longer in the room", cx);
+            return true;
+        }
+        let refused = self.read_only_by_setting(panel);
         if refused {
             self.refuse(REFUSED, cx);
         }
@@ -97,7 +107,7 @@ impl Workspace {
             .debug_selector(|| format!("read-only-settings-{p}"))
             .role(Role::Button)
             .aria_label(label)
-            .tooltip(self.key_tip(Words::say(label), Some(p), Box::new(open.clone())))
+            .key_tipped(self.badge_tip(Words::say(label), Some(p), Box::new(open.clone())))
             .pressable(
                 format!("kyubi.panel.{view}.{p}.read_only.settings"),
                 click_all(p, vec![Box::new(open)]),
@@ -114,8 +124,8 @@ impl Workspace {
         div()
             .flex_none()
             .px(scaled(14.))
-            .pt(scaled(6.))
-            .pb(scaled(10.))
+            .pt(spaced(6.))
+            .pb(spaced(10.))
             .child(
                 div()
                     .id(SharedString::from(format!("read-only-{p}")))
@@ -129,17 +139,17 @@ impl Workspace {
                     .min_h(scaled(40.))
                     .pl(scaled(13.))
                     .pr(scaled(7.))
-                    .py(scaled(6.))
+                    .py(spaced(6.))
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap(scaled(9.))
                     .rounded(RADIUS_CONTROL)
-                    .border_1()
+                    .border(OUTLINE)
                     .border_color(t.divider)
                     .text_size(scaled(13.5))
                     .text_color(t.text_muted)
-                    .child(self.account_avatar(account, 18., Element::ComposerAvatar))
+                    .child(self.account_face(account, 18.))
                     .child(icon(Icon::Eye, 13.).text_color(t.text_muted))
                     .child(div().flex_1().min_w_0().child(id_wrap(
                         &notice(model.name(Reader::Eye)),

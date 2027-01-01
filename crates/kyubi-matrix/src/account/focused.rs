@@ -30,8 +30,8 @@ use std::sync::Arc;
 
 use eyeball_im::{Vector, VectorDiff};
 use futures_util::StreamExt as _;
-use matrix_sdk::Client;
 use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId};
+use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::{
     Timeline, TimelineBuilder, TimelineEventFocusThreadMode, TimelineFocus, TimelineItem,
     TimelineReadReceiptTracking,
@@ -41,8 +41,11 @@ use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, BusyGuard, PAGE, PageAnswer};
+use super::everyone::MentionMarks;
+use super::history::Loads;
 use super::rows::{self, Keys, RoomKey, RowKey, TimelineRow};
 use super::threads::ThreadKey;
+use crate::fault::{self, Cause};
 use crate::key_pool::{self, Seat};
 use crate::log_events;
 
@@ -150,6 +153,8 @@ pub struct Focused {
     events: mpsc::UnboundedSender<AccountEvent>,
     /// The account's seat in the key pool (D46).
     seat: Option<Seat>,
+    /// Noted in when the user loads messages here.
+    loads: Loads,
     open: HashMap<u64, Open>,
     opened: u64,
     /// The pages being loaded.
@@ -164,6 +169,7 @@ impl Focused {
             keys,
             events,
             seat: None,
+            loads: Loads::default(),
             open: HashMap::new(),
             opened: 0,
             pages: JoinSet::new(),
@@ -178,6 +184,13 @@ impl Focused {
         self
     }
 
+    /// Notes in `loads` when the user loads messages here.
+    #[must_use]
+    pub(super) fn with_loads(mut self, loads: Loads) -> Self {
+        self.loads = loads;
+        self
+    }
+
     /// Opens a focused timeline numbered `focus` on `event` of `room`, the
     /// event the actor resolved the UI's target to; `None` answers
     /// [`FocusEvent::Failed`]. A second open of the same number replaces
@@ -187,12 +200,13 @@ impl Focused {
         let room_id = self.keys.room_id(room);
         let sdk_room = room_id.as_ref().and_then(|id| self.client.get_room(id));
         let (Some(room_id), Some(sdk_room), Some(target)) = (room_id, sdk_room, event) else {
-            self.failed(focus, "target");
+            self.failed(focus, "target", Cause::default());
             return;
         };
         // Every option explicit (skill gotcha 10): no receipt tracking, so
         // opening it sends nothing; thread replies are shown, not hidden,
         // so the event is found whether or not it is in a thread.
+        let _load = self.loads.begin();
         let built = TimelineBuilder::new(&sdk_room)
             .with_focus(TimelineFocus::Event {
                 target: target.clone(),
@@ -204,9 +218,12 @@ impl Focused {
             .track_read_marker_and_receipts(TimelineReadReceiptTracking::Disabled)
             .build()
             .await;
-        let Ok(timeline) = built else {
-            self.failed(focus, "build");
-            return;
+        let timeline = match built {
+            Ok(timeline) => timeline,
+            Err(error) => {
+                self.failed(focus, "build", fault::cause(&error));
+                return;
+            }
         };
         self.opened += 1;
         let generation = FOCUS_ROW_SPACE + self.opened;
@@ -220,10 +237,12 @@ impl Focused {
             target,
             keys: self.keys.clone(),
             seat: self.seat.clone(),
+            sdk_room,
+            mention_marks: MentionMarks::default(),
             events: self.events.clone(),
         };
         let task = tokio::spawn(forward.run(items, stream).in_current_span());
-        tracing::info!(
+        tracing::debug!(
             name: log_events::ACCOUNT_FOCUS_OPENED,
             context = u64::from(CONTEXT_EVENTS)
         );
@@ -239,26 +258,26 @@ impl Focused {
 
     /// Loads one page of older rows of focused timeline `focus` on a task
     /// of its own, and answers how it went: a timeline that is not open,
-    /// and a failed request, answer [`PageAnswer::Failed`], logged by the
-    /// command's name alone. `busy` is held until it ends.
+    /// and a failed request, answer [`PageAnswer::Failed`], logged with why.
+    /// `busy` is held until it ends.
     pub fn paginate(&mut self, focus: u64, done: oneshot::Sender<PageAnswer>, busy: BusyGuard) {
         let Some(open) = self.open.get(&focus) else {
-            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "focus_paginate");
+            fault::failed_by("focus_paginate", "not_open");
             let _answered = done.send(PageAnswer::Failed);
             return;
         };
         let timeline = Arc::clone(&open.timeline);
         while self.pages.try_join_next().is_some() {}
+        let load = self.loads.begin();
         self.pages.spawn(
             async move {
-                let answer = if let Ok(reached_start) = timeline.paginate_backwards(PAGE).await {
-                    PageAnswer::Loaded { reached_start }
-                } else {
-                    tracing::warn!(
-                        name: log_events::ACCOUNT_COMMAND_FAILED,
-                        command = "focus_paginate"
-                    );
-                    PageAnswer::Failed
+                let _load = load;
+                let answer = match timeline.paginate_backwards(PAGE).await {
+                    Ok(reached_start) => PageAnswer::Loaded { reached_start },
+                    Err(error) => {
+                        fault::failed("focus_paginate", &error);
+                        PageAnswer::Failed
+                    }
                 };
                 drop(busy);
                 let _answered = done.send(answer);
@@ -289,9 +308,9 @@ impl Focused {
         }
     }
 
-    fn failed(&self, focus: u64, stage: &'static str) {
-        tracing::warn!(name: log_events::ACCOUNT_FOCUS_FAILED, stage);
-
+    fn failed(&self, focus: u64, stage: &'static str, cause: Cause) {
+        let Cause { why, status, code } = cause;
+        tracing::warn!(name: log_events::ACCOUNT_FOCUS_FAILED, stage, why, status, code);
         let _sent = self
             .events
             .send(AccountEvent::Focused(FocusEvent::Failed { focus }));
@@ -309,6 +328,10 @@ struct Forward {
     keys: Keys,
     /// The account's seat in the key pool (D46).
     seat: Option<Seat>,
+    /// The room, to ask the push rules about its messages.
+    sdk_room: Room,
+    /// Which rows are to everyone in the room (D506).
+    mention_marks: MentionMarks,
     events: mpsc::UnboundedSender<AccountEvent>,
 }
 
@@ -320,7 +343,9 @@ impl Forward {
             .seat
             .as_ref()
             .and_then(|seat| seat.entry(item.as_event()?.event_id()?));
-        rows::row(&self.keys, self.room, self.generation, item, pool)
+        let mut row = rows::row(&self.keys, self.room, self.generation, item, pool);
+        self.mention_marks.attach(item, &mut row);
+        row
     }
 
     /// Tells the pool's asker how an event stands in the account's own
@@ -396,6 +421,9 @@ impl Forward {
         // And a change to a message that a row answers (D690).
         let mut quotes = Some(self.keys.quotes().changes());
         let mut mirror = items;
+        self.mention_marks
+            .learn(&self.sdk_room, mirror.iter())
+            .await;
         let mut shown: Vector<TimelineRow> = mirror.iter().map(|i| self.convert(i)).collect();
         for item in &mirror {
             self.report(item);
@@ -413,6 +441,8 @@ impl Forward {
             tokio::select! {
                 diffs = stream.next() => {
                     let Some(diffs) = diffs else { break };
+                    let items = diffs.iter().flat_map(|diff| super::actor::diff_values(diff));
+                    self.mention_marks.learn(&self.sdk_room, items).await;
                     let mut out = Vec::with_capacity(diffs.len());
                     for diff in diffs {
                         for item in super::actor::diff_values(&diff) {

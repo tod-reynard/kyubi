@@ -218,7 +218,13 @@ impl Workspace {
         // once the shell interns profiles; the plain loader is the one
         // every other edit here still uses.
         match self.layout.apply_layout(&preset.desc()) {
-            Ok(layout) => self.swap_layout(layout, TimelineState::default(), None, window, cx),
+            Ok(layout) => self.swap_layout(
+                layout,
+                TimelineState::default(),
+                Err(Vec::new()),
+                window,
+                cx,
+            ),
             Err(err) => {
                 self.status = Some(format!("Refused: {err:?}").into());
                 cx.notify();
@@ -244,6 +250,9 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> (Layout, TimelineState) {
         self.absorb_drafts(cx);
+        // Each with the question about its file, which else would stay with
+        // the workspace that is left.
+        self.keep_review_dialogs(&[]);
         let old = self.layout.focused_panel();
         let read = self.layout.facts(old).filter(|_| {
             let kind = self.panel_kind(old);
@@ -264,6 +273,7 @@ impl Workspace {
             ui: std::mem::take(&mut self.timeline_ui),
             threads: self.threads.take_state(),
         };
+        let nm_was_open = self.network_map_is_open();
         let replaced = std::mem::replace(&mut self.layout, layout);
         // A loaded workspace has no jump list yet. Focusing its focused group
         // again changes nothing else and records the room it shows, so that
@@ -281,6 +291,14 @@ impl Workspace {
         self.timeline_ui = state.ui;
         self.threads.put_state(state.threads);
         self.layout_changed(cx);
+        if !nm_was_open && self.network_map_is_open() {
+            self.on_network_map_opened(cx);
+        } else {
+            if nm_was_open && !self.network_map_is_open() {
+                self.cancel_network_member_sync();
+            }
+            self.sync_network_pulse_watch(cx);
+        }
         self.status = if dropped {
             Some(StatusLine::failed(ROOMS_DROPPED))
         } else {
@@ -307,17 +325,24 @@ impl Workspace {
         self.new_tabs.forget_panels();
         self.editors.clear();
         self.lists.forget_panels();
+        self.readers.forget_panels();
         self.threads.forget_panels();
         self.members.forget_panels();
         self.sidebars.forget_panels();
         self.manage.forget_panels();
+        self.topics.forget_panels();
         self.acting.keep(&none);
+        self.deleting.keep(&none);
+        self.knocking.keep(&none);
+        self.share_history.keep(&none);
         self.file_facts.keep(&none);
         self.end_searches(|_| false);
+        self.end_landing(cx);
         self.receipts.forget_panels();
         self.keep_pinned(&none);
         self.keep_reports(&none);
-        self.keep_poll_dialogs(&none);
+        self.keep_poll_dialogs(&none, cx);
+        self.keep_button_forms(&none);
         self.text_dialogs.keep(&none);
         self.keep_review_dialogs(&none);
         self.keep_paste(&[]);

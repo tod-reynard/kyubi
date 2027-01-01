@@ -4,15 +4,15 @@
 //! a typing notice, and whether an account's actor may send a message.
 //!
 //! Component 9 of [verification.md](../../../docs/verification.md),
-//! properties SA-1 to SA-17. Two decisions keep an account from acting in
+//! properties SA-1 to SA-18. Two decisions keep an account from acting in
 //! another account's name (D11), and both answers are capability tokens
 //! (D15):
 //!
 //! - [`receipt_permit`]: a read receipt or a typing notice goes out only for
 //!   the context of the focused panel, its account, its room and its thread
 //!   or main timeline (D61), and only under the kind's condition: a read
-//!   receipt while the panel's timeline is at its tail and the window is
-//!   active, a typing notice while the panel's composer has focus with a
+//!   receipt while the panel's timeline is at its tail, the window is
+//!   active and nothing lies over the panels (SA-18), a typing notice while the panel's composer has focus with a
 //!   draft that is not empty. `kyubi-ui` builds a [`FocusFacts`] from the
 //!   focused panel, asks, and hands the [`ReceiptPermit`] to the account's
 //!   actor, which takes it by value. The actor then asks [`receipt_check`]
@@ -32,11 +32,13 @@
 //! - [`SendSession`] keeps whether the session has confirmed a send, asks
 //!   [`send_check`] with what reading `composer.confirm_send` gave
 //!   ([`ConfirmRead`]), and refuses a send whose setting could not be read;
-//! - [`receipt_public`] and [`typing_step`] say, from what reading
-//!   `privacy.receipts.public` and `privacy.typing.send` gave
-//!   ([`PrivacyRead`]), whether a read receipt is public and which typing
-//!   notice is ended and turned on. A setting that could not be read gives
-//!   the private receipt and no typing notice.
+//! - [`receipt_goes`] says, from what reading `privacy.receipts.send` gave
+//!   ([`ReceiptRead`]) and what the read-only gate answered
+//!   ([`crate::wrong_account::act_check`]), whether a read receipt is public,
+//!   private or not sent at all (D522), and [`typing_step`], from what reading
+//!   `privacy.typing.send` gave ([`PrivacyRead`]), which typing notice is
+//!   ended and turned on. A setting that could not be read sends no receipt
+//!   and no typing notice.
 //!
 //! When `kyubi-ui` asks for a permit is decided here as well:
 //! [`ReceiptWatch::step`] reads the focus after every change and hands out
@@ -60,6 +62,9 @@ use crate::key_pool::AcctId;
 #[cfg(verus_only)]
 use crate::key_pool::lemma_acct_id_is_its_number;
 use crate::layout::AcctRef;
+use crate::wrong_account::ActAnswer;
+#[cfg(verus_only)]
+use crate::wrong_account::ActRefusal;
 use vstd::prelude::*;
 
 verus! {
@@ -74,13 +79,13 @@ pub closed spec fn spec_names(panel: PanelContext, asked: PanelContext, kind: Re
     asked == panel
 }
 
-/// SA-2. The condition of each kind over the focus state: a read receipt
-/// while the focused panel's timeline is at its tail and the window is
-/// active, and a typing notice while the focused panel's composer has focus
+/// SA-2, SA-18. The condition of each kind over the focus state: a read
+/// receipt while the focused panel's timeline is at its tail, the window is
+/// active and nothing lies over the panels, and a typing notice while the focused panel's composer has focus
 /// with a draft that is not empty.
 pub closed spec fn spec_condition(focus: FocusFacts, kind: ReceiptKind) -> bool {
     match kind {
-        ReceiptKind::Read => focus.at_tail && focus.window_active,
+        ReceiptKind::Read => focus.at_tail && focus.window_active && !focus.covered,
         ReceiptKind::Typing => focus.composer_focused && focus.draft_nonempty,
     }
 }
@@ -164,9 +169,56 @@ pub closed spec fn spec_send_permitted(issued: SendIssue, permit: SendContext) -
 
 /// SA-9. Whether a boolean privacy setting counts as on: only when it was
 /// read and its value is `true`. A read that failed and an actor without
-/// settings give `false`, the safe end of both settings this reads.
+/// settings give `false`, the safe end of `privacy.typing.send`.
 pub closed spec fn spec_privacy_on(read: PrivacyRead) -> bool {
     read == PrivacyRead::Value(true)
+}
+
+/// SA-9, D522. The most that `privacy.receipts.send` lets a read receipt do,
+/// from what reading it gave. A setting that could not be read, or that an
+/// actor has no route to read, counts as `none`, its safest value.
+pub closed spec fn spec_receipt_asked(read: ReceiptRead) -> ReceiptGoes {
+    match read {
+        ReceiptRead::Value(ReceiptSetting::Public) => ReceiptGoes::Public,
+        ReceiptRead::Value(ReceiptSetting::Private) => ReceiptGoes::Private,
+        ReceiptRead::Value(ReceiptSetting::None) => ReceiptGoes::Nowhere,
+        ReceiptRead::Failed => ReceiptGoes::Nowhere,
+        ReceiptRead::Absent => ReceiptGoes::Nowhere,
+    }
+}
+
+/// SA-9, WA-2. The most that the read-only gate's answer lets a read receipt
+/// do. An act that is refused is not done, and nor is one that is withheld,
+/// though the gate gives a receipt neither answer.
+pub closed spec fn spec_receipt_let_through(act: ActAnswer) -> ReceiptGoes {
+    match act {
+        ActAnswer::Allowed => ReceiptGoes::Public,
+        ActAnswer::Private => ReceiptGoes::Private,
+        ActAnswer::Withheld => ReceiptGoes::Nowhere,
+        ActAnswer::Refused(_) => ReceiptGoes::Nowhere,
+    }
+}
+
+/// SA-9. Who learns of a read receipt, counted: nobody, the homeserver, or
+/// the homeserver and the people in the room.
+pub closed spec fn spec_receipt_reach(goes: ReceiptGoes) -> nat {
+    match goes {
+        ReceiptGoes::Nowhere => 0,
+        ReceiptGoes::Private => 1,
+        ReceiptGoes::Public => 2,
+    }
+}
+
+/// SA-9, D522. Where a read receipt goes: as far as the setting asks and no
+/// further than the gate lets it, whichever of the two reaches less.
+pub closed spec fn spec_receipt_goes(read: ReceiptRead, act: ActAnswer) -> ReceiptGoes {
+    let asked = spec_receipt_asked(read);
+    let most = spec_receipt_let_through(act);
+    if spec_receipt_reach(asked) <= spec_receipt_reach(most) {
+        asked
+    } else {
+        most
+    }
 }
 
 /// SA-10. What a typing permit does to the account's typing notice, which
@@ -378,6 +430,10 @@ pub struct FocusFacts {
     pub at_tail: bool,
     /// Whether the window is active.
     pub window_active: bool,
+    /// Whether something lies over the panels, so that the user may not see
+    /// a new row: a dialog, the palette, a menu that has the keys, the media
+    /// viewer.
+    pub covered: bool,
 }
 
 /// What a receipt permit names.
@@ -677,7 +733,8 @@ pub enum ConfirmRead {
 }
 
 /// What reading a boolean privacy setting for a room gave:
-/// `privacy.receipts.public` or `privacy.typing.send`.
+/// `privacy.typing.send`, or `composer.read_only` for
+/// [`crate::wrong_account::act_check`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PrivacyRead {
     /// The read succeeded: the setting's resolved value.
@@ -688,6 +745,45 @@ pub enum PrivacyRead {
     /// The actor has no settings to read: it was started without a
     /// settings route.
     Absent,
+}
+
+/// The values of `privacy.receipts.send`, from the safest to the least safe
+/// (D522).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ReceiptSetting {
+    /// `none`: no receipt is sent.
+    None,
+    /// `private`: a receipt goes to the homeserver, which shows it to nobody
+    /// else.
+    Private,
+    /// `public`: the people in the room see it too.
+    Public,
+}
+
+/// What reading `privacy.receipts.send` for a receipt's room or thread gave.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ReceiptRead {
+    /// The read succeeded: the setting's resolved value.
+    Value(ReceiptSetting),
+    /// There are settings and the read failed: nothing answered, or the
+    /// value is none of the setting's three.
+    Failed,
+    /// The actor has no settings to read: it was started without a
+    /// settings route.
+    Absent,
+}
+
+/// What becomes of a read receipt (SA-9).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ReceiptGoes {
+    /// Nothing leaves the machine for it, and the flag that marks a room
+    /// unread is left alone too. The shell keeps on this computer how far was
+    /// read (D522).
+    Nowhere,
+    /// It is sent as a private receipt.
+    Private,
+    /// It is sent as a public receipt.
+    Public,
 }
 
 /// The context and newest row a read receipt was handed out for (SA-13).
@@ -920,7 +1016,10 @@ fn same_thread(left: Option<u64>, right: Option<u64>) -> (same: bool)
 ///   panel without one account and room gets none.
 /// - SA-2: a typing permit exactly when that panel's composer has focus
 ///   with a draft that is not empty; a read-receipt permit exactly when its
-///   timeline is at its tail and the window is active.
+///   timeline is at its tail, the window is active and nothing lies over the
+///   panels.
+/// - SA-18: so nothing is marked read by itself while something lies over
+///   the panels. That changes no typing permit.
 /// - SA-3: so for one focus state at most one context, and one account, can
 ///   get a permit.
 /// - SA-8: the function has no precondition and never panics.
@@ -936,7 +1035,7 @@ pub fn receipt_permit(focus: FocusFacts, asked: PanelContext, kind: ReceiptKind)
         focus.panel is None ==> permit is None,
         // SA-2. The kind's condition.
         kind is Read ==> (permit is Some <==> focus.panel == Some(asked) && focus.at_tail
-            && focus.window_active),
+            && focus.window_active && !focus.covered),
         kind is Typing ==> (permit is Some <==> focus.panel == Some(asked) && focus.composer_focused
             && focus.draft_nonempty),
 {
@@ -945,7 +1044,7 @@ pub fn receipt_permit(focus: FocusFacts, asked: PanelContext, kind: ReceiptKind)
         Some(panel) => same_context(panel, asked),
     };
     let condition = match kind {
-        ReceiptKind::Read => focus.at_tail && focus.window_active,
+        ReceiptKind::Read => focus.at_tail && focus.window_active && !focus.covered,
         ReceiptKind::Typing => focus.composer_focused && focus.draft_nonempty,
     };
     if named && condition {
@@ -1256,6 +1355,9 @@ impl ReceiptWatch {
     ///   none is issued the watch notes nothing, so a refocus, a
     ///   reactivation and a new row each ask again, and a step that repeats
     ///   the last one's focus and newest row asks for no second receipt.
+    /// - SA-18: while something lies over the panels no read permit is handed
+    ///   out and nothing is noted, so the first step after it is gone asks,
+    ///   as after a reactivation.
     /// - SA-14: a typing permit is handed out exactly when one is issued
     ///   and the focused draft changed. The account whose typing notice is
     ///   on is named to end it exactly when no typing permit is issued for
@@ -1287,6 +1389,8 @@ impl ReceiptWatch {
                 && permit@.kind is Read && old(self)@.read != Some(
                 ReadMark { context: permit@.context, newest },
             ),
+            // SA-18. Nothing covered is marked read, or noted as read.
+            focus.covered ==> asks.read is None && final(self)@.read is None,
             // SA-14. A typing permit is the focused panel's, after a change
             // of its draft.
             asks.typing matches Some(permit) ==> focus.panel == Some(permit@.context)
@@ -1376,20 +1480,40 @@ impl ReceiptWatch {
     }
 }
 
-/// Decides whether a read receipt is public, from what reading
-/// `privacy.receipts.public` for its room gave.
+/// Decides where a read receipt goes, from what reading
+/// `privacy.receipts.send` for its room or thread gave, and from what
+/// [`crate::wrong_account::act_check`] answered there for
+/// [`crate::wrong_account::Act::ReadReceipt`].
 ///
-/// SA-9: public exactly when the setting was read and is `true`. A read
-/// that failed and an actor without settings give the private receipt, the
-/// safe end of the setting. SA-8: no precondition and no panic.
-pub fn receipt_public(read: PrivacyRead) -> (public: bool)
+/// - SA-9: public exactly when the setting was read as `public` and the gate
+///   allows the receipt. Private when it was read as `private`, or as
+///   `public` where the gate asks for a private one. Nothing is sent when it
+///   was read as `none`, could not be read or has no route to be read,
+///   whatever the gate says, and nothing when the gate refuses or withholds
+///   the act, which it does to no receipt (WA-1, WA-2).
+/// - SA-8: the function has no precondition and never panics.
+pub fn receipt_goes(read: ReceiptRead, act: ActAnswer) -> (goes: ReceiptGoes)
     ensures
-        public == spec_privacy_on(read),
-        public <==> read == PrivacyRead::Value(true),
+        goes == spec_receipt_goes(read, act),
+        // Each answer, exactly when.
+        goes is Public <==> read == ReceiptRead::Value(ReceiptSetting::Public) && act is Allowed,
+        goes is Private <==> (read == ReceiptRead::Value(ReceiptSetting::Private) && (act is Allowed
+            || act is Private)) || (read == ReceiptRead::Value(ReceiptSetting::Public)
+            && act is Private),
+        goes is Nowhere <==> read == ReceiptRead::Value(ReceiptSetting::None) || read is Failed
+            || read is Absent || act is Withheld || act is Refused,
 {
-    match read {
-        PrivacyRead::Value(value) => value,
-        PrivacyRead::Failed | PrivacyRead::Absent => false,
+    match (read, act) {
+        (_, ActAnswer::Withheld | ActAnswer::Refused(_))
+        | (
+            ReceiptRead::Value(ReceiptSetting::None)
+            | ReceiptRead::Failed
+            | ReceiptRead::Absent,
+            _,
+        ) => ReceiptGoes::Nowhere,
+        (ReceiptRead::Value(ReceiptSetting::Private), _)
+        | (ReceiptRead::Value(ReceiptSetting::Public), ActAnswer::Private) => ReceiptGoes::Private,
+        (ReceiptRead::Value(ReceiptSetting::Public), ActAnswer::Allowed) => ReceiptGoes::Public,
     }
 }
 
@@ -1584,17 +1708,86 @@ pub proof fn lemma_sa1_focused_context_only(
 
 /// SA-2. Conditions: a typing notice exactly while the focused panel's
 /// composer has focus with a draft that is not empty, and a read receipt
-/// exactly while its timeline is at its tail and the window is active.
-/// Neither condition reads the other's facts.
+/// exactly while its timeline is at its tail, the window is active and
+/// nothing lies over the panels. Neither condition reads the other's facts.
 pub proof fn lemma_sa2_conditions(focus: FocusFacts, asked: PanelContext)
     ensures
         spec_condition(focus, ReceiptKind::Typing) <==> focus.composer_focused
             && focus.draft_nonempty,
-        spec_condition(focus, ReceiptKind::Read) <==> focus.at_tail && focus.window_active,
+        spec_condition(focus, ReceiptKind::Read) <==> focus.at_tail && focus.window_active
+            && !focus.covered,
         spec_receipt_allowed(focus, asked, ReceiptKind::Typing) <==> focus.panel == Some(asked)
             && focus.composer_focused && focus.draft_nonempty,
         spec_receipt_allowed(focus, asked, ReceiptKind::Read) <==> focus.panel == Some(asked)
-            && focus.at_tail && focus.window_active,
+            && focus.at_tail && focus.window_active && !focus.covered,
+{
+}
+
+/// SA-18. Something over the panels holds read receipts back as an inactive
+/// window does, and does nothing else: a covered window and an inactive one
+/// take the same step of the watch, whatever else holds, and what lies over
+/// the panels alone changes no typing permit, starts no notice and ends
+/// none.
+pub proof fn lemma_sa18_covered_is_as_inactive(
+    watch: WatchModel,
+    focus: FocusFacts,
+    newest: Option<u64>,
+    changed: bool,
+)
+    ensures
+        spec_watch_step(watch, FocusFacts { covered: true, ..focus }, newest, changed)
+            == spec_watch_step(
+            watch,
+            FocusFacts { window_active: false, ..focus },
+            newest,
+            changed,
+        ),
+        ({
+            let under = spec_watch_step(
+                watch,
+                FocusFacts { covered: true, ..focus },
+                newest,
+                changed,
+            );
+            let bare = spec_watch_step(
+                watch,
+                FocusFacts { covered: false, ..focus },
+                newest,
+                changed,
+            );
+            &&& under.typing == bare.typing
+            &&& under.stop_typing == bare.stop_typing
+            &&& under.watch.typing == bare.watch.typing
+        }),
+{
+}
+
+/// SA-18 in a run. A timeline at its tail in an active window, row 7 its
+/// newest and marked read. A dialog opens over it, a row 8 arrives, and the
+/// dialog closes: 8 is asked about when it closes and not before. With no
+/// row in between, 7 is asked about again then, as after a reactivation.
+pub proof fn lemma_sa18_a_row_that_comes_under_a_dialog(panel: PanelContext)
+    ensures
+        ({
+            let open = FocusFacts {
+                panel: Some(panel),
+                composer_focused: false,
+                draft_nonempty: false,
+                at_tail: true,
+                window_active: true,
+                covered: false,
+            };
+            let under = FocusFacts { covered: true, ..open };
+            let start = WatchModel { read: None, typing: None };
+            let seen = spec_watch_step(start, open, Some(7), false);
+            let opened = spec_watch_step(seen.watch, under, Some(7), false);
+            let arrived = spec_watch_step(opened.watch, under, Some(8), false);
+            &&& seen.read
+            &&& !opened.read
+            &&& !arrived.read
+            &&& spec_watch_step(arrived.watch, open, Some(8), false).read
+            &&& spec_watch_step(opened.watch, open, Some(7), false).read
+        }),
 {
 }
 
@@ -1738,6 +1931,59 @@ pub proof fn lemma_sa9_only_a_read_true_is_on(read: PrivacyRead)
         !spec_privacy_on(PrivacyRead::Failed),
         !spec_privacy_on(PrivacyRead::Absent),
         !spec_privacy_on(PrivacyRead::Value(false)),
+{
+}
+
+/// SA-9, in values: D522's three settings and the two outcomes without a
+/// value, in a room where the gate allows the receipt and in a read-only one,
+/// where it asks for a private one.
+pub proof fn lemma_sa9_receipts_in_values()
+    ensures
+        ({
+            let none = ReceiptRead::Value(ReceiptSetting::None);
+            let private = ReceiptRead::Value(ReceiptSetting::Private);
+            let public = ReceiptRead::Value(ReceiptSetting::Public);
+            &&& spec_receipt_goes(none, ActAnswer::Allowed) == ReceiptGoes::Nowhere
+            &&& spec_receipt_goes(private, ActAnswer::Allowed) == ReceiptGoes::Private
+            &&& spec_receipt_goes(public, ActAnswer::Allowed) == ReceiptGoes::Public
+            &&& spec_receipt_goes(ReceiptRead::Failed, ActAnswer::Allowed) == ReceiptGoes::Nowhere
+            &&& spec_receipt_goes(ReceiptRead::Absent, ActAnswer::Allowed) == ReceiptGoes::Nowhere
+            &&& spec_receipt_goes(none, ActAnswer::Private) == ReceiptGoes::Nowhere
+            &&& spec_receipt_goes(private, ActAnswer::Private) == ReceiptGoes::Private
+            &&& spec_receipt_goes(public, ActAnswer::Private) == ReceiptGoes::Private
+            &&& spec_receipt_goes(ReceiptRead::Failed, ActAnswer::Private) == ReceiptGoes::Nowhere
+            &&& spec_receipt_goes(ReceiptRead::Absent, ActAnswer::Private) == ReceiptGoes::Nowhere
+        }),
+{
+}
+
+/// SA-9. A safer setting never sends more, and nor does a stricter gate:
+/// under any answer of the gate, a receipt reaches no further under `none`
+/// than under `private`, nor under `private` than under `public`; a setting
+/// that was not read reaches as far as `none` does, which is nobody; and
+/// under any setting, a receipt the gate wants private reaches no further
+/// than one it allows, and one it withholds or refuses reaches nobody.
+pub proof fn lemma_sa9_safer_never_sends_more(read: ReceiptRead, act: ActAnswer, why: ActRefusal)
+    ensures
+// How far each answer reaches.
+
+        spec_receipt_reach(ReceiptGoes::Nowhere) == 0,
+        spec_receipt_reach(ReceiptGoes::Nowhere) < spec_receipt_reach(ReceiptGoes::Private),
+        spec_receipt_reach(ReceiptGoes::Private) < spec_receipt_reach(ReceiptGoes::Public),
+        // The setting, under the gate's answer `act`.
+        spec_receipt_reach(spec_receipt_goes(ReceiptRead::Value(ReceiptSetting::None), act)) == 0,
+        spec_receipt_reach(spec_receipt_goes(ReceiptRead::Failed, act)) == 0,
+        spec_receipt_reach(spec_receipt_goes(ReceiptRead::Absent, act)) == 0,
+        spec_receipt_reach(spec_receipt_goes(ReceiptRead::Value(ReceiptSetting::Private), act))
+            <= spec_receipt_reach(
+            spec_receipt_goes(ReceiptRead::Value(ReceiptSetting::Public), act),
+        ),
+        // The gate, under the setting `read`.
+        spec_receipt_reach(spec_receipt_goes(read, ActAnswer::Private)) <= spec_receipt_reach(
+            spec_receipt_goes(read, ActAnswer::Allowed),
+        ),
+        spec_receipt_reach(spec_receipt_goes(read, ActAnswer::Withheld)) == 0,
+        spec_receipt_reach(spec_receipt_goes(read, ActAnswer::Refused(why))) == 0,
 {
 }
 

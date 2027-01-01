@@ -22,21 +22,26 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{
     Entity, FocusHandle, Focusable as _, Modifiers, MouseButton, TestAppContext, VisualTestContext,
+    px, size,
 };
 use gpui_base::input;
+use kyubi_core::gate::{GateReason, Resolution, ServerTier};
+use kyubi_core::knocking::WayIn;
 use kyubi_core::layout::OpenKind;
 use kyubi_core::membership::{LeaveNotice, Return};
 use kyubi_core::moderation::Act;
+use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
 use kyubi_matrix::account::edits::RedactRights;
+use kyubi_matrix::account::knocking::{KnockCommand, Looked};
 use kyubi_matrix::account::membership::MembershipChange;
 use kyubi_matrix::account::moderation::ModerationCommand;
 use kyubi_matrix::account::polls::PollCommand;
 use kyubi_matrix::account::reporting::Subject;
 use kyubi_matrix::account::room_info::RoomInfoEvent;
 use kyubi_matrix::account::room_settings::RoomSettingValues;
-use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow, UserKey};
+use kyubi_matrix::account::rows::{Membership, RoomKey, RowKey, TimelineRow, UserKey};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
 use kyubi_matrix::storage::AcctId;
 use serde_json::{Value, json};
@@ -46,11 +51,13 @@ use super::super::context_menu_tests::right_click;
 use super::super::members::actions as members;
 use super::super::membership::actions as room;
 use super::super::room_info::actions as info;
+use super::super::server_page::{PagePlace, ServerPage};
 use super::super::{Workspace, message_edit_actions};
 use super::attaching::picture;
 use super::search::details;
 use super::source::{message, reset};
 use super::workspace_of;
+use super::{bot_buttons, moderation, room_preview};
 use crate::a11y::Pressables;
 use crate::accounts;
 use crate::paste_check::{self, Origin, PASTE_CHECK};
@@ -242,6 +249,17 @@ impl AccountHandle for Ready {
                 return Ok(());
             }
             Command::ChangeMembership(_) => "a leave",
+            Command::Knock(KnockCommand::Look { done, .. }) => {
+                let _answered = done.send(Ok(Looked {
+                    room: Some(RoomKey(2)),
+                    name: None,
+                    way: WayIn::Ask,
+                }));
+                return Ok(());
+            }
+            Command::Knock(KnockCommand::Ask { .. }) => "a request to join",
+            Command::SendToBot(_) => "a button's command",
+            Command::Moderation(ModerationCommand::DeleteMessages { .. }) => "deletions",
             Command::SendText { .. } => "a message",
             Command::Threads(ThreadCommand::Send { .. }) => "a thread's reply",
             Command::SendAttachment { .. } => "a file",
@@ -340,6 +358,19 @@ fn question(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option
     })
 }
 
+/// Whether the focused panel draws the question's two answers.
+fn question_drawn(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
+    let ends = [".paste.confirm", ".paste.cancel"].map(|end| {
+        let p = panel(workspace, cx);
+        format!(".{p}{end}")
+    });
+    cx.update(|window, cx| {
+        let drawn = Pressables::drawn(window, cx);
+        ends.iter()
+            .all(|end| drawn.iter().any(|p| p.id.ends_with(end.as_str())))
+    })
+}
+
 /// Has `account` copy `text` from its composer.
 fn copy_as(
     workspace: &Entity<Workspace>,
@@ -380,8 +411,20 @@ enum Field {
     InviteReason,
     /// The reason in the question before the room is left.
     LeaveReason,
+    /// The reason in the question before an invitation is declined, on the
+    /// page that stands for the room until it is joined.
+    DeclineReason,
+    /// The reason in the question before several messages are deleted.
+    DeletionsReason,
+    /// The reason in the question before a room is asked to let one in.
+    KnockReason,
+    /// A value that a bot's button asks for (D921).
+    ButtonValue,
     /// The filter of the member list beside the messages.
     MemberFilter,
+    /// The same in a panel too narrow for both, which draws the list over
+    /// the messages and only while it has the keys.
+    NarrowMemberFilter,
     EmojiFilter,
 }
 
@@ -400,8 +443,13 @@ impl Field {
             Self::PowerLevel => Self::InvitedUser,
             Self::InvitedUser => Self::InviteReason,
             Self::InviteReason => Self::LeaveReason,
-            Self::LeaveReason => Self::MemberFilter,
-            Self::MemberFilter => Self::EmojiFilter,
+            Self::LeaveReason => Self::DeclineReason,
+            Self::DeclineReason => Self::DeletionsReason,
+            Self::DeletionsReason => Self::KnockReason,
+            Self::KnockReason => Self::ButtonValue,
+            Self::ButtonValue => Self::MemberFilter,
+            Self::MemberFilter => Self::NarrowMemberFilter,
+            Self::NarrowMemberFilter => Self::EmojiFilter,
             Self::EmojiFilter => return None,
         })
     }
@@ -420,8 +468,14 @@ impl Field {
                 Self::Composer | Self::Edit => State::Area(ws.composers[&p].clone()),
                 Self::ThreadComposer => State::Area(ws.thread_composer(at).expect("a thread")),
                 Self::Caption => State::Area(ws.review_dialogs.dialogs[&p].caption.clone()),
-                Self::PollQuestion => State::Line(ws.poll_dialogs.dialogs[&p].question.clone()),
-                Self::PollAnswer => State::Line(ws.poll_dialogs.dialogs[&p].answer.clone()),
+                Self::PollQuestion => {
+                    let mut fields = ws.poll_dialogs.dialogs[&p].inputs();
+                    State::Line(fields.next().expect("a question").clone())
+                }
+                Self::PollAnswer => {
+                    let mut fields = ws.poll_dialogs.dialogs[&p].inputs();
+                    State::Line(fields.nth(1).expect("an answer").clone())
+                }
                 Self::ReportReason => State::Line(ws.reason_input(p).expect("a report")),
                 Self::DeletionReason => State::Reason(
                     workspace.clone(),
@@ -433,8 +487,19 @@ impl Field {
                 }
                 Self::InvitedUser => State::Line(ws.invite_input(p).expect("an invite")),
                 Self::InviteReason => State::Line(ws.invite_reason(p).expect("an invite")),
-                Self::LeaveReason => State::Line(ws.shown_reason(at).expect("a question").clone()),
-                Self::MemberFilter => State::Line(ws.member_filter(p).expect("a member list")),
+                Self::LeaveReason | Self::DeclineReason | Self::DeletionsReason => {
+                    State::Line(ws.shown_reason(at).expect("a question").clone())
+                }
+                Self::KnockReason => {
+                    State::Line(ws.knocking.question(p).expect("a question").reason.clone())
+                }
+                Self::ButtonValue => {
+                    let mut fields = ws.buttons.forms[&p].inputs();
+                    State::Line(fields.next().expect("a form").clone())
+                }
+                Self::MemberFilter | Self::NarrowMemberFilter => {
+                    State::Line(ws.member_filter(p).expect("a member list"))
+                }
                 Self::EmojiFilter => State::Line(ws.emoji_filter(cx).expect("an emoji picker")),
             }
         })
@@ -443,11 +508,15 @@ impl Field {
     /// Opens the field in the focused timeline panel of [`PASTES`].
     fn open(self, workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
         let p = panel(workspace, cx);
+        let by = |user: u64, row: TimelineRow| TimelineRow {
+            sender: Some(UserKey(user)),
+            ..row
+        };
         let own = TimelineRow {
             own: true,
-            ..message(6)
+            ..by(1, message(6))
         };
-        reset(workspace, cx, vec![message(5), own]);
+        reset(workspace, cx, vec![by(2, message(5)), own]);
         let select = |cx: &mut VisualTestContext, row: u64| {
             workspace.update(cx, |ws, _| {
                 ws.timeline_ui.entry(p).or_default().selected = Some(RowKey(row));
@@ -483,7 +552,34 @@ impl Field {
                 workspace.update_in(cx, Workspace::open_invite);
             }
             Self::LeaveReason => act(cx, room::Leave),
-            Self::MemberFilter => {
+            Self::DeclineReason => {
+                room_preview::list(
+                    workspace,
+                    cx,
+                    vec![room_preview::entry(RoomKey(1), Membership::Invited)],
+                );
+                act(cx, room::DeclineWithReason);
+            }
+            Self::DeletionsReason => {
+                workspace.update_in(cx, |ws, window, cx| {
+                    let own = ws.handle_for(ws.layout.focused_panel(), cx);
+                    window.focus(&own, cx);
+                });
+                select(cx, 6);
+                press(cx, "x k x");
+                act(cx, message_edit_actions::DeleteMessage);
+            }
+            Self::KnockReason => {
+                focus(workspace, cx, Self::Composer);
+                cx.simulate_input("/knock #garden:example.org");
+                press(cx, "enter");
+            }
+            Self::ButtonValue => open_form(workspace, cx),
+            Self::MemberFilter | Self::NarrowMemberFilter => {
+                if self == Self::NarrowMemberFilter {
+                    cx.simulate_resize(size(px(480.), px(900.)));
+                    cx.run_until_parked();
+                }
                 act(cx, members::FocusMembers);
                 act(cx, members::FocusFilter);
             }
@@ -493,6 +589,37 @@ impl Field {
         }
         cx.run_until_parked();
     }
+}
+
+/// Opens the form of a bot's button, which asks for a word.
+fn open_form(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    let asks = json!([{
+        "id": "form",
+        "label": "Paint",
+        "action": {
+            "type": "command",
+            "command": "paint",
+            "parameters": [{
+                "key": "color",
+                "schema": { "schema_type": "primitive", "type": "string" },
+            }],
+        },
+    }]);
+    reset(workspace, cx, vec![bot_buttons::message(5, &asks)]);
+    workspace.update(cx, |ws, cx| {
+        let active = Resolution {
+            active: true,
+            tier: ServerTier::Unstable,
+            reason: GateReason::Active(ServerTier::Unstable),
+        };
+        let module = (ModuleId::new("bots"), active);
+        ws.features
+            .set_room_resolutions(PASTES, RoomKey(1), vec![module]);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    act(cx, accounts::SelectRow { row: 5 });
+    press(cx, "b 1");
 }
 
 /// Has the focused panel ask before `act` on a member of room 1.
@@ -507,6 +634,7 @@ fn choose_act(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, act: Ac
             id: None,
         }],
         reason: String::new(),
+        answers: false,
         pattern: false,
         yes: false,
         choose: true,
@@ -604,8 +732,17 @@ fn pastes_into(
         state.clear(cx);
         paste(cx);
         check("it asks", question(workspace, cx).is_some());
+        check("the question is drawn", question_drawn(workspace, cx));
         check("nothing is pasted yet", state.chars(cx) == 0);
         press(cx, if yes { "enter" } else { "escape" });
+        // A field that was not drawn meanwhile gets the paste once it is.
+        for _ in 0..2 {
+            cx.update(|window, cx| {
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+            });
+            cx.run_until_parked();
+        }
         check(
             "the answer ends the question",
             question(workspace, cx).is_none(),
@@ -621,6 +758,18 @@ fn pastes_into(
             "only a no is asked again",
             question(workspace, cx).is_none() == yes,
         );
+        let filters = matches!(
+            field,
+            Field::MemberFilter | Field::NarrowMemberFilter | Field::EmojiFilter
+        );
+        if yes && !filters {
+            // The clipboard holds these words already, as another's copy.
+            let noted = cx.update(|_, cx| paste_check::noted(cx));
+            act(cx, input::SelectAll);
+            act(cx, input::Copy);
+            let copied = cx.update(|_, cx| paste_check::noted(cx)) != noted;
+            check("a copy from it is this account's", copied);
+        }
         press(cx, "escape");
         let sent = std::mem::take(&mut *sent.lock().expect("lock"));
         check("nothing is sent", sent.is_empty());
@@ -670,7 +819,12 @@ each_field_asks! {
     an_invited_user_asks: InvitedUser;
     an_invitations_reason_asks: InviteReason;
     a_leavings_reason_asks: LeaveReason;
+    a_declines_reason_asks: DeclineReason;
+    a_deletion_of_severals_reason_asks: DeletionsReason;
+    a_knocks_reason_asks: KnockReason;
+    a_buttons_value_asks: ButtonValue;
     a_member_filter_asks: MemberFilter;
+    a_narrow_panels_member_filter_asks: NarrowMemberFilter;
     an_emoji_filter_asks: EmojiFilter;
 }
 
@@ -823,6 +977,52 @@ fn a_copied_room_address_is_its_accounts(cx: &mut TestAppContext) {
         }
     }
     assert!(unasked.is_empty(), "pasted unasked: {unasked:?}");
+}
+
+/// The address of a homeserver's own account page names the server of the
+/// account it was asked for.
+#[gpui::test]
+fn a_copied_account_page_is_its_accounts(cx: &mut TestAppContext) {
+    let (workspace, cx, _) = window(cx);
+    open(&workspace, cx, PASTES);
+    workspace.update_in(cx, |ws, window, cx| {
+        let p = ws.open_devices(Some(COPIES + 1), None, window, cx);
+        let p = p.expect("the account's page opens");
+        let sheet = ws.account_page.devices.get_mut(&p).expect("its devices");
+        sheet.page = ServerPage::At {
+            address: "https://account.example.org/devices".to_owned(),
+        };
+        ws.copy_server_page(p, PagePlace::Devices, cx);
+    });
+    cx.run_until_parked();
+    let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+    assert!(copied.is_some_and(|text| text.contains("account.example.org")));
+    assert!(asks_as(&workspace, cx, PASTES));
+    assert!(!asks_as(&workspace, cx, COPIES), "its own account");
+}
+
+/// The same words copied again from a field of the Manage view are that
+/// account's from then on.
+#[gpui::test]
+fn the_same_text_copied_in_the_manage_view_is_its_accounts(cx: &mut TestAppContext) {
+    let (workspace, cx, _) = window(cx);
+    copy_as(&workspace, cx, COPIES, "a plan", input::Copy);
+    open(&workspace, cx, PASTES);
+    moderation::open_manage(&workspace, cx, 100);
+    let p = panel(&workspace, cx);
+    let fields = cx.update(|_, cx| {
+        let manage = workspace.read(cx).manage.panel(p).expect("a Manage view");
+        (manage.name.clone(), manage.topic.clone())
+    });
+    for field in [State::Line(fields.0), State::Area(fields.1)] {
+        let noted = cx.update(|_, cx| paste_check::noted(cx));
+        field.clear(cx);
+        cx.simulate_input("a plan");
+        act(cx, input::SelectAll);
+        act(cx, input::Copy);
+        assert_ne!(cx.update(|_, cx| paste_check::noted(cx)), noted);
+    }
+    assert!(asks_as(&workspace, cx, COPIES), "the last copy was not its");
 }
 
 /// A copy or a cut that takes nothing, since nothing is selected or since the

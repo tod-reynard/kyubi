@@ -13,24 +13,28 @@ use gpui::{
     ParentElement as _, Role, Styled as _, Window, div,
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
+use kyubi_core::app_link::{LinkInput, setting_link};
 use kyubi_core::layout::{AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::navigator::Step;
 use kyubi_settings::schema::FileFormat;
 
-use super::identity::Element;
 use super::key_tip::Words;
+use super::link_settings::BROWSERS;
 use super::navigator_view::id_text;
 use super::session::in_window;
-use super::{PanelKind, SettingsOf, Workspace, move_in};
+use super::status::StatusLine;
+use super::{Arranged, LinkBrowsers, PanelKind, SettingsOf, Workspace, move_in};
 use crate::accounts::Text;
+use crate::clipboard;
 use crate::settings::{RoomReports, SettingsGlobal};
 use crate::settings_editor::{
     self, Asked, EditorAction, EditorState, EditorView, Mode, ModuleNotes, SetTarget, Subject, Tab,
     TabView, TargetArg,
 };
-use crate::snapshot::{ModelSnap, SettingRowSnap};
+use crate::snapshot::{ModelSnap, SettingRowSnap, TextEditSnap};
 use crate::theme::scaled;
 use crate::views::ViewKind;
+use kyubi_settings::groups::LinkBrowser;
 
 /// What the search field says while it is empty.
 const SEARCH: &str = "Search settings";
@@ -61,17 +65,39 @@ pub mod actions {
 /// left the window.
 const TAB_GONE: &str = "That account is leaving this profile, or has left it. Choose another tab";
 
+/// Said of a link to a setting that this version lacks. It does not repeat
+/// the key, which is the sender's text.
+const NO_SETTING: &str = "Refused: this version of Kyubi has no such setting";
+
+/// Said where the copy button is pressed, or its key, right after a link
+/// opened the settings, as by the second click of a double click.
+const JUST_OPENED: &str = "Refused: a link just opened this setting. Press again to copy";
+
+/// Said of a link that would open the settings over a question.
+const QUESTION_WAITS: &str = "Refused: a question waits for an answer";
+
 /// Said where a scope is asked for that the editor has no tab for.
 const NO_TAB: &str = "This editor has no such tab";
 
 /// Said where the tab of an account is asked for, but not of which.
 const WHICH: &str = "Say which account, by its position on the rail";
 
+/// The browsers as the row of `links.browsers` lists them.
+fn arranged(view: &EditorView, cx: &App) -> Vec<Arranged> {
+    let row = view.rows.iter().find(|row| row.key == BROWSERS);
+    let list = row.and_then(|row| serde_json::from_value(row.current.clone()).ok());
+    let list: Vec<LinkBrowser> = list.unwrap_or_default();
+    cx.try_global::<LinkBrowsers>().map_or_else(
+        || LinkBrowsers::default().arranged(&list),
+        |browsers| browsers.arranged(&list),
+    )
+}
+
 impl Workspace {
     /// The accounts with a tab: those signed in, but for one whose removal
     /// has closed its panels, since a change to it would be lost, or would
     /// make its deleted settings file again.
-    fn settings_accounts(&self) -> Vec<usize> {
+    pub(super) fn settings_accounts(&self) -> Vec<usize> {
         let mut accounts = self.live_accounts();
         accounts.retain(|a| !self.removal.leaving.contains(a));
         accounts
@@ -175,6 +201,26 @@ impl Workspace {
         }
     }
 
+    /// Opens the window's settings on a tab that accounts share: the one
+    /// they were left on, or the profile's. Says whether it did.
+    pub(super) fn open_shared_settings(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        self.open_settings(window, cx);
+        let panel = self.layout.focused_panel().raw();
+        let Some(editor) = self.editors.get_mut(&panel) else {
+            return false;
+        };
+        if matches!(editor.tab, Tab::Account(_)) {
+            editor.show(Tab::Profile);
+            self.data_revision += 1;
+            cx.notify();
+        }
+        true
+    }
+
     /// `account::OpenSettings`: opens the window's settings on the tab of
     /// the account named, from 1, or else of the focused panel's account (in
     /// the account manager, the selected one), or else of the only one. Says
@@ -225,6 +271,67 @@ impl Workspace {
         true
     }
 
+    /// Opens the window's settings at the setting `key` names, for a link to
+    /// it (D710). Every tab lists every setting, so the one they show stays.
+    /// It only shows the setting: nothing here can change one, and the
+    /// editor holds back what may have been meant for something else
+    /// (`EditorState::admits`). A question in the panel that the settings
+    /// would take the place of stays (D205).
+    pub(super) fn show_setting(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let known = cx
+            .try_global::<SettingsGlobal>()
+            .is_some_and(|settings| settings_editor::called(&settings.0, key).is_some());
+        if !known {
+            self.refuse(NO_SETTING, cx);
+            return;
+        }
+        let panels = self.layout.panels().into_iter();
+        let mut at_stake = panels.filter(|p| self.layout.is_preview(*p));
+        if at_stake.any(|p| self.question_waits(p.raw()) || self.asks_room_reset(p.raw())) {
+            self.refuse(QUESTION_WAITS, cx);
+            return;
+        }
+        self.open_settings(window, cx);
+        if self.panel_kind(self.layout.focused_panel()) != PanelKind::Settings(SettingsOf::Window) {
+            return;
+        }
+        self.status = None;
+        self.editor_action(EditorAction::Show(key.to_owned()), window, cx);
+    }
+
+    /// `settings_editor::CopyLink`: copies a link to the selected setting
+    /// (D710). It holds the setting's key alone, which is the same for
+    /// everybody.
+    pub(super) fn copy_setting_link(&mut self, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        let PanelKind::Settings(of) = self.panel_kind(panel) else {
+            return;
+        };
+        if let Some(editor) = self.editors.get_mut(&panel.raw())
+            && !editor.admits(LinkInput::Click, cx)
+        {
+            self.refuse(JUST_OPENED, cx);
+            return;
+        }
+        let link = match self.editor_view(panel.raw(), of, cx) {
+            Ok((state, Some(_), view)) => view
+                .place(state.selected)
+                .and_then(|i| view.rows.get(i))
+                .and_then(|row| setting_link(row.key)),
+            _ => None,
+        };
+        self.status = Some(match link {
+            Some(link) => StatusLine::copied("Link", clipboard::copy(&link, None, cx)),
+            None => "Refused: select a setting first".into(),
+        });
+        cx.notify();
+    }
+
     /// `settings_editor::NextTarget` and `PrevTarget`: shows the next tab of
     /// the focused editor, or the one before.
     pub(super) fn step_scope(
@@ -233,7 +340,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        self.change_scope(window, cx, |tabs, now| {
+        self.change_scope(LinkInput::Choose, window, cx, |tabs, now| {
             let Some(now) = now else {
                 return Ok(Tab::Profile);
             };
@@ -257,15 +364,17 @@ impl Workspace {
             (TargetArg::Account, None, [only]) => Ok(Tab::Account(*only)),
             (TargetArg::Account, None, _) => Err(WHICH),
         };
-        self.change_scope(window, cx, |tabs, _| {
+        self.change_scope(LinkInput::Click, window, cx, |tabs, _| {
             tab.and_then(|tab| tab.place(tabs).map(|_| tab).ok_or(NO_TAB))
         });
     }
 
     /// Shows in the focused editor the tab `to` answers for its tabs and the
-    /// one shown, or says why not.
+    /// one shown, or says why not. `input` is what asked for it, to the
+    /// guard of a setting that a link opened.
     fn change_scope(
         &mut self,
+        input: LinkInput,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
         to: impl FnOnce(&[Tab], Option<Tab>) -> Result<Tab, &'static str>,
@@ -281,7 +390,11 @@ impl Workspace {
         let to = to(&self.tabs(of), now);
         if let Some(editor) = self.editors.get_mut(&panel.raw()) {
             match to {
-                Ok(tab) => editor.show(tab),
+                Ok(tab) => {
+                    if editor.admits(input, cx) {
+                        editor.show(tab);
+                    }
+                }
                 Err(why) => editor.fail(None, why),
             }
         }
@@ -320,6 +433,7 @@ impl Workspace {
             })
             .detach();
         }
+        self.keep_texts(cx);
         self.data_revision += 1;
         cx.notify();
     }
@@ -336,6 +450,7 @@ impl Workspace {
             return;
         };
         self.open_in_preview(facts, window, cx);
+        self.look_for_browsers(false, cx);
         // The editor's state exists from its opening, not from its first
         // frame: a minimized window may not draw before the next action.
         self.reconcile_composers(window, cx);
@@ -352,6 +467,7 @@ impl Workspace {
     ) {
         // A report that came after its editor closed is an old one by now.
         self.drop_reports(cx);
+        crate::theme::fonts::know_installed(cx);
         let mut field = |role, label: &'static str, id: &str, empty: &'static str| {
             let id = format!("kyubi.panel.settings.{panel}.{id}");
             cx.new(|cx| {
@@ -380,6 +496,17 @@ impl Workspace {
                 cx.notify();
             },
         );
+        let finding = cx.subscribe(&input, move |this: &mut Self, input, event, cx| {
+            if !matches!(event, InputEvent::Change) {
+                return;
+            }
+            let text = input.read(cx).value().to_string();
+            if let Some(editor) = this.editors.get_mut(&panel) {
+                editor.seek(&text);
+            }
+            this.data_revision += 1;
+            cx.notify();
+        });
         self.editors.insert(
             panel,
             EditorState::new(
@@ -387,9 +514,10 @@ impl Workspace {
                     SettingsOf::Window => Tab::Profile,
                     SettingsOf::Room(..) => Tab::Itself,
                 },
+                cx.background_executor().now(),
                 input,
                 search,
-                searching,
+                [searching, finding],
             ),
         );
         self.report_room(panel, of, cx);
@@ -528,7 +656,7 @@ impl Workspace {
                 settings_editor::target_label(target).into()
             };
             let account = model.map(|(a, model)| {
-                let avatar = self.account_avatar(a, 16., Element::TabAccountAvatar);
+                let avatar = self.account_face(a, 16.);
                 let ids = model.drawn_id();
                 (
                     avatar.into_any_element(),
@@ -564,6 +692,7 @@ impl Workspace {
         let body = match self.editor_view(p, of, cx) {
             Ok((state, tab, view)) => {
                 let reset = Box::new(settings_editor::Reset);
+                let link = Box::new(settings_editor::CopyLink);
                 let asked = Asked {
                     clear: Cell::new(self.clear_button(
                         p,
@@ -585,9 +714,20 @@ impl Workspace {
                     search_key: self.frame_keys.settings_search(p),
                     searching: self.frame_keys.settings_searching(p),
                     reset_tip: Rc::new(self.key_tip(Words::say("Reset"), Some(p), reset)),
+                    open_file: self.can_edit_text(p, of, cx).then(|| {
+                        self.text_button(
+                            p,
+                            format!("kyubi.panel.settings.{p}.open_file"),
+                            "Edit as text",
+                            false,
+                            Box::new(settings_editor::OpenFile),
+                        )
+                    }),
+                    link_tip: Rc::new(self.key_tip(Words::say("Copy link"), Some(p), link)),
                     tabs: self.tab_views(of, tab, cx),
                     gone: tab.is_none().then_some(TAB_GONE),
                     names: self.account_names(),
+                    browsers: arranged(&view, cx),
                 };
                 settings_editor::render(view, state, p, &heading, asked, t, cx)
             }
@@ -597,15 +737,20 @@ impl Workspace {
                 .child(text)
                 .into_any_element(),
         };
-        let Some(question) = self.render_room_reset(p) else {
+        let question = self.render_room_reset(p);
+        let text = self.render_text_edit(p, of, cx);
+        let lost = self.render_lost(p, of, cx);
+        if question.is_none() && text.is_none() && lost.is_empty() {
             return body;
-        };
+        }
         div()
             .flex()
             .flex_col()
             .size_full()
             .min_h_0()
-            .child(question)
+            .children(lost)
+            .children(question)
+            .children(text)
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }
@@ -639,6 +784,7 @@ impl Workspace {
                     search: String::new(),
                     total: 0,
                     message: Some((text, true)),
+                    text_edit: None,
                     rows: Vec::new(),
                 });
             }
@@ -647,7 +793,7 @@ impl Workspace {
         let choosing = match state.mode {
             Mode::Choices(at) => place
                 .and_then(|i| view.rows.get(i))
-                .and_then(|row| row.choice(at)),
+                .and_then(|row| row.choice(state.sought(), at)),
             _ => None,
         };
         let targets = self
@@ -700,6 +846,11 @@ impl Workspace {
                 Some(_) => state.message.clone().map(|m| (m.text, m.error)),
                 None => Some((TAB_GONE.to_owned(), true)),
             },
+            text_edit: self.text_said(panel, of, cx).map(|said| TextEditSnap {
+                refused: said.refused,
+                text: said.text.clone(),
+                notes: said.notes.len(),
+            }),
             rows,
             targets,
         })

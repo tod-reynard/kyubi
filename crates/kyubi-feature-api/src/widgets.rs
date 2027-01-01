@@ -41,6 +41,9 @@ pub struct Choice {
     pub share: Option<u8>,
     /// Whether it is the account's own choice.
     pub chosen: bool,
+    /// Whether others can be chosen beside it: its mark is a box then, and
+    /// round where one choice takes the place of another.
+    pub several: bool,
     /// What a click does, or none where it cannot be chosen.
     pub action: Option<ButtonAction>,
 }

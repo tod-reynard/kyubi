@@ -95,11 +95,13 @@ inference or a search snippet say so.
   - [Planned just recipes](#planned-just-recipes)
   - [CI matrix](#ci-matrix)
   - [CI while you work](#ci-while-you-work)
+  - [Cloud threads](#cloud-threads)
   - [Anything else on CI](#anything-else-on-ci)
   - [CI as the gate](#ci-as-the-gate)
   - [CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)
   - [The installed app](#the-installed-app)
   - [The packages](#the-packages)
+  - [The player's FFmpeg](#the-players-ffmpeg)
   - [What an agent runs before committing](#what-an-agent-runs-before-committing)
   - [One target directory per worktree](#one-target-directory-per-worktree)
 - [Open items](#open-items)
@@ -461,7 +463,11 @@ wiring tests among them, runs under 50 seeds of the test dispatcher
 (locally, 2026-12-13: `kyubi-ui`'s 190 tests in 113 s, against 18 s at
 one). Since 2026-12-22 the dev profile optimizes GPUI and its component
 crates, which halves the time these tests take
-([D222](architecture.md#decision-records)).
+([D222](architecture.md#decision-records)). A test that walks through
+all there is of something, such as every setting or every palette entry,
+takes longer with each one added, and 50 of its passes reach nextest's
+limit of 20 minutes. If no order of tasks changes what it sees, it is a
+plain `#[test]` over `TestAppContext::single()`, which runs once.
 
 **The accessibility contract** (built 2026-12-22, answering
 [Q75](open-questions.md#settled-by-a-test-or-prototype)).
@@ -698,6 +704,11 @@ constant before its outline is trusted.
   that is a path into that crate's `log_events` module. A string
   literal, a `format!` or a missing `name:` fails, and so does a field
   set at the call site that the declaration does not list.
+  *Built 2026-12-23* for levels and fields too
+  ([D770](architecture.md#decision-records)), over the source's text
+  rather than with `syn`: `every_event_call_site_is_as_declared` in
+  `crates/kyubi-matrix/tests/log_events.rs`. A declared event that
+  nothing emits fails as well.
 - **Declared fields match emitted fields.** The integration tests run
   with a capturing layer (`tracing::subscriber::with_default` on a
   current-thread runtime, as the rust skill's
@@ -758,6 +769,10 @@ directory that is a third Cargo workspace on a pinned, dated nightly.
 | Keymap parser | arbitrary bytes as a keymap file | User-supplied, and a crash at startup locks the user out |
 | `kyubi-socks` `feed` | arbitrary handshake bytes | The parser is a verified component (SX-1 to SX-8, [verification.md](verification.md#7-kyubi-socks)) once its ledger entry says so; fuzzing checks the exec code, the trusted base the proof rests on, and the boundary ([verification.md](verification.md#property-tests-in-the-shell)). `kyubi-socks` depends on `vstd` only, so `fuzz/` can depend on it by path |
 | Helper stdout protocol | arbitrary lines from `kyubi-tor` | `kyubi-net` reads it; a confused supervisor could misreport Tor as up |
+| `drawing`: a received SVG | arbitrary bytes as the file | resvg reads and draws whatever people send (D930), in the decoding process. It is known to panic, to run without end and to take all memory on files made for that, which is what the process and its two seconds are for, so `scripts/fuzz.sh` runs it in libFuzzer's fork mode and lets those pass. It fails for an error in memory that the address sanitizer reports, and for a drawing whose longer side is not the one asked for |
+| `decoder_answer`: what the decoding process writes | three bytes that choose the question, then arbitrary bytes as the process's output | A crafted file may take that process over (D850), and then it writes whatever it likes to kyubi. The target asserts no panic, a permit only for the one report of a confined process, and that a picture that is accepted has the size it says, within the bound that was asked, that a drawing has exactly the side that was asked for, and that no file answers for a picture and no picture for a theme's font (D1005) |
+| `player_answers`: what the playing process writes | two bytes for the room for pictures, then arbitrary bytes as the process's output, with one before each answer that chooses the next question | The same for the process that plays a video or a sound (D851), which answers for as long as the file is open. The target reads as `kyubi-player` does and asks the core about each message. It asserts no panic, that a picture fits the room with every pixel written, that a sound holds only what a speaker takes, and that nothing is asked once an answer was wrong |
+| `still_items`: what a HEIC or AVIF file says of its pictures | arbitrary bytes as the file | `kyubi-player` reads it in the confined process before FFmpeg does (D856), and writes the file that FFmpeg gets. The target asserts no panic, and that the new file, read again, says the same and is written the same, byte for byte |
 | `session_file`: saved layouts in `session/windows.enc` | arbitrary bytes as the file's plaintext | Read at startup (D110). The layouts a profile keeps under a name (D480) are in it too, and go through the same loader. The target includes `kyubi-ui`'s parser and converter, then runs the core's `restore_session_within` on what it makes. It asserts no panic; that a parsed file is written and read back unchanged, the fields it does not read and the windows after the first kept (their values compared by key, since a float may move in its last bit); and that the loaded workspace describes itself, goes back to the file form, and is written as a file that parses to that form. A window's saved geometry (D121) is written back unchanged and placed by `window_place::place` among two synthetic displays, which must keep it on a display that shows its bar or move it within the main display, no larger |
 | Attachment processing | arbitrary bytes as a file the user picks | `kyubi-media`'s sniff, metadata parsers (EXIF, image parts, audio tags, PDF, ZIP), strip and decode run on files that may come from anyone; what they report is what the core's permit reads ([verification.md](verification.md#17-attachment-decisions)) |
 
@@ -849,13 +864,13 @@ minutes nightly).
   `tor/fuzz/` workspace; the helper's reading of its stdin, which only
   kyubi writes, has no target.
 - `attachment` runs `kyubi-media`'s processing step (`process`) under
-  original quality and without it, with stripping on and no ffmpeg: the
-  sniff, the metadata parsers, the core's action, then the strip and
-  re-parse or the decode under kyubi's limits. It asserts that a
-  stripped image still sniffs as its type. Its first run found that an
-  MP3 with bytes between its ID3 tag and its first frame no longer
-  sniffs as MP3 once stripped ([Q255](open-questions.md#for-the-user)),
-  so audio is left out of that assertion until Q255 is answered.
+  original quality and without it, with stripping on: the sniff, the
+  metadata parsers, the core's action, then the strip and re-parse or
+  the decode under kyubi's limits. It asserts that a stripped image
+  still sniffs as its type. Its first run found that an MP3 with bytes
+  between its ID3 tag and its first frame no longer sniffs as MP3 once
+  stripped ([Q255](open-questions.md#for-the-user)), so audio is left
+  out of that assertion until Q255 is answered.
 
 Seeds: synthetic settings files in each format, made-up helper sessions,
 and eleven of `kyubi-media`'s corpus files (made-up metadata,
@@ -942,9 +957,10 @@ the crates that hold harnesses.
 | Crate | Code (class) | Harnesses: what each states | Bound |
 |---|---|---|---|
 | `kyubi-media` | `sniff` (EX-5) | `sniffing_{3,12,20}_bytes_answers`: no panic; the stem is the one the type gives | inputs of 3, 12 and 20 bytes |
-| `kyubi-media` | the JPEG part walk (EX-5) | `a_jpeg_of_{4,8}_bytes_lists_every_byte_but_fill`: the head first, then parts in order, not empty, in bounds, only fill bytes between, the last ending the file | files of 4 and 8 bytes |
+| `kyubi-media` | the JPEG part walk (EX-5) | `a_part_of_a_jpeg_follows_fill_bytes_alone`: one step of the walk (`jpeg_part`), from anywhere: no panic; the part is not empty, in bounds, and has only fill bytes before it. `a_jpeg_of_4_bytes_lists_every_byte_but_fill`, the steps together: the head first, then parts in order, the last ending the file | every place in files of 12 bytes; files of 4 bytes |
 | `kyubi-media` | the GIF block walk (EX-5) | `a_gif_of_{14,17}_bytes_lists_every_byte`: as for JPEG, with no gap at all; no more images than parts | files of 14 and 17 bytes |
 | `kyubi-media` | the chunks of a WebP animation frame (EX-5), `frame_chunk_spans` | `a_frame_of_{12,24,40}_bytes_reads_as_whole_chunks`: chunks follow the 16-byte header without a gap, each at least 8 bytes and of even length, the last ending the data | frames of 12, 24 and 40 bytes |
+| `kyubi-media` | `webp_claims_fit`: the walk that finds a WebP profile or EXIF block longer than its file (EX-5, B688) | `a_webp_of_{20,32}_bytes_holds_what_it_claims`: no panic; such a block is found as the first chunk, and as the second after an empty one | files of 20 and 32 bytes |
 | `kyubi-media` | `exif_block`: the search for a picture's EXIF block and the walk that bounds it (EX-5, B580) | `a_box_of_20_bytes_is_cut_whole`: no panic; a box's header, of 8 or 16 bytes, its body and what follows it are all the bytes there are; `an_entry_points_without_a_panic`: no panic for any type, count and offset | 20 bytes; an entry in a block of 16 bytes |
 | `kyubi-media` | the avatar's `fit` (pixel sizes) | `fitting_never_panics`; `fitting_shrinks_up_to_{64,255}`: never enlarges a side or leaves one at zero, the shorter side at most `side`, the longer at most eight times that | every `u32` for the first; sides and sizes up to 64 and 255 for the others |
 | `kyubi-net` | the helper's bootstrap `percent` (EX-5) | `every_fraction_is_a_percentage`: at most 100; 0 for NaN and nothing done, 100 for done | every `f32` |
@@ -952,6 +968,7 @@ the crates that hold harnesses.
 | `kyubi-ui`, built by Kani in `kyubi-media` | `workspace::window_place::place`, where a saved window opens (EX-1 geometry, D121) | `one_display_places_within_it`, `two_displays_place_within_one`: no overflow; `None` only for no display or a size below the grab; a kept window is unchanged and its display shows the grab of its bar; a moved one lies within the main display and is no larger than it or than it was | every `i32` place, `u32` size, main and named display and grab, with one and two displays |
 | `kyubi-ui`, built by Kani in `kyubi-media` | `device_px`: the device pixels a picture covers and a thumbnail's drawn size (EX-1 geometry, D143) | `a_span_never_panics`, `a_thumbnail_size_never_panics`: no panic and no NaN computed, and nothing more | every `f32` start and length within a million and scale up to 100; every `u32` side and `f32` bound |
 | `kyubi-ui`, built by Kani in `kyubi-media` | `workspace::view_place`: where the media viewer draws its image (EX-1 geometry, D301) | `a_moved_image_leaves_no_gap`: an image the stage holds stays in its middle, and a larger one never moves further than its edge, whatever the offset; `a_place_never_panics`: whether a point is on the image, nothing more | every `f32` offset; lengths up to a million |
+| `kyubi-ui`, built by Kani in `kyubi-media` | `workspace::network_map::sim`: the map's camera and curves (EX-1 geometry, D1070) | `camera_zoom_stays_clamped_and_finite`: after any zoom about any point the zoom is within its bounds and the camera's place finite; `quad_arc_control_is_finite_and_panic_free`, `eval_quad_bezier_stays_finite`: no panic, and a finite point | every `f32`, NaN and infinity too |
 
 Condition names to and from `CondSet` are checked by an exhaustive unit
 test of all 128 sets (`every_condition_set_reads_back` in
@@ -995,6 +1012,13 @@ Not covered by Kani, and why:
   states the same property over every text of up to five characters of
   the eight and every placement of one identifier, about 754,000 cases,
   as `every_condition_set_reads_back` does for `CondSet`.
+- The network map's quadtree: a step down inserts two nodes, the one
+  that was there and the new one, and Kani unrolls both to the last
+  level, which doubles the work with each. Two nodes in one place ran 44
+  minutes without a verdict at the app's depth of 20, and 8 at a depth
+  of 2 (2026-12-30). A unit test,
+  `coincident_nodes_end_the_tree_at_its_last_level`, states it at the
+  app's depth over a grid of 160,801 places.
 
 **How it runs.** `just kani [<crate>|all] [<harness>]` runs
 `scripts/kani.sh`, which runs
@@ -1032,6 +1056,12 @@ avoid:
 - an unwind bound looser than the input allows, which multiplies through
   nested loops: the 17-byte GIF lost its runner at 19 and passed in
   under two minutes at 7;
+- loops within a loop that fills a list: whether the walk over an 8-byte
+  JPEG finished turned on what else the workspace builds. It took 2.4
+  minutes on 2026-12-18, and on 2026-12-29 it lost its runner after two
+  hours, with the walk unchanged. A tighter bound and other solvers
+  helped on one try and not on the next. One step of the walk, from
+  anywhere, takes 8 seconds and shows more;
 - 64-bit products of a symbolic quotient: `fit`'s size properties did
   not finish for sides up to 4096 with CaDiCaL or Kissat.
 
@@ -1343,20 +1373,21 @@ behaviour, where D23 lets kyubi's privacy defaults stand out.
   with an insta snapshot. JA4 is used rather than JA3, because rustls
   randomizes extension order; the extension list is compared as a set,
   and the client random, session ID and key-share bytes are left out.
-  The research's value for rustls 0.23.46 with aws-lc-rs and without
-  `prefer-post-quantum`, which is what matrix-sdk's default feature set
-  produces, is JA4 `t13d1011h2_61a7ad8aa9b6_0d308c48d2a3` with groups
+  The research's value for rustls 0.23.46 in matrix-sdk's default
+  feature set is JA4 `t13d1011h2_61a7ad8aa9b6_0d308c48d2a3` with groups
   `X25519, secp256r1, secp384r1, X25519MLKEM768`; it was computed from
-  source and matches a public capture of plain reqwest, and has not been
-  captured from kyubi. [Q105](open-questions.md#for-the-user) settled
-  that kyubi makes no post-quantum or cipher change of its own, so a
-  diff here is a bug or an upstream change to review, never a choice.
-  The test runs for the `direct` client and, through the fake SOCKS
-  recorder forwarding to this listener, for `tor-external`. A
-  `cargo tree -e features -i rustls` check in the
-  [feature-unification audits](dependencies.md#feature-unification-audits)
-  catches a crate that would turn `prefer-post-quantum` on in the root
-  graph through feature unification.
+  source and matches a public capture of plain reqwest. Since 2026-12-23
+  ([D720](architecture.md#decision-records)) the golden has the same
+  JA4, the groups `X25519MLKEM768, secp384r1, X25519, secp256r1` and key
+  shares for the first two; with `network.key_exchange` at `classical`,
+  the hybrid and its share are missing. A diff here is a bug or an
+  upstream change to review, never a choice. The test runs for the
+  `direct` client and, through the fake SOCKS recorder forwarding to
+  this listener, for `proxy` and `tor-external`. What a server then ends
+  up with is tested in memory in `kyubi-net` (`src/tls.rs`): servers
+  with the hybrid, without it, with X25519 or P-256 alone and with TLS
+  1.2 alone, and that `classical` never sends a long message to any of
+  them.
 - **No device display name at login.** Against `MatrixMockServer`, the
   password and SSO login requests are captured, and the test asserts
   that the body has no `initial_device_display_name` key: absent, not
@@ -1423,9 +1454,11 @@ wire has them the other way round. `crates/kyubi-e2e/tests/tls.rs` holds
 `tests/golden/client-hello.txt`, JA4
 `t13d1011h2_61a7ad8aa9b6_0d308c48d2a3`, and the first also asserts that
 the extension order changes between connections
-([Q79](open-questions.md#settled-by-a-test-or-prototype)). JA4 is
-computed in the test with `sha2`; insta is still not installed, so the
-goldens are plain files.
+([Q79](open-questions.md#settled-by-a-test-or-prototype)).
+`proxy_client_hello_matches_the_golden_fingerprint` and
+`classical_client_hello_matches_the_golden_fingerprint` joined them on
+2026-12-23 (D720). JA4 is computed in the test with `sha2`; insta is
+still not installed, so the goldens are plain files.
 
 **Command:** `just test` runs the in-process cases on every platform;
 the identifier scan runs in `just e2e`.
@@ -1927,13 +1960,13 @@ stack alone, for live automation sessions.
   device, and the navigator must browse the pinned tab, the only one
   left, listing `planning`. After the navigator's report, at the end of
   the run, `peer-a` invites `kyubi-a` to `hall` and sends there;
-  `space r e` on that row in account 1's timeline must open the
-  timeline's report dialog for the event and the homeserver take the
+  `reporting::ReportEvent` on that row in account 1's timeline must open
+  the timeline's report dialog for the event and the homeserver take the
   report; `timeline::OpenMembers` must list `hall`'s members with the
-  account once and a moderator at level 50, and `space r u` on another
-  member must open the members view's report dialog for that member,
-  which the homeserver takes too. Each report's outcome is the first
-  `account.report_*` record after it in the log outline. Since
+  account once and a moderator at level 50, and `reporting::ReportUser`
+  on another member must open the members view's report dialog for that
+  member, which the homeserver takes too. Each report's outcome is the
+  first `account.report_*` record after it in the log outline. Since
   2026-12-13 (M6 task 8A) the accessibility contract also runs with each
   view open that has selectable elements, each with one selected (the
   thread panel, the thread list, the space browser and its leave
@@ -2200,7 +2233,8 @@ The test names are:
   second device recovers through the loopback relay, which refuses the
   download of the whole backup. Its rows decrypt one by one under
   `encryption.backup_download = once-and-per-message` (KS-42) and stay
-  undecryptable under `once`.
+  undecryptable under `once`, until `Command::LookForKey` asks for one
+  of them by hand (D773).
 - `msc4268_invite_shares_history_with_the_invitee` and
   `msc4268_failed_share_offers_retry_and_invite_without_history`. One
   kyubi account invites another into an encrypted room with `shared`
@@ -2498,8 +2532,13 @@ mechanics below are this document's and proposed.
   `target/kyubi-ctl/bin/<profile>/`, where `launch` takes it, so a later
   plain `cargo build` or `cargo run`, which writes `target/debug/kyubi`
   without the feature, never replaces the binary `launch` starts.
-  Cargo's `--artifact-dir`, which would copy artifacts elsewhere, is
-  unstable (`cargo build --help` on the installed toolchain,
+  `kyubi-decoder` and `kyubi-player` are built and copied with it, and
+  `launch` puts them beside the copy that runs, since kyubi starts them
+  from its own directory (D850, D851). A kyubi without the first shows
+  no received picture, and without the second plays nothing: a plain
+  `cargo build` at the root makes all three, `cargo build -p kyubi` only
+  one. Cargo's `--artifact-dir`, which would copy artifacts elsewhere,
+  is unstable (`cargo build --help` on the installed toolchain,
   2026-11-29). *Changed 2026-12-02:* the automation builds used a
   dedicated profile, `automation-dev`, which kept the binary apart by
   building every dependency a second time under `target/automation-dev/`
@@ -3638,15 +3677,15 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 
 | Recipe | Runs | Needs |
 |---|---|---|
-| `just fmt` | rumdl, `cargo verus fmt` on both workspaces, `cargo fmt` on the lint canary and the fuzz crate, verusfmt on the island crates, skill mirror | exists; checked against the justfile on 2026-12-18 |
+| `just fmt` | rumdl, `cargo verus fmt` on both workspaces, `cargo fmt` on the lint canary and the fuzz crate, verusfmt on the island crates, skill and agent mirrors | exists; checked against the justfile on 2026-12-29 |
 | `just clippy` | clippy on both workspaces with warnings denied, lint canaries, `cargo deny check` | toolchain |
 | `just test` | `cargo nextest run --workspace --locked` on both workspaces, snapshot tests through `cargo insta test --check --unreferenced=reject`, then `cargo test --doc` | toolchain, nextest, cargo-insta |
 | `just test-ui` | the GPUI view tests alone, passing `SEED` and `ITERATIONS` through | toolchain |
 | `just snapshots` | `cargo insta pending-snapshots` | cargo-insta |
 | `just verify` | `cargo verus verify` with `--no-cheating` on `kyubi-core`, `kyubi-socks` and, since 2026-12-07, the island crates `kyubi-settings` and `kyubi-media` ([verification.md](verification.md#ci)) | Verus release |
 | `just verify-heavy` | the same gate on the island crates `kyubi-matrix` and `kyubi-tor`, whose graphs hold matrix-sdk and arti; CI's `verify` job runs it on Linux (passing on master, run 49137744976, 2026-12-13) and on Windows, where it sets cargo's layout opt-out because the Verus driver misreads the argument file cargo passes for a long command line, passing there since CI run 49147685512 (2026-12-13) ([verus.md](implementation/verus.md#the-rustc-argument-file-on-windows-2026-12-13)); `just check` and `just ci` do not run it ([verification.md](verification.md#verified-islands)) | Verus release |
-| `just ci` | `sweep`, `md-check`, `skills-check`, `reuse`, `upstream-lint`, format check, `clippy`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
-| `just lint` | the checks that build nothing, while iterating (D83): `md-check`, `skills-check`, `reuse`, `upstream-lint` (D760), the format check of the Rust files changed since the merge base with `origin/master` (`fmt-check-changed`), `api-check`; exists since 2026-12-12 | toolchain, verusfmt |
+| `just ci` | `sweep`, `md-check`, `skills-check`, `agents-check`, `reuse`, `upstream-lint`, `locks-check`, format check, `clippy`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
+| `just lint` | the checks that build nothing, while iterating (D83): `md-check`, `skills-check`, `agents-check`, `reuse`, `upstream-lint` (D760), `locks-check` (each workspace's `Cargo.lock`, since 2026-12-27; CI's `fmt` job runs it too), the format check of the Rust files changed since the merge base with `origin/master` (`fmt-check-changed`), `api-check`; exists since 2026-12-12 | toolchain, verusfmt |
 | `just check` | the checks `check.yml` and `check-verus.yml` make of a branch, here ([CI while you work](#ci-while-you-work)): `just lint`, then of clippy on both workspaces with warnings denied, `verify` and `erasure` only the stages the changes since the merge base with `origin/master` can affect (`scripts/check-plan.py`, D83, since 2026-12-12; `just check all` runs every stage), all built into the worktree's own `<worktree>/target/check` (`scripts/check-target.sh`; `KYUBI_CHECK_TARGET` names another; one directory per worktree since 2026-12-07), which a new worktree's first run seeds with the main checkout's units of the registry crates (`scripts/check-seed.py`, [Q156](open-questions.md#for-the-user)), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
 | `just check-plan-test` | checks which cargo stages and which files' format check `just check` and `just lint` choose for fixed lists of changed paths, and which paths count as changed in a throwaway git repository (`scripts/check-plan-test.py`, D83); CI's verify jobs run it; exists since 2026-12-12 | toolchain, git |
 | `just check-target-test` | shows in a throwaway repository with two worktrees that one shared target directory gives a worktree the other's clippy result, and that `just check`'s directory per worktree gives each its own ([One target directory per worktree](#one-target-directory-per-worktree)); CI's verify jobs run it; exists since 2026-12-07 | toolchain, git |
@@ -3810,6 +3849,23 @@ as a false positive on 2026-12-07, and its instance (last seen on
 285 to 344. There the same rule opened alert 17, which the owner
 dismissed as a false positive too.
 
+*Built, 2026-12-26:* no test code is scanned any more. Of 20 open
+alerts, 14 were in tests: a failing `assert!` that prints a variable
+named `secret` or `account` counts as logging it, and `http://` test
+addresses count as real ones. The workflow turns `cfg(test)` off in the
+Rust extractor (`CODEQL_EXTRACTOR_RUST_OPTION_CARGO_CFG_OVERRIDES`),
+which leaves out the test modules inside source files. The configuration
+also leaves out the directories of test modules
+(`crates/*/src/**/*_tests/**`) and the scripts' tests
+(`scripts/*-test.py`). So a new test file under `src/` has to be called
+`tests.rs` or `*_tests.rs`, or lie in a directory `*_tests/`; under any
+other name it is scanned. No rule was switched off. Shipped code marked
+`cfg(any(windows, test))`, today the taskbar badge's picture, is now
+read as other code for Windows alone is: the scan runs on Linux, so it
+leaves out such items and reads such files without type information.
+Checked on the branch before landing (run 51961783271): 750 of the 774
+Rust files were scanned, and none of the 14 alerts came back.
+
 GitHub's Windows runners allow `auditpol` and firewall changes, and
 Filtering Platform event 5156 records loopback connections; a firewall
 rule does not filter loopback
@@ -3848,6 +3904,76 @@ dependencies' cache on a fresh machine each time, so kyubi's own crates
 are checked whole; with 30 s for all of them, keeping their incremental
 state between runs was judged not worth its download.
 
+### Cloud threads
+
+**Decided** ([D1147](architecture.md#decision-records), 2027-01-01). A
+Claude cloud session or a thread of a Claude project has a Linux machine
+to itself, which keeps its files while the thread is used. It compiles,
+checks and tests there, since a build that continues the last one takes
+a fraction of what a fresh CI machine needs, and CI is left for what
+that machine can't do: Windows, macOS and the landing.
+
+**Once, by the user**, in the cloud environment that the project uses
+([Claude's documentation](https://code.claude.com/docs/en/cloud-environments),
+read on 2027-01-01): this setup script, with the repository's own
+address, network access at *Limited* with package managers or wider, and
+the variables `BASH_DEFAULT_TIMEOUT_MS=600000` and
+`BASH_MAX_TIMEOUT_MS=3600000`, without which a command ends after two
+minutes and no command may ask for more than ten.
+
+```sh
+#!/bin/bash
+git clone -q --depth 1 <address> /opt/kyubi-seed && bash /opt/kyubi-seed/scripts/cloud.sh setup || true
+```
+
+Claude keeps the machine as the script leaves it and starts later
+threads from it for about two days, if the script is done within five
+minutes. It installs tools and downloads the crates' sources, and
+compiles nothing.
+
+**In every thread**, before anything else: `bash scripts/cloud.sh`. It
+installs what is missing, so it works without the setup script too, puts
+the privacy guard ([D1142](architecture.md#decision-records)) in place
+and ends with an error if it can't. A project's threads don't run the
+hooks of `.claude/settings.json`, so nothing else would do it before the
+first `just lint`.
+
+**Then**:
+
+- `cargo check --workspace --all-targets --all-features --locked` after
+  an edit, always with these words: another choice of crates or features
+  builds its libraries anew. `just check`, for clippy and Verus on what
+  the branch changed, once before a landing.
+- `cargo nextest run -p <crate> --locked -E 'test(<name>)'` for the
+  tests of what changed, and the whole crate's before landing. One crate
+  at a time: with 16 GB the system ended the interface's tests while
+  another crate's ran beside them (check ledger, 2026-12-26).
+- A build or test that may take longer than the command may, in the
+  background, with its output in a file.
+- `just sweep` when the disk, of 30 GB, runs low.
+- `git push -u origin HEAD` after every step. The machine pauses when
+  nobody uses it for some minutes, and may be deleted later with
+  everything that was not pushed. Claude doesn't say when.
+
+**Measured** on 2027-01-01 in a container of Ubuntu 24.04 with 4 cores
+and 16 GB on GitHub (runs 53180474422 and 53185799534), not on a machine
+of Claude's:
+
+| What | From nothing | After an edit |
+|---|---|---|
+| `cloud.sh setup` | 15 to 18 s | 1 s |
+| `cargo check` of the workspace | 4 min | 14 s in `kyubi-ui`, 20 s in `kyubi-matrix` |
+| one test of `kyubi-ui`, built and run | 6 min 30 s | 32 s |
+| all 3,086 tests of `kyubi-ui` | | 10 min 30 s |
+| one test of `kyubi-matrix`, built and run | 3 min 30 s | 24 s |
+| one module of `kyubi-core` under Verus | 3 min 40 s | not measured |
+
+The libraries of the checks take 3.9 GB, those and the build of
+`kyubi-ui`'s tests 13 GB, `kyubi-matrix`'s as well 18 GB, and
+`just check` 3 GB more, without debug information, which `cloud.sh`
+turns off there. With it everything together came to 31 GB, the app's
+debug build included.
+
 ### Anything else on CI
 
 `on-ci.yml` runs one bash command on a CI machine, against a pushed
@@ -3871,9 +3997,10 @@ just gh workflow run on-ci.yml --ref <branch> -f os=windows -f setup=automation 
 build) or `automation`. Files the command writes to `out/` are uploaded.
 The name of the run, in `just gh run list`, holds the command.
 `just gh run watch <id> --exit-status` waits for it, and
-`just gh run download <id> -n out` fetches the files. GitHub runs at
-most 20 jobs at once for a free account, and a full CI run is 16 of
-them, so do not start many together.
+`just gh run download <id> -n out` fetches the files. A temporary
+workflow on the branch may do what is missing; leave it out of what
+lands. GitHub runs at most 20 jobs at once for a free account, and a
+full CI run is 16 of them, so do not start many together.
 
 ### CI as the gate
 
@@ -3886,15 +4013,10 @@ checked together with those above it: another feature of the batch
 (D220), or a Verus feature's frozen spec, which lands right under its
 proof (D71). Local `master` is updated before `origin/master` is pushed.
 
-Until 2027-01-04, 00:00 UTC, features that wait share a run, as the
-owner allowed for those days (D220, D229). From then on `just land`
-gives each feature a run of its own again, by itself: what the steps
-below say of requests, of other features and of halving a run no longer
-applies, and every commit on master has passed `gate` as itself, a
-frozen spec aside.
-
-`just land -F <message file>` (`scripts/land.py`, and
-`scripts/land_together.py` while features share a run) lands HEAD:
+Features that wait share a run
+([D220, D1175](architecture.md#decision-records)).
+`just land -F <message file>` (`scripts/land.py`, which calls
+`scripts/land_together.py`) lands HEAD:
 
 1. It checks local `master` before taking the lock: when landing from
    another branch, local `master` must be an ancestor of `origin/master`
@@ -3909,29 +4031,33 @@ frozen spec aside.
    ends it here. The landing is announced as a request, the branch
    `land/<branch>`: a commit on HEAD with the landing's message and no
    files, so that no workflow runs for it. A request that replaces one
-   of its branch that still waits keeps that one's place in the line.
+   of its branch that still waits keeps that one's place in the line. A
+   script that stops at a conflict with master leaves its request, so
+   the refitted feature stands where the first one did (D797).
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist, with a commit on top for each other
-   request that waits and merges, the oldest first, six features at most
-   ([D220](architecture.md#decision-records)). The branch is the lock:
-   while a run without this feature holds it, the script waits, then
-   starts again at 1 from the new master. Meanwhile it already merges
-   what would follow that run, since a dozen requests take minutes to
-   merge. When a run holds this feature, whoever started it, the script
-   waits for that run. A lock left behind is taken over by moving the
-   branch to the new landing's commit: at once when the lock's commit is
-   on master already or CI failed on it, and otherwise when its CI runs
-   have been over for 30 minutes, since its threads then died. A run
-   that passed is not thrown away: if its last request still stands and
-   nobody has pushed it to master for five minutes, a script that waits
-   does so, and then takes its own turn. The script that takes it over
-   also ends the CI run of the commit it replaced, with GitHub's
-   force-cancel: the push cancels that run, but the new one starts only
-   when it is over, and a job that ignored the cancellation, or `gate`
-   waiting for a runner, kept it open for 5 to 10 minutes (runs
-   51166855107 and 51162763926, 2026-12-22). A landing whose script was
-   cut off goes on when the same command is run again, as long as HEAD
-   and the message are the same.
+   request that waits and merges, the oldest first, twelve at most
+   ([D335](architecture.md#decision-records)). A repair of a test, check
+   or proof on master that fails the runs of others goes before the
+   rest, if its message ends with a trailer `Unblocks-Landings:` and
+   what it repairs (D336). The branch is the lock: while a run without
+   this feature holds it, the script waits, then starts again at 1 from
+   the new master. Meanwhile it already merges what would follow that
+   run, since a dozen requests take minutes to merge. When a run holds
+   this feature, whoever started it, the script waits for that run. A
+   lock left behind is taken over by moving the branch to the new
+   landing's commit: at once when the lock's commit is on master already
+   or CI failed on it, and otherwise when its CI runs have been over for
+   30 minutes, since its threads then died. A run that passed is not
+   thrown away: if its last request still stands and nobody has pushed
+   it to master for five minutes, a script that waits does so, and then
+   takes its own turn. The script that takes it over also ends the CI
+   run of the commit it replaced, with GitHub's force-cancel: the push
+   cancels that run, but the new one starts only when it is over, and a
+   job that ignored the cancellation, or `gate` waiting for a runner,
+   kept it open for 5 to 10 minutes (runs 51166855107 and 51162763926,
+   2026-12-22). A landing whose script was cut off goes on when the same
+   command is run again, as long as HEAD and the message are the same.
 3. It waits for `gate`, and for `a11y-linux` and `fuzz` where the change
    started them. The first failure ends the run, with the command that
    prints the failed job's log. If the feature was alone in it, the
@@ -4259,6 +4385,44 @@ runner's download carries no mark of the web), a Wayland session, a real
 graphics driver, and a kyubi that runs from a mounted AppImage: a
 container unpacks it instead, and the mount is tried by itself.
 
+### The player's FFmpeg
+
+`kyubi-player` ([D851](architecture.md#decision-records)) plays with
+FFmpeg's libraries, which `scripts/ffmpeg.py DIR` builds from pinned
+source, with dav1d and zlib, in about three minutes on four cores. A
+build of kyubi links them when `KYUBI_FFMPEG` names that directory:
+
+```sh
+python3 scripts/ffmpeg.py /tmp/ffmpeg
+KYUBI_FFMPEG=/tmp/ffmpeg cargo nextest run -p kyubi-player
+```
+
+Without the variable everything still builds, and the program then says
+of every file that it can't be played, and refuses every HEIC and AVIF
+picture. So type checks, lints and the tests of other crates need no C
+library. `kyubi-player`'s tests with real files (`tests/it/files.rs` and
+`stills.rs`) are then not built, and its tests of a process that lies
+still are.
+
+CI builds it through the action `.github/actions/ffmpeg`, which takes it
+from a cache where one holds what the script makes now. `app.yml` saves
+that cache on master, for the packages' programs. In `ci.yml` the job
+`player` runs `kyubi-player`'s tests with FFmpeg in it on Linux and
+Windows, and `on-ci.yml` links it into the automation build that
+`just ctl-fetch` installs. `scripts/release_build.py` refuses to build
+`kyubi-player` without it, so no package can hold a player that plays
+nothing.
+
+The package links the C runtime in on Windows (D801), so FFmpeg is built
+for that one. A development build takes the system's, and
+`crates/kyubi-player/build.rs` then leaves the other out.
+
+On Linux and macOS the script needs a C compiler, make, nasm, meson and
+ninja. On Windows it runs in a shell of MSYS2, for its `make` and
+`diffutils`, started from one with the compiler's environment
+(`vcvars64.bat`), so that both find each other; MSYS2's own `link.exe`
+hides the linker of the same name, so it has to be moved away first.
+
 ### What an agent runs before committing
 
 **Decided** with [D93](architecture.md#decision-records), consistent
@@ -4410,9 +4574,9 @@ raised here.
   [Q83](open-questions.md#for-the-user) (`--data-root` in every build,
   `KYUBI_DATA_ROOT` in development builds only, a visible indicator in
   release builds; D26) and [Q105](open-questions.md#for-the-user) (no
-  post-quantum or cipher changes; D23). Changing the audit policy on a
-  development machine for the OS-level leak tier still needs the user's
-  go-ahead, and no question records it.
+  post-quantum or cipher changes; D23, answered anew in D720). Changing
+  the audit policy on a development machine for the OS-level leak tier
+  still needs the user's go-ahead, and no question records it.
 - Answered by the user on 2026-12-07:
   [Q156](open-questions.md#for-the-user) (each worktree's `just check`
   builds in a `target/check` of its own, seeded from the main

@@ -11,10 +11,12 @@
 
 use std::collections::HashMap;
 
+use kyubi_core::attachment::NameMode;
 use kyubi_core::layout::AcctRef;
 use kyubi_core::room_list::space_edit_permit;
 use kyubi_matrix::account::actor::{Command, SendError, StickerSend};
 use kyubi_matrix::account::attachments::AttachmentSend;
+use kyubi_matrix::account::bots::BotCommandSend;
 use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastSend};
 use kyubi_matrix::account::crypto::{InviteKey, Invitee, OtherUser};
 use kyubi_matrix::account::edits::{Change, ChangeMessage, Place};
@@ -22,7 +24,9 @@ use kyubi_matrix::account::image_packs::{PackImage, Stated};
 use kyubi_matrix::account::links::LinkCommand;
 use kyubi_matrix::account::members::MembersCommand;
 use kyubi_matrix::account::mentions::DraftText;
-use kyubi_matrix::account::new_room::{CreateRoom, NewRoomKind};
+use kyubi_matrix::account::message_acts::{MessagesAct, MessagesCommand};
+use kyubi_matrix::account::moderation::stopper;
+use kyubi_matrix::account::new_room::{CreateRoom, Encrypts, NewRoomKind};
 use kyubi_matrix::account::pins::PinCommand;
 use kyubi_matrix::account::poll_start::AnswerRef;
 use kyubi_matrix::account::polls::{NewPollKind, PollCommand, PollNames};
@@ -42,7 +46,7 @@ use matrix_sdk::ruma::{room_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use serde_json::{Value, json};
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 
 /// A space, whose lookups as a space answer [`AS_SPACE`]'s value.
 const SPACE: &str = "!space:hs.test";
@@ -231,7 +235,33 @@ fn sticker(
             sticker: true,
             stated: Stated::default(),
         }),
+        notify: true,
         confirmed: true,
+        done,
+    })
+}
+
+/// The command that sends a bot's command to `room`, or to its `thread`,
+/// without a message.
+fn bot_command(
+    r: &Rooms,
+    room: RoomKey,
+    thread: Option<ThreadKey>,
+    done: oneshot::Sender<Result<(), SendError>>,
+) -> Command {
+    Command::SendToBot(BotCommandSend {
+        send_as: SendAs::new(r.acct),
+        room,
+        target: Target { acct: r.acct, room },
+        thread,
+        bot: UserKey(1),
+        name: "nap".into(),
+        parameters: [].into(),
+        arguments: Vec::new(),
+        body: String::new(),
+        hidden: true,
+        confirmed: true,
+        button: None,
         done,
     })
 }
@@ -260,12 +290,17 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
             put!(r, gate, |done| Command::SendAttachment {
                 send_as,
                 room,
+                target,
+                thread: None,
+                answers: None,
                 send: AttachmentSend {
                     item: 1,
                     caption: None,
-                    keep_name: false,
+                    name: NameMode::Neutral,
                     confirmed: Vec::new(),
                 },
+                notify: true,
+                confirmed: false,
                 done
             }),
         ),
@@ -277,6 +312,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                 row,
                 target,
                 body: body(),
+                notify: true,
                 confirmed: true,
                 done
             }),
@@ -300,6 +336,14 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
         (
             "sticker in a thread",
             put!(r, gate, |done| sticker(r, room, Some(thread), done)),
+        ),
+        (
+            "bot's command",
+            put!(r, gate, |done| bot_command(r, room, None, done)),
+        ),
+        (
+            "bot's command in a thread",
+            put!(r, gate, |done| bot_command(r, room, Some(thread), done)),
         ),
         ("edit", change(r, gate, room, None, edit()).await),
         (
@@ -365,6 +409,25 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
             }),
         ),
         (
+            "a reaction to several messages",
+            put!(r, gate, |done| {
+                Command::Messages(MessagesCommand {
+                    room,
+                    rows: vec![row],
+                    act: MessagesAct::React {
+                        key: "+".to_owned(),
+                        adds: true,
+                        send_as,
+                        target,
+                    },
+                    confirmed: true,
+                    stop: stopper().1,
+                    answers: mpsc::unbounded_channel().0,
+                    done,
+                })
+            }),
+        ),
+        (
             "poll",
             put!(r, gate, |done| Command::Polls(PollCommand::Create {
                 send_as,
@@ -406,7 +469,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
             "pin",
             put!(r, gate, |done| Command::Pins(PinCommand::Pin {
                 room,
-                row,
+                rows: vec![row],
                 confirmed: true,
                 done
             })),
@@ -415,7 +478,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
             "unpin",
             put!(r, gate, |done| Command::Pins(PinCommand::Unpin {
                 room,
-                row,
+                rows: vec![row],
                 confirmed: true,
                 done
             })),
@@ -426,6 +489,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                 room,
                 user: Invitee(user_id!("@bob:hs.test").to_owned()),
                 reason: None,
+                own: None,
                 done
             }),
         ),
@@ -645,12 +709,15 @@ async fn a_new_room_asks_for_the_account() {
         let gate = r.gate(Some(values));
         let room = put!(r, gate, |done| Command::CreateRoom(CreateRoom {
             name: "Tea".to_owned(),
-            kind: NewRoomKind::Room { encrypted: true },
+            kind: NewRoomKind::Room {
+                encrypts: Encrypts::Messages
+            },
             done,
         }));
         let chat = put!(r, gate, |done| Command::Members(
             MembersCommand::StartChat {
                 member: UserKey(1),
+                own: None,
                 done
             }
         ));
@@ -684,6 +751,7 @@ async fn joining_leaving_and_verifying_go_on() {
                 href: "https://matrix.to/#/!elsewhere:hs.test".into(),
                 confirmed: false,
                 reason: None,
+                own: None,
                 done
             })),
             put!(r, gate, |done| Command::Threads(

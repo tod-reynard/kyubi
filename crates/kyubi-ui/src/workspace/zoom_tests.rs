@@ -26,11 +26,10 @@ use crate::accounts::navigator;
 use crate::actions;
 use crate::settings::SettingsGlobal;
 
-const PRESETS: [Keymap; 4] = [
-    Keymap::plain(KeymapPreset::Kyubi),
-    Keymap::vim(KeymapPreset::Kyubi),
-    Keymap::plain(KeymapPreset::Standard),
-    Keymap::vim(KeymapPreset::Standard),
+const PRESETS: [KeymapPreset; 3] = [
+    KeymapPreset::Kyubi,
+    KeymapPreset::Standard,
+    KeymapPreset::Vim,
 ];
 
 /// An empty configuration directory of this test's own, with `user` as the
@@ -354,11 +353,11 @@ fn the_palette_fits_the_window_at_the_largest_zoom(cx: &mut TestAppContext) {
 fn the_bars_field_keeps_its_room_at_the_largest_zoom(cx: &mut TestAppContext) {
     let dir = config("bar", "{ \"appearance.zoom\": 300 }");
     let (_ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
-    cx.simulate_resize(gpui::size(px(1800.), px(1000.)));
+    cx.simulate_resize(gpui::size(px(1890.), px(1000.)));
     cx.run_until_parked();
     let field = bounds(cx, "bar-search");
     assert_eq!(field.size.width, px(630.));
-    assert!((field.center().x - px(900.)).abs() <= px(1.), "{field:?}");
+    assert!((field.center().x - px(945.)).abs() <= px(1.), "{field:?}");
     let _clean = std::fs::remove_dir_all(&dir);
 }
 
@@ -380,10 +379,10 @@ fn the_bars_field_covers_nothing_in_a_narrow_window(cx: &mut TestAppContext) {
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
         let field = bounds(cx, "bar-search");
-        let settings = bounds(cx, "kyubi.bar.settings");
+        let first = bounds(cx, "kyubi.bar.privacy");
         let mark = bounds(cx, "bar-mark");
         assert!(field.left() > mark.right(), "{width}: {field:?} {mark:?}");
-        assert!(field.right() < settings.left(), "{width}: {field:?}");
+        assert!(field.right() < first.left(), "{width}: {field:?}");
         assert!(field.size.width >= px(60.), "{width}: {field:?}");
     }
     let _clean = std::fs::remove_dir_all(&dir);
@@ -592,7 +591,7 @@ fn the_settings_editor_follows_the_zoom(cx: &mut TestAppContext) {
     let dir = config("editor", "{}");
     let (ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
     ws.update(cx, |ws, _| ws.accounts.clear());
-    cx.simulate_resize(gpui::size(px(1600.), px(1400.)));
+    cx.simulate_resize(gpui::size(px(1600.), px(2400.)));
     cx.dispatch_action(actions::OpenSettings);
     cx.dispatch_action(crate::settings_editor::Select {
         key: "appearance.zoom".to_owned(),
@@ -603,7 +602,7 @@ fn the_settings_editor_follows_the_zoom(cx: &mut TestAppContext) {
             Pressables::drawn(window, cx)
                 .into_iter()
                 .filter(|p| p.id.contains(".setting.appearance."))
-                .filter(|p| p.id.ends_with(".zoom") || p.id.ends_with(".mode"))
+                .filter(|p| p.id.ends_with(".zoom") || p.id.ends_with(".contrast"))
                 .map(|p| p.bounds)
                 .collect()
         });

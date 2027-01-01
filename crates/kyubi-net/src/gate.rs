@@ -119,7 +119,9 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
-    use crate::{ClientInputs, SocksEndpoint, SocksSlots, TorAccess, make_http_client};
+    use crate::{
+        ClientInputs, KeyExchange, SocksEndpoint, SocksSlots, TorAccess, make_http_client,
+    };
 
     /// Whether a request failed at the gate, and nothing reached the SOCKS
     /// server.
@@ -134,6 +136,7 @@ mod tests {
             gate_seen |= e.is::<GateClosed>();
             source = e.source();
         }
+        assert_eq!(crate::failure::request_word(&err), "gate_closed");
         let accepted = tokio::time::timeout(Duration::from_millis(300), listener.accept()).await;
         gate_seen && accepted.is_err()
     }
@@ -173,6 +176,7 @@ mod tests {
                 os_revocation: None,
                 gate: Some(ConnectGate::new(gate, port)),
                 proxy: None,
+                key_exchange: KeyExchange::default(),
             },
         )
         .expect("a tor client builds")

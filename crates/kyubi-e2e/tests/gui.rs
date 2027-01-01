@@ -383,7 +383,7 @@ fn accessibility_contract(ctl: &Ctl, what: &str) {
             problems.push(format!("{named} says a Matrix identifier"));
         }
     }
-    // The rail markers are bound to `1` to `9` (`navigator::BrowseAccount`)
+    // The rail markers are bound to `1` to `9` (`navigator::BrowseNthAccount`)
     // and carry that binding.
     let navigator = model_panel(&ctl.snapshot(), "navigator").expect("the navigator panel");
     for n in 1..=2 {
@@ -666,7 +666,7 @@ fn edit_settings(ctl: &Ctl) {
         "settings_editor::SetTarget",
         Some(json!({ "scope": "application" })),
     );
-    let file = config.join("settings.jsonc");
+    let file = config.join("settings.toml");
     let editor = set_in_editor(ctl, "composer.send_key", "ctrl-enter");
     assert_eq!(editor["error"], false, "{editor}");
     let row = setting(&editor, "composer.send_key").expect("a row");
@@ -676,12 +676,9 @@ fn edit_settings(ctl: &Ctl) {
     let editor = set_in_editor(ctl, "timeline.show_membership_events", "false");
     assert_eq!(editor["error"], false, "{editor}");
     let before = std::fs::read_to_string(&file).expect("the application file");
+    assert!(before.contains("send_key = \"ctrl-enter\""), "{before}");
     assert!(
-        before.contains("\"composer.send_key\": \"ctrl-enter\""),
-        "{before}"
-    );
-    assert!(
-        before.contains("\"timeline.show_membership_events\": false"),
+        before.contains("show_membership_events = false"),
         "{before}"
     );
     let editor = set_in_editor(ctl, "composer.send_key", "enter");
@@ -773,7 +770,7 @@ fn edit_settings(ctl: &Ctl) {
     let row = setting(&editor, "log.filter").expect("a row");
     assert_eq!(row["here"], "\"info\"");
     let text = std::fs::read_to_string(&file).expect("the application file");
-    assert!(text.contains("\"log.filter\": \"info\""), "{text}");
+    assert!(text.contains("filter = \"info\""), "{text}");
     ctl.act("settings_editor::Reset", None);
     let editor = ctl.until("the reset", Duration::from_secs(10), |s| {
         let editor = model(s, "settings")?;
@@ -783,7 +780,7 @@ fn edit_settings(ctl: &Ctl) {
     });
     assert_eq!(editor["error"], false, "{editor}");
     let text = std::fs::read_to_string(&file).expect("the application file");
-    assert!(!text.contains("log.filter"), "{text}");
+    assert!(!text.contains("filter ="), "{text}");
 
     // The search narrows the rows and keeps the selected one.
     ctl.act("settings_editor::FocusSearch", None);
@@ -800,6 +797,30 @@ fn edit_settings(ctl: &Ctl) {
         (editor["total"] == rows.len() as u64 && setting(editor, "log.filter")?["selected"] == true)
             .then_some(())
     });
+
+    // A file saved outside kyubi is in force at once, saved in place and
+    // replaced as a text editor does (D533). Only here does a watch over
+    // real directories meet the running app, in a root that had no
+    // configuration directory when it started.
+    let shown = |what: &str, value: &str| {
+        ctl.until(what, Duration::from_secs(10), |s| {
+            let row = setting(model(s, "settings")?, "timeline.show_membership_events")?;
+            (row["value"] == value).then_some(())
+        });
+    };
+    let text = std::fs::read_to_string(&file).expect("the application file");
+    let turned = text.replacen(
+        "show_membership_events = false",
+        "show_membership_events = true",
+        1,
+    );
+    assert_ne!(turned, text);
+    std::fs::write(&file, turned).expect("saved in place");
+    shown("the value saved in place", "true");
+    let new = config.join("settings.toml.new");
+    std::fs::write(&new, text).expect("written beside it");
+    std::fs::rename(&new, &file).expect("replaced");
+    shown("the value of the new file", "false");
 
     // The rail's marker shows the tag, and only account 1's.
     ctl.act("workspace::OpenNavigator", None);
@@ -1190,6 +1211,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
 
     // Of a room's ordinary messages none notifies by default (D500).
     ctl.act("notifications::SetLevel", Some(json!({ "level": "all" })));
+    notify_of_what_is_on_screen(&ctl);
 
     // A scripted peer reads each message with its own sender.
     let read_a = ctl.run(&[
@@ -1271,14 +1293,14 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     }
 }
 
-/// Reporting from the navigator (`reporting::ReportRoom`, `space r r`):
-/// with `general` selected through account 1, the keys open the report
+/// Reporting from the navigator (`reporting::ReportRoom`):
+/// with `general` selected through account 1, the action opens the report
 /// dialog in the navigator panel, whose snapshot gives it; the reason is
 /// typed into its field, and the homeserver takes the report.
 fn report_from_navigator(ctl: &Ctl) {
     select_in_navigator(ctl, 1, "general");
     let seen = last_log_seq(ctl);
-    ctl.run(&["keys", "space r r"]);
+    ctl.act("reporting::ReportRoom", None);
     let report = ctl.until(
         "the navigator's report dialog",
         Duration::from_secs(30),
@@ -1379,11 +1401,11 @@ fn members_of<'a>(snapshot: &'a Value, account: &str, room: &str) -> Option<&'a 
 /// module, the T1b steps of TODO.md's "Reporting: the rest of the module").
 /// `peer-a` invites `kyubi-a` to the seeded `hall`, which joins through
 /// `kyubi-ctl peer kyubi-a join`, and sends a message there. In account
-/// 1's `hall` timeline, `space r e` on that row opens the timeline's report
+/// 1's `hall` timeline, `reporting::ReportEvent` on that row opens the timeline's report
 /// dialog for the event, and the homeserver takes the report. Then
 /// `timeline::OpenMembers` opens the room's members view through account
 /// 1, which lists `peer-a`, `peer-b` (a moderator at level 50, as seeded)
-/// and the account itself; `space r u` on a member other than the account
+/// and the account itself; `reporting::ReportUser` on a member other than the account
 /// opens the members view's report dialog for that member, and the
 /// homeserver takes that report too.
 #[expect(
@@ -1404,7 +1426,7 @@ fn report_from_timeline_and_members(ctl: &Ctl, fixture: &Fixture) {
 
     // The event, from the timeline panel.
     let seen = last_log_seq(ctl);
-    ctl.run(&["keys", "space r e"]);
+    ctl.act("reporting::ReportEvent", None);
     let report = ctl.until(
         "the timeline's report dialog",
         Duration::from_secs(30),
@@ -1479,7 +1501,7 @@ fn report_from_timeline_and_members(ctl: &Ctl, fixture: &Fixture) {
         panic!("no member other than the account could be selected");
     };
     let seen = last_log_seq(ctl);
-    ctl.run(&["keys", "space r u"]);
+    ctl.act("reporting::ReportUser", None);
     let report = ctl.until(
         "the members view's report dialog",
         Duration::from_secs(30),
@@ -1533,6 +1555,29 @@ fn pressing_a_member_selects_it(ctl: &Ctl, selected: &str) {
         Duration::from_secs(10),
         |s| (members_of(s, "acct:1", "hall")?["selected"] == other.as_str()).then_some(()),
     );
+}
+
+/// Turns `notifications.when_on_screen` on in the application file. Both
+/// panels show the peer's reply, and where the window is active, as a press
+/// through the OS tree makes it on Windows, such a message notifies only
+/// with this setting (D508).
+fn notify_of_what_is_on_screen(ctl: &Ctl) {
+    const KEY: &str = "notifications.when_on_screen";
+    ctl.act("workspace::OpenSettings", None);
+    ctl.until("the settings editor", Duration::from_secs(10), |s| {
+        model(s, "settings").map(|_| ())
+    });
+    ctl.act(
+        "settings_editor::SetTarget",
+        Some(json!({ "scope": "application" })),
+    );
+    let editor = set_in_editor(ctl, KEY, "true");
+    assert_eq!(editor["error"], false, "{editor}");
+    assert_eq!(setting(&editor, KEY).expect("a row")["value"], "true");
+    ctl.act("tab_group::Close", None);
+    ctl.until("account 1's panel again", Duration::from_secs(10), |s| {
+        (focused_model(s)?["account"] == "acct:1").then_some(())
+    });
 }
 
 /// An automation session posts no desktop notification (`kyubi_ui::notify`,
@@ -1691,7 +1736,8 @@ fn several_rooms(ctl: &Ctl, fixture: &Fixture) {
 /// A picture with a caption goes to rooms of two accounts from its review
 /// dialog (D232), account 1's `general` having the focus. The question comes
 /// first, and `peer-a` then downloads the same processed picture in each
-/// room, from the right account and under the neutral name.
+/// room, from the right account and under the neutral name. The timeline
+/// shows it, decoded in the confined process beside the app (D850).
 fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
     let within = Duration::from_secs(30);
     let staged = |s: &Value, stage: &str| {
@@ -1701,6 +1747,7 @@ fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
     let photo =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../kyubi-media/tests/corpus/photo-camera.jpg");
     let given = std::fs::metadata(&photo).expect("the photo's size").len();
+    let seen = last_log_seq(ctl);
 
     ctl.act("composer::Attach", Some(json!({ "path": photo })));
     let reviewed = ctl.until("the picture reviewed", within, |s| {
@@ -1749,6 +1796,19 @@ fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
         assert_eq!(read["name"], "image.jpg", "in {room}");
         assert_eq!(read["bytes"], reviewed, "what was reviewed, in {room}");
     }
+    // The row draws pixels only once a decoding process answered with them.
+    ctl.until("the picture shown in its room", within, |s| {
+        timeline_in(s, "acct:1", "general")?["rows"]
+            .as_array()?
+            .iter()
+            .any(|row| row["rich"]["image"] == "shown")
+            .then_some(())
+    });
+    assert_eq!(
+        log_names_since(ctl, seen, &["decoder.start_failed", "decoder.ended"]),
+        Vec::<String>::new(),
+        "every decoding process was confined and answered"
+    );
 }
 
 /// The place of the first room of the second account in a broadcast's rows
@@ -1774,7 +1834,7 @@ fn room_of_two(flow: &Value) -> Option<usize> {
 /// sends a message there. In account 1's `archive` timeline, `timeline::ShowPinned`
 /// shows the list with the message `peer-a` pinned when it seeded the
 /// room, under so many later ones that the timeline has not loaded it;
-/// `space p p` on the peer's row pins it, and the row says `pinned` and
+/// `pins::Pin` on the peer's row pins it, and the row says `pinned` and
 /// the list holds both. With
 /// that entry selected, `g p` opens it in an event panel, focused, whose
 /// rows hold it as their target, and the timeline panel keeps its
@@ -1815,9 +1875,9 @@ fn pins_and_the_event_panel(ctl: &Ctl, fixture: &Fixture) {
             .then_some(())
     });
 
-    // Pinned through the module's binding, then listed beside it.
+    // Pinned through the module's action, then listed beside it.
     ctl.run(&["wait", "action", "pins::Pin", "--timeout", "30s"]);
-    ctl.run(&["keys", "space p p"]);
+    ctl.act("pins::Pin", None);
     ctl.until("the row marked pinned", Duration::from_secs(60), |s| {
         let archive = focused_timeline(s, ACCOUNT, ROOM)?;
         (row(archive, &text)?["pinned"] == true).then_some(())
@@ -1927,11 +1987,10 @@ fn poll_dialog(ctl: &Ctl) {
     ctl.until("the question", Duration::from_secs(10), |s| {
         (draft(s)?["question_chars"].as_u64()? == 6).then_some(())
     });
-    ctl.act("poll_dialog::Next", None);
     for (n, answer) in [(1, "Pizza"), (2, "Soup")] {
+        ctl.act("poll_dialog::Next", None);
         ctl.run(&["type", answer]);
-        ctl.act("poll_dialog::AddAnswer", None);
-        ctl.until("the answer added", Duration::from_secs(10), |s| {
+        ctl.until("the answer written", Duration::from_secs(10), |s| {
             (draft(s)?["answers"].as_u64()? == n).then_some(())
         });
     }
@@ -3326,7 +3385,7 @@ fn select_member_by_keys(
 /// account 1 has no direct room, asks whether to start one (`AskChat`);
 /// `enter` again (`room::StartDm`) creates it and opens its timeline. Back
 /// in the view, `enter` on `peer-a` opens that same room and asks nothing.
-/// Reporting a member (`j`, `space r u`) is the two-account test's
+/// Reporting a member is the two-account test's
 /// `report_from_timeline_and_members`. Its name sorts it after the tier's
 /// other tests, whose navigators the new direct room and `kyubi-b` in
 /// `hall` would change.
@@ -3502,13 +3561,20 @@ fn nav_entry<'a>(snapshot: &'a Value, account: &str, room: &str) -> Option<&'a V
 }
 
 /// What a room entry's label says of its marks, from the snapshot's
-/// `unread` and `mentions` (`labels::marks_text`, D501).
+/// `unread`, `count` and `mentions` (`labels::marks_text`, D1145).
 fn badge_text(entry: &Value) -> String {
-    match entry["mentions"].as_u64().unwrap_or_default() {
-        0 if entry["unread"] != true => "nothing unread".to_owned(),
-        0 => "unread".to_owned(),
+    let number = |of: &str| entry[of].as_u64().unwrap_or_default();
+    let (count, mentions) = (number("count"), number("mentions"));
+    let mentioned = match mentions {
         1 => "1 mention".to_owned(),
-        mentions => format!("{mentions} mentions"),
+        _ => format!("{mentions} mentions"),
+    };
+    match (count > mentions, mentions) {
+        (true, 0) => format!("{count} unread"),
+        (true, _) => format!("{count} unread, {mentioned}"),
+        (false, 0) if entry["unread"] == true => "unread".to_owned(),
+        (false, 0) => "nothing unread".to_owned(),
+        (false, _) => mentioned,
     }
 }
 
@@ -3862,17 +3928,17 @@ fn thread_events_after(ctl: &Ctl, seen: u64) -> Vec<String> {
 }
 
 /// Waits for `threads::NextUnread`, pressed in a thread panel after log
-/// record `seen`, to show thread `thread` in the focused panel, and
-/// answers that panel's model. The move decides from the room's thread
-/// list, which the first press loads (`account.threads_paged`), not from
-/// the timeline row's mark the step waited on. A notice that ends the
-/// move without it, or a time-out, fails with which way the move went: the
-/// status line before and after, and the thread events since the press.
+/// record `seen`, to show thread `thread` in the focused panel. The move
+/// decides from the room's thread list, which the first press loads
+/// (`account.threads_paged`), not from the timeline row's mark the step
+/// waited on. A notice that ends the move without it, or a time-out, fails
+/// with which way the move went: the status line before and after, and the
+/// thread events since the press.
 #[expect(
     clippy::panic,
     reason = "a test helper: a move that ends elsewhere fails the test, with what it showed"
 )]
-fn unread_move(ctl: &Ctl, thread: &Value, seen: u64, status_before: &str) -> Value {
+fn unread_move(ctl: &Ctl, thread: &Value, seen: u64, status_before: &str) {
     const ENDED: [&str; 3] = [
         "No other unread thread",
         "The room's threads could not be loaded",
@@ -3881,10 +3947,9 @@ fn unread_move(ctl: &Ctl, thread: &Value, seen: u64, status_before: &str) -> Val
     let started = Instant::now();
     loop {
         let snapshot = ctl.snapshot();
-        if let Some(model) =
-            focused_model(&snapshot).filter(|m| m["kind"] == "thread" && m["thread"] == *thread)
+        if focused_model(&snapshot).is_some_and(|m| m["kind"] == "thread" && m["thread"] == *thread)
         {
-            return model.clone();
+            return;
         }
         let status = status_line(ctl);
         // A notice already there before the press is not this move's.
@@ -4034,12 +4099,20 @@ fn with_the_threads_module_threads_open_as_tabs_and_next_unread_moves() {
     ctl.run(&["keys", "n"]);
     // The panel the move fills is told apart by its thread's key, which
     // it has at once; its root comes with the thread's history.
-    let moved = unread_move(&ctl, &root["thread"], seen, &status_before);
-    assert!(
-        moved["rows"]
-            .as_array()
-            .is_some_and(|rows| rows.iter().any(|r| r["text"] == theirs.as_str())),
-        "the first thread's rows, with the peer's reply: {moved}"
+    unread_move(&ctl, &root["thread"], seen, &status_before);
+    // Its rows come after its key: an account's asks for a thread's rows
+    // wait for their turn (D332).
+    ctl.until(
+        "the first thread's rows, with the peer's reply",
+        Duration::from_secs(30),
+        |s| {
+            focused_model(s)
+                .filter(|m| m["kind"] == "thread" && m["thread"] == root["thread"])?["rows"]
+                .as_array()?
+                .iter()
+                .any(|r| r["text"] == theirs.as_str())
+                .then_some(())
+        },
     );
     // The thread had been open before: a reopen pages its history through
     // the thread's event cache until its start, so it names its root and

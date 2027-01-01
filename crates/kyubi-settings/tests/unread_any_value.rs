@@ -18,7 +18,9 @@ use std::sync::Arc;
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
-use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_core::settings::{
+    Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph, System,
+};
 use kyubi_settings::accounts::MemoryVault;
 use kyubi_settings::rooms::RoomsText;
 use kyubi_settings::schema::FileFormat;
@@ -482,6 +484,7 @@ fn in_room(settings: &Settings, known: &[Known]) -> Vec<Value> {
         place: Place::Room {
             id: ROOM,
             facts: Facts {
+                os: System::Linux,
                 direct: false,
                 encrypted: false,
                 join_rule: JoinRule::Invite,
@@ -744,7 +747,7 @@ fn what_was_never_in_force_changes_nothing() {
             files.insert(POLICY.to_owned(), r#"{ "nothing.here": null }"#.to_owned());
             files
         }),
-        ("a condition kyubi does not know", |around| {
+        ("a condition Kyubi does not know", |around| {
             based(around, r#""[full_moon]": 1"#)
         }),
         ("a table keyed by an alias", |around| {

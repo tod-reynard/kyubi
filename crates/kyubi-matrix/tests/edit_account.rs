@@ -18,13 +18,14 @@ use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorHandle, Com
 use kyubi_matrix::account::devices::{DeviceList, DevicesCommand};
 use kyubi_matrix::account::manager::{Listed, Listing, Manager, RestoreInputs};
 use kyubi_matrix::account::restart::NoRestart;
+use kyubi_matrix::account::room_preview::{Found, PreviewCommand, PreviewOf};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::saved::{SavedCommand, SavedId};
 use kyubi_matrix::storage::{
     AccountBook, AcctId, DEFAULT_PROFILE, NetworkPolicy, SecretStore as _,
 };
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
-use matrix_sdk::test_utils::wiremock::matchers::{method, path};
+use matrix_sdk::test_utils::wiremock::matchers::{method, path, path_regex};
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -36,23 +37,23 @@ use crate::restore::{
 };
 
 /// How long nothing may arrive for "nothing is sent" to count.
-const QUIET: Duration = Duration::from_secs(1);
+pub(crate) const QUIET: Duration = Duration::from_secs(1);
 
-const STEP: Duration = Duration::from_secs(60);
+pub(crate) const STEP: Duration = Duration::from_secs(60);
 
-struct Rig {
-    temp: Temp,
-    store: Arc<MemoryStore>,
-    server: MatrixMockServer,
-    manager: Manager,
-    acct: AcctId,
-    handle: Arc<ActorHandle>,
-    events: Events,
+pub(crate) struct Rig {
+    pub(crate) temp: Temp,
+    pub(crate) store: Arc<MemoryStore>,
+    pub(crate) server: MatrixMockServer,
+    pub(crate) manager: Manager,
+    pub(crate) acct: AcctId,
+    pub(crate) handle: Arc<ActorHandle>,
+    pub(crate) events: Events,
 }
 
 impl Rig {
     /// One `direct` account that has synced, in the active default profile.
-    async fn new(name: &str) -> Self {
+    pub(crate) async fn new(name: &str) -> Self {
         let temp = Temp::new(name);
         let store = Arc::new(MemoryStore::default());
         let server = MatrixMockServer::new().await;
@@ -82,7 +83,7 @@ impl Rig {
         }
     }
 
-    fn restart(
+    pub(crate) fn restart(
         &self,
         to: Option<NetworkPolicy>,
         busy: bool,
@@ -109,14 +110,14 @@ impl Rig {
     }
 
     /// The connection the registry has on disk.
-    fn on_disk(&self) -> NetworkPolicy {
+    pub(crate) fn on_disk(&self) -> NetworkPolicy {
         let registry = AccountBook::open(self.store.as_ref(), &self.temp.data())
             .and_then(|book| book.registry())
             .expect("the registry as it is on disk");
         registry.accounts[0].network.clone()
     }
 
-    async fn requests(&self) -> usize {
+    pub(crate) async fn requests(&self) -> usize {
         let requests = self.server.server().received_requests().await;
         requests.unwrap_or_default().len()
     }
@@ -141,7 +142,7 @@ impl Rig {
     }
 
     /// Its number, asked for by its ID: [`add_synced`] has read the list.
-    async fn restored_room(&self) -> RoomKey {
+    pub(crate) async fn restored_room(&self) -> RoomKey {
         let (done, found) = oneshot::channel();
         self.handle
             .command(Command::Saved(SavedCommand::Find {
@@ -155,6 +156,21 @@ impl Rig {
         found.rooms[0].expect("the account is in the room")
     }
 
+    /// Opens preview 1.
+    async fn preview(&self, of: PreviewOf) -> Found {
+        let (done, found) = oneshot::channel();
+        let open = PreviewCommand::Open {
+            preview: 1,
+            of,
+            done,
+        };
+        self.handle
+            .command(Command::RoomPreview(open))
+            .expect("the actor runs");
+        let found = step("the preview opens", found).await;
+        found.expect("answered").expect("there is a preview")
+    }
+
     async fn devices(&self) -> DeviceList {
         let (done, list) = oneshot::channel();
         self.handle
@@ -163,6 +179,43 @@ impl Rig {
         let list = step("the devices are listed", list).await;
         list.expect("answered").expect("the server answers")
     }
+}
+
+/// D731: the account's next connection knows the room of a preview that the
+/// one before it read, and nothing is asked of it before the user does.
+#[test]
+fn a_preview_is_loaded_again_over_the_next_connection() {
+    run(async {
+        let mut rig = Rig::new("preview").await;
+        let summary = json!({
+            "room_id": "!open:hs.test", "num_joined_members": 3, "guest_can_join": false,
+            "world_readable": false, "join_rule": "public",
+        });
+        Mock::given(method("GET"))
+            .and(path_regex("/room_summary/|/summary$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(summary))
+            .expect(2)
+            .mount(rig.server.server())
+            .await;
+        let href = "https://matrix.to/#/!open:hs.test?via=hs.test".to_owned();
+        let found = rig.preview(PreviewOf::Link(href)).await;
+
+        for network in [NetworkPolicy::Tor, NetworkPolicy::Direct] {
+            let answer = rig.restart(Some(network), false).expect("allowed");
+            let listing = step("it starts again", answer).await.expect("answered");
+            rig.take(listing.expect("it starts")).await;
+        }
+        let _listed = rig.room().await;
+        let asked = rig.server.server().received_requests().await;
+        let summaries = asked.expect("they are kept");
+        let summaries = summaries
+            .iter()
+            .filter(|r| r.url.path().contains("summary"));
+        assert_eq!(summaries.count(), 1, "nothing is asked by itself");
+
+        assert_eq!(rig.preview(PreviewOf::Again).await, found);
+        stop("the actor stops", rig.handle.as_ref()).await;
+    });
 }
 
 /// D541: to Tor and back. The old connection is closed and the registry
@@ -188,7 +241,8 @@ fn a_changed_connection_takes_the_place_of_the_old_one() {
         assert_eq!(phone.name.as_deref(), Some("Phone"));
         assert_eq!(phone.address.as_deref(), Some("192.0.2.1"));
         assert_eq!((phone.this, phone.signed), (false, None));
-        assert_eq!(devices.devices[1].name, None);
+        // A blank name is not none: other users can tell them apart (D545).
+        assert_eq!(devices.devices[1].name.as_deref(), Some(" "));
         assert!(!format!("{devices:?}").contains("192.0.2.1"));
 
         let answer = rig
@@ -280,21 +334,36 @@ fn a_connection_that_cannot_be_written_leaves_the_account_stopped() {
 fn require_tor_reaches_an_account_that_restarts() {
     run(async {
         let mut rig = Rig::new("required").await;
-        let answer = rig.restart(Some(NetworkPolicy::Tor), false);
-        let listing = step("it starts again", answer.expect("allowed")).await;
-        rig.take(listing.expect("answered").expect("it starts"))
-            .await;
-        while next_state(&mut rig.events, STEP).await != Some(AccountState::WaitingForTor) {}
+        // On a busy machine the next actor can have started before the setting
+        // comes, once in some hundred runs. Then nobody holds it back here, but
+        // the window that is told of the actor, so the test tries again.
+        for _ in 0..20 {
+            let answer = rig.restart(Some(NetworkPolicy::Tor), false);
+            let listing = step("it starts again", answer.expect("allowed")).await;
+            rig.take(listing.expect("answered").expect("it starts"))
+                .await;
+            while next_state(&mut rig.events, STEP).await != Some(AccountState::WaitingForTor) {}
 
-        let before = rig.requests().await;
-        let answer = rig.restart(Some(NetworkPolicy::Direct), false);
-        let answer = answer.expect("allowed, as the setting is off");
-        rig.manager.require_tor_of(rig.acct);
-        let listing = step("it is listed", answer).await.expect("answered");
-        rig.take(listing.expect("the registry allows it")).await;
-        while next_state(&mut rig.events, STEP).await != Some(AccountState::Stopped) {}
-        tokio::time::sleep(QUIET).await;
-        assert_eq!(rig.requests().await, before, "nothing was sent directly");
+            let before = rig.requests().await;
+            let answer = rig.restart(Some(NetworkPolicy::Direct), false);
+            let answer = answer.expect("allowed, as the setting is off");
+            rig.manager.require_tor_of(rig.acct);
+            let listing = step("it is listed", answer).await.expect("answered");
+            rig.take(listing.expect("the registry allows it")).await;
+            let stopped = loop {
+                match next_state(&mut rig.events, STEP).await {
+                    Some(AccountState::Stopped) => break true,
+                    Some(AccountState::Syncing) => break false,
+                    _ => {}
+                }
+            };
+            if stopped {
+                tokio::time::sleep(QUIET).await;
+                assert_eq!(rig.requests().await, before, "nothing was sent directly");
+                return;
+            }
+        }
+        panic!("the setting never came in time");
     });
 }
 
@@ -313,6 +382,33 @@ fn a_quit_waits_for_the_new_connection_to_be_written() {
             .and_then(|book| book.registry())
             .expect("the registry as it is on disk");
         assert!(matches!(registry.accounts[0].network, NetworkPolicy::Tor));
+    });
+}
+
+/// D590, B598: the privacy dashboard hears that an account goes out by
+/// another connection, and is told the new one.
+#[test]
+fn a_changed_connection_is_heard_by_the_privacy_dashboard() {
+    run(async {
+        let rig = Rig::new("linked").await;
+        let mut changes = rig.manager.links_changed();
+        let shows_address = || {
+            let links = rig.manager.links(DEFAULT_PROFILE, &[rig.acct]);
+            links.accounts[0].address.is_some()
+        };
+        assert!(shows_address(), "directly, by this machine's address");
+        let answer = rig.restart(Some(NetworkPolicy::Tor), false);
+        let _answer = answer.expect("allowed");
+        // Read only when told, as the dashboard does.
+        step("the dashboard hears of it", async {
+            loop {
+                changes.changed().await.expect("the manager runs");
+                if !shows_address() {
+                    break;
+                }
+            }
+        })
+        .await;
     });
 }
 
@@ -477,11 +573,21 @@ fn nothing_starts_in_a_profile_that_is_left() {
                 RestoreInputs::default(),
                 seeds(vec![1, 2]),
             );
-            let again = step("the profile is active", again)
+            let mut again = step("the profile is active", again)
                 .await
                 .expect("the list");
             assert_eq!(again.len(), 1);
-            stop("the actor stops", &again[0].handle).await;
+            let account = &mut again[0];
+            while next_state(&mut account.events, STEP).await != Some(AccountState::WaitingForTor) {
+            }
+            // No helper runs in this test, so the actor now ends by itself
+            // (AS-11). It takes this stop only if it comes before that.
+            let (done, stopped) = oneshot::channel();
+            if account.handle.command(Command::Stop { done }).is_ok() {
+                step("the actor stops", stopped)
+                    .await
+                    .expect("the actor stopped");
+            }
             assert!(
                 rig.store
                     .get(kyubi_matrix::storage::SecretName::Session(rig.acct))

@@ -7,7 +7,7 @@
 //! switcher with keys and with the mouse. Every name is synthetic.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use eyeball_im::VectorDiff;
@@ -20,6 +20,7 @@ use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::drafts::DraftCommand;
 use kyubi_matrix::account::manager::{Listing, WindowsRead};
+use kyubi_matrix::account::removal::KeyLossFacts;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::{AcctId, StoreError};
 use kyubi_settings::accounts::{AccountVault as _, Held, MemoryVault};
@@ -38,13 +39,18 @@ use crate::capture::NOTICE;
 use crate::settings::SettingsGlobal;
 use crate::stage::{ProfileState, Stage};
 
+/// Profiles that never run together (`stage_tests/apart.rs`, D596).
+mod apart;
+/// Links from outside Kyubi (`stage/outside.rs`, D711).
+mod outside;
+
 /// A configuration directory of a test's own, removed when it is dropped,
 /// and where the accounts' settings are kept.
-pub(super) struct Config(PathBuf, Arc<MemoryVault>);
+pub(crate) struct Config(PathBuf, Arc<MemoryVault>);
 
 impl Config {
     /// One with a settings file of each of `profiles`, by name and text.
-    pub(super) fn new(profiles: &[(&str, &str)]) -> Self {
+    pub(crate) fn new(profiles: &[(&str, &str)]) -> Self {
         let name = format!("kyubi-stage-{}", AcctId::new_random());
         let this = Self(std::env::temp_dir().join(name), Arc::default());
         for (profile, text) in profiles {
@@ -53,10 +59,28 @@ impl Config {
         this
     }
 
-    pub(super) fn write(&self, file: &str, text: &str) {
+    pub(crate) fn write(&self, file: &str, text: &str) {
         let path = self.0.join(file);
         std::fs::create_dir_all(path.parent().expect("a directory")).expect("the directory");
         std::fs::write(path, text).expect("the settings file");
+    }
+
+    /// The configuration directory.
+    pub(super) fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    /// The whole path of `file`.
+    pub(super) fn file(&self, file: &str) -> PathBuf {
+        self.0.join(file)
+    }
+
+    /// Writes `bytes` to `file` and gives its whole path.
+    pub(super) fn put(&self, file: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.file(file);
+        std::fs::create_dir_all(path.parent().expect("a directory")).expect("the directory");
+        std::fs::write(&path, bytes).expect("the file");
+        path
     }
 
     /// What `file` holds, or nothing.
@@ -73,7 +97,7 @@ impl Config {
         }
     }
 
-    fn load(&self) -> Settings {
+    pub(crate) fn load(&self) -> Settings {
         let mut settings = Settings::load(Options {
             config: self.0.clone(),
             machine_policy: Some(self.0.join("machine")),
@@ -102,7 +126,7 @@ impl Drop for Config {
 /// A window's stage under gpui-component's `Root`, as in the app, with
 /// `config`'s settings, the default keys and no profile connected yet.
 /// `read` is the windows' file as a launch reads it.
-pub(super) fn staged<'a>(
+pub(crate) fn staged<'a>(
     cx: &'a mut TestAppContext,
     config: &Config,
     read: Option<WindowsRead>,
@@ -164,20 +188,25 @@ pub(super) fn connect(
 /// An actor that counts the `Stop`s it was sent and ends when the test says
 /// so, or at once.
 #[derive(Default)]
-struct Actor {
+pub(super) struct Actor {
     acct: Option<AcctId>,
     stops: AtomicUsize,
     /// How many operations it has in flight.
-    sending: AtomicUsize,
+    pub(super) sending: AtomicUsize,
     /// Kept until the test ends it, when `slow`.
     waiting: Mutex<Vec<tokio::sync::oneshot::Sender<()>>>,
     slow: bool,
     /// The drafts it was given to store before a `Stop`.
     drafts: Mutex<Vec<String>>,
+    /// What it answers when it is asked whether its keys would be lost.
+    pub(super) keys: Mutex<KeyLossFacts>,
+    /// How often it was asked to sign out, and whether it can.
+    pub(super) sign_outs: AtomicUsize,
+    pub(super) offline: AtomicBool,
 }
 
 impl Actor {
-    fn new(slow: bool) -> Arc<Self> {
+    pub(super) fn new(slow: bool) -> Arc<Self> {
         Arc::new(Self {
             acct: Some(AcctId::new_random()),
             slow,
@@ -185,7 +214,7 @@ impl Actor {
         })
     }
 
-    fn stops(&self) -> usize {
+    pub(super) fn stops(&self) -> usize {
         self.stops.load(Ordering::Relaxed)
     }
 
@@ -197,7 +226,11 @@ impl Actor {
         self.drafts.lock().expect("one thread").push(draft);
     }
 
-    fn end(&self) {
+    fn key_facts(&self) -> KeyLossFacts {
+        *self.keys.lock().expect("one thread")
+    }
+
+    pub(super) fn end(&self) {
         for done in self.waiting.lock().expect("one thread").drain(..) {
             let _gone = done.send(());
         }
@@ -210,22 +243,31 @@ impl AccountHandle for Actor {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        if let Command::Stop { done } = command {
-            self.stops.fetch_add(1, Ordering::Relaxed);
-            if self.slow {
-                self.keep(done);
-            } else {
-                let _gone = done.send(());
+        match command {
+            Command::Stop { done } => {
+                self.stops.fetch_add(1, Ordering::Relaxed);
+                if self.slow {
+                    self.keep(done);
+                } else {
+                    let _gone = done.send(());
+                }
             }
-        } else if let Command::Drafts(DraftCommand::Store {
-            draft: Some(draft),
-            done,
-            ..
-        }) = command
-            && self.stops() == 0
-        {
-            self.take(draft.text.text);
-            let _gone = done.send(true);
+            Command::Drafts(DraftCommand::Store {
+                draft: Some(draft),
+                done,
+                ..
+            }) if self.stops() == 0 => {
+                self.take(draft.text.text);
+                let _gone = done.send(true);
+            }
+            Command::ReadKeyLoss { done } => {
+                let _gone = done.send(self.key_facts());
+            }
+            Command::SignOut { done } => {
+                self.sign_outs.fetch_add(1, Ordering::Relaxed);
+                let _gone = done.send(!self.offline.load(Ordering::Relaxed));
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -237,7 +279,7 @@ impl AccountHandle for Actor {
 
 /// Connects profile `name` as [`connect`] does, with an account of each
 /// actor.
-fn connected(
+pub(super) fn connected(
     stage: &Entity<Stage>,
     cx: &mut VisualTestContext,
     name: &str,
@@ -250,14 +292,14 @@ fn connected(
     connect(stage, cx, name, handles.collect())
 }
 
-fn dispatch(cx: &mut VisualTestContext, action: impl gpui::Action) {
+pub(super) fn dispatch(cx: &mut VisualTestContext, action: impl gpui::Action) {
     cx.dispatch_action(action);
     cx.run_until_parked();
 }
 
 /// Each profile in the switcher's order: its name, what it is called and
 /// what it does.
-fn profiles(
+pub(super) fn profiles(
     stage: &Entity<Stage>,
     cx: &mut VisualTestContext,
 ) -> Vec<(String, String, ProfileState)> {
@@ -267,31 +309,31 @@ fn profiles(
     })
 }
 
-fn state(stage: &Entity<Stage>, cx: &mut VisualTestContext, name: &str) -> ProfileState {
+pub(super) fn state(stage: &Entity<Stage>, cx: &mut VisualTestContext, name: &str) -> ProfileState {
     let mut all = profiles(stage, cx).into_iter();
     all.find(|(n, ..)| n == name).expect("a profile").2
 }
 
 /// The name of the profile in the window; none while none is connected.
-fn in_window(stage: &Entity<Stage>, cx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn in_window(stage: &Entity<Stage>, cx: &mut VisualTestContext) -> Option<String> {
     let mut all = profiles(stage, cx).into_iter();
     all.find(|(_, _, state)| *state == ProfileState::Shown)
         .map(|(name, ..)| name)
 }
 
 /// What the switcher asks for; none while it is closed.
-fn asks(stage: &Entity<Stage>, cx: &mut VisualTestContext) -> Option<&'static str> {
+pub(super) fn asks(stage: &Entity<Stage>, cx: &mut VisualTestContext) -> Option<&'static str> {
     stage.read_with(cx, |stage, cx| stage.switcher(cx).map(|(asking, _)| asking))
 }
 
-fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
+pub(super) fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
     workspace.read_with(cx, |ws, _| {
         let status = ws.status.as_ref();
         status.map_or_else(String::new, |s| s.text().to_string())
     })
 }
 
-fn no_saves(workspaces: &[&Entity<Workspace>], cx: &mut VisualTestContext) {
+pub(super) fn no_saves(workspaces: &[&Entity<Workspace>], cx: &mut VisualTestContext) {
     for ws in workspaces {
         ws.update(cx, |ws, _| ws.session.saving = Saving::Off);
     }
@@ -554,41 +596,6 @@ fn a_new_profile_is_named_and_shown(cx: &mut TestAppContext) {
     no_saves(&[&default, &made, &last], cx);
 }
 
-/// A rename changes what the profile is called and not where it lives; an
-/// empty name brings its own back.
-#[gpui::test]
-fn a_rename_moves_nothing(cx: &mut TestAppContext) {
-    let config = Config::new(&[("work", "{}")]);
-    let (stage, cx) = staged(cx, &config, None);
-    let (default, _) = connected(&stage, cx, "default", &[]);
-    let called = |cx: &mut VisualTestContext| {
-        let mut all = profiles(&stage, cx).into_iter();
-        all.find(|(name, ..)| name == "work")
-            .expect("it is there")
-            .1
-    };
-    for (label, now) in [("Day job", "Day job"), ("", "Work")] {
-        dispatch(
-            cx,
-            profile::Rename {
-                name: Some("work".to_owned()),
-                label: Some(label.to_owned()),
-            },
-        );
-        assert_eq!(called(cx), now);
-    }
-    // From the row, with the key and back in the list after.
-    cx.simulate_keystrokes("secondary-shift-s f2");
-    assert_eq!(asks(&stage, cx), Some("label"));
-    cx.simulate_keystrokes("secondary-a");
-    cx.simulate_input("Studio");
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
-    assert_eq!(called(cx), "Studio");
-    assert_eq!(asks(&stage, cx), Some("profile"));
-    no_saves(&[&default], cx);
-}
-
 /// What finishes in a profile behind the one shown leaves the window alone:
 /// the focus, the title and the switcher stay as they are, though its own
 /// layout changes.
@@ -776,6 +783,7 @@ fn an_account_moves_to_another_profile_with_keys(cx: &mut TestAppContext) {
         cx,
         profile::Switch {
             name: "work".into(),
+            disconnect: Vec::new(),
         },
     );
     assert_eq!(status(&ws, cx), refused);
@@ -982,6 +990,47 @@ fn requiring_tor_in_a_profile_behind_stops_its_accounts_alone(cx: &mut TestAppCo
     assert_eq!(in_window(&stage, cx).as_deref(), Some("default"));
 }
 
+/// So does the setting saved in a file by hand, in the same turn as the look
+/// that finds it, and what else the file changed is told beside it. A file
+/// that cannot be read stops nobody (D533).
+#[gpui::test]
+fn requiring_tor_in_a_saved_file_stops_its_accounts_alone(cx: &mut TestAppContext) {
+    let config = Config::new(&[("work", "{}")]);
+    let (stage, cx) = staged(cx, &config, None);
+    let (behind, shown) = (Actor::new(false), Actor::new(false));
+    let (work, _) = connected(&stage, cx, "work", &[&behind]);
+    let (_home, _) = connected(&stage, cx, "default", &[&shown]);
+    cx.update(|_, cx| {
+        let mut settings = config.load();
+        for (actor, profile) in [(&behind, "work"), (&shown, "default")] {
+            settings.set_account(
+                &actor.acct().to_string(),
+                AccountInfo {
+                    profile: profile.into(),
+                    network: NetworkPolicy::Direct,
+                },
+            );
+        }
+        cx.set_global(SettingsGlobal(settings));
+    });
+    cx.run_until_parked();
+    let saved = |text: &str, cx: &mut VisualTestContext| {
+        config.write("profiles/work/settings.jsonc", text);
+        cx.update(|_, cx| crate::live_files::look_again(cx));
+        (behind.stops(), shown.stops())
+    };
+    assert_eq!(saved(r#"{ "network.require_tor": "#, cx), (0, 0));
+    let on = r#"{ "network.require_tor": true, "log.filter": 5 }"#;
+    assert_eq!(saved(on, cx), (1, 0));
+    cx.run_until_parked();
+    let said = status(&work, cx);
+    assert!(
+        said.starts_with(super::require_tor::TOR_DISCONNECTED),
+        "{said}"
+    );
+    assert!(said.contains("has a mistake in log.filter"), "{said}");
+}
+
 /// The layouts of the profile an account leaves keep its panels until it has
 /// moved, since a move that fails brings it back (D480).
 #[gpui::test]
@@ -1088,6 +1137,13 @@ fn a_quick_second_switch_keeps_the_window_hidden(cx: &mut TestAppContext) {
         stage.show("home", window, cx);
         assert!(stage.hides(), "no frame has been drawn since");
     });
+    // A settings file saved meanwhile lets nothing go.
+    let open = r#"{ "privacy.screen_capture.exclude": false, "log.filter": "debug" }"#;
+    config.write("profiles/home/settings.jsonc", open);
+    cx.update(|_, cx| crate::live_files::look_again(cx));
+    cx.run_until_parked();
+    assert!(stage.read_with(cx, |stage, _| stage.hides()));
+    assert_eq!(crate::capture::last_asked(), Some(true));
     no_saves(&seen.iter().collect::<Vec<_>>(), cx);
 }
 

@@ -24,8 +24,10 @@ use matrix_sdk::ruma::api::client::discovery::get_authorization_server_metadata:
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
+use super::linked::{Of, number};
 use super::rows::Keys;
 use super::url_parts;
+use crate::fault;
 use crate::log_events;
 
 /// One of the account's devices, as the UI names it.
@@ -35,9 +37,15 @@ pub struct DeviceKey(pub u64);
 /// A device of the account.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ListedDevice {
+    /// The number of its ID that is the same in every run, by which the
+    /// privacy dashboard knows it ([`OwnDevice::key`]).
+    ///
+    /// [`OwnDevice::key`]: super::exposure::OwnDevice::key
+    pub number: u64,
     /// Its number.
     pub key: DeviceKey,
-    /// Its name, as somebody gave it; the server's text.
+    /// Its name, as somebody gave it; the server's text. A blank one is not
+    /// the same as none, since other users can tell them apart (D545).
     pub name: Option<String>,
     /// When it was last seen, in milliseconds since the Unix epoch.
     pub seen: Option<u64>,
@@ -130,8 +138,12 @@ pub(super) async fn command(client: Client, keys: Keys, resetting: bool, command
         DevicesCommand::List { done } => {
             let list = timeout(LIMIT, list(&client, &keys, resetting))
                 .await
-                .unwrap_or(Err(NoAnswer));
-            tracing::info!(
+                .unwrap_or_else(|_| {
+                    fault::failed_by("devices_list", "timeout");
+                    Err(NoAnswer)
+                });
+            log_events::ended!(
+                list.is_ok(), debug | warn,
                 name: log_events::ACCOUNT_DEVICES_LISTED,
                 ok = list.is_ok(),
                 devices = list.as_ref().map_or(0, |list| list.devices.len())
@@ -141,14 +153,20 @@ pub(super) async fn command(client: Client, keys: Keys, resetting: bool, command
         DevicesCommand::Page { page, done } => {
             let address = timeout(LIMIT, page_address(&client, page))
                 .await
-                .unwrap_or(Err(NoAnswer));
+                .unwrap_or_else(|_| {
+                    fault::failed_by("devices_page", "timeout");
+                    Err(NoAnswer)
+                });
             let _answered = done.send(address);
         }
     }
 }
 
 async fn list(client: &Client, keys: &Keys, resetting: bool) -> Result<DeviceList, NoAnswer> {
-    let answer = client.devices().await.map_err(|_cause| NoAnswer)?;
+    let answer = client.devices().await.map_err(|error| {
+        fault::failed("devices_list", &error);
+        NoAnswer
+    })?;
     let encryption = client.encryption();
     // As the removal's key-loss check reads it, without its question to the
     // server whether this is the last device.
@@ -167,12 +185,13 @@ async fn list(client: &Client, keys: &Keys, resetting: bool) -> Result<DeviceLis
         .into_iter()
         .map(|device| ListedDevice {
             key: keys.device(&device.device_id),
+            number: number(Of::Device, device.device_id.as_str()),
             this: client.device_id() == Some(&*device.device_id),
             signed: known
                 .as_ref()
                 .and_then(|known| known.get(&device.device_id))
                 .map(|device| device.is_cross_signed_by_owner()),
-            name: device.display_name.filter(|name| !name.trim().is_empty()),
+            name: device.display_name,
             seen: device.last_seen_ts.map(|at| at.get().into()),
             address: device.last_seen_ip.filter(|at| !at.is_empty()),
         })
@@ -199,11 +218,10 @@ async fn list(client: &Client, keys: &Keys, resetting: bool) -> Result<DeviceLis
 /// authorization server. Whether it is a page to open is the core's to say
 /// (`kyubi_core::add_account::login_page`).
 async fn page_address(client: &Client, page: PageFor) -> Result<Option<String>, NoAnswer> {
-    let metadata = client
-        .oauth()
-        .server_metadata()
-        .await
-        .map_err(|_cause| NoAnswer)?;
+    let metadata = client.oauth().server_metadata().await.map_err(|error| {
+        fault::failed("devices_page", &error);
+        NoAnswer
+    })?;
     Ok(address_in(&metadata, page))
 }
 

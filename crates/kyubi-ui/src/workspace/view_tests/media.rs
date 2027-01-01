@@ -13,6 +13,7 @@ use gpui::{
     Bounds, Entity, Focusable as _, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent,
     TestAppContext, VisualTestContext, point, px, size,
 };
+use kyubi_core::animation::ImageKind;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::downloads::{FileKey, NotFetched, ReceivedFile};
 use kyubi_matrix::account::links::LinkCommand;
@@ -20,14 +21,16 @@ use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels};
 use kyubi_matrix::account::rows::{
     FileKind, Reaction, RoomKey, RowFile, RowImage, RowKey, RowPool, Shield, TimelineRow,
 };
+use kyubi_matrix::account::streams::Streamed;
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::{Keymap, KeymapPreset};
+use kyubi_settings::groups::KeymapPreset;
 use tokio::sync::oneshot;
 
 use super::super::Workspace;
 use super::super::media::actions::{Open, Save};
 use super::super::media_viewer::actions as viewer;
 use super::super::open_by_mouse_tests::{BACK, FORWARD, side_button};
+use super::super::status::StatusLine;
 use super::super::{OpenKind, PanelKind, media::SaveFolder};
 use super::rich::{draw, html_row, rich, shown_with, status};
 use crate::actions::palette;
@@ -38,6 +41,7 @@ use crate::snapshot::ViewerSnap;
 struct Asked {
     files: Vec<(FileKey, oneshot::Sender<Result<ReceivedFile, NotFetched>>)>,
     images: Vec<(FileKey, oneshot::Sender<PreviewAnswer>)>,
+    plays: Vec<(FileKey, oneshot::Sender<Result<Streamed, NotFetched>>)>,
     links: Vec<LinkCommand>,
     /// The rows reacted to, with what, and whether that was confirmed.
     reactions: Vec<(u64, String, bool)>,
@@ -58,6 +62,7 @@ impl AccountHandle for Holding {
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         match command {
             Command::FetchFile { file, done, .. } => asked.files.push((file, done)),
+            Command::PlayFile { file, done, .. } => asked.plays.push((file, done)),
             Command::Links(command) => asked.links.push(command),
             Command::ViewImage { file, done, .. } => asked.images.push((file, done)),
             Command::React {
@@ -86,6 +91,7 @@ pub(super) fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
             kind,
             name: Arc::from(name),
             bytes: Some(2_000_000),
+            length: None,
             captioned: false,
             text: kyubi_core::text_file::TextClaim::Nothing,
         });
@@ -95,6 +101,9 @@ pub(super) fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
             bytes: Some(2_000_000),
             captioned: false,
             sticker: false,
+            moves: None,
+            kind: ImageKind::Other,
+            drawing: false,
         });
     }
     row
@@ -103,21 +112,16 @@ pub(super) fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
 /// Nothing is asked for that somebody waits for.
 const NONE: [u64; 0] = [];
 
-struct Shown<'a> {
-    workspace: Entity<Workspace>,
-    cx: &'a mut VisualTestContext,
-    panel: u64,
+pub(super) struct Shown<'a> {
+    pub(super) workspace: Entity<Workspace>,
+    pub(super) cx: &'a mut VisualTestContext,
+    pub(super) panel: u64,
     asked: Arc<Mutex<Asked>>,
 }
 
 /// Room 1 open with two images (rows 3 and 7), a file (row 4), a text (row
 /// 5) and a text with a link (row 6), and row `selected` selected.
 fn shown(cx: &mut TestAppContext, selected: u64) -> Shown<'_> {
-    let asked = Arc::<Mutex<Asked>>::default();
-    let handle = Arc::new(Holding {
-        acct: AcctId::new_random(),
-        asked: Arc::clone(&asked),
-    });
     let rows = vec![
         file_row(3, "fox.png", FileKind::Image),
         file_row(4, "notes.txt", FileKind::File),
@@ -129,6 +133,20 @@ fn shown(cx: &mut TestAppContext, selected: u64) -> Shown<'_> {
         ),
         file_row(7, "lake.png", FileKind::Image),
     ];
+    shown_rows(cx, rows, selected)
+}
+
+/// Room 1 open with `rows`, and row `selected` selected.
+pub(super) fn shown_rows(
+    cx: &mut TestAppContext,
+    rows: Vec<TimelineRow>,
+    selected: u64,
+) -> Shown<'_> {
+    let asked = Arc::<Mutex<Asked>>::default();
+    let handle = Arc::new(Holding {
+        acct: AcctId::new_random(),
+        asked: Arc::clone(&asked),
+    });
     cx.update(|cx| cx.set_global(SaveFolder(PathBuf::from("downloads"))));
     let (workspace, cx, panel) = shown_with(cx, handle, rows, selected);
     let mut shown = Shown {
@@ -148,18 +166,18 @@ fn shown(cx: &mut TestAppContext, selected: u64) -> Shown<'_> {
 }
 
 impl Shown<'_> {
-    fn settle(&mut self) {
+    pub(super) fn settle(&mut self) {
         draw(self.cx);
         self.cx.run_until_parked();
         draw(self.cx);
     }
 
-    fn run(&mut self, action: impl gpui::Action) {
+    pub(super) fn run(&mut self, action: impl gpui::Action) {
         self.cx.dispatch_action(action);
         self.settle();
     }
 
-    fn keys(&mut self, keys: &str) {
+    pub(super) fn keys(&mut self, keys: &str) {
         self.cx.simulate_keystrokes(keys);
         self.settle();
     }
@@ -168,11 +186,11 @@ impl Shown<'_> {
     fn vim_keys(&mut self) {
         self.cx.update(|_, cx| {
             cx.clear_key_bindings();
-            crate::keymap::bind_preset(cx, Keymap::vim(KeymapPreset::Kyubi));
+            crate::keymap::bind_preset(cx, KeymapPreset::Vim);
         });
     }
 
-    fn status(&mut self) -> Option<String> {
+    pub(super) fn status(&mut self) -> Option<String> {
         status(&self.workspace, self.cx)
     }
 
@@ -215,7 +233,7 @@ impl Shown<'_> {
             let ui = ws.timeline_ui.get(&self.panel);
             (
                 ui.and_then(|ui| ui.selected).map(|row| row.0),
-                ui.and_then(|ui| ui.reply_to.as_ref()).map(|to| to.0.0),
+                ui.and_then(|ui| ui.reply_to.as_ref()).map(|to| to.row.0),
             )
         })
     }
@@ -230,7 +248,7 @@ impl Shown<'_> {
     }
 
     /// Clicks the middle of what is drawn as `selector`.
-    fn click(&mut self, selector: &'static str) {
+    pub(super) fn click(&mut self, selector: &'static str) {
         let at = self.cx.debug_bounds(selector);
         assert!(at.is_some(), "{selector} is not drawn");
         if let Some(at) = at {
@@ -250,6 +268,24 @@ impl Shown<'_> {
         self.settle();
     }
 
+    /// The files asked for to be played that somebody still waits for.
+    pub(super) fn plays(&self) -> Vec<u64> {
+        let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let waited = asked.plays.iter().filter(|(_, done)| !done.is_closed());
+        waited.map(|(file, _)| file.0).collect()
+    }
+
+    /// Answers the last file asked for to be played.
+    pub(super) fn stream(&mut self, answer: Result<Streamed, NotFetched>) {
+        let last = {
+            let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+            asked.plays.pop()
+        };
+        let (_, done) = last.expect("a file was asked for");
+        let _waits = done.send(answer);
+        self.settle();
+    }
+
     /// Answers the last image asked for.
     fn image(&mut self, answer: PreviewAnswer) {
         let last = {
@@ -262,11 +298,11 @@ impl Shown<'_> {
     }
 
     /// Where the save of row `key`'s file is.
-    fn saving(&mut self, key: u64) -> Option<&'static str> {
+    pub(super) fn saving(&mut self, key: u64) -> Option<&'static str> {
         rich(&self.workspace, self.cx, key).and_then(|rich| rich.file)
     }
 
-    fn viewer(&mut self) -> Option<ViewerSnap> {
+    pub(super) fn viewer(&mut self) -> Option<ViewerSnap> {
         let workspace = self.workspace.clone();
         self.cx
             .update(|_, cx| workspace.read(cx).snapshot(cx).viewer)
@@ -279,6 +315,7 @@ fn pixels(width: u32, height: u32) -> PreviewAnswer {
         width,
         height,
         rgba: vec![200; bytes],
+        moves: None,
     })
 }
 
@@ -412,6 +449,7 @@ fn opening_a_message_does_what_it_holds(cx: &mut TestAppContext) {
     shown.run(Open {
         panel: None,
         row: Some(5),
+        drawing: None,
     });
     assert_eq!(
         shown.status().as_deref(),
@@ -420,6 +458,7 @@ fn opening_a_message_does_what_it_holds(cx: &mut TestAppContext) {
     shown.run(Open {
         panel: Some(shown.panel),
         row: Some(6),
+        drawing: None,
     });
     let links = shown.asked.lock().map_or(0, |asked| asked.links.len());
     assert_eq!((shown.status(), links), (None, 1), "the account is asked");
@@ -427,6 +466,7 @@ fn opening_a_message_does_what_it_holds(cx: &mut TestAppContext) {
     shown.run(Open {
         panel: None,
         row: Some(3),
+        drawing: None,
     });
     assert_eq!(shown.images(), [3]);
     assert!(shown.viewer().is_some());
@@ -443,11 +483,14 @@ fn the_viewer_steps_through_the_images(cx: &mut TestAppContext) {
         panel: shown.panel,
         row: Some(3),
         image: "loading",
+        motion: "still",
         scale: None,
         text: None,
         line: None,
         nth: Some(1),
         count: 2,
+        time: None,
+        volume: None,
     };
     assert_eq!(shown.viewer(), Some(first.clone()));
     assert_eq!(shown.images(), [3], "the neighbour is not asked for");
@@ -489,6 +532,49 @@ fn the_viewer_steps_through_the_images(cx: &mut TestAppContext) {
     assert_eq!(selected.map(|key| key.0), Some(4));
 }
 
+/// A pointer thrown at an edge of the window is on what the viewer has
+/// there: the neighbour at the sides, the head's buttons at the top, the
+/// answers at the bottom, and the button that closes it in the corner
+/// (D812).
+#[gpui::test]
+fn the_viewer_is_worked_from_the_windows_edges(cx: &mut TestAppContext) {
+    let half = px(0.5);
+    let mut shown = shown(cx, 3);
+    shown.keys("o");
+    shown.image(pixels(400, 200));
+    let size = shown.cx.update(|window, _| window.viewport_size());
+    let (right, bottom) = (size.width - half, size.height - half);
+    let click = |shown: &mut Shown<'_>, x, y| {
+        shown.cx.simulate_click(point(x, y), Modifiers::default());
+        shown.settle();
+    };
+    let row = |shown: &mut Shown<'_>| shown.viewer().and_then(|v| v.row);
+    click(&mut shown, right, size.height / 2.);
+    assert_eq!(row(&mut shown), Some(7));
+    click(&mut shown, half, size.height / 2.);
+    assert_eq!(row(&mut shown), Some(3));
+
+    shown.image(pixels(400, 200));
+    let middle = |shown: &mut Shown<'_>, selector| {
+        let at = shown.cx.debug_bounds(selector).expect("it is drawn");
+        at.center().x
+    };
+    let scale = |shown: &mut Shown<'_>| shown.viewer().and_then(|v| v.scale);
+    let before = scale(&mut shown);
+    let closer = middle(&mut shown, "media-viewer-zoom_in");
+    click(&mut shown, closer, half);
+    assert!(scale(&mut shown) > before);
+
+    click(&mut shown, right, half);
+    assert_eq!(shown.viewer(), None, "the corner closes it");
+
+    shown.keys("o");
+    let reply = middle(&mut shown, "media-viewer-reply");
+    click(&mut shown, reply, bottom);
+    assert_eq!(shown.viewer(), None);
+    assert_eq!(shown.answering().1, Some(3));
+}
+
 /// Keys and the wheel step the zoom, `0` fits the image again and `1` shows
 /// its own pixels, and a click on it goes between the two. A click beside it
 /// closes the viewer, and a drag does not.
@@ -496,6 +582,9 @@ fn the_viewer_steps_through_the_images(cx: &mut TestAppContext) {
 fn the_viewer_zooms_and_moves(cx: &mut TestAppContext) {
     // What the open viewer was zoomed to; none while it fits the image.
     let scale = |shown: &mut Shown<'_>| shown.viewer().expect("the viewer is open").scale;
+    // The interface's zoom is kept in a settings file.
+    let settings = super::super::walk_tests::settings(301);
+    cx.update(|cx| cx.set_global(crate::settings::SettingsGlobal(settings)));
     let mut shown = shown(cx, 3);
     shown.keys("o +");
     assert_eq!(scale(&mut shown), None, "nothing to zoom yet");
@@ -521,12 +610,28 @@ fn the_viewer_zooms_and_moves(cx: &mut TestAppContext) {
         .expect("the stage is drawn");
     let middle = stage.center();
     let none = Modifiers::default();
+    // A notch is a step at once, also with motion (D1040).
+    shown.cx.update(|_, cx| cx.set_reduce_motion(false));
     shown.cx.simulate_event(ScrollEvent {
         position: middle,
         delta: ScrollDelta::Lines(point(0., 1.)),
         ..ScrollEvent::default()
     });
     assert_eq!(scale(&mut shown), Some(fitted_step));
+    // With the modifier of the interface's zoom it zooms that, here too
+    // (D862).
+    let zoom = |shown: &mut Shown<'_>| shown.workspace.read_with(shown.cx, |ws, _| ws.zoom.get());
+    let modifiers = shown.cx.update(|_, cx| Modifiers::secondary_key(cx));
+    for (way, zoomed) in [(1., 110), (-1., 100)] {
+        shown.cx.simulate_event(ScrollEvent {
+            position: middle,
+            delta: ScrollDelta::Lines(point(0., way)),
+            modifiers,
+            ..ScrollEvent::default()
+        });
+        assert_eq!(zoom(&mut shown), zoomed);
+        assert_eq!(scale(&mut shown), Some(fitted_step), "the image is left");
+    }
     shown.cx.simulate_click(middle, none);
     assert_eq!(scale(&mut shown), None, "from any scale to the fit");
     shown.cx.simulate_click(middle, none);
@@ -604,6 +709,7 @@ fn the_viewer_closes_with_its_image(cx: &mut TestAppContext) {
     shown.run(Open {
         panel: None,
         row: Some(7),
+        drawing: None,
     });
     assert!(shown.viewer().is_some());
     shown.run(crate::actions::SplitRight);
@@ -624,6 +730,7 @@ fn nothing_under_the_viewer_takes_the_keys(cx: &mut TestAppContext) {
     let open = Open {
         panel: None,
         row: Some(3),
+        drawing: None,
     };
     shown.run(open.clone());
     shown.keys("shift-f10");
@@ -674,6 +781,7 @@ fn a_jump_by_mouse_waits_for_the_viewer(cx: &mut TestAppContext) {
     shown.run(Open {
         panel: None,
         row: Some(3),
+        drawing: None,
     });
     side_button(shown.cx, FORWARD);
     assert!(shown.viewer().is_some());
@@ -692,7 +800,7 @@ fn a_jump_by_mouse_waits_for_the_viewer(cx: &mut TestAppContext) {
 fn preview(shown: &mut Shown<'_>, key: u64, width: u32, height: u32) {
     shown.workspace.update(shown.cx, |ws, cx| {
         let place = (0, RoomKey(1), PreviewKey(key));
-        ws.previews.answered(place, pixels(width, height), 0);
+        ws.previews.answered(place, pixels(width, height), false, 0);
         cx.notify();
     });
 }
@@ -845,7 +953,7 @@ fn the_viewer_reacts_to_the_message_it_shows(cx: &mut TestAppContext) {
         shown.keys(keys);
         assert_eq!(shown.reacted(), sent(7, reaction), "{keys}");
     }
-    shown.click("media-viewer-heart");
+    shown.click("media-viewer-quick.2");
     assert_eq!(shown.reacted(), sent(7, "\u{2764}\u{fe0f}"));
 
     // Somebody's heart takes the quick one's place. The account gives every
@@ -859,8 +967,8 @@ fn the_viewer_reacts_to_the_message_it_shows(cx: &mut TestAppContext) {
             others: Vec::new(),
         }];
     });
-    assert!(shown.cx.debug_bounds("media-viewer-heart").is_none());
-    assert!(shown.cx.debug_bounds("media-viewer-thumbs_up").is_some());
+    assert!(shown.cx.debug_bounds("media-viewer-quick.2").is_none());
+    assert!(shown.cx.debug_bounds("media-viewer-quick.1").is_some());
     shown.click("media-viewer-reaction-1");
     assert_eq!(shown.reacted(), sent(7, "\u{2764}\u{fe0f}"));
     assert_eq!(shown.viewer().and_then(|v| v.row), Some(7));
@@ -913,6 +1021,43 @@ fn the_viewer_picks_a_reaction(cx: &mut TestAppContext) {
     shown.change(3, |row| row.source = None);
     assert_eq!(shown.viewer(), None);
     assert!(!picks(&mut shown));
+}
+
+/// A message comes, goes by itself and is dismissed over the image, which
+/// stays where it is and as large as it is (B247).
+#[gpui::test]
+fn a_message_moves_nothing_in_the_viewer(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 3);
+    shown.cx.update(|window, _| window.activate_window());
+    shown.keys("o");
+    shown.image(pixels(800, 600));
+    let stage = |shown: &mut Shown<'_>| shown.cx.debug_bounds("media-viewer-stage");
+    let drawn = |shown: &mut Shown<'_>| shown.cx.debug_bounds("media-viewer-message").is_some();
+    let say = |shown: &mut Shown<'_>, text: &str| {
+        let line = StatusLine::from(text.to_owned());
+        shown.workspace.update(shown.cx, |ws, cx| {
+            ws.notice = None;
+            ws.status = Some(line);
+            cx.notify();
+        });
+        shown.settle();
+    };
+    say(&mut shown, "File saved");
+    assert!(drawn(&mut shown));
+    let with = stage(&mut shown);
+    let wait = std::time::Duration::from_secs(21);
+    shown.cx.executor().advance_clock(wait);
+    shown.settle();
+    assert!(!drawn(&mut shown), "it leaves by itself");
+    let without = stage(&mut shown);
+    assert!(without.is_some());
+    assert_eq!(with, without);
+
+    say(&mut shown, &"a long message ".repeat(40));
+    assert_eq!(stage(&mut shown), without);
+    shown.click("kyubi.status.dismiss");
+    assert!(!drawn(&mut shown), "a click dismisses it");
+    assert!(shown.viewer().is_some(), "and does no more");
 }
 
 /// A reaction that has to be confirmed closes the viewer, so that the

@@ -81,14 +81,14 @@ fn an_address_in_plain_text_opens_as_a_link(cx: &mut TestAppContext) {
                 ..OpenLink::default()
             })
         });
-        assert_eq!(found.map(|(_, _, href)| href), Ok(href.to_owned()));
+        assert_eq!(found.map(|link| link.href), Ok(href.to_owned()));
     }
     let third = workspace.read_with(cx, |ws, _| {
         ws.find_link(&OpenLink {
             link: 2,
             ..OpenLink::default()
         })
-        .map(|(_, _, href)| href)
+        .map(|link| link.href)
     });
     assert_eq!(third, Err("Refused: the message has no such link"));
 }

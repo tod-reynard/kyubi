@@ -470,6 +470,7 @@ mod tests {
         may_send_message: true,
         may_send_encrypted: true,
         threads_active: true,
+        kept_out: None,
         online: true,
     };
 

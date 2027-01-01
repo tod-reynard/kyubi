@@ -85,11 +85,7 @@ impl super::Workspace {
             self.focus_came = (now, last_input(window));
         }
         let t = &self.tokens;
-        let ring = if field_outlined(self.focus_came.1, t.high_contrast) {
-            t.focus_ring
-        } else {
-            t.border
-        };
+        let ring = t.ring(field_outlined(self.focus_came.1, t.high_contrast));
         if gpui_component::Theme::global(cx).colors.ring != ring {
             gpui_component::Theme::global_mut(cx).colors.ring = ring;
         }

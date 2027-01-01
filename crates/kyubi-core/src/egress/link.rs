@@ -156,7 +156,7 @@ pub enum LinkAction {
 }
 
 /// Whether a scheme is `magnet`.
-fn is_magnet(scheme: &[u8]) -> (r: bool)
+pub(crate) fn is_magnet(scheme: &[u8]) -> (r: bool)
     ensures
         r == same_folded(scheme@, magnet()),
 {
@@ -165,7 +165,7 @@ fn is_magnet(scheme: &[u8]) -> (r: bool)
 }
 
 /// Whether a scheme is `file`.
-fn is_file(scheme: &[u8]) -> (r: bool)
+pub(crate) fn is_file(scheme: &[u8]) -> (r: bool)
     ensures
         r == same_folded(scheme@, file()),
 {
@@ -174,7 +174,7 @@ fn is_file(scheme: &[u8]) -> (r: bool)
 }
 
 /// Whether a scheme is `ftp`.
-fn is_ftp(scheme: &[u8]) -> (r: bool)
+pub(crate) fn is_ftp(scheme: &[u8]) -> (r: bool)
     ensures
         r == same_folded(scheme@, ftp()),
 {
@@ -183,7 +183,7 @@ fn is_ftp(scheme: &[u8]) -> (r: bool)
 }
 
 /// Whether a scheme is `mailto`.
-fn is_mailto(scheme: &[u8]) -> (r: bool)
+pub(crate) fn is_mailto(scheme: &[u8]) -> (r: bool)
     ensures
         r == same_folded(scheme@, mailto()),
 {

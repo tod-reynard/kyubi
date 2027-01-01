@@ -16,7 +16,7 @@
 
 use kyubi_core::composer::{
     CompletionMenu, ComposerState, DraftEdit, EditFault, EnterKey, EnterStep, EscapeStep, Mention,
-    edit_mentions, enter_step, escape_step,
+    TypedInto, TypedOutside, Writes, edit_mentions, enter_step, escape_step, typed_into,
 };
 
 /// A draft as cells: each byte with the number of the mention it is part
@@ -442,4 +442,53 @@ fn sl12_enter_accepts_the_selected_completion_and_otherwise_sends() {
     }
     // 1 + 2 + 3 selected entries; 3 + 3 + 3 + 3 menus left to Q271.
     assert_eq!((accepted, left_to_q271), (6, 12));
+}
+
+/// SL-14 and SL-15 over every input, from ui-and-keyboard.md's paragraph on
+/// typing through: "into the message field of the room or thread in view",
+/// "from a dock that of the panel beside it", "never where a dialog, a menu
+/// or a question has the keyboard".
+#[test]
+fn typed_text_goes_to_the_composer_in_view_alone() {
+    let places = [Writes::Open, Writes::Closed, Writes::Nothing];
+    let mut counted = [0_u32; 4];
+    for bits in 0..32_u8 {
+        let [types_through, taken, blank, docked, beside_taken] =
+            [1, 2, 4, 8, 16].map(|bit| bits & bit != 0);
+        for focused in places {
+            for beside in places {
+                let typed = TypedOutside {
+                    types_through,
+                    taken,
+                    blank,
+                    focused,
+                    docked,
+                    beside,
+                    beside_taken,
+                };
+                // The panel whose messages are in view from the focused one.
+                let (own, place) = if focused == Writes::Nothing && docked {
+                    (false, beside)
+                } else {
+                    (true, focused)
+                };
+                let heard = types_through && !taken && !blank && (own || !beside_taken);
+                let wanted = match place {
+                    _ if !heard => TypedInto::Nowhere,
+                    Writes::Open if own => TypedInto::Focused,
+                    Writes::Open => TypedInto::Beside,
+                    Writes::Closed => TypedInto::Refused,
+                    Writes::Nothing => TypedInto::Nowhere,
+                };
+                assert_eq!(typed_into(typed), wanted, "{typed:?}");
+                counted[match wanted {
+                    TypedInto::Focused => 0,
+                    TypedInto::Beside => 1,
+                    TypedInto::Refused => 2,
+                    TypedInto::Nowhere => 3,
+                }] += 1;
+            }
+        }
+    }
+    assert_eq!(counted, [12, 1, 13, 262]);
 }

@@ -15,6 +15,8 @@ use kyubi_core::appearance::{ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
+use crate::shape::AUTO;
+use crate::theme::Scheme;
 use crate::{SafeOrder, Setting};
 
 /// # Logging
@@ -68,24 +70,24 @@ pub enum Contrast {
     High,
 }
 
-/// How the focused panel is marked while the centre is split: by a border
-/// of this colour, by none, or by dimming the others.
+/// How the focused panel is marked: by a border of this colour while the
+/// centre is split, by dimming the others, or not at all.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
-pub enum FocusBorder {
-    /// The colour of the room the panel shows, or the theme's accent where
-    /// it shows none.
+pub enum FocusMark {
+    /// A border in the colour of the room the panel shows, or in the theme's
+    /// accent where it shows none.
     #[default]
     Room,
-    /// The theme's accent.
+    /// A border in the theme's accent.
     Accent,
-    /// A neutral grey.
+    /// A grey border.
     Neutral,
-    /// No border.
-    Off,
-    /// No border, and the other panels are dimmed. In a high-contrast theme
-    /// a border in the accent, and nothing is dimmed.
+    /// No border. Every other panel is dimmed, and all of them while the
+    /// navigator or another dock has the focus.
     Dim,
+    /// No border, and nothing is dimmed.
+    Off,
 }
 
 /// The face emoji are drawn in (D133, D212): the system's, which is the
@@ -224,6 +226,639 @@ impl JsonSchema for IconStroke {
     }
 }
 
+/// A whole number from `MIN` to `MAX`, which is `USUAL` where nobody sets it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct Within<const MIN: u32, const MAX: u32, const USUAL: u32>(u32);
+
+impl<const MIN: u32, const MAX: u32, const USUAL: u32> Within<MIN, MAX, USUAL> {
+    /// The number.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl<const MIN: u32, const MAX: u32, const USUAL: u32> Default for Within<MIN, MAX, USUAL> {
+    fn default() -> Self {
+        Self(USUAL)
+    }
+}
+
+impl<const MIN: u32, const MAX: u32, const USUAL: u32> TryFrom<u32> for Within<MIN, MAX, USUAL> {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (MIN..=MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds { min: MIN, max: MAX })
+        }
+    }
+}
+
+impl<const MIN: u32, const MAX: u32, const USUAL: u32> From<Within<MIN, MAX, USUAL>> for u32 {
+    fn from(value: Within<MIN, MAX, USUAL>) -> Self {
+        value.0
+    }
+}
+
+impl<const MIN: u32, const MAX: u32, const USUAL: u32> JsonSchema for Within<MIN, MAX, USUAL> {
+    fn schema_name() -> Cow<'static, str> {
+        format!("Within{MIN}To{MAX}").into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": MIN, "maximum": MAX })
+    }
+}
+
+/// A whole number from `MIN` to `MAX`, or `auto`, which leaves it to Kyubi.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum OrAuto<const MIN: u32, const MAX: u32> {
+    /// `auto`.
+    #[default]
+    Auto,
+    /// The number.
+    Set(Within<MIN, MAX, MIN>),
+}
+
+impl<const MIN: u32, const MAX: u32> OrAuto<MIN, MAX> {
+    /// The number, or `None` for `auto`.
+    #[must_use]
+    pub const fn get(self) -> Option<u32> {
+        match self {
+            Self::Auto => None,
+            Self::Set(number) => Some(number.get()),
+        }
+    }
+}
+
+impl<const MIN: u32, const MAX: u32> TryFrom<u32> for OrAuto<MIN, MAX> {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        value.try_into().map(Self::Set)
+    }
+}
+
+impl<const MIN: u32, const MAX: u32> Serialize for OrAuto<MIN, MAX> {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        match self.get() {
+            None => to.serialize_str(AUTO),
+            Some(number) => to.serialize_u32(number),
+        }
+    }
+}
+
+impl<'de, const MIN: u32, const MAX: u32> Deserialize<'de> for OrAuto<MIN, MAX> {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+
+        let refuse = || {
+            D::Error::custom(format_args!(
+                "expected auto, or a number from {MIN} to {MAX}"
+            ))
+        };
+        match serde_json::Value::deserialize(from)? {
+            serde_json::Value::String(word) if word == AUTO => Ok(Self::Auto),
+            serde_json::Value::Number(number) => number
+                .as_u64()
+                .and_then(|n| Self::try_from(u32::try_from(n).ok()?).ok())
+                .ok_or_else(refuse),
+            _ => Err(refuse()),
+        }
+    }
+}
+
+impl<const MIN: u32, const MAX: u32> JsonSchema for OrAuto<MIN, MAX> {
+    fn schema_name() -> Cow<'static, str> {
+        format!("Within{MIN}To{MAX}OrAuto").into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "anyOf": [
+                { "type": "integer", "minimum": MIN, "maximum": MAX },
+                { "const": AUTO }
+            ]
+        })
+    }
+}
+
+/// The name of a theme's folder, or of one that comes with Kyubi (D880).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ThemeId(String);
+
+impl ThemeId {
+    /// The name.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Default for ThemeId {
+    /// Kyubi's own theme, which has every value (D880).
+    fn default() -> Self {
+        Self("kyubi".to_owned())
+    }
+}
+
+/// What is wrong with a theme's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a theme's name is 1 to 32 of a-z, 0-9, - and _, and begins with a letter or a digit")]
+pub struct NoThemeId;
+
+impl TryFrom<String> for ThemeId {
+    type Error = NoThemeId;
+
+    fn try_from(id: String) -> Result<Self, NoThemeId> {
+        if crate::theme::valid_theme_id(&id) {
+            Ok(Self(id))
+        } else {
+            Err(NoThemeId)
+        }
+    }
+}
+
+impl From<ThemeId> for String {
+    fn from(id: ThemeId) -> Self {
+        id.0
+    }
+}
+
+impl JsonSchema for ThemeId {
+    fn schema_name() -> Cow<'static, str> {
+        "ThemeId".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "pattern": crate::theme::THEME_ID })
+    }
+}
+
+/// The theme a part of the look is taken from: a theme's name, or nothing
+/// for the chosen theme (D881).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct PartFrom(Option<ThemeId>);
+
+impl PartFrom {
+    /// The theme, or `None` for the chosen one.
+    #[must_use]
+    pub fn theme(&self) -> Option<&str> {
+        self.0.as_ref().map(ThemeId::as_str)
+    }
+}
+
+impl TryFrom<String> for PartFrom {
+    type Error = NoThemeId;
+
+    fn try_from(id: String) -> Result<Self, NoThemeId> {
+        if id.is_empty() {
+            Ok(Self(None))
+        } else {
+            ThemeId::try_from(id).map(|id| Self(Some(id)))
+        }
+    }
+}
+
+impl From<PartFrom> for String {
+    fn from(from: PartFrom) -> Self {
+        from.0.map_or_else(Self::new, Self::from)
+    }
+}
+
+impl JsonSchema for PartFrom {
+    fn schema_name() -> Cow<'static, str> {
+        "PartFrom".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$" })
+    }
+}
+
+/// # Mix themes
+/// Parts of the look taken from another theme than the chosen one (D880).
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "appearance.from", order = 103)]
+pub struct AppearanceFrom {
+    /// # Light colours from
+    /// The theme whose light colours are used, those of high contrast among
+    /// them. Empty for the chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "colours", "light"])]
+    pub light_colours: PartFrom,
+
+    /// # Dark colours from
+    /// The theme whose dark colours are used, those of high contrast among
+    /// them. Empty for the chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "colours", "dark"])]
+    pub dark_colours: PartFrom,
+
+    /// # Shape from
+    /// The theme whose corners, spacing, lines, shadows and focus border are
+    /// used where you set none. Empty for the chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "corners", "spacing", "shadow"])]
+    pub shape: PartFrom,
+
+    /// # Icons from
+    /// The theme whose icons, line thickness and emoji style are used where
+    /// you set none. Empty for the chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "icons", "emoji"])]
+    pub icons: PartFrom,
+
+    /// # Fonts from
+    /// The theme whose fonts are used where you set none. Empty for the
+    /// chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "font", "typeface"])]
+    pub fonts: PartFrom,
+
+    /// # Window from
+    /// The theme whose window effect, grain and use of the system's accent
+    /// colour are used where you set none. Empty for the chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "window", "transparency", "mica", "blur", "grain"])]
+    pub window: PartFrom,
+}
+
+/// The name of a font family: one visible line of up to 64 characters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct FontName(String);
+
+impl FontName {
+    /// The name.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// What is wrong with a font's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a font's name is one line of 1 to 64 visible characters")]
+pub struct NoFontName;
+
+impl TryFrom<String> for FontName {
+    type Error = NoFontName;
+
+    fn try_from(name: String) -> Result<Self, NoFontName> {
+        if (1..=64).contains(&name.chars().count()) && !name.chars().any(crate::theme::hides) {
+            Ok(Self(name))
+        } else {
+            Err(NoFontName)
+        }
+    }
+}
+
+impl From<FontName> for String {
+    fn from(name: FontName) -> Self {
+        name.0
+    }
+}
+
+impl JsonSchema for FontName {
+    fn schema_name() -> Cow<'static, str> {
+        "FontName".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "minLength": 1, "maxLength": 64 })
+    }
+}
+
+/// # Fonts
+/// The fonts Kyubi is drawn in, by the names your system lists them under,
+/// or by the name of a folder in a theme that brings them. What you don't
+/// set comes from the theme (D888, D1006, D1009).
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "appearance.fonts", order = 101)]
+pub struct AppearanceFonts {
+    /// # Interface font
+    /// The font of everything but code and Matrix IDs.
+    #[setting(max_scope = "profile", keywords = ["theme", "font", "typeface", "text", "dyslexia"])]
+    pub interface: FontName,
+
+    /// # Code font
+    /// The font of code, text files, Matrix IDs, addresses and keys. One
+    /// whose characters all have the same width lines up best, and one that
+    /// tells `l`, `I` and `1` apart, and `0` and `O`, shows a look-alike ID.
+    #[setting(max_scope = "profile", keywords = ["theme", "font", "typeface", "monospace", "programming"])]
+    pub code: FontName,
+
+    /// # Font files from themes
+    /// Which fonts that a theme brings may be used: `true` or `false` for
+    /// each, by the SHA-256 of its files. Your system reads font files
+    /// itself, so Kyubi asks before it uses one, and notes your answer here.
+    /// Take a line out to be asked again.
+    #[setting(max_scope = "application", merge = "deep-merge", keywords = ["theme", "font", "typeface", "trust", "ask"])]
+    pub files: BTreeMap<String, bool>,
+}
+
+impl Default for AppearanceFonts {
+    fn default() -> Self {
+        Self {
+            interface: FontName("Source Sans 3".to_owned()),
+            code: FontName("Source Code Pro".to_owned()),
+            files: BTreeMap::new(),
+        }
+    }
+}
+
+/// # Shape
+/// The corners, spacing, lines and shadows of everything Kyubi draws. What
+/// you don't set comes from the theme (D886, D1008).
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "appearance.shape", order = 101)]
+pub struct AppearanceShape {
+    /// # Rounded corners
+    /// How round the corners of buttons and fields are, from 0 for square
+    /// ones to 32. Menus and small marks follow in proportion.
+    #[setting(max_scope = "profile", keywords = ["theme", "corners", "radius", "round", "sharp", "square"])]
+    pub corners: Within<0, 32, 5>,
+
+    /// # Corners of panels
+    /// How round the corners of panels with gaps between them, of tabs and
+    /// of message cards are, from 0 to 32. `auto` is a little rounder than
+    /// buttons.
+    #[setting(max_scope = "profile", keywords = ["theme", "corners", "radius", "round", "square", "panel", "tab", "cards"])]
+    pub panel_corners: OrAuto<0, 32>,
+
+    /// # Round pictures of people
+    /// Whether people's pictures are round, which tells a person from a room
+    /// or a space. Off, they have the corners of everything else.
+    #[setting(max_scope = "profile", keywords = ["theme", "corners", "round", "square", "avatar", "picture"])]
+    pub round_people: bool,
+
+    /// # Spacing
+    /// How much room rows and messages have above and below, in percent of
+    /// the usual, from 50 to 200.
+    #[setting(max_scope = "profile", keywords = ["theme", "density", "compact", "padding", "dense", "roomy"])]
+    pub spacing: Within<50, 200, 100>,
+
+    /// # Gaps between panels
+    /// The space between panels, from 0, where a line divides them, to 40.
+    #[setting(max_scope = "profile", keywords = ["theme", "gap", "cards", "floating"])]
+    pub gaps: Within<0, 40, 0>,
+
+    /// # Messages on cards
+    /// Whether each message lies on a card of its own.
+    #[setting(max_scope = "profile", keywords = ["theme", "cards", "floating", "bubble", "timeline"])]
+    pub message_cards: bool,
+
+    /// # Gaps between message cards
+    /// The space between messages on cards, from 0 to 24.
+    #[setting(max_scope = "profile", keywords = ["theme", "gap", "cards", "floating", "timeline"])]
+    pub message_gaps: Within<0, 24, 6>,
+
+    /// # Thickness of lines
+    /// How thick the outlines of buttons, fields and panels are, and the
+    /// lines between panels, from 0 for none to 6. A tick box and what marks
+    /// the chosen one of several always have a line.
+    #[setting(max_scope = "profile", keywords = ["theme", "border", "outline", "line"])]
+    pub lines: Within<0, 6, 1>,
+
+    /// # Outline of the focus
+    /// How thick the outline is that marks the field with the keys, and in
+    /// high contrast the row, from 0 for none to 6. `auto` is as thick as
+    /// the other lines, and at least 1. With 0 only the caret tells you
+    /// which field you type in.
+    #[setting(max_scope = "profile", keywords = ["theme", "border", "outline", "line", "focus", "ring", "field"])]
+    pub focus_line: OrAuto<0, 6>,
+
+    /// # Shadows
+    /// How far the shadow of a menu or a dialog reaches, from 0 for none to
+    /// 64.
+    #[setting(max_scope = "profile", keywords = ["theme", "shadow", "depth", "flat"])]
+    pub shadows: Within<0, 64, 15>,
+
+    /// # Shadows of panels
+    /// How far the shadow of a panel reaches where there are gaps between
+    /// them, from 0 for none to 64.
+    #[setting(max_scope = "profile", keywords = ["theme", "shadow", "depth", "flat", "panel", "cards", "floating"])]
+    pub panel_shadows: Within<0, 64, 0>,
+
+    /// # Raised edges
+    /// Whether buttons and panels have a light and a dark edge, as if they
+    /// stood out, and fields one as if they were sunk in.
+    #[setting(max_scope = "profile", keywords = ["theme", "bevel", "3d", "retro", "classic", "sunken"])]
+    pub raised: bool,
+}
+
+impl Default for AppearanceShape {
+    fn default() -> Self {
+        Self {
+            corners: Within::default(),
+            panel_corners: OrAuto::Auto,
+            round_people: true,
+            spacing: Within::default(),
+            gaps: Within::default(),
+            message_cards: false,
+            message_gaps: Within::default(),
+            lines: Within::default(),
+            focus_line: OrAuto::Auto,
+            shadows: Within::default(),
+            panel_shadows: Within::default(),
+            raised: false,
+        }
+    }
+}
+
+/// What is seen through the window (D884, D1008).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WindowEffect {
+    /// Nothing.
+    #[default]
+    Solid,
+    /// The colours of your wallpaper: Mica on Windows 11, and the blur where
+    /// the system has none.
+    Wallpaper,
+    /// What is behind the window, blurred, where the system can do it.
+    Blur,
+    /// The system's own glass, which is the blur until Kyubi can draw it.
+    Glass,
+    /// What is behind the window, as it is.
+    Clear,
+}
+
+/// How a picture behind the window fits it (D1004).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PictureFit {
+    /// It fills the window, and is cut where it is too long.
+    #[default]
+    Fill,
+    /// It is repeated at its own size.
+    Tile,
+}
+
+/// # Window
+/// What the window is made of. What you don't set comes from the theme
+/// (D884, D1000 to D1002, D1008).
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "appearance.window", order = 102)]
+pub struct AppearanceWindow {
+    /// # See-through window
+    /// What shows through the parts of the window that are not solid. Your
+    /// own choice counts even where your system's transparency is off, and a
+    /// theme's doesn't.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "mica", "acrylic", "blur", "glass", "vibrancy", "clear"])]
+    pub effect: WindowEffect,
+
+    /// # Opacity
+    /// How much of the theme's colour covers what shows through, in percent.
+    /// This is for the window bar and the status bar, and for the parts
+    /// below that say `auto`.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "opacity", "alpha"])]
+    pub opacity: Within<0, 100, 80>,
+
+    /// # Opacity of the navigator
+    /// In percent. `auto` is that of the bars.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "opacity", "alpha", "rooms"])]
+    pub navigator_opacity: OrAuto<0, 100>,
+
+    /// # Opacity of messages
+    /// In percent, for messages and every other panel. `auto` is that of the
+    /// bars over a picture, and solid without one.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "opacity", "alpha", "panel", "timeline"])]
+    pub messages_opacity: OrAuto<0, 100>,
+
+    /// # Opacity of cards
+    /// In percent, for what lies on a panel in a colour of its own: fields,
+    /// cards, code and marked rows. `auto` is solid.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "opacity", "alpha", "field", "code"])]
+    pub cards_opacity: OrAuto<0, 100>,
+
+    /// # Opacity of menus
+    /// In percent, for menus, dialogs, tooltips and a dock that lies over
+    /// the messages. `auto` is solid. What is under a menu is never blurred,
+    /// so its text stays sharp there. Your own number counts even where your
+    /// system's transparency is off, and a theme's doesn't.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "opacity", "alpha", "menu", "dialog", "popup", "overlay", "tooltip"])]
+    pub overlays_opacity: OrAuto<0, 100>,
+
+    /// # Keep text readable
+    /// Covers more than the opacity says where text could be lost on what is
+    /// behind the window, and draws less grain. On a see-through panel that
+    /// often leaves no room for a grain. Security marks stay readable either
+    /// way.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "contrast", "legible", "opacity"])]
+    pub keep_readable: bool,
+
+    /// # Also in high contrast
+    /// Whether the effect, the picture, the grain, see-through menus and the
+    /// system's accent colour are there in high contrast too. The window is
+    /// solid and plain there otherwise.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "contrast", "accessibility", "picture", "grain"])]
+    pub in_high_contrast: bool,
+
+    /// # Use the system's accent colour
+    /// Whether the accent, links and the focus ring take the colour you chose
+    /// in the system's settings, made readable.
+    #[setting(max_scope = "profile", keywords = ["theme", "accent", "colour", "system", "windows", "macos"])]
+    pub system_accent: bool,
+
+    /// # Grain
+    /// How strong a fine grain, like that of paper, lies on the panels, from
+    /// 0 for none to 100.
+    #[setting(max_scope = "profile", keywords = ["theme", "grain", "noise", "paper", "texture"])]
+    pub grain: Within<0, 100, 0>,
+
+    /// # Picture
+    /// A picture behind everything in the window: the path of a file, or in
+    /// a theme the name of one in its `images` folder. `none` is no picture,
+    /// and empty is the theme's. Nothing else shows through a window with
+    /// one.
+    #[setting(max_scope = "profile", keywords = ["theme", "background", "image", "photo", "wallpaper", "pattern"])]
+    pub picture: String,
+
+    /// # How the picture fits
+    /// Whether the picture fills the window or is repeated.
+    #[setting(max_scope = "profile", keywords = ["theme", "background", "image", "tile", "repeat", "pattern", "cover"])]
+    pub picture_fit: PictureFit,
+}
+
+impl Default for AppearanceWindow {
+    fn default() -> Self {
+        Self {
+            effect: WindowEffect::default(),
+            opacity: Within::default(),
+            navigator_opacity: OrAuto::Auto,
+            messages_opacity: OrAuto::Auto,
+            cards_opacity: OrAuto::Auto,
+            overlays_opacity: OrAuto::Auto,
+            keep_readable: true,
+            in_high_contrast: false,
+            system_accent: false,
+            grain: Within::default(),
+            picture: String::new(),
+            picture_fit: PictureFit::default(),
+        }
+    }
+}
+
+/// # Your own colours
+/// Colours that win over every theme's, by the names a theme file has
+/// (D880).
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "appearance.custom", order = 104)]
+pub struct AppearanceCustom {
+    /// # Light
+    /// Colours of the light look, such as `"accent": "#0d6a6d"`.
+    #[setting(max_scope = "profile", merge = "deep-merge", keywords = ["theme", "colour", "custom"])]
+    pub light: Scheme,
+
+    /// # Dark
+    /// Colours of the dark look, such as `"accent": "#5bc7c5"`.
+    #[setting(max_scope = "profile", merge = "deep-merge", keywords = ["theme", "colour", "custom"])]
+    pub dark: Scheme,
+
+    /// # Light, high contrast
+    /// Colours of the light look in high contrast.
+    #[setting(max_scope = "profile", merge = "deep-merge", keywords = ["theme", "colour", "custom", "accessibility"])]
+    pub light_high_contrast: Scheme,
+
+    /// # Dark, high contrast
+    /// Colours of the dark look in high contrast.
+    #[setting(max_scope = "profile", merge = "deep-merge", keywords = ["theme", "colour", "custom", "accessibility"])]
+    pub dark_high_contrast: Scheme,
+}
+
+/// What a count of unread messages is drawn in while none of them is a
+/// mention (D1146).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum UnreadCounts {
+    /// The colour of the dot that stands there for other unread messages.
+    #[default]
+    Dot,
+    /// The colour of a count with a mention among it.
+    Mention,
+}
+
 /// # Appearance
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance", order = 100)]
@@ -232,6 +867,12 @@ pub struct Appearance {
     /// Whether Kyubi is light, dark, or follows the system.
     #[setting(max_scope = "profile", keywords = ["theme", "dark", "light"])]
     pub mode: AppearanceMode,
+
+    /// # Theme
+    /// The theme Kyubi is drawn in: one that comes with Kyubi, or one of
+    /// your own, by the name of its folder under `themes`.
+    #[setting(max_scope = "profile", keywords = ["theme", "colours", "look", "skin", "gruvbox", "nord", "catppuccin", "solarized"])]
+    pub theme: ThemeId,
 
     /// # Contrast
     /// Whether the light and dark themes are the high-contrast ones: text at
@@ -245,12 +886,11 @@ pub struct Appearance {
     #[setting(max_scope = "profile", keywords = ["zoom", "scale", "size", "font", "text", "larger", "smaller"])]
     pub zoom: Zoom,
 
-    /// # Focused panel's border
-    /// The colour of the focused panel's border while the centre is split:
-    /// the colour of the room it shows, the theme's accent, or a neutral
-    /// grey.
+    /// # How the focused panel stands out
+    /// What tells the panel your keys go to from the others beside it: a
+    /// border while the window is split, or the others dimmed.
     #[setting(max_scope = "profile", keywords = ["focus", "border", "frame", "colour"])]
-    pub focus_border: FocusBorder,
+    pub focus_mark: FocusMark,
 
     /// # More identity colours
     /// Whether the theme's few identity colours grow to as many as it
@@ -270,19 +910,36 @@ pub struct Appearance {
     /// draws them: 100 is Lucide's own thickness.
     #[setting(max_scope = "profile", keywords = ["icon", "stroke", "width", "weight", "thick", "thin", "bold", "lucide"])]
     pub icon_stroke: IconStroke,
+
+    /// # Smooth scrolling
+    /// The mouse wheel and jumps to a message glide instead of being there
+    /// at once. Off by itself while the system asks for less motion.
+    #[setting(max_scope = "profile", keywords = ["scroll", "wheel", "mouse", "animation", "motion", "glide", "jump"])]
+    pub smooth_scrolling: bool,
+
+    /// # Colour of unread counts
+    /// The colour of a count of unread messages while none of them mentions
+    /// you: the unread dot's, or the one that counts with a mention always
+    /// have.
+    #[setting(max_scope = "profile", keywords = ["badge", "counter", "number", "unread", "mention", "colour", "dot"])]
+    pub unread_counts: UnreadCounts,
 }
 
 impl Default for Appearance {
-    /// D117 and D120: the palette grows where the theme allows it.
+    /// D117 and D120: the palette grows where the theme allows it. D1040:
+    /// scrolling is smooth.
     fn default() -> Self {
         Self {
             mode: AppearanceMode::default(),
+            theme: ThemeId::default(),
             contrast: Contrast::default(),
             zoom: Zoom::default(),
-            focus_border: FocusBorder::default(),
+            focus_mark: FocusMark::default(),
             expand_palette: true,
             emoji: EmojiStyle::default(),
             icon_stroke: IconStroke::default(),
+            smooth_scrolling: true,
+            unread_counts: UnreadCounts::default(),
         }
     }
 }
@@ -305,6 +962,11 @@ pub struct StatusBar {
     /// A button that shows the log and hides it again.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "log", "viewer", "button"])]
     pub log: bool,
+    /// # Show the tasks button
+    /// A button that shows the tasks and hides them again, with
+    /// how many go on.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "tasks", "background", "progress", "button"])]
+    pub tasks: bool,
     /// # Show accounts
     /// Each account, with its state when it is not connected.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "accounts", "connection"])]
@@ -323,6 +985,7 @@ impl Default for StatusBar {
             shown: true,
             keys: true,
             log: true,
+            tasks: true,
             accounts: true,
             keep_messages: false,
         }
@@ -337,9 +1000,10 @@ impl Default for StatusBar {
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance.identity_colours", order = 105)]
 pub struct IdentityColours {
-    /// An account's fallback avatar in the account rail.
-    #[setting(max_scope = "profile", keywords = ["account", "avatar", "colour"])]
-    pub account_rail_avatar: bool,
+    /// Every fallback avatar: what stands for a person, a room, a space or
+    /// an account without a picture, wherever it is drawn.
+    #[setting(max_scope = "profile", keywords = ["avatar", "initials", "person", "room", "space", "account", "colour"])]
+    pub avatars: bool,
     /// The dot on an account that has a room or another view open, in the
     /// account rail.
     #[setting(max_scope = "profile", keywords = ["account", "open", "panel", "dot", "colour"])]
@@ -347,9 +1011,6 @@ pub struct IdentityColours {
     /// The mark under the chosen account in the account rail.
     #[setting(max_scope = "profile", keywords = ["account", "indicator", "colour"])]
     pub account_rail_indicator: bool,
-    /// A space's fallback avatar in the space rail.
-    #[setting(max_scope = "profile", keywords = ["space", "avatar", "colour"])]
-    pub space_rail_avatar: bool,
     /// The mark beside the chosen space in the space rail.
     #[setting(max_scope = "profile", keywords = ["space", "indicator", "colour"])]
     pub space_rail_indicator: bool,
@@ -360,21 +1021,12 @@ pub struct IdentityColours {
     /// The space's name at the top of the room list.
     #[setting(max_scope = "profile", keywords = ["space", "name", "colour"])]
     pub room_list_space_name: bool,
-    /// The space's fallback avatar at the top of the room list.
-    #[setting(max_scope = "profile", keywords = ["space", "avatar", "colour"])]
-    pub room_list_space_avatar: bool,
     /// A subspace's name in the room list.
     #[setting(max_scope = "profile", keywords = ["subspace", "name", "colour"])]
     pub room_list_subspace_name: bool,
-    /// A subspace's fallback avatar in the room list.
-    #[setting(max_scope = "profile", keywords = ["subspace", "avatar", "colour"])]
-    pub room_list_subspace_avatar: bool,
     /// A room's name in the room list.
     #[setting(max_scope = "profile", keywords = ["room", "name", "colour"])]
     pub room_list_name: bool,
-    /// A room's fallback avatar in the room list.
-    #[setting(max_scope = "profile", keywords = ["room", "avatar", "colour"])]
-    pub room_list_avatar: bool,
     /// The mark beside the open room in the room list.
     #[setting(max_scope = "profile", keywords = ["room", "indicator", "colour"])]
     pub room_list_indicator: bool,
@@ -385,12 +1037,6 @@ pub struct IdentityColours {
     /// A room's name on its tab.
     #[setting(max_scope = "profile", keywords = ["tab", "name", "colour"])]
     pub tab_name: bool,
-    /// A room's fallback avatar on its tab.
-    #[setting(max_scope = "profile", keywords = ["tab", "avatar", "colour"])]
-    pub tab_avatar: bool,
-    /// An account's fallback avatar on the tab of a panel it is in.
-    #[setting(max_scope = "profile", keywords = ["tab", "account", "avatar", "colour"])]
-    pub tab_account_avatar: bool,
     /// The mark over the active tab.
     #[setting(max_scope = "profile", keywords = ["tab", "indicator", "colour"])]
     pub tab_indicator: bool,
@@ -401,9 +1047,6 @@ pub struct IdentityColours {
     /// The room's name in its title bar.
     #[setting(max_scope = "profile", keywords = ["title", "name", "colour"])]
     pub title_bar_name: bool,
-    /// The room's fallback avatar in its title bar.
-    #[setting(max_scope = "profile", keywords = ["title", "avatar", "colour"])]
-    pub title_bar_avatar: bool,
     /// The accent bar down the left of the room's title bar.
     #[setting(max_scope = "profile", keywords = ["title", "accent", "bar", "colour"])]
     pub title_bar_accent: bool,
@@ -411,9 +1054,6 @@ pub struct IdentityColours {
     /// colour.
     #[setting(max_scope = "profile", keywords = ["composer", "accent", "bar", "colour"])]
     pub composer_accent: bool,
-    /// The account's fallback avatar in the composer.
-    #[setting(max_scope = "profile", keywords = ["composer", "avatar", "colour"])]
-    pub composer_avatar: bool,
     /// The account's user ID in the composer's placeholder text.
     #[setting(max_scope = "profile", keywords = ["composer", "placeholder", "colour"])]
     pub composer_user_id: bool,
@@ -423,25 +1063,9 @@ pub struct IdentityColours {
     /// People's display names in the timeline.
     #[setting(max_scope = "profile", keywords = ["sender", "name", "colour"])]
     pub timeline_names: bool,
-    /// People's fallback avatars in the timeline.
-    #[setting(max_scope = "profile", keywords = ["sender", "avatar", "colour"])]
-    pub timeline_avatars: bool,
     /// The pills of @-mentions in messages.
     #[setting(max_scope = "profile", keywords = ["mention", "pill", "colour"])]
     pub timeline_mentions: bool,
-    /// An account's fallback avatar in the navigator's list of what is on
-    /// screen.
-    #[setting(max_scope = "profile", keywords = ["account", "avatar", "navigator", "colour"])]
-    pub on_screen_avatar: bool,
-    /// An account's fallback avatar in the account manager.
-    #[setting(max_scope = "profile", keywords = ["account", "manager", "avatar", "colour"])]
-    pub account_manager_avatar: bool,
-    /// An account's fallback avatar in the verification panel.
-    #[setting(max_scope = "profile", keywords = ["account", "verification", "avatar", "colour"])]
-    pub verification_avatar: bool,
-    /// An account's fallback avatar in the status bar.
-    #[setting(max_scope = "profile", keywords = ["account", "status", "avatar", "colour"])]
-    pub status_bar_avatar: bool,
     /// The swatch beside an account's tag or ID in lists and headers.
     #[setting(max_scope = "profile", keywords = ["account", "marker", "swatch", "colour"])]
     pub account_marker: bool,
@@ -452,46 +1076,32 @@ impl Default for IdentityColours {
     /// grey (D116).
     fn default() -> Self {
         Self {
-            account_rail_avatar: true,
+            avatars: true,
             account_rail_open_panel: true,
             account_rail_indicator: true,
-            space_rail_avatar: true,
             space_rail_indicator: true,
             space_rail_unread: true,
             room_list_space_name: true,
-            room_list_space_avatar: true,
             room_list_subspace_name: true,
-            room_list_subspace_avatar: true,
             room_list_name: true,
-            room_list_avatar: true,
             room_list_indicator: true,
             room_list_unread: true,
             tab_name: true,
-            tab_avatar: true,
-            tab_account_avatar: true,
             tab_indicator: true,
             tab_account_indicator: true,
             title_bar_name: true,
-            title_bar_avatar: true,
             title_bar_accent: true,
             composer_accent: true,
-            composer_avatar: true,
             composer_user_id: false,
             composer_room_alias: false,
             timeline_names: true,
-            timeline_avatars: true,
             timeline_mentions: true,
-            on_screen_avatar: true,
-            account_manager_avatar: true,
-            verification_avatar: true,
-            status_bar_avatar: true,
             account_marker: true,
         }
     }
 }
 
-/// The default keymap's preset: Kyubi's own, which is the default, and then
-/// the others by name.
+/// The keys kyubi starts from, each choice complete by itself (D566).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum KeymapPreset {
@@ -501,28 +1111,9 @@ pub enum KeymapPreset {
     Kyubi,
     /// Arrow keys and the usual shortcuts of desktop applications.
     Standard,
-}
-
-/// The modal keys laid over the preset (D560).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ModalKeys {
-    /// The preset's keys alone.
-    #[default]
-    None,
-    /// Vim's: the composer has Insert, Normal and Visual modes.
+    /// Vim's keys everywhere, and its Insert, Normal and Visual modes in the
+    /// message field. The chords are the Kyubi preset's.
     Vim,
-}
-
-/// How far the modal keys reach (D561).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ModalScope {
-    /// The composer, lists, messages and windows.
-    #[default]
-    Everywhere,
-    /// The composer's modes alone.
-    ComposerOnly,
 }
 
 /// # Keymap
@@ -530,70 +1121,37 @@ pub enum ModalScope {
 #[setting(group = "keymap", order = 110)]
 pub struct Keymap {
     /// # Keymap preset
-    /// The preset the default keymap starts from. Your own keymap file is
-    /// applied over it either way.
-    #[setting(max_scope = "application", keywords = ["keys", "bindings"])]
+    /// The keyboard shortcuts Kyubi starts from. Your own keymap file is
+    /// applied over them.
+    #[setting(max_scope = "application", keywords = ["keys", "bindings", "shortcuts", "vim", "vi", "modal", "normal", "insert"])]
     pub preset: KeymapPreset,
-    /// # Modal keys
-    /// Vim's modes and keys, added to the preset. The message field then
-    /// starts in Insert, and `escape` leads to Normal. It takes effect when
-    /// Kyubi starts.
-    #[setting(max_scope = "application", keywords = ["vim", "vi", "modal", "normal", "insert"])]
-    pub modal: ModalKeys,
-    /// # Where the modal keys work
-    /// Everywhere: in the message field, and in lists, messages and for
-    /// windows too, where a key of the preset that is in Vim's way gives
-    /// way. Or in the message field only. It takes effect when Kyubi
-    /// starts.
-    #[setting(max_scope = "application", keywords = ["vim", "modal", "composer"])]
-    pub modal_scope: ModalScope,
 }
 
+/// What tests written before D566 call the choices, until none does
+/// (TODO.md, "The last tests that name the keymaps of before D566").
+#[doc(hidden)]
 impl Keymap {
-    /// `preset` without modal keys.
     pub const fn plain(preset: KeymapPreset) -> Self {
-        Self {
-            preset,
-            modal: ModalKeys::None,
-            modal_scope: ModalScope::Everywhere,
-        }
+        Self { preset }
     }
 
-    /// `preset` with Vim's keys everywhere.
-    pub const fn vim(preset: KeymapPreset) -> Self {
-        Self {
-            preset,
-            modal: ModalKeys::Vim,
-            modal_scope: ModalScope::Everywhere,
-        }
-    }
-
-    /// Whether the composer has Vim's modes.
-    pub fn modes(self) -> bool {
-        self.modal == ModalKeys::Vim
-    }
-
-    /// Whether Vim's keys reach lists, messages and windows.
-    pub fn vim_everywhere(self) -> bool {
-        self.modes() && self.modal_scope == ModalScope::Everywhere
+    pub const fn vim(_: KeymapPreset) -> Self {
+        Self::plain(KeymapPreset::Vim)
     }
 }
 
+#[doc(hidden)]
 impl KeymapPreset {
-    /// Not a preset: what tests that were written before D560 call Vim's
-    /// keys, until none of them does (TODO.md, "The last tests that name
-    /// the `vim-like` preset").
-    #[doc(hidden)]
     #[expect(
         non_upper_case_globals,
         reason = "the tests name it as the variant it was"
     )]
-    pub const VimLike: Keymap = Keymap::vim(Self::Standard);
+    pub const VimLike: Self = Self::Vim;
 }
 
 impl From<KeymapPreset> for Keymap {
     fn from(preset: KeymapPreset) -> Self {
-        Self::plain(preset)
+        Self { preset }
     }
 }
 
@@ -607,13 +1165,172 @@ pub struct Keyboard {
     /// fewer, hint mode does not start.
     #[setting(max_scope = "profile", keywords = ["hint", "labels", "vimium"])]
     pub hint_alphabet: String,
+    /// # Show keys while a modifier is held
+    /// Hold `ctrl`, `alt` or `cmd` to see, on everything on screen that has
+    /// a key with it, which key that is.
+    #[setting(max_scope = "profile", keywords = ["badges", "shortcuts", "hints", "modifier"])]
+    pub key_badges: bool,
+    /// # Delay before the keys show
+    /// How many milliseconds the modifier is held before its keys show,
+    /// from 0, which shows them at once, to 5000.
+    #[setting(max_scope = "profile", keywords = ["badges", "shortcuts", "hints", "modifier"])]
+    pub key_badges_delay_ms: BadgeDelay,
 }
 
 impl Default for Keyboard {
     fn default() -> Self {
         Self {
             hint_alphabet: "asdfghjklqwertyuiop".to_owned(),
+            key_badges: true,
+            key_badges_delay_ms: BadgeDelay::default(),
         }
+    }
+}
+
+/// # Mouse
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "mouse", order = 125)]
+pub struct Mouse {
+    /// # Fast scrolling
+    /// How many times faster everything scrolls while `alt` is held, from
+    /// 1 to 20.
+    #[setting(max_scope = "profile", keywords = ["wheel", "scroll", "speed", "alt"])]
+    pub fast_scroll: ScrollFactor,
+    /// # Zoom with the wheel
+    /// Scrolling with `ctrl` held, or `cmd` on macOS, draws everything
+    /// larger or smaller.
+    #[setting(max_scope = "profile", keywords = ["wheel", "scroll", "zoom", "ctrl"])]
+    pub wheel_zoom: bool,
+}
+
+impl Default for Mouse {
+    fn default() -> Self {
+        Self {
+            fast_scroll: ScrollFactor::default(),
+            wheel_zoom: true,
+        }
+    }
+}
+
+/// How long a modifier is held before its keys show, in milliseconds: from
+/// 0, at once, to 5000 (D861).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct BadgeDelay(u32);
+
+impl BadgeDelay {
+    /// The least value.
+    pub const MIN: u32 = 0;
+    /// The greatest value.
+    pub const MAX: u32 = 5000;
+
+    /// The delay in milliseconds.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for BadgeDelay {
+    /// Half a second (D861).
+    fn default() -> Self {
+        Self(500)
+    }
+}
+
+impl TryFrom<u32> for BadgeDelay {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (Self::MIN..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds {
+                min: Self::MIN,
+                max: Self::MAX,
+            })
+        }
+    }
+}
+
+impl From<BadgeDelay> for u32 {
+    fn from(value: BadgeDelay) -> Self {
+        value.0
+    }
+}
+
+impl JsonSchema for BadgeDelay {
+    fn schema_name() -> Cow<'static, str> {
+        "BadgeDelay".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
+    }
+}
+
+/// How many times faster everything scrolls while `alt` is held: from 1 to
+/// 20 (D862).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct ScrollFactor(u32);
+
+impl ScrollFactor {
+    /// The least value.
+    pub const MIN: u32 = 1;
+    /// The greatest value.
+    pub const MAX: u32 = 20;
+
+    /// The factor.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for ScrollFactor {
+    /// Five times, as in VS Code (D862).
+    fn default() -> Self {
+        Self(5)
+    }
+}
+
+impl TryFrom<u32> for ScrollFactor {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (Self::MIN..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds {
+                min: Self::MIN,
+                max: Self::MAX,
+            })
+        }
+    }
+}
+
+impl From<ScrollFactor> for u32 {
+    fn from(value: ScrollFactor) -> Self {
+        value.0
+    }
+}
+
+impl JsonSchema for ScrollFactor {
+    fn schema_name() -> Cow<'static, str> {
+        "ScrollFactor".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
     }
 }
 
@@ -636,20 +1353,56 @@ impl JsonSchema for MarkerTag {
     }
 }
 
-/// # Account markers
-/// How each account is marked on panels, tabs and composers. Its colour is
-/// the account's identity colour or neutral
+/// What an account does when its profile is connected (D595). Variants are
+/// listed from the one that connects least to the one that connects most.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(transform = crate::schema::off_last)]
+pub enum StartMode {
+    /// Stay paused each time, until you connect the account yourself.
+    Paused,
+    /// Stay paused until you turn to the account: you move to one of its
+    /// panels, open one, or choose the account in the navigator or a
+    /// switcher.
+    OnDemand,
+    /// Connect together with the profile.
+    #[default]
+    Auto,
+}
+
+/// # Accounts
+/// How each account is marked on panels, tabs and composers, and when it
+/// connects. A marker's colour is the account's identity colour or neutral
 /// (`appearance.identity_colours.account_marker`), never its place in the
 /// list (D140), and never the only signal: the tag or the account's label is
 /// always shown too.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "accounts", order = 200)]
-pub struct AccountMarkers {
+pub struct Accounts {
     /// # Account tag
     /// A short tag of up to three characters shown beside the marker's
     /// colour. Empty shows the account's label instead.
     #[setting(max_scope = "account", identifies = true)]
     pub marker_tag: MarkerTag,
+
+    /// # When the account connects
+    /// What the account does when its profile is connected. While it is
+    /// paused, Kyubi has no connection to its homeserver: nothing is fetched
+    /// or sent for it, and it notifies you of nothing. An account you paused
+    /// yourself stays paused until you connect it, whatever this says.
+    #[setting(max_scope = "account", safe = "variants", tags = ["privacy", "network"], keywords = ["pause", "start", "connect", "online", "linking", "on demand"])]
+    pub start_mode: StartMode,
+
+    /// # Pause when unused after
+    /// For an account that connects on demand: how many minutes after you
+    /// last used one of its panels it pauses again, and up to a quarter of
+    /// that longer, at random. It waits while something is still being sent.
+    /// Messages that arrive while it is paused are neither fetched nor
+    /// notified until you turn to it again. 0 never pauses it.
+    #[setting(max_scope = "account", tags = ["privacy", "network"], keywords = ["pause", "idle", "unused", "minutes", "linking", "on demand"])]
+    pub idle_pause_minutes: u32,
 }
 
 /// Which profile Kyubi connects when it starts: `last`, `ask`, or a
@@ -689,6 +1442,30 @@ pub struct Application {
     /// `kyubi --profile` overrides this for one run.
     #[setting(max_scope = "application", tags = ["privacy"], keywords = ["profile", "start", "launch", "last", "ask"])]
     pub start_profile: StartProfile,
+}
+
+/// # Links from other programs
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "links.system", order = 485)]
+pub struct SystemLinks {
+    /// # Open Matrix links with Kyubi
+    /// Have the system open `matrix:` links with Kyubi, those on web pages and
+    /// in mails for example. Kyubi asks before it opens one, and as which
+    /// account. Web addresses, matrix.to among them, still open in your
+    /// browser. Where another program opens Matrix links, it keeps them. Every
+    /// program of yours can see that this is on, and some browsers let web
+    /// pages find out which kinds of links a computer opens.
+    #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["default", "scheme", "handler", "protocol", "browser", "uri", "url", "register", "operating system"])]
+    pub matrix: bool,
+    /// # Open links to Kyubi's settings from other programs
+    /// Have the system open `kyubi:` links with Kyubi, which show one of its
+    /// settings. Kyubi asks before it shows it, and the link changes
+    /// nothing. In Kyubi's own messages they work without this. Every
+    /// program of yours can see that this is on, and some browsers let web
+    /// pages find out which kinds of links a computer opens, which would
+    /// tell them that you use Kyubi.
+    #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["default", "scheme", "handler", "protocol", "browser", "uri", "url", "register", "operating system"])]
+    pub kyubi: bool,
 }
 
 /// What a profile is called: up to 64 characters of any text.
@@ -748,6 +1525,31 @@ pub enum RoomRows {
     Preview,
 }
 
+/// Where the navigator's account rail stands.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum AccountRail {
+    /// Above the rooms and spaces.
+    #[default]
+    Top,
+    /// Below them.
+    Bottom,
+}
+
+/// Whether a space has a tab in the space rail (D940).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SpaceInRail {
+    /// A tab unless the space is in another one.
+    #[default]
+    Automatic,
+    /// A tab, also when the space is in another one.
+    Shown,
+    /// No tab. A space that is in no other one is then listed with the rooms
+    /// outside spaces.
+    Hidden,
+}
+
 /// # Navigator
 /// The list of rooms and spaces.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
@@ -765,6 +1567,203 @@ pub struct Navigator {
     /// server for anything.
     #[setting(max_scope = "account", keywords = ["list", "preview", "message", "compact", "rooms"])]
     pub rows: RoomRows,
+    /// # Account rail
+    /// Whether your accounts stand above the rooms and spaces or below
+    /// them.
+    #[setting(max_scope = "profile", keywords = ["accounts", "rail", "bottom", "top", "position"])]
+    pub account_rail: AccountRail,
+    /// # Keep the order of spaces on the homeserver
+    /// When you move a space in the space rail, save the order in your
+    /// account, where Element and other clients read it too. Your homeserver
+    /// then learns that order and when you change it. Turning this on sends
+    /// nothing yet: the next move does. Off, the order stays on this
+    /// computer. Which spaces you pin or take off the rail always does.
+    #[setting(max_scope = "account", tags = ["privacy", "homeserver"], keywords = ["space", "order", "sort", "account data", "element", "sync"])]
+    pub share_space_order: bool,
+    /// # Tab in the space rail
+    /// Whether the space has a tab in the space rail. Pinning a space and
+    /// taking it off the rail write it for that space; set anywhere else it
+    /// does nothing.
+    #[setting(max_scope = "space", unlisted, keywords = ["space", "pin", "rail"])]
+    pub space_tab: SpaceInRail,
+    /// # Place in the space rail
+    /// Where a space you moved stands among the others: the rail sorts them
+    /// by this text. Moving a space writes it for that space; set anywhere
+    /// else it does nothing.
+    #[setting(max_scope = "space", unlisted, identifies = false, keywords = ["space", "order", "rail"])]
+    pub space_place: String,
+    /// # Always show the open room
+    /// When you open another room or go to it, the list goes to that room
+    /// too: it shows a space that has it, selects it and scrolls to it. You
+    /// can still look at other spaces meanwhile. A right click on the
+    /// button that shows the open room changes this too.
+    #[setting(max_scope = "profile", keywords = ["active", "current", "focus", "follow", "reveal", "scroll", "sync", "rooms"])]
+    pub follow_open_room: bool,
+}
+
+/// What makes a preview a tab of its own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeepPreviews {
+    /// Using it: writing in the room, sending from it, or changing
+    /// something in a view. Looking at it does not.
+    #[default]
+    WhenUsed,
+    /// Only asking for it: a double click, "Keep open", "Open in new tab", or
+    /// moving it. Until then the next thing opened takes its place, and
+    /// what was written waits in its room.
+    WhenAsked,
+}
+
+/// What the tabs of a group do where they don't all fit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum TabOverflow {
+    /// They keep their width in one row, which the mouse wheel scrolls.
+    #[default]
+    Scroll,
+    /// They get narrower together, down to a mark and a few letters. Then
+    /// the row scrolls.
+    Shrink,
+    /// They go on in a second and a third row. Then the rows scroll.
+    Wrap,
+}
+
+/// # Tabs
+/// What you open shows in one place, as a preview: the next thing you open
+/// takes that place, unless the preview has become a tab.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "tabs", order = 130)]
+pub struct Tabs {
+    /// # When a preview becomes a tab
+    /// Whether what you do in a preview makes it a tab, or only asking for
+    /// a tab does.
+    #[setting(max_scope = "profile", keywords = ["tab", "preview", "keep", "open", "composer"])]
+    pub keep_previews: KeepPreviews,
+    /// # When tabs don't fit
+    /// What a group's tabs do when there are more than fit. The tab you are
+    /// on always shows, and while some are out of view a button at the end
+    /// says how many, with what is unread in them, and lists all tabs.
+    #[setting(
+        max_scope = "profile",
+        keywords = ["tab", "overflow", "scroll", "shrink", "wrap", "rows", "width", "many"]
+    )]
+    pub overflow: TabOverflow,
+    /// # Names on pinned tabs
+    /// Whether a pinned tab shows its name beside its icon. Without it, the
+    /// name shows while the pointer is over the tab.
+    #[setting(max_scope = "profile", keywords = ["tab", "pin", "pinned", "icon", "name", "title"])]
+    pub pinned_names: bool,
+}
+
+/// How the profile network map sizes room nodes (D1070).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum NetworkMapSizeMode {
+    /// Outer square scales with membership count; inner core scales with
+    /// messages per day.
+    #[default]
+    Dual,
+    /// Room size reflects membership count alone.
+    Members,
+    /// Room size reflects messages per day alone.
+    Activity,
+}
+
+/// Which activity window the profile network map starts on (D1070).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum NetworkMapWindow {
+    /// Last 24 hours.
+    #[serde(rename = "24h")]
+    Hours24,
+    /// Last 7 days.
+    #[default]
+    #[serde(rename = "7d")]
+    Days7,
+    /// Last 30 days.
+    #[serde(rename = "30d")]
+    Days30,
+    /// All locally indexed history (up to 365-day span normalization).
+    #[serde(rename = "all")]
+    All,
+}
+
+/// Which labels the profile network map draws on its canvas (D1070).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum NetworkMapLabels {
+    /// Spaces, own accounts, prominent rooms, and whatever is focused or
+    /// hovered.
+    #[default]
+    Auto,
+    /// Every node that fits without overlapping another label.
+    All,
+    /// Only the hovered or selected node and its neighbours.
+    None,
+}
+
+/// # Network map
+/// Defaults for the 2D profile network map (D1070). Everything it shows is
+/// read from local synced state and asks no server for anything.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "network_map", order = 160)]
+pub struct NetworkMap {
+    /// # Room sizing
+    /// Whether rooms show memberships and message activity together
+    /// (`dual`), memberships alone (`members`), or activity alone
+    /// (`activity`).
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "size", "dual", "members", "activity"])]
+    pub size_mode: NetworkMapSizeMode,
+    /// # Activity window
+    /// How far back local message counts are measured (`24h`, `7d`, `30d`,
+    /// or `all`).
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "window", "activity", "days"])]
+    pub window: NetworkMapWindow,
+    /// # Show space hierarchy
+    /// Draw directed canonical and listed space arcs.
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "spaces", "hierarchy"])]
+    pub show_hierarchy: bool,
+    /// # Show space hulls
+    /// Draw soft enclosures around each space's canonical children.
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "spaces", "hulls"])]
+    pub show_hulls: bool,
+    /// # Show people
+    /// Include locally observed active people beside rooms and spaces.
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "people", "members"])]
+    pub show_people: bool,
+    /// # Labels
+    /// Which node labels are shown on the canvas (`auto`, `all`, or `none`).
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "labels"])]
+    pub labels: NetworkMapLabels,
+    /// # Live message signals
+    /// Animate incoming synced messages along edges while the map is open.
+    /// Off whenever reduced motion is active.
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "signals", "animation", "live"])]
+    pub live_signals: bool,
+    /// # People per room
+    /// Most locally observed people shown for one room (0 to 5000).
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "people", "cap", "limit"])]
+    pub max_people_per_room: Within<0, 5000, 50>,
+    /// # Total people
+    /// Most locally observed people shown across the whole map (0 to 20000).
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "people", "cap", "limit"])]
+    pub max_people_total: Within<0, 20000, 1500>,
+}
+
+impl Default for NetworkMap {
+    fn default() -> Self {
+        Self {
+            size_mode: NetworkMapSizeMode::default(),
+            window: NetworkMapWindow::default(),
+            show_hierarchy: true,
+            show_hulls: true,
+            show_people: true,
+            labels: NetworkMapLabels::default(),
+            live_signals: true,
+            max_people_per_room: Within::default(),
+            max_people_total: Within::default(),
+        }
+    }
 }
 
 /// The key that sends a message.
@@ -783,13 +1782,13 @@ pub enum SendKey {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConfirmSend {
+    /// Ask before every send.
+    Always,
+    /// Ask before the first send of the session.
+    FirstInSession,
     /// Never ask.
     #[default]
     Never,
-    /// Ask before the first send of the session.
-    FirstInSession,
-    /// Ask before every send.
-    Always,
 }
 
 /// Which pastes ask first (D351). Variants are listed from the safest to the
@@ -822,6 +1821,13 @@ pub struct Composer {
     /// messages go out exactly as typed.
     #[setting(keywords = ["markdown", "formatting", "spoiler", "bold", "highlight"])]
     pub markdown: bool,
+    /// # Notify the person you reply to
+    /// How the bell of a new reply stands: whether the reply mentions the
+    /// person it answers, so that they are notified. You can turn the bell
+    /// on each reply. Somebody you name in the text is notified all the
+    /// same.
+    #[setting(keywords = ["reply", "bell", "mention", "ping", "notification", "silent"])]
+    pub notify_on_reply: bool,
     /// # Ask before pasting from another account
     /// Ask first when text copied as one of your accounts is pasted into a
     /// message of another. Only copies made in Kyubi are known.
@@ -836,17 +1842,170 @@ pub struct Composer {
     /// The key that sends the message you are writing.
     #[setting(keywords = ["enter", "send"])]
     pub send_key: SendKey,
+    /// # Silly commands
+    /// Offer `/shrug`, `/tableflip`, `/unflip` and `/lenny`, which put a
+    /// face made of characters behind your message.
+    #[setting(max_scope = "account", keywords = ["fun", "face", "emoticon", "shrug", "lenny", "tableflip", "unflip", "kaomoji", "slash command"])]
+    pub silly_commands: bool,
 }
 
 impl Default for Composer {
-    /// Markdown is on (D180).
+    /// Markdown is on (D180), and a reply notifies (D695).
     fn default() -> Self {
         Self {
             confirm_send: ConfirmSend::default(),
             markdown: true,
+            notify_on_reply: true,
             paste_check: PasteCheck::default(),
             read_only: false,
             send_key: SendKey::default(),
+            silly_commands: false,
+        }
+    }
+}
+
+/// Whether a long message goes as a file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SendAsFile {
+    /// Send it as a file without asking. One that hides text, and one sent
+    /// with `/me` or `/notice`, still asks, since a file cannot do that.
+    Automatic,
+    /// Ask each time.
+    #[default]
+    Ask,
+    /// Send it as a message. One too long for Matrix still asks.
+    Off,
+}
+
+/// The kind of file a long message is sent as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum LongFileType {
+    /// Markdown, `message.md`. A message that is not read as Markdown is
+    /// plain text all the same.
+    #[default]
+    Markdown,
+    /// Plain text, `message.txt`.
+    Text,
+}
+
+/// # Long messages
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "composer.long_messages", order = 505)]
+pub struct LongMessages {
+    /// # Send long messages as a file
+    /// What happens to a message that is longer than the limits below. The
+    /// `/paste` command sends a file whatever this says.
+    #[setting(keywords = ["long", "file", "paste", "markdown", "attachment", "automatic", "ask"])]
+    pub send_as_file: SendAsFile,
+    /// # Characters before a message is long
+    /// A message with more characters than this is long. 0 for no limit.
+    #[setting(keywords = ["long", "limit", "length", "size"])]
+    pub characters: u32,
+    /// # Lines before a message is long
+    /// A message with more lines than this is long. 0 for no limit.
+    #[setting(keywords = ["long", "limit", "length", "size"])]
+    pub lines: u32,
+    /// # File type
+    /// The kind of file a long message is sent as.
+    #[setting(keywords = ["markdown", "text", "md", "txt", "paste"])]
+    pub file_type: LongFileType,
+}
+
+impl Default for LongMessages {
+    /// Asking, past 4,000 characters or 100 lines (D670).
+    fn default() -> Self {
+        Self {
+            send_as_file: SendAsFile::default(),
+            characters: 4000,
+            lines: 100,
+            file_type: LongFileType::default(),
+        }
+    }
+}
+
+/// How far back old messages are fetched, so that a search finds them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum SearchHistory {
+    /// Not chosen yet: nothing old is fetched, and the first search asks.
+    #[default]
+    #[serde(rename = "ask")]
+    Ask,
+    /// Everything there is.
+    #[serde(rename = "everything")]
+    Everything,
+    /// The last five years.
+    #[serde(rename = "5-years")]
+    Years5,
+    /// The last year.
+    #[serde(rename = "1-year")]
+    Year1,
+    /// The last 90 days.
+    #[serde(rename = "90-days")]
+    Days90,
+    /// Only what arrives from now on, with what a sync left out.
+    #[serde(rename = "arriving")]
+    Arriving,
+    /// Keep nothing for the search, and delete what it has. Nothing of the
+    /// room is found then.
+    #[serde(rename = "off")]
+    Off,
+}
+
+/// After how long the search lets go of a message.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum SearchDeleteAfter {
+    /// After 30 days.
+    #[serde(rename = "30-days")]
+    Days30,
+    /// After 90 days.
+    #[serde(rename = "90-days")]
+    Days90,
+    /// After a year.
+    #[serde(rename = "1-year")]
+    Year1,
+    /// After five years.
+    #[serde(rename = "5-years")]
+    Years5,
+    /// Keep every message, as long as there is space.
+    #[default]
+    #[serde(rename = "never")]
+    Never,
+}
+
+/// # Search
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "search", order = 540)]
+pub struct Search {
+    /// # Fetch old messages
+    /// How far back Kyubi fetches old messages from the homeserver, so that
+    /// a search on this computer finds them. They are kept encrypted. The
+    /// homeserver sees that they are fetched, slowly and room by room.
+    #[setting(tags = ["privacy"], keywords = ["search", "history", "old messages", "index", "download", "crawl", "offline"])]
+    pub history: SearchHistory,
+    /// # Delete old messages
+    /// After how long a message is deleted from what is kept for the search.
+    /// A search finds it no more. It stays on the homeserver and in the room.
+    /// A room is not fetched further back than this.
+    #[setting(tags = ["privacy"], keywords = ["search", "delete", "expire", "retention", "old messages", "index", "age"])]
+    pub delete_after: SearchDeleteAfter,
+    /// # Space for the search
+    /// How many megabytes the messages kept for the search may take, for all
+    /// accounts of a profile together. When they take more, the oldest are
+    /// deleted from the search, those of the largest account first, and no
+    /// older ones are fetched. With 0 each account keeps one day.
+    #[setting(max_scope = "profile", keywords = ["search", "disk", "space", "size", "storage", "index", "limit"])]
+    pub max_disk: u32,
+}
+
+impl Default for Search {
+    /// Nothing fetched before the user was asked, and 1 GB (D893).
+    fn default() -> Self {
+        Self {
+            history: SearchHistory::default(),
+            delete_after: SearchDeleteAfter::default(),
+            max_disk: 1000,
         }
     }
 }
@@ -904,22 +2063,43 @@ pub struct Broadcast {
     /// tell that they belong to one person.
     #[setting(max_scope = "profile", safe = "variants", tags = ["privacy"], keywords = ["confirm", "several", "accounts", "broadcast"])]
     pub confirm_accounts: BroadcastAccounts,
+    /// # Keep messages to several rooms out
+    /// Nothing that is sent to several rooms at once goes here, through any
+    /// account of this profile: no message, file or forward. For a space,
+    /// this holds for every room it lists, and for those of the spaces it
+    /// lists. A room can say otherwise for itself. Writing or forwarding to
+    /// one room alone still works.
+    #[setting(safe = true, tags = ["privacy"], keywords = ["several", "rooms", "broadcast", "forbid", "never", "exclude", "forward"])]
+    pub keep_out: bool,
     /// # Rooms ticked at first
     /// Which rooms are ticked when you choose the rooms to send to.
     #[setting(max_scope = "profile", keywords = ["several", "rooms", "select", "broadcast"])]
     pub preselect: BroadcastPreselect,
 }
 
-/// How an event type is shown in the timeline.
+/// How changes of one type are shown in the timeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum EventVisibility {
-    /// Shown in full.
+    /// A line of its own.
     Shown,
-    /// Folded into a summary line.
+    /// One line together with the changes around it.
     Collapsed,
     /// Not shown.
     Hidden,
+}
+
+/// Which deleted messages leave a line in the timeline.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DeletedMessages {
+    /// Every deleted message, several in a row as one line.
+    All,
+    /// Only your own messages that somebody else deleted.
+    #[default]
+    Own,
+    /// No deleted message.
+    None,
 }
 
 /// How the timeline shows an event that no feature module draws: the
@@ -937,38 +2117,257 @@ pub enum UnsupportedEvents {
     Hide,
 }
 
+/// When animated images, stickers and custom emoji play. In the
+/// full-screen viewer they always do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum AnimatedImages {
+    /// As long as they are on screen.
+    Always,
+    /// While the pointer is on them, or their message is selected.
+    #[default]
+    Hover,
+    /// Only once you press play.
+    Never,
+}
+
 /// # Timeline
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "timeline", order = 400)]
 pub struct Timeline {
-    /// # Show membership changes
-    /// Show joins, leaves, invites and other membership changes.
+    /// # Show joins, leaves and name changes
+    /// Show when people join, leave, are invited, kicked or banned, and when
+    /// they change their name or picture. Turned off, none of it is shown,
+    /// whatever is set for the type below.
+    #[setting(keywords = ["membership", "member", "invite", "kick", "ban", "nickname", "avatar"])]
     pub show_membership_events: bool,
 
-    /// # Events shown, by type
-    /// How each event type is shown, by type, such as
-    /// `"m.room.member": "collapsed"`. Entries set at different scopes are
-    /// merged; a type you do not list keeps its value from a broader scope.
-    #[setting(merge = "deep-merge")]
+    /// # Changes of the room, by type
+    /// How changes of a room are shown, by the type of state event that
+    /// makes them: each on a line of its own, several in a row collapsed
+    /// into one line, or not at all. Roles and permissions have a line of
+    /// their own; any other type that is not set is collapsed.
+    /// Messages are not changed by this. Entries set at different scopes are merged;
+    /// a type you do not list keeps its value from a broader scope.
+    #[setting(merge = "deep-merge", keywords = ["state", "event", "fold", "collapse", "hide", "topic", "roles", "power level", "permissions", "pinned"])]
     pub event_visibility: BTreeMap<String, EventVisibility>,
+
+    /// # Deleted messages
+    /// Which deleted messages leave a line where they stood, which says who
+    /// deleted them and the reason, if there is one. What they said is
+    /// gone. A message that began a thread always leaves one, so that you
+    /// can still open the thread.
+    #[setting(keywords = ["delete", "redact", "remove", "moderation", "moderator", "reason"])]
+    pub show_deleted_messages: DeletedMessages,
 
     /// # Events Kyubi cannot show
     /// How an event Kyubi cannot show is drawn: its text with an
-    /// "unsupported" tag, a one-line note, or nothing. An unknown change
-    /// of room state always gets its note, and an edit of an unknown event
-    /// is never shown.
+    /// "unsupported" tag, a one-line note, or nothing. Changes of the room
+    /// are not among them, and an edit of an unknown event is never shown.
     #[setting(keywords = ["unknown", "custom", "fallback"])]
     pub unsupported_events: UnsupportedEvents,
+
+    /// # Play animated images
+    /// When animated images, stickers and custom emoji play. One that
+    /// stands still has a badge, which plays it. In the full-screen viewer
+    /// they always play. Playing one loads the whole file, so your
+    /// homeserver learns when you looked at it. If your system asks for
+    /// less motion, nothing plays until you press play.
+    #[setting(keywords = ["gif", "webp", "apng", "animation", "motion", "stickers", "autoplay"])]
+    pub animated_images: AnimatedImages,
+
+    /// # Quick reactions
+    /// The reactions offered in a message's menu and under an image, in
+    /// order; keys send the first three too. Each is an emoji or its name,
+    /// such as `:tada:`. A custom emoji goes by its name, and is offered in
+    /// the rooms that have it. The first eight count.
+    // A custom emoji may be named after a person or a room.
+    #[setting(identifies = true, keywords = ["emoji", "react", "default", "favourite"])]
+    pub quick_reactions: Vec<String>,
+
+    /// # Most used reactions
+    /// How many of the reactions you send most are offered behind the quick
+    /// ones, up to six. Kyubi counts what you send from this computer, for
+    /// each account apart, and keeps the counts encrypted on it. With 0
+    /// nothing is counted, and an account set to 0 has its counts deleted.
+    #[setting(tags = ["privacy"], keywords = ["emoji", "react", "frequent", "recent"])]
+    pub most_used_reactions: MostUsed,
+}
+
+/// How many of the most used reactions are offered: from none to six.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct MostUsed(u8);
+
+impl MostUsed {
+    /// The least value: nothing is offered or counted.
+    pub const MIN: u8 = 0;
+    /// The greatest value.
+    pub const MAX: u8 = 6;
+
+    /// How many.
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl Default for MostUsed {
+    /// Three (D515).
+    fn default() -> Self {
+        Self(3)
+    }
+}
+
+impl TryFrom<u32> for MostUsed {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        u8::try_from(value)
+            .ok()
+            .filter(|most| (Self::MIN..=Self::MAX).contains(most))
+            .map(Self)
+            .ok_or(OutOfBounds {
+                min: u32::from(Self::MIN),
+                max: u32::from(Self::MAX),
+            })
+    }
+}
+
+impl From<MostUsed> for u32 {
+    fn from(value: MostUsed) -> Self {
+        Self::from(value.0)
+    }
+}
+
+impl JsonSchema for MostUsed {
+    fn schema_name() -> Cow<'static, str> {
+        "MostUsed".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
+    }
 }
 
 impl Default for Timeline {
     fn default() -> Self {
         Self {
             show_membership_events: true,
-            event_visibility: BTreeMap::new(),
+            event_visibility: BTreeMap::from([(
+                "m.room.power_levels".to_owned(),
+                EventVisibility::Shown,
+            )]),
+            show_deleted_messages: DeletedMessages::Own,
             unsupported_events: UnsupportedEvents::Show,
+            animated_images: AnimatedImages::Hover,
+            quick_reactions: ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f44e}"]
+                .map(str::to_owned)
+                .to_vec(),
+            most_used_reactions: MostUsed::default(),
         }
     }
+}
+
+/// What a link in a message opens with (D900): `ask`, `last`, `system`, or
+/// a browser as [`LinkBrowser::browser`] names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct OpenLinksWith(pub String);
+
+impl OpenLinksWith {
+    /// Ask at every link.
+    pub const ASK: &str = "ask";
+    /// The browser used last.
+    pub const LAST: &str = "last";
+    /// The system's browser.
+    pub const SYSTEM: &str = "system";
+}
+
+impl Default for OpenLinksWith {
+    fn default() -> Self {
+        Self(Self::ASK.to_owned())
+    }
+}
+
+impl JsonSchema for OpenLinksWith {
+    fn schema_name() -> Cow<'static, str> {
+        "OpenLinksWith".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "minLength": 1 })
+    }
+}
+
+/// What a link may leave behind without a question (D902). Variants are
+/// listed from the safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum LeaveUnasked {
+    /// Nothing: Kyubi asks before a link of an account over Tor or a proxy
+    /// opens in a browser that does not use it.
+    #[default]
+    Never,
+    /// The account's proxy.
+    Proxy,
+    /// Tor, and a proxy as well.
+    Tor,
+}
+
+/// One browser of `links.browsers`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(inline)]
+pub struct LinkBrowser {
+    /// The browser: the name Kyubi gives one it found, or the full path of
+    /// a program.
+    pub browser: String,
+    /// Whether it is offered for a link.
+    #[serde(default = "shown")]
+    pub show: bool,
+    /// Whether it opens links in a private window, where it has them.
+    #[serde(default)]
+    pub private: bool,
+}
+
+/// A browser is offered unless its entry says otherwise.
+fn shown() -> bool {
+    true
+}
+
+/// # Links
+/// Which browser opens a link in a message.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "links", order = 480)]
+pub struct Links {
+    /// # Open links with
+    /// Which browser a link in a message opens in: `ask` shows yours beside
+    /// the link, `last` is the one you used last, `system` the one your
+    /// system opens links with, and anything else names one. A link whose
+    /// text names another site than it goes to always asks.
+    #[setting(restricted, identifies = true, tags = ["privacy"], keywords = ["browser", "link", "url", "tor browser", "mullvad", "firefox", "chrome", "ask"], order = 10)]
+    pub open_with: OpenLinksWith,
+    /// # Leave Tor or a proxy without asking
+    /// Only Tor Browser keeps a link on Tor, and no browser uses the
+    /// account's proxy: any other shows the site your real address. Kyubi
+    /// asks before that happens, unless you allow it here.
+    #[setting(restricted, safe = "variants", tags = ["privacy"], keywords = ["browser", "link", "tor", "proxy", "address", "ask", "warning"], order = 20)]
+    pub leave_unasked: LeaveUnasked,
+    /// # Browsers
+    /// The browsers offered for a link, in this order. Browsers Kyubi finds
+    /// and you have not listed come after them.
+    #[setting(max_scope = "profile", restricted, tags = ["privacy"], keywords = ["browser", "link", "order", "hide", "private window", "incognito", "tor browser", "mullvad"], order = 30)]
+    pub browsers: Vec<LinkBrowser>,
 }
 
 /// # Privacy
@@ -984,6 +2383,82 @@ pub struct Privacy {
     /// set in the account manager's rename dialog is not kept here.
     #[setting(max_scope = "account", identifies = true, tags = ["privacy"], keywords = ["device", "session", "display name"])]
     pub device_name: String,
+
+    /// # Expect a VPN
+    /// This account should only be seen through a VPN on this computer, or
+    /// through a proxy. When its homeserver last saw it from a network that
+    /// is not known to sell a VPN or hosting, the privacy dashboard warns
+    /// you. It means nothing for an account over Tor, and changes how
+    /// nothing connects.
+    #[setting(max_scope = "account", tags = ["privacy", "network"], keywords = ["vpn", "home", "address", "ip", "leak", "provider"])]
+    pub expect_vpn: bool,
+}
+
+/// Where Kyubi keeps the keys of what it stores on this computer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyStorage {
+    /// In the system's keyring, which opens when you log in. Where there is
+    /// none, a passphrase.
+    #[default]
+    Keyring,
+    /// Behind a passphrase, which Kyubi asks for each time it starts.
+    Passphrase,
+}
+
+/// # Security
+/// How Kyubi keeps what it stores here from others who use or find this
+/// computer.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "privacy.at_rest", order = 645)]
+pub struct AtRest {
+    /// # Keys of a new installation
+    /// Where Kyubi keeps its keys when it starts without any accounts: in
+    /// the system's keyring, or behind a passphrase. Where there are
+    /// accounts already, this changes nothing; "Protect Kyubi with a
+    /// passphrase" and "Stop asking for the passphrase" move their keys.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["password", "passphrase", "keyring", "keychain", "encryption"])]
+    pub key_storage: KeyStorage,
+    /// # Lock after
+    /// Lock Kyubi after this many minutes without a key, a click or a
+    /// pointer movement in one of its windows. 0 is never. A locked Kyubi
+    /// receives no messages. Locking needs a passphrase.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["lock", "idle", "timeout", "passphrase"])]
+    pub auto_lock_minutes: u32,
+    /// # Lock with the screen
+    /// Lock Kyubi when the system locks its screen. A locked Kyubi receives
+    /// no messages. Locking needs a passphrase.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["lock", "screen", "passphrase"])]
+    pub lock_on_screen_lock: bool,
+    /// # Lock before sleep
+    /// Lock Kyubi when the computer goes to sleep, so that no key stays in
+    /// its memory meanwhile. Locking needs a passphrase.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["lock", "sleep", "suspend", "hibernate", "passphrase"])]
+    pub lock_on_sleep: bool,
+}
+
+impl Default for AtRest {
+    fn default() -> Self {
+        Self {
+            key_storage: KeyStorage::Keyring,
+            auto_lock_minutes: 0,
+            lock_on_screen_lock: false,
+            lock_on_sleep: true,
+        }
+    }
+}
+
+/// # Log files
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "privacy.logs", order = 650)]
+pub struct Logs {
+    /// # Write log files
+    /// Keep Kyubi's log in encrypted files too, the newest ten of up to
+    /// 8 MB each. They hold what the log view shows with names and
+    /// addresses replaced. `kyubi logs` reads them. Off, the log is only in
+    /// memory and gone when Kyubi quits.
+    #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["log", "debug", "file", "disk"])]
+    pub to_file: bool,
 }
 
 /// When media and avatars load without a click. Variants are listed from the
@@ -992,6 +2467,7 @@ pub struct Privacy {
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
 )]
 #[serde(rename_all = "kebab-case")]
+#[schemars(transform = crate::schema::off_last)]
 pub enum MediaAutoload {
     /// Never load media until you click it.
     Never,
@@ -1009,6 +2485,7 @@ pub enum MediaAutoload {
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
 )]
 #[serde(rename_all = "kebab-case")]
+#[schemars(transform = crate::schema::off_last)]
 pub enum CheckOwnMedia {
     /// Never look.
     Never,
@@ -1070,15 +2547,67 @@ impl Default for Media {
     }
 }
 
+/// Who learns how far you have read. Variants are listed from the safest to
+/// the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum SendReceipts {
+    /// Nobody. Kyubi keeps it on this computer alone. Other apps of your
+    /// account, and the notifications on your phone, keep showing the
+    /// messages as unread.
+    None,
+    /// Your homeserver, which tells the other apps of your account.
+    #[default]
+    Private,
+    /// Everyone in the room, and your homeserver.
+    Public,
+}
+
+/// Where your homeserver may be asked for what a link names. Variants are
+/// listed from the safest, the one that asks for nothing.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum LinkLookUp {
+    /// Never ask. A link shows what is on this computer.
+    Never,
+    /// Ask for links in messages that are not encrypted, which your
+    /// homeserver can read anyway.
+    #[default]
+    Unencrypted,
+    /// Ask for links in encrypted messages too. Your homeserver then learns
+    /// that one of them links to what is asked for.
+    Always,
+}
+
+/// # Tooltips of links
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "privacy.tooltips", order = 606)]
+pub struct Tooltips {
+    /// # Load what a link names
+    /// While the pointer rests on a link to a message, Kyubi shows the
+    /// message, and on a link to a person their name and picture. What is on
+    /// this computer is always shown. For what is not, Kyubi can ask your
+    /// homeserver, which then knows that you looked. Without that, a click
+    /// still opens the link.
+    #[setting(safe = "variants", sync = "default", tags = ["privacy", "network"], keywords = ["links", "tooltip", "hover", "preview", "permalink", "matrix.to"])]
+    pub look_up: LinkLookUp,
+}
+
 /// # Read receipts
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "privacy.receipts", order = 610)]
 pub struct Receipts {
-    /// # Send public read receipts
-    /// Send public read receipts, which tell everyone in the room how far
-    /// you have read. Off, Kyubi sends private receipts only.
-    #[setting(safe = false, sync = "default", tags = ["privacy"], keywords = ["read", "seen"])]
-    pub public: bool,
+    /// # Send read receipts
+    /// Who learns how far you have read. With `none`, nothing is sent and
+    /// rooms still become read in Kyubi on this computer. `private` tells
+    /// your homeserver, so that your other apps show the messages as read,
+    /// and `public` tells everyone in the room too.
+    #[setting(safe = "variants", sync = "default", tags = ["privacy"], keywords = ["read", "seen", "unread", "public"])]
+    pub send: SendReceipts,
 }
 
 /// # Typing notices
@@ -1105,6 +2634,27 @@ pub enum Unstrippable {
     /// Ask before sending it as it is.
     #[default]
     Ask,
+}
+
+/// What a file is called when it is sent (D583). Variants are listed from the
+/// safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum FilenameMode {
+    /// By its type, such as `image.jpg`. Files of one type all have the same
+    /// name.
+    #[default]
+    Neutral,
+    /// A random name for each send, such as `3f9c07d2a41be856.jpg`.
+    Random,
+    /// The start of the SHA-256 hash of the file as it is sent. Whoever sees
+    /// two copies can tell that they are the same file, in two rooms or from
+    /// two accounts. A random name does not show that.
+    Hash,
+    /// The name it has on your computer.
+    Original,
 }
 
 /// When the pre-send review panel appears for an attachment. Variants are
@@ -1278,13 +2828,12 @@ pub struct Attachments {
     #[setting(safe = false, tags = ["privacy"], keywords = ["quality", "resolution", "re-encode"])]
     pub original_quality: bool,
 
-    /// # Keep file names
-    /// Send a file under the name it has on your computer. Off, Kyubi names
-    /// it by its type, such as `image.jpg`, because names often hold the
-    /// time, the language or the app that made the file. The review panel's
-    /// toggle changes it for one file.
-    #[setting(safe = false, tags = ["privacy"], keywords = ["file name", "filename", "name"])]
-    pub keep_filenames: bool,
+    /// # File names
+    /// What a file you send is called. Its own name often holds the time,
+    /// the language or the app that made it. The review's choice changes it
+    /// for one file.
+    #[setting(safe = "variants", tags = ["privacy"], keywords = ["file name", "filename", "name", "hash", "random"])]
+    pub filename_mode: FilenameMode,
 
     /// # When metadata cannot be removed
     /// What happens to a file whose metadata Kyubi cannot remove. A narrower
@@ -1312,33 +2861,22 @@ pub struct Attachments {
     /// whatever this says.
     #[setting(max_scope = "room", tags = ["privacy"], keywords = ["quality", "jpeg", "compression"])]
     pub jpeg_quality: JpegQuality,
-
-    /// # ffmpeg
-    /// The ffmpeg program Kyubi runs to convert HEIC and AVIF images and to
-    /// remove the metadata of videos, as a full path, or `none` for never.
-    /// Empty, Kyubi offers an `ffmpeg` it finds on your `PATH` and asks you
-    /// once to approve its path. Never used for accounts that use Tor. Not
-    /// applied yet: Kyubi runs no ffmpeg, whatever this says.
-    #[setting(max_scope = "application", restricted, tags = ["privacy"], keywords = ["ffmpeg", "heic", "avif", "video"])]
-    pub ffmpeg_path: String,
 }
 
 impl Default for Attachments {
     /// Metadata removed, images re-encoded, neutral names, `ask` for what
     /// cannot be removed, the review for every file, a long edge of 2048
-    /// pixels at JPEG quality 85 (D85) and no ffmpeg path, which is the empty
-    /// text
+    /// pixels at JPEG quality 85 (D85)
     /// ([privacy-and-security.md, Defaults](../../../docs/privacy-and-security.md#defaults)).
     fn default() -> Self {
         Self {
             strip: true,
             original_quality: false,
-            keep_filenames: false,
+            filename_mode: FilenameMode::Neutral,
             unstrippable: Unstrippable::Ask,
             review: AttachmentReview::Always,
             max_dimension: MaxDimension::default(),
             jpeg_quality: JpegQuality::default(),
-            ffmpeg_path: String::new(),
         }
     }
 }
@@ -1417,15 +2955,40 @@ pub struct Timing {
     /// it starts or stops. 0 is no wait.
     #[setting(max_scope = "application", tags = ["privacy"], keywords = ["delay", "startup", "linking", "accounts"])]
     pub startup_delay_max_secs: u32,
+    /// # Profiles that never run together
+    /// Groups of profiles, such as `[["work", "home"]]`, by the names of
+    /// their folders. Kyubi never connects two of a group at the same time:
+    /// it asks before it disconnects the other, and waits a random time
+    /// before it connects the one you chose.
+    ///
+    /// Whoever sees both profiles still sees that one goes when the other
+    /// comes, and what both do over weeks. Kyubi keeps no record of when a
+    /// profile ran, so nothing waits after Kyubi was restarted.
+    #[setting(max_scope = "application", tags = ["privacy", "network"], keywords = ["profile", "linking", "together", "same time", "exclusive", "separate"])]
+    pub apart: Vec<Vec<String>>,
+    /// # Shortest wait between such profiles
+    /// The least number of minutes between the end of a profile and the
+    /// start of another that never runs together with it. Each wait is drawn
+    /// at random between this and the longest one.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["profile", "linking", "wait", "minutes"])]
+    pub apart_min_minutes: u32,
+    /// # Longest wait between such profiles
+    /// The greatest number of minutes between the two.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["profile", "linking", "wait", "minutes"])]
+    pub apart_max_minutes: u32,
 }
 
 impl Default for Timing {
     /// No delays within a profile (D134); 30 seconds where they are on
-    /// (D11).
+    /// (D11). No profiles are kept apart, and those that are wait between 5
+    /// and 30 minutes for each other (D596).
     fn default() -> Self {
         Self {
             within_profile: false,
             startup_delay_max_secs: 30,
+            apart: Vec::new(),
+            apart_min_minutes: 5,
+            apart_max_minutes: 30,
         }
     }
 }
@@ -1492,6 +3055,27 @@ pub enum SendTo {
     AllDevices,
 }
 
+/// What happens when somebody whose space invitation shared older messages
+/// ahead joins one of those rooms, and lacks the keys to messages written
+/// since. Variants are listed from the one that shares the least to the one
+/// that shares the most by itself.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum ShareAfterJoin {
+    /// Nothing is shared, and nothing is said.
+    Never,
+    /// A notice in the room asks you.
+    #[default]
+    Ask,
+    /// The keys go when you next write in the room.
+    WithMyNextMessage,
+    /// The keys go as soon as they join. That tells them, and the
+    /// homeserver, that you are online.
+    WhenTheyJoin,
+}
+
 /// # Encryption
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "encryption", order = 690)]
@@ -1522,6 +3106,29 @@ pub struct Encryption {
     /// change applies to accounts added or started after it.
     #[setting(max_scope = "account", merge = "tighten-only", safe = "variants", tags = ["security"], keywords = ["trust", "cross-signing", "devices", "encrypt", "send"])]
     pub send_to: SendTo,
+
+    /// # Messages written after a space invitation
+    /// An invitation to a space can share the older messages of its rooms
+    /// ahead. If more is written there before the person joins, they lack
+    /// the keys to it. This is what the invitation starts with; you can
+    /// choose something else on each one.
+    #[setting(max_scope = "account", safe = "variants", tags = ["security", "privacy"], keywords = ["invite", "space", "history", "share", "older messages", "keys", "join"])]
+    pub share_after_join: ShareAfterJoin,
+}
+
+/// # Labs
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "labs", order = 950)]
+pub struct Labs {
+    /// # Encrypt room names and topics
+    /// Offer to encrypt a room's name, topic and pinned messages as its
+    /// messages are, when you create a room and in its Manage view
+    /// (MSC4362, an unfinished proposal). It can't be undone for a room, and
+    /// in most other Matrix apps such a room has no name. Off, nothing
+    /// offers it. Rooms that have it already are shown and kept as they are
+    /// either way.
+    #[setting(max_scope = "account", keywords = ["experiment", "encryption", "state", "name", "topic", "msc4362"])]
+    pub encrypted_state: bool,
 }
 
 /// # Key pool
@@ -1561,6 +3168,21 @@ pub enum DefaultPolicy {
     Proxy,
 }
 
+/// How a TLS connection agrees on its key. Variants are listed from the
+/// safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyExchange {
+    /// Post-quantum with every server that supports it, and one of the older
+    /// methods with the others.
+    #[default]
+    PostQuantum,
+    /// Never post-quantum. A connection then starts with a shorter message.
+    Classical,
+}
+
 /// # Network
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "network", order = 800)]
@@ -1578,6 +3200,17 @@ pub struct Network {
     /// with. On Tails and Whonix the form starts with the system's own Tor.
     #[setting(max_scope = "profile", tags = ["network", "privacy"], keywords = ["tor", "proxy", "socks", "direct", "login"])]
     pub default_policy: DefaultPolicy,
+
+    /// # Key exchange of connections
+    /// How the encrypted connection to a homeserver agrees on its key.
+    /// Post-quantum keeps traffic that someone records today safe from
+    /// computers that break the older methods later. Choose classical only if
+    /// a server cannot be reached otherwise, because an old device on the way
+    /// cannot take the longer first message. A login uses a new value at
+    /// once. This is about the connection only: the end-to-end encryption of
+    /// messages stays as it is.
+    #[setting(max_scope = "account", safe = "variants", tags = ["network", "privacy", "security"], keywords = ["post-quantum", "quantum", "tls", "ml-kem", "kyber", "fingerprint", "https", "encryption"])]
+    pub key_exchange: KeyExchange,
 }
 
 /// # Direct connections
@@ -1725,6 +3358,55 @@ pub enum DirectLevel {
     Same,
 }
 
+/// What a message that addresses everyone in a room counts as (D506).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RoomMentions {
+    /// A mention of you.
+    #[default]
+    Mention,
+    /// A message like any other.
+    Message,
+}
+
+/// What Kyubi's icon in the taskbar or the dock shows of the unread messages
+/// that notify (D830).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum IconBadge {
+    /// How many there are.
+    #[default]
+    Number,
+    /// A dot while there are any.
+    Dot,
+    /// Nothing.
+    Off,
+}
+
+/// Which profiles the number on the icon is of (D830).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum IconBadgeProfiles {
+    /// Every connected profile, also in the background.
+    #[default]
+    Active,
+    /// The profile the window shows.
+    Shown,
+}
+
+/// How Kyubi's icon asks for attention (D831).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum IconFlash {
+    /// Until you open Kyubi.
+    UntilOpened,
+    /// A few flashes.
+    #[default]
+    Brief,
+    /// Not at all.
+    Off,
+}
+
 /// # Notifications
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "notifications", order = 450)]
@@ -1749,6 +3431,13 @@ pub struct Notifications {
     /// whose level is `mute` they are silent.
     #[setting(max_scope = "account", keywords = ["level", "direct", "dm", "mentions", "all messages", "mute"])]
     pub direct_level: DirectLevel,
+    /// # What `@room` counts as
+    /// What a message with `@room`, which addresses everyone in the room,
+    /// counts as: a `mention`, or a `message` like any other, which notifies
+    /// only where all messages do. A message that mentions you as well, or
+    /// has one of your keywords, counts as a mention either way.
+    #[setting(max_scope = "room", keywords = ["@room", "everyone", "here", "mentions", "level", "badge"])]
+    pub room_mentions: RoomMentions,
     /// # Notification content
     /// What a notification shows: `generic` ("New message" and the
     /// account), `sender` (the sender's name as well) or `full` (the message
@@ -1783,6 +3472,12 @@ pub struct Notifications {
     /// Notify for messages that another of your accounts here sent.
     #[setting(keywords = ["own", "accounts", "self"])]
     pub from_own_accounts: bool,
+    /// # Notify for messages on screen
+    /// Notify also for a message that you can see already: its room or thread
+    /// is open at the newest message in the window you are in, and you used
+    /// Kyubi in the last five minutes.
+    #[setting(max_scope = "account", keywords = ["visible", "open", "focused", "reading", "active", "screen"])]
+    pub when_on_screen: bool,
     /// # Quiet hours
     /// Show no desktop notification during the hours and days set below, by
     /// this computer's clock. Unread marks stay as they are.
@@ -1807,6 +3502,25 @@ pub struct Notifications {
     /// Days that are quiet from midnight to midnight, such as a weekend.
     #[setting(keywords = ["quiet", "days", "weekend", "whole day"])]
     pub quiet_whole_days: BTreeSet<QuietDay>,
+    /// # Badge on the taskbar icon
+    /// What Kyubi's icon in the taskbar or the dock shows while unread
+    /// messages that notify wait: their `number`, a `dot`, or nothing. Quiet
+    /// hours and "Do not disturb" leave it as it is. Not every desktop can
+    /// show one; the window's title always has the number.
+    #[setting(max_scope = "application", keywords = ["badge", "taskbar", "dock", "icon", "count", "counter", "unread", "number"])]
+    pub badge: IconBadge,
+    /// # Profiles the badge counts
+    /// Which profiles the badge and the window's title count: every
+    /// connected one (`active`), or only the one the window shows
+    /// (`shown`).
+    #[setting(max_scope = "application", keywords = ["badge", "taskbar", "dock", "icon", "total", "profiles", "accounts"])]
+    pub badge_profiles: IconBadgeProfiles,
+    /// # Flash the taskbar icon
+    /// Flash Kyubi's icon when a notification is shown while you are in
+    /// another program: a few times, or until you open Kyubi. Linux desktops
+    /// mark the icon in their own way, the same for both.
+    #[setting(max_scope = "application", keywords = ["flash", "blink", "bounce", "attention", "urgent", "taskbar", "dock", "icon"])]
+    pub flash: IconFlash,
 }
 
 impl Default for Notifications {
@@ -1815,17 +3529,22 @@ impl Default for Notifications {
             enabled: true,
             level: NotifyLevel::Mentions,
             direct_level: DirectLevel::All,
+            room_mentions: RoomMentions::Mention,
             content: NotifyContent::Generic,
             show_encrypted_text: true,
             show_room: false,
             images: false,
             show_account: true,
             from_own_accounts: false,
+            when_on_screen: false,
             quiet_hours: false,
             quiet_from: QuietTime("22:00".to_owned()),
             quiet_to: QuietTime("08:00".to_owned()),
             quiet_days: BTreeSet::from(QuietDay::ALL),
             quiet_whole_days: BTreeSet::new(),
+            badge: IconBadge::Number,
+            badge_profiles: IconBadgeProfiles::Active,
+            flash: IconFlash::Brief,
         }
     }
 }

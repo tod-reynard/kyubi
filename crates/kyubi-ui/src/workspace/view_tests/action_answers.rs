@@ -212,6 +212,48 @@ fn a_modules_text_is_a_refusal(cx: &mut TestAppContext) {
     );
 }
 
+/// A refusal is drawn as its reason alone, which begins as a sentence does,
+/// unless its first word is typed somewhere as it stands. Every other text
+/// is drawn as it is;
+/// a screen reader gets the whole text (`status_bar.rs`).
+#[test]
+fn a_refusal_is_drawn_as_a_sentence() {
+    for (line, drawn) in [
+        (
+            StatusLine::from("Refused: write the message first"),
+            "Write the message first",
+        ),
+        (
+            StatusLine::from("Refused: élan is no room"),
+            "Élan is no room",
+        ),
+        (
+            StatusLine::from("Refused: 8 files are being saved already"),
+            "8 files are being saved already",
+        ),
+        (
+            StatusLine::from("Refused: /topic: it has no text"),
+            "/topic: it has no text",
+        ),
+        (
+            StatusLine::from("Refused: log.filter was not set"),
+            "log.filter was not set",
+        ),
+        (StatusLine::from("Refused"), "Refused"),
+        (
+            StatusLine::refused("Poll not sent: polls are off here"),
+            "Poll not sent: polls are off here",
+        ),
+        (
+            StatusLine::failed("Refused: by the homeserver"),
+            "Refused: by the homeserver",
+        ),
+        (StatusLine::from("source copied"), "source copied"),
+    ] {
+        assert_eq!(line.drawn(), drawn, "{line:?}");
+    }
+}
+
 /// Which texts are refusals: those that start with "Refused", and the few
 /// that say so themselves. It pins the literal the shell compares with
 /// (D88, proposed), no shorter and no longer, and so what Q331 asks about:
@@ -219,7 +261,7 @@ fn a_modules_text_is_a_refusal(cx: &mut TestAppContext) {
 #[test]
 fn a_text_is_a_refusal_by_its_first_word() {
     for (line, refusal) in [
-        (StatusLine::from("Refused: no message selected"), true),
+        (StatusLine::from("Refused: select a message first"), true),
         (StatusLine::from("Refused"), true),
         (StatusLine::from("Refuse: no message selected"), false),
         (StatusLine::from("refused: no message selected"), false),

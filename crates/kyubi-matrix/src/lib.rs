@@ -17,6 +17,8 @@
 //!   (D180);
 //! - [`markdown_file`]: a received Markdown file as HTML, within bounds, for
 //!   the same sanitizer (D571);
+//! - [`networks`]: which country and network an address belongs to, from
+//!   tables that ship with kyubi (D980);
 //! - [`room`]: the invite without MSC4268's history share (Q70);
 //! - [`typed_links`]: the links typed as plain text (D266, D269).
 //!
@@ -27,11 +29,13 @@
 #![warn(clippy::expect_used, clippy::indexing_slicing)]
 
 pub mod account;
+pub mod fault;
 pub mod html;
 pub mod key_pool;
 pub mod log_events;
 pub mod markdown;
 pub mod markdown_file;
+pub mod networks;
 pub mod reason;
 pub mod room;
 pub mod storage;

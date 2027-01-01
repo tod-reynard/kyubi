@@ -57,11 +57,9 @@ use kyubi_feature_api::gate::{
 };
 use kyubi_feature_api::hooks::AccountHooks;
 use kyubi_feature_api::host::{self, HeldSend, HostRequest, PanelPlace};
-use kyubi_feature_api::keys::KeyBindingSpec;
+use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec, Layer};
 use kyubi_feature_api::render::{ContentKind, RendererKey, RendererRegistry};
-use kyubi_feature_api::{
-    FeatureModule, ItemName, ModuleId, ModuleInfo, feature_flag, register_module,
-};
+use kyubi_feature_api::{FeatureModule, ItemName, ModuleId, ModuleInfo, register_module};
 use kyubi_matrix::account::actor::{AccountHandle, Command, SendError};
 use kyubi_matrix::account::poll_start::AnswerRef;
 use kyubi_matrix::account::polls::{
@@ -70,31 +68,16 @@ use kyubi_matrix::account::polls::{
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::SettingGroup;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-/// The module's ID: it names `features.polls` and the `polls::` action
+/// The module's ID: it names the `polls::` action
 /// namespace.
 pub const ID: ModuleId = ModuleId::new("polls");
 
 /// The module.
 #[derive(Clone, Copy, Debug)]
 pub struct Polls;
-
-// `features.polls`: on by default, as MSC3381 passed FCP (Maturity
-// `Accepted`) and D49 ships it on in the first release; configuration.md
-// registers it as room scope, `replace`.
-feature_flag! {
-    pub static POLLS_FLAG: polls {
-        title: "Polls",
-        description: "Create, answer and end polls (MSC3381). When off, a poll somebody sends shows as text, without its results or a way to vote.",
-        default: true,
-        merge: Replace,
-        restricted: false,
-        tags: [],
-    }
-}
 
 static INFO: ModuleInfo = ModuleInfo {
     title: "Polls",
@@ -149,8 +132,6 @@ static EVENT_TYPES: [EventTypeSpec; 3] = [
         role: EventRole::Aggregation,
     },
 ];
-
-static SETTINGS: [&SettingGroup; 1] = [&POLLS_FLAG];
 
 /// Vote in a poll: toggle one answer of the poll in row `row` of the
 /// panel's timeline or thread, or of its selected row. The ballot sent is
@@ -539,35 +520,63 @@ fn register<A: Action + Clone>(
     );
 }
 
-/// The default bindings (ui-and-keyboard.md, `TimelineEvent`), on the
-/// selected row of a timeline or thread panel: `space v 1` to `space v 9`
-/// toggle that answer of the selected poll, and `space v e` ends it. Answer
-/// IDs are random, so a binding names an answer by its number; a poll's
-/// later answers take their buttons, the palette or `kyubi-ctl do`.
-static BINDINGS: [KeyBindingSpec; 10] = [
-    vote_key("space v 1", r#"{"number":1}"#),
-    vote_key("space v 2", r#"{"number":2}"#),
-    vote_key("space v 3", r#"{"number":3}"#),
-    vote_key("space v 4", r#"{"number":4}"#),
-    vote_key("space v 5", r#"{"number":5}"#),
-    vote_key("space v 6", r#"{"number":6}"#),
-    vote_key("space v 7", r#"{"number":7}"#),
-    vote_key("space v 8", r#"{"number":8}"#),
-    vote_key("space v 9", r#"{"number":9}"#),
-    KeyBindingSpec {
-        context: BOUND_IN,
-        keystrokes: "space v e",
-        action: "polls::End",
-        args: None,
-    },
-];
-
 /// Where the bindings hold: a timeline or thread panel, outside its
 /// composer.
 const BOUND_IN: &str = "(Timeline || ThreadPanel) && !Input";
 
-const fn vote_key(keystrokes: &'static str, args: &'static str) -> KeyBindingSpec {
+/// The keys of a poll after each lead, in the keymaps that have the lead:
+/// `1` to `9` for its answers and `e` to end it.
+macro_rules! poll_keys {
+    ($($layer:ident $lead:literal),+ $(,)?) => {
+        [$(
+            vote_key(Layer::$layer, concat!($lead, " 1"), r#"{"number":1}"#),
+            vote_key(Layer::$layer, concat!($lead, " 2"), r#"{"number":2}"#),
+            vote_key(Layer::$layer, concat!($lead, " 3"), r#"{"number":3}"#),
+            vote_key(Layer::$layer, concat!($lead, " 4"), r#"{"number":4}"#),
+            vote_key(Layer::$layer, concat!($lead, " 5"), r#"{"number":5}"#),
+            vote_key(Layer::$layer, concat!($lead, " 6"), r#"{"number":6}"#),
+            vote_key(Layer::$layer, concat!($lead, " 7"), r#"{"number":7}"#),
+            vote_key(Layer::$layer, concat!($lead, " 8"), r#"{"number":8}"#),
+            vote_key(Layer::$layer, concat!($lead, " 9"), r#"{"number":9}"#),
+            KeyBindingSpec {
+                layer: Layer::$layer,
+                context: BOUND_IN,
+                keystrokes: concat!($lead, " e"),
+                action: "polls::End",
+                args: None,
+            },
+        )+]
+    };
+}
+
+/// The default bindings (ui-and-keyboard.md, `TimelineEvent`), on the
+/// selected row of a timeline or thread panel: `v 1` to `v 9` toggle that
+/// answer of the selected poll, and `v e` ends it. In the `vim` preset, where
+/// `v` selects text, `space v` leads (D564), and the `standard` preset, which
+/// has no sequence (D568), leaves both to the buttons and the palette.
+/// Answer IDs are random, so a
+/// binding names an answer by its number; a poll's later answers take their
+/// buttons, the palette or `kyubi-ctl do`.
+static BINDINGS: [KeyBindingSpec; 20] = poll_keys![
+    Kyubi "v",
+    Vim "space v",
+];
+
+/// Their leads, for the which-key overlay.
+static KEY_GROUPS: [KeyGroupSpec; 2] = [
+    KeyGroupSpec {
+        keystrokes: "v",
+        name: "Vote",
+    },
+    KeyGroupSpec {
+        keystrokes: "space v",
+        name: "Vote",
+    },
+];
+
+const fn vote_key(layer: Layer, keystrokes: &'static str, args: &'static str) -> KeyBindingSpec {
     KeyBindingSpec {
+        layer,
         context: BOUND_IN,
         keystrokes,
         action: "polls::Vote",
@@ -690,12 +699,12 @@ impl FeatureModule for Polls {
         &BINDINGS
     }
 
-    fn composer_commands(&self) -> &'static [SlashCommand] {
-        &COMMANDS
+    fn key_groups(&self) -> &'static [KeyGroupSpec] {
+        &KEY_GROUPS
     }
 
-    fn settings(&self) -> &'static [&'static SettingGroup] {
-        &SETTINGS
+    fn composer_commands(&self) -> &'static [SlashCommand] {
+        &COMMANDS
     }
 
     fn account_hooks(&self) -> Option<&dyn AccountHooks> {

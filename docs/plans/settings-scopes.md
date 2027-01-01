@@ -3,7 +3,7 @@
 Status: **accepted in outline** on 2026-12-21 as D145 and D146
 ([decision records](../architecture.md#decision-records)), with Q420 and
 Q421 answered; the details those records list as proposed are proposed.
-Researched the same day at master ce5895f. Nothing of it is built. It
+Researched the same day at master dfdc606. Nothing of it is built. It
 covers where a setting may be set and where the values of a single room
 are stored. The settings editor's look, search and widgets are separate
 work. D134, which makes profiles the boundary between accounts that must
@@ -99,7 +99,7 @@ Nothing is `application` because only one value has been needed so far.
 
 | Setting | Proposed | Why, and what it needs |
 |---|---|---|
-| `appearance.mode`, `.focus_border`, `.expand_palette`, `.emoji` | `profile` | A window has one profile. Two open windows need Q424 |
+| `appearance.mode`, `.focus_mark`, `.expand_palette`, `.emoji` | `profile` | A window has one profile. Two open windows need Q424 |
 | `appearance.identity_colours.*` (32) | `profile` | As above |
 | `network.require_tor` | `profile` | It is `tighten-only`: "all profiles" on cannot be turned off by a profile, and a profile can require Tor for its own accounts. Resolved for each account at launch, not once for all; a value that does not resolve stops the launch, as before |
 | `network.direct.ipv4_only` | `account` | The network policy it refines is per account. Never a room or space |
@@ -109,7 +109,7 @@ Nothing is `application` because only one value has been needed so far.
 | `keymap.preset` | `profile`, later | GPUI has one keymap per process. [keybindings-and-actions.md](keybindings-and-actions.md) already designs scoped bindings through an opaque key-context tag; this waits for it |
 | `log.filter` | stays | One log per process |
 | `network.tor.detect_environment` | stays | A fact about the machine, read before any account |
-| `privacy.attachments.ffmpeg_path` | stays | The path of a program on this machine, approved once |
+| `privacy.attachments.ffmpeg_path` | stays | The path of a program on this machine, approved once. Removed on 2026-12-26 (D852) |
 | `privacy.timing.startup_delay_max_secs` | stays | Under D134 it bounds the delays between profiles, which no profile may lower |
 | `window.default_profile` | stays | Chooses the profile; D134 replaces it with `application.start_profile` |
 

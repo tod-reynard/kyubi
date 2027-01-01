@@ -16,32 +16,38 @@ use kyubi_core::moderation::{self, Act, ActQuestion, History, Own, Refusal, Room
 use kyubi_core::room_tree::SpaceChildren;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::members::{
-    Member, MembersCommand, MembersEvent, Membership, Power, Role,
+    Member, MembersCommand, MembersEvent, Membership, Power, Rest, Role,
 };
 use kyubi_matrix::account::moderation::{
     Answer, Batch, Failure, ModerationCommand, ModerationEvent, Pair, Stop,
 };
+use kyubi_matrix::account::read_only::HeldBack;
+use kyubi_matrix::account::resend_state::Resent;
 use kyubi_matrix::account::room_admin::{
     EditAnswer, LevelName, Levels, MemberServer, Question, RoomAdmin, RoomChange, RoomEdit,
     RoomEvent, Servers,
 };
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
+use kyubi_matrix::account::topic::Topic;
 use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
+use tokio::sync::mpsc::UnboundedSender;
 
 use super::super::acting::{Target, Wanted};
-use super::super::context_menu_tests::{click, drawn};
+use super::super::context_menu_tests::{click, drawn, right_click};
+use super::super::create_join_tests::with_labs;
 use super::super::manage::{Line, actions as manage};
 use super::super::members::actions as members;
+use super::super::one_place_tests::only_when_asked;
 use super::super::{PanelKind, Workspace};
 use super::navigator::entry;
-use super::workspace;
+use super::{workspace, workspace_of};
 use crate::snapshot::{ManageLineSnap, ModelSnap};
 use crate::workspace::ActingSnap;
 
 /// What the fake account heard.
 #[derive(Default)]
-struct Heard {
+pub(super) struct Heard {
     /// Rooms followed and no longer followed.
     followed: Vec<String>,
     /// The acts the user agreed to.
@@ -51,9 +57,13 @@ struct Heard {
     /// Edits asked about, and edits to be made.
     checked: Vec<Vec<RoomChange>>,
     edited: Vec<Vec<RoomChange>>,
+    /// The rooms whose encrypted state is sent again.
+    resent: Vec<u64>,
     /// Whether nothing is answered: what came is kept in `held`.
     hold: bool,
     held: Vec<(Stop, Channel)>,
+    /// Whether a member's changed identity holds back what is encrypted.
+    identity: bool,
 }
 
 /// What an answer that was held back would go through.
@@ -133,7 +143,13 @@ impl AccountHandle for Moderating {
                 ..
             } => {
                 for (at, change) in changes.iter().enumerate() {
-                    let _sent = answers.send((at, answer(change, dry)));
+                    let held = heard.identity && change.edit == RoomEdit::EncryptState;
+                    let answer = if held {
+                        EditAnswer::Failed(Failure::HeldBack(HeldBack::IdentityBroken))
+                    } else {
+                        answer(change, dry)
+                    };
+                    let _sent = answers.send((at, answer));
                 }
                 if dry {
                     heard.checked.push(changes);
@@ -141,7 +157,20 @@ impl AccountHandle for Moderating {
                     heard.edited.push(changes);
                 }
             }
-            ModerationCommand::Person { .. } | ModerationCommand::Rights { .. } => {}
+            ModerationCommand::ResendState { room, done, .. } => {
+                heard.resent.push(room.0);
+                let _sent = done.send(Ok(Resent {
+                    sent: 2,
+                    ..Resent::default()
+                }));
+            }
+            ModerationCommand::Own { .. }
+            | ModerationCommand::FindMessages { .. }
+            | ModerationCommand::DeleteMessages { .. }
+            | ModerationCommand::Person { .. }
+            | ModerationCommand::Rights { .. }
+            | ModerationCommand::FollowSeveral { .. }
+            | ModerationCommand::EditSeveral { .. } => {}
         }
         Ok(())
     }
@@ -175,10 +204,12 @@ fn judged(act: Act, pair: &Pair) -> Answer {
 }
 
 /// What the actor answers to `change`: a public room and a server shut out
-/// are asked about first, and a topic does not come through.
+/// are asked about first, and so is encryption of the name, after which one
+/// setting is left. A topic does not come through.
 fn answer(change: &RoomChange, dry: bool) -> EditAnswer {
     let question = match &change.edit {
         RoomEdit::Join(JoinRule::Public, _) => Some(Question::Setting(Warning::AnyoneJoins)),
+        RoomEdit::EncryptState => Some(Question::Setting(Warning::CannotUndo)),
         RoomEdit::Servers(edit) if !edit.deny_add.is_empty() => Some(Question::Servers {
             room: change.room,
             names: vec!["spam.example.org".to_owned()],
@@ -189,12 +220,19 @@ fn answer(change: &RoomChange, dry: bool) -> EditAnswer {
         Some(question) if change.agreed.as_ref() != Some(&question) => EditAnswer::Asks(question),
         _ if dry => EditAnswer::Ready,
         _ if matches!(change.edit, RoomEdit::Topic(_)) => EditAnswer::Failed(Failure::NotAllowed),
+        _ if change.edit == RoomEdit::EncryptState => EditAnswer::StateLeft(Ok(Resent {
+            sent: 1,
+            not_allowed: 1,
+            ..Resent::default()
+        })),
         _ => EditAnswer::Done,
     }
 }
 
 /// A workspace with room 1's timeline open through the fake account.
-fn open(cx: &mut TestAppContext) -> (Entity<Workspace>, Arc<Mutex<Heard>>, &mut VisualTestContext) {
+pub(super) fn open(
+    cx: &mut TestAppContext,
+) -> (Entity<Workspace>, Arc<Mutex<Heard>>, &mut VisualTestContext) {
     let heard = Arc::<Mutex<Heard>>::default();
     let handle: Arc<dyn AccountHandle> = Arc::new(Moderating {
         acct: AcctId::new_random(),
@@ -212,13 +250,13 @@ fn hear<T>(heard: &Mutex<Heard>, f: impl FnOnce(&Heard) -> T) -> T {
     f(&heard.lock().expect("no thread panicked with it"))
 }
 
-fn press(cx: &mut VisualTestContext, keys: &str) {
+pub(super) fn press(cx: &mut VisualTestContext, keys: &str) {
     cx.simulate_keystrokes(keys);
     cx.run_until_parked();
 }
 
 /// Person `user`, with power level `level`.
-fn person(user: u64, level: i64) -> Member {
+pub(super) fn person(user: u64, level: i64) -> Member {
     Member {
         user: UserKey(user),
         display_name: Some(format!("Person {user}")),
@@ -250,6 +288,7 @@ fn open_members(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
                 person(4, 0),
                 person(5, 0),
             ]),
+            rest: Rest::Nothing,
             rights: None,
         };
         ws.members_event(0, list, cx);
@@ -257,7 +296,10 @@ fn open_members(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn question(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<ActingSnap> {
+pub(super) fn question(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Option<ActingSnap> {
     cx.update(|_, cx| workspace.read(cx).snapshot(cx).acting)
 }
 
@@ -270,7 +312,7 @@ fn answers(question: &ActingSnap) -> Vec<(u64, Option<&'static str>)> {
         .collect()
 }
 
-/// `x` marks members and `shift-b` bans all of them in one question, which
+/// `x` ticks members and `shift-b` bans all of them in one question, which
 /// says who cannot be banned. Nothing is sent until the user agrees; then
 /// only those are who can be, with the reason typed, and whoever it did not
 /// work for stays listed to try again.
@@ -278,7 +320,6 @@ fn answers(question: &ActingSnap) -> Vec<(u64, Option<&'static str>)> {
 fn several_people_are_banned_in_one_question(cx: &mut TestAppContext) {
     let (workspace, heard, cx) = open(cx);
     open_members(&workspace, cx);
-    // The selection starts on the first line and goes on with each mark.
     cx.dispatch_action(members::MarkAll);
     cx.run_until_parked();
     let marked = |cx: &mut VisualTestContext| {
@@ -296,14 +337,16 @@ fn several_people_are_banned_in_one_question(cx: &mut TestAppContext) {
     };
     assert_eq!(marked(cx), [2, 3, 4, 5]);
     cx.dispatch_action(members::ClearMarks);
-    // A click with `shift` marks from the selection to there, either way.
+    // A click with `shift` ticks from the selection to there, either way, and
+    // the next one draws the same range anew.
     cx.dispatch_action(members::Select { member: 4 });
     cx.dispatch_action(members::MarkTo { member: 5 });
     cx.run_until_parked();
     assert_eq!(marked(cx), [4, 5]);
     cx.dispatch_action(members::MarkTo { member: 2 });
     cx.run_until_parked();
-    assert_eq!(marked(cx), [2, 3, 4, 5]);
+    assert_eq!(marked(cx), [2, 3, 4]);
+    cx.dispatch_action(members::MarkMember { member: 5 });
     press(cx, "shift-b");
     let asked = question(&workspace, cx).expect("the user is asked first");
     assert_eq!((asked.act, asked.stage, asked.going), ("ban", "asked", 3));
@@ -415,6 +458,7 @@ fn act_on(
         act,
         targets: people.iter().map(target).collect(),
         reason: String::new(),
+        answers: false,
         pattern: false,
         yes,
         choose: false,
@@ -432,6 +476,7 @@ fn people(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, users: &[u6
         let list = MembersEvent::List {
             room: RoomKey(1),
             outcome: Ok(list),
+            rest: Rest::Nothing,
             rights: None,
         };
         ws.members_event(0, list, cx);
@@ -439,22 +484,24 @@ fn people(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, users: &[u6
     cx.run_until_parked();
 }
 
-/// Marks whose people all left the list are not swapped for the selected
-/// member: the next act is refused once, and says why.
+/// Ticks whose people all left the list are not swapped for the selected
+/// member: an act is refused, however often, until the user chooses again.
 #[gpui::test]
 fn marks_that_went_act_on_nobody(cx: &mut TestAppContext) {
     let (workspace, _heard, cx) = open(cx);
     open_members(&workspace, cx);
     cx.dispatch_action(members::MarkMember { member: 3 });
     cx.dispatch_action(members::MarkMember { member: 4 });
-    // The selection goes on to a fifth, whom nobody marked.
+    // The selection goes on to a fifth, whom nobody ticked.
     press(cx, "j j j j");
     people(&workspace, cx, &[2, 4, 5]);
     people(&workspace, cx, &[2, 5]);
     press(cx, "shift-b");
     assert!(question(&workspace, cx).is_none(), "nobody chose anyone");
     press(cx, "shift-b");
-    let asked = question(&workspace, cx).expect("the selected member, now that it was said");
+    assert!(question(&workspace, cx).is_none(), "nor by asking twice");
+    press(cx, "k j shift-b");
+    let asked = question(&workspace, cx).expect("whom the user has chosen since");
     assert_eq!(asked.listed.len(), 1);
     press(cx, "n");
     // One that is left is still whom the act is about.
@@ -463,7 +510,7 @@ fn marks_that_went_act_on_nobody(cx: &mut TestAppContext) {
     cx.run_until_parked();
     people(&workspace, cx, &[5]);
     press(cx, "shift-b");
-    let asked = question(&workspace, cx).expect("one of the marked is there");
+    let asked = question(&workspace, cx).expect("one of the ticked is there");
     assert_eq!(answers(&asked).first().map(|(user, _)| *user), Some(5));
 }
 
@@ -496,10 +543,7 @@ fn a_run_can_be_seen_and_stopped(cx: &mut TestAppContext) {
     act_on(&workspace, cx, Act::Unban, &[3], false);
     assert!(question(&workspace, cx).is_none(), "one needs no question");
     act_on(&workspace, cx, Act::Unban, &[4], false);
-    let run = question(&workspace, cx).expect("what is under way is shown");
-    assert_eq!(answers(&run), [(3, None)]);
-    press(cx, "escape");
-    assert_eq!(stopped(&heard), [true]);
+    assert_eq!(stopped(&heard), [false, false], "each goes on by itself");
 }
 
 /// A question closed, or asked again, while the account still looks has it
@@ -576,6 +620,69 @@ fn a_text_that_is_no_level_gives_none(cx: &mut TestAppContext) {
     assert_eq!((asked.level, asked.going), (Some(50), 1));
 }
 
+/// A member's menu says what role they have, at *Change role* where the
+/// account may change it and as a line of its own where not; and the question
+/// marks the role they have now among the choices, or says it beside them
+/// where it is none of those (D443).
+#[gpui::test]
+fn the_role_somebody_has_is_said_where_it_is_changed(cx: &mut TestAppContext) {
+    let (workspace, _heard, cx) = open(cx);
+    cx.dispatch_action(members::OpenMembers);
+    cx.run_until_parked();
+    let list = |cx: &mut VisualTestContext, rights| {
+        let list = MembersEvent::List {
+            room: RoomKey(1),
+            outcome: Ok(vec![person(2, 50), person(3, 30)]),
+            rest: Rest::Nothing,
+            rights,
+        };
+        workspace.update(cx, |ws, cx| ws.members_event(0, list, cx));
+        cx.run_until_parked();
+    };
+    let tree = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, _| window.debug_a11y_tree_json())
+            .expect("the tree is there")
+    };
+    // Without the room's levels no role can be told from another.
+    list(cx, None);
+    let at = drawn(cx, "kyubi.panel.", ".member.2");
+    right_click(cx, at);
+    let read = tree(cx);
+    assert!(!read.contains("Role: ") && !read.contains("Change role"));
+    press(cx, "escape");
+    for (rights, said) in [
+        (
+            super::commands::ordinary(),
+            "Role: Moderator, power level 50",
+        ),
+        (
+            super::commands::rights(),
+            "Change role (now: Moderator, power level 50)",
+        ),
+    ] {
+        list(cx, Some(rights));
+        let at = drawn(cx, "kyubi.panel.", ".member.2");
+        right_click(cx, at);
+        let read = tree(cx);
+        assert!(read.contains(said), "{said}");
+        assert_eq!(read.contains("Change role"), said.starts_with("Change"));
+        press(cx, "escape");
+    }
+    press(cx, "shift-r");
+    assert!(question(&workspace, cx).is_some());
+    let read = tree(cx);
+    assert!(read.contains("Moderator, power level 50, the role now"));
+    assert!(!read.contains("Now: "));
+    press(cx, "escape");
+
+    cx.dispatch_action(members::Select { member: 3 });
+    press(cx, "shift-r");
+    let read = tree(cx);
+    assert!(!read.contains("the role now"));
+    assert!(read.contains("Now: Power level 30"));
+}
+
 /// The rooms of a space are taken in by one switch, and left out again.
 #[gpui::test]
 fn a_ban_from_a_space_takes_in_its_rooms(cx: &mut TestAppContext) {
@@ -605,17 +712,21 @@ fn a_ban_from_a_space_takes_in_its_rooms(cx: &mut TestAppContext) {
 
 /// What room 1 is set to: the account is an administrator with level
 /// `own`, two servers have people there and one is shut out.
-fn room(own: i64) -> RoomAdmin {
+pub(super) fn room(own: i64) -> RoomAdmin {
     let server = |name: &str, members, own| MemberServer {
         name: name.to_owned(),
         members,
-        power: moderation::Power::Level(0),
+        creators: 0,
+        admins: 0,
+        moderators: 0,
         own,
     };
     RoomAdmin {
         space: false,
         name: Some("Garden".to_owned()),
-        topic: Some("Plants".to_owned()),
+        topic: Topic::plain("Plants"),
+        sealed: None,
+        state_encrypted: false,
         now: RoomNow {
             encrypted: false,
             join: JoinRule::Invite,
@@ -724,7 +835,7 @@ fn deliver(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, admin: Roo
     cx.run_until_parked();
 }
 
-fn open_manage(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, own: i64) {
+pub(super) fn open_manage(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, own: i64) {
     cx.dispatch_action(manage::Open);
     cx.run_until_parked();
     deliver(workspace, cx, room(own));
@@ -855,6 +966,106 @@ fn an_edit_elsewhere_keeps_the_changes_made_here(cx: &mut TestAppContext) {
     let view = managed(&workspace, cx);
     assert_eq!((view.changes, view.problems), (0, 0));
     assert_eq!(view.line("topic").value, "6 chars");
+}
+
+/// The name and the topic can be encrypted where `labs.encrypted_state` says
+/// so: with the messages, after a question, and not back (D1093). What could
+/// not be sent encrypted is said.
+#[gpui::test]
+fn the_name_of_a_room_is_encrypted_after_a_question(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = open(cx);
+    open_manage(&workspace, cx, 100);
+    let view = managed(&workspace, cx);
+    assert!(view.lines.iter().all(|l| l.line != "encrypt_state"));
+
+    with_labs(&workspace, cx);
+    deliver(&workspace, cx, room(100));
+    let at = managed(&workspace, cx).at("encrypt_state");
+    select(cx, at);
+    press(cx, "enter");
+    let view = managed(&workspace, cx);
+    assert_eq!(view.line("encrypt_state").value, "on");
+    assert_eq!(view.line("encrypt").value, "on", "its messages with it");
+    select(cx, view.at("encrypt"));
+    press(cx, "enter");
+    let view = managed(&workspace, cx);
+    assert_eq!(view.line("encrypt_state").value, "off", "not without them");
+    assert_eq!(view.changes, 0);
+
+    select(cx, at);
+    press(cx, "enter ctrl-s");
+    let view = managed(&workspace, cx);
+    assert_eq!((view.saving, view.questions.len()), (Some("asked"), 1));
+    press(cx, "y");
+    hear(&heard, |h| {
+        let sent = h.edited.first().expect("the user agreed");
+        let edits: Vec<_> = sent.iter().map(|change| &change.edit).collect();
+        assert_eq!(edits, [&RoomEdit::EncryptState], "one event does both");
+    });
+    let view = managed(&workspace, cx);
+    assert_eq!((view.saving, view.changes, view.problems), (None, 0, 1));
+}
+
+/// While a member's changed identity would hold the name back, encrypting it
+/// asks nothing and changes nothing, and the view says what to do first
+/// (D1144).
+#[gpui::test]
+fn encrypting_the_name_waits_for_a_changed_identity(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = open(cx);
+    open_manage(&workspace, cx, 100);
+    with_labs(&workspace, cx);
+    heard.lock().expect("no thread panicked with it").identity = true;
+    for (encrypted, first) in [
+        (false, "Encrypt the messages alone first"),
+        (true, "in the bar over the room's composer"),
+    ] {
+        let mut now = room(100);
+        now.now.encrypted = encrypted;
+        deliver(&workspace, cx, now);
+        let at = managed(&workspace, cx).at("encrypt_state");
+        select(cx, at);
+        if !encrypted {
+            press(cx, "enter");
+        }
+        press(cx, "ctrl-s");
+        let view = managed(&workspace, cx);
+        assert_eq!((view.saving, view.changes, view.problems), (None, 1, 1));
+        let said = workspace.read_with(cx, |ws, _| ws.manage.said());
+        assert!(said.contains("is not turned on"), "{said}");
+        assert!(said.contains(first), "{said}");
+    }
+    assert!(hear(&heard, |h| h.edited.is_empty()), "nothing was sent");
+}
+
+/// A room whose name is encrypted says so whatever the setting is, does not
+/// turn it off, and sends it again by key, by button and by command (D1094).
+#[gpui::test]
+fn an_encrypted_name_is_sent_again(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = open(cx);
+    open_manage(&workspace, cx, 100);
+    press(cx, "s");
+    assert!(
+        hear(&heard, |h| h.resent.is_empty()),
+        "nothing is encrypted"
+    );
+
+    let mut now = room(100);
+    now.now.encrypted = true;
+    now.state_encrypted = true;
+    deliver(&workspace, cx, now);
+    let at = managed(&workspace, cx).at("encrypt_state");
+    select(cx, at);
+    press(cx, "enter");
+    let view = managed(&workspace, cx);
+    assert_eq!(view.line("encrypt_state").value, "on");
+    assert_eq!(view.changes, 0, "it stays on");
+    press(cx, "s");
+    assert_eq!(hear(&heard, |h| h.resent.clone()), [1]);
+    let said = workspace.read_with(cx, |ws, _| ws.notice.clone());
+    assert!(said.is_some_and(|said| said.contains("Sent 2 settings")));
+    let button = drawn(cx, "kyubi.panel.manage.", "encrypt_state.resend");
+    click(cx, button);
+    assert_eq!(hear(&heard, |h| h.resent.clone()), [1, 1]);
 }
 
 /// Someone without the power sees the same view and changes nothing.
@@ -1013,6 +1224,171 @@ fn a_change_keeps_the_manage_view_open(cx: &mut TestAppContext) {
     let view = managed(&workspace, cx);
     assert!(view.line("topic").changed, "the field has the keys");
     assert!(!previewed(cx));
+}
+
+/// Where only asking makes a tab, changes that are not saved wait while a
+/// room takes the view's place, and a view of the room opened again goes on
+/// with them. Its fields are the new panel's.
+#[gpui::test]
+fn changes_wait_for_the_next_manage_view(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (workspace, _heard, cx) = open(cx);
+    cx.dispatch_action(crate::actions::OpenNavigator);
+    manage_again(&workspace, cx);
+    let first = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let at = drawn(cx, "kyubi.panel.manage.", ".topic.field");
+    click(cx, at);
+    cx.simulate_input("x");
+    let at = drawn(cx, "kyubi.panel.manage.", ".encrypt.toggle");
+    click(cx, at);
+    assert_eq!(managed(&workspace, cx).changes, 2);
+
+    look_elsewhere(&workspace, cx);
+    let views = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let panels = ws.layout.panels().into_iter();
+            panels
+                .filter(|p| matches!(ws.panel_kind(*p), PanelKind::Manage(..)))
+                .count()
+        })
+    };
+    assert_eq!(views(cx), 0, "no tab was made of it");
+
+    manage_again(&workspace, cx);
+    let now = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    assert_ne!(now, first);
+    let view = managed(&workspace, cx);
+    assert_eq!(view.changes, 2);
+    assert!(view.line("topic").changed && view.line("encrypt").changed);
+    let start = format!("kyubi.panel.manage.{}.", now.raw());
+    let at = drawn(cx, &start, ".topic.field");
+    click(cx, at);
+    cx.simulate_keystrokes("backspace");
+    cx.run_until_parked();
+    let view = managed(&workspace, cx);
+    assert!(
+        !view.line("topic").changed,
+        "the new panel hears its fields"
+    );
+
+    cx.dispatch_action(crate::actions::Close);
+    cx.run_until_parked();
+    manage_again(&workspace, cx);
+    let view = managed(&workspace, cx);
+    assert_eq!(view.changes, 0, "closed by the user, so dropped");
+}
+
+/// Opens the Manage view of room 1, and has the account say what it is set
+/// to.
+fn manage_again(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_manage(0, RoomKey(1), window, cx);
+    });
+    cx.run_until_parked();
+    deliver(workspace, cx, room(100));
+}
+
+/// Goes to another room, which takes a preview's place.
+fn look_elsewhere(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.preview_room(0, RoomKey(2), true, window, cx);
+    });
+    cx.run_until_parked();
+}
+
+/// A save goes on while its view makes way: what it did is no change any
+/// more in the view opened next, whether that opens before the answer or
+/// after it, and what it did not do still is one.
+#[gpui::test]
+fn a_save_ends_in_the_next_manage_view(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (workspace, heard, cx) = open(cx);
+    cx.dispatch_action(crate::actions::OpenNavigator);
+    for before in [true, false] {
+        manage_again(&workspace, cx);
+        let at = managed(&workspace, cx).at("encrypt");
+        select(cx, at);
+        press(cx, "enter");
+        let at = managed(&workspace, cx).at("level.invite");
+        select(cx, at);
+        press(cx, "l");
+        assert_eq!(managed(&workspace, cx).changes, 2);
+        // The look goes through, and the save itself waits.
+        heard.lock().expect("nobody panicked").hold = true;
+        press(cx, "ctrl-s");
+        answer_held(&heard, cx, &[EditAnswer::Ready, EditAnswer::Ready]);
+        assert_eq!(managed(&workspace, cx).saving, Some("saving"));
+
+        look_elsewhere(&workspace, cx);
+        let done = [EditAnswer::Done, EditAnswer::Failed(Failure::NotAllowed)];
+        if before {
+            manage_again(&workspace, cx);
+            assert_eq!(managed(&workspace, cx).saving, Some("saving"));
+            answer_held(&heard, cx, &done);
+        } else {
+            answer_held(&heard, cx, &done);
+            manage_again(&workspace, cx);
+        }
+        let view = managed(&workspace, cx);
+        assert_eq!((view.saving, view.changes), (None, 1), "{before}");
+        heard.lock().expect("nobody panicked").hold = false;
+        cx.dispatch_action(crate::actions::Close);
+        cx.run_until_parked();
+    }
+}
+
+/// Answers the changes that are held back, in their order.
+fn answer_held(heard: &Mutex<Heard>, cx: &mut VisualTestContext, answers: &[EditAnswer]) {
+    let held = heard.lock().expect("nobody panicked").held.pop();
+    let (_, channel) = held.expect("the account was asked");
+    let to = channel
+        .downcast::<UnboundedSender<(usize, EditAnswer)>>()
+        .expect("changes were asked about");
+    for answer in answers.iter().cloned().enumerate() {
+        let _sent = to.send(answer);
+    }
+    drop(to);
+    cx.run_until_parked();
+}
+
+/// Another account in the same room gets nothing of the changes that wait,
+/// and an account that is removed takes its own with it.
+#[gpui::test]
+fn changes_wait_for_their_own_account(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let handles = (0..2).map(|_| {
+        let handle: Arc<dyn AccountHandle> = Arc::new(Moderating {
+            acct: AcctId::new_random(),
+            heard: Arc::default(),
+        });
+        handle
+    });
+    let (workspace, cx) = workspace_of(cx, handles.collect());
+    cx.dispatch_action(crate::actions::OpenNavigator);
+    manage_again(&workspace, cx);
+    let at = managed(&workspace, cx).at("encrypt");
+    select(cx, at);
+    press(cx, "enter");
+    assert_eq!(managed(&workspace, cx).changes, 1);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_manage(1, RoomKey(1), window, cx);
+    });
+    cx.run_until_parked();
+    workspace.update(cx, |ws, cx| {
+        let event = RoomEvent {
+            room: RoomKey(1),
+            outcome: Ok(Box::new(room(100))),
+        };
+        ws.manage_event(1, ModerationEvent::Room(event), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(managed(&workspace, cx).changes, 0);
+    workspace.update(cx, |ws, cx| {
+        assert!(ws.manage.waits_in(0, RoomKey(1)));
+        ws.account_removed(0, cx);
+        assert!(!ws.manage.waits_in(0, RoomKey(1)));
+    });
 }
 
 /// What is drawn stays where it is as a server's name is typed, so that the
@@ -1175,7 +1551,7 @@ fn a_name_with_a_line_break_is_no_change(cx: &mut TestAppContext) {
     open_manage(&workspace, cx, 100);
     let mut now = room(100);
     now.name = Some("Kitchen\n\tgarden".to_owned());
-    now.topic = Some("Plants\r\nand\ttools".to_owned());
+    now.topic = Topic::plain("Plants\r\nand\ttools");
     deliver(&workspace, cx, now);
     assert_eq!(managed(&workspace, cx).changes, 0);
     let mut now = room(100);

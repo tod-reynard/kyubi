@@ -150,7 +150,7 @@ reference, and this block is its summary.
 // kyubi-feature-api
 pub trait FeatureModule: Send + Sync + 'static {
     /// Stable snake_case identifier: "threads", "polls", "image_packs".
-    /// It names the flag setting (`features.<id>`), the action namespace
+    /// It names an experiment's switch (`labs.<id>`), the action namespace
     /// (`<id>::Name`) and the settings prefix (`<id>.`).
     fn id(&self) -> ModuleId;
 
@@ -307,10 +307,11 @@ implementing D10.
 
 ```rust
 move |ev: &AnySyncTimelineEvent, rules: &RoomVersionRules| {
-    default_event_filter(ev, rules)              // 1. what the SDK shows anyway
-        || kyubi_core::timeline::admits(         // 2 and 3, decided in the core
-               &EventFacts::from(ev),            // kind, type string, msgtype
-               &claims)                          // Item types of modules active here
+    !joined(ev, rules)                           // the SDK gives it no row
+        && (default_event_filter(ev, rules)      // 1. what the SDK shows anyway
+            || kyubi_core::timeline::admits(     // 2 and 3, decided in the core
+                   &EventFacts::from(ev),        // kind, type string, msgtype
+                   &claims))                     // Item types of modules active here
 }
 ```
 
@@ -352,7 +353,16 @@ edits, responses and ends, beacon updates, RTC declines), it applies the
 aggregation whatever the filter returned
 ([state_transaction.rs L564–L577](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-ui/src/timeline/controller/state_transaction.rs#L564-L577);
 [event_handler.rs L668–L681](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-ui/src/timeline/event_handler.rs#L668-L681)).
-Those types need no deny entry. The deny list covers the ruma-known
+Those types need no deny entry. The answer still counts for more than
+the row: the SDK takes a yes for "this event has a row" and draws the
+readers whose receipt stands on it there. While term 3 admitted
+reactions and edits, whoever reacted to a message, or had read an edit,
+stood at no message at all (B1000, 2026-12-25). So the closure first
+answers no for every event the SDK joins onto another item
+(`kyubi_matrix::account::filter::joined`, read from the SDK's
+`TimelineAction`), before any term, and their readers stand at the last
+message before. A type the SDK joins is never an item, so a module
+cannot claim one either. The deny list covers the ruma-known
 message-like types that would otherwise become `Other` items although
 they are protocol traffic. The classification below is from ruma-events
 0.36.0's message-like event table
@@ -361,7 +371,7 @@ they are protocol traffic. The classification below is from ruma-events
 | Class | Types | Handling |
 |---|---|---|
 | Shown by the SDK | `m.room.message` with a known `msgtype`, `m.sticker`, `org.matrix.msc3381.poll.start`, `m.call.invite`, `m.rtc.notification`, `m.room.encrypted` | term 1 |
-| Aggregated by the SDK | `m.reaction`, `m.room.redaction`, message edits, `org.matrix.msc3381.poll.response`/`.end`, `m.beacon`, `m.rtc.decline` | no item, whatever the filter says |
+| Aggregated by the SDK | `m.reaction`, `m.room.redaction`, message edits, `org.matrix.msc3381.poll.response`/`.end`, `m.beacon`, `m.rtc.decline` | no item, whatever the filter says. A message that was deleted keeps its item, redacted, and `timeline.show_deleted_messages` says whether it is drawn ([D1033](architecture.md#decision-records)) |
 | Protocol, denied | `m.key.verification.{ready,start,cancel,accept,key,mac,done}`, `m.call.{answer,hangup,candidates,negotiate,reject,select_answer,sdp_stream_metadata_changed}` and its `org.matrix.call.` alias, `m.call.notify` (deprecated for `m.rtc.notification`), `m.encrypted` (MSC3956), stable `m.poll.response`/`m.poll.end`, and every `EventRole::Aggregation` type a compiled module declares, active or not | never an item |
 | Fallback | stable `m.poll.start` when `polls` is inactive; extensible-event types `m.message`, `m.emote`, `m.file`, `m.image`, `m.audio`, `m.video`, `m.voice`, `m.location` and their unstable names; `m.room.message` with an unknown `msgtype`; every type ruma does not know | term 3 |
 
@@ -572,6 +582,7 @@ JSON that runs without a window.
 
 ```rust
 pub struct KeyBindingSpec {
+    pub layer: Layer,              // Every, Kyubi, Standard or Vim
     pub context: &'static str,     // predicate: "Composer"
     pub keystrokes: &'static str,  // "secondary-shift-p"
     pub action: &'static str,      // "polls::Create"
@@ -584,6 +595,11 @@ core defaults, then module defaults, then the user keymap, and the user
 keymap wins. They are loaded with the fallible `KeyBinding::load`, which
 resolves `secondary-` per OS
 ([research/gpui.md §3](research/gpui.md#3-actions-keybindings-dispatch-tree-keymaps-v)).
+Each binding names the keymaps that have it (`Layer`, since 2026-12-25,
+[D564](architecture.md#decision-records)): every one, the `kyubi` preset
+without Vim keys, the `standard` preset, or the Vim keys. A sequence
+that starts with `space` is the Vim keys' alone. `Modules::for_keys`
+leaves the others out before the startup check and again at install.
 Fragments are installed for every compiled-in module, whatever its flag
 (built 2026-12-03): a flag that is off closes the module's gate in every
 context its value reaches, so its handlers are absent there, and a flag
@@ -628,19 +644,18 @@ closed for the context being edited. Built (2026-12-03) for an account's
 editor, by the account-level resolution; the window's and a profile's
 editors have no single context to mark. *Built, 2026-12-13:* the
 settings of a module whose maturity is `Experimental` are listed after
-every other, in a group under "Experimental" (no linked module is
-`Experimental` yet), and a key a module lists in
+every other, in a group under "Labs" (D651; the bots module, since
+2026-12-25), and a key a module lists in
 `FeatureModule::start_settings`, read when an account's client is built,
 carries the note "Takes effect at the account's next start"; the threads
-module lists `features.threads` and `threads.subscriptions`. The panel,
-its selection and its snapshot take the same order (`kyubi-ui`'s
-`settings_editor::view`).
+module lists `threads.subscriptions`. The panel, its selection and its
+snapshot take the same order (`kyubi-ui`'s `settings_editor::view`).
 
 Rules. Status: **proposed**.
 
 - Every key a module owns starts with `<id>.`, for example `threads.` or
-  `polls.`. The flag `features.<id>` is the only key outside that
-  prefix. The key names in this document are illustrative;
+  `polls.`. The switch of an experiment, `labs.<id>`, is the only key
+  outside that prefix. The key names in this document are illustrative;
   [configuration.md](configuration.md) fixes the naming convention.
 - The default `max_scope` is `room`. A module setting that would leak
   data when enabled, such as publishing location or joining a call, uses
@@ -669,25 +684,37 @@ Rules. Status: **proposed**.
 ### Composer slash commands
 
 The composer has commands of its own, and a feature module adds more
-([D460 to D463](architecture.md#decision-records); built 2026-12-23):
+([D460 to D469](architecture.md#decision-records); built 2026-12-23,
+`/calculate` and `/convert` 2026-12-25, `/delete`, `/whois`,
+`/sharehistory`, `/myroomnick` and `/myroomavatar` 2026-12-26):
 
 | Command | What it does | Flags |
 |---|---|---|
 | `/me`, `/notice` | send the message as an emote or a notice | |
 | `/plain`, `/markdown` | send it as typed or as Markdown, whatever `composer.markdown` says | |
 | `/spoiler` | hide the message until it is clicked | `-r`, `--reason` |
-| `/shrug`, `/tableflip`, `/unflip`, `/lenny` | put the face behind the message, or send it alone | |
+| `/paste` | send the text behind it as a file, or the clipboard's once it was looked at ([Long messages](ui-and-keyboard.md#long-messages)) | `-a`, `--as` (`md`, `txt` or another extension), `-c`, `--caption` |
+| `/shrug`, `/tableflip`, `/unflip`, `/lenny` | put the face behind the message, or send it alone; only where `composer.silly_commands` is on (D469) | |
 | `/join` | join rooms by address, and open the room where there is one | `-r`, `--reason`, `--via` (a server that knows the room, for a room ID), `-n`, `--dry-run`, `-y`, `--yes` |
+| `/knock` | ask to join a room that lets people in on request ([D740](architecture.md#decision-records)) | `-r`, `--reason` (or the reason at the end), `--via` (as for `/join`), `-y`, `--yes` |
 | `/leave`, `/part` | leave this room, or the rooms named | `-r`, `--reason`, `-n`, `--dry-run` |
 | `/msg`, `/dm`, `/query` | open the direct chat with a person, with the message in its composer | |
+| `/whois` | open somebody's profile, met or not | |
+| `/sharehistory` | let somebody in this room read its older encrypted messages ([D1100](architecture.md#decision-records)) | `-y`, `--yes` |
 | `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |
 | `/broadcast` (the broadcast module) | send one message to several rooms ([Sending to several rooms](#sending-to-several-rooms)) | `-g`, `--group`, `-s`, `--shown`, `-o`, `--open` |
 | `/invite` | invite people | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/ban`, `/unban` | ban people, or lift their ban | as `/kick` |
+| `/delete`, `/purge` | delete people's messages in the room | `-p`, `--past` (`30s`, `5m`, `2h`, `1d`), `-l`, `--last` (a number), `-a`, `--all`, `-t`, `--type`, and those of `/kick` |
 | `/op` | give people a role | `-l`, `--level` (`moderator`, if none is given, `admin` or a number), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/deop` | give people the power level everyone has | `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/topic`, `/roomname` | change what the room is about, or its name | `--clear`, `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/resendstate` | send this room's encrypted name, topic and other state again, for people who have no key to it (D1094) | |
+| `/myroomnick` | change one's own name in this room, for everyone in it | `--clear` (back to the account's own) |
+| `/myroomavatar` | choose one's own picture in this room, the same way | `--clear` |
+| `/calculate`, `/calc` | work out a sum, with units if there are any, and put the answer in the composer | |
+| `/convert` | convert an amount to another unit, the same way: `/convert 5 ft to m` | |
 
 `/msg` puts the message in the chat's composer and does not send it: the
 composer's own checks and its hint about encryption stand before a first
@@ -701,22 +728,46 @@ several words stands in quotation marks: `/leave -r "moving on"`. Behind
 `/leave` and `/join` it needs the flag, since plain text there is as
 often a mistyped room (D463).
 
+`/calculate` and `/convert` (since 2026-12-25,
+[D464, D465](architecture.md#decision-records)) send nothing: their
+answers stand in the completion menu while the sum is typed, and
+`enter`, `tab` or a click puts one in the composer in the command's
+place, as a draft (`kyubi-ui`'s `workspace/sums.rs`). `/convert 5 miles`
+alone offers the units people convert miles to. Neither knows
+currencies, whose rates a server would have to give.
+
 The commands about people take any number of them, each a mention or a
-whole user ID, and all but `/invite` and `/op` take patterns such as
-`@*:spam.example`. `--in`, any number of times, names the rooms to act
-in instead of this one; a space there stands for itself and the joined
-rooms in it, nested ones too. A pattern is held against the members of
-each room, read anew from the homeserver, and means those there is
-something to do to: not the account itself, nor for `/ban` whoever is
-banned already. The list then goes to the moderation question
-([D470](architecture.md#decision-records)), which decides what is asked
-and what `--yes` skips. `/deop` is refused where everyone's level
-differs between the rooms named. Whom the menu offers follows the
-command too: the banned for `/unban`, and the people of the room `--in`
-named last. `/topic` and `/roomname` change one room at once and list
-several first; there `--in` with a space means that space alone, since
-one name for all of its rooms is never meant. The draft of a command
-that could not be carried out stays in the composer.
+whole user ID, and all but `/invite` take patterns such as
+`@*:spam.example`, and `*` for everybody (D466). `--in`, any number of
+times, names the rooms to act in instead of this one; a space there
+stands for itself and the joined rooms in it, nested ones too. A pattern
+is held against the members of each room, read anew from the homeserver,
+and means those there is something to do to: not the account itself, nor
+for `/ban` whoever is banned already. The list then goes to the
+moderation question ([D470](architecture.md#decision-records)), which
+lists whom it is about and which `--yes` skips, for a pattern and a
+space as well; only what cannot be taken back is asked about all the
+same. `/deop` is refused where everyone's level differs between the
+rooms named. Whom the menu offers follows the command too: the banned
+for `/unban`, and the people of the room `--in` named last. `/topic` and
+`/roomname` change one room at once and list several first; there `--in`
+with a space means that space alone, since one name for all of its rooms
+is never meant. A topic is Markdown
+([D950](architecture.md#decision-records)). The draft of a command that
+could not be carried out stays in the composer.
+
+`/delete` (since 2026-12-26,
+[D467, D468](architecture.md#decision-records)) wants people and how far
+back: `/delete @spammer:example.org --past 2h`, `/delete * --last 20`.
+It reads the room back, counting along in the question, which then says
+whose messages go, how many and from when. `s` ends the reading early,
+`y` deletes, `b` puts the work in the tasks, where it can be paused,
+cancelled and tried again. `--dry-run` only shows the list.
+
+`/myroomnick` and `/myroomavatar` (since 2026-12-26,
+[D469](architecture.md#decision-records)) write the account's own member
+event of the room and nothing else. The picture comes from the file
+dialog and is cleaned before it is uploaded.
 
 A command is described by its table, which the core's reader
 ([verification.md §114](verification.md#114-the-command-language)), the
@@ -755,6 +806,120 @@ reported like an action name: a debug build refuses, a release build
 keeps the first); the composer's own names, aliases included, go to the
 check first. A command of a module that is inactive in the room is
 refused with "not available in this room", so the user learns why.
+
+### Commands of bots
+
+A bot describes its commands in the room, and the composer offers them
+([D920](architecture.md#decision-records),
+[MSC4391](https://github.com/matrix-org/matrix-spec-proposals/pull/4391);
+built 2026-12-25). The switch is `labs.bots`, off by default while the
+proposal is in review. The module `kyubi-feature-bots` holds the switch
+and the row of a command without a message; reading and sending are
+`kyubi-matrix`'s (`account/bots.rs`), and the composer's part is
+`kyubi-ui`'s (`workspace/bot_commands.rs`, `workspace/to_bot.rs`).
+
+- **In the menu** they stand below Kyubi's own, under the name of their
+  bot with a "Bot" tag. Typing `/` in a room asks the account for them.
+  It answers at once with what its store has, and asks the homeserver at
+  most every ten minutes, or half a minute after a request that failed.
+  Until the whole list was read, an unknown name is refused with the
+  hint that commands are still being read, or could not be. Bots that
+  the user ignores offer nothing, and of one bot at most 100 commands
+  are listed.
+- **Names.** A name that is Kyubi's own, an alias or a switched-off
+  module's included, is always Kyubi's. Such a command of a bot is typed
+  with the bot behind it: `/ban@gate`, or `/ban@gate:example.org` where
+  two bots share both the localpart and the command's name. The menu
+  writes the shortest form that means the command. A name that several
+  bots have is refused without one. `/Ban` alone is Kyubi's `/ban` too,
+  and is refused with a word on its case. A name or a localpart that
+  holds characters nobody sees hides the command.
+- **Parameters.** Optional ones are flags and come first, and required
+  ones follow in the bot's order: `/paint --days 3 red two boats`. A
+  boolean flag takes no value, unless the bot takes true where nothing
+  is given. More words than parameters go to the first list, or else to
+  a last free text. Quotation marks hold words together, and `--` before
+  the values ends the flags. Anything else there that looks like a flag
+  is refused.
+- **The line over the composer** says whom the command is for, marks the
+  parameter at the caret and shows what the bot says of it. The menu
+  offers fixed values, people at `@` and rooms at `#`.
+- **Sending.** The command goes to the bot with its values and, for
+  people, the draft as the message's text. The draft goes once the
+  command is queued. One that its bot asks to have without a message is
+  sent as an event of its own, and the status line says to which bot,
+  and that the room shows no message. A draft that answers a message is
+  refused. If the bot left the room meanwhile, or describes the command
+  in another way, nothing is sent and the draft stays.
+- **White space before a command** is a slip, as with Kyubi's own: the
+  draft is refused and not sent as a message, also while the list is
+  still being read.
+
+`kyubi-core::bot_command`
+([verification.md §160](verification.md#160-bot-commands)) decides which
+commands are offered, which one a name means, which parameter a word is
+for and which kind of value it is.
+
+### Buttons of bots
+
+A message may carry buttons
+([D921](architecture.md#decision-records),
+[MSC4604](https://github.com/matrix-org/matrix-spec-proposals/pull/4604);
+built 2026-12-26). They stand under the message where `labs.bots` is on.
+Reading them and answering a press are `kyubi-matrix`'s
+(`account/buttons.rs`); drawing them is `kyubi-ui`'s
+(`workspace/buttons.rs`), and so is the form for values
+(`workspace/button_form.rs`).
+
+- **Where.** In the timeline of a room and of a thread, under anybody's
+  message, up to 50 of them, in the bot's rows. A bot picks one of five
+  styles, which take their colours from the theme.
+- **What a button does** is in its tooltip and its label for screen
+  readers: "Sends /deploy to Helper as a message", the whole address, or
+  that it copies a text. One that does nothing is drawn as disabled, and
+  its tooltip says why: it is for other people, the room is read-only,
+  the last press is still on its way.
+- **A command** goes to whoever wrote the message, as a typed one does,
+  with a message that says which button was pressed. A bot may ask to
+  have it without one; then the status line says that an event was sent.
+  A message that is in a thread, or is shown in one, is answered in the
+  thread, whose settings then hold.
+- **A form** comes first where the command takes values, one field for
+  each. What the bot proposes stands in the fields. The form stays open
+  with what was typed if the command is refused.
+- **A link** is asked about as one in a message is, and only `https`,
+  `http` and Matrix links open. **A text to copy** is shown whole first,
+  each character that is not seen by its name.
+- **What was seen is what is pressed.** If the bot edited the message
+  since it was drawn, or since a menu with its buttons was opened, the
+  press is refused.
+- **A picture** on a button loads as a custom emoji does, by the room's
+  setting for previews ([D923](architecture.md#decision-records)); where
+  it may not load or fails, its emoji or a sign stands for it.
+
+`kyubi-core::bot_button`
+([verification.md §170](verification.md#170-bot-buttons)) decides which
+buttons are drawn and where, what a press does, which addresses open and
+what a form sends.
+
+### Marks of bots
+
+Where `labs.bots` is on, a bot has a "Bot" tag behind its name
+([D922](architecture.md#decision-records); built 2026-12-26,
+`kyubi-ui`'s `workspace/bot_marks.rs`).
+
+- **Who has it.** Whoever describes commands in the room, once Kyubi has
+  read them (when `/` is first typed there), and whoever wrote a message
+  with buttons that Kyubi loaded in the room or one of its threads. The
+  tooltip says so. Kyubi asks nothing for it and forgets it when it
+  quits.
+- **Where.** At the head of a message in a room or a thread, and in the
+  list of members. Screen readers hear "from a bot" with each message.
+- **While a bot types** the line above the composer says "Helper is
+  preparing a reply…". People are named first: "Ann is typing… · Helper
+  is preparing a reply…".
+- **Not built:** a mark that a bot sets itself in its profile, and one
+  for text that was generated, both step 4 of the [plan](plans/bots.md).
 
 ### Account lifecycle hooks
 
@@ -814,16 +979,15 @@ pub struct ServiceSpec {
 carries the account's `matrix_sdk::Client` clone, a stop signal
 (`stopping`, `stopped().await`) and `report(status)`, which sends a
 written-out status word to the UI as `AccountEvent::ServiceStatus`,
-which the Features view shows until the services stop (built
-2026-12-13). `kyubi-ui` keeps a word only while the core's
-`status_counts` says it counts (GT-15, built 2026-12-15): the event
-names no run, so a word of an earlier run that arrives after the
-services started again is taken as the new run's. On stop the actor
-signals and then aborts the task, so a service that never looks still
-ends. Services are per account, so they follow the *account-level*
-resolution: the flag resolved at account scope, plus the server tier.
-Room-level overrides do not start or stop them. The actor knows nothing
-about modules, so `kyubi-ui` sends it a
+which the Labs view shows until the services stop (built 2026-12-13).
+`kyubi-ui` keeps a word only while the core's `status_counts` says it
+counts (GT-15, built 2026-12-15): the event names no run, so a word of
+an earlier run that arrives after the services started again is taken as
+the new run's. On stop the actor signals and then aborts the task, so a
+service that never looks still ends. Services are per account, so they
+follow the *account-level* resolution: the flag resolved at account
+scope, plus the server tier. Room-level overrides do not start or stop
+them. The actor knows nothing about modules, so `kyubi-ui` sends it a
 `StartServices { module, specs }` command when a module's account-level
 resolution becomes active, and `StopServices { module }` when it becomes
 inactive. The actor runs the futures on tokio and cancels them on stop
@@ -848,13 +1012,13 @@ The work splits three ways:
   the room check is a `RoomPredicate` value, not a function the module
   supplies.
 - **The shell gathers the inputs.** `kyubi-ui` and the account actor
-  collect, for each context, the resolved `features.<id>` flag, the
-  server's spec versions and `unstable_features` flags, the
-  `/capabilities` response, the account's network policy, and the room's
-  version and state. They convert them from ruma and matrix-sdk types
-  into plain core types. For each third-party egress need they also
-  resolve the setting that switches it, which is the input
-  `kyubi-core::egress` needs ([Egress needs](#egress-needs)).
+  collect, for each context, the resolved `labs.<id>` flag, the server's
+  spec versions and `unstable_features` flags, the `/capabilities`
+  response, the account's network policy, and the room's version and
+  state. They convert them from ruma and matrix-sdk types into plain
+  core types. For each third-party egress need they also resolve the
+  setting that switches it, which is the input `kyubi-core::egress`
+  needs ([Egress needs](#egress-needs)).
 - **`kyubi-core` evaluates the gate** for that context and returns a
   `Resolution`. Its proof states that `active` holds exactly when every
   check passes, and that the tier follows the order below.
@@ -862,7 +1026,7 @@ The work splits three ways:
 ```rust
 // kyubi-feature-api: what a module declares
 pub struct Gate {
-    pub maturity: Maturity,               // default of features.<id>, unless the module must default off
+    pub maturity: Maturity,               // an experiment has the switch labs.<id>
     pub server: ServerRequirement,
     pub capability: Option<&'static str>, // "/capabilities" key, if any
     pub transport: TransportNeeds,        // HttpOnly | MediaOutsideHttp | Webview
@@ -910,7 +1074,7 @@ pub enum ServerTier { Spec, StableFlag, Unstable, Unsupported }
 pub struct Resolution {
     pub active: bool,
     pub tier: ServerTier,
-    pub reason: GateReason,   // shown in the Features diagnostics view
+    pub reason: GateReason,   // shown in the Labs view
 }
 
 pub fn resolve(gate: &CoreGate, flag: bool, server: &ServerFacts,
@@ -925,14 +1089,14 @@ are in [verification.md](verification.md#8-gate-evaluation), as
 specified on 2026-12-03; its `Tiered` names the version field `version`,
 because `spec` is a Verus keyword, and its `GateReason` carries the tier
 when the module is active. `kyubi-ui` calls `resolve` per (account,
-room) and caches the result. A Features diagnostics view lists account ×
-module with the `reason`, for example "unstable: org.matrix.msc4306
-advertised", or "inactive: account uses Tor and the module needs media
-outside HTTP". *Built, 2026-12-13* (`features::Open`, `space o f`;
-[ui-and-keyboard.md](ui-and-keyboard.md#features-view)): the
-account-level resolution only, its reason in words that name the
-`GateReason` variant and the tier but not the identifier advertised, and
-under each module its services' last `ServiceStatus` words.
+room) and caches the result. The Labs view lists account × module with
+the `reason`, for example "unstable: org.matrix.msc4306 advertised", or
+"inactive: account uses Tor and the module needs media outside HTTP".
+*Built, 2026-12-13* (`features::Open`, `space o f`;
+[ui-and-keyboard.md](ui-and-keyboard.md#labs-view)): the account-level
+resolution only, its reason in words that name the `GateReason` variant
+and the tier but not the identifier advertised, and under each module
+its services' last `ServiceStatus` words.
 
 ```mermaid
 flowchart TD
@@ -972,47 +1136,49 @@ cheap either way.
 
 ### Flag tier
 
-`features.<id>` is a boolean setting, a module's switch. The rule for it
-is [D650](architecture.md#decision-records):
+A module that is finished has no switch: it runs wherever its server and
+room let it. A module that is still an experiment has one, `labs.<id>`,
+a boolean setting that the editor lists under "Labs". The rule is
+[D651](architecture.md#decision-records):
 
-1. **Only a part Kyubi is whole without has one.** What other parts rest
-   on (finding one's way, the scopes settings go by, safety, encryption)
-   has no switch and runs wherever the server allows. Spaces is the one
-   such module: the navigator's tabs, a space's settings and a room's
-   home space rest on it.
-2. **Off is complete.** Where a switch is off nothing of the module is
+1. **An experiment is support for an MSC that is not final**, or one
+   that uses an identifier of kyubi's own (D23): its maturity is
+   `Experimental` in the table below.
+2. **It is off by default**, and its switch goes when the proposal is
+   accepted. A value that is left in a file is then an unknown key and
+   changes nothing.
+3. **Off is complete.** Where the switch is off nothing of the module is
    offered: no button, menu entry, palette entry, key, slash command or
-   completion. Nothing is sent or asked for on its behalf, and a list or
-   dialog of it that is open closes. This holds at once, or the
-   setting's description says when.
-3. **Off hides no content.** What somebody else sent stays, as one plain
+   completion. Nothing is sent or asked for on its behalf. This holds at
+   once, or the setting's description says when.
+4. **Off hides no content.** What somebody else sent stays, as one plain
    row that says what it is and that the feature is off here, also where
    `timeline.unsupported_events` is `hide`
    ([The generic fallback](#the-generic-fallback-and-view-source)).
-4. **A switch goes no narrower than its off can be kept.** A module that
+5. **A switch goes no narrower than its off can be kept.** A module that
    decides anything for the whole account, or is offered where no one
    room is in question, has max scope `account`.
-5. **Its description says what off means**, in a sentence that starts
+6. **Its description says what off means**, in a sentence that starts
    with "When off".
 
-A test over the linked modules holds the first, third and fifth
-(`crates/kyubi/src/features.rs`): it names the modules without a switch,
-so leaving one out is a decision and not a slip.
+A finished feature that somebody may have a good reason to turn off, or
+to turn off a part of, gets an ordinary setting under its own `<id>.`
+prefix that says what it does, such as `threads.subscriptions`. Reaching
+a third party is such a reason
+([below](#modules-that-reach-third-parties)).
 
-What off means for each module, as built 2026-12-23:
+A test over the linked modules (`crates/kyubi/src/features.rs`) holds
+that exactly the `Experimental` ones have a switch, that it is off, and
+the fourth and sixth rule.
 
-| Module | Switch | Where it is off |
-|---|---|---|
-| `spaces` | none | |
-| `threads` | per account | replies stand among the room's other messages with a link to the thread's first message, whose reply count is text and no button; no thread opens and none is listed. A thread panel that is open stays until it is closed. Unread counts and receipts follow at the account's next start |
-| `polls` | per room | a poll is its question and answers as text, tagged "Polls are off here"; none is begun, answered or ended |
-| `pins` | per room | no list, no button and no mark on a message; the room's notice that somebody changed the pinned messages stays |
-| `reporting` | per account | nothing offers to report, and an open report closes unsent |
-| `broadcast` | per room | nothing in the room begins such a message; the room can be chosen from another, and a message under way goes on |
+Where the bots module's switch, which each room can have its own way, is
+off, the bots' commands are not read, not listed in the menu and not
+sent, and no buttons stand under messages; a command without a message
+is a line that says they are off here.
 
-Each module that has a switch declares it with `kyubi-feature-api`'s
+Each experiment declares its switch with `kyubi-feature-api`'s
 `feature_flag!` macro, which registers a one-setting group with prefix
-`features`, max scope `room` unless `max_scope` names a wider one, the
+`labs`, max scope `room` unless `max_scope` names a wider one, the
 group's `feature` set to the module's ID, and the metadata
 `#[derive(Setting)]` gives a `bool` field, so the flag is a registered
 setting like any other (D9). As built (2026-12-03) the macro takes the
@@ -1021,13 +1187,13 @@ as the safe end), the restricted bit and the tags as written:
 
 ```rust
 kyubi_feature_api::feature_flag! {
-    pub static POLLS_FLAG: polls {
-        title: "Polls",
-        description: "Create, answer and end polls (MSC3381). When off, a poll somebody sends shows as text, without its results or a way to vote.",
-        default: true,
+    pub static FOO_FLAG: foo {
+        title: "Foo",
+        description: "Show and send foos (MSCNNNN, a proposal that may still change). When off, a foo somebody sends shows as text.",
+        default: false,
         merge: Replace,
         restricted: false,
-        tags: [],
+        tags: [Experimental],
     }
 }
 ```
@@ -1036,16 +1202,14 @@ That the written default and merge kind agree with the module's gate
 (its maturity, its transport and any third-party egress) is a check over
 plain data, so it is `kyubi-core`'s: `registry::check_declaration`
 (RG-10 in [verification.md](verification.md#29-registry-duplicates),
-verified 2026-12-05). The startup check does not call it yet
-([TODO.md](../TODO.md), the flag consistency check). The default comes
-from the module's `Maturity`, except for the modules below the table,
-whose flags default to off:
+verified 2026-12-05), which the startup check asks. Whether there is a
+flag comes from the module's `Maturity`:
 
-| Maturity | Meaning | Default of `features.<id>` |
+| Maturity | Meaning | `labs.<id>` |
 |---|---|---|
-| `Spec` | In a released spec version | on |
-| `Accepted` | FCP passed or merged, not yet released | on |
-| `Experimental` | In review, or kyubi-specific | off; shown under "Experimental" in settings |
+| `Spec` | In a released spec version | none |
+| `Accepted` | FCP passed or merged, not yet released | none |
+| `Experimental` | In review, or kyubi-specific | off by default; shown under "Labs" in settings |
 
 A kyubi-specific module is one that sends an event type, account-data
 type or other identifier in kyubi's own namespace
@@ -1070,15 +1234,18 @@ flag
 [Q68](open-questions.md#for-the-user)).
 
 A module that contacts any host other than the account's own homeserver
-is an exception to the maturity table. Its flag defaults to off whatever
-its maturity, because the third-party egress review that
+is off until the user turns it on, whatever its maturity: finished, it
+has the ordinary setting `<id>.enabled` where an experiment has
+`labs.<id>` (**proposed**, D651; no such module is built, and the
+registry has to read that key as the module's flag when the first one
+is). The reason is the third-party egress review that
 [D16](architecture.md#decision-records) requires before such a module is
-merged says so ([Adding a module](#adding-a-module), step 4). Status:
+merged ([Adding a module](#adding-a-module), step 4). Status:
 **decided** by D16. Its merge kind is `tighten-only`, so an untrusted
 layer such as an unpinned space can never turn it on. Status:
 **proposed**.
 
-`features.calls` is off by default whatever the calls module's maturity,
+`calls.enabled` is off by default whatever the calls module's maturity,
 on every network policy, including after MatrixRTC reaches a released
 spec version. Status: **decided** by D16, because a call reaches the SFU
 and TURN operators, who are third parties (inventory rows 16 and 17 in
@@ -1190,12 +1357,12 @@ Calls are blocked on Tor accounts twice, and both mechanisms are in the
 [glossary](architecture.md#glossary). The server check above applies to
 any module whose transport is not `HttpOnly`. The calls module also has
 a [derived policy value](configuration.md#derived-policy-values):
-`features.calls = false` for every context of a `tor`, `tor-external`
-or, by D48, `proxy` account. That value pins the flag, so the settings
+`calls.enabled = false` for every context of a `tor`, `tor-external` or,
+by D48, `proxy` account. That value pins the flag, so the settings
 editor shows the calls toggle as managed rather than offering a switch
 that could never take effect
 ([privacy-and-security.md](privacy-and-security.md#calls)). Because the
-flag check comes first, the Features view gives the *flag* as the reason
+flag check comes first, the Labs view gives the *flag* as the reason
 calls are inactive on such an account and names the derived policy value
 as the flag's source. Status: **decided** by D6 and D16 that calls never
 run over Tor; the two mechanisms are **proposed**.
@@ -1280,9 +1447,9 @@ the decision:
   stage, which for a module is always the running account, because a
   module is active only for an account that exists.
 - `switch` names the setting that turns a `ThirdParty` path on, and is
-  `None` for every other class. It is the module's flag
-  (`features.gifs`) or a key under its `<id>.` prefix
-  (`location.map_tiles`), as configuration.md's naming convention says
+  `None` for every other class. It is the module's flag or a key under
+  its `<id>.` prefix (`gifs.enabled`, `location.map_tiles`), as
+  configuration.md's naming convention says
   ([configuration.md](configuration.md#initial-registry-outline)). The
   shell resolves it for the context and passes it as `third_party_on`,
   so EG-3 tests the path's own switch, not only the module's flag.
@@ -1305,9 +1472,9 @@ Examples, taken from the inventory in
 
 | Module | `egress` entries | `transport` |
 |---|---|---|
-| `polls` | (`Homeserver`, `Tcp`) | `HttpOnly` |
+| `polls`, `bots` | (`Homeserver`, `Tcp`) | `HttpOnly` |
 | `location` | (`Homeserver`, `Tcp`); (`ThirdParty`, `Tcp`, switch `location.map_tiles`) for the map style and tiles, row 13 | `HttpOnly` |
-| `calls` | (`Homeserver`, `Tcp`) for RTC transport discovery, row 1; (`ThirdParty`, `Tcp`, switch `features.calls`) for LiveKit signalling, row 16, and TURN over TCP, row 17; (`ThirdParty`, `Udp`, switch `features.calls`) for media through the SFU and TURN, row 17 | `MediaOutsideHttp` |
+| `calls` | (`Homeserver`, `Tcp`) for RTC transport discovery, row 1; (`ThirdParty`, `Tcp`, switch `calls.enabled`) for LiveKit signalling, row 16, and TURN over TCP, row 17; (`ThirdParty`, `Udp`, switch `calls.enabled`) for media through the SFU and TURN, row 17 | `MediaOutsideHttp` |
 | `moderation` | (`Homeserver`, `Tcp`); (`ThirdParty`, `Tcp`) for policy-server discovery, row 14, with the switch the module's egress review assigns | `HttpOnly` |
 
 Row 14 is a third party, not another homeserver, for the reason given
@@ -1362,7 +1529,7 @@ the stable one, and read stable first. MSC2867 asks clients to migrate
 
 | Trigger | Re-evaluates |
 |---|---|
-| A setting that affects `features.<id>` changes | flag tier, for affected contexts |
+| A setting that affects `labs.<id>` changes | flag tier, for affected contexts |
 | The account's server facts change | server tier, for that account |
 | Room state changes | room tier, for that (account, room) |
 | Network policy changes | server tier, for that account (the account restarts anyway) |
@@ -1484,15 +1651,16 @@ custom event (`rel_type` `m.replace`), then `body` before `m.text`.
 | Message-like with `m.text` or `org.matrix.msc1767.text`, as a string or a representations array | the `text/plain` representation if present, else the first one, sanitized like formatted messages. Same tag |
 | Message-like with neither | a one-line stub "`<sender>` sent an unsupported `<type>` event" |
 | `m.room.message` with an unknown `msgtype` | `body`, as above |
-| Unknown state event (`OtherState`) | a one-line stub "`<sender>` changed `<type>`" |
+| Unknown state event (`OtherState`) | a line "`<sender>` changed `<type>`" that opens to what changed, as every [change of the room](ui-and-keyboard.md#changes-of-the-room) (since 2026-12-26, D1030; `timeline.event_visibility` decides on it, not `timeline.unsupported_events`) |
 | Relation-only event (see [Limits](#limits-of-the-module-path)) | hidden (zero-height row) |
 
 An event of a kind some module draws, where that module is not active,
-is one Kyubi knows (D650). It has the same rows with other words: the
-tag is "Polls are off here", "Polls do not work here" where the server
-or the network policy stands in the way, or "Polls are not ready here
-yet" until the room's settings have arrived; and the stub is "`<sender>`
-sent a poll". The module gives the names (`FeatureModule::item_name`).
+is one Kyubi knows (D651). It has the same rows with other words, here
+for polls: the tag is "Polls are off here" where an experiment's switch
+is off, "Polls do not work here" where the server or the network policy
+stands in the way, or "Polls are not ready here yet" until the room's
+settings have arrived; and the stub is "`<sender>` sent a poll". The
+module gives the names (`FeatureModule::item_name`).
 
 The setting `timeline.unsupported_events` controls the first four rows.
 Its values are `show` (the table above), `stub` (the one-line stub for
@@ -1556,6 +1724,50 @@ which opening the panel asks the account's homeserver for
 matrix-sdk keeps no ciphertext once it has decrypted an event. Until the
 answer is in, or when there is none, the panel says so in that place.
 `g c` copies what the panel shows, each part under its heading.
+
+**The redacted source** (*built 2026-12-26*,
+[D1120](architecture.md#decision-records)) is the same panel with
+stand-ins for what names somebody, made to be handed to whoever looks
+into a fault. `g shift-s` (`timeline::ViewRedactedSource`, "View source
+redacted" in a message's menu) opens it, and `r`
+(`source::ToggleRedacted`) or the box "Redacted" goes from one form to
+the other. `t` (`source::ToggleRealText`, "Keep the real text") keeps
+the words of what people wrote, and `m` (`source::ToggleMyAccounts`,
+"Say which other people are me") says which of the message's other
+people are accounts of the user's in the same profile; that box is there
+only where the message names one. Both are off each time the redacted
+source is opened. The copy is the text the panel draws, with the
+sentences above the events. A reply to an account of the user's, seen by
+another with the same localpart, reads:
+
+```text
+The source of a message. Names, IDs, servers, files and words have stand-ins, each the same one throughout.
+Seen as @user1:server3.example.
+
+{
+  "content": {
+    "body": "> <@user1:server1.example> word1'word2 word3\n\nword4 word5",
+    "msgtype": "m.text",
+    "m.relates_to": { "m.in_reply_to": { "event_id": "$event1" } }
+  },
+  "sender": "@user2:server2.example",
+  "type": "m.room.message"
+}
+```
+
+The core decides how a field is treated, what is shown of a value and
+which pieces of a text stay (`kyubi-core::source_copy`, component 188 in
+[verification.md](verification.md#188-redacted-source)). `kyubi-ui`
+(`workspace/source_redacted.rs`) holds the lists of known fields and
+constants and collects the names to hide: those in the event, the people
+whose messages the timeline holds, and the room. The names of the user's
+other accounts in the profile are looked for only with the real text:
+without it a stand-in of its own kind would say that the word means
+something to the user. A text with more names than are looked for (2,000
+spellings) does not stay, and the copy says so. The texts beside a
+location are removed with it. A field or type that is missing from the
+lists is shown as `field1` or `custom1`: adding it there is a safe
+change only where its values name nobody.
 
 ## Limits of the module path
 
@@ -1622,11 +1834,13 @@ A module cannot add a kind. Consequences:
   still holds, from an earlier run too, are noted as on their way when
   the actor starts to watch the room. Thread timelines carry poll
   relations too, and a vote or end from a thread panel names its thread,
-  so the actor finds the row in the thread's timeline. The palette's
-  "Create poll" opens a dialog in the timeline panel that asks the
-  core's `check_poll_draft` before it dispatches `polls::Create` with
-  the draft ([ui-and-keyboard.md](ui-and-keyboard.md#timelineevent)).
-  The composer's `/poll <question> | <answer> | ...` (since 2026-12-07)
+  so the actor finds the row in the thread's timeline. The composer's
+  poll button ([D1050](architecture.md#decision-records)) and the
+  palette's "Create poll" open a dialog in the timeline panel that asks
+  the core's `check_poll_draft` before it dispatches `polls::Create`
+  with the draft
+  ([ui-and-keyboard.md](ui-and-keyboard.md#timelineevent)). The
+  composer's `/poll <question> | <answer> | ...` (since 2026-12-07)
   splits its text at each `|` into the question and the answers of a
   poll of one selection with its results shown, asks the same check, and
   dispatches `polls::Create`; a draft the check refuses stays in the
@@ -1717,8 +1931,8 @@ This is the checklist an implementer follows. It assumes a new MSC
    services only where the core's `Resolution` says it is. Record each
    identifier's source: the MSC file at a commit, or the spec section.
    An identifier in kyubi's own namespace makes the module
-   kyubi-specific: its maturity is `Experimental` and its flag is off by
-   default ([Flag tier](#flag-tier);
+   kyubi-specific: its maturity is `Experimental`, and such a module has
+   a switch, `labs.foo`, off by default ([Flag tier](#flag-tier);
    [D23](architecture.md#decision-records)). If the room predicate needs
    a fact `RoomFacts` lacks, add the fact and its conversion rather than
    a module-side check.
@@ -1731,8 +1945,9 @@ This is the checklist an implementer follows. It assumes a new MSC
    merged it passes the third-party egress review in
    [privacy-and-security.md](privacy-and-security.md)
    ([D16](architecture.md#decision-records)). The review requires that:
-   - `features.foo` defaults to off whatever the module's maturity
-     ([Flag tier](#flag-tier), which also makes it `tighten-only`);
+   - the module is off until the user turns it on, whatever its maturity
+     ([Flag tier](#flag-tier), which also makes that setting
+     `tighten-only`);
    - every request goes through `kyubi-net` under the account's network
      policy, on the route `kyubi-core`'s egress decision chooses from
      the network policy, destination class, transport (TCP or UDP), the
@@ -1789,15 +2004,14 @@ This is the checklist an implementer follows. It assumes a new MSC
    binding out to taking a key a core view uses.
 
 10. **Settings.** Decide by the [rule for switches](#flag-tier) whether
-    Kyubi is whole without the module. If so, declare `features.foo`
-    through the flag macro with the right maturity, a scope its off can
-    be kept at, and a description that says what off means, starting
-    "When off". If not, declare none and add the module to the list in
-    `crates/kyubi/src/features.rs`, with a D-record. Declare the
-    module's own settings under `foo.` with `#[derive(Setting)]`. Give
-    each a description, max scope and merge kind. Use `tighten-only` for
-    any module setting that publishes data. A module that passed step 4
-    declares its flag off by default.
+    the module is an experiment: support for an MSC that is not final.
+    If so, declare `labs.foo` through the flag macro with the maturity
+    `Experimental`, a scope its off can be kept at, and a description
+    that says what off means, starting "When off". If not, declare none.
+    Declare the module's own settings under `foo.` with
+    `#[derive(Setting)]`. Give each a description, max scope and merge
+    kind. Use `tighten-only` for any module setting that publishes data.
+    A module that passed step 4 declares its flag off by default.
 
 11. **Composer.** Add slash commands, if any.
 
@@ -1867,9 +2081,9 @@ This is the checklist an implementer follows. It assumes a new MSC
    it had any.
 
 What users see afterwards: the module's events render through the
-generic fallback. `features.foo` and `foo.*` in their files become
-"unknown setting" diagnostics, not errors. Key bindings to `foo::*`
-actions are reported as bindings to unknown actions and ignored
+generic fallback. `labs.foo` and `foo.*` in their files become "unknown
+setting" diagnostics, not errors. Key bindings to `foo::*` actions are
+reported as bindings to unknown actions and ignored
 ([configuration.md](configuration.md)). Module caches under
 `accounts/<acct-id>/` are left behind until the next cache sweep. No
 other feature module changes, `kyubi-feature-api` does not change, and
@@ -1884,8 +2098,7 @@ review
 ([research/prior-art.md](research/prior-art.md#part-2-spec-and-msc-landscape)).
 The design below is **proposed** unless marked otherwise.
 
-**Client setup.** When `features.threads` is on at account start, the
-actor builds the client with
+**Client setup.** The actor builds the client with
 `ThreadingSupport::Enabled { with_subscriptions }`. `with_subscriptions`
 is true when `threads.subscriptions` is on. The SDK still checks
 `org.matrix.msc4306` on the server before it uses subscriptions
@@ -1895,14 +2108,14 @@ is true when `threads.subscriptions` is on. The SDK still checks
 **Main timeline.** The room timeline uses
 `TimelineFocus::Live { hide_threaded_events: true }`. Thread replies
 leave the main timeline. Each root item shows its `thread_summary`:
-reply count, latest reply sender and snippet, and an unread dot. With
-threads off, the focus is `hide_threaded_events: false` and thread
-replies appear inline, with a "in thread" link to the root; the root's
-reply count is text there and no button (D650). A room opened before the
-account knows whether the module is active is built again once it does
-(B612). matrix-sdk 0.20.1 stores an event without its summary and makes
-none for a thread it reads back, so a root without one shows the replies
-the store holds (B611).
+reply count, latest reply sender and snippet, and an unread dot. Where
+the server does not support threads, the focus is
+`hide_threaded_events: false` and thread replies appear inline, with a
+"in thread" link to the root; the root's reply count is text there and
+no button. A room opened before the account knows whether the module is
+active is built again once it does (B612). matrix-sdk 0.20.1 stores an
+event without its summary and makes none for a thread it reads back, so
+a root without one shows the replies the store holds (B611).
 
 **Thread panel.** A thread opens as a panel of view *thread*. The view
 is hosted in `kyubi-ui`, because it is a timeline plus a composer, and
@@ -1917,11 +2130,11 @@ beside their timeline and reuse that place" gives every timeline
 has the rules). `threads.open_in` (max scope `profile`, merge kind
 `replace`) takes one of two values:
 
-- `split`, the default: with no thread place yet, the thread opens in a
-  new tab group beside the timeline's tab group, and that group becomes
-  the thread place, which later threads from the timeline reuse. Where
-  no split fits it opens as with `tab`
-  ([D330](architecture.md#decision-records), proposed).
+- `split`, the default: with no thread place yet, the thread opens in
+  the split that is there, or in a new tab group beside the timeline's
+  when the centre is not split. That group becomes the thread place,
+  which later threads from the timeline reuse
+  ([D615](architecture.md#decision-records)).
 - `tab`: the thread opens as a tab in the timeline's own tab group, and
   no thread place is set, because a target link never names its source's
   own tab group.
@@ -2018,8 +2231,7 @@ there a reply notifies only if it mentions the user or `threads.notify`
 is `all` (TH-8). The owner decided both points on 2026-12-03: a mention
 counts as taking part does, and the fallback raises badges only.
 
-**Settings.** `features.threads` (max scope account, D650),
-`threads.open_in` (`split` / `tab`, max scope profile, as
+**Settings.** `threads.open_in` (`split` / `tab`, max scope profile, as
 [configuration.md](configuration.md#initial-registry-outline) registers
 it), `threads.tab_replaces` (default `true`, max scope profile: whether
 a thread opened as a tab replaces the timeline's earlier thread tab,
@@ -2055,12 +2267,12 @@ key with purpose `kyubi thread memory v1`
 [D58](architecture.md#decision-records), proposed). `kyubi-ui` asks
 `kyubi-core::thread_rules` for every badge (`thread_badge`,
 `room_badge`), the list filter (`listed`) and the subscription toggle
-(`subscription_offered`). `kyubi` reads `features.threads` and
-`threads.subscriptions` for the window's profile when it builds the
-account manager and builds each new client with that `ThreadingSupport`.
-An account restored at start takes both as its own context resolves
-them, its own layer included (since 2026-12-07; tested 2026-12-07 with
-an account layer that differs from its profile's, TODO.md).
+(`subscription_offered`). `kyubi` reads `threads.subscriptions` for the
+window's profile when it builds the account manager and builds each new
+client with that `ThreadingSupport`. An account restored at start takes
+it as its own context resolves it, its own layer included (since
+2026-12-07; tested 2026-12-07 with an account layer that differs from
+its profile's, TODO.md).
 **As built (2026-12-04): the main timeline's thread rows.** The actor's
 forwarder fills each main-timeline row's `thread`
 (`kyubi_matrix::account::threads::Roots`): a root's row carries
@@ -2114,23 +2326,19 @@ v1.2, and `/hierarchy` has no `unstable_features` flag of its own),
 transport `HttpOnly`, egress (`Homeserver`, `Tcp`) and
 (`OtherHomeserver`, `Tcp`), no room predicate (a browser's space may be
 one the account has not joined, which has no room facts); maturity
-`Spec`; no switch, since Kyubi is not whole without spaces
-([D650](architecture.md#decision-records); until 2026-12-23
-`features.spaces`, which turned off the browser alone and left the
-navigator's tabs); and `m.space.child` and `m.space.parent` as hidden
-state types. `kyubi` links it behind the default Cargo feature
-`feature-spaces`. The space browser is hosted in `kyubi-ui`
-(`workspace/space_browser.rs`) and opens only where the core resolves
-the module active for the account's account-level context. Its data path
-is in the account actor (`kyubi_matrix::account::spaces`): one
-`SpaceRoomList` per open browser, built with
-`SpaceRoomList::new(client, space_id)`, whose `paginate` has exactly one
-caller, `Hierarchies::page`, which takes the core's `HierarchyPermit` by
-value and refuses a permit for another account or space than the
-browser's. `kyubi-ui` asks `hierarchy_permit` with the panel's context
-as the layout holds it and the account whose actor holds the browser,
-and sends the permit to the actor of the account it names. "Browse as"
-asks `browse_as`, replaces the panel with the layout's
+`Spec`; and `m.space.child` and `m.space.parent` as hidden state types.
+`kyubi` links it behind the default Cargo feature `feature-spaces`. The
+space browser is hosted in `kyubi-ui` (`workspace/space_browser.rs`) and
+opens only where the core resolves the module active for the account's
+account-level context. Its data path is in the account actor
+(`kyubi_matrix::account::spaces`): one `SpaceRoomList` per open browser,
+built with `SpaceRoomList::new(client, space_id)`, whose `paginate` has
+exactly one caller, `Hierarchies::page`, which takes the core's
+`HierarchyPermit` by value and refuses a permit for another account or
+space than the browser's. `kyubi-ui` asks `hierarchy_permit` with the
+panel's context as the layout holds it and the account whose actor holds
+the browser, and sends the permit to the actor of the account it names.
+"Browse as" asks `browse_as`, replaces the panel with the layout's
 `replace_context`, closes the old account's browser and opens the space
 on the new account's actor from an opaque `SpaceRef` handle, which the
 UI may compare and pass on but never read. Joins use
@@ -2348,9 +2556,8 @@ not paginate.
 
 **Built (2026-12-03, M6).** The module declares its gate `ClientOnly`
 from v1.1 (the server need not know the type), transport `HttpOnly`,
-egress (`Homeserver`, `Tcp`), maturity `Spec`, so `features.pins` is on
-by default with merge kind `replace`, and `m.room.pinned_events` as a
-hidden state type. Its room predicate is
+egress (`Homeserver`, `Tcp`), maturity `Spec`, and
+`m.room.pinned_events` as a hidden state type. Its room predicate is
 `CanSendState("m.room.pinned_events")`: whether the user may pin is the
 core's GT-6 over the room's power levels and creators, never a shell
 check. Status: **proposed**.
@@ -2370,13 +2577,10 @@ gate already has:
   selected row.
 - **The pinned-events list** is a part of `kyubi-ui`'s timeline panel,
   above its rows, opened by the core action `timeline::ShowPinned`. It
-  is offered where every check of the gate but the room predicate passes
-  for the room, by the core's `offered_in_room` (SW-2, SW-3): the
-  account-level resolution stands in until the room's arrives. So a
-  switch set off for one room takes the list, its button and the pinned
-  marks away there, and an open list closes (D650). It is `kyubi-ui`'s
-  action and not the module's, as the space browser's are, because a
-  module's handlers follow the room's resolution.
+  is offered where the module is active for the account as a whole, with
+  the power to pin or without. It is `kyubi-ui`'s action and not the
+  module's, as the space browser's are, because a module's handlers
+  follow the room's resolution.
 
 The actor's side is `kyubi_matrix::account::pins`: `PinCommand::Pin` and
 `Unpin` resolve the row to its event in the room's live timeline or the
@@ -2461,19 +2665,17 @@ clients to note `M_UNRECOGNIZED`
 **Built (2026-12-03, M6).** The gate is `Tiered` on spec v1.1 with no
 flags, since event reports are in it; transport `HttpOnly`, egress
 (`Homeserver`, `Tcp`), no room predicate (anyone who can see a room may
-report it, and the server decides), maturity `Spec`, so
-`features.reporting` is on by default with merge kind `replace`, for an
-account at the narrowest (D650): the members, a person and the navigator
-offer reports by the account's resolution. A gate cannot select the room
-and user kinds by tier, because no flag tells whether a server serves
-their unstable paths. The path is therefore ruma's choice from the
-server's advertised versions, as [Server tier](#server-tier) allows for
-a module that only calls ruma endpoints: the stable path from v1.13 or
-v1.14, else the unstable path above (`VersionHistory::select_path` in
-ruma-common 0.21.0 falls back to the last unstable path). A server with
-neither answers `M_UNRECOGNIZED`: the user is told that the homeserver
-does not take that kind of report, and the actor reads the server facts
-again
+report it, and the server decides), maturity `Spec`. The members, a
+person and the navigator offer reports by the account's resolution. A
+gate cannot select the room and user kinds by tier, because no flag
+tells whether a server serves their unstable paths. The path is
+therefore ruma's choice from the server's advertised versions, as
+[Server tier](#server-tier) allows for a module that only calls ruma
+endpoints: the stable path from v1.13 or v1.14, else the unstable path
+above (`VersionHistory::select_path` in ruma-common 0.21.0 falls back to
+the last unstable path). A server with neither answers `M_UNRECOGNIZED`:
+the user is told that the homeserver does not take that kind of report,
+and the actor reads the server facts again
 ([When the gate is re-evaluated](#when-the-gate-is-re-evaluated)).
 Status: **proposed**.
 
@@ -2513,19 +2715,20 @@ written-out errors, an unknown row refused without a request, and no
 reason in the command's `Debug`); and the T1a test
 `reporting::kyubi_reports_a_room_a_user_and_an_event_to_tuwunel`.
 *Built (2026-12-06):* `reporting::ReportRoom` also acts in the
-navigator, which is the room list in this build: `space r r` there opens
-the report dialog in the navigator panel for its selected room, sent
-through the browsed account (D11). Its handler is installed on the
-navigator where the core resolves the module active for that account
-(the module has no room predicate) and its palette entry is meant for
+navigator, which is the room list in this build: there it opens the
+report dialog in the navigator panel for its selected room, sent through
+the browsed account (D11). Its handler is installed on the navigator
+where the core resolves the module active for that account (the module
+has no room predicate) and its palette entry is meant for
 `Timeline || Navigator`. Tests: `kyubi-ui`'s
 `workspace::view_tests::the_navigator_reports_its_selected_room` and the
 T1b step `report_from_navigator`. *Built (2026-12-07):* reporting from
 the members view ([ui-and-keyboard.md](ui-and-keyboard.md#views)):
-`reporting::ReportUser` there (`space r u` in `Members && !Input`)
-reports the selected member, whom the actor resolves from its interned
-key (`Subject::Member`) to `POST /users/{userId}/report` on the
-account's own homeserver ([TODO.md](../TODO.md), Reporting).
+`reporting::ReportUser` there (`space r u` with Vim keys, in
+`Members && !Input`) reports the selected member, whom the actor
+resolves from its interned key (`Subject::Member`) to
+`POST /users/{userId}/report` on the account's own homeserver
+([TODO.md](../TODO.md), Reporting).
 
 ## Sending to several rooms
 
@@ -2538,14 +2741,13 @@ several. It defines no event type: every message is an ordinary
 
 - **The gate** is client-only, with no server flag and no room
   predicate: which rooms the account may write in is asked of each room
-  when the picker opens, not of the room the user writes in. The flag
-  `features.broadcast` is on by default. Egress is the account's own
-  homeserver, as for any message.
+  when the picker opens, not of the room the user writes in. Egress is
+  the account's own homeserver, as for any message.
 - **What the module holds:** the command `/broadcast`, the action
-  `broadcast::Open` with its key, and the flag. The picker, the question
-  and the run reach several accounts and stand over the window, so
-  `kyubi-ui` hosts them (`workspace/broadcast.rs`), as it hosts the
-  space browser, through the view host's `broadcast`.
+  `broadcast::Open` with its key. The picker, the question and the run
+  reach several accounts and stand over the window, so `kyubi-ui` hosts
+  them (`workspace/broadcast.rs`), as it hosts the space browser,
+  through the view host's `broadcast`.
 - **`/broadcast <text>`** opens the picker; `--group` (`-g`), `--shown`
   (`-s`) and `--open` (`-o`) before the text send to what is open
   without it, and `--` ends the flags. They are read as every command's
@@ -2554,6 +2756,10 @@ several. It defines no event type: every message is an ordinary
   ([verification.md §49](verification.md#49-sending-to-several-rooms)):
   which rooms a relation names, who may receive, what a tick does,
   whether to ask, and which send comes next.
+- **A room can be kept out** with `broadcast.keep_out`
+  ([D237](architecture.md#decision-records)): no message, file or
+  forward that goes to several rooms reaches it, through any account of
+  the profile.
 - **The sends** are `kyubi_matrix::account::broadcast`: one message to
   one room or thread through the account's send-as check and
   matrix-sdk's send queue, answered once the server has it or it has
@@ -2613,6 +2819,7 @@ with what each one reveals and how each network policy routes it.
 | 3773 | Thread notifications | v1.4 | `unread_thread_notifications` / flag `org.matrix.msc3773` | event cache per-thread `num_unread_*` | `threads` | first release | |
 | 4306 | Thread subscriptions | In review | none / endpoint `…/unstable/io.element.msc4306/…/subscription`, flag `org.matrix.msc4306`, push rules `.io.element.msc4306.rule.(un)subscribed_thread` | `Room::subscribe_thread`, `unsubscribe_thread`, `fetch_thread_subscription`, `Client::enabled_thread_subscriptions` | `threads` | first release | Unstable tier only; off on Synapse by default |
 | 4308 | Thread subscriptions in SSS | In review | none / `…/unstable/io.element.msc4308/thread_subscriptions` | `RoomListService` adds the extension; `Client::fetch_thread_subscriptions` | `threads` | first release | ruma `unstable-msc4308` |
+| 4362 | Encrypted state events | Open draft | none / state `m.room.encrypted` with the key `<type>:<state key>`, `io.element.msc4362.encrypt_state_events` in `m.room.encryption` | `Room::decrypt_event`; for sending, matrix-sdk's feature `experimental-encrypted-state-events` | core | first release | Reading built 2026-12-26, always on (D1090, D1091): a room's encrypted name, topic and other state count over the plain ones. Sending built the same day (D1092, D1095): in such a room names, topics and pinned messages leave encrypted. Turning it on, for a new room or in Manage, with `labs.encrypted_state` (D1093), and sending it again for new members (D1094), the same day. What is left: [plans/encrypted-state.md](plans/encrypted-state.md) |
 | 1772 | Spaces | v1.2 | `m.space.child`, `m.space.parent` / none | `SpaceService` | `spaces` | first release | [Spaces](#spaces); module and space browser built 2026-12-03 |
 | 2946 | Space hierarchy | v1.2 | `GET /v1/rooms/{id}/hierarchy` / none | `SpaceRoomList::paginate` | `spaces` | first release | Pages only through the panel's account, under the core's `HierarchyPermit` (built 2026-12-03) |
 | 4186 | Simplified sliding sync | FCP done, spec PR missing | none / `…/unstable/org.matrix.simplified_msc3575/sync`, flags `org.matrix.simplified_msc3575`, `org.matrix.simplified_msc3575.stable` | `SyncService`, `RoomListService`, `VersionBuilder::Discover` | core | core | Required ([D13](architecture.md#decision-records), [Q7](open-questions.md#settled-by-a-test-or-prototype)); not a module |
@@ -2629,11 +2836,14 @@ with what each one reveals and how each network policy routes it.
 | 3381 | Polls | FCP done, spec PR missing | `m.poll.start`, `m.poll.response`, `m.poll.end` / `org.matrix.msc3381.poll.*` with `org.matrix.msc1767.text` | timeline aggregates unstable polls only (`MsgLikeKind::Poll`); stable start lands in `Other` | `polls` | first release | Send unstable until the SDK handles stable ([Q63](open-questions.md#waiting-on-upstream)); read both . Built 2026-12-03: `kyubi-feature-polls`, with the related events kept by the account actor for both names ([Limits](#limits-of-the-module-path)) |
 | 2545 | Image packs | v1.19 | `m.room.image_pack`, `m.image_pack.rooms`, `m.sticker`, `data-mx-emoticon` / `im.ponies.room_emotes`, `im.ponies.emote_rooms`, `im.ponies.user_emotes` | `matrix_sdk_ui::image_packs::image_packs`; `Timeline::send` for a sticker | core | core | Built 2026-12-23: custom emoji and stickers are shown and sent, and both forms of the names are read ([D510 to D512](architecture.md#decision-records)). kyubi writes no pack. v1.19 has no per-user pack type, only references to room packs ([spec](https://spec.matrix.org/v1.19/client-server-api/#image-packs)) |
 | 4027 | Custom images in reactions | open (2026-12-23, [PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4027)) | an `mxc://` address as the `key` of an `m.annotation`; its `shortcode` / `com.beeper.reaction.shortcode` | `Timeline::toggle_reaction`, which takes the key alone | core | core | Built 2026-12-23: shown and sent, by the address alone. The shortcode is neither sent nor read: the SDK's timeline does not give it out |
+| 4391 | Commands of bots | in review ([PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4391), its diff read 2026-12-25) | `m.bot.command_description` / `org.matrix.msc4391.command_description` (state), `org.matrix.msc4391.command` (in a message), `org.matrix.msc4391.command_invocation` | none | `bots` | first release, off by default | Built 2026-12-25: a room's commands are in the `/` menu, and sent under the unstable names ([Commands of bots](#commands-of-bots), [D920](architecture.md#decision-records)). |
+| 4604 | Buttons in messages | in review ([PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4604), its diff read 2026-12-25) | `com.beeper.msc4604.*` | none | `bots` | first release, off by default | Built 2026-12-26: buttons stand under their message and a press sends MSC4391's command with `com.beeper.msc4604.button_press` ([Buttons of bots](#buttons-of-bots), [D921](architecture.md#decision-records)); pictures are not fetched |
 | 1767 | Extensible events | FCP done, spec PR missing; sub-MSCs in review | `m.text` blocks / prefix `org.matrix.msc1767`, room version `org.matrix.msc1767.10` | none (ruma `unstable-extensible-events`) | fallback renderer | later (read); not planned (send) | The fallback reads `m.text` |
+| 3765 | Rich text in topics | v1.15 | `m.topic` in `m.room.topic` / `org.matrix.msc3765.topic` | ruma's `RoomTopicEventContent::html`; `Room::topic` gives the plain `topic` alone | core | core | Built 2026-12-25 ([D950](architecture.md#decision-records)): read by the stable name, written in both forms from Markdown |
 | 3489 (+3488) | Live location | In review | `m.beacon_info`, `m.beacon` / `org.matrix.msc3672.beacon_info`, `org.matrix.msc3672.beacon`, `org.matrix.msc3488.*` keys | `Room::start_live_location_share`, `stop_live_location_share`, `send_location_beacon`, `live_locations_observer`; `MsgLikeKind::LiveLocation` | `location` | later | Experimental, off by default, `tighten-only`. Coordinates shown as text; map tiles only on click, after the egress review ([third parties](#modules-that-reach-third-parties)) |
 | 4140 | Delayed events | v1.20 | `m.delayed_events` capability / flag `org.matrix.msc4140` (+`.stable`), `…/unstable/org.matrix.msc4140/…` | `SendRawMessageLikeEvent::into_delayed`, `SendRawStateEvent::into_delayed`, `Client::update_delayed_event` | `calls` (infra); `scheduled_send` | later | Capability checked per account |
 | 4354 | Sticky events | v1.20 | ruma `StickyObject { duration_ms }`, max 1 h (research records `sticky_duration_ms`; wire key unchecked) / flag `org.matrix.msc4354` | `with_sticky_duration`, `Client::supports_sticky_events` (feature `unstable-msc4354`) | `calls` (infra) | later | |
-| 4143, 4195, 4075 | MatrixRTC, LiveKit, RTC notifications | 4143 v1.20; 4195 FCP done; 4075 in review | `m.rtc.slot`, `m.rtc.member`, `m.rtc.encryption_key`, `/v1/rtc/transports`, `m.rtc.notification` / `org.matrix.msc4143.rtc.*`, `io.element.call.encryption_keys`, flags `org.matrix.msc4143`(`.stable`), `org.matrix.msc4195.stable` | `Client::fetch_rtc_transports`, `rtc_livekit_get_token`, `rtc_livekit_delegate_delayed_leave`, `Room::make_decline_call_event`, `TimelineItemContent::RtcNotification` (feature `experimental-widgets` for the widget path) | `calls` | later | **Disabled for `tor` and `tor-external` accounts** (transport `MediaOutsideHttp`, and a derived policy value pins `features.calls = false`). Elsewhere `features.calls` is off by default whatever the module's maturity ([Flag tier](#flag-tier)), and ICE is relay-only once tested ([Q77](open-questions.md#settled-by-a-test-or-prototype)); passes the egress review ([third parties](#modules-that-reach-third-parties)). ruma-events 0.36 has no `m.rtc.member` type, so the module defines its own ([Q65](open-questions.md#waiting-on-upstream)). Never offered on `proxy` accounts either ([D48](architecture.md#decision-records)) |
+| 4143, 4195, 4075 | MatrixRTC, LiveKit, RTC notifications | 4143 v1.20; 4195 FCP done; 4075 in review | `m.rtc.slot`, `m.rtc.member`, `m.rtc.encryption_key`, `/v1/rtc/transports`, `m.rtc.notification` / `org.matrix.msc4143.rtc.*`, `io.element.call.encryption_keys`, flags `org.matrix.msc4143`(`.stable`), `org.matrix.msc4195.stable` | `Client::fetch_rtc_transports`, `rtc_livekit_get_token`, `rtc_livekit_delegate_delayed_leave`, `Room::make_decline_call_event`, `TimelineItemContent::RtcNotification` (feature `experimental-widgets` for the widget path) | `calls` | later | **Disabled for `tor` and `tor-external` accounts** (transport `MediaOutsideHttp`, and a derived policy value pins `calls.enabled = false`). Elsewhere `calls.enabled` is off by default whatever the module's maturity ([Flag tier](#flag-tier)), and ICE is relay-only once tested ([Q77](open-questions.md#settled-by-a-test-or-prototype)); passes the egress review ([third parties](#modules-that-reach-third-parties)). ruma-events 0.36 has no `m.rtc.member` type, so the module defines its own ([Q65](open-questions.md#waiting-on-upstream)). Never offered on `proxy` accounts either ([D48](architecture.md#decision-records)) |
 | 4133 (+4175) | Extended profiles, timezone | v1.16 | `m.profile_fields` capability, field `m.tz` / `uk.tcpip.msc4133` | `Account::fetch_profile_field_of`, `set_profile_field`, `delete_profile_field`; `HomeserverCapabilities::extended_profile_fields` | `profiles` | later | Read since 2026-12-22 by the core's [profile view](ui-and-keyboard.md#profile) (D440), which also shows the proposed biography (MSC4440), pronouns (MSC4247), status (MSC4426) and banner (MSC4427) under their stable and unstable names; none is written. Profile fields are public. kyubi never sets `m.tz` by default (R5). Publishing it is opt-in through the core setting `privacy.profile.publish_timezone` (account scope, `replace`); it stays an opt-in, not a fixed "never" ([Q68](open-questions.md#for-the-user), 2026-12-03) |
 | 4153 | Invisible crypto | v1.18 (recommendation) | none / none | `CollectStrategy::IdentityBasedStrategy`, `TrustRequirement::CrossSignedOrLegacy` | core | core | SDK defaults are not strict; [accounts-and-crypto.md](accounts-and-crypto.md) |
 | 4268 | Key history sharing on invite | v1.19 | `m.room_key_bundle`, `shared_history` / `io.element.msc4268.room_key_bundle`, `org.matrix.msc3061.shared_history` | `with_enable_share_history_on_invite` (default on), `Room::invite_user_by_id` | core | core | [D12](architecture.md#decision-records), kept by [D46](architecture.md#decision-records); a failed share is [Q70](open-questions.md#for-the-user) (answered) |
@@ -2675,8 +2885,8 @@ is the source for the table's facts unless a cell says otherwise.
 | URL previews fetched by the client (`privacy.url_previews.client_fetch`, a core setting) | The linked site, and an oEmbed provider if one is used: IP or Tor exit, the full URL, and when it was fetched | SOCKS, a fresh isolation token per destination | through the proxy | direct | Off. If built, a fetch happens only when the sender asks for a preview in the composer, and the result is bundled into the event (MSC4095), so recipients never fetch. Never on receive | not in the first release |
 | GIF search (no module or MSC yet) | The GIF provider: the query, IP or exit, view and send timing, and an app key every kyubi user would share. Tenor stopped accepting new API clients in January 2026; Giphy asks clients to report each view, click and send with a per-user ID (search snippet only) | SOCKS, a token per destination | through the proxy | direct | Off. Searches only on explicit input; the chosen GIF is re-uploaded as `mxc://`, so recipients never contact the provider. A media proxy on the homeserver is preferred to a direct provider | later |
 | Map tiles for `location` | The tile server named by the homeserver's `m.tile_server` well-known (`map_style_url`), and any host its style names: the shown location to within tens of metres at high zoom, and IP or exit | SOCKS, a token per request | through the proxy | direct | Off. Coordinates show as text; "Show map" fetches tiles only on click, and only from `m.tile_server`, never from a key built into kyubi (`Client::tile_server()` in matrix-sdk 0.20) | later |
-| `calls` (MatrixRTC with LiveKit) | The SFU and TURN operators, who may belong to another user's homeserver: the real IP, the call's JWT identity, host candidates (LAN and IPv6 addresses) unless ICE is relay-only, and LiveKit's OS, OS version and device-model fields unless they are removed ([Q80](open-questions.md#waiting-on-upstream)) | inactive: transport `MediaOutsideHttp`, and the derived policy value `features.calls = false` | off by default; enabling shows that WebRTC media bypasses the proxy ([Q19](open-questions.md#for-the-user)) | off by default; LiveKit's signalling and HTTP transports are replaced with `kyubi-net` ones; the SFU's server is named before joining | `features.calls` off, whatever the module's maturity. Relay-only ICE (`ice_transport_type` `Relay`) on `proxy` and `direct` accounts, once a test shows it works against LiveKit's built-in TURN and settles what it still exposes under split tunnelling ([Q77](open-questions.md#settled-by-a-test-or-prototype)) | later |
-| Widgets and integration managers | An integration manager receives an OpenID token and so learns the MXID; a webview has its own network stack, DNS, WebRTC and cookies | inactive: transport `Webview` | not loaded | not loaded | Never loaded in the first release, and no module exists. A future module would be switched by `features.widgets` and `features.integration_manager`, each off by default and `tighten-only`, like every switch of a third-party path. Widget state renders as a notice that names the widget type and loads nothing ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)) | not planned |
+| `calls` (MatrixRTC with LiveKit) | The SFU and TURN operators, who may belong to another user's homeserver: the real IP, the call's JWT identity, host candidates (LAN and IPv6 addresses) unless ICE is relay-only, and LiveKit's OS, OS version and device-model fields unless they are removed ([Q80](open-questions.md#waiting-on-upstream)) | inactive: transport `MediaOutsideHttp`, and the derived policy value `calls.enabled = false` | off by default; enabling shows that WebRTC media bypasses the proxy ([Q19](open-questions.md#for-the-user)) | off by default; LiveKit's signalling and HTTP transports are replaced with `kyubi-net` ones; the SFU's server is named before joining | `calls.enabled` off, whatever the module's maturity. Relay-only ICE (`ice_transport_type` `Relay`) on `proxy` and `direct` accounts, once a test shows it works against LiveKit's built-in TURN and settles what it still exposes under split tunnelling ([Q77](open-questions.md#settled-by-a-test-or-prototype)) | later |
+| Widgets and integration managers | An integration manager receives an OpenID token and so learns the MXID; a webview has its own network stack, DNS, WebRTC and cookies | inactive: transport `Webview` | not loaded | not loaded | Never loaded in the first release, and no module exists. A future module would be switched by `widgets.enabled` and `integration_manager.enabled`, each off by default and `tighten-only`, like every switch of a third-party path. Widget state renders as a notice that names the widget type and loads nothing ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)) | not planned |
 
 Three paths that look similar reach no third party and are not in the
 table: homeserver-made previews through `/preview_url`

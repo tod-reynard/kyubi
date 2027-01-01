@@ -19,7 +19,7 @@ use kyubi_matrix::account::room_settings::RoomSettingValues;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::{Keymap, KeymapPreset};
+use kyubi_settings::groups::KeymapPreset;
 use serde_json::{Value, json};
 
 use super::super::read_only::REFUSED;
@@ -216,7 +216,7 @@ fn a_read_only_room_shows_a_notice_in_place_of_its_composer(cx: &mut TestAppCont
     workspace.update(cx, |ws, _| {
         ws.timeline_ui.entry(p).or_default().selected = Some(RowKey(5));
     });
-    let acts: [Box<dyn gpui::Action>; 8] = [
+    let acts: [Box<dyn gpui::Action>; 9] = [
         Box::new(accounts::FocusComposer),
         Box::new(composer::Attach::default()),
         Box::new(accounts::Reply),
@@ -227,6 +227,7 @@ fn a_read_only_room_shows_a_notice_in_place_of_its_composer(cx: &mut TestAppCont
         Box::new(accounts::PickReaction),
         Box::new(accounts::MentionSender),
         Box::new(composer::PickEmoji),
+        Box::new(composer::TogglePoll),
     ];
     for act in acts {
         workspace.update(cx, |ws, _| ws.status = None);
@@ -337,9 +338,46 @@ fn a_paste_as_another_profiles_account_asks_first(cx: &mut TestAppContext) {
     assert!(question(&workspace, cx).is_some(), "a new copy asks");
 }
 
+/// `/paste` takes a text copied as another account no other way: its
+/// question comes first, and a no leaves the command alone in the composer
+/// (D670). In a read-only room it does nothing.
+#[gpui::test]
+fn a_paste_command_asks_as_a_paste_does(cx: &mut TestAppContext) {
+    let (workspace, cx) = three_accounts(cx);
+    let ask = (PASTE_CHECK, json!("other-profile"));
+    open(&workspace, cx, 0, ask.clone());
+    copy_there(&workspace, cx, "a plan");
+    open(&workspace, cx, 2, ask);
+    let run = |cx: &mut VisualTestContext| {
+        cx.dispatch_action(composer::RunCommand {
+            line: "/paste".to_owned(),
+        });
+        cx.run_until_parked();
+    };
+    run(cx);
+    assert!(question(&workspace, cx).is_some());
+    assert_eq!(draft(&workspace, cx), "/paste\n");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(draft(&workspace, cx), "/paste\n", "nothing is pasted");
+
+    let composer = composer_of(&workspace, cx);
+    composer.update_in(cx, |state, window, cx| state.set_value("", window, cx));
+    run(cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(draft(&workspace, cx), "/paste\na plan");
+
+    composer.update_in(cx, |state, window, cx| state.set_value("", window, cx));
+    set(&workspace, cx, 2, (READ_ONLY, json!(true)));
+    run(cx);
+    assert_eq!(status(&workspace, cx).as_deref(), Some(REFUSED));
+    cx.update(|_, cx| assert_eq!(composer.read(cx).value().to_string(), ""));
+}
+
 /// Has Vim's keys over the preset.
 fn vim_keys(cx: &mut VisualTestContext) {
-    cx.update(|_, cx| crate::keymap::bind_preset(cx, Keymap::vim(KeymapPreset::Kyubi)));
+    cx.update(|_, cx| crate::keymap::bind_preset(cx, KeymapPreset::Vim));
 }
 
 /// `p` asks as a paste does, and a yes puts the text where the caret is.

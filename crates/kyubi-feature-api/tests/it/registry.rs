@@ -14,7 +14,7 @@ use kyubi_feature_api::events::{EventKind, EventRole, EventTypeSpec};
 use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, RoomPredicate, ServerRequirement, TransportNeeds,
 };
-use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec};
+use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec, Layer};
 use kyubi_feature_api::registry::{CoreDefaults, Modules};
 use kyubi_feature_api::render::{Rendered, RendererKey, RendererRegistry};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag};
@@ -90,7 +90,7 @@ static GATE: Gate = Gate {
     egress: &[EgressNeed {
         destination: DestinationClass::ThirdParty,
         transport: Transport::Tcp,
-        switch: Some("features.alpha"),
+        switch: Some("labs.alpha"),
     }],
     room: Some(RoomPredicate::CanSend("org.example.alpha")),
 };
@@ -111,6 +111,7 @@ static ALPHA_TYPES: [EventTypeSpec; 2] = [
 ];
 
 static BINDINGS: [KeyBindingSpec; 1] = [KeyBindingSpec {
+    layer: Layer::Every,
     context: "Timeline",
     keystrokes: "g a",
     action: "alpha::Go",
@@ -179,7 +180,7 @@ impl FeatureModule for Alpha {
         &ALPHA_SETTINGS
     }
     fn start_settings(&self) -> &'static [&'static str] {
-        &["features.alpha"]
+        &["labs.alpha"]
     }
 }
 
@@ -255,9 +256,9 @@ fn freezing_keeps_every_entry_in_module_order() {
         assert_eq!(modules.send_types().len(), 1);
         assert_eq!(
             modules.get("alpha").and_then(|m| m.flag_key.as_deref()),
-            Some("features.alpha")
+            Some("labs.alpha")
         );
-        // Beta registers no flag, so it has no switch (D650).
+        // Beta registers no flag, so it has no switch (D651).
         assert_eq!(modules.get("beta").map(|m| &m.flag_key), Some(&None));
     }
     assert_eq!(forward.claims(), backward.claims());
@@ -274,7 +275,7 @@ fn groups_contexts_and_start_settings_are_kept_with_their_module() {
         [(alpha, GROUPS[0]), (alpha, GROUPS[1])]
     );
     assert_eq!(modules.key_contexts(), [(alpha, "AlphaDialog")]);
-    assert_eq!(modules.start_settings(), [(alpha, "features.alpha")]);
+    assert_eq!(modules.start_settings(), [(alpha, "labs.alpha")]);
     // Both test gates are `Experimental`.
     assert_eq!(modules.experimental(), ["alpha", "beta"]);
     let stable = Modules::freeze([&SETTLED as &dyn FeatureModule]);
@@ -327,9 +328,7 @@ fn claims_list_every_name_with_its_module() {
 #[test]
 fn the_flag_macro_registers_a_flag() {
     let registry = kyubi_settings::Registry::collect().unwrap();
-    let flag = registry
-        .get("features.alpha")
-        .expect("the flag is registered");
+    let flag = registry.get("labs.alpha").expect("the flag is registered");
     assert_eq!(flag.max_scope, Scope::Room);
     assert_eq!(flag.merge, MergeKind::TightenOnly);
     assert!(flag.is_security_ordered());
@@ -342,14 +341,14 @@ fn the_flag_macro_registers_a_flag() {
     (flag.check)(serde_json::Value::Bool(true)).unwrap();
     assert!((flag.check)(serde_json::json!("on")).is_err());
     assert_eq!(ALPHA_FLAG.feature, Some("alpha"));
-    assert_eq!(ALPHA_FLAG.prefix, "features");
+    assert_eq!(ALPHA_FLAG.prefix, "labs");
 }
 
 /// A flag whose off cannot be kept in one room alone names a wider scope.
 #[test]
 fn a_flag_may_name_a_wider_scope() {
     let meta = WIDE_FLAG.metas.first().expect("one setting");
-    assert_eq!(meta.key, "features.wide");
+    assert_eq!(meta.key, "labs.wide");
     assert_eq!(meta.max_scope, Scope::Account);
 }
 
@@ -583,6 +582,7 @@ static POLL_COMMAND: [SlashCommand; 1] = [SlashCommand {
 
 static DELTA_BINDINGS: [KeyBindingSpec; 2] = [
     KeyBindingSpec {
+        layer: Layer::Every,
         context: "Timeline",
         keystrokes: "g d",
         action: "delta::Go",
@@ -590,6 +590,7 @@ static DELTA_BINDINGS: [KeyBindingSpec; 2] = [
     },
     // Alpha binds the same keystrokes, in another context.
     KeyBindingSpec {
+        layer: Layer::Every,
         context: "Composer",
         keystrokes: "g a",
         action: "delta::Go",
@@ -598,6 +599,7 @@ static DELTA_BINDINGS: [KeyBindingSpec; 2] = [
 ];
 
 static EPSILON_BINDINGS: [KeyBindingSpec; 1] = [KeyBindingSpec {
+    layer: Layer::Every,
     context: "Timeline",
     keystrokes: "g d",
     action: "epsilon::Go",
@@ -842,4 +844,24 @@ fn a_timeline_is_rebuilt_only_when_its_filter_would_answer_differently() {
     assert!(modules.rebuild_due(&[true], &[true, true]));
     // The same gates never ask for a rebuild.
     assert!(!modules.rebuild_due(&[true, true], &[true, true]));
+}
+
+/// Which preset has a binding is its layer's to say (D564, D566).
+#[test]
+fn a_binding_belongs_to_the_presets_of_its_layer() {
+    use kyubi_settings::groups::KeymapPreset::{Kyubi, Standard, Vim};
+    let layers = [
+        Layer::Every,
+        Layer::Bare,
+        Layer::Kyubi,
+        Layer::Standard,
+        Layer::Vim,
+    ];
+    for (preset, has) in [
+        (Kyubi, [true, true, true, false, false]),
+        (Standard, [true, false, false, true, false]),
+        (Vim, [true, true, false, false, true]),
+    ] {
+        assert_eq!(layers.map(|l| l.is_in(preset.into())), has, "{preset:?}");
+    }
 }

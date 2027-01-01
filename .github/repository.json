@@ -1,0 +1,150 @@
+{
+  "repository": {
+    "allow_auto_merge": false,
+    "allow_merge_commit": true,
+    "allow_rebase_merge": true,
+    "allow_squash_merge": true,
+    "allow_update_branch": false,
+    "delete_branch_on_merge": false,
+    "has_discussions": false,
+    "has_issues": true,
+    "has_projects": false,
+    "has_wiki": false,
+    "merge_commit_message": "PR_TITLE",
+    "merge_commit_title": "MERGE_MESSAGE",
+    "squash_merge_commit_message": "COMMIT_MESSAGES",
+    "squash_merge_commit_title": "COMMIT_OR_PR_TITLE",
+    "web_commit_signoff_required": false
+  },
+  "security_and_analysis": {
+    "secret_scanning": "enabled",
+    "secret_scanning_push_protection": "enabled"
+  },
+  "switches": {
+    "vulnerability-alerts": true,
+    "automated-security-fixes": true,
+    "private-vulnerability-reporting": true
+  },
+  "actions": {
+    "permissions": {
+      "allowed_actions": "all",
+      "enabled": true,
+      "sha_pinning_required": false
+    },
+    "permissions/workflow": {
+      "can_approve_pull_request_reviews": false,
+      "default_workflow_permissions": "read"
+    },
+    "permissions/fork-pr-contributor-approval": {
+      "approval_policy": "first_time_contributors"
+    },
+    "permissions/artifact-and-log-retention": {
+      "days": 90
+    }
+  },
+  "code_scanning_default_setup": "not-configured",
+  "pages": {
+    "build_type": "workflow"
+  },
+  "environments": {
+    "github-pages": [
+      "master"
+    ]
+  },
+  "labels": {
+    "ci-macos": {
+      "color": "D93F0B",
+      "description": "The nightly macOS CI failed"
+    },
+    "upstream": {
+      "color": "0E8A16",
+      "description": "Something kyubi waits for has moved"
+    }
+  },
+  "dismissed_alerts": [
+    {
+      "rule": "rust/hard-coded-cryptographic-value",
+      "path": "crates/kyubi-matrix/src/storage/log_stream.rs",
+      "line": "let mut nonce = [0u8; NONCE_LEN];",
+      "reason": "false positive",
+      "comment": "The zeros are a buffer that split_head fills with the nonce read from the file before anything is decrypted. New frames get a random nonce."
+    },
+    {
+      "rule": "actions/cache-poisoning/poisonable-step",
+      "path": ".github/workflows/packages.yml",
+      "line": "- name: The packages",
+      "reason": "false positive",
+      "comment": "The job runs only for a push to this repository's master or v* tags, or by hand, so the commit it checks out is not a stranger's. It saves no cache."
+    },
+    {
+      "rule": "actions/cache-poisoning/poisonable-step",
+      "path": ".github/workflows/packages.yml",
+      "line": "- name: The programs and the AppImage runtime",
+      "reason": "false positive",
+      "comment": "The job runs only for a push to this repository's master or v* tags, or by hand, so the commit it checks out is not a stranger's. It saves no cache."
+    },
+    {
+      "rule": "rust/hard-coded-cryptographic-value",
+      "path": "tor/kyubi-tor/src/bridge.rs",
+      "line": "let mut buf = vec![0u8; usize::from(handshake.need())];",
+      "reason": "false positive",
+      "comment": "The zeros are an empty read buffer. read_exact fills all of it from the client before the handshake sees it; no password is fixed here."
+    },
+    {
+      "rule": "rust/access-invalid-pointer",
+      "path": "crates/kyubi-platform/src/windows.rs",
+      "line": "let header = unsafe { ace.cast::<ACE_HEADER>().read_unaligned() };",
+      "reason": "false positive",
+      "comment": "The entry's pointer is checked for null and its header for lying inside the ACL's AclSize before this read, which is unaligned on purpose."
+    },
+    {
+      "rule": "rust/access-invalid-pointer",
+      "path": "crates/kyubi-platform/src/unix.rs",
+      "line": "let name = unsafe { (*found).pw_name };",
+      "reason": "false positive",
+      "comment": "The pointer comes from getpwuid_r and is read only after the call succeeded and the pointer was checked for null. It then points at the live local entry."
+    },
+    {
+      "rule": "rust/hard-coded-cryptographic-value",
+      "path": "crates/matrix-sdk-crypto/src/ciphers.rs",
+      "line": "let mut iv = [0u8; IV_SIZE];",
+      "reason": "false positive",
+      "comment": "The zeros are a buffer. The next lines fill it from the system's random generator before it is used."
+    },
+    {
+      "rule": "rust/hard-coded-cryptographic-value",
+      "path": "crates/matrix-sdk-crypto/src/file_encryption/attachments.rs",
+      "line": "let mut key = [0u8; KEY_SIZE];",
+      "reason": "false positive",
+      "comment": "The zeros are a buffer. The next lines fill it from the system's random generator before it is used."
+    },
+    {
+      "rule": "rust/hard-coded-cryptographic-value",
+      "path": "crates/matrix-sdk-crypto/src/file_encryption/attachments.rs",
+      "line": "let mut iv = [0u8; IV_SIZE];",
+      "reason": "false positive",
+      "comment": "The zeros are a buffer. Its first 8 bytes are filled from the system's random generator before it is used. The rest is the counter, which begins at 0."
+    },
+    {
+      "rule": "rust/hard-coded-cryptographic-value",
+      "path": "crates/matrix-sdk-crypto/src/file_encryption/key_export.rs",
+      "line": "let mut salt = [0u8; SALT_SIZE];",
+      "reason": "false positive",
+      "comment": "The zeros are a buffer. An export fills it from the system's random generator before it is used, and an import with the salt read from the file."
+    },
+    {
+      "rule": "rust/hard-coded-cryptographic-value",
+      "path": "crates/matrix-sdk-crypto/src/file_encryption/key_export.rs",
+      "line": "let mut salt = [0u8; SALT_SIZE];",
+      "reason": "false positive",
+      "comment": "The zeros are a buffer. An export fills it from the system's random generator before it is used, and an import with the salt read from the file."
+    },
+    {
+      "rule": "rust/cleartext-logging",
+      "path": "crates/matrix-sdk-crypto/src/olm/group_sessions/inbound.rs",
+      "line": "\"Attempt to merge Megolm sessions with different session IDs: {} vs {}\",",
+      "reason": "false positive",
+      "comment": "A panic's message, not a log line, and it can't come up: the only function that calls this has looked up the second session by the first one's room and session IDs."
+    }
+  ]
+}

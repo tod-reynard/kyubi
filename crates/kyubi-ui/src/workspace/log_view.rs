@@ -55,7 +55,9 @@ use gpui::{
     div, px, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
+use kyubi_core::appearance::RowMark;
 use kyubi_core::layout::{DOCK_MIN_LINES, Dest, OpenKind, Region};
+use kyubi_core::log_badge::{LogBadge, log_badge};
 use kyubi_core::log_filter::{self, Level, Query};
 use kyubi_core::log_order::{self, Column, LogRow, Sort};
 use kyubi_core::log_select::{self, Act, Row, Selection};
@@ -63,19 +65,21 @@ use zeroize::Zeroizing;
 
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{Open as OpenMenu, Subject};
+use super::keys_mark::wedge;
+use super::log_tip::{Of, field_tips, log_tip, moment};
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, dividers, id_draw, labels};
 use crate::a11y::Pressable as _;
-use crate::assets::{Icon, MONO};
+use crate::assets::Icon;
 use crate::logs::{
-    FieldValue, FilterReloadGlobal, LogRing, LogRingGlobal, Record, details_text, level_of,
-    to_json, to_json_clear,
+    FieldValue, FilterReloadGlobal, LogRing, LogRingGlobal, LogTally, Record, details_text,
+    level_of, to_json, to_json_clear,
 };
-use crate::scroll::{scroll_bar, scrolled};
+use crate::scroll::{past_inset, scroll_bar, scrolled};
 use crate::secret_clipboard;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{LogRowSnap, ModelSnap};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The setting the session filter writes (D34, D108).
@@ -83,6 +87,11 @@ const LOG_FILTER: &str = "log.filter";
 
 /// How often an open log panel looks at the ring's counter.
 const POLL: Duration = Duration::from_millis(250);
+
+/// How long the log's button waits before it draws what the log counted
+/// (D814). A window that shows the log draws at once, so its look reaches
+/// the others within this time and none of them shows a badge for it.
+pub(super) const WAKE: Duration = Duration::from_millis(250);
 
 /// What the table says when its filter leaves no record.
 const NO_RECORD: &str = "No record matches the filter";
@@ -548,7 +557,7 @@ fn table_order(ring: &LogRing, kept: &[u64], sort: Sort, names: &AccountNames) -
             text: match sort.column {
                 Column::Event => Zeroizing::new(r.name.clone()),
                 Column::Source => Zeroizing::new(r.target.clone()),
-                Column::Details => details_shown(r),
+                Column::Details => details_shown(r).0,
                 Column::Time | Column::Level | Column::Account => Zeroizing::default(),
             },
         })
@@ -582,13 +591,15 @@ fn account_text(acct: &str, names: &AccountNames) -> String {
         .unwrap_or_else(|| account_tag(acct))
 }
 
-/// What the details cell draws of a record: one line, cut.
-fn details_shown(record: &Record) -> Zeroizing<String> {
-    let mut line = details_text(record, DETAILS_SHOWN);
+/// What the details cell draws of a record, one line, cut, and where each
+/// field it names stands in that.
+fn details_shown(record: &Record) -> (Zeroizing<String>, Vec<Range<usize>>) {
+    let (mut line, mut fields) = details_text(record, DETAILS_SHOWN);
     if let Some((end, _)) = line.char_indices().nth(DETAILS_SHOWN) {
         line.truncate(end);
+        fields.retain(|field| field.start < end);
     }
-    line
+    (line, fields)
 }
 
 /// The workspace's log panels.
@@ -602,6 +613,10 @@ pub(super) struct LogUi {
     poll: Option<Task<()>>,
     /// How many polls since the last full pass, for `age:` terms.
     ticks: u32,
+    /// The badge the log's button shows (D814).
+    badge: Option<LogBadge>,
+    /// The task that draws the button again when that changed.
+    wake: Option<Task<()>>,
 }
 
 impl LogUi {
@@ -613,7 +628,7 @@ impl LogUi {
 }
 
 /// The ring, if one is installed.
-fn log_ring(cx: &gpui::App) -> Option<LogRing> {
+pub(super) fn log_ring(cx: &gpui::App) -> Option<LogRing> {
     cx.try_global::<LogRingGlobal>().map(|g| g.0.clone())
 }
 
@@ -750,6 +765,7 @@ impl Workspace {
             );
             self.rescan_log(*panel, cx);
         }
+        self.look_at_log(cx);
         if open.is_empty() {
             self.log.poll = None;
         } else if self.log.poll.is_none() && !cfg!(test) {
@@ -765,6 +781,95 @@ impl Workspace {
                 }
             }));
         }
+    }
+
+    /// Whether a log panel is on screen in this window.
+    pub(super) fn log_on_screen(&self) -> bool {
+        self.layout
+            .panels()
+            .into_iter()
+            .any(|p| self.panel_kind(p) == PanelKind::View(ViewKind::Log) && self.on_screen(p))
+    }
+
+    /// What the first frame, and every frame with a log panel on screen,
+    /// shows of the log's warnings and errors (D814): the panel reads those
+    /// it has not read, which are then seen. Any other frame shows the badge
+    /// as [`Self::draw_log_tally`] left it, so that what a frame shows does
+    /// not depend on why it was drawn.
+    fn look_at_log(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(ring) = log_ring(cx) else {
+            return;
+        };
+        let on_screen = self.log_on_screen();
+        // Follows the counts before it reads them, so that no change falls
+        // between the two.
+        let first = self.log.wake.is_none();
+        if first {
+            self.log.wake = Some(Self::follow_log(&ring, cx));
+        }
+        if on_screen {
+            // Counted before the panels read, so that a record stored
+            // meanwhile is not taken for seen.
+            let LogTally { all, seen } = ring.tally();
+            if all != seen {
+                self.refresh_log_panels(cx);
+                ring.look(all);
+            }
+        }
+        if first || on_screen {
+            let LogTally { all, seen } = ring.tally();
+            self.log.badge = log_badge(all, seen, on_screen);
+        }
+    }
+
+    /// Draws the window again when the log counted something that its last
+    /// frame does not show.
+    fn follow_log(ring: &LogRing, cx: &Context<'_, Self>) -> Task<()> {
+        let mut changes = ring.tally_changes();
+        cx.spawn(async move |this, cx| {
+            while changes.changed().await.is_ok() {
+                let shown = this.update(cx, |ws, cx| {
+                    if ws.log_on_screen() {
+                        ws.draw_log_tally(cx);
+                    }
+                });
+                if shown.is_err() {
+                    return;
+                }
+                cx.background_executor().timer(WAKE).await;
+                let drawn = this.update(cx, |ws, cx| {
+                    // A window that shows the log has drawn already, and
+                    // what came since wakes the task at once.
+                    if !ws.log_on_screen() {
+                        // What changes from here on wakes the task again.
+                        changes.mark_unchanged();
+                        ws.draw_log_tally(cx);
+                    }
+                });
+                if drawn.is_err() {
+                    return;
+                }
+            }
+        })
+    }
+
+    /// Takes over the log's counts, and asks for a frame if it shows them
+    /// otherwise than the last one.
+    fn draw_log_tally(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(LogTally { all, seen }) = log_ring(cx).map(|ring| ring.tally()) else {
+            return;
+        };
+        let on_screen = self.log_on_screen();
+        let badge = log_badge(all, seen, on_screen);
+        if self.log.badge != badge || (on_screen && all != seen) {
+            self.log.badge = badge;
+            cx.notify();
+        }
+    }
+
+    /// The badge the log's button shows.
+    pub(super) fn log_badge(&self) -> Option<LogBadge> {
+        self.log.badge
     }
 
     /// Makes a text field of log panel `panel`: its query line, or with
@@ -949,7 +1054,7 @@ impl Workspace {
         if self.log.panels.contains_key(&panel) {
             Some(panel)
         } else {
-            self.refuse("Refused: the focused panel is no log", cx);
+            self.refuse("Refused: go to the log first", cx);
             None
         }
     }
@@ -1165,7 +1270,9 @@ impl Workspace {
             } else {
                 state.field.saturating_sub(1)
             };
-            state.detail_scroll.scroll_to_item(state.field);
+            // The heading stands before the first field.
+            let at = if state.field == 0 { 0 } else { state.field + 1 };
+            state.detail_scroll.scroll_to_item(at);
         }
         self.data_revision += 1;
         cx.notify();
@@ -1269,7 +1376,7 @@ impl Workspace {
     /// panel that last had focus and was bound to one.
     pub(super) fn filter_log_account(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(tag) = self.log_account() else {
-            self.refuse("Refused: no panel of an account had focus", cx);
+            self.refuse("Refused: go to a room first, then come back to the log", cx);
             return;
         };
         self.edit_log_query(
@@ -1304,7 +1411,7 @@ impl Workspace {
             .flatten()
             .collect();
         if lines.is_empty() {
-            self.refuse("Refused: no log record is selected", cx);
+            self.refuse("Refused: select a log record first", cx);
             return;
         }
         let mut text = Zeroizing::new(String::with_capacity(
@@ -1611,7 +1718,7 @@ impl Workspace {
                     format!("{id}.{name}"),
                     input.read(cx).focus_handle(cx),
                 ))
-                .child(crate::a11y::field_border(input, t.divider))
+                .child(crate::a11y::field_border(input, t))
                 .flex_1()
                 .min_w(scaled(120.))
                 .h(scaled(26.))
@@ -1635,7 +1742,7 @@ impl Workspace {
         .flex_grow(1.)
         .min_h(px(0.))
         .track_scroll(&state.scroll);
-        div()
+        past_inset(div())
             .flex()
             .flex_col()
             .flex_1()
@@ -1701,7 +1808,7 @@ impl Workspace {
                     div()
                         .flex_none()
                         .px(scaled(6.))
-                        .py(scaled(6.))
+                        .py(spaced(6.))
                         .flex()
                         .flex_row()
                         .items_center()
@@ -1724,7 +1831,7 @@ impl Workspace {
                 )
             })
             .child(
-                div()
+                past_inset(div())
                     .id(SharedString::from(format!("log-{p}-list")))
                     .role(Role::List)
                     .aria_label("Log records")
@@ -1735,7 +1842,7 @@ impl Workspace {
                     .min_h_0()
                     .relative()
                     .overflow_hidden()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(11.5))
                     .menu_of(Subject::Log {
                         panel: p,
@@ -1806,11 +1913,11 @@ impl Workspace {
             .flex_none()
             .w_full()
             .px(scaled(6.))
-            .py(scaled(2.))
+            .py(spaced(2.))
             .flex()
             .flex_row()
             .gap(scaled(8.))
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(12.))
             .text_color(t.text_muted)
@@ -1829,6 +1936,7 @@ impl Workspace {
             .get(range.start..range.end.min(state.order.len()))
             .unwrap_or_default();
         let names = self.log_accounts();
+        let focused = self.layout.focused_panel().raw() == p;
         let texts = log_ring(cx).map_or_else(
             || vec![None; seqs.len()],
             |r| r.read(seqs, |record| row_text(record, &names)),
@@ -1847,7 +1955,9 @@ impl Workspace {
                     // The keys move the cursor among the rows, or go through
                     // the record's fields.
                     under: here && state.field == 0,
-                    barred: here && state.marking,
+                    // While records are marked their fill is not the
+                    // cursor's, which need not be on one of them (D495).
+                    keys: self.row_mark(focused, here && state.marking),
                 };
                 self.log_row(p, *seq, text, drawn)
             })
@@ -1863,16 +1973,27 @@ impl Workspace {
             of,
             chosen,
             under,
-            barred,
+            keys,
         } = drawn;
         let level_colour = match text.level {
             "error" => t.danger,
             "warn" => t.warning,
             _ => t.text_muted,
         };
+        // A dropped record's row has no cell to say more of.
+        let held = !text.level.is_empty();
+        let muted = t.text_muted;
+        let tipped = |cell: gpui::Div, name: &str, of: Of| {
+            let id = format!("log-{p}-{seq}-{name}");
+            cell.id(SharedString::from(id.clone()))
+                .debug_selector(|| id)
+                .when(held, |cell| cell.tooltip(log_tip(seq, of, muted)))
+        };
         let action = Box::new(actions::Select { seq });
         let [time, level, account, event, source, details] =
             COLUMNS.map(|(_, _, width)| cell(width));
+        let line = crate::emoji::text(text.details);
+        let layout = line.layout().clone();
         div()
             .id(SharedString::from(format!("log-{p}-{seq}")))
             .role(Role::ListItem)
@@ -1917,25 +2038,50 @@ impl Workspace {
                     d.hover(|d| d.bg(t.hover))
                 }
             })
-            // While records are marked, the row the keys are on need not be
-            // a selected one.
-            .when(barred, |d| {
-                d.relative().child(
+            .relative()
+            .when(keys == RowMark::Wedge, |d| {
+                d.child(wedge(t, false).debug_selector(|| format!("log-{p}-keys-{seq}")))
+            })
+            .when(keys == RowMark::Outline, |d| {
+                d.child(
                     div()
                         .absolute()
-                        .left_0()
-                        .top_0()
-                        .bottom_0()
-                        .w(scaled(3.))
-                        .bg(t.accent),
+                        .inset_0()
+                        .border_1()
+                        .border_color(t.focus_ring)
+                        .debug_selector(|| format!("log-{p}-outline-{seq}")),
                 )
             })
-            .child(time.text_color(t.text_muted).child(text.time))
-            .child(level.text_color(level_colour).child(text.level))
-            .child(account.text_color(t.accent).child(text.account))
-            .child(event.child(text.name))
-            .child(source.text_color(t.text_muted).child(text.target))
-            .child(details.child(crate::emoji::text(text.details)))
+            .child(tipped(
+                time.text_color(t.text_muted).child(text.time),
+                "time",
+                Of::Time,
+            ))
+            .child(tipped(
+                level.text_color(level_colour).child(text.level),
+                "level",
+                Of::Level,
+            ))
+            .child(if text.account.is_empty() {
+                account.into_any_element()
+            } else {
+                let name = SharedString::from(text.account);
+                let cell = account.text_color(t.accent).child(name.clone());
+                tipped(cell, "account", Of::Account(name)).into_any_element()
+            })
+            .child(tipped(event.child(text.name), "event", Of::Event))
+            .child(tipped(
+                source.text_color(t.text_muted).child(text.target),
+                "source",
+                Of::Source,
+            ))
+            .child(details.relative().child(line).child(field_tips(
+                format!("log-{p}-{seq}-field"),
+                layout,
+                text.fields,
+                seq,
+                muted,
+            )))
             .into_any_element()
     }
 
@@ -1947,10 +2093,13 @@ impl Workspace {
         let Some(state) = self.log.panels.get(&p) else {
             return div().into_any_element();
         };
-        let detail = state
+        let names = self.log_accounts();
+        let read = |record: &Record| (heading(record, &names), detail_lines(record));
+        let (heading, detail) = state
             .selected
-            .and_then(|seq| log_ring(cx).map(|r| r.read(&[seq], detail_lines)))
-            .and_then(|mut lines| lines.pop().flatten());
+            .and_then(|seq| log_ring(cx).map(|r| r.read(&[seq], read)))
+            .and_then(|mut lines| lines.pop().flatten())
+            .unzip();
         let lines: Vec<AnyElement> = detail.map_or_else(Vec::new, |lines| {
             lines
                 .into_iter()
@@ -1983,15 +2132,22 @@ impl Workspace {
             .role(Role::List)
             .aria_label("Fields of the selected record")
             .accessibility_id(id)
-            .font_family(MONO)
+            .font_family(fonts::code())
             .text_size(scaled(11.5))
+            .children(heading.map(|heading| {
+                div()
+                    .px(scaled(6.))
+                    .text_color(t.text_muted)
+                    .child(crate::emoji::text(heading))
+            }))
             .children(lines);
         let frame = div()
             .flex_none()
             .max_h(scaled(160.))
-            .border_t_1()
+            .border_t(OUTLINE)
             .border_color(t.divider);
         scrolled(format!("log-{p}-detail-scroll"), frame, list)
+            .past_inset()
             .track(&state.detail_scroll)
             .into_any_element()
     }
@@ -2019,8 +2175,8 @@ struct RowState {
     chosen: bool,
     /// Whether the keys are on it, and not on one of its fields.
     under: bool,
-    /// Whether it has the cursor's bar.
-    barred: bool,
+    /// How it shows that the keys are on it while records are marked.
+    keys: RowMark,
 }
 
 /// What a row shows of a record: its accessible label, which is the
@@ -2033,6 +2189,8 @@ struct RowText {
     target: String,
     name: String,
     details: String,
+    /// Where each field stands in `details`.
+    fields: Vec<Range<usize>>,
     label: String,
 }
 
@@ -2046,6 +2204,7 @@ impl RowText {
             target: String::new(),
             name: "(dropped)".to_owned(),
             details: String::new(),
+            fields: Vec::new(),
             label: "A record the log no longer holds".to_owned(),
         }
     }
@@ -2069,6 +2228,7 @@ fn row_text(record: &Record, names: &AccountNames) -> RowText {
         label.push_str(": ");
         label.push_str(value.json_type());
     }
+    let (details, fields) = details_shown(record);
     RowText {
         time,
         level: record.level,
@@ -2077,9 +2237,27 @@ fn row_text(record: &Record, names: &AccountNames) -> RowText {
             .map_or_default(|acct| account_text(acct, names)),
         target: record.target.clone(),
         name: record.name.clone(),
-        details: details_shown(record).to_string(),
+        details: details.to_string(),
+        fields,
         label,
     }
+}
+
+/// What stands over the detail's fields: the record's other cells, whole, as
+/// their tooltips say them, for whoever has no mouse on them.
+fn heading(record: &Record, names: &AccountNames) -> String {
+    let account = record.account().map(|acct| account_text(acct, names));
+    [
+        moment(record),
+        Some(record.level.to_owned()),
+        account,
+        Some(record.name.clone()),
+        Some(record.target.clone()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<String>>()
+    .join("  ")
 }
 
 /// One line of the detail: the field's name, its accessible label (kind,

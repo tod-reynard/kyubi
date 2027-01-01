@@ -1,0 +1,95 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# As near to the system's own look as Kyubi comes: its accent colour, and its
+# wallpaper or a blur behind the navigator.
+# Its high-contrast schemes are made by Kyubi from these two.
+
+name = "System"
+description = "Your system's accent colour, and your wallpaper behind the navigator."
+author = "The Kyubi contributors"
+licence = "GPL-3.0-or-later"
+
+[light]
+background = "#eff0f2"
+surface = "#fbfbfc"
+surface_raised = "#ffffff"
+overlay = "#ffffff"
+border = "#88888a"
+divider = "#dededf"
+text = "#191a1c"
+text_muted = "#54575d"
+text_disabled = "#97999d"
+link = "#0b5cad"
+code_background = "#f3f3f5"
+accent = "#0a64bd"
+on_accent = "#ffffff"
+focus_ring = "#0a64bd"
+selection = "#d0deee"
+hover = "#edeeef"
+danger = "#b2251d"
+warning = "#785803"
+success = "#176b38"
+mention_highlight = "#f7e9db"
+unread_badge = "#e4e4e6"
+highlight_badge = "#0a64bd"
+own_message = "#f3f3f4"
+spoiler = "#cececf"
+hint_label_background = "#191a1c"
+hint_label_text = "#fbfbfc"
+identity = [
+  "#923a37",
+  "#8b4501",
+  "#6e5602",
+  "#406306",
+  "#016642",
+  "#016465",
+  "#38569d",
+  "#7b407f",
+]
+
+[dark]
+background = "#1b1c1f"
+surface = "#222326"
+surface_raised = "#2b2c30"
+overlay = "#303236"
+border = "#7c7d7f"
+divider = "#3d3e41"
+text = "#f3f4f6"
+text_muted = "#b0b4bb"
+text_disabled = "#777a7f"
+link = "#7ab8f5"
+code_background = "#1d1e21"
+accent = "#4c9ce8"
+on_accent = "#081017"
+focus_ring = "#4c9ce8"
+selection = "#323e4b"
+hover = "#2f3032"
+danger = "#ff8f88"
+warning = "#eebf52"
+success = "#6ecf8e"
+mention_highlight = "#403327"
+unread_badge = "#37383b"
+highlight_badge = "#4c9ce8"
+own_message = "#292a2d"
+spoiler = "#4c4d50"
+hint_label_background = "#f3f4f6"
+hint_label_text = "#222326"
+identity = [
+  "#f49a93",
+  "#eba16e",
+  "#cfb15d",
+  "#9dc276",
+  "#70ca9c",
+  "#4bcaca",
+  "#92b3fb",
+  "#da9edd",
+]
+
+[shape]
+corners = 6
+
+[window]
+effect = "wallpaper"
+opacity = 60
+system_accent = true

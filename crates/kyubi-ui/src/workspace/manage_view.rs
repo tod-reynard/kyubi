@@ -17,8 +17,8 @@ use gpui::{
 };
 use gpui_base::input::{Input, Textarea};
 use kyubi_core::layout::PanelId;
-use kyubi_core::moderation::{EditRefusal, Power};
-use kyubi_matrix::account::room_admin::{EditKind, LevelName, Question, RoomAdmin};
+use kyubi_core::moderation::EditRefusal;
+use kyubi_matrix::account::room_admin::{EditKind, LevelName, MemberServer, Question, RoomAdmin};
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::acting::counted;
@@ -32,9 +32,9 @@ use super::questions::Answer;
 use super::timeline_view::click_all;
 use super::{Workspace, id_draw};
 use crate::a11y::{self, Pressable as _};
-use crate::assets::{Icon, MONO};
+use crate::assets::Icon;
 use crate::scroll::scrolled;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{MARK, OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
 
 /// How wide the lines get, in design pixels: a value is found beside its
 /// label, however wide the panel is.
@@ -68,6 +68,7 @@ fn line_label(line: &Line, space: bool) -> String {
         Line::Name => "Name".to_owned(),
         Line::Topic => "Topic".to_owned(),
         Line::Encrypt => "Encrypt messages".to_owned(),
+        Line::EncryptState => "Encrypt the name and topic too".to_owned(),
         Line::Join => "Who can join".to_owned(),
         Line::History if space => "Who can see the space's rooms".to_owned(),
         Line::History => "Who can read earlier messages".to_owned(),
@@ -173,7 +174,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .px(scaled(6.))
-            .pb(scaled(16.))
+            .pb(spaced(16.))
             .children(children);
         let foot = self.render_manage_foot(p, &base, state, cx);
         column
@@ -190,6 +191,11 @@ impl Workspace {
                 .turn(self.manage_count(p, cx)),
             )
             .children(foot)
+            // Of a link in the topic.
+            .children(
+                self.render_link_ask(p, false)
+                    .map(|ask| div().flex_none().px(scaled(14.)).child(ask)),
+            )
             .into_any_element()
     }
 
@@ -211,12 +217,12 @@ impl Workspace {
         div()
             .flex_none()
             .px(scaled(12.))
-            .py(scaled(8.))
+            .py(spaced(8.))
             .flex()
             .flex_row()
             .items_start()
             .gap(scaled(8.))
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .child(
                 div()
@@ -233,16 +239,9 @@ impl Workspace {
                             .flex_row()
                             .items_center()
                             .gap(scaled(9.))
-                            .children(face.map(|face| {
-                                self.room_avatar(
-                                    account,
-                                    room,
-                                    face,
-                                    &name,
-                                    30.,
-                                    Element::TitleBarAvatar,
-                                )
-                            }))
+                            .children(
+                                face.map(|face| self.room_face(account, room, face, &name, 30.)),
+                            )
                             .child(
                                 div()
                                     .flex_1()
@@ -293,6 +292,7 @@ impl Workspace {
                             .child(about),
                     ),
             )
+            .children(self.requests_button(p, format!("{base}.requests"), account, room))
             .child(self.icon_button(
                 format!("{base}.members"),
                 Icon::Members,
@@ -315,8 +315,8 @@ impl Workspace {
         div()
             .max_w(scaled(WIDTH))
             .px(scaled(8.))
-            .pt(scaled(10.))
-            .pb(scaled(2.))
+            .pt(spaced(10.))
+            .pb(spaced(2.))
             .text_size(scaled(11.5))
             .text_color(self.tokens.text_muted)
             .child(text)
@@ -327,7 +327,7 @@ impl Workspace {
         div()
             .max_w(scaled(WIDTH))
             .px(scaled(8.))
-            .py(scaled(3.))
+            .py(spaced(3.))
             .text_size(scaled(12.))
             .text_color(self.tokens.text_muted)
             .child(text)
@@ -364,8 +364,8 @@ impl Workspace {
         div()
             .max_w(scaled(WIDTH))
             .px(scaled(8.))
-            .pt(scaled(16.))
-            .pb(scaled(4.))
+            .pt(spaced(16.))
+            .pb(spaced(4.))
             .flex()
             .flex_col()
             .gap(scaled(3.))
@@ -443,7 +443,7 @@ impl Workspace {
                     div().child("Every other server")
                 } else {
                     div()
-                        .font_family(MONO)
+                        .font_family(fonts::code())
                         .child(id_text(text.clone(), &[text.as_str()]))
                 };
                 Some(
@@ -465,21 +465,21 @@ impl Workspace {
                         .gap(scaled(8.))
                         .child(
                             div()
-                                .font_family(MONO)
+                                .font_family(fonts::code())
                                 .child(id_text(server.name.clone(), &[server.name.as_str()])),
                         )
-                        .child(div().text_color(t.text_muted).child(server_people(
-                            admin,
-                            server.members,
-                            server.power,
-                        )))
+                        .child(
+                            div()
+                                .text_color(t.text_muted)
+                                .child(server_people(server, admin.levels.users_default)),
+                        )
                 }),
             Line::Level(name) if !level_known(name) => Some(
                 div().flex().flex_row().gap(scaled(5.)).child("Send").child(
                     div()
                         .min_w_0()
                         .truncate()
-                        .font_family(MONO)
+                        .font_family(fonts::code())
                         .child(label.clone()),
                 ),
             ),
@@ -494,7 +494,7 @@ impl Workspace {
             .selectable(id, Some(p), select)
             .max_w(scaled(WIDTH))
             .px(scaled(8.))
-            .py(scaled(if tall { 6. } else { 4. }))
+            .py(spaced(if tall { 6. } else { 4. }))
             .rounded(RADIUS_CONTROL)
             .when(selected, |d| d.bg(t.hover))
             .flex()
@@ -588,7 +588,7 @@ impl Workspace {
         admin: &RoomAdmin,
         open: bool,
         (at, line): (usize, &Line),
-        cx: &gpui::App,
+        cx: &Context<'_, Self>,
     ) -> (String, Vec<AnyElement>) {
         let t = &self.tokens;
         let words = |text: String| {
@@ -613,22 +613,45 @@ impl Workspace {
         match line {
             Line::Name | Line::Topic => {
                 let topic = *line == Line::Topic;
-                let text = if topic { &admin.topic } else { &admin.name };
+                // It stays while a save asks, so that nothing below moves.
+                let writes = topic && admin.refuses(state.at().1, line.kind()).is_none();
+                let note = writes.then(|| {
+                    let note = if state.topic_whole {
+                        "Markdown works here."
+                    } else {
+                        "Markdown works here. It cannot write some of this topic's formatting, \
+                         which is lost once you save a change."
+                    };
+                    div()
+                        .text_size(scaled(11.5))
+                        .text_color(t.text_muted)
+                        .child(note)
+                        .into_any_element()
+                });
+                if !open && let Some(shown) = admin.topic.as_ref().filter(|_| topic) {
+                    let shown = self.draw_topic((MANAGE_VIEW, p), state.at(), shown, cx);
+                    let shown = div()
+                        .min_h(scaled(30.))
+                        .py(scaled(5.))
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .text_color(t.text_muted)
+                        .child(shown);
+                    let shown = [shown.into_any_element()].into_iter().chain(note);
+                    return (String::new(), shown.collect());
+                }
                 if !open {
-                    let text = text.clone().filter(|text| !text.is_empty());
-                    let shown = text.unwrap_or_else(|| "None".to_owned());
-                    return (
-                        String::new(),
-                        vec![
-                            div()
-                                .min_h(scaled(30.))
-                                .flex()
-                                .items_center()
-                                .text_color(t.text_muted)
-                                .child(div().min_w_0().child(crate::emoji::text(shown)))
-                                .into_any_element(),
-                        ],
-                    );
+                    let name = admin.name.clone().filter(|name| !topic && !name.is_empty());
+                    let shown = name.unwrap_or_else(|| "None".to_owned());
+                    let shown = div()
+                        .min_h(scaled(30.))
+                        .flex()
+                        .items_center()
+                        .text_color(t.text_muted)
+                        .child(div().min_w_0().child(crate::emoji::text(shown)));
+                    let shown = [shown.into_any_element()].into_iter().chain(note);
+                    return (String::new(), shown.collect());
                 }
                 let field = if topic {
                     self.manage_box(
@@ -645,13 +668,34 @@ impl Workspace {
                     )
                     .child(Input::new(&state.name))
                 };
-                (String::new(), vec![field.into_any_element()])
+                let marks = admin.sealed;
+                let mark = marks.map(|marks| if topic { marks.topic } else { marks.name });
+                let what = if topic { "topic" } else { "name" };
+                let plain = mark.and_then(|mark| super::room_info::state_note(what, mark));
+                let mut shown = vec![field.into_any_element()];
+                shown.extend(note);
+                shown.extend(plain.map(words));
+                (String::new(), shown)
             }
             Line::Encrypt => toggle(
                 "On",
                 admin.now.encrypted || state.draft.encrypt,
                 admin.now.encrypted,
             ),
+            Line::EncryptState => {
+                let on = admin.state_encrypted || state.draft.encrypt_state;
+                let (value, mut controls) = toggle("On", on, admin.state_encrypted);
+                if admin.state_encrypted && state.saving.is_none() {
+                    controls.push(self.text_button(
+                        p,
+                        format!("{id}.resend"),
+                        "Send again",
+                        false,
+                        Box::new(actions::ResendState),
+                    ));
+                }
+                (value, controls)
+            }
             Line::Listed => toggle(
                 "On",
                 state.draft.listed.or(admin.listed).unwrap_or(false),
@@ -789,12 +833,12 @@ impl Workspace {
             .child(a11y::field_target(id.to_owned(), focus))
             .min_h(scaled(30.))
             .px(scaled(8.))
-            .py(scaled(4.))
+            .py(spaced(4.))
             .flex()
             .flex_col()
             .justify_center()
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .bg(t.background)
     }
@@ -834,7 +878,7 @@ impl Workspace {
                 // A long one wraps in a narrow panel.
                 .max_w_full()
                 .px(scaled(8.))
-                .py(scaled(3.))
+                .py(spaced(3.))
                 .rounded(RADIUS_CONTROL)
                 .text_color(if chosen { t.text } else { t.text_muted })
                 .when(chosen && !stacked, |d| d.bg(t.selection))
@@ -847,7 +891,7 @@ impl Workspace {
                             .items_center()
                             .justify_center()
                             .rounded_full()
-                            .border_1()
+                            .border(MARK)
                             .border_color(if chosen { t.accent } else { t.border })
                             .when(chosen, |d| {
                                 d.child(div().size(scaled(7.)).rounded_full().bg(t.accent))
@@ -921,7 +965,7 @@ impl Workspace {
             )
             .cursor_pointer()
             .px(scaled(8.))
-            .py(scaled(3.))
+            .py(spaced(3.))
             .rounded(RADIUS_CONTROL)
             .text_color(t.text_muted)
             .hover(|d| d.bg(t.hover))
@@ -981,11 +1025,16 @@ impl Workspace {
                 ])),
                 Stage::Saving => {
                     let done = saving.changes.iter().filter(|(_, a)| a.is_some()).count();
-                    bar.child(said(format!(
-                        "Saving {done} of {}\u{2026}",
-                        saving.changes.len()
-                    )))
-                    .child(answers(vec![cancel("Stop")]))
+                    let mut text = format!("Saving {done} of {}\u{2026}", saving.changes.len());
+                    let mut then = Vec::new();
+                    if let Some(task) = self.manage.task(p) {
+                        then.extend(self.pause_answer(task));
+                        if let Some(note) = self.task_note(task) {
+                            text = format!("{text} {note}");
+                        }
+                    }
+                    then.push(cancel("Stop"));
+                    bar.child(said(text)).child(answers(then))
                 }
             }),
         };
@@ -1003,8 +1052,8 @@ impl Workspace {
             div()
                 .flex_none()
                 .px(scaled(14.))
-                .py(scaled(10.))
-                .border_t_1()
+                .py(spaced(10.))
+                .border_t(OUTLINE)
                 .border_color(t.divider)
                 .bg(t.overlay)
                 .flex()
@@ -1021,7 +1070,13 @@ impl Workspace {
     fn render_manage_question(&self, p: u64, base: &str, saving: &Saving) -> AnyElement {
         let t = &self.tokens;
         let room = self.manage.panel(p).map(PanelState::room);
-        let asked = asked_lines(room, saving.questions());
+        let mut asked = asked_lines(room, saving.other_questions());
+        if saving.asks_for_state() {
+            let at = self.manage.panel(p).map(PanelState::at);
+            let admin = at.and_then(|(account, room)| self.admin_of(account, room));
+            let said = super::resend_state::warnings(admin).into_iter();
+            asked.splice(..0, said.map(|line| (line.to_owned(), Vec::new())));
+        }
         let said: Vec<&str> = asked.iter().map(|(line, _)| line.as_str()).collect();
         let title = "Save this?";
         div()
@@ -1052,7 +1107,7 @@ impl Workspace {
                                 .id(SharedString::from(format!("manage-{p}-question-{i}")))
                                 .max_h(scaled(120.))
                                 .overflow_y_scroll()
-                                .font_family(MONO)
+                                .font_family(fonts::code())
                                 .text_size(scaled(12.))
                                 .text_color(t.text)
                                 // Every one: this is what the user agrees to.
@@ -1135,7 +1190,12 @@ fn locked(admin: &RoomAdmin, room: RoomKey, kind: EditKind) -> Option<String> {
 fn section_lock(admin: &RoomAdmin, room: RoomKey, section: Section) -> Option<String> {
     let kinds: &[EditKind] = match section {
         Section::Overview if admin.space => &[EditKind::Name, EditKind::Topic],
-        Section::Overview => &[EditKind::Name, EditKind::Topic, EditKind::Encrypt],
+        Section::Overview => &[
+            EditKind::Name,
+            EditKind::Topic,
+            EditKind::Encrypt,
+            EditKind::EncryptState,
+        ],
         Section::Access => &[EditKind::Join, EditKind::History, EditKind::Listed],
         Section::Permissions => &[EditKind::Levels],
         Section::Servers => &[EditKind::Servers],
@@ -1146,30 +1206,54 @@ fn section_lock(admin: &RoomAdmin, room: RoomKey, section: Section) -> Option<St
         .then_some(first)
 }
 
-/// How many people a server has in the room, and the highest role among
-/// them.
-fn server_people(admin: &RoomAdmin, members: u64, power: Power) -> String {
-    let people = counted(
-        usize::try_from(members).unwrap_or(usize::MAX),
-        "person",
-        "people",
-    );
-    match power {
-        Power::Creator => format!("{people}, with the creator"),
-        Power::Level(level) if level >= 100 => format!("{people}, with an admin"),
-        Power::Level(level) if level >= 50 && level > admin.levels.users_default => {
-            format!("{people}, with a moderator")
-        }
-        Power::Level(_) => people,
-    }
+/// How many people a server has in the room, and how many of them lead it.
+/// A role that `everyone`'s own level gives says nothing of anyone.
+fn server_people(server: &MemberServer, everyone: i64) -> String {
+    let count = |n: u64, one, many| counted(usize::try_from(n).unwrap_or(usize::MAX), one, many);
+    let led = [
+        (server.creators, true, "creator", "creators"),
+        (server.admins, everyone < 100, "admin", "admins"),
+        (server.moderators, everyone < 50, "moderator", "moderators"),
+    ];
+    std::iter::once(count(server.members, "person", "people"))
+        .chain(
+            led.into_iter()
+                .filter(|(n, said, ..)| *said && *n > 0)
+                .map(|(n, _, one, many)| count(n, one, many)),
+        )
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[cfg(test)]
 mod tests {
-    use kyubi_matrix::account::room_admin::Question;
+    use kyubi_matrix::account::room_admin::{MemberServer, Question};
     use kyubi_matrix::account::rows::RoomKey;
 
-    use super::asked_lines;
+    use super::{asked_lines, server_people};
+
+    /// Everyone who leads the room is counted, and a role that everyone has
+    /// is left out.
+    #[test]
+    fn a_server_says_how_many_lead_the_room() {
+        let server = |members, creators, admins, moderators| MemberServer {
+            name: "a.example.org".to_owned(),
+            members,
+            creators,
+            admins,
+            moderators,
+            own: false,
+        };
+        let said = |server, everyone| server_people(&server, everyone);
+        assert_eq!(said(server(123, 0, 3, 0), 0), "123 people, 3 admins");
+        assert_eq!(
+            said(server(9, 1, 1, 2), 0),
+            "9 people, 1 creator, 1 admin, 2 moderators"
+        );
+        assert_eq!(said(server(1, 0, 0, 0), 0), "1 person");
+        assert_eq!(said(server(9, 0, 2, 7), 50), "9 people, 2 admins");
+        assert_eq!(said(server(9, 1, 8, 0), 100), "9 people, 1 creator");
+    }
 
     /// Every server a save shuts out is named, also one that only another
     /// room of the space has people of.

@@ -6,8 +6,6 @@
 //! `composer.confirm_send` asks for (`send_as.rs`), drawn and answered
 //! through the real actions and the semantic snapshot; a space browser's
 //! marks of which local accounts joined each row (`space_edit.rs`, SH-7);
-//! the poll dialog (`poll_dialog.rs`), drafted through its actions and
-//! sent as `polls::Create` once the core's draft check lets it go; and
 //! the pinned mark on a row and `timeline::GoToPinned` (`pins.rs`); the
 //! report dialog (`reporting.rs`), sent and cancelled through its
 //! actions; a send refused while another waits behind a panel's
@@ -30,7 +28,7 @@ use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, ActorGone, Command, SendError, Tab,
 };
 use kyubi_matrix::account::attachments::RoomAttachments;
-use kyubi_matrix::account::device::{Avoided, RenameCommand, RenameError};
+use kyubi_matrix::account::device::{RemoveNameCommand, RenameCommand, rename_step};
 use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, SpaceTab};
 use kyubi_matrix::account::spaces::{
     JoinRule, JoinedRoom, Membership, Paging, SpaceChild, SpaceRef,
@@ -39,8 +37,10 @@ use kyubi_matrix::account::threads::{ThreadCommand, ThreadError};
 use kyubi_matrix::storage::AcctId;
 
 use super::account_manager::RenameSnap;
+use super::drafts::ReplyTo;
 use super::page_turns::AskedBy;
 use super::send_as::{PendingSend, SEND_WAITS};
+use super::sight::UNSEEN;
 use super::space_browser::BrowserUi;
 use super::{PanelKind, Workspace};
 use crate::accounts::{AccountModel, Marker, send_as};
@@ -151,6 +151,8 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         navigator: kyubi_settings::groups::Navigator::default(),
         space_orders: std::collections::HashMap::new(),
         levels: std::collections::HashMap::new(),
+        ordinary_everyone: std::collections::HashSet::new(),
+        muted_by_level: false,
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
@@ -158,12 +160,21 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         typing: std::collections::HashMap::new(),
         redact_rights: std::collections::HashMap::new(),
         held: std::collections::HashMap::new(),
+        identities: std::collections::HashMap::new(),
         spaces: eyeball_im::Vector::new(),
         strip: eyeball_im::Vector::new(),
+        space_moves: 0,
+        outside_spaces: Vec::new(),
+        order,
         tab_rooms: eyeball_im::Vector::new(),
+        out: Vec::new(),
+        deleted: Vec::new(),
         tab_rooms_for: None,
         space_children: Vec::new(),
+        told: crate::accounts::Told::default(),
         own_profile: None,
+        most_used: Vec::new(),
+        gone: Vec::new(),
         user_id: None,
     };
     model.rooms.push_back(RoomEntry {
@@ -174,6 +185,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         name: "general".to_owned(),
         direct: false,
         highlights: 0,
+        everyone: 0,
         space: false,
         encrypted: true,
         topic: None,
@@ -203,14 +215,13 @@ pub(super) fn workspace_of(
     workspace_in(cx, handles, kyubi_settings::groups::KeymapPreset::Kyubi)
 }
 
-/// As [`workspace_of`], with Vim's keys laid over the preset, whose `space`
-/// sequences reach what the test is about.
+/// As [`workspace_of`], in the `vim` preset, whose `space` sequences reach
+/// what the test is about.
 pub(super) fn vim_workspace_of(
     cx: &mut TestAppContext,
     handles: Vec<Arc<dyn AccountHandle>>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
-    let keys = kyubi_settings::groups::Keymap::vim(kyubi_settings::groups::KeymapPreset::Standard);
-    workspace_in(cx, handles, keys)
+    workspace_in(cx, handles, kyubi_settings::groups::KeymapPreset::Vim)
 }
 
 /// As [`vim_workspace_of`], with one account.
@@ -230,7 +241,10 @@ pub(super) fn workspace_in(
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
+        crate::keymap::keep_libraries(cx);
         crate::keymap::bind_preset(cx, preset);
+        // A test looks at where a scroll ends; `smooth` looks at the way.
+        cx.set_reduce_motion(true);
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
     workspace.update(cx, |ws, _| {
@@ -405,22 +419,6 @@ fn a_browser_row_marks_the_accounts_that_joined_it(cx: &mut TestAppContext) {
     );
 }
 
-/// The test's stand-in for the polls module's `polls::Create`, which the
-/// dialog dispatches by name; the module crate is not linked into
-/// `kyubi-ui`'s tests.
-#[derive(Clone, PartialEq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action)]
-#[expect(
-    clippy::unsafe_derive_deserialize,
-    reason = "the unsafe is in the impls gpui's Action derive generates; the arguments are plain values"
-)]
-#[action(namespace = polls)]
-struct Create {
-    question: String,
-    answers: Vec<String>,
-    undisclosed: bool,
-    max_selections: u64,
-}
-
 /// NP-4: an account the core refused by `network.require_tor` says so in
 /// the status line, rather than only showing nothing.
 #[gpui::test]
@@ -442,93 +440,6 @@ fn an_account_refused_for_tor_says_why(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let status = cx.update(|_, cx| workspace.read(cx).status.clone());
     assert_eq!(status.as_deref(), Some(super::TOR_REQUIRED));
-}
-
-/// The poll dialog drafts a poll through its actions: the question, two
-/// answers each added from the answer field, two selections and hidden
-/// results. A draft the core refuses (no answers yet) stays open with the
-/// reason in the status line; one it lets go closes the dialog and
-/// dispatches `polls::Create` with the draft on the panel.
-#[gpui::test]
-fn the_poll_dialog_drafts_and_sends_a_poll(cx: &mut TestAppContext) {
-    use super::poll_dialog::{PollDraftSnap, actions as poll};
-    let created: Arc<Mutex<Vec<Create>>> = Arc::default();
-    let seen = Arc::clone(&created);
-    cx.update(|cx| {
-        cx.on_action(move |action: &Create, _| {
-            if let Ok(mut all) = seen.lock() {
-                all.push(action.clone());
-            }
-        });
-    });
-    let handle: Arc<dyn AccountHandle> = Arc::new(Joined {
-        acct: AcctId::new_random(),
-        rooms: Vec::new(),
-    });
-    let (workspace, cx) = workspace(cx, handle);
-    workspace.update_in(cx, |ws, window, cx| {
-        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
-    });
-    cx.run_until_parked();
-    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
-    workspace.update_in(cx, |ws, window, cx| ws.open_poll_dialog(panel, window, cx));
-    cx.run_until_parked();
-    let type_in = |cx: &mut VisualTestContext, answer: bool, text: &'static str| {
-        workspace.update_in(cx, |ws, window, cx| {
-            let draft = ws.poll_dialogs.dialogs.get(&panel).expect("the dialog");
-            let field = if answer {
-                draft.answer.clone()
-            } else {
-                draft.question.clone()
-            };
-            field.update(cx, |state, cx| state.set_value(text, window, cx));
-        });
-    };
-    let draft = |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| workspace.read(cx).poll_draft_snap(panel, cx))
-    };
-    type_in(cx, false, "Lunch?");
-    cx.dispatch_action(poll::Next);
-    cx.dispatch_action(poll::Send);
-    cx.run_until_parked();
-    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
-    assert_eq!(
-        status.as_deref(),
-        Some("Poll not sent: a poll needs 1 to 20 answers"),
-        "the core's refusal, with the dialog still open"
-    );
-    assert!(draft(cx).is_some());
-    for answer in ["Pizza", "Soup"] {
-        type_in(cx, true, answer);
-        cx.dispatch_action(poll::AddAnswer);
-    }
-    type_in(cx, true, "Cake");
-    click(cx, ".poll.add");
-    click(cx, ".poll.remove");
-    click(cx, ".poll.more");
-    click(cx, ".poll.undisclosed");
-    assert_eq!(
-        draft(cx),
-        Some(PollDraftSnap {
-            question_chars: 6,
-            answers: 2,
-            undisclosed: true,
-            max_selections: 2,
-        })
-    );
-    cx.dispatch_action(poll::Send);
-    cx.run_until_parked();
-    assert_eq!(draft(cx), None, "the dialog closed");
-    let sent = created.lock().map_or_else(|_| Vec::new(), |c| c.clone());
-    assert_eq!(
-        sent,
-        [Create {
-            question: "Lunch?".to_owned(),
-            answers: vec!["Pizza".to_owned(), "Soup".to_owned()],
-            undisclosed: true,
-            max_selections: 2,
-        }]
-    );
 }
 
 /// The focused timelines a fake actor was asked to open: room, target and
@@ -601,6 +512,7 @@ pub(super) fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows
         pinned,
         face: kyubi_matrix::account::avatars::Face::default(),
         mention: false,
+        everyone: false,
         edited: false,
         reply: None,
         reactions: Vec::new(),
@@ -608,8 +520,24 @@ pub(super) fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows
     }
 }
 
+/// A change of the room by a state event of `event_type`.
+pub(super) fn change(
+    event_type: &str,
+    what: kyubi_matrix::account::changes::What,
+) -> kyubi_matrix::account::rows::RowContent {
+    kyubi_matrix::account::rows::RowContent::Change(Arc::new(
+        kyubi_matrix::account::changes::Change {
+            event_type: event_type.into(),
+            known: crate::change_kinds::CHANGE_KINDS
+                .iter()
+                .any(|kind| kind.event_type == event_type),
+            what,
+        },
+    ))
+}
+
 /// The resolution of a module that is active.
-fn active() -> kyubi_core::gate::Resolution {
+pub(super) fn active() -> kyubi_core::gate::Resolution {
     use kyubi_core::gate::{GateReason, Resolution, ServerTier};
     Resolution {
         active: true,
@@ -874,6 +802,7 @@ fn the_navigator_reports_its_selected_room(cx: &mut TestAppContext) {
                     name: name.to_owned(),
                     direct: false,
                     highlights: 0,
+                    everyone: 0,
                     space: false,
                     encrypted: true,
                     topic: None,
@@ -1256,10 +1185,14 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         event: SharedEvent { room: 1, id: event },
         at: 0,
         root: None,
+        in_thread: None,
+        read: false,
         sender: 500,
         encrypted: false,
         push_notify: true,
+        loud: false,
         push_highlight: false,
+        everyone: false,
         thread: None,
         sender_name: "a sender".to_owned(),
         sender_named: true,
@@ -1287,7 +1220,9 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         workspace.update(cx, |ws, cx| {
             let facts = facts(event);
             let quiet = ws.quiet_facts(0, facts.room, facts.hours, cx);
-            let posted = ws.notifier.post((1, 0), 0, &facts, &quiet, &label, cx);
+            let posted = ws
+                .notifier
+                .post((1, 0), 0, &facts, (&quiet, UNSEEN), &label, cx);
             posted.is_some_and(|posted| posted.is_ok())
         })
     };
@@ -1440,7 +1375,7 @@ fn an_account_is_drawn_by_its_user_id_and_labelled_without_it(cx: &mut TestAppCo
 /// The member list room 1's actor sends: this account and another joined
 /// member without a display name.
 pub(super) fn members_two() -> kyubi_matrix::account::members::MembersEvent {
-    use kyubi_matrix::account::members::{Member, MembersEvent, Membership, Power, Role};
+    use kyubi_matrix::account::members::{Member, MembersEvent, Membership, Power, Rest, Role};
     use kyubi_matrix::account::rows::UserKey;
     let joined = |user, display_name: Option<&str>, own| Member {
         user: UserKey(user),
@@ -1457,6 +1392,7 @@ pub(super) fn members_two() -> kyubi_matrix::account::members::MembersEvent {
     MembersEvent::List {
         room: RoomKey(1),
         outcome: Ok(vec![joined(41, Some("Me"), true), joined(42, None, false)]),
+        rest: Rest::Nothing,
         rights: None,
     }
 }
@@ -1619,7 +1555,7 @@ fn a_send_while_a_reply_waits_is_refused_and_the_reply_stays(cx: &mut TestAppCon
     };
     let reply = |body: &str, row: u64| PendingSend::Text {
         body: body.into(),
-        reply: Some((RowKey(row), false, target)),
+        reply: Some(ReplyTo::of(row, target)),
     };
     let send = |cx: &mut VisualTestContext, pending: PendingSend| {
         workspace.update_in(cx, |ws, window, cx| {
@@ -1635,7 +1571,7 @@ fn a_send_while_a_reply_waits_is_refused_and_the_reply_stays(cx: &mut TestAppCon
     // As the composer sends it: its target stays there meanwhile.
     workspace.update(cx, |ws, _| {
         let ui = ws.timeline_ui.entry(panel).or_default();
-        ui.reply_to = Some((RowKey(6), false, target));
+        ui.reply_to = Some(ReplyTo::of(6, target));
     });
     send(cx, reply("second", 6));
     let (status, waits, reply_to) = cx.update(|_, cx| {
@@ -1644,11 +1580,11 @@ fn a_send_while_a_reply_waits_is_refused_and_the_reply_stays(cx: &mut TestAppCon
         let waits = match ui.and_then(|u| u.send_confirm.as_ref()) {
             Some(PendingSend::Text {
                 body,
-                reply: Some((row, ..)),
-            }) => Some((body.clone(), *row)),
+                reply: Some(reply),
+            }) => Some((body.clone(), reply.row)),
             _ => None,
         };
-        let reply_to = ui.and_then(|u| u.reply_to.as_ref()).map(|(row, ..)| *row);
+        let reply_to = ui.and_then(|u| u.reply_to.as_ref()).map(|reply| reply.row);
         (ws.status.clone(), waits, reply_to)
     });
     assert_eq!(status.as_deref(), Some(SEND_WAITS), "the reason");
@@ -1774,6 +1710,8 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
     let sub = room_of("!sub:example.org");
     let joined = room_of("!joined:example.org");
     let invited = room_of("!invited:example.org");
+    let banned = room_of("!banned:example.org");
+    let knocked = room_of("!knocked:example.org");
     let handle: Arc<dyn AccountHandle> = Arc::new(Joined {
         acct: AcctId::new_random(),
         rooms: Vec::new(),
@@ -1796,6 +1734,8 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
     rows.push_back(child(sub, true, Membership::None));
     rows.push_back(child(joined, false, Membership::Joined));
     rows.push_back(child(invited, false, Membership::Invited));
+    rows.push_back(child(banned, false, Membership::Banned));
+    rows.push_back(child(knocked, false, Membership::Knocked));
     let browser = workspace.update_in(cx, |ws, window, cx| {
         ws.browsers.insert(
             900,
@@ -1879,6 +1819,16 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
         (Ok(()), None, Some(invited), in_browser),
         "a room not joined asks to join"
     );
+    assert_eq!(
+        ask(cx, HostRequest::JoinSpaceChild, 3),
+        (
+            Ok(()),
+            Some("Refused: this account is banned from the room".to_owned()),
+            None,
+            in_browser,
+        ),
+        "a banned account joins nothing"
+    );
 
     let kept = workspace.update(cx, |ws, _| {
         ws.browsers
@@ -1890,7 +1840,7 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
             ask(cx, request, 0),
             (
                 Err(HostError::NothingSelected),
-                Some("Refused: no room selected".to_owned()),
+                Some("Refused: select a room first".to_owned()),
                 None,
                 in_browser,
             ),
@@ -1909,7 +1859,16 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
         (Ok(()), None, None, PanelKind::Timeline(0, joined)),
         "a joined room opens its timeline through the browser's account"
     );
+    assert_eq!(
+        ask(cx, HostRequest::JoinSpaceChild, 4),
+        (Ok(()), None, None, PanelKind::Timeline(0, knocked)),
+        "a request that waits is shown, not sent again"
+    );
 }
+
+/// Asking to join a room, and the requests of others
+/// (`view_tests/knocking.rs`, D740 to D742).
+mod knocking;
 
 /// The members view's own tests (`view_tests/members.rs`).
 mod members;
@@ -1920,7 +1879,12 @@ mod moderation;
 
 /// The navigator's tree, filter and reveal, the avatars and the member
 /// sidebar (`view_tests/navigator.rs`).
-mod navigator;
+pub(super) mod navigator;
+
+/// The navigator that shows the open room by itself, and the selection that
+/// stays on its room (`navigator.rs`).
+mod follow;
+mod space_rows;
 
 /// Identity colours: each element's switch, the focused panel's border,
 /// round avatars and the rails' choices without a ring, and an account's
@@ -1928,8 +1892,30 @@ mod navigator;
 /// D117, D127).
 mod identity;
 
+/// Changes of the room in a timeline (`view_tests/changes.rs`, D1030,
+/// D1031).
+mod changes;
+
+/// Somebody's changed identity, said over the composer
+/// (`view_tests/changed_identity.rs`, D870, D871).
+mod changed_identity;
+
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
+
+/// The panel at a link, which asks for a browser
+/// (`view_tests/link_panel.rs`, D900).
+mod link_panel;
+
+/// The question about a long message, and `/paste`
+/// (`view_tests/long_messages.rs`, D670).
+mod long_messages;
+
+/// Links to a setting (`view_tests/setting_links.rs`, D710).
+mod setting_links;
+
+/// What a link names (`view_tests/link_tips.rs`, D713).
+mod link_tips;
 
 /// What is marked by what is on screen and what was used last: docks'
 /// buttons, dimmed panels, the keys' row, fields and the way back
@@ -1964,13 +1950,20 @@ pub(super) mod rich;
 /// The previews of images in messages (`view_tests/previews.rs`, D190).
 mod previews;
 
+/// Drawings in messages (`view_tests/drawings.rs`, D932, D933).
+mod drawings;
+
 /// Saving a message's file, and the media viewer (D300, D301).
 mod media;
+mod player;
 /// Text files on their cards and in the media viewer (D570, D571).
 pub(super) mod text_files;
 
 /// What the files of messages give away (D580 to D582).
 mod file_facts;
+
+/// Animated pictures as they play (`view_tests/motions.rs`, D750).
+mod motions;
 
 /// Files pasted, dropped and reviewed (`view_tests/attaching.rs`).
 mod attaching;
@@ -1999,6 +1992,7 @@ mod threads;
 mod room_sidebar;
 
 /// Reactions to a thread's messages (`thread_reactions.rs`).
+mod thread_paging;
 mod thread_reactions;
 
 /// The event panel's "in thread" link, reopening, pool marks and paging
@@ -2009,14 +2003,20 @@ mod focused;
 /// (`view_tests/late_answers.rs`).
 mod late_answers;
 
-/// The Features view (`view_tests/features.rs`).
+/// The Labs view (`view_tests/features.rs`).
 pub(super) mod features;
 
-/// What is left of a feature module that is switched off (D650).
+/// What is left of a feature module that is not active.
 mod switches;
 
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
+mod tasks;
+
+/// The 2D profile network map (`view_tests/network_map.rs`, D1070).
+mod network_map;
+/// The privacy dashboard (`view_tests/privacy.rs`, D590 to D593).
+mod privacy;
 
 /// The log viewer: its filter, copies, revealed values and session filter
 /// (`view_tests/log_view.rs`, D108).
@@ -2027,14 +2027,31 @@ mod settings;
 /// The status bar (`view_tests/status_bar.rs`, D420).
 mod status_bar;
 
+/// The rails being arranged (`view_tests/rails.rs`, D940, D941).
+mod rails;
+/// What notifies of messages on screen (`view_tests/sight.rs`, D508).
+mod sight;
+
 /// A space's own room order (`view_tests/space_order.rs`, D450).
 mod space_order;
 
 /// The person view (`view_tests/person.rs`, D440).
-mod person;
+pub(super) mod person;
+
+/// What it takes from the profile's other accounts
+/// (`view_tests/shared_rooms.rs`, D442, D443).
+mod shared_rooms;
+
+/// Blocking one device of a person.
+mod device_blocks;
 
 /// The search view and the room info view.
 mod search;
+mod search_history;
+
+/// A room's topic: its card, its formatting and its field
+/// (`view_tests/topics.rs`, D950).
+mod topics;
 
 /// The quick switcher (`view_tests/switcher.rs`, D370).
 mod switcher;
@@ -2075,8 +2092,19 @@ mod message_edit;
 /// (`view_tests/drafts.rs`).
 mod drafts;
 
+/// The buttons of bots under their messages (`buttons.rs`, `button_form.rs`).
+mod bot_buttons;
+/// The commands of a room's bots (`bot_commands.rs`, `to_bot.rs`).
+mod bot_commands;
+/// The tag of a bot and what is said while it prepares a reply
+/// (`bot_marks.rs`, `typing.rs`).
+mod bot_marks;
+
+/// The bell on a reply (`reply_bell.rs`, D695).
+mod reply_bell;
+
 /// The slash commands (`slash.rs`, `room_commands.rs`, `command_line.rs`).
-mod commands;
+pub(super) mod commands;
 /// The completion menu and the emoji picker, with a fake account that says
 /// whom it may mention (`view_tests/completion.rs`).
 mod completion;
@@ -2099,22 +2127,46 @@ mod paging;
 
 /// The turns several accounts' requests for older rows take
 /// (`view_tests/page_turns.rs`).
+mod outages;
 mod page_turns;
+
+/// How the wheel and a jump to a message glide (`view_tests/smooth.rs`).
+mod smooth;
 
 // The messages that replies answer (`quotes.rs`), in their own file.
 mod quotes;
+
+// Asking the key backup for a message's key (`key_lookup.rs`).
+mod key_lookup;
 
 /// Sending to several rooms: the picker, the question, the run and what a
 /// failed send leaves (`view_tests/broadcast.rs`).
 mod broadcast;
 
+/// Reading a room before joining it (`room_preview.rs`).
+mod room_preview;
 /// Emoji typed in the fields.
 mod typed_emoji;
-/// The jump to the first unread message (`unread.rs`).
-mod unread;
+
+/// Opening at the first unread message, and the ways through a room (`reading.rs`).
+mod reading;
 
 /// Vim's modes in the composers (`view_tests/vim.rs`).
 mod vim;
+
+/// Selecting several members, by mouse and by key (`view_tests/ticks.rs`).
+mod ticks;
+
+/// Selecting several messages and acting on them
+/// (`view_tests/several_messages.rs`, D1011).
+mod several_messages;
+
+/// What leads into the composer and out of it in the `standard` preset
+/// (`into_composer.rs`).
+mod standard;
+
+/// Selecting rooms and spaces in the navigator, and leaving several.
+mod nav_ticks;
 
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler
@@ -2470,6 +2522,7 @@ fn a_slash_command_runs_from_either_composer(cx: &mut TestAppContext) {
 #[derive(Clone, Debug, PartialEq)]
 enum RowCommand {
     Pin(u64, bool),
+    PinAll(Vec<u64>, bool),
     Unpin(u64, bool),
     Report(kyubi_matrix::account::reporting::Subject, bool),
 }
@@ -2489,22 +2542,25 @@ impl AccountHandle for RowActing {
         use kyubi_matrix::account::pins::{PinChange, PinCommand};
         let seen = match command {
             Command::Pins(PinCommand::Pin {
-                row,
+                rows,
                 confirmed,
                 done,
                 ..
             }) => {
                 let _answered = done.send(Ok(PinChange::Changed));
-                RowCommand::Pin(row.0, confirmed)
+                match rows.as_slice() {
+                    [row] => RowCommand::Pin(row.0, confirmed),
+                    _ => RowCommand::PinAll(rows.iter().map(|row| row.0).collect(), confirmed),
+                }
             }
             Command::Pins(PinCommand::Unpin {
-                row,
+                rows,
                 confirmed,
                 done,
                 ..
             }) => {
                 let _answered = done.send(Ok(PinChange::Changed));
-                RowCommand::Unpin(row.0, confirmed)
+                RowCommand::Unpin(rows.first().expect("a row is unpinned").0, confirmed)
             }
             Command::Report(report) => {
                 let _answered = report.done.send(Ok(()));
@@ -2740,12 +2796,11 @@ fn the_send_as_dialog_keeps_the_draft_and_the_reply_target(cx: &mut TestAppConte
                 .timeline_ui
                 .get(&timeline.raw())
                 .and_then(|u| u.reply_to.as_ref())
-                .map(|(row, ..)| *row)
+                .map(|reply| reply.row)
         })
     };
     workspace.update(cx, |ws, _| {
-        ws.timeline_ui.entry(timeline.raw()).or_default().reply_to =
-            Some((RowKey(5), false, target));
+        ws.timeline_ui.entry(timeline.raw()).or_default().reply_to = Some(ReplyTo::of(5, target));
     });
 
     type_and_send(&workspace, cx, timeline, false, "hello");
@@ -2866,7 +2921,8 @@ impl AccountHandle for PageHolding {
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         match command {
-            Command::Paginate { room, done } => {
+            Command::Paginate { room, done }
+            | Command::Threads(ThreadCommand::Page { room, done, .. }) => {
                 let answer: Answer = Box::new(move |outcome| {
                     let _answered = done.send(outcome);
                 });
@@ -3239,13 +3295,10 @@ impl AccountHandle for Renaming {
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         if let Command::RenameDevice(rename) = command {
             if let Ok(mut seen) = self.seen.lock() {
-                seen.push((rename.name.clone(), rename.confirmed));
+                seen.push((rename.ask.name().to_owned(), rename.ask.confirmed()));
             }
-            let answer = if !rename.confirmed && rename.name.contains("alice") {
-                Err(RenameError::Flagged(Avoided::Localpart))
-            } else {
-                Ok(())
-            };
+            let avoid = ["alice".to_owned()];
+            let answer = rename_step(rename.ask, self.acct, &avoid).map(|_| ());
             let _answered = rename.done.send(answer);
         }
         Ok(())
@@ -3472,8 +3525,10 @@ fn a_late_answer_leaves_a_later_rename_dialog_alone(cx: &mut TestAppContext) {
         acct: AcctId::new_random(),
         kept: Arc::default(),
     };
-    let answer = |cx: &mut VisualTestContext, answer: Result<(), RenameError>| {
+    // The actor's check flags a name that holds this.
+    let answer = |cx: &mut VisualTestContext, holds: &str| {
         let first = actor.kept.lock().expect("no test panics").remove(0);
+        let answer = rename_step(first.ask, actor.acct, &[holds.to_owned()]).map(|_| ());
         first.done.send(answer).expect("the window waits");
         cx.run_until_parked();
     };
@@ -3501,12 +3556,122 @@ fn a_late_answer_leaves_a_later_rename_dialog_alone(cx: &mut TestAppContext) {
             cx.run_until_parked();
         }
     }
-    answer(cx, Err(RenameError::Flagged(Avoided::Localpart)));
+    answer(cx, "first");
     assert_eq!(stage(cx), Some("sending"), "the first was flagged");
-    answer(cx, Ok(()));
+    answer(cx, "");
     assert_eq!(stage(cx), Some("sending"), "the second was renamed");
-    answer(cx, Err(RenameError::Flagged(Avoided::Localpart)));
+    answer(cx, "third");
     assert_eq!(stage(cx), Some("flagged"), "its own answer");
+}
+
+/// An actor that keeps what it is asked for of a device's name.
+#[derive(Clone)]
+struct Removing {
+    acct: AcctId,
+    removals: Arc<Mutex<Vec<RemoveNameCommand>>>,
+    renames: Arc<Mutex<Vec<RenameCommand>>>,
+}
+
+impl AccountHandle for Removing {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        match (command, self.removals.lock(), self.renames.lock()) {
+            (Command::RemoveDeviceName(c), Ok(mut removals), _) => removals.push(c),
+            (Command::RenameDevice(c), _, Ok(mut renames)) => renames.push(c),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// A device's name is taken away by an empty field and `enter`, or by the
+/// button, and in both only after the question is answered (D545): neither
+/// `enter` again nor a held key answers it, and going back or a removal that
+/// came to nothing leaves the text typed before.
+#[gpui::test]
+fn a_devices_name_is_taken_away_after_a_question(cx: &mut TestAppContext) {
+    use kyubi_core::device_name::RemovalOutcome;
+
+    let actor = Removing {
+        acct: AcctId::new_random(),
+        removals: Arc::default(),
+        renames: Arc::default(),
+    };
+    let removals = || actor.removals.lock().expect("no panic").len();
+    let answer = |cx: &mut VisualTestContext, outcome: RemovalOutcome| {
+        let asked = actor.removals.lock().expect("no panic").remove(0);
+        assert_eq!(asked.device, None, "this device");
+        asked.done.send(outcome).expect("the window waits");
+        cx.run_until_parked();
+    };
+    let (workspace, cx) = workspace(cx, Arc::new(actor.clone()));
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(crate::views::ViewKind::AccountManager, window, cx);
+    });
+    cx.run_until_parked();
+    let stage = |cx: &mut VisualTestContext| rename_snap(&workspace, cx).map(|s| s.stage);
+    let said = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let text = |line: &super::status::StatusLine| line.text().to_string();
+            (ws.notice.as_ref().map(text), ws.status.as_ref().map(text))
+        })
+    };
+
+    // By keys alone: an empty field and `enter`.
+    cx.simulate_keystrokes("r enter enter");
+    assert_eq!(stage(cx), Some("question"));
+    cx.simulate_keystrokes("enter enter");
+    assert_eq!((stage(cx), removals()), (Some("question"), 0));
+    cx.simulate_keystrokes("escape ctrl-enter ctrl-enter");
+    assert_eq!((stage(cx), removals()), (Some("question"), 0));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(stage(cx), Some("naming"), "back at the field");
+    // The field has the keys again.
+    cx.simulate_keystrokes("enter");
+    assert_eq!(stage(cx), Some("question"));
+    cx.simulate_keystrokes("alt-enter");
+    assert_eq!((stage(cx), removals()), (Some("removing"), 1));
+    cx.simulate_keystrokes("alt-enter");
+    assert_eq!(removals(), 1, "asked once");
+    answer(cx, RemovalOutcome::EmptyName { already: false });
+    assert_eq!(stage(cx), None);
+    let (notice, _) = said(cx);
+    assert!(notice.is_some_and(|text| text.contains("blank")));
+
+    // By clicks alone, with a name in the field, which stays.
+    click(cx, ".account.rename");
+    click(cx, ".rename.continue");
+    type_name(&workspace, cx, "quiet-otter");
+    click(cx, ".rename.remove");
+    assert_eq!(stage(cx), Some("question"));
+    click(cx, ".rename.cancel");
+    assert_eq!(stage(cx), Some("naming"));
+    click(cx, ".rename.remove");
+    click(cx, ".rename.confirm");
+    assert_eq!((stage(cx), removals()), (Some("removing"), 1));
+    answer(cx, RemovalOutcome::StillNamed);
+    let kept = rename_snap(&workspace, cx).expect("the dialog stays");
+    assert_eq!((kept.stage, kept.name_chars), ("naming", 11));
+    let (_, failed) = said(cx);
+    assert!(failed.is_some_and(|text| text.contains("Try again")));
+
+    // The answer of a dialog that was closed leaves a later one alone.
+    cx.simulate_keystrokes("alt-r alt-enter escape");
+    assert_eq!((stage(cx), removals()), (None, 1));
+    cx.simulate_keystrokes("r enter alt-r alt-enter");
+    answer(cx, RemovalOutcome::NoName { already: false });
+    assert_eq!((stage(cx), removals()), (Some("removing"), 1));
+    answer(cx, RemovalOutcome::NoName { already: true });
+    assert_eq!(stage(cx), None);
+    assert!(actor.renames.lock().expect("no panic").is_empty());
 }
 
 /// `device_rename::Generate` offers a name from the verified generator,
@@ -3560,19 +3725,27 @@ fn a_generated_device_name_is_sent_and_cancel_sends_nothing(cx: &mut TestAppCont
     );
 }
 
-/// A small text file as the processing step leaves it, for a [`Review`]
-/// made by hand.
-///
-/// [`Review`]: kyubi_matrix::account::attachments::Review
-fn reviewed() -> kyubi_matrix::account::attachments::Reviewed {
-    use kyubi_matrix::account::attachments::{Reviewed, settings};
-    let step = settings(
+/// The SHA-256 of the small text file [`note`].
+const NOTE_HASH: [u8; 32] = [
+    212, 124, 216, 9, 181, 90, 203, 185, 31, 39, 246, 129, 128, 54, 125, 15, 223, 105, 151, 172,
+    176, 150, 146, 189, 35, 65, 252, 108, 68, 7, 218, 138,
+];
+
+/// A small text file as the processing step leaves it.
+fn note() -> kyubi_media::Prepared {
+    let step = kyubi_matrix::account::attachments::settings(
         RoomAttachments::DEFAULTS,
         None,
         kyubi_core::egress::NetworkPolicy::Direct,
     );
-    let item = kyubi_media::Prepared::new(b"A note.\n".to_vec(), &step).expect("it needs no step");
-    Reviewed::new("note.txt".to_owned(), item)
+    kyubi_media::Prepared::new(b"A note.\n".to_vec(), &step).expect("it needs no step")
+}
+
+/// [`note`] called `name`, for a [`Review`] made by hand.
+///
+/// [`Review`]: kyubi_matrix::account::attachments::Review
+fn reviewed(name: &str) -> kyubi_matrix::account::attachments::Reviewed {
+    kyubi_matrix::account::attachments::Reviewed::new(name, [0; 32], note())
 }
 
 /// What a fake actor saw of attachment commands: the original names and
@@ -3605,7 +3778,7 @@ impl AccountHandle for Reviewing {
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         use kyubi_core::attachment::{Finding, FindingKind, MimeKey, Sniffed, Stem};
-        use kyubi_matrix::account::attachments::{Done, Review};
+        use kyubi_matrix::account::attachments::{Done, Drawn, Review};
         use kyubi_matrix::account::previews::PreviewPixels;
         let room = self.room;
         match command {
@@ -3644,7 +3817,6 @@ impl AccountHandle for Reviewing {
                         Vec::new()
                     },
                     parse_ok: self.parse_ok,
-                    name: attachment.name,
                     len: attachment.bytes.len(),
                     dimensions: self.parse_ok.then_some((1200, 800)),
                     animated: false,
@@ -3653,12 +3825,14 @@ impl AccountHandle for Reviewing {
                             width: 3,
                             height: 2,
                             rgba: vec![255; 24],
+                            moves: None,
                         })
                     }),
                     mime_type: "image/jpeg",
                     original_quality: original_quality.unwrap_or(room.original_quality),
                     room,
-                    reviewed: reviewed(),
+                    drawn: Drawn::draw(),
+                    reviewed: reviewed(&attachment.name),
                 };
                 let _answered = done.send(Ok(review));
             }
@@ -3693,14 +3867,14 @@ impl AccountHandle for Reviewing {
 }
 
 /// The review dialog shows the name the core's `outbound_name` gives for its
-/// inputs (AT-7), and sends what the user chose through its actions: the caption, the kept
-/// name and the confirmation of every finding. Asking for original quality
+/// inputs (AT-7), and sends what the user chose through its actions: the
+/// caption, the way the file is named and the confirmation of every finding. Asking for original quality
 /// runs the step again with the item discarded first. The snapshot gives
 /// the neutral name only, never the original one.
 #[gpui::test]
 fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestAppContext) {
     use super::attachment_review::actions as review;
-    use kyubi_core::attachment::{MimeKey, Sniffed, Stem, outbound_name};
+    use kyubi_core::attachment::{MimeKey, NameMode, Naming, Sniffed, Stem, outbound_name};
     let original = "IMG_20010203_040506.jpg";
     let sniffed = Sniffed {
         stem: Stem::Image,
@@ -3737,14 +3911,14 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
 
     assert_eq!(
         shown(cx),
-        Some(outbound_name(false, sniffed, original)),
+        Some(outbound_name(Naming::Neutral, sniffed)),
         "the core's name, before any choice"
     );
     let first = snap(cx).expect("the dialog is open");
     assert_eq!(first.stage, "ready");
     assert_eq!(first.findings, ["location", "device"]);
     assert_eq!(first.name.as_deref(), Some("image.jpg"));
-    assert!(!first.confirmed && !first.keep_name);
+    assert_eq!((first.confirmed, first.naming), (false, "neutral"));
 
     cx.dispatch_action(review::ToggleOriginalQuality);
     cx.run_until_parked();
@@ -3763,12 +3937,12 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
         let caption = draft.caption.clone();
         caption.update(cx, |state, cx| state.set_value("Holiday", window, cx));
     });
-    cx.dispatch_action(review::ToggleKeepName);
+    cx.dispatch_action(review::NameOriginal);
     cx.dispatch_action(review::ConfirmFindings);
     cx.run_until_parked();
     assert_eq!(
         shown(cx),
-        Some(outbound_name(true, sniffed, original)),
+        Some(outbound_name(Naming::Original(original), sniffed)),
         "the core's name, with the name kept"
     );
     let chosen = snap(cx).expect("the dialog is open");
@@ -3776,7 +3950,8 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
         chosen.name, None,
         "a kept original name is not in the snapshot"
     );
-    assert!(chosen.confirmed && chosen.keep_name && chosen.original_quality);
+    assert!(chosen.confirmed && chosen.original_quality);
+    assert_eq!(chosen.naming, "original");
     assert_eq!(chosen.caption_chars, 7);
 
     cx.dispatch_action(review::Send);
@@ -3787,7 +3962,7 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
         assert_eq!(sent.len(), 1);
         assert_eq!(send.item, 77);
         assert_eq!(send.caption.as_deref(), Some("Holiday"));
-        assert!(send.keep_name);
+        assert_eq!(send.name, NameMode::Original);
         assert_eq!(send.confirmed, [0, 1]);
     }
     assert_eq!(snap(cx), None, "queued: the dialog closed");
@@ -3848,8 +4023,8 @@ fn the_question_before_an_attachment_is_answered_by_key(cx: &mut TestAppContext)
     );
 }
 
-/// The dialog's two toggles start from the room's
-/// `privacy.attachments.original_quality` and `.keep_filenames` as the
+/// The dialog's choices start from the room's
+/// `privacy.attachments.original_quality` and `.filename_mode` as the
 /// actor read them, and the user's choice, once made, is sent as such.
 #[gpui::test]
 fn the_review_dialog_starts_from_the_rooms_attachment_settings(cx: &mut TestAppContext) {
@@ -3860,7 +4035,7 @@ fn the_review_dialog_starts_from_the_rooms_attachment_settings(cx: &mut TestAppC
         parse_ok: true,
         room: RoomAttachments {
             original_quality: true,
-            keep_filenames: true,
+            filename_mode: kyubi_core::attachment::NameMode::Hash,
             ..RoomAttachments::DEFAULTS
         },
         asks: false,
@@ -3885,14 +4060,15 @@ fn the_review_dialog_starts_from_the_rooms_attachment_settings(cx: &mut TestAppC
     let snap =
         |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).review_snap(panel, cx));
     let first = snap(cx).expect("the dialog is open");
-    assert!(
-        first.original_quality && first.keep_name,
-        "both toggles start as the room's settings say"
+    assert_eq!(
+        (first.original_quality, first.naming),
+        (true, "hash"),
+        "both start as the room's settings say"
     );
 
     cx.dispatch_action(review::ToggleOriginalQuality);
     cx.run_until_parked();
-    cx.dispatch_action(review::ToggleKeepName);
+    cx.dispatch_action(review::NameByType);
     cx.run_until_parked();
     assert_eq!(
         *seen.prepared.lock().expect("prepared"),
@@ -3903,7 +4079,7 @@ fn the_review_dialog_starts_from_the_rooms_attachment_settings(cx: &mut TestAppC
         "the user's choice replaces the room's setting"
     );
     let chosen = snap(cx).expect("the dialog is open");
-    assert!(!chosen.original_quality && !chosen.keep_name);
+    assert_eq!((chosen.original_quality, chosen.naming), (false, "neutral"));
 }
 
 /// An item whose parse failed has nothing to confirm and is never sent:

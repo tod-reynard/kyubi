@@ -49,7 +49,7 @@ fn session() -> MatrixSession {
     }
 }
 
-async fn restore(client: &Client) {
+pub(crate) async fn restore(client: &Client) {
     client
         .matrix_auth()
         .restore_session(session(), RoomLoadSettings::default())
@@ -132,17 +132,17 @@ async fn held(client: &Client) -> (Option<String>, Option<String>, Vec<String>, 
 }
 
 /// An account that was never started, and its server.
-struct Fixture {
-    server: MatrixMockServer,
+pub(crate) struct Fixture {
+    pub(crate) server: MatrixMockServer,
     _temp: Temp,
     uri: String,
     harness: [UrlParts; 1],
     key: StoreKey,
-    dirs: AccountDirs,
+    pub(crate) dirs: AccountDirs,
 }
 
 impl Fixture {
-    async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
         let server = MatrixMockServer::new().await;
         server
             .mock_versions()
@@ -163,8 +163,9 @@ impl Fixture {
         }
     }
 
-    fn spec(&self) -> ClientSpec<'_> {
+    pub(crate) fn spec(&self) -> ClientSpec<'_> {
         ClientSpec {
+            key_exchange: kyubi_matrix::account::KeyExchange::default(),
             homeserver: &self.uri,
             network: &NetworkPolicy::Direct,
             stage: Stage::Account,
@@ -219,14 +220,19 @@ async fn an_accounts_keys_survive_the_move_into_encrypted_databases() {
     assert_eq!(files.len(), 4, "matrix-sdk has other databases than it had");
     assert!(files.iter().all(|file| is_plain(file)));
 
+    // Kyubi's own beside them, the message index (D890).
+    let mut all = files.clone();
+    all.push(dirs.cache.join("messages.sqlite3"));
+    all.sort();
+
     // Twice: as the databases are moved, and as they are found encrypted.
     for start in ["first", "second"] {
         let client = build_client(&fixture.spec())
             .await
             .expect("the client is built");
         restore(&client).await;
-        assert_eq!(databases(dirs), files, "{start}");
-        assert!(!files.iter().any(|file| is_plain(file)), "{start}");
+        assert_eq!(databases(dirs), all, "{start}");
+        assert!(!all.iter().any(|file| is_plain(file)), "{start}");
         assert_eq!(held(&client).await, before, "{start}");
         // The stores' later connections open too.
         client.pause().await.expect("the stores close");

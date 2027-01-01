@@ -268,16 +268,17 @@ enum Command {
     /// with the root text; or `<role> verify <room> [<other-role>]` to play
     /// the peer's side of an emoji verification; or `<role> cross-sign`,
     /// with no room, to give the peer's user a cross-signing identity
-    /// before another client first fetches the peer's keys. A peer keeps
+    /// before another client first fetches the peer's keys; or `<role>
+    /// reset-identity` to replace it with a new one. A peer keeps
     /// one device and its keys across calls, in the instance root.
     Peer {
         /// The peer's role in the fixture, such as `peer-a`.
         role: String,
         /// `send`, `wait`, `wait-file`, `react`, `pin`, `invite`, `join`, `leave`, `link`,
-        /// `thread`, `name`, `verify` or `cross-sign`.
+        /// `thread`, `name`, `verify`, `cross-sign` or `reset-identity`.
         verb: String,
         /// The room's name in the fixture, such as `general`; every verb
-        /// but `cross-sign` takes one.
+        /// but `cross-sign` and `reset-identity` takes one.
         room: Option<String>,
         /// The text for `send`, `wait` and `thread`; the caption, or the name
         /// of a file without one, for `wait-file`; the text of the message
@@ -821,6 +822,34 @@ fn target_dir() -> PathBuf {
     kyubi_e2e_peer::workspace_root().join("target")
 }
 
+/// Copies a built program to where an instance runs it. A copy that already
+/// holds this build is used as it is: Windows keeps a just-exited process's
+/// executable locked for a moment, and a relaunch of the same build
+/// (`fixture reset`, then a replayed `launch`) has nothing to copy. Otherwise
+/// the copy is retried for a few seconds.
+fn copy_program(from: &Path, to: &Path) -> Result<(), Failure> {
+    let failed =
+        |e: std::io::Error| Failure::new(1, "Failed", format!("could not copy the binary: {e}"));
+    let bytes = std::fs::read(from).map_err(failed)?;
+    if std::fs::read(to).is_ok_and(|old| old == bytes) {
+        return Ok(());
+    }
+    drop(bytes);
+    let mut copied = std::fs::copy(from, to);
+    for _ in 0..50 {
+        if copied.is_ok() {
+            break;
+        }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "kyubi-ctl is a blocking CLI process with no executor"
+        )]
+        std::thread::sleep(Duration::from_millis(200));
+        copied = std::fs::copy(from, to);
+    }
+    copied.map(drop).map_err(failed)
+}
+
 fn launch(
     root: &Path,
     fixture_file: Option<&Path>,
@@ -921,29 +950,17 @@ fn launch(
         "kyubi-{fixture}-{instance}{}",
         std::env::consts::EXE_SUFFIX
     ));
-    // A shadow that already holds this build is used as it is: Windows keeps
-    // a just-exited process's executable locked for a moment, and a relaunch
-    // of the same build (`fixture reset`, then a replayed `launch`) has
-    // nothing to copy. Otherwise the copy is retried for a few seconds.
-    let current = std::fs::read(&shadow).is_ok_and(|old| old == bytes);
     drop(bytes);
-    let mut copied = if current {
-        Ok(0)
-    } else {
-        std::fs::copy(&exe, &shadow)
-    };
-    for _ in 0..50 {
-        if copied.is_ok() {
-            break;
+    copy_program(&exe, &shadow)?;
+    // The app starts them from its own directory, under these names (D850,
+    // D851). A build made before there was one has none.
+    for program in ["kyubi-decoder", "kyubi-player"] {
+        let program = format!("{program}{}", std::env::consts::EXE_SUFFIX);
+        let built = exe.with_file_name(&program);
+        if built.exists() {
+            copy_program(&built, &run_dir.join(&program))?;
         }
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "kyubi-ctl is a blocking CLI process with no executor"
-        )]
-        std::thread::sleep(Duration::from_millis(200));
-        copied = std::fs::copy(&exe, &shadow);
     }
-    copied.map_err(|e| Failure::new(1, "Failed", format!("could not copy the binary: {e}")))?;
 
     let stderr_path = root.join(DISCOVERY_DIR).join("launch-stderr.log");
     let stderr = std::fs::File::create(&stderr_path)

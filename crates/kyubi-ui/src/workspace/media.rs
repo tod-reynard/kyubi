@@ -10,8 +10,8 @@
 //! dialog, under the name the core gives it. Until the dialog opens the
 //! message says that the file is being fetched, and the same action gives it
 //! up. `media::Open` does what the core answers for the message
-//! (`kyubi_core::received::message_opens`): an image and a file that claims to
-//! be text open in the viewer (`media_viewer.rs`), another file is saved, and
+//! (`kyubi_core::received::message_opens`): an image, a video and a file that
+//! claims to be text open in the viewer (`media_viewer.rs`), another file is saved, and
 //! a link opens.
 //!
 //! No path is logged, put in a snapshot or kept, but for the folder saved to
@@ -28,6 +28,7 @@ use gpui::{
 };
 use kyubi_core::layout::PanelId;
 use kyubi_core::received::{MessageFile, Opens, message_opens};
+use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::downloads::{
     FileKey, InternetMark, NotFetched, NotSaved, ReceivedFile, Writes,
@@ -37,17 +38,21 @@ use tokio::sync::oneshot;
 
 use super::Workspace;
 use super::key_tip::Words;
+use super::player_page::{Volume, clock};
 use super::previews::in_words;
 use super::rich_rows::HIDDEN_LINK;
 use super::rich_rows::actions::OpenLink;
+use super::several_messages::MessageAct;
+use super::sounds::Sound;
 use super::status::StatusLine;
+use super::tasks::{About, What};
 use super::texts::claims_text;
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, spaced};
 
 /// The widest a file's card is drawn, in design pixels.
-const CARD: f32 = 360.;
+pub(super) const CARD: f32 = 360.;
 /// The same of one that shows the file's first lines.
 const TEXT_CARD: f32 = 560.;
 /// How many files a window saves at once: each is held in memory whole until
@@ -94,9 +99,10 @@ pub mod actions {
         }
     }
 
-    /// Open what a message holds: its image or its text file in the media
-    /// viewer; or else save
-    /// its file; or else open its first link. With no arguments, the selected
+    /// Open what a message holds: its image, its video, its text file or the
+    /// first drawing in its text in the media viewer; or else play its sound,
+    /// or pause it; or else save its file; or else open its first link. With
+    /// no arguments, the selected
     /// message's.
     #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = media)]
@@ -109,6 +115,18 @@ pub mod actions {
         /// absent.
         #[serde(default)]
         pub row: Option<u64>,
+        /// The place of a drawing among those in the message's text, from 0,
+        /// to open it and nothing else (D932).
+        #[serde(default)]
+        pub drawing: Option<usize>,
+    }
+
+    /// Jump in the sound that plays in a message.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = media)]
+    pub struct JumpInSound {
+        /// How many seconds on, or back where it is negative.
+        pub seconds: i32,
     }
 }
 
@@ -158,25 +176,43 @@ struct Saving {
     step: Step,
     /// Where it is being written.
     target: Option<PathBuf>,
+    /// The background task that the fetch is listed as.
+    listed: u64,
     _task: Task<()>,
 }
 
 /// The window's saves.
 #[derive(Default)]
 pub(super) struct MediaUi {
+    /// How loud files play.
+    pub(super) volume: Volume,
+    /// The sound of a message that was played last.
+    pub(super) sound: Option<Sound>,
     saves: HashMap<Place, Saving>,
     /// The folder a file was last saved to, while kyubi runs.
     folder: Option<PathBuf>,
-    writes: Writes,
+    pub(super) writes: Writes,
 }
 
 impl MediaUi {
+    /// Notes the folder that files are saved to now.
+    pub(super) fn saves_to(&mut self, folder: PathBuf) {
+        self.folder = Some(folder);
+    }
+
     /// Ends what is still being fetched for a removed account. A file that
     /// is there already is saved: the user is being asked where it goes, and
     /// an answer that did nothing would mislead.
     pub(super) fn forget_account(&mut self, account: usize) {
         self.saves
             .retain(|(of, ..), saving| *of != account || saving.step != Step::Fetching);
+        if self
+            .sound
+            .as_ref()
+            .is_some_and(|sound| sound.is_of(account))
+        {
+            self.sound = None;
+        }
     }
 
     /// Removes what is half written, as kyubi quits.
@@ -190,6 +226,7 @@ impl MediaUi {
         let saving = Saving {
             step: Step::Writing,
             target: Some(target.to_owned()),
+            listed: 0,
             _task: Task::ready(()),
         };
         self.saves.insert(place, saving);
@@ -223,7 +260,7 @@ pub(super) fn file_of(row: &TimelineRow) -> Option<&RowFile> {
 }
 
 /// What a file's card says under its name: what it is and how large.
-fn card_words(file: &RowFile, step: Option<Step>) -> String {
+pub(super) fn card_words(file: &RowFile, step: Option<Step>) -> String {
     if let Some(step) = step {
         return step.words().to_owned();
     }
@@ -233,10 +270,9 @@ fn card_words(file: &RowFile, step: Option<Step>) -> String {
         FileKind::Audio => "Audio",
         FileKind::File => "File",
     };
-    match file.bytes {
-        Some(bytes) => format!("{kind}, {}", in_words(bytes)),
-        None => kind.to_owned(),
-    }
+    let length = file.length.map(|ms| clock(ms.saturating_mul(1000)));
+    let said = [Some(kind.to_owned()), length, file.bytes.map(in_words)];
+    said.into_iter().flatten().collect::<Vec<_>>().join(", ")
 }
 
 /// Said of a message that holds neither a file nor a link.
@@ -248,6 +284,7 @@ fn first_link(panel: PanelId, row: RowKey) -> OpenLink {
         panel: Some(panel.raw()),
         row: Some(row.0),
         link: 0,
+        ask: false,
     }
 }
 
@@ -278,10 +315,14 @@ impl Workspace {
     }
 
     /// What `media::Open` does with the selected message.
-    fn opens(&self, panel: PanelId, row: &TimelineRow) -> Opens {
+    fn opens(&self, panel: PanelId, place: (usize, RoomKey), row: &TimelineRow) -> Opens {
         let file = match file_of(row) {
+            // A drawing opens as an image does (D932).
+            None if self.drawing_to_open(panel, place, row).is_some() => MessageFile::Image,
             None => MessageFile::None,
             Some(file) if file.kind == FileKind::Image => MessageFile::Image,
+            Some(file) if file.kind == FileKind::Video => MessageFile::Video,
+            Some(file) if file.kind == FileKind::Audio => MessageFile::Sound,
             Some(file) if claims_text(file) => MessageFile::Text,
             Some(_) => MessageFile::Other,
         };
@@ -292,8 +333,8 @@ impl Workspace {
     /// anything `media::Open` opens.
     pub(super) fn media_offered(&self) -> (bool, bool) {
         self.find_message(None, None)
-            .map_or((false, false), |(panel, _, _, row)| {
-                let opens = self.opens(panel, row) != Opens::Nothing;
+            .map_or((false, false), |(panel, account, room, row)| {
+                let opens = self.opens(panel, (account, room), row) != Opens::Nothing;
                 (file_of(row).is_some(), opens)
             })
     }
@@ -309,15 +350,20 @@ impl Workspace {
             Ok((panel, account, room, row)) => {
                 let saving = file_of(row).and_then(|f| self.saving((account, room, f.file)));
                 let fetching = saving == Some(Step::Fetching);
-                (panel, row.key, self.opens(panel, row), fetching)
+                let opens = match action.drawing {
+                    Some(_) => Opens::Viewer,
+                    None => self.opens(panel, (account, room), row),
+                };
+                (panel, row.key, opens, fetching)
             }
             Err(why) => return self.say(why, cx),
         };
         let (raw, key) = (Some(panel.raw()), Some(row.0));
         self.status = None;
         match opens {
-            Opens::Viewer => self.open_viewer(panel, row, window, cx),
+            Opens::Viewer => self.open_viewer(panel, (row, action.drawing), window, cx),
             // Opening does not give up what an earlier press began.
+            Opens::Play => self.play_sound(panel, row, window, cx),
             Opens::Save if fetching => self.say("The file is being fetched already", cx),
             Opens::Save => {
                 let save = actions::Save {
@@ -344,6 +390,12 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Puts `text` in the status line as something that did not succeed: what
+    /// the start has to say once the window is open.
+    pub fn say_failed(&mut self, text: &'static str, cx: &mut Context<'_, Self>) {
+        self.say(StatusLine::failed(text), cx);
+    }
+
     /// `media::Save`: fetches a message's file, asks where it goes, and
     /// writes it there; or gives up one that is still being fetched.
     pub(super) fn save_media(
@@ -352,6 +404,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if *action == actions::Save::default() && self.act_on_ticked(MessageAct::Save, window, cx) {
+            return;
+        }
         let found =
             self.find_message(action.panel, action.row)
                 .and_then(|(_, account, room, row)| {
@@ -366,8 +421,10 @@ impl Workspace {
         match self.saving(place) {
             None => {}
             Some(Step::Fetching) => {
-                self.media.saves.remove(&place);
-                return self.say("The file is no longer being fetched", cx);
+                if let Some(listed) = self.media.saves.get(&place).map(|saving| saving.listed) {
+                    self.end_task(listed, cx);
+                }
+                return;
             }
             Some(Step::Asking | Step::Writing) => {
                 return self.say("Refused: the file is being saved already", cx);
@@ -378,6 +435,7 @@ impl Workspace {
             return self.say(text, cx);
         }
         let (account, room, file) = place;
+        let name = self.file_name(action);
         let (done, answer) = oneshot::channel();
         let fetch = Command::FetchFile { file, room, done };
         let asked = self
@@ -386,14 +444,18 @@ impl Workspace {
             .filter(|model| !model.removed)
             .is_some_and(|model| model.handle.command(fetch).is_ok());
         if !asked {
-            return self.say("Refused: the account has stopped", cx);
+            return self.say("Refused: the account is not connected", cx);
         }
         let path = action.path.as_ref().map(PathBuf::from);
         let task = cx.spawn_in(window, async move |this, cx| {
             let outcome = save(&this, place, answer, path, cx).await;
             // The last thing done here: it drops this task.
             let _closed = this.update(cx, |this, cx| {
-                this.media.saves.remove(&place);
+                if let Some(saving) = this.media.saves.remove(&place)
+                    && saving.step == Step::Fetching
+                {
+                    this.task_heard(saving.listed, 0, Item::Failed, None, cx);
+                }
                 this.file_came(place);
                 match outcome {
                     Some(status) => this.say(status, cx),
@@ -401,13 +463,33 @@ impl Workspace {
                 }
             });
         });
+        let what = What::Save { name };
+        let listed = self.begin_task(Some(account), what, vec![About::Unnamed], None, cx);
         let saving = Saving {
             step: Step::Fetching,
             target: None,
+            listed,
             _task: task,
         };
         self.media.saves.insert(place, saving);
         self.moved(cx);
+    }
+
+    /// Fetches the file of background task `listed` no more.
+    pub(super) fn give_up_save(&mut self, listed: u64, cx: &mut Context<'_, Self>) {
+        self.media
+            .saves
+            .retain(|_, saving| saving.listed != listed || saving.step != Step::Fetching);
+        self.task_heard(listed, 0, Item::NotSent, None, cx);
+        self.say("The file is no longer being fetched", cx);
+    }
+
+    /// The name of the file `action` saves, as its row shows it.
+    fn file_name(&self, action: &actions::Save) -> String {
+        self.find_message(action.panel, action.row)
+            .ok()
+            .and_then(|(.., row)| Some(file_of(row)?.name.to_string()))
+            .unwrap_or_else(|| "a file".to_owned())
     }
 
     /// Notes that a save goes on to its next step.
@@ -430,7 +512,9 @@ impl Workspace {
         let file = file_of(row)?.file;
         Some(
             self.saving((account, room, file))
-                .map_or("here", Step::name),
+                .map(Step::name)
+                .or_else(|| self.sound_state((account, room, file)))
+                .unwrap_or("here"),
         )
     }
 
@@ -445,18 +529,28 @@ impl Workspace {
         asks: bool,
         text: AnyElement,
     ) -> AnyElement {
+        // A video whose picture is not here has the card, which plays it.
+        let video = file_of(row).is_some_and(|file| file.kind == FileKind::Video);
+        if video && self.shows_poster(place, row) {
+            return self.with_preview(p, place, row, asks, text);
+        }
         match file_of(row) {
-            Some(file) if file.kind != FileKind::Image => div()
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap(scaled(4.))
-                .min_w_0()
-                .child(self.file_card(p, place, row.key, file))
-                .when(file.captioned, |d| {
-                    d.child(div().w_full().min_w_0().child(text))
-                })
-                .into_any_element(),
+            Some(file) if file.kind != FileKind::Image => {
+                if !file.captioned {
+                    self.body_ends((p, row.key), None);
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(scaled(4.))
+                    .min_w_0()
+                    .child(self.file_card(p, place, row.key, file))
+                    .when(file.captioned, |d| {
+                        d.child(div().w_full().min_w_0().child(text))
+                    })
+                    .into_any_element()
+            }
             _ => self.with_preview(p, place, row, asks, text),
         }
     }
@@ -476,8 +570,15 @@ impl Workspace {
         let words = card_words(file, step);
         let view = self.preview_view(p);
         let id = format!("kyubi.panel.{view}.{p}.row.{}", key.0);
-        let opens = claims_text(file);
-        let text = opens
+        let save = self.focus_handles.get(&p).map(|focus| {
+            let act = Box::new(actions::Save::default());
+            self.save_button(p, key, step, format!("{id}.file.save"), focus.clone(), act)
+        });
+        if file.kind == FileKind::Audio && step.is_none() {
+            return self.sound_card(p, (account, room), key, file, save);
+        }
+        let opens = claims_text(file) || file.kind == FileKind::Video;
+        let text = claims_text(file)
             .then(|| self.card_text((account, room), file))
             .flatten();
         let card = div()
@@ -486,7 +587,7 @@ impl Workspace {
             .w(scaled(if text.is_some() { TEXT_CARD } else { CARD }))
             .max_w_full()
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .bg(t.surface_raised)
             .overflow_hidden();
@@ -495,6 +596,7 @@ impl Workspace {
             let open = actions::Open {
                 panel: Some(p),
                 row: Some(key.0),
+                drawing: None,
             };
             let hover = t.border;
             card.role(Role::Button)
@@ -510,6 +612,11 @@ impl Workspace {
                 .aria_label(label)
                 .accessibility_id(format!("{id}.file"))
         };
+        let which = if file.kind == FileKind::Video {
+            Icon::Play
+        } else {
+            Icon::File
+        };
         let head = div()
             .w_full()
             .flex()
@@ -517,8 +624,8 @@ impl Workspace {
             .items_center()
             .gap(scaled(10.))
             .px(scaled(10.))
-            .py(scaled(7.))
-            .child(icon(Icon::File, 20.).text_color(t.text_muted))
+            .py(spaced(7.))
+            .child(icon(which, 20.).text_color(t.text_muted))
             .child(
                 div()
                     .flex_1()
@@ -538,10 +645,7 @@ impl Workspace {
                             .child(words),
                     ),
             )
-            .children(self.focus_handles.get(&p).map(|focus| {
-                let act = Box::new(actions::Save::default());
-                self.save_button(p, key, step, format!("{id}.file.save"), focus.clone(), act)
-            }));
+            .children(save);
         card.child(head).children(text).into_any_element()
     }
 
@@ -583,7 +687,7 @@ impl Workspace {
             .flex_none()
             .cursor_pointer()
             .p(scaled(5.))
-            .rounded(scaled(3.))
+            .rounded(RADIUS_SMALL)
             .text_color(t.text_muted)
             .hover(move |d| d.bg(hover.0).text_color(hover.1))
             .child(icon(which, 16.).text_color(t.text_muted))
@@ -605,7 +709,7 @@ async fn save(
     let file = match answer.await {
         Ok(Ok(file)) => file,
         Ok(Err(why)) => return Some(not_saved(&why)),
-        Err(_stopped) => return Some(not_saved(&"the account has stopped")),
+        Err(_stopped) => return Some(not_saved(&"the account is not connected")),
     };
     let asks = path.is_none();
     let target = if let Some(path) = path {
@@ -651,12 +755,20 @@ async fn save(
         let _closed = this.update(cx, |this, _| this.media.folder = folder);
     }
     Some(match written {
-        Ok(InternetMark::Set | InternetMark::Unknown) => "File saved".into(),
-        Ok(InternetMark::Refused) => {
-            "File saved, but the disk could not mark it as coming from the internet".into()
-        }
+        Ok(mark) => saved(mark),
         Err(why) => not_saved(&why),
     })
+}
+
+/// What is said of a file that was saved. That it carries no mark of a file
+/// from the internet is said only where it could have carried one (D304).
+fn saved(mark: InternetMark) -> StatusLine {
+    match mark {
+        InternetMark::Set | InternetMark::NoRoom | InternetMark::Unknown => "File saved".into(),
+        InternetMark::Refused(_) => {
+            "File saved, but the system could not mark it as coming from the internet".into()
+        }
+    }
 }
 
 /// What is said of a file that was not saved.
@@ -668,7 +780,12 @@ impl Workspace {
     /// Notes the step the save at `place` is at.
     fn step(&mut self, place: Place, step: Step, cx: &mut Context<'_, Self>) {
         if let Some(saving) = self.media.saves.get_mut(&place) {
+            let fetched = saving.step == Step::Fetching;
             saving.step = step;
+            let listed = saving.listed;
+            if fetched {
+                self.task_heard(listed, 0, Item::Done, None, cx);
+            }
         }
         self.moved(cx);
     }
@@ -682,7 +799,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{FileKind, RowFile, Step, card_words, for_macos};
+    use super::{FileKind, InternetMark, RowFile, Step, card_words, for_macos, saved};
     use kyubi_core::text_file::TextClaim;
     use kyubi_matrix::account::downloads::FileKey;
 
@@ -707,6 +824,21 @@ mod tests {
         }
     }
 
+    /// Only a mark that could have been set and was not is worth a word
+    /// (D304).
+    #[test]
+    fn a_disk_with_no_room_for_the_mark_is_not_warned_of() {
+        for mark in [
+            InternetMark::Set,
+            InternetMark::NoRoom,
+            InternetMark::Unknown,
+        ] {
+            assert_eq!(saved(mark).text().as_ref(), "File saved");
+        }
+        let refused = saved(InternetMark::Refused(Some(5)));
+        assert!(refused.text().contains("could not mark it"));
+    }
+
     #[test]
     fn a_card_says_what_the_file_is_until_it_is_being_saved() {
         let file = |kind, bytes| RowFile {
@@ -714,6 +846,7 @@ mod tests {
             kind,
             name: "notes.txt".into(),
             bytes,
+            length: None,
             captioned: false,
             text: TextClaim::Nothing,
         };

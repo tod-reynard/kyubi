@@ -37,20 +37,24 @@ use kyubi_core::layout::{PanelFacts, PanelId};
 use kyubi_core::send::hold_send;
 use kyubi_feature_api::host::{HeldSend, HostError};
 use kyubi_matrix::account::actor::{Command, SendError};
-use kyubi_matrix::account::attachments::AttachmentSend;
 use kyubi_matrix::account::drafts::DraftPlace;
 use kyubi_matrix::account::edits::Change;
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 
+use super::bot_commands::BotName;
 use super::drafts::ReplyTo;
+use super::long_message::{self, LongAsk};
+use super::message_tasks::{Begun, OnMessages, ReactAll};
 use super::messages_at::MessagesAt;
+use super::nontext::NonText;
 use super::row_actions::{Act, Pending, TimelineUi};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::stickers::Sticker;
+use super::to_bot::ToBot;
 use super::{PanelKind, Workspace};
+use crate::accounts::Reader;
 
 /// A send from a timeline panel, kept while it waits for the user.
 #[derive(Clone, Debug)]
@@ -58,6 +62,16 @@ pub(super) enum PendingSend {
     /// A message from the composer; a reply to the row, with the pooled-row
     /// confirmation and the row's context, when `reply` is set.
     Text {
+        /// The message.
+        body: DraftText,
+        /// The reply target.
+        reply: Option<ReplyTo>,
+    },
+    /// The same, of a message that is long: how it goes is asked first
+    /// (`long_message.rs`).
+    Long {
+        /// The question.
+        ask: LongAsk,
         /// The message.
         body: DraftText,
         /// The reply target.
@@ -71,20 +85,10 @@ pub(super) enum PendingSend {
         key: String,
         /// Whether the user confirmed acting on a pooled row.
         pooled: bool,
+        /// All the rows, where it is for several: `row` is the first.
+        several: Option<ReactAll>,
         /// The row's context.
         target: Target,
-    },
-    /// An attachment from the panel's review dialog
-    /// (`attachment_review.rs`): what the user chose there.
-    Attachment {
-        /// The prepared item's handle.
-        item: u64,
-        /// The caption, if the user wrote one.
-        caption: Option<String>,
-        /// Whether the original name is kept.
-        keep_name: bool,
-        /// The findings the user confirmed, by ID.
-        confirmed: Vec<u64>,
     },
     /// An edit of a message, which stays in the composer meanwhile
     /// (`message_edit.rs`), or a deletion.
@@ -96,8 +100,10 @@ pub(super) enum PendingSend {
         /// What changes.
         change: Change,
     },
-    /// A sticker from the picker (`stickers.rs`).
-    Sticker(Sticker),
+    /// A sticker, or a file from the review dialog (`nontext.rs`).
+    NonText(NonText),
+    /// A command to a bot from the composer (`to_bot.rs`).
+    ToBot(ToBot),
     /// A feature module's send, which the module sends again itself.
     Module {
         /// What it is, as the module names it.
@@ -108,12 +114,26 @@ pub(super) enum PendingSend {
 }
 
 impl PendingSend {
+    /// Whether it answers a message.
+    pub(super) const fn replies(&self) -> bool {
+        match self {
+            Self::Text { reply, .. } | Self::Long { reply, .. } => reply.is_some(),
+            Self::NonText(send) => send.replies(),
+            Self::React { .. } | Self::Change { .. } | Self::ToBot(_) | Self::Module { .. } => {
+                false
+            }
+        }
+    }
+}
+
+impl PendingSend {
     /// Has it wait in panel `now`, which a loaded layout carried its panel
     /// into.
     pub(super) const fn move_to(&mut self, now: PanelId) {
         match self {
             Self::Change { at, .. } => at.panel = now,
-            Self::Sticker(sticker) => sticker.move_to(now),
+            Self::NonText(send) => send.move_to(now),
+            Self::ToBot(send) => send.move_to(now),
             _ => {}
         }
     }
@@ -129,13 +149,20 @@ impl PendingSend {
         )
     }
 
+    /// The bot it is for, if it is a command to one.
+    pub(super) const fn bot(&self) -> Option<&BotName> {
+        match self {
+            Self::ToBot(send) => Some(send.bot()),
+            _ => None,
+        }
+    }
+
     /// The send's name, as snapshots give it.
     pub(super) fn name(&self) -> &'static str {
         match self {
-            Self::Text { reply: None, .. } => "message",
-            Self::Text { reply: Some(_), .. } => "reply",
+            Self::Text { reply: None, .. } | Self::Long { reply: None, .. } => "message",
+            Self::Text { reply: Some(_), .. } | Self::Long { reply: Some(_), .. } => "reply",
             Self::React { .. } => "react",
-            Self::Attachment { .. } => "attachment",
             Self::Change {
                 change: Change::Edit { .. },
                 ..
@@ -152,7 +179,8 @@ impl PendingSend {
                 change: Change::GiveUp { .. },
                 ..
             } => "give_up",
-            Self::Sticker(_) => "sticker",
+            Self::NonText(send) => send.name(),
+            Self::ToBot(_) => "bot_command",
             Self::Module { kind, .. } => kind,
         }
     }
@@ -161,6 +189,19 @@ impl PendingSend {
 /// The confirmation's text: it names the account the send goes out as.
 pub(super) fn confirm_text(label: &str) -> String {
     format!("Send as {label}? composer.confirm_send asks before this account sends.")
+}
+
+/// The same for `pending`: a command to a bot names the bot too.
+pub(super) fn question(pending: &PendingSend, label: &str, reader: Reader) -> String {
+    pending.bot().map_or_else(
+        || confirm_text(label),
+        |bot| {
+            let bot = bot.said(reader);
+            format!(
+                "Send as {label} to {bot}? composer.confirm_send asks before this account sends."
+            )
+        },
+    )
 }
 
 /// What the status line says of a send refused because another waits
@@ -230,12 +271,32 @@ impl Workspace {
             self.send_change(at, row, change, confirmed, window, cx);
             return;
         }
-        if let PendingSend::Sticker(sticker) = pending {
-            self.send_sticker(sticker, confirmed, window, cx);
+        if let PendingSend::NonText(send) = pending {
+            self.send_nontext(send, confirmed, window, cx);
+            return;
+        }
+        if let PendingSend::ToBot(send) = pending {
+            self.send_to_bot(send, confirmed, window, cx);
             return;
         }
         // Sending from a preview keeps it (D99).
-        self.keep_preview(panel, cx);
+        self.keep_used(panel, cx);
+        if let PendingSend::React {
+            several: Some(ReactAll { rows, adds }),
+            key,
+            pooled,
+            ..
+        } = pending
+        {
+            let act = OnMessages::React { key, adds };
+            let begun = Begun {
+                pooled,
+                sent_from: Some((panel, confirmed)),
+                ..Begun::default()
+            };
+            self.begin_on_messages((account, room), act, &rows, begun, window, cx);
+            return;
+        }
         let Some(model) = self.accounts.get(account) else {
             return;
         };
@@ -263,13 +324,20 @@ impl Workspace {
             },
             PendingSend::Text {
                 body,
-                reply: Some((row, pooled, target)),
+                reply:
+                    Some(ReplyTo {
+                        row,
+                        confirmed: pooled,
+                        target,
+                        notify,
+                    }),
             } => Command::SendReply {
                 send_as,
                 room,
                 row,
                 target,
                 body,
+                notify,
                 confirmed: pooled,
                 done,
             },
@@ -278,6 +346,7 @@ impl Workspace {
                 key,
                 pooled,
                 target,
+                ..
             } => Command::React {
                 send_as,
                 room,
@@ -288,43 +357,39 @@ impl Workspace {
                 confirmed: pooled,
                 done,
             },
-            PendingSend::Attachment {
-                item,
-                caption,
-                keep_name,
-                confirmed,
-            } => Command::SendAttachment {
-                send_as,
-                room,
-                send: AttachmentSend {
-                    item,
-                    caption,
-                    keep_name,
-                    confirmed,
-                },
-                done,
-            },
             // Carried out above.
-            PendingSend::Change { .. } | PendingSend::Sticker(_) | PendingSend::Module { .. } => {
+            PendingSend::Change { .. }
+            | PendingSend::NonText(_)
+            | PendingSend::ToBot(_)
+            | PendingSend::Module { .. } => {
                 return;
             }
+            // Its own answers send it (`long_message.rs`).
+            PendingSend::Long { .. } => return,
         };
         if model.handle.command(command).is_err() {
-            self.give_back(panel, &pending, cx);
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
         if let PendingSend::Text { reply, .. } = &pending {
             self.drafts.begin_send(account, whole(room), *reply);
+            self.watch_send(account, whole(room), cx);
         }
         let number = self.next_send();
         let ui = self.timeline_ui.entry(panel).or_default();
         ui.sends.push(number);
         cx.spawn_in(window, async move |this, cx| {
-            let outcome = answer.await;
+            let outcome = answer.await.unwrap_or(Err(SendError::Gone));
+            let at = (account, room, false);
+            let asked = long_message::asked(&this, cx, at, outcome.as_ref().err()).await;
+            let pending = match (asked, pending) {
+                (Some(ask), PendingSend::Text { body, reply }) => {
+                    PendingSend::Long { ask, body, reply }
+                }
+                (_, pending) => pending,
+            };
             let _updated = this.in_place(cx, |this, window, cx| {
-                let outcome = outcome.unwrap_or(Err(SendError::Gone));
                 this.sent(number, (account, room), pending, outcome, window, cx);
             });
         })
@@ -346,7 +411,7 @@ impl Workspace {
     /// send, never by its own: a layout opened meanwhile numbers its panels
     /// afresh (LT-12), and the panel may be in the previous workspace now, or
     /// be another in this one (D480).
-    fn sent(
+    pub(super) fn sent(
         &mut self,
         number: SendNumber,
         (account, room): (usize, RoomKey),
@@ -356,7 +421,9 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let answered = match pending {
-            PendingSend::Text { .. } => self.drafts.end_send(account, whole(room)),
+            PendingSend::Text { .. } | PendingSend::Long { .. } => {
+                self.drafts.end_send(account, whole(room))
+            }
             _ => None,
         };
         let from = |uis: &HashMap<u64, TimelineUi>| {
@@ -376,26 +443,20 @@ impl Workspace {
         if let Some(ui) = &mut ui {
             ui.sends.retain(|n| *n != number);
         }
-        let attachment = match &pending {
-            PendingSend::Attachment { item, .. } => Some(*item),
-            _ => None,
-        };
-        let queued = outcome.is_ok();
-        // Whether the send waits for a confirmation, which has the review
-        // dialog of an attachment wait with it.
-        let mut held = false;
         let mut confirms = false;
         match outcome {
             Ok(()) => {
                 if let PendingSend::Text { body, .. } = &pending {
+                    if let Some(panel) = shown {
+                        self.sent_from(panel, cx);
+                    }
                     self.draft_sent(account, whole(room), Some(body), answered, cx);
                 }
             }
-            Err(SendError::ConfirmSend) => match ui {
+            Err(SendError::ConfirmSend | SendError::Long(_)) => match ui {
                 Some(ui) => {
                     confirms = true;
-                    held = hold_in(&mut ui.send_confirm, pending).is_none();
-                    if !held {
+                    if hold_in(&mut ui.send_confirm, pending).is_some() {
                         self.status = Some(SEND_WAITS.into());
                     } else if shown.is_none() {
                         self.status = Some(StatusLine::failed(UNCONFIRMED));
@@ -415,31 +476,14 @@ impl Workspace {
             }
             Err(e) => self.status = Some(StatusLine::failed(format!("Send failed: {e}"))),
         }
-        if let Some(panel) = shown {
-            if let Some(item) = attachment
-                && !held
-            {
-                self.review_sent(panel, item, queued, cx);
-            }
-            // A dialog closed, or can be used again, and focus goes back to
-            // it or the panel; or one opened that takes the keys, and focus
-            // leaves the composer.
-            if attachment.is_some() || confirms {
-                self.sync_focus_from(panel, window, cx);
-            }
+        // A dialog opened that takes the keys: focus leaves the composer.
+        if let Some(panel) = shown
+            && confirms
+        {
+            self.sync_focus_from(panel, window, cx);
         }
         self.data_revision += 1;
         cx.notify();
-    }
-
-    /// Gives timeline panel `panel` back what a send that did not go out
-    /// took: the review dialog of an attachment, which can be changed again.
-    /// A text, the message it answers and an edit are still in the composer,
-    /// and the rest took nothing.
-    fn give_back(&mut self, panel: u64, pending: &PendingSend, cx: &mut Context<'_, Self>) {
-        if let PendingSend::Attachment { item, .. } = pending {
-            self.review_sent(panel, *item, false, cx);
-        }
     }
 
     /// Has timeline panel `panel` ask whether to reply to row `row`, which
@@ -478,8 +522,10 @@ impl Workspace {
         self.timeline_ui.entry(panel).or_default().confirm = Some(Pending {
             act: Act::Reply,
             row,
+            several: Vec::new(),
             by,
             by_room,
+            others: Vec::new(),
         });
         true
     }
@@ -546,6 +592,10 @@ impl Workspace {
             }
             _ => return,
         };
+        // A long message waits for its own answers.
+        if self.long_ask(panel.raw()).is_some() {
+            return;
+        }
         let Some(pending) = self
             .timeline_ui
             .get_mut(&panel.raw())
@@ -610,16 +660,19 @@ impl Workspace {
     /// attachment's review dialog has the keys again.
     pub(super) fn send_confirm_cancel(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
-        self.thread_send_confirm_cancel(panel);
-        if let Some(pending) = self
-            .timeline_ui
-            .get_mut(&panel.raw())
-            .and_then(|ui| ui.send_confirm.take())
+        let raw = panel.raw();
+        let long = self.long_ask(raw).is_some();
+        let thread = self.threads.drop_waiting(raw);
+        let ui = self.timeline_ui.get_mut(&raw);
+        let pending = thread.or_else(|| ui.and_then(|ui| ui.send_confirm.take()));
+        if let Some(PendingSend::NonText(send)) = pending
+            && let Some(item) = send.file()
         {
-            self.give_back(panel.raw(), &pending, cx);
-            if matches!(pending, PendingSend::Attachment { .. }) {
-                self.sync_focus(window, cx);
-            }
+            self.give_back(raw, Some(item), cx);
+            self.sync_focus(window, cx);
+        }
+        if long {
+            self.write_again(panel, window, cx);
         }
         self.data_revision += 1;
         cx.notify();

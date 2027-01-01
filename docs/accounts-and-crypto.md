@@ -71,6 +71,7 @@ source for this document. Claims marked *[inferred]* were not.
   - [Recovery and key backup](#recovery-and-key-backup)
   - [Resetting the identity](#resetting-the-identity)
   - [Verification](#verification)
+  - [When somebody's identity changes](#when-somebodys-identity-changes)
   - [Dehydrated devices](#dehydrated-devices)
   - [Excluding insecure devices (MSC4153)](#excluding-insecure-devices-msc4153)
   - [Shields](#shields)
@@ -80,6 +81,7 @@ source for this document. Claims marked *[inferred]* were not.
   - [The local key pool](#the-local-key-pool)
   - [Route 3: m.forwarded_room_key across users (not viable)](#route-3-mforwarded_room_key-across-users-not-viable)
   - [The same user ID logged in twice](#the-same-user-id-logged-in-twice)
+  - [Sharing history with somebody already in the room](#sharing-history-with-somebody-already-in-the-room)
   - [History visibility and shared_history](#history-visibility-and-shared_history)
   - [Revocation](#revocation)
 - [Cross-verifying own accounts (optional, off)](#cross-verifying-own-accounts-optional-off)
@@ -180,6 +182,7 @@ startup yet
 | `matrix_sdk::Client` | account actor | Owns the `OlmMachine`, event cache and send queue. |
 | State and crypto stores | `<data>/accounts/<acct-id>/sdk/` | `matrix-sdk-state.sqlite3`, `matrix-sdk-crypto.sqlite3`. Two accounts never share a directory ([research/matrix-sdk.md §2](research/matrix-sdk.md)). |
 | Event-cache and media stores | `<cache>/accounts/<acct-id>/` | Placed there through the `cache_path` argument of `sqlite_store_with_config_and_cache_path`, which opens these two stores under the cache path with the same config and key *[source]* ([builder/mod.rs L333, L832–849](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/client/builder/mod.rs#L333)). |
+| Message index | `<cache>/accounts/<acct-id>/messages.sqlite3` | kyubi's own, for the search, encrypted page by page under the same key as the stores ([D890, D891][dr]). Filled from the account's own event cache alone. |
 | Store key | OS keyring, `acct-id`; `<data>/keys.enc` where no keyring exists | A random 32-byte key passed through `SqliteStoreConfig::key` ([D14][dr]). |
 | Serialized session | OS keyring, `acct-id`; `<data>/accounts/<acct-id>/session.enc` when it does not fit the keyring | `Client::session()` serialized. Rewritten on every token refresh. Whether a session fits Windows Credential Manager's 2,560-byte limit is [Q37](open-questions.md#settled-by-a-test-or-prototype). |
 | `reqwest::Client` | built by `kyubi-net::make_http_client(EgressPermit)` | One per account, so connection pools and TLS session caches are never shared. For Tor accounts it also has its own SOCKS credentials and so its own isolated arti client ([D6][dr], [research/tor-privacy.md §5](research/tor-privacy.md)). |
@@ -240,8 +243,9 @@ Notes, each checked in
   [http_client/native.rs L242](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/http_client/native.rs#L242)
   *[source]*), with no version or OS. A test compares it with that value
   in the pinned SDK source, so an SDK bump that changes it is noticed.
-  TLS and the other headers stay as matrix-sdk's default feature set
-  produces them ([D23][dr], [Q105](open-questions.md#for-the-user)).
+  The other headers and TLS stay as matrix-sdk's default feature set
+  produces them ([D23][dr]), but for the key exchange, which is
+  `network.key_exchange`'s ([D720][dr]).
 - The recipient strategy and decryption settings exist only as builder
   methods (L560, L567). `Client::decryption_settings()` is a getter. A
   change to either therefore restarts the account actor with a rebuilt
@@ -283,6 +287,10 @@ account list ([D790](architecture.md#decision-records), built
 2026-12-23: `kyubi_platform::hold_instance`). A start that finds the
 lock held waits eight seconds for a kyubi that may be quitting, then
 says that kyubi is already running and ends.
+
+On Windows, `<data>` is `AppData\Local\kyubi\data`. A start that finds
+the data of an earlier version under `AppData\Roaming` moves them there
+first ([D792](architecture.md#decision-records)).
 
 ## Account lifecycle
 
@@ -330,10 +338,10 @@ verified 2026-12-05): a sync report moves only an account that syncs or
 sends, a rejected token signs out an account in any state, and a
 signed-out account stays signed out through later sync reports and
 through a stop. The account actor publishes the core's answers since
-2026-12-05. The edges for unlocking, pausing and resuming and signing in
-again are not built; the Tor bridge and an unsupported server are taken
-only by the restore at application start (2026-12-07). The core decides
-them since 2026-12-07 (specified then, and proved the same day;
+2026-12-05. The edges for unlocking and signing in again are not built;
+the Tor bridge and an unsupported server are taken only by the restore
+at application start (2026-12-07). The core decides them since
+2026-12-07 (specified then, and proved the same day;
 [verification.md §18](verification.md#18-account-state), AS-9 to AS-15),
 with a start decision beside them: an entry that is not `enabled` starts
 `Paused`, and one whose keys cannot be read starts `Locked`. Where the
@@ -392,6 +400,32 @@ account's network is cut and restored at the harness relay, and it shows
 `Error` and comes back; a wake, also one the platform reported, comes
 back before its delay; a signed-out account sends no sync again; and
 after a long outage the next one starts again from the shortest delay.
+
+*Built 2026-12-26* ([D1110][dr]): what an account does by itself never
+holds back what the user sends. Its loop waits for no answer to a read
+receipt, a typing notice or a question about the server, and one second
+at most for the first messages of a room or a thread. Tested by the
+`outage` module too, with a server that answers 502 and one that says
+nothing.
+
+*Pausing, built 2026-12-25* ([D594, D595][dr]; the core's
+`connect_when`,
+[verification.md §146](verification.md#146-when-an-account-is-connected)).
+`Manager::pause` writes that the account rests into the registry, ends
+its actor and leaves its entry, its session and its stores as they are.
+`Manager::connect` starts the same account again in its place, with the
+policy, the proxy and the settings of its own that it has then. Its
+panels stay open with what they show. A pause by hand is kept in the
+registry as `enabled = false` and stands until the user connects the
+account; `accounts.start_mode` says what an account that was not paused
+by hand does when its profile is connected, and an `on-demand` account
+pauses by itself after `accounts.idle_pause_minutes` without use. What
+waits to be sent holds the first press of a pause back, and any pause by
+itself. It is counted from the store, since the SDK's send queue starts
+to send when it is asked, and a message that was refused for good does
+not count. If the registry can't be written, the account pauses all the
+same; the status line and the account's page say that the next start
+does not know of it, and pausing it again saves it.
 
 ### Adding an account
 
@@ -471,8 +505,9 @@ before the account exists are the egress decision's onboarding stage
      when that method is called
      ([research/matrix-sdk.md §5, §6](research/matrix-sdk.md)). On
      Synapse, login is the only moment a device can be left with no
-     name: a later rename cannot return it to none, and an empty name is
-     stored and returned to key queries, which makes it distinctive
+     name: a later rename cannot return it to none (tried again
+     2026-12-26, [D545][dr]), and an empty name is stored and returned
+     to key queries, which makes it distinctive
      ([privacy-and-security.md](privacy-and-security.md#user-agent-and-device-display-names)).
    - **OAuth 2.0** (MSC3861, spec v1.15):
      `client.oauth().login(redirect_uri, None, Some(registration_data), None)`,
@@ -595,16 +630,18 @@ holds nothing back. Then the keys are read when the window opens, before
 the delays: each account's real state, as `at_restore` gives it (AS-9),
 comes as its first event, so a locked account shows as locked before any
 delay ends, and its user ID comes with the second answer. Only the
-accounts the core puts in `Starting` are scheduled. A paused entry's
-keys are not read. The restore runs once per run: a second call gives no
-answer, and the window then neither restores nor saves its layout
+accounts the core puts in `Starting` are scheduled. The keys of an
+account that rests, and of the accounts of other profiles, give its name
+and nothing else, and are dropped at once
+([D597, D793](architecture.md#decision-records)). The restore runs once
+per run: a second call gives no answer, and the window then neither
+restores nor saves its layout
 ([ui-and-keyboard.md](ui-and-keyboard.md#persistence)). Each scheduled
 account then waits its delay, counted from the schedule's start, before
 its connect gate is asked (`after_bridge`; no account holds a lease from
 the `kyubi-tor` supervisor yet, so a `tor` account waits for Tor) and
 anything of it is built. Its client takes the settings its own scope
-resolves (`encryption.backup_download`, `features.threads`,
-`threads.subscriptions`). Then:
+resolves (`encryption.backup_download`, `threads.subscriptions`). Then:
 
 1. Read the store key and the serialized session from the keyring, or
    the session from `session.enc`. If either is missing or the keyring
@@ -768,7 +805,8 @@ edits it. The core's part is component 121
 - **Devices.** `account/devices.rs` asks `Client::devices()`, joins the
   answer with what the crypto store says of each device, and gives the
   window numbers, not device IDs. Renaming is `Client::rename_device`,
-  signing out `Client::delete_devices`.
+  taking a name away the steps of [D545][dr], signing out
+  `Client::delete_devices`.
 - **Deactivating** is `Account::deactivate`, on the account's own
   client, with no identity server named.
 - **The server's challenge.** `delete_devices` and `deactivate` may
@@ -883,7 +921,9 @@ order the core returns.
 - Invites carry the invited account's marker in bold, because accepting
   an invite as the wrong account is hard to undo. Since 2026-12-22 the
   invitation's page names the account that way beside its buttons
-  ([D280](architecture.md#decision-records)).
+  ([D280](architecture.md#decision-records)), and since 2026-12-23 so
+  does its row in the inbox, where several accounts are live
+  ([D437](architecture.md#decision-records)).
 
 ### A room joined by two local accounts
 
@@ -1028,11 +1068,20 @@ core returns.
   own room data. Each account has its own mute, which is its
   notification level ([D504](architecture.md#decision-records)), and its
   own do-not-disturb, both set at account scope.
-- **Totals.** The window title and taskbar badge show the sum of
-  highlight counts, those of muted rooms and accounts left out. A room
-  with a louder level of its own counts in a muted account too (D504).
-  Hovering the badge, or opening the account manager, breaks the total
-  down by account.
+- **Totals.** The window's title and the badge on the taskbar's icon
+  show how many unread messages notify, over every profile whose
+  accounts run or, with `notifications.badge_profiles` at `shown`, the
+  one the window shows ([D830](architecture.md#decision-records)). A
+  room that several accounts of a profile are in counts once. The
+  profile switcher shows each profile's mentions, those of muted rooms
+  and accounts left out; a room with a louder level of its own counts in
+  a muted account too (D504). Opening the account manager breaks the
+  total down by account (not built).
+- **The icon** shows the total as a number or a dot, or nothing
+  (`notifications.badge`), and flashes when a notification is shown
+  while no window of kyubi is active (`notifications.flash`,
+  [D831](architecture.md#decision-records)). How each desktop is told is
+  [D832](architecture.md#decision-records).
 - **OS notifications** show the account's user ID by default
   (`notifications.show_account`; one that several accounts share names
   them by their labels, so that no single record ties their user IDs,
@@ -1068,18 +1117,27 @@ the core's `do_not_disturb`, and the loop that serves the actors'
 settings lookups ends a timed one whose minutes are over before it
 resolves anything, so an event that arrives after the end is not
 silenced while the timer waits for its next tick. Each window's status
-line says when a timed one has ended. GPUI has no taskbar badge
-(upstream wait `gpui-taskbar-badge`), and mute has no setting yet
+line says when a timed one has ended. Mute has no setting yet
 ([Q148](open-questions.md#for-the-user)).
+*Built (2026-12-23, [D830 to D832][dr]):* the badge and the flash. The
+stage counts again whenever a workspace, the settings or what the window
+shows changes, and sets the title; `kyubi_ui::taskbar` holds the state
+of the one icon and tells the system in a task of its own.
 *Built (2026-12-23, [D432][dr]):* where several messages of a room
 arrive at once, the sync brings the newest alone and says that it was
 cut short. The account then asks for the others
 (`GET /rooms/{roomId}/messages`, by the event cache) and reports them as
 if the sync had brought them, before the newest (NT-27 to NT-29). It
 asks about one room at a time, and only in rooms the session heard of
-before and that are not known to be muted. *Built (2026-12-05):* nothing
-that an account's first sync of a session delivers is reported, so the
-backlog of that sync does not notify (NT-10 of
+before and that are not known to be muted.
+*Built (2026-12-23, [D434][dr]):* once a session, after its first sync,
+each account looks for the messages that waited since before it, in the
+rooms that may hold one, back to where the user stopped reading. What it
+finds goes to the inbox alone and notifies nobody. What the account
+sends itself, from any device, counts as having read up to there
+([D433][dr]). *Built (2026-12-05):* nothing that an account's first sync
+of a session delivers is reported, so the backlog of that sync does not
+notify (NT-10 of
 [verification.md](verification.md#10-notification-decision)). Later
 responses can still bring old events of rooms the session had not seen.
 *Built (2026-12-06, [D65][dr]):* an event whose `origin_server_ts` is
@@ -1131,9 +1189,31 @@ value in kyubi, and a direct room without either has
   waits (`account/late_keys.rs`) where the level would let it through
   only if it mentions the user. matrix-sdk decrypts it when the key
   arrives and says so, and the push rules are asked again.
-- **What is marked.** A number counts mentions and keywords, a dot says
-  that something else is unread; "no unread dot" leaves the dot out and
-  "Mute" both. A space sums up the rooms in it, each once.
+- **What is marked.** A number counts what notifies at the room's level
+  (D1145), a dot says that something else is unread; "no unread dot"
+  leaves the dot out and "Mute" both. A space sums up the rooms in it,
+  each once.
+- **Messages to everyone** ([D506][dr]). Where a rule for `@room`
+  decided about a message, the actor asks the push rules a second time
+  without the two for `@room`, and the core says which answer counts by
+  `notifications.room_mentions`. matrix-sdk counts `@room` and personal
+  mentions in one number, so `account/everyone.rs` goes over the same
+  events of the event cache as the SDK did, from the newest back to
+  where its count starts, and finds those to everyone alone. Each room
+  and thread reports both numbers, and the core takes one off the other
+  in the window, so a change of the setting shows at once. Like the
+  SDK's number, this one is over the events that are loaded: right after
+  a start that may be the newest few.
+- **Replies of older clients** ([D509][dr]). Before the push rules are
+  asked about a message, the core says where in its `body` the reply's
+  own text begins, and they are asked about a copy that begins there.
+  Whether the reply answers the account is read from the event cache and
+  its store by the answered event's sender; nothing is requested. The
+  same walk that finds the messages to everyone finds those matrix-sdk
+  counted for their quote alone, and the number a room or a thread
+  reports is without them. The row of such a message is no mention. A
+  homeserver goes on counting it in a room without encryption, which the
+  inbox allows for when it compares the two.
 - **What is sent.** Nothing. The level is a setting of this computer,
   sealed for a room or a space (D146), and the push rules are read from
   the local store.
@@ -1157,6 +1237,13 @@ actions and keys are in
 - **The total.** The highlights of a muted room are left out of the
   badge total, and so are those of an account whose timed mute holds.
   Quiet hours take nothing out.
+- **On screen already** ([D508][dr], built 2026-12-26). What would be
+  shown of a message that the user can see is held back last, after the
+  mutes and quiet hours: `kyubi_core::quiet::on_screen` reads which
+  panels the window shows, whether each stands at its newest message,
+  and when the window was last touched. A message is on screen for every
+  account of the profile where one shows it. Dots, numbers and the inbox
+  do not change by it.
 - **"Does this notify?"** answers for a message with what was decided
   when it came, and with the room's level or the push rule that leaves
   it out where nothing was decided; for a room, with what would happen
@@ -1764,6 +1851,171 @@ Which accounts the list holds is [Q258](open-questions.md#for-the-user),
 and what kyubi does with a request from one is
 [Q259](open-questions.md#for-the-user).
 
+### When somebody's identity changes
+
+**Status: proposed ([D870][dr] to [D873][dr]), built 2026-12-25.** A
+person's identity is their cross-signing master key. It changes when
+they reset it, and it also changes when somebody who controls their
+account or their homeserver puts another key in its place. Nobody but
+the person can tell the two apart, so kyubi says that it changed and
+lets the user decide.
+
+**What the store knows.** matrix-sdk 0.20.1 remembers ("pins") the first
+master key it sees of each person and, apart from it, whether the
+account ever verified them *[source]* (`identities/user.rs`). For each
+person the account reads:
+
+| Fact | The SDK's | Meaning |
+|---|---|---|
+| known | `get_user_identity` answers one | the store has an identity of theirs |
+| verified | `is_verified` | the account's own identity is verified on this device and has signed this very key |
+| verified before | `was_previously_verified` | the account had verified them at some time; stays until it is taken back |
+| new key | `identity_needs_user_approval` | they are not verified, and the key is not the one remembered |
+| own verified | the own identity's `is_verified` | this device trusts the account's own identity |
+
+**Where a person stands** follows from the five
+(`kyubi_core::identity_change`, component 155):
+
+| Standing | When | What it means |
+|---|---|---|
+| nothing to say | no identity is known; or they are verified; or they never were and the key is the one remembered; or they were, the key is the one remembered, and this device does not trust the account's own identity | nothing changed on their side. In the last case the way on is to verify this device, which brings every verification back |
+| reset | not verified, never were, new key | the identity of somebody the user never compared keys with changed |
+| broken | not verified, were before, new key | the identity of somebody the user *had* verified changed |
+| lapsed | not verified, were before, the key is the one remembered, and this device trusts the account's own identity | nothing changed on their side: the account's own identity was reset, and the signature on theirs went with the old one |
+
+**What a room says.** Over the message field of every timeline and
+thread of an *encrypted* room stands one notice, about its joined and
+invited members, the account's own user never among them:
+
+- It is about the gravest standing there: broken, else lapsed, else
+  reset. The others follow once that is settled.
+- A broken one is told one person at a time, since each is a decision of
+  its own. Those that lapsed are told together, and so are the resets.
+- *Broken* offers to verify the person again, or to go on without.
+  *Lapsed* offers the same, with verifying where it is about one person
+  alone. *Reset* offers to dismiss it, and says that comparing keys is
+  the way to be sure.
+- It stays until it is settled, also over a restart, because what it is
+  about is in the account's store.
+
+**What is held back.** While a member of an encrypted room is *broken*,
+nothing encrypted goes out into that room from this account: messages,
+replies, edits, files, stickers, polls and votes, what failed and is
+sent again, and the room's own state where that is encrypted
+([D1097](architecture.md#decision-records)): its name and topic, the
+list of pinned messages, and all of it when it is sent again for
+somebody new. The draft stays where it is. With
+`encryption.send_to = cross-signed-devices`, the default, a *lapsed*
+member holds the room back as well: matrix-sdk refuses to encrypt for
+either (`has_identity_verification_violation`, `share_strategy.rs`)
+*[source]*, and a message that got that far would stand in the send
+queue as failed and hold back everything after it. Under the two other
+values a lapsed member holds nothing back. What is not encrypted, such
+as a reaction, a deletion, or a pin where the room's state is not
+encrypted, goes on, and so does everything in a room that is not
+encrypted. A room whose encryption is not known yet counts as encrypted.
+
+**What settles it.** An answer is about the key that was shown: if the
+person's key or standing is another one by the time the user answers,
+nothing is done and the notice says what is true now.
+
+- *Dismiss* (reset): the new key is the one remembered from here on
+  (`UserIdentity::pin`).
+- *Go on without* (broken, lapsed): the account no longer counts as
+  having verified the person, and the new key is remembered
+  (`UserIdentity::withdraw_verification`). A verification that was owed
+  is no longer.
+- *Verify again* (broken, lapsed): the ordinary verification, after a
+  step before it. matrix-sdk sends each step of a verification into the
+  direct room like any message, and refuses to encrypt it for exactly
+  these people under the default `encryption.send_to` *[source]*
+  ([Q1160](open-questions.md#for-the-user)). So kyubi first writes down,
+  in the account's encrypted store, that the person's verification is
+  *owed*, and then takes it back in the SDK. An owed verification counts
+  as "verified before", and as "new key" where the person was broken, so
+  the notice and the holding back stay as they were until the
+  verification is through or the user goes on without, over a restart
+  too. The same is done before the account accepts a verification that
+  such a person asks for. Once the person is verified nothing is owed
+  any more, and the standing is "nothing to say".
+
+The SDK leaves the old key remembered where somebody is verified without
+anything being taken back first, as when the user verified them on
+another device. So kyubi has it remember the key of each verified person
+the first time it reads them after a start, and again whenever they were
+not verified, or had another key, at the last reading. Else a later
+reset of the account's own identity would show the person as broken
+instead of lapsed, and a homeserver that brought the old key back would
+be told as lapsed, "nothing changed on their side", instead of broken.
+
+All three are local, for every room of the account, and are told to
+nobody. Another account of the user keeps its own view.
+
+**The account's own identity.** Where this device had trusted the
+account's identity and another one took its place, the SDK holds the own
+identity as "verification violation" (`OwnUserIdentityVerifiedState`)
+until this device verifies the new one or the user takes note. An
+identity reset that this kyubi carries out signs this device with the
+new keys, so it raises nothing. Everything else does: a reset from
+another device or client, or one by somebody else. So does a reset of
+kyubi's own whose answer was lost
+([Resetting the identity](#resetting-the-identity)), where the new keys
+are nobody's. The alert therefore says what holds in all of these: that
+the identity was replaced and that this device does not have the new
+one. While a reset runs in this kyubi, no alert is raised. It is shown
+on the account's marker, in the navigator's banner, in the status line
+as it happens, and in the verification panel, with the ways on: verify
+this device, look at the account's devices, or take note of it ("It was
+me"), after which the device is an unverified one like any other.
+
+**Which strategy.** `all-devices` does not make the SDK refuse a broken
+identity, so under it the account's own check is the only one. It is
+made when the user sends. A message that waits in the send queue, as
+while the network is down, was checked then and is not checked again;
+under the other two values the SDK checks, or leaves the person out, as
+it goes out. While a verification is owed the SDK has nothing to refuse,
+so a message that was queued before is then in the same place as under
+`all-devices`.
+
+**Not covered.** A change that happened before this device first saw the
+person cannot be noticed. Inviting a broken person with history shared
+([MSC4268](#route-1-msc4268-history-sharing-on-invite)) is not held back
+by this rule. With `encryption.send_to = verified-devices` the SDK sends
+nothing to anybody who is not verified, the steps of a verification
+included, so nobody can be verified in an encrypted room under it. That
+was so before this rule too. The rest is in [TODO.md](../TODO.md), "What
+the warning about changed identities leaves out".
+
+**Whose identities are read.** At a start everybody's whom the SDK
+follows, then each that it says is new or changed. It says nothing of an
+identity it had stored before it followed the person, so the members of
+an encrypted room are read too, as the room is opened and as something
+is sent there. While somebody's changed identity could hold a message
+back, the account first asks for a member list it does not have yet, as
+the SDK would before it encrypts, and waits five seconds for it. A
+message that waited longer is refused, and the request goes on for the
+next one.
+
+**In the code.** `kyubi_matrix::account::identities` follows the SDK's
+identities for each account: its task reads the facts, asks the core,
+tells the rooms that are open (`AccountEvent::IdentityNotice`) and the
+account (`AccountEvent::OwnIdentity`), and carries out the answers
+(`Command::Identities`). `account/read_only.rs`'s check, which every
+send passes, asks it whether a room is held back
+(`HeldBack::IdentityBroken`, `VerificationLapsed`; `IdentityUnread`
+where the store could not be read, which holds back too).
+`account/state_writes.rs` asks the same right before a state leaves
+encrypted. The owed verifications are one sealed value in the account's
+store. The log says `account.identity_notice`,
+`account.identity_settled`, `account.identity_unread` and
+`account.own_identity`, without names. The bar is `kyubi_ui`'s
+`workspace/identity_notice.rs`
+([its keys](ui-and-keyboard.md#timelineevent)), the alert is in the
+[verification panel](ui-and-keyboard.md#verification-panel). The tests
+with real identities on a mock homeserver are in `identities_tests.rs`,
+and `a_verified_users_reset_holds_back_until_they_are_verified_again` in
+`kyubi-e2e` goes through a reset and a new verification with a real one.
+
 ### Dehydrated devices
 
 **Status: proposed, default off.** A dehydrated device (MSC3814, still a
@@ -1827,13 +2079,22 @@ the safe end ([configuration.md](configuration.md)). The default of
 `encryption.send_to` is the MSC4153 recommendation; that of
 `encryption.receive_from` is not since [D135][dr] (2026-12-21): the
 owner asked that a message from a device its owner has not signed be
-shown, with the SDK's red shield before its time ([Shields](#shields)),
-rather than hidden. *Built (2026-12-21):* both settings are registered
-and passed to the builder. `encryption.receive_from` also decides which
-pooled results the account shows
+shown, with the SDK's red shield at its right edge
+([Shields](#shields)), rather than hidden. *Built (2026-12-21):* both
+settings are registered and passed to the builder.
+`encryption.receive_from` also decides which pooled results the account
+shows
 ([Strict trust for pooled results](#strict-trust-for-pooled-results-q10)),
 and the settings editor says so beside it. Mapping a value to its SDK
 type is boundary conversion in `kyubi-matrix`.
+
+Under every value of `encryption.send_to` a device the user blocked in
+its owner's [profile view](ui-and-keyboard.md#profile) gets no key
+([D444][dr], built 2026-12-23): not with a message, not when it asks for
+one, and not with a room's shared history. Upstream's
+`IdentityBasedStrategy` does not look at the block, so kyubi builds with
+a patched copy of matrix-sdk-crypto
+([dependencies.md](dependencies.md#matrix-sdk-crypto-a-patched-copy)).
 
 ### Shields
 
@@ -1855,8 +2116,8 @@ the shield and never replace it
 *Built (2026-12-21, [D135][dr]), non-strict only.* `kyubi-matrix` reads
 `get_shield(false)` into `RowSource::shield` (`rows::Shield`, red or
 grey with the code's name), and a timeline or thread panel's row head
-draws it first among the row's notes, before the time (`kyubi-ui`'s
-`workspace/trust_mark.rs` and, since D138, `workspace/row_notes.rs`): a
+draws it, since [D703][dr] at the row's right edge (`kyubi-ui`'s
+`workspace/trust_mark.rs` and `workspace/row_notes.rs`): a
 shield-warning icon, red in the theme's danger colour or grey in the
 muted text colour, with words for the code in its tooltip and in a
 `Status` node `kyubi.panel.<view>.<p>.row.<k>.shield` whose label is
@@ -1945,15 +2206,18 @@ B accepts the bundle only if all of these hold
 
 Sessions received this way carry `forwarder_data`. The timeline exposes
 the sharer through `EncryptionInfo::forwarder` and
-`EventTimelineItem::forwarder()`. They are B's own keys from then on, so
-they enter B's store and, like any key B receives, B's backup. This is
-the one route by which room keys reach another account, and it goes over
-Matrix as the protocol defines it ([D46][dr]).
+`EventTimelineItem::forwarder()`, and the row
+[says who it was](#what-a-message-read-with-a-shared-key-says). They are
+B's own keys from then on, so they enter B's store and, like any key B
+receives, B's backup. This is the one route by which room keys reach
+another account, and it goes over Matrix as the protocol defines it
+([D46][dr]).
 
 The limits follow from that code: sharing happens only at invite time,
 covers only `shared_history` sessions, needs a cross-signed inviter, and
 must be accepted within a day. Rooms both accounts already share are the
-key pool's.
+key pool's. Somebody else who is already in the room gets a
+[share of its own](#sharing-history-with-somebody-already-in-the-room).
 
 **Order of the share and the invite.** `invite_user_by_id` runs
 `share_room_history(..).await?` first and sends the invite request only
@@ -1971,12 +2235,15 @@ after it returns
 
 An invite from A to B is a public act. It joins the two user IDs in the
 room's state for every member and every participating server to see.
-When A invites another local account, kyubi says this in the invite
-dialog. The to-device bundle message is visible as metadata to both
-homeservers, as are the key query and one-time-key claim for B's devices
-that precede it. When the invite succeeds, they add nothing to what the
-invite already shows. When the invite fails after the share, these
-requests are the only link, and only the two homeservers see it.
+When A invites another local account, of whichever profile, kyubi asks
+first in a question that names both accounts ([D821][dr]): in the invite
+dialog, for `/invite` even with `--yes`, and before a new direct chat
+with one, wherever it starts. The to-device bundle message is visible as
+metadata to both homeservers, as are the key query and one-time-key
+claim for B's devices that precede it. When the invite succeeds, they
+add nothing to what the invite already shows. When the invite fails
+after the share, these requests are the only link, and only the two
+homeservers see it.
 
 **Egress review ([D16][dr]).** Step 6's key query and one-time-key claim
 for B, the bundle upload (step 5) and the to-device message are egress
@@ -2063,10 +2330,12 @@ accessibility tree; the snapshot gives its length only. `enter`
 (`invite_dialog::Send`) has the core's parser read the text
 (`Invitee::parse`: `kyubi_core::ids::UserId::parse`, then ruma's); text
 it refuses sends nothing. Otherwise the account's actor gets `Invite`,
-and `escape` (`invite_dialog::Cancel`) closes the dialog. A failed
-invite, reported by the command's answer or by
-`AccountEvent::InviteFailed`, shows in every timeline panel of its
-(account, room) as a notice (`Alert`,
+and `escape` (`invite_dialog::Cancel`) closes the dialog. Since
+2026-12-23 the field also takes a name: the dialog suggests people from
+the account's direct chats, read from its store alone, and opens by
+mouse too ([D498][dr]). A failed invite, reported by the command's
+answer or by `AccountEvent::InviteFailed`, shows in every timeline panel
+of its (account, room) as a notice (`Alert`,
 `kyubi.panel.timeline.<p>.invite_failed.<k>`) that says the share or the
 invite failed, without saying which or naming the user, and offers the
 two choices: `space i r` (`invite::RetryWithHistory`) and `space i w`
@@ -2182,8 +2451,9 @@ Where the build differs from or adds to the text below:
   plaintext and the row is asked again.
 - **The selection** rests only on rows the core's `selectable` takes
   (KS-35): messages, the pool's included, rows that show as
-  undecryptable, and the rows a feature module's renderer or the generic
-  fallback draws ([D55](architecture.md#decision-records)).
+  undecryptable, the rows a feature module's renderer or the generic
+  fallback draws ([D55](architecture.md#decision-records)), and changes
+  of the room (D1030).
 - **The confirmation** is `timeline::Reply`, `timeline::Quote` and
   `timeline::React` on the selected row, answered with
   `pooled_row::Continue`, `pooled_row::OpenInDecrypter` (the room in the
@@ -2315,8 +2585,10 @@ the own read is accepted at all is Q379.
 - **The shared-key badge.** The row shows the decrypted content with a
   badge: "Decrypted with keys from your account ‹label›", with that
   account's marker. It never looks like R's own decryption. Since D138
-  (2026-12-21) the badge is a key icon before the row's time, in the
-  warning colour, with those words in its tooltip
+  (2026-12-21) the badge is a key icon, in the warning colour, with
+  those words in its tooltip; since D703 (2026-12-23) it stands at the
+  row's right edge, in the place of the shield, and a row with both
+  shows the shield, whose tooltip says both
   ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)).
 - **The shield is the decrypting account's view.** kyubi computes the
   shield from the `EncryptionInfo` of C's result with
@@ -2482,13 +2754,19 @@ writes nothing to any store, so nothing pooled reaches a backup, and
   the link smaller than D46 assumed. *Built, 2026-12-22:*
   `kyubi-matrix`'s `key_pool.rs` (`Fetches`) asks the core at each sight
   of a row (KS-42) and makes the request; the key then reaches the row
-  through the account's own store, as one from a sync does. A row
-  fetches once in a run. When a row may be fetched for again is
-  [Q308](open-questions.md#for-the-user). The T1a test
+  through the account's own store, as one from a sync does. Once the
+  backup has answered that it has no key for a session, none of its rows
+  asks again for an hour; after that, the next report of any of them
+  does ([D773](architecture.md#decision-records), 2026-12-26). When a
+  row may be fetched for again is
+  [Q308](open-questions.md#for-the-user). Under either value the user
+  may ask for one message's key by hand, at any time:
+  `timeline::LookForKey`, "Look for the key in the backup" in the
+  message's menu. The T1a test
   `a_row_fetches_its_key_from_the_backup_when_the_setting_says_so`
   recovers a device while the server fails the whole download: its rows
   decrypt under `once-and-per-message` and stay undecryptable under
-  `once`.
+  `once` until the user asks for one's key.
 
 #### Linkability and blast radius
 
@@ -2541,6 +2819,264 @@ devices, `automatic-room-key-forwarding` (a default matrix-sdk feature)
 and the shared key backup. The pool works for them as for any two
 accounts of a profile, and is rarely needed. Own-device key forwarding
 stays on ([Q121](open-questions.md#for-the-user), answered 2026-12-02).
+
+### Sharing history with somebody already in the room
+
+**Status: decided ([D1100][dr] to [D1102][dr], the owner's ask of
+2026-12-26); how it reaches the SDK is proposed ([D1103][dr]).**
+
+The case that leads the design: a room is open to the members of a space
+(`restricted` join rule), encrypted, with `shared` history. Somebody
+joins it by themselves. Their homeserver gives them every earlier
+message, and they can read none, because MSC4268 shares keys only on an
+invitation. Any member who has the keys can now share them.
+
+#### Sharing
+
+`/sharehistory <person>`, *Share older messages* in a person's menu and
+profile, and the palette's entry all start the same thing, through the
+panel's account. The line that says somebody joined gets it once
+timelines show that line ([TODO.md](../TODO.md)):
+
+1. **The core judges the facts it is given**
+   (`kyubi_core::history_share`, component 186), and answers with a
+   refusal that says why, or with what the question has to mention. It
+   is judged again when the user says yes.
+2. **The question** names the person and the room, and says that they
+   will be able to read what was said there while it was open to new
+   members, as far as this computer has the keys. Which messages a key
+   opens is not written on it, so the question can't say how far back
+   that goes. It names the user ID beside the display name. It adds a
+   sentence when some of the person's devices get nothing, because their
+   owner has not cross-signed them, when another member has the same
+   name or Kyubi could not read the whole member list to check, and when
+   the person's identity is another one than Kyubi first saw. `--yes`
+   skips the question, but not in the last two cases. A yes counts for
+   that person, that room and what the question said: if something else
+   has come up when it is judged again, the question is asked again.
+3. **The share** downloads the account's backed-up keys of the room if
+   that has not been done, collects the sessions marked
+   `shared_history`, uploads them as an encrypted file, asks for the
+   person's devices, and sends the file's key to each device they have
+   cross-signed. The upload can take a while, so after it the core
+   judges everything once more, and only then does the file's key go. A
+   file that Kyubi itself would refuse, over 32 MiB or 50,000 keys, is
+   not uploaded; the list of what is withheld stays out where only that
+   makes it too long.
+4. **The answer** says to how many of their devices the keys went.
+
+It is refused when the room is not encrypted, its history is closed to
+new members (`joined` or `invited`), the person is not in the room or is
+an account Kyubi holds, the account or the person has no cross-signing
+identity, none of the person's devices is cross-signed, the person's
+identity changed after they were verified, or there is no key to share.
+The accounts Kyubi holds are those of every profile, also of one that
+was not opened since Kyubi started: their user IDs are read from their
+stored sessions, and nothing of them starts. While one of them can't be
+read, because the keyring is locked, nothing goes to anybody and nothing
+is taken, since the person may be that account. Nothing goes to somebody
+who is only invited either, and the user is told why. Kyubi does not
+invite them again by itself.
+
+What the other side does with it is up to their client. Read on
+2026-12-26: matrix-sdk 0.20.1 and Sable's fork of it
+(SableClient/sable-next at 3b02ccd) take a bundle only from the person
+who invited them and within a day of accepting, and drop it silently
+otherwise. The question says that the person needs a client that asks
+them, as Kyubi does. In the other direction sable-next sends to somebody
+who joined for the first time without an invitation, so Kyubi gets its
+offer.
+
+#### Being offered history
+
+The SDK keeps the details of a bundle it does not take, by room and
+sender, and tells who listens to `historic_room_key_stream`. Kyubi tells
+the core of each. One the SDK takes by itself is left to it, and nothing
+is taken from another account Kyubi holds or from somebody ignored.
+Every other bundle is remembered, whether or not the account is in the
+room yet, such as those that come with an invitation to a space: one of
+a person for a room, the newest, at most 128 of one person and 512 in
+all. Where they are too many, those the user is done with go first. The
+room shows those that may be approved now, at most 4 at a time, and
+works that out anew whenever a membership, a device or an identity
+changes ([Q1100](open-questions.md#for-the-user)). The offers are kept
+with the account's encrypted data, with a digest of the bundle's details
+but without the file's address or key, which stay in the SDK's store.
+
+- **The notice** stands over the room's timeline: who offers older
+  messages, that the user takes this person's word for who wrote them,
+  and whether the two have compared keys, with words of its own for
+  somebody whose identity is another one than Kyubi first saw. It has
+  *Get the messages* and *Not now*, each with a key. After *Not now* the
+  same bundle is not offered again, also after a restart; another one
+  from the same person shows again, but after everybody else's, and
+  ignoring the person ends them.
+- **On approval** the sender's devices and identity are asked for again
+  and judged again. If less is known of the person than the notice said,
+  nothing is fetched and the notice is shown again. If the person has
+  sent another bundle meanwhile, that one is a new offer. Then the file
+  is downloaded, up to the limit, and its keys are looked through: only
+  the room's, no session said to be from one of the account's own
+  devices, and no more than the limit. What is left is imported.
+- **A failure** is said in the notice with its reason. One that can pass
+  (the network) can be tried again, and newer offers do not push it out;
+  a file that is gone, too large or not a bundle ends the offer, and it
+  is not made again.
+- **Without an offer**, each message from before the account joined says
+  that a member who can read it may share its key with `/sharehistory`.
+
+#### Sharing ahead with a space invitation
+
+**Status: built on 2026-12-27 ([D1104][dr] to [D1107][dr], the owner's
+asks of 2026-12-26)**, except the entry in the inbox. The rules are
+component 189 of
+[verification.md](verification.md#189-sharing-a-spaces-history-ahead),
+`kyubi_core::history_ahead`. The account's half is
+`account/history_share/ahead.rs`, with `own_joins.rs` for what the
+account joined itself. How it looks and its keys are in
+[ui-and-keyboard.md](ui-and-keyboard.md#sharing-older-messages).
+
+Somebody invited to a space can join its restricted rooms by themselves
+and then finds them unreadable. The person who invited them can share
+the rooms' history along with the invitation. The invitation goes to the
+space, so MSC4268's own share does not cover this.
+
+**The invitation's list.** Inviting somebody to a space says "Also share
+the history of 6 rooms", with the rooms in a list to tick. All are
+ticked, as Kyubi shares a room's history with every invitation to a
+room. A room is in the list when
+
+- the account is in it, and it is encrypted;
+- its history is `shared` or `world_readable`;
+- its join rule lets in the members of this very space, and the space
+  lists it, so that the invitation tells of no room that the space does
+  not show;
+- the account holds a key that may be shared.
+
+A room that anybody can join is not in it
+([Q1340](open-questions.md#for-the-user)).
+
+At most 200 rooms go with one invitation. Where there are more, the list
+has the first 200 in the space's order and says how many it leaves out.
+
+**The sending.** The invitation goes first, alone. The rooms follow one
+after the other, each through the steps of a share by hand: judged,
+collected, uploaded, judged again, and only then sent. The person is
+invited to the space and not yet in the room, which is the one fact that
+is judged differently. An answer that Kyubi asks too often (429) is
+waited out as long as the homeserver says. What is left when Kyubi
+closes goes on at the next start, unless the invitation was declined or
+taken back meanwhile. The yes on the invitation is for the history as it
+is then, so this goes on for seven days at most. A ticked room that has
+not gone by then, or that was refused for a reason that waiting does not
+cure, counts as one whose messages all came later, and what the
+invitation says about those holds. That the invitation still stands is
+asked of the notes once more for each device that gets the key. The
+status says how many rooms are done; it can be stopped, also before a
+room that is tried again. Where only the message with the file's key did
+not arrive, the next try sends that alone. After a stop nothing of this
+invitation goes by itself any more, not when the person joins either:
+with an automatic choice the notice asks instead. Several people invited
+at once get the same upload of a room, each with the key in a message of
+their own. The homeserver then sees that these people fetch one file,
+and it saw them invited together before.
+
+**Size and time.** A file with 5,000 sessions, a tenth of the most a
+recipient takes, has 2.5 MB; making it took 4.3 s and taking its keys
+3.3 s, in a development build on a shared cloud machine
+(`the_size_and_time_of_five_thousand_sessions`, 2026-12-27). A session
+lasts for a hundred messages or a week, so that is a room of up to half
+a million messages.
+
+**What cannot be taken back.** Keys that went are gone, also if the
+person never joins. The dialog says it once, in the line with the count.
+
+#### When messages came after the sharing
+
+Between the sharing and the day the person joins a room, new messages
+come with keys that they do not have. The account knows this only from
+what it noted itself: who it invited to which space, with which identity
+key, for which rooms, and which sessions went. The notes are kept with
+the account's encrypted data and are never logged. They end when the
+person has every room, leaves the space, or after a year.
+
+The invitation asks what to do then, with the setting
+`encryption.share_after_join` as its default:
+
+| Choice | What happens when they join a ticked room |
+|---|---|
+| As soon as they join | Kyubi sends the rest at once. This shows that the account is online |
+| With my next message there | Kyubi sends the rest when the user next writes in that room |
+| Ask me (default) | The notice below |
+| Never | Nothing |
+
+**The notice** stands over the composer of the room: "*name*, whom you
+invited to *space*, joined and can't read the messages since *date*.
+Share them?", with *Share* and *Not now*, each with a key. It says what
+Kyubi knows, that it did not send these keys, and not what the person
+can read, since somebody else may have shared them. With nothing sent it
+speaks of all older messages. Several people are one notice. *Not now*
+holds for this person and room. Whoever joined while Kyubi was closed,
+or in a stretch that a sync left out, is asked for at the homeserver, so
+that the notice does not wait for the room to be opened. A joining is
+judged only with the keys read and the joining of the space known; what
+is not known yet settles nothing. The inbox is to have an entry that
+leads there (not built, [TODO.md](../TODO.md)). A warning that the
+person's identity changed comes first and holds the notice back until it
+is settled. With another identity than the one invited it does not come
+back ([Q1341](open-questions.md#for-the-user)). *Share* is a share by
+hand, question and all if there is something unusual.
+
+**What goes by itself** goes only when all of this holds, and once for a
+person and a room:
+
+- the account's own note says that it invited the person to the space,
+  that the room was ticked, and which choice was made;
+- the person was invited, then joined, and is still in the space;
+- the room still lets in the members of that very space, and its history
+  is still open;
+- the person's identity is the one noted at the invitation.
+
+Any other room of the space gets the notice at most, whatever was
+chosen. Where something should go by itself and is refused, nothing is
+said ([Q1342](open-questions.md#for-the-user)). A homeserver can make up
+that somebody joined, but not whom the user invited, nor that person's
+cross-signed devices.
+
+#### Taking what came with a space invitation
+
+A bundle is taken without a question when it came from the person whose
+invitation to a space the account accepted, for a room that lets in the
+members of that space, which this device joined less than a day ago by
+its own clock, without an invitation to the room itself, from a device
+its owner has cross-signed, with the identity they had when the
+invitation was accepted. This is what the SDK does with a bundle that
+comes with an invitation to a room. Every message still says who shared
+its key. Nothing is fetched before the user opens the room, so that a
+bundle which comes later does not tell its sender that the account is
+online. One that comes while the room is open is taken by itself within
+an hour of the joining, which has just told as much; after that it waits
+until the user opens the room again, or takes it by hand. While the user
+isn't in the room, open or not, it shows no notice about such a bundle:
+it would ask about something that is taken as soon as they are back.
+Everything else stays an offer.
+
+#### What a message read with a shared key says
+
+`EncryptionInfo::forwarder` names who shared the key. The row's grey
+shield says "*name* shared the key to this message; Kyubi cannot tell
+whether *sender* wrote it", on the timeline, in threads and wherever a
+row's shield is shown. An own message says "*name* shared the key to
+this message, which says it is from you". This holds for a share on an
+invitation as well.
+
+*Built on 2026-12-26.* `RowSource::shared` names the person, and the
+core's `row_says` gives the shield and the words (HX-18). A row's
+tooltip gives the person's user ID beside the name; the row's label, the
+status line and the source panel give the name alone (D92). Another
+reason of the shield is said too. If the sender shared the key, the row
+says that Kyubi cannot tell which device wrote the message. A row that
+the key pool shows says only that somebody shared the key.
 
 ### History visibility and shared_history
 
@@ -2661,6 +3197,8 @@ mitigations in this document:
 |---|---|
 | Application start | One profile's accounts start, and no other's ([D134][dr], D241). |
 | Activating or disconnecting a profile | At the user's own time. Its accounts start or stop at once, except those with `privacy.timing.within_profile`, each after its own independent random delay of 0 to `privacy.timing.startup_delay_max_secs` seconds (default 30). An account on Kyubi's own Tor also waits at its gate, with or without the setting, by an independent random delay with the same bound ([TODO.md](../TODO.md), "The first wait of a profile's accounts on Kyubi's own Tor"). |
+| Two profiles that must not be seen together | `privacy.timing.apart` ([D596][dr]): they never run at the same time, and a random wait, by default of 5 to 30 minutes, lies between the end of one and the start of the other. It doesn't hide that one goes when the other comes, nor what both do over weeks. |
+| Using one account of a profile only now and then | `accounts.start_mode` ([D595][dr]): the account connects when the user turns to it, or only when they connect it. |
 | Quitting with several active profiles | One profile at a time, in a random order with random gaps, within a bounded total. |
 | Receipts, typing | Sent only from the focused panel's account. Reading a shared room in one context never marks it read in another. |
 | Explicit multi-account actions ("leave with all my accounts", mutual cross-verification) | Run one account at a time, separated by independent random delays. Never in the same instant. |
@@ -2703,6 +3241,8 @@ in
 | Setting | Max scope | Merge kind | Default |
 |---|---|---|---|
 | `accounts.marker_tag` | account | replace | empty: the marker shows the user ID |
+| `accounts.start_mode` | account (safety order `paused` ⊑ `on-demand` ⊑ `auto`) | replace | `auto` |
+| `accounts.idle_pause_minutes` | account | replace | `0` (never) |
 | `accounts.store_profile` | application | replace | `low-memory` |
 | `accounts.cross_verify` | application | replace | `[]` |
 | `composer.confirm_send` | room | replace | `never` |

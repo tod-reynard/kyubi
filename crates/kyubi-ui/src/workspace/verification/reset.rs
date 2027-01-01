@@ -39,9 +39,8 @@ use kyubi_matrix::account::identity_reset::{
 use kyubi_matrix::account::removal::{KeyLossFacts, key_loss_reply};
 
 use super::{AccountCrypto, PanelKind, VERIFICATION_VIEW, actions};
-use crate::assets::MONO;
 use crate::clipboard;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
 use crate::workspace::Workspace;
 use crate::workspace::link_opener;
 use crate::workspace::status::StatusLine;
@@ -231,7 +230,7 @@ impl Workspace {
         };
         let (done, answer) = key_loss_reply();
         if model.handle.command(Command::ReadKeyLoss { done }).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -359,7 +358,7 @@ impl Workspace {
             .command(Command::ResetIdentity { by_user, done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -373,7 +372,7 @@ impl Workspace {
                 match outcome {
                     Ok(Ok(())) => {}
                     Ok(Err(e)) => this.command_failed(account, &format!("Refused: {e}")),
-                    Err(_) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_) => this.status = Some("Refused: the account is not connected".into()),
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -393,7 +392,7 @@ impl Workspace {
             .command(Command::RenewRecoveryKey { done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -470,7 +469,10 @@ impl Workspace {
     /// What the core lets account `account` do with its server's approval
     /// page.
     fn approval_action(&self, page: &str, account: usize, cx: &App) -> LinkAction {
-        link_action_for(&link_opener::facts(page), self.panel_policy(account, cx))
+        link_action_for(
+            &kyubi_matrix::account::links::link_facts(page),
+            self.panel_policy(account, cx),
+        )
     }
 
     /// `verification::CopyApproval`: copies the approval page's address.
@@ -618,9 +620,9 @@ impl Workspace {
             .flex_col()
             .gap(scaled(10.))
             .px(scaled(12.))
-            .py(scaled(10.))
+            .py(spaced(10.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .bg(t.surface_raised)
     }
@@ -748,7 +750,9 @@ impl Workspace {
             buttons.push(self.reset_button(p, "Reset the identity"));
         }
         self.reset_box(p, "reset", role, text.to_owned())
-            .when(reset.alarming(), |d| d.border_color(t.warning))
+            .when(reset.alarming(), |d| {
+                d.border_color(t.mark(Mark::Careful, t.surface))
+            })
             .child(text)
             .when_some(page, |d, page| {
                 d.child(self.render_approval(p, page, account, cx))
@@ -787,14 +791,14 @@ impl Workspace {
             .gap(scaled(8.))
             .child(
                 div()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(12.))
                     .child(page.to_owned()),
             )
             .when(warns, |d| {
                 d.child(
                     div()
-                        .text_color(t.warning)
+                        .text_color(t.mark(Mark::Careful, t.surface))
                         .child("The browser does not use this account's proxy."),
                 )
             })

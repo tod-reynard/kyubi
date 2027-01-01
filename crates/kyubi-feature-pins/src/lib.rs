@@ -40,11 +40,10 @@ use kyubi_feature_api::gate::{
     TransportNeeds,
 };
 use kyubi_feature_api::host::{self, HostRequest};
-use kyubi_feature_api::keys::KeyBindingSpec;
-use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
-use kyubi_settings::SettingGroup;
+use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec, Layer};
+use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, register_module};
 
-/// The module's ID: it names `features.pins` and the `pins::` action
+/// The module's ID: it names the `pins::` action
 /// namespace.
 pub const ID: ModuleId = ModuleId::new("pins");
 
@@ -54,19 +53,6 @@ pub const PINNED_EVENTS: &str = "m.room.pinned_events";
 /// The module.
 #[derive(Clone, Copy, Debug)]
 pub struct Pins;
-
-// `features.pins`: on by default, as pinned events are in a released spec
-// version (Maturity `Spec`, features-and-mscs.md, Flag tier).
-feature_flag! {
-    pub static PINS_FLAG: pins {
-        title: "Pinned messages",
-        description: "Pin and unpin messages where you may, and list a room's pinned messages. When off, nothing says which messages are pinned.",
-        default: true,
-        merge: Replace,
-        restricted: false,
-        tags: [],
-    }
-}
 
 static INFO: ModuleInfo = ModuleInfo {
     title: "Pinned messages",
@@ -104,8 +90,6 @@ static EVENT_TYPES: [EventTypeSpec; 1] = [EventTypeSpec {
     unstable: &[],
     role: EventRole::Hidden,
 }];
-
-static SETTINGS: [&SettingGroup; 1] = [&PINS_FLAG];
 
 actions!(
     pins,
@@ -157,16 +141,24 @@ fn register<A: Action>(reg: &mut ActionRegistry, index: usize) {
     );
 }
 
-/// The default bindings (ui-and-keyboard.md, `TimelineEvent`): `space p p`
-/// pins and `space p u` unpins. No bare letter: `p` and `shift-p` are
+/// The default bindings (ui-and-keyboard.md, `TimelineEvent`): with Vim's
+/// keys `space p p` pins and `space p u` unpins. Otherwise the message's
+/// menu and the palette do (D119, D564). No bare letter: `p` and `shift-p` are
 /// taken or planned in the timeline and the thread panel around it.
 static BINDINGS: [KeyBindingSpec; 2] = [
     bind("space p p", "pins::Pin"),
     bind("space p u", "pins::Unpin"),
 ];
 
+/// Their lead, for the which-key overlay.
+static KEY_GROUPS: [KeyGroupSpec; 1] = [KeyGroupSpec {
+    keystrokes: "space p",
+    name: "Pins",
+}];
+
 const fn bind(keystrokes: &'static str, action: &'static str) -> KeyBindingSpec {
     KeyBindingSpec {
+        layer: Layer::Vim,
         context: "Timeline && !Input",
         keystrokes,
         action,
@@ -200,8 +192,8 @@ impl FeatureModule for Pins {
         &BINDINGS
     }
 
-    fn settings(&self) -> &'static [&'static SettingGroup] {
-        &SETTINGS
+    fn key_groups(&self) -> &'static [KeyGroupSpec] {
+        &KEY_GROUPS
     }
 }
 

@@ -20,11 +20,36 @@ use gpui::{
 };
 use gpui_component::scroll::{Scrollbar, ScrollbarHandle};
 
+use crate::theme::scaled;
+
 /// The scroll bar of the list `handle` scrolls. It is a child of what holds
 /// the list, which is `relative` and has an ID, since the bar keeps its
-/// state by its place under that ID.
-pub(crate) fn scroll_bar<H: ScrollbarHandle + Clone>(handle: &H) -> Scrollbar {
-    Scrollbar::vertical(handle).id("scroll-bar")
+/// state by its place under that ID. It stands at that element's right edge,
+/// which is the panel's, so that it is at the screen's edge where the panel
+/// is (D812).
+pub(crate) fn scroll_bar<H: ScrollbarHandle + Clone>(handle: &H) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .debug_selector(|| "scroll-bar".to_owned())
+        .child(
+            Scrollbar::vertical(handle)
+                .id("scroll-bar")
+                .viewport_from_layout(),
+        )
+}
+
+/// The space a panel that does not run to its edges keeps at its sides: what
+/// `p_3` is.
+const PANEL_INSET: f32 = 12.;
+
+/// `what`, which holds a list that scrolls, out to the right edge of a panel
+/// that keeps a space there, with that space inside it: the list stays where
+/// it was and its bar stands at the panel's edge.
+pub(crate) fn past_inset<T: Styled>(what: T) -> T {
+    what.mr(scaled(-PANEL_INSET)).pr(scaled(PANEL_INSET))
 }
 
 /// The scroll bar of a list whose rows have heights of their own.
@@ -92,7 +117,7 @@ impl ScrollbarHandle for Telling {
 }
 
 /// `bar` over `list`, whose rows not drawn yet are taken to be `about` tall.
-fn guessing(list: &ListState, about: Pixels, bar: Scrollbar) -> Div {
+fn guessing(list: &ListState, about: Pixels, bar: Div) -> Div {
     guess_heights(list, about);
     let forgot = list.clone();
     let again = canvas(
@@ -169,6 +194,14 @@ impl Scrolled {
         self
     }
 
+    /// For a panel that keeps a space at its edges: the bar stands at the
+    /// panel's edge all the same ([`past_inset`]).
+    pub(crate) fn past_inset(mut self) -> Self {
+        self.frame = self.frame.w_auto().mr(scaled(-PANEL_INSET));
+        self.area = self.area.pr(scaled(PANEL_INSET));
+        self
+    }
+
     /// With [`Self::follow`]: brings `area`'s child at `heading` to the top
     /// instead, for a selection that went to the start of a section.
     pub(crate) fn lead(mut self, heading: Option<usize>) -> Self {
@@ -228,83 +261,5 @@ impl RenderOnce for Scrolled {
                     .track_scroll(&handle),
             )
             .child(scroll_bar(&handle))
-    }
-}
-
-/// What a [`strip`] last brought into view, and for which strip.
-#[derive(Clone, Copy, Default, PartialEq)]
-struct Shown {
-    what: u64,
-    at: usize,
-    of: usize,
-    width: Pixels,
-    window: Pixels,
-    /// The width of the item, and how much wider the items are than the
-    /// strip: a name that comes late makes its tab wider.
-    item: Pixels,
-    over: Pixels,
-}
-
-/// A row of items that scrolls sideways, such as a group's tabs.
-#[derive(IntoElement)]
-pub(crate) struct Strip {
-    id: ElementId,
-    area: Stateful<Div>,
-    what: u64,
-    at: usize,
-    of: usize,
-}
-
-/// `area`, whose child `at` of `of`, called `what`, is the one shown: it is
-/// brought into view when it is another than in the last frame, when an
-/// item comes or goes, and when the strip, an item or the window has
-/// another width.
-/// A scroll away from it stays until then.
-pub(crate) fn strip(
-    id: impl Into<SharedString>,
-    area: Stateful<Div>,
-    what: u64,
-    (at, of): (usize, usize),
-) -> Strip {
-    Strip {
-        id: ElementId::Name(id.into()),
-        area,
-        what,
-        at,
-        of,
-    }
-}
-
-impl RenderOnce for Strip {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let kept =
-            window.use_keyed_state(self.id, cx, |_, _| (ScrollHandle::new(), Shown::default()));
-        let (handle, last) = kept.read(cx).clone();
-        let (what, at, of) = (self.what, self.at, self.of);
-        let measure = move |handle: &ScrollHandle, window: &Window| Shown {
-            what,
-            at,
-            of,
-            width: handle.bounds().size.width,
-            window: window.viewport_size().width,
-            item: handle
-                .bounds_for_item(at)
-                .map_or(Pixels::ZERO, |b| b.size.width),
-            over: handle.max_offset().x,
-        };
-        let shown = measure(&handle, window);
-        if shown != last {
-            handle.scroll_to_item(self.at);
-            kept.update(cx, |kept, _| kept.1 = shown);
-        }
-        // The widths are those of the frame before: once this one is laid
-        // out, another is drawn if they changed.
-        let drawn = handle.clone();
-        window.defer(cx, move |window, cx| {
-            if measure(&drawn, window) != shown {
-                cx.notify(kept.entity_id());
-            }
-        });
-        self.area.overflow_x_scroll().track_scroll(&handle)
     }
 }

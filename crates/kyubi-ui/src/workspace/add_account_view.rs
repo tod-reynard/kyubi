@@ -26,10 +26,11 @@ use super::add_account::{
     AddForm, CONNECTIONS, LoginPage, Problem, Sending, actions, connection_arg, connection_name,
     left_text,
 };
-use super::key_tip::Words;
+use super::badges::Badged as _;
+use super::key_tip::{ButtonLook as _, Words};
 use super::timeline_view::click_all;
 use crate::a11y::Pressable as _;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// A connection's name on its button.
 pub(super) fn connection_label(policy: NetworkPolicy) -> &'static str {
@@ -159,7 +160,7 @@ impl Workspace {
         &self,
         panel: u64,
         accessibility_id: String,
-        label: &'static str,
+        label: impl Into<SharedString>,
         strong: bool,
         action: Box<dyn Action>,
     ) -> AnyElement {
@@ -172,7 +173,7 @@ impl Workspace {
         &self,
         panel: u64,
         accessibility_id: String,
-        label: &'static str,
+        label: impl Into<SharedString>,
         strong: bool,
         actions: Vec<Box<dyn Action>>,
     ) -> AnyElement {
@@ -192,37 +193,72 @@ impl Workspace {
         strong: bool,
         actions: Vec<Box<dyn Action>>,
     ) -> AnyElement {
+        self.plain_text_button(panel, places, accessibility_id, label, strong, actions)
+            .into_any_element()
+    }
+
+    /// The button of [`Self::text_button_in`], to be added to.
+    pub(super) fn plain_text_button(
+        &self,
+        panel: u64,
+        places: Vec<FocusHandle>,
+        accessibility_id: String,
+        label: impl Into<SharedString>,
+        strong: bool,
+        actions: Vec<Box<dyn Action>>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let named = actions.last().map(|action| action.boxed_clone());
+        let press = click_all(panel, actions);
+        self.plain_button_pressed(places, accessibility_id, label, strong, named, press)
+    }
+
+    /// [`Self::text_button_in`] with a press of its own, which runs `named`.
+    pub(super) fn text_button_pressed(
+        &self,
+        places: Vec<FocusHandle>,
+        accessibility_id: String,
+        label: impl Into<SharedString>,
+        strong: bool,
+        named: Option<Box<dyn Action>>,
+        press: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + 'static,
+    ) -> AnyElement {
+        self.plain_button_pressed(places, accessibility_id, label, strong, named, press)
+            .into_any_element()
+    }
+
+    fn plain_button_pressed(
+        &self,
+        places: Vec<FocusHandle>,
+        accessibility_id: String,
+        label: impl Into<SharedString>,
+        strong: bool,
+        named: Option<Box<dyn Action>>,
+        press: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + 'static,
+    ) -> gpui::Stateful<gpui::Div> {
         let t = &self.tokens;
         let label = label.into();
-        let named = actions.last().map(|action| action.boxed_clone());
-        let tip = self.key_tip_in(Words::OnButton(label.clone()), places, move |_| {
+        let tip = self.badge_tip_in(Words::OnButton(label.clone()), places, move |_| {
             named.iter().map(|action| action.boxed_clone()).collect()
         });
         div()
             .id(SharedString::from(accessibility_id.clone()))
             .role(Role::Button)
             .aria_label(label.clone())
-            .pressable(accessibility_id, click_all(panel, actions))
-            .tooltip(tip)
+            .pressable(accessibility_id, press)
+            .key_tipped(tip)
             .cursor_pointer()
             .flex_none()
             .px(scaled(12.))
-            .py(scaled(5.))
+            .py(spaced(5.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
-            .border_color(if strong { t.accent } else { t.divider })
-            .bg(t.surface_raised)
-            .hover(|d| d.border_color(t.border))
-            .text_size(scaled(12.5))
-            .when(strong, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+            .button_look(t, strong)
             .child(label)
-            .into_any_element()
     }
 
     /// One field of a form under its label, in key context `context`.
     pub(super) fn add_field(
         &self,
-        label: &'static str,
+        label: impl Into<SharedString>,
         context: &'static str,
         field: &Entity<InputState>,
     ) -> gpui::Div {
@@ -235,13 +271,13 @@ impl Workspace {
                 div()
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
-                    .child(label),
+                    .child(label.into()),
             )
             .child(
                 div()
                     .key_context(context)
                     .relative()
-                    .child(crate::a11y::field_border(field, t.divider))
+                    .child(crate::a11y::field_border(field, t))
                     .h(scaled(30.))
                     .px(scaled(8.))
                     .flex()
@@ -410,7 +446,7 @@ impl Workspace {
         } else {
             "The server has another address"
         };
-        let tip = self.key_tip_for(Words::OnButton(label.into()), Some(p), |_| {
+        let tip = self.badge_tip_for(Words::OnButton(label.into()), Some(p), |_| {
             vec![Box::new(actions::ToggleHomeserver) as Box<dyn Action>]
         });
         div().flex().flex_row().child(
@@ -422,7 +458,7 @@ impl Workspace {
                     format!("{base}.toggle_homeserver"),
                     click_all(p, vec![Box::new(actions::ToggleHomeserver)]),
                 )
-                .tooltip(tip)
+                .key_tipped(tip)
                 .cursor_pointer()
                 .text_size(scaled(12.))
                 .text_color(t.text_muted)
@@ -450,7 +486,7 @@ impl Workspace {
             .map(|policy| {
                 let name = connection_name(policy);
                 let text = connection_label(policy);
-                let tip = self.key_tip_for(
+                let tip = self.badge_tip_for(
                     Words::OnButton("Next connection".into()),
                     Some(p),
                     move |_| vec![next()],
@@ -464,12 +500,12 @@ impl Workspace {
                         format!("{base}.connection.{name}"),
                         click_all(p, vec![pick(policy)]),
                     )
-                    .tooltip(tip)
+                    .key_tipped(tip)
                     .cursor_pointer()
                     .px(scaled(10.))
-                    .py(scaled(4.))
+                    .py(spaced(4.))
                     .rounded(RADIUS_CONTROL)
-                    .border_1()
+                    .border(OUTLINE)
                     .text_size(scaled(12.5))
                     .map(|d| {
                         if policy == chosen {
@@ -622,7 +658,7 @@ impl Workspace {
                     div()
                         .p(scaled(8.))
                         .rounded(RADIUS_CONTROL)
-                        .border_1()
+                        .border(OUTLINE)
                         .border_color(t.divider)
                         .bg(t.background)
                         .text_size(scaled(12.))

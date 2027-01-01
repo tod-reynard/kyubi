@@ -47,6 +47,7 @@ use super::{
     AccountDirs, BuildError, ClientSpec, LoginError, Versions, decide, may_stay_connected,
     resolved_homeserver, url_parts,
 };
+use crate::fault::{self, Cause, Fault};
 use crate::log_events;
 use crate::storage::{
     AcctId, Added, BookError, NetworkPolicy, SessionError, StoreError, StoreKey, StoredSession,
@@ -537,11 +538,15 @@ pub(super) fn start(runtime: &tokio::runtime::Handle, login: NewLogin, shared: S
             return;
         };
         if let Err(failed) = &result {
+            let Cause { why, status, code } = fault::cause(&failed.error);
             tracing::warn!(
                 name: log_events::ACCOUNT_ADD_FAILED,
                 step = failed.error.step(),
                 failure = failed.failure().name(),
                 left = left_name(failed.left),
+                why,
+                status,
+                code
             );
         }
         // A closed window has no reader; the account runs or is undone all
@@ -685,7 +690,7 @@ async fn add(
     // The add's client lives on a runtime of its own (D233), which ends
     // before the account starts on another, or before anything is undone:
     // the SDK's own tasks hold the client, and send and write by it.
-    let runtime = match adding.shared.runtimes.start() {
+    let runtime = match adding.shared.runtimes.start(adding.acct) {
         Ok(runtime) => runtime,
         Err(error) => {
             return Some(Err(AddFailed {
@@ -787,6 +792,7 @@ impl Adding {
             ipv4_only: settings.ipv4_only,
             require_tor: settings.require_tor,
             detect_environment: shared.detect_environment,
+            key_exchange: settings.key_exchange,
             backup_download: settings.backup_download,
             receive_from: settings.receive_from,
             send_to: settings.send_to,
@@ -1033,7 +1039,12 @@ impl Adding {
             let undone = tokio::task::spawn_blocking(move || places.undo_add(acct, steps))
                 .await
                 .is_ok_and(|undone| undone.is_ok());
-            tracing::info!(name: log_events::ACCOUNT_ADD_UNDONE, signed_out, undone);
+            log_events::ended!(
+                undone, info | warn,
+                name: log_events::ACCOUNT_ADD_UNDONE,
+                signed_out,
+                undone
+            );
         }
         left_behind(self.reached, self.refusal, signed_out)
     }
@@ -1053,8 +1064,9 @@ impl Kept {
             .filter(|client| client.session_tokens() != self.tokens)
             .and_then(|client| login::stored_session(&client));
         if let Some(now) = now {
-            if adding.persist(&self.key, &now).await.is_err() {
-                tracing::warn!(name: log_events::ACCOUNT_SESSION_UNSAVED, "tokens not stored");
+            if let Err(error) = adding.persist(&self.key, &now).await {
+                let why = Fault::of(&error).why;
+                tracing::error!(name: log_events::ACCOUNT_SESSION_UNSAVED, why);
             }
             self.session = now;
         }
@@ -1063,6 +1075,7 @@ impl Kept {
         }
         let (handle, pending, events) = prepare(adding.acct);
         let state = StateCell::starting(pending.events());
+        adding.shared.keep_state(adding.acct, state.clone());
         let start = Launch {
             acct: adding.acct,
             homeserver: self.homeserver.clone(),

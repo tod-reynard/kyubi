@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::avatars::{AuthenticatedMedia, AvatarWant, Avatars};
+use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::storage::AcctId;
@@ -132,10 +133,12 @@ async fn load(
         keys.clone(),
         events,
         settings.into(),
+        Pictures::new(kyubi_decoder::Decoder::in_process()),
     );
     avatars.load(vec![AvatarWant {
         avatar,
         room: Some(keys.room(room)),
+        asks: true,
     }]);
     match tokio::time::timeout(A_WHILE, sent.recv()).await {
         Ok(Some(AccountEvent::Avatar { avatar: of, image })) => {
@@ -172,6 +175,23 @@ async fn an_avatar_of_a_joined_room_comes_from_the_authenticated_endpoint() {
     assert_eq!(asked(&server).await, [path]);
 }
 
+/// A room the account is not in and reads all the same (D730): what loads
+/// everywhere loads there too.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_avatar_of_a_previewed_room_loads_where_all_do() {
+    let server = MatrixMockServer::new().await;
+    media(&server).await;
+    let client = client(&server, vec![MatrixVersion::V1_11]).await;
+    let unknown = room_id!("!unknown:example.org");
+    let uri = mxc_uri!("mxc://other.example.net/face");
+    assert!(
+        load(&client, unknown, uri, settings("all", true))
+            .await
+            .is_some()
+    );
+    assert_eq!(asked(&server).await.len(), 1);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_held_avatar_asks_the_homeserver_for_nothing() {
     let server = MatrixMockServer::new().await;
@@ -197,7 +217,7 @@ async fn a_held_avatar_asks_the_homeserver_for_nothing() {
         (
             room_id!("!unknown:example.org"),
             other,
-            settings("all", true),
+            settings("joined", true),
         ),
     ] {
         assert_eq!(load(&client, room, uri, settings).await, None);
@@ -329,10 +349,12 @@ async fn no_request_goes_out_after_a_stop() {
         keys.clone(),
         events,
         Some(settings("joined", true)),
+        Pictures::new(kyubi_decoder::Decoder::in_process()),
     );
     let wants = ["a", "b", "c", "d", "e", "f", "g", "h"].map(|id| AvatarWant {
         avatar: keys.avatar(&OwnedMxcUri::from(format!("mxc://example.org/{id}"))),
         room: Some(keys.room(room)),
+        asks: true,
     });
     avatars.load(wants.to_vec());
     avatars.stop().await;
@@ -396,6 +418,7 @@ async fn only_the_own_avatar_loads_without_a_room() {
             keys.clone(),
             events,
             Some(settings(autoload, true)),
+            Pictures::new(kyubi_decoder::Decoder::in_process()),
         );
         avatars.own_profile().await;
         let mut own = None;
@@ -408,7 +431,11 @@ async fn only_the_own_avatar_loads_without_a_room() {
         let other = keys.avatar(mxc_uri!("mxc://example.org/other"));
         avatars.load(
             [other, own]
-                .map(|avatar| AvatarWant { avatar, room: None })
+                .map(|avatar| AvatarWant {
+                    avatar,
+                    room: None,
+                    asks: true,
+                })
                 .to_vec(),
         );
         let mut shown = Vec::new();

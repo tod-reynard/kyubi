@@ -7,15 +7,19 @@
 
 use kyubi_core::key_pool::ConfirmRead;
 use kyubi_core::replied::{DraftStep, draft_step};
+use matrix_sdk::room::reply::{EnforceThread, Reply};
+use matrix_sdk::ruma::OwnedEventId;
 use matrix_sdk::ruma::events::AnyMessageLikeEventContent;
 use matrix_sdk::ruma::events::room::message::{
     AddMentions, Relation, RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
 };
-use matrix_sdk::ruma::events::sticker::StickerEventContentWithoutRelation;
+use matrix_sdk::ruma::events::sticker::{StickerEventContent, StickerEventContentWithoutRelation};
+use matrix_sdk_ui::Timeline;
 
 use super::{
     Actor, Command, LookupFor, RowAction, SendAs, SendError, StickerSend, Target, sent_logged,
 };
+use crate::account::attachments::FileRelation;
 use crate::account::quotes::Answered;
 use crate::account::rows::{RoomKey, RowKey};
 
@@ -28,6 +32,12 @@ impl Actor {
             Command::SendSticker(send) if send.thread.is_none() => {
                 send.answers.map(|row| (send.room, row))
             }
+            Command::SendAttachment {
+                room,
+                thread: None,
+                answers,
+                ..
+            } => answers.map(|row| (*room, row)),
             _ => None,
         };
         let quotes = self.keys.quotes();
@@ -44,11 +54,13 @@ impl Actor {
                 row,
                 target,
                 body,
+                notify,
                 confirmed,
                 done,
             } => {
                 let to = (send_as, room, target);
-                (to, row, RowAction::Reply(body), confirmed, done)
+                let action = RowAction::Reply { body, notify };
+                (to, row, action, confirmed, done)
             }
             Command::SendSticker(StickerSend {
                 send_as,
@@ -56,13 +68,30 @@ impl Actor {
                 target,
                 answers: Some(row),
                 image,
+                notify,
                 confirmed,
                 done,
                 ..
             }) => {
                 let sticker = Box::new(image.as_sticker());
                 let to = (send_as, room, target);
-                (to, row, RowAction::Sticker(sticker), confirmed, done)
+                let action = RowAction::Sticker { sticker, notify };
+                (to, row, action, confirmed, done)
+            }
+            Command::SendAttachment {
+                send_as,
+                room,
+                target,
+                answers: Some(row),
+                send,
+                notify,
+                confirmed,
+                done,
+                ..
+            } => {
+                let to = (send_as, room, target);
+                let action = RowAction::File { send, notify };
+                (to, row, action, confirmed, done)
             }
             // `answers_held` holds for no other.
             _ => return,
@@ -102,17 +131,23 @@ impl Actor {
         let quote = self.may_answer(room, row, confirmed)?;
         let own = self.client.user_id();
         let content: AnyMessageLikeEventContent = match action {
-            RowAction::Reply(body) => {
+            RowAction::Reply { body, notify } => {
                 let message = self.outgoing(room, LookupFor::Room, &body).await?;
-                let reply = quote.reply(own, message, AddMentions::Yes);
+                let reply = quote.reply(own, message, notify);
                 reply.ok_or(SendError::NoSuchRow)?.into()
             }
-            RowAction::Sticker(mut sticker) => {
+            RowAction::Sticker { sticker, notify } => {
                 let empty = RoomMessageEventContentWithoutRelation::text_plain("");
-                // A sticker has no field that could name whom it mentions.
-                let reply = quote.reply(own, empty, AddMentions::No);
-                sticker.relates_to = sticker_relation(reply.ok_or(SendError::NoSuchRow)?);
-                (*sticker).into()
+                let reply = quote.reply(own, empty, notify);
+                let reply = reply.ok_or(SendError::NoSuchRow)?;
+                return Box::pin(send_sticker(&open.timeline, *sticker, reply)).await;
+            }
+            RowAction::File { send, notify } => {
+                let empty = RoomMessageEventContentWithoutRelation::text_plain("");
+                let reply = quote.reply(own, empty, notify);
+                let answer = reply.as_ref().and_then(FileRelation::of);
+                let answer = answer.ok_or(SendError::NoSuchRow)?;
+                return Box::pin(self.send_attachment(permit, Some(answer), &send)).await;
             }
             // Nobody reacts to a message of a draft's reply line.
             RowAction::React(_) => return Err(SendError::NoSuchRow),
@@ -143,9 +178,42 @@ impl Actor {
     }
 }
 
+/// The answer to `event` as the SDK gives a text one: in the thread `event`
+/// is in, if any.
+pub(super) const fn answer_to(event_id: OwnedEventId, add_mentions: AddMentions) -> Reply {
+    Reply {
+        event_id,
+        enforce_thread: EnforceThread::MaybeThreaded,
+        add_mentions,
+    }
+}
+
+/// The field of an event's content that says whom it mentions.
+const MENTIONS: &str = "m.mentions";
+
+/// Queues `sticker` as the answer that `message`, a text, is. Whom that
+/// mentions goes beside the sticker's content, which has no field for it in
+/// ruma-events 0.36.0; the push rule for a mention asks for it in any event.
+pub(super) async fn send_sticker(
+    timeline: &Timeline,
+    mut sticker: StickerEventContent,
+    message: RoomMessageEventContent,
+) -> Result<(), SendError> {
+    let mentions = serde_json::to_value(message.mentions.clone().unwrap_or_default());
+    let mentions =
+        mentions.map_err(|e| SendError::Queue(Box::new(matrix_sdk::Error::from(e).into())))?;
+    sticker.relates_to = sticker_relation(message);
+    let beside = serde_json::Map::from_iter([(MENTIONS.to_owned(), mentions)]);
+    timeline
+        .send_with_extra_content(sticker.into(), Some(beside))
+        .await
+        .map(|_handle| ())
+        .map_err(|e| SendError::Queue(Box::new(e)))
+}
+
 /// The relation of a sticker that answers what `message` answers: the one a
 /// text has, a thread's where the event is in one.
-pub(super) fn sticker_relation(
+fn sticker_relation(
     message: RoomMessageEventContent,
 ) -> Option<Relation<StickerEventContentWithoutRelation>> {
     match message.relates_to {

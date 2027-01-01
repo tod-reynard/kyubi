@@ -13,12 +13,33 @@
 //! runtime goes, and every task and connection left in it. A login has one
 //! too, which ends before the account starts on its own.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use tokio::runtime::{Builder, Handle, Runtime};
+
+use crate::storage::AcctId;
+
+thread_local! {
+    /// The account whose runtime this thread belongs to.
+    static ACCOUNT: Cell<Option<AcctId>> = const { Cell::new(None) };
+}
+
+/// The account whose runtime the calling thread belongs to, if it is one of
+/// an account's.
+#[must_use]
+pub fn of_this_thread() -> Option<AcctId> {
+    ACCOUNT.get()
+}
+
+/// Says that the calling thread belongs to the runtime of `acct`, for as long
+/// as it lives.
+pub fn this_thread_is_of(acct: AcctId) {
+    ACCOUNT.set(Some(acct));
+}
 
 /// How long the end of an account waits for what runs on its runtime's
 /// blocking threads, such as a write to its stores, or of its session to a
@@ -48,11 +69,13 @@ impl Runtimes {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// A runtime of two threads, named without the account.
-    pub(super) fn start(&self) -> io::Result<AccountRuntime> {
+    /// A runtime of two threads for `acct`, named without the account: a
+    /// thread's name can be read from outside kyubi.
+    pub(super) fn start(&self, acct: AcctId) -> io::Result<AccountRuntime> {
         let runtime = Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("kyubi-account")
+            .on_thread_start(move || this_thread_is_of(acct))
             .enable_all()
             .build()?;
         let handle = runtime.handle().clone();
@@ -148,7 +171,7 @@ mod tests {
 
     use tokio::sync::oneshot::{self, error::TryRecvError};
 
-    use super::{Runtimes, spawn_owner};
+    use super::{Runtimes, of_this_thread, spawn_owner};
     use crate::account::actor::{AccountHandle as _, Command, prepare};
     use crate::storage::AcctId;
 
@@ -172,7 +195,9 @@ mod tests {
     /// that has begun.
     #[tokio::test]
     async fn an_end_drops_the_tasks_and_waits_for_the_write() {
-        let runtime = Runtimes::default().start().expect("a runtime");
+        let runtime = Runtimes::default()
+            .start(AcctId::new_random())
+            .expect("a runtime");
         let (alive, gone) = oneshot::channel::<()>();
         runtime.handle().spawn(async move {
             let _alive = alive;
@@ -187,12 +212,28 @@ mod tests {
         assert!(written.load(Ordering::SeqCst));
     }
 
+    /// D775: a task the SDK spawns without a span is still known by its
+    /// account, and so is what runs on a blocking thread.
+    #[tokio::test]
+    async fn each_thread_knows_its_account() {
+        let all = Runtimes::default();
+        for acct in [AcctId::new_random(), AcctId::new_random()] {
+            let runtime = all.start(acct).expect("a runtime");
+            let task = runtime.handle().spawn(async { of_this_thread() });
+            assert_eq!(task.await.expect("it runs"), Some(acct));
+            let blocking = runtime.handle().spawn_blocking(of_this_thread);
+            assert_eq!(blocking.await.expect("it runs"), Some(acct));
+            runtime.end().await;
+        }
+        assert_eq!(of_this_thread(), None, "a thread of no account");
+    }
+
     /// A quit waits for a write that has begun, in every account, and no
     /// account starts after it.
     #[tokio::test]
     async fn a_quit_waits_for_the_writes_and_starts_no_account() {
         let all = Runtimes::default();
-        let accounts = [all.start(), all.start()].map(|runtime| runtime.expect("a runtime"));
+        let accounts = [(), ()].map(|()| all.start(AcctId::new_random()).expect("a runtime"));
         let writes = accounts.each_ref().map(|account| write(account.handle()));
         let quitting = all.clone();
         let quit = tokio::task::spawn_blocking(move || quitting.end_all());
@@ -203,7 +244,7 @@ mod tests {
         }
         quit.await.expect("it ends");
         assert!(writes.iter().all(|(_, w)| w.load(Ordering::SeqCst)));
-        let _quitting = all.start().unwrap_err();
+        let _quitting = all.start(AcctId::new_random()).unwrap_err();
     }
 
     /// What a store does when it is dropped: enters the runtime it is in.
@@ -221,7 +262,7 @@ mod tests {
     #[test]
     fn an_owner_refused_by_an_ended_runtime_is_dropped() {
         let all = Runtimes::default();
-        let runtime = all.start().expect("a runtime");
+        let runtime = all.start(AcctId::new_random()).expect("a runtime");
         all.end_all();
         let dropped = Arc::new(AtomicBool::new(false));
         let owned = Enters(Arc::clone(&dropped));

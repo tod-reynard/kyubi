@@ -44,8 +44,10 @@ use tokio::time::Instant;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy};
+use super::encrypted_state::room_name;
 use super::previews::{PreviewKey, locked};
 use super::rows::{self, Keys, RoomKey};
+use crate::fault::{self, Cause};
 use crate::log_events;
 use crate::storage::keys::random_seed;
 
@@ -223,7 +225,7 @@ fn code(text: &str) -> Option<Arc<str>> {
 }
 
 /// A stranger's text as one line of at most `most` characters.
-fn label(text: &str, most: usize) -> Option<Arc<str>> {
+pub(super) fn label(text: &str, most: usize) -> Option<Arc<str>> {
     let words = text.split(|c: char| c.is_whitespace() || c.is_control());
     let line = words
         .filter(|w| !w.is_empty())
@@ -461,7 +463,7 @@ impl Reader {
         // A room without a name or other people has none to give.
         let name = match room.cached_display_name() {
             None | Some(RoomDisplayName::Empty | RoomDisplayName::EmptyWas(_)) => None,
-            Some(name) => label(&name.to_string(), NAME),
+            Some(_) => room_name(&self.keys, room).and_then(|name| label(&name, NAME)),
         };
         let events = room.get_state_events(StateEventType::from(ROOM_PACK)).await;
         let mut packs: Vec<(bool, String, Content)> = Vec::new();
@@ -533,10 +535,16 @@ impl Reader {
             .send(request(&due))
             .with_request_config(config)
             .await;
-        tracing::debug!(
+        let failure = answer.as_ref().err().map(|error| fault::cause(error));
+        let Cause { why, status, code } = failure.unwrap_or_default();
+        log_events::ended!(
+            answer.is_ok(), debug | warn,
             name: log_events::ACCOUNT_IMAGE_PACKS_ASKED,
             rooms = due.len(),
-            ok = answer.is_ok()
+            ok = answer.is_ok(),
+            why,
+            status,
+            code
         );
         let Ok(answer) = answer else {
             // What was learnt before is kept.

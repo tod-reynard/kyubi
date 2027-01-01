@@ -25,9 +25,10 @@ use gpui::{
 use kyubi_feature_api::widgets::{ButtonAction, Choice, WidgetKit};
 
 use crate::a11y::Pressable as _;
-use crate::assets::MONO;
 use crate::picture::{self, Shown};
-use crate::theme::{RADIUS_CONTROL, Tokens, scaled};
+use crate::theme::{
+    MARK, OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, Tokens, fonts, scaled, shape::Depth as _, spaced,
+};
 
 /// The kit for one row: what its elements are named under.
 pub struct RowKit {
@@ -97,9 +98,9 @@ impl WidgetKit for RowKit {
             .gap_1()
             .max_w(scaled(440.))
             .px(scaled(12.))
-            .py(scaled(9.))
+            .py(spaced(9.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(self.tokens.divider)
             .bg(self.tokens.surface_raised)
             .child(body)
@@ -131,8 +132,8 @@ impl WidgetKit for RowKit {
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
                     .px_1()
-                    .rounded_sm()
-                    .border_1()
+                    .rounded(RADIUS_SMALL)
+                    .border(OUTLINE)
                     .border_color(self.tokens.divider)
                     .text_sm()
                     .flex()
@@ -176,9 +177,10 @@ impl WidgetKit for RowKit {
             .aria_label(label.clone())
             .flex_none()
             .px(scaled(10.))
-            .py(scaled(3.))
+            .py(spaced(3.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
+            .stands_out(false)
             .border_color(tokens.divider)
             .bg(tokens.surface_raised)
             .text_size(scaled(12.))
@@ -205,20 +207,29 @@ impl WidgetKit for RowKit {
             detail,
             share,
             chosen,
+            several,
             action,
         } = choice;
         let part = if part_ok(id) { id } else { "choice" };
         let mark = div()
             .flex_none()
             .size(scaled(11.))
-            .rounded_full()
-            .border_1()
+            .map(|d| {
+                if several {
+                    d.rounded(RADIUS_SMALL)
+                } else {
+                    d.rounded_full()
+                }
+            })
+            .border(MARK)
             .border_color(if chosen { t.accent } else { t.border })
             .when(chosen, |d| {
-                d.flex()
-                    .items_center()
-                    .justify_center()
-                    .child(div().size(scaled(5.)).rounded_full().bg(t.accent))
+                d.flex().items_center().justify_center().child(
+                    div()
+                        .size(scaled(5.))
+                        .rounded(if several { scaled(1.) } else { scaled(2.5) })
+                        .bg(t.accent),
+                )
             });
         let hover = t.border;
         div()
@@ -234,7 +245,8 @@ impl WidgetKit for RowKit {
             .w_full()
             .overflow_hidden()
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
+            .stands_out(false)
             .border_color(if chosen { t.accent } else { t.divider })
             .bg(t.surface)
             .when_some(action, |d, action| {
@@ -265,13 +277,13 @@ impl WidgetKit for RowKit {
                     .items_center()
                     .gap(scaled(8.))
                     .px(scaled(9.))
-                    .py(scaled(5.))
+                    .py(spaced(5.))
                     .child(mark)
                     .child(div().flex_1().min_w_0().child(crate::emoji::text(text)))
                     .children(detail.map(|detail| {
                         div()
                             .flex_none()
-                            .font_family(MONO)
+                            .font_family(fonts::code())
                             .text_size(scaled(11.))
                             .text_color(t.text_muted)
                             .child(detail)

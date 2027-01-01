@@ -20,6 +20,10 @@
 //!   how long to wait, and `due`, when the wait has ended, whether to send. A
 //!   refused request waits as told and then asks for a new turn.
 //!
+//! The accounts a person view looks through take their turns here too (D442,
+//! `shared_rooms.rs`), and those that ask for a device to block it (D444,
+//! `device_blocks.rs`).
+//!
 //! A request whose watch is gone when its turn comes (the timeline closed,
 //! or built again) is dropped.
 //!
@@ -95,7 +99,7 @@ impl PageTurns {
     }
 
     /// `now` on the queue's clock.
-    fn clock(&self, now: Instant) -> u64 {
+    pub(super) fn clock(&self, now: Instant) -> u64 {
         let passed = now.saturating_duration_since(self.since).as_millis();
         u64::try_from(passed).unwrap_or(u64::MAX)
     }
@@ -114,10 +118,20 @@ impl Workspace {
         Some(AcctId::new(model.acct.as_u128()))
     }
 
+    /// Notes that `account` sends something at once, for a key press or a
+    /// click, that is no request of this queue.
+    pub(super) fn note_turn(&mut self, account: usize, cx: &Context<'_, Self>) {
+        if let Some(name) = self.turn_name(account) {
+            let now = self.page_turns.clock(cx.background_executor().now());
+            self.page_turns.queue.sent(now, name);
+        }
+    }
+
     /// Sends the request a key press or a click makes in its own handler, at
     /// once and noted, so that the other accounts' keep their distance.
     pub(super) fn ask_at_press(&mut self, ask: Ask, cx: &mut Context<'_, Self>) {
         let Some(name) = self.turn_name(ask.account()) else {
+            self.reader_unasked(&ask, cx);
             ask.fail();
             return;
         };
@@ -202,6 +216,23 @@ impl Workspace {
                 focus,
                 watch,
             } => self.paginate_focused(focus, account, watch, cx),
+            Ask::Person {
+                account,
+                whom,
+                cause,
+                act,
+            } => {
+                if let Some(act) = act.upgrade() {
+                    act.ends(account, false);
+                }
+                self.person_turn(account, whom, cause, cx);
+            }
+            Ask::Thread {
+                account,
+                room,
+                thread,
+                watch,
+            } => self.paginate_thread((account, room, thread), watch, cx),
             Ask::Quotes { account, .. } => self.quotes_turn(account, cx),
             Ask::Pressed { account, quote } => self.quote_pressed(account, quote, cx),
             Ask::Fetch { account } => {
@@ -210,6 +241,12 @@ impl Workspace {
                     let _stopped = model.handle.command(Command::FetchTimelines);
                 }
             }
+            Ask::Block {
+                account,
+                of,
+                id,
+                parts,
+            } => self.block_turn(account, (*of, id), &parts, cx),
         }
     }
 
@@ -221,10 +258,12 @@ impl Workspace {
         let now = cx.background_executor().now();
         for ask in asks {
             let Some(name) = self.turn_name(ask.account()) else {
+                self.reader_unasked(&ask, cx);
                 ask.fail();
                 continue;
             };
             let Ok(seed) = (self.page_turns.seed)() else {
+                self.reader_unasked(&ask, cx);
                 ask.fail();
                 // Asked for again when a timeline next opens or closes.
                 if let Ask::Fetch { account } = ask {

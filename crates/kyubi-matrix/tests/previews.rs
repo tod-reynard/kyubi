@@ -15,13 +15,18 @@ use std::io::{Cursor, Read as _};
 use std::sync::Arc;
 use std::time::Duration;
 
-use kyubi_core::attachment::{Unstrippable, Upload, UploadDest, attachment_permit};
+use kyubi_core::animation::{ImageKind, MoveFacts, PicturePart};
+use kyubi_core::attachment::{Naming, Unstrippable, Upload, UploadDest, attachment_permit};
 use kyubi_core::egress::NetworkPolicy;
+use kyubi_decoder::Palette;
+use kyubi_decoder::film::{Answer, Which};
 use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::attachments::{self, RoomAttachments};
 use kyubi_matrix::account::avatars::AuthenticatedMedia;
+use kyubi_matrix::account::drawings::{CodeText, CodeWant, DrawnFor};
+use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::previews::{
-    PreviewAnswer, PreviewFiles, PreviewKey, PreviewWant, Previews,
+    PlayAnswer, PlayWant, PreviewAnswer, PreviewFiles, PreviewKey, PreviewWant, Previews,
 };
 use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingsLookups};
 use kyubi_matrix::account::rows::{Keys, RowImage, row};
@@ -31,8 +36,8 @@ use kyubi_media::Prepared;
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::ruma::api::MatrixVersion;
-use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::events::room::MediaSource;
+use matrix_sdk::ruma::events::{AnySyncTimelineEvent, Mentions};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedMxcUri, RoomId, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
@@ -71,7 +76,7 @@ fn joined() -> &'static RoomId {
 /// A settings route that answers `privacy.media.autoload` with `autoload` the
 /// first time and with `then` after that, and whether other servers' media
 /// may load.
-fn settings(
+pub(crate) fn settings(
     mut autoload: &'static str,
     then: &'static str,
     other_servers: bool,
@@ -136,6 +141,7 @@ impl Account {
             keys.clone(),
             sender,
             Some(settings),
+            Pictures::new(kyubi_decoder::Decoder::in_process()),
         );
         Self {
             server,
@@ -182,12 +188,35 @@ impl Account {
 
     /// Asks for `preview`, and waits for its answer.
     async fn load_key(&mut self, preview: PreviewKey, clicked: bool) -> PreviewAnswer {
-        let room = self.keys.room(joined());
-        self.previews.load(vec![PreviewWant {
+        let want = self.want(preview, clicked);
+        self.previews.load(vec![want]);
+        self.answer(want).await
+    }
+
+    /// Asks for the drawing of the code `text`, and waits for its answer.
+    async fn draw(&mut self, text: &str, clicked: bool) -> PreviewAnswer {
+        let want = self.want(PreviewKey::of_code(text), clicked);
+        let code = CodeWant {
+            want,
+            text: CodeText(text.into()),
+            pooled: None,
+        };
+        self.previews.draw(vec![code]);
+        self.answer(want).await
+    }
+
+    fn want(&self, preview: PreviewKey, clicked: bool) -> PreviewWant {
+        PreviewWant {
             preview,
-            room,
+            room: self.keys.room(joined()),
             clicked,
-        }]);
+            shown: false,
+            palette: Palette::PAPER,
+        }
+    }
+
+    /// Waits for the answer to `want`.
+    async fn answer(&mut self, want: PreviewWant) -> PreviewAnswer {
         let event = tokio::time::timeout(Duration::from_secs(20), self.events.recv())
             .await
             .expect("an answer comes in time")
@@ -201,7 +230,7 @@ impl Account {
             _ => None,
         }
         .expect("a preview's answer");
-        assert_eq!((of, shown), (preview, room));
+        assert_eq!((of, shown), (want.preview, want.room));
         answer
     }
 
@@ -227,6 +256,7 @@ fn bare(source: MediaSource) -> PreviewFiles {
         thumbnail: None,
         thumbnail_bytes: None,
         pending: false,
+        drawing: None,
         small: false,
     }
 }
@@ -271,6 +301,179 @@ async fn a_plain_image_is_shown_by_the_homeservers_thumbnail_once() {
         .unwrap_or_default();
     for part in ["width=800", "height=600", "method=scale", "animated=false"] {
         assert!(query.contains(part), "{part} in {query}");
+    }
+}
+
+/// A small SVG that names its own size, by which it is shown (D932).
+const SVG: &str = "\u{feff}<?xml version=\"1.0\"?>\n\
+    <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"12\">\
+    <rect width=\"24\" height=\"12\" fill=\"red\"/></svg>";
+
+/// Whether `answer` is `SVG`, drawn.
+fn is_drawn(answer: &PreviewAnswer) -> bool {
+    matches!(answer, PreviewAnswer::Drawn(p, shown)
+        if (p.width, p.height) == (48, 24)
+            && p.rgba.starts_with(&[255, 0, 0, 255])
+            && shown.place.is_some_and(|place| (place.width, place.height) == (24, 12)))
+}
+
+/// A drawing is fetched itself, encrypted or not and whatever thumbnail there
+/// is (D931), and kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drawing_is_fetched_itself_and_drawn() {
+    let mut account = Account::new("joined").await;
+    account.serves(format!("{DOWNLOADS}/fox"), SVG.into()).await;
+    let mut files = bare(plain("fox"));
+    files.drawing = Some(DrawnFor::Message { declared: None });
+    files.thumbnail = Some(plain("small"));
+    for _ in 0..2 {
+        assert!(is_drawn(&account.load(&files, false).await));
+        assert_eq!(account.asked().await, [format!("{DOWNLOADS}/fox")]);
+    }
+
+    let mut account = Account::new("joined").await;
+    files.image = account.encrypted("photo", SVG.as_bytes()).await;
+    files.thumbnail = Some(account.encrypted("small", PIXEL).await);
+    files.thumbnail_bytes = Some(1000);
+    assert!(is_drawn(&account.load(&files, false).await));
+    assert_eq!(account.asked().await, [format!("{DOWNLOADS}/photo")]);
+
+    // What declares a drawing and is a picture is shown as one.
+    files.image = account.encrypted("other", PIXEL).await;
+    assert!(is_pixel(&account.load(&files, false).await));
+}
+
+/// A code block is drawn where the room's media loads by itself, whoever's
+/// server it came from, and else once the user asks (D932). Nothing goes out
+/// for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_code_block_is_drawn_as_the_rooms_media_loads() {
+    let mut open = Account::with(settings("joined", "joined", false)).await;
+    assert!(is_drawn(&open.draw(SVG, false).await));
+    let mut held = Account::new("never").await;
+    assert_eq!(held.draw(SVG, false).await, PreviewAnswer::Held);
+    assert!(is_drawn(&held.draw(SVG, true).await));
+    for account in [&open, &held] {
+        assert_eq!(account.asked().await, Vec::<String>::new());
+    }
+}
+
+/// Code that is no SVG is refused, and only the user has it tried again.
+#[tokio::test(flavor = "multi_thread")]
+async fn code_that_is_not_drawn_is_refused() {
+    let mut account = Account::new("joined").await;
+    for clicked in [false, false, true] {
+        let answer = account.draw("<svg", clicked).await;
+        assert_eq!(answer, PreviewAnswer::Refused);
+    }
+}
+
+/// While no decoding process starts, a code block is asked for again a few
+/// times, and then its code is shown: no refusal, since that says nothing of
+/// it (section 153). Once its message is gone nothing waits for it (D46).
+#[tokio::test]
+async fn code_waits_for_a_process() {
+    let mut account = Account::new("joined").await;
+    let gone = Pictures::new(kyubi_decoder::Decoder::default());
+    let (sender, mut events) = mpsc::unbounded_channel();
+    account.previews = Previews::new(
+        account.client.clone(),
+        AcctId::new_random(),
+        account.keys.clone(),
+        sender,
+        Some(settings("joined", "joined", true)),
+        gone,
+    );
+    let message: Arc<str> = Arc::from("the message");
+    let code = CodeWant {
+        want: account.want(PreviewKey::of_code(SVG), false),
+        text: CodeText(SVG.into()),
+        pooled: Some(Arc::downgrade(&message)),
+    };
+    let from = tokio::time::Instant::now();
+    account.previews.draw(vec![code.clone()]);
+    let event = events.recv().await;
+    let answer = |event| match event {
+        Some(AccountEvent::Preview { answer, .. }) => Some(answer),
+        _ => None,
+    };
+    assert_eq!(answer(event), Some(PreviewAnswer::Failed));
+    let waited = from.elapsed().as_secs();
+    assert!((7..12).contains(&waited), "{waited} s");
+    drop(message);
+    let from = tokio::time::Instant::now();
+    account.previews.draw(vec![code]);
+    assert_eq!(answer(events.recv().await), Some(PreviewAnswer::Failed));
+    assert!(from.elapsed().as_secs() < 7);
+}
+
+/// A drawing that is shown already is drawn in other colours from the file
+/// the account has kept, also where the room's media waits for a click, and
+/// is never fetched for it (D933).
+#[tokio::test(flavor = "multi_thread")]
+async fn new_colours_come_from_the_file_that_was_kept() {
+    let mut account = Account::new("never").await;
+    account.serves(format!("{DOWNLOADS}/fox"), SVG.into()).await;
+    let mut files = bare(plain("fox"));
+    files.drawing = Some(DrawnFor::Message { declared: None });
+    let key = account.keys.preview(files.clone());
+    let dark = Palette {
+        dark: true,
+        ..Palette::PAPER
+    };
+    let again = PreviewWant {
+        shown: true,
+        palette: dark,
+        ..account.want(key, false)
+    };
+    account.previews.load(vec![again]);
+    assert_eq!(account.answer(again).await, PreviewAnswer::Held);
+    assert_eq!(account.asked().await, Vec::<String>::new());
+    assert!(is_drawn(&account.load(&files, true).await));
+    assert_eq!(account.asked().await.len(), 1);
+    account.previews.load(vec![again]);
+    let PreviewAnswer::Drawn(_, shown) = account.answer(again).await else {
+        panic!("it is drawn");
+    };
+    assert!(shown.palette.dark, "it says in which colours");
+    assert_eq!(account.asked().await.len(), 1);
+}
+
+/// The settings hold a drawing back as any picture, and one over 1 MiB is too
+/// large, clicked or not: declared so, it is not fetched at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_drawing_is_too_large_clicked_or_not() {
+    let mut account = Account::new("never").await;
+    let mut large = SVG.as_bytes().to_vec();
+    large.resize(1_048_577, b' ');
+    account.serves(format!("{DOWNLOADS}/fox"), large).await;
+    let mut files = bare(plain("fox"));
+    files.drawing = Some(DrawnFor::Message { declared: None });
+    assert_eq!(account.load(&files, false).await, PreviewAnswer::Held);
+    assert_eq!(account.asked().await, Vec::<String>::new());
+    for _ in 0..2 {
+        assert_eq!(account.load(&files, true).await, PreviewAnswer::TooLarge);
+        assert_eq!(account.asked().await.len(), 1);
+    }
+    files.bytes = Some(1_048_577);
+    assert_eq!(account.load(&files, true).await, PreviewAnswer::TooLarge);
+    assert_eq!(account.asked().await.len(), 1);
+}
+
+/// What a homeserver sends as its thumbnail is never drawn, so no avatar,
+/// custom emoji or pack's picture is (D931).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_homeservers_thumbnail_is_never_drawn() {
+    let mut account = Account::new("joined").await;
+    account
+        .serves(format!("{THUMBNAILS}/fox"), SVG.into())
+        .await;
+    for small in [false, true] {
+        let files = PreviewFiles {
+            small,
+            ..bare(plain("fox"))
+        };
+        assert_eq!(account.load(&files, false).await, PreviewAnswer::Refused);
     }
 }
 
@@ -330,6 +533,22 @@ async fn an_encrypted_image_is_shown_by_its_encrypted_thumbnail() {
     files.thumbnail_bytes = Some(1000);
     assert!(is_pixel(&account.load(&files, false).await));
     assert_eq!(account.asked().await, [format!("{DOWNLOADS}/small")]);
+}
+
+/// A small one that is encrypted, as a button's may be (D923), is no
+/// thumbnail of the homeserver's: the file itself is, unless it says that it
+/// is large.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_small_encrypted_picture_is_its_file() {
+    let mut account = Account::new("joined").await;
+    let mut files = bare(account.encrypted("icon", PIXEL).await);
+    files.small = true;
+    files.bytes = Some(65 * MIB);
+    assert_eq!(account.load(&files, false).await, PreviewAnswer::TooLarge);
+    assert_eq!(account.asked().await, Vec::<String>::new());
+    files.bytes = Some(1000);
+    assert!(is_pixel(&account.load(&files, false).await));
+    assert_eq!(account.asked().await, [format!("{DOWNLOADS}/icon")]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -485,6 +704,8 @@ async fn no_request_goes_out_after_a_stop() {
         preview: account.keys.preview(bare(plain(id))),
         room,
         clicked: false,
+        shown: false,
+        palette: Palette::PAPER,
     });
     account.previews.load(wants.to_vec());
     account.previews.stop().await;
@@ -511,6 +732,8 @@ async fn an_image_on_its_way_is_not_fetched_twice() {
         preview: account.keys.preview(bare(plain("fox"))),
         room: account.keys.room(joined()),
         clicked: false,
+        shown: false,
+        palette: Palette::PAPER,
     };
     account.previews.load(vec![want]);
     account.previews.load(vec![want, want]);
@@ -571,8 +794,7 @@ async fn send_pixel(account: &Account, timeline: &Timeline) {
         item: item.item(),
         sniffed: item.sniffed(),
         caption: None,
-        keep_name: false,
-        original: "",
+        naming: Naming::Neutral,
     };
     let permit = attachment_permit(&wanted, item.inventory(), &[], Unstrippable::Refuse)
         .expect("a clean item gets the permit");
@@ -587,7 +809,7 @@ async fn send_pixel(account: &Account, timeline: &Timeline) {
         )
         .await
         .expect("the account's own joined room");
-    attachments::upload(timeline.room(), None, send, permit, &item)
+    attachments::upload(timeline.room(), None, send, permit, &item, Mentions::new())
         .await
         .expect("it is queued");
 }
@@ -648,13 +870,33 @@ async fn a_row_names_its_image() {
         assert_eq!(answer, PreviewAnswer::Held);
     }
 
+    // Which file is fetched goes by the type the event declares (D931).
+    let mut svg = image("mxc://example.org/svg", "$c:example.org")
+        .deserialize_as_unchecked::<Value>()
+        .expect("it is JSON");
+    svg["content"]["info"]["mimetype"] = json!("Image/SVG+XML; charset=utf-8");
+    let svg = Raw::new(&svg).expect("it serialises").cast_unchecked();
+    account
+        .server
+        .sync_room(
+            &account.client,
+            JoinedRoomBuilder::new(joined()).add_timeline_event(svg),
+        )
+        .await;
+    account.serves(format!("{DOWNLOADS}/svg"), SVG.into()).await;
+    let drawing = images(&account, &timeline, 3).await[2];
+    assert!(drawing.drawing, "the core's rule says how large it is");
+    assert!(is_drawn(&account.load_key(drawing.preview, true).await));
+    let asked = [format!("{DOWNLOADS}/svg")];
+    assert_eq!(account.asked().await, asked);
+
     // The homeserver takes no upload, so the message stays on its way.
     send_pixel(&account, &timeline).await;
-    let own = images(&account, &timeline, 3).await;
+    let own = images(&account, &timeline, 4).await;
     let own = own.last().expect("the image being sent");
     assert!(!own.captioned);
     assert!(is_pixel(&account.load_key(own.preview, false).await));
-    assert_eq!(account.asked().await, Vec::<String>::new());
+    assert_eq!(account.asked().await, asked);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -677,4 +919,251 @@ async fn what_is_no_image_is_refused() {
         account.load(&bare(plain("gone")), false).await,
         PreviewAnswer::Failed
     );
+}
+
+/// An animated GIF of two plain frames of `side` pixels a side.
+fn gif(side: u16) -> Vec<u8> {
+    let mut file = Vec::new();
+    {
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut file);
+        for shade in [40, 200] {
+            let pixels = image::RgbaImage::from_pixel(
+                side.into(),
+                side.into(),
+                image::Rgba([shade, shade, shade, 255]),
+            );
+            encoder
+                .encode_frame(image::Frame::new(pixels))
+                .expect("a frame encodes");
+        }
+    }
+    file
+}
+
+/// Of an image of which its event says nothing but that it is a GIF.
+const GIF: MoveFacts = MoveFacts {
+    stated: None,
+    learned: None,
+    part: PicturePart::Image,
+    kind: ImageKind::Gif,
+};
+
+impl Account {
+    /// Asks to play `files`, as `facts` and `pressed` say.
+    async fn play(&mut self, files: &PreviewFiles, facts: MoveFacts, pressed: bool) -> PlayAnswer {
+        let (done, answer) = tokio::sync::oneshot::channel();
+        let want = PlayWant {
+            preview: self.keys.preview(files.clone()),
+            room: self.keys.room(joined()),
+            facts,
+            pressed,
+            by_itself: false,
+        };
+        self.previews.play(want, done);
+        tokio::time::timeout(Duration::from_secs(20), answer)
+            .await
+            .expect("an answer comes in time")
+            .expect("the loads run")
+    }
+}
+
+/// The shade of the next frame of `answer`'s player.
+async fn next_shade(answer: &PlayAnswer) -> Option<u8> {
+    let PlayAnswer::Playing(player) = answer else {
+        return None;
+    };
+    let (done, frame) = tokio::sync::oneshot::channel();
+    player.ask(Which::Next, (1, 1), move |answer| {
+        let _waiting = done.send(answer);
+    });
+    match frame.await {
+        Ok(Answer::Frame(frame)) => Some(frame.bgra.get_pixel(0, 0).0[0]),
+        _ => None,
+    }
+}
+
+/// An image that is to play is fetched whole, once, and then plays from the
+/// account's own cache; its preview stays the homeserver's thumbnail (D751).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_animated_image_is_fetched_whole_once() {
+    let mut account = Account::new("joined").await;
+    account
+        .serves(download("example.org", "moving"), gif(8))
+        .await;
+    let files = bare(plain("moving"));
+    for _ in 0..2 {
+        let answer = account.play(&files, GIF, false).await;
+        for shade in [40, 200, 40] {
+            assert_eq!(next_shade(&answer).await, Some(shade));
+        }
+    }
+    assert_eq!(account.asked().await, [download("example.org", "moving")]);
+}
+
+/// The encrypted one is decrypted, and what its preview fetched already is
+/// not fetched again. Its preview says that it moves.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_encrypted_animation_plays_from_its_preview() {
+    let mut account = Account::new("joined").await;
+    let files = bare(account.encrypted("moving", &gif(8)).await);
+    let PreviewAnswer::Loaded(pixels) = account.load(&files, false).await else {
+        panic!("the preview loads");
+    };
+    assert_eq!(pixels.moves, Some(true));
+    let answer = account.play(&files, GIF, false).await;
+    assert_eq!(next_shade(&answer).await, Some(40));
+    assert_eq!(account.asked().await.len(), 1);
+}
+
+/// The pointer on an image is no click: what the settings hold back stays
+/// so until play is pressed, and then nothing else is asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn hovering_fetches_nothing_that_is_held_back() {
+    let mut account = Account::new("never").await;
+    account
+        .serves(download("example.org", "moving"), gif(8))
+        .await;
+    let files = bare(plain("moving"));
+    let answer = account.play(&files, GIF, false).await;
+    assert!(matches!(answer, PlayAnswer::Held), "{answer:?}");
+    assert_eq!(account.asked().await, Vec::<String>::new());
+    let answer = account.play(&files, GIF, true).await;
+    assert_eq!(next_shade(&answer).await, Some(40));
+    assert_eq!(account.asked().await.len(), 1);
+}
+
+/// A file said to be over 8 MiB waits for a press, and one over 64 MiB is
+/// not fetched for one either.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_animation_waits_for_a_press() {
+    let mut account = Account::new("joined").await;
+    account
+        .serves(download("example.org", "moving"), gif(8))
+        .await;
+    let sized = |bytes: u64| PreviewFiles {
+        bytes: Some(bytes),
+        ..bare(plain("moving"))
+    };
+    let large = sized(8 * 1024 * 1024 + 1);
+    let answer = account.play(&large, GIF, false).await;
+    assert!(matches!(answer, PlayAnswer::Held), "{answer:?}");
+    for pressed in [false, true] {
+        let answer = account
+            .play(&sized(64 * 1024 * 1024 + 1), GIF, pressed)
+            .await;
+        assert!(matches!(answer, PlayAnswer::TooLarge), "{answer:?}");
+    }
+    assert_eq!(account.asked().await, Vec::<String>::new());
+    let answer = account.play(&large, GIF, true).await;
+    assert_eq!(next_shade(&answer).await, Some(40));
+}
+
+/// A file found to be over 8 MiB, which its event did not say, does not play
+/// under the pointer, and is not fetched for it a second time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_hid_its_size_waits_too() {
+    let mut account = Account::new("joined").await;
+    let mut file = gif(8);
+    file.resize(8 * 1024 * 1024 + 1, 0);
+    account
+        .serves(download("example.org", "moving"), file)
+        .await;
+    let files = bare(plain("moving"));
+    for _ in 0..2 {
+        let answer = account.play(&files, GIF, false).await;
+        assert!(matches!(answer, PlayAnswer::Held), "{answer:?}");
+    }
+    assert_eq!(account.asked().await.len(), 1);
+    let answer = account.play(&files, GIF, true).await;
+    assert_eq!(next_shade(&answer).await, Some(40));
+}
+
+/// What proved to stand still, or to be no image, is not fetched again; and
+/// what is not said to move is fetched only for a press.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_still_image_is_tried_once() {
+    let mut account = Account::new("joined").await;
+    account
+        .serves(download("example.org", "still"), PIXEL.to_vec())
+        .await;
+    account
+        .serves(download("example.org", "junk"), b"no image".to_vec())
+        .await;
+    let png = MoveFacts {
+        kind: ImageKind::Png,
+        ..GIF
+    };
+    let still = bare(plain("still"));
+    let answer = account.play(&still, png, false).await;
+    assert!(
+        matches!(answer, PlayAnswer::Held),
+        "nothing was read, so nothing is proved: {answer:?}"
+    );
+    assert_eq!(account.asked().await, Vec::<String>::new());
+    for (files, facts) in [(still, png), (bare(plain("junk")), GIF)] {
+        let before = account.asked().await.len();
+        for _ in 0..2 {
+            let answer = account.play(&files, facts, true).await;
+            assert!(matches!(answer, PlayAnswer::Still), "{answer:?}");
+        }
+        assert_eq!(account.asked().await.len(), before + 1);
+    }
+}
+
+/// What the asker learnt of a file counts where these loads read nothing of
+/// it: the media viewer read it, or an actor before this one.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_asker_learnt_counts() {
+    let mut account = Account::new("joined").await;
+    account
+        .serves(download("example.org", "moving"), gif(8))
+        .await;
+    let files = bare(plain("moving"));
+    let mut facts = MoveFacts {
+        kind: ImageKind::Jpeg,
+        ..GIF
+    };
+    let answer = account.play(&files, facts, false).await;
+    assert!(matches!(answer, PlayAnswer::Held), "{answer:?}");
+    facts.learned = Some(true);
+    let answer = account.play(&files, facts, false).await;
+    assert_eq!(next_shade(&answer).await, Some(40));
+}
+
+/// An image drawn in two places at once is fetched once for both.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_places_share_one_fetch() {
+    let mut account = Account::new("joined").await;
+    account
+        .serves(download("example.org", "moving"), gif(8))
+        .await;
+    let want = PlayWant {
+        preview: account.keys.preview(bare(plain("moving"))),
+        room: account.keys.room(joined()),
+        facts: GIF,
+        pressed: false,
+        by_itself: true,
+    };
+    let (first, one) = tokio::sync::oneshot::channel();
+    let (second, other) = tokio::sync::oneshot::channel();
+    account.previews.play(want, first);
+    account.previews.play(want, second);
+    for answer in [one, other] {
+        let answer = answer.await.expect("the loads run");
+        assert_eq!(next_shade(&answer).await, Some(40));
+    }
+    assert_eq!(account.asked().await.len(), 1);
+}
+
+/// An image of more pixels than any that plays is refused as too large.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_animation_of_too_many_pixels_does_not_play() {
+    let mut account = Account::new("joined").await;
+    let mut file = gif(8);
+    file[6..10].copy_from_slice(&[0x01, 0x0f, 0x70, 0x08]);
+    account
+        .serves(download("example.org", "moving"), file)
+        .await;
+    let answer = account.play(&bare(plain("moving")), GIF, true).await;
+    assert!(matches!(answer, PlayAnswer::TooLarge), "{answer:?}");
 }

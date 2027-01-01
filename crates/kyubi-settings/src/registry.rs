@@ -237,6 +237,10 @@ pub struct SettingMeta {
     /// Sealed settings keep such a value beside their text, where it wins.
     /// A setting that stops identifying anyone needs a move of what is kept.
     pub identifies: Option<bool>,
+    /// Whether the interface keeps the value by itself, such as a place
+    /// something was dragged to, so that the settings editor has no row for
+    /// it. A file may still hold it.
+    pub unlisted: bool,
     /// The scopes at which a non-empty value counts; `None` is every scope.
     pub nonempty_scopes: Option<&'static [Scope]>,
     /// Settings sync.
@@ -361,6 +365,22 @@ pub enum RegistryError {
     },
 }
 
+/// Settings that had another key before, as (former key, key). A settings
+/// file that still says the former one is read as if it said the new one, and
+/// an edit of the setting changes or removes the line where it stands; giving
+/// both is giving the setting twice. A former key gets a warning, but for
+/// those in `STAYS`.
+///
+/// `appearance.focus_border` became `appearance.focus_mark` (D414), and
+/// `features.*` became `labs.*` (D651).
+pub const RENAMED: &[(&str, &str)] = &[
+    ("appearance.focus_border", "appearance.focus_mark"),
+    ("features.bots", "labs.bots"),
+];
+
+/// The former keys that a file may go on using without a warning (D414).
+pub(crate) const STAYS: [&str; 1] = ["appearance.focus_border"];
+
 /// Every registered setting, sorted by key so schemas and listings do not
 /// depend on link order.
 #[derive(Debug, Clone)]
@@ -403,6 +423,15 @@ impl Registry {
         Ok(Self { metas, groups })
     }
 
+    /// A registry of `metas`, which are in the order of their keys, and of no
+    /// group.
+    pub(crate) fn of(metas: &'static [SettingMeta]) -> Self {
+        Self {
+            metas: metas.iter().collect(),
+            groups: Vec::new(),
+        }
+    }
+
     /// Every setting, by key.
     pub fn settings(&self) -> impl Iterator<Item = &'static SettingMeta> + '_ {
         self.metas.iter().copied()
@@ -421,9 +450,46 @@ impl Registry {
             .and_then(|i| self.metas.get(i).copied())
     }
 
-    /// Whether `path` (dot-joined segments) is a registered key or a dotted
-    /// prefix of one. The flat-key normaliser splits a key only this far.
+    /// The setting a file means by `key`: the one with this key, or the one
+    /// that had it before.
+    pub fn named(&self, key: &str) -> Option<&'static SettingMeta> {
+        self.get(key).or_else(|| {
+            self.renamed()
+                .find(|(former, _)| *former == key)
+                .map(|(_, meta)| meta)
+        })
+    }
+
+    /// The registered settings that had another key before, with that key.
+    fn renamed(&self) -> impl Iterator<Item = (&'static str, &'static SettingMeta)> + '_ {
+        RENAMED
+            .iter()
+            .filter_map(|(former, key)| Some((*former, self.get(key)?)))
+    }
+
+    /// The settings whose key, or the one they had before, lies in the group
+    /// `path`.
+    pub fn in_group(&self, path: &str) -> impl Iterator<Item = &'static SettingMeta> + '_ {
+        let group = format!("{path}.");
+        self.settings()
+            .map(|meta| (meta.key, meta))
+            .chain(self.renamed())
+            .filter(move |(key, _)| key.starts_with(&group))
+            .map(|(_, meta)| meta)
+    }
+
+    /// Whether `path` (dot-joined segments) is a registered key, one that a
+    /// registered setting had before, or a dotted prefix of either. The
+    /// flat-key normaliser splits a key only this far.
     pub fn is_key_or_prefix(&self, path: &str) -> bool {
+        if self.renamed().any(|(former, _)| {
+            former == path
+                || former
+                    .strip_prefix(path)
+                    .is_some_and(|rest| rest.starts_with('.'))
+        }) {
+            return true;
+        }
         let start = self.metas.partition_point(|m| m.key < path);
         self.metas.get(start).is_some_and(|m| {
             m.key == path

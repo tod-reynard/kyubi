@@ -50,10 +50,7 @@ impl AccountHandle for Quiet {
 fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
-        crate::keymap::bind_preset(
-            cx,
-            kyubi_settings::groups::Keymap::vim(kyubi_settings::groups::KeymapPreset::Standard),
-        );
+        crate::keymap::bind_preset(cx, kyubi_settings::groups::KeymapPreset::Vim);
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
     super::contract_tests::hold(&workspace, cx);
@@ -72,6 +69,8 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             navigator: kyubi_settings::groups::Navigator::default(),
             space_orders: std::collections::HashMap::new(),
             levels: std::collections::HashMap::new(),
+            ordinary_everyone: std::collections::HashSet::new(),
+            muted_by_level: false,
             homeserver: "https://hs.invalid".to_owned(),
             state: kyubi_matrix::account::actor::AccountState::Syncing,
             rooms: eyeball_im::Vector::new(),
@@ -79,12 +78,21 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             typing: std::collections::HashMap::new(),
             redact_rights: std::collections::HashMap::new(),
             held: std::collections::HashMap::new(),
+            identities: std::collections::HashMap::new(),
             spaces: eyeball_im::Vector::new(),
             strip: eyeball_im::Vector::new(),
+            space_moves: 0,
+            outside_spaces: Vec::new(),
+            order: 0,
             tab_rooms: eyeball_im::Vector::new(),
+            out: Vec::new(),
+            deleted: Vec::new(),
             tab_rooms_for: Some(Tab::Outside),
             space_children: Vec::new(),
+            told: crate::accounts::Told::default(),
             own_profile: None,
+            most_used: Vec::new(),
+            gone: Vec::new(),
             user_id: None,
         };
         for (key, name) in [(1, "general"), (2, "random")] {
@@ -96,6 +104,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
                 name: name.to_owned(),
                 direct: false,
                 highlights: 0,
+                everyone: 0,
                 space: false,
                 encrypted: true,
                 topic: None,
@@ -135,6 +144,7 @@ fn message(key: u64) -> TimelineRow {
         pinned: false,
         face: kyubi_matrix::account::avatars::Face::default(),
         mention: false,
+        everyone: false,
         edited: false,
         reply: None,
         reactions: Vec::new(),

@@ -11,6 +11,8 @@
 # rust-toolchain.toml does not apply, and `cargo kani setup` fetches the
 # prebuilt compiler and the nightly that Kani pins. Actions are pinned by
 # commit SHA; each comment names the tag the SHA was read from.
+# In a new GitHub repository it exists only once a push to master has changed
+# this file (`just github-setup` says which are missing).
 name: kani
 
 on:
@@ -40,7 +42,8 @@ env:
 jobs:
   kani:
     runs-on: ubuntu-26.04
-    timeout-minutes: 150
+    # All of it took 33 minutes on 2026-12-30.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Kani builds every dependency of a crate, build scripts included,

@@ -47,32 +47,16 @@ use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, SpecVersion, TransportNeeds,
 };
 use kyubi_feature_api::host::{self, HostRequest};
-use kyubi_feature_api::keys::KeyBindingSpec;
-use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
-use kyubi_settings::SettingGroup;
+use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec, Layer};
+use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, register_module};
 
-/// The module's ID: it names `features.reporting` and the `reporting::`
+/// The module's ID: it names the `reporting::`
 /// action namespace.
 pub const ID: ModuleId = ModuleId::new("reporting");
 
 /// The module.
 #[derive(Clone, Copy, Debug)]
 pub struct Reporting;
-
-// `features.reporting`: on by default, as reporting is in released spec
-// versions and is basic safety (Maturity `Spec`, features-and-mscs.md,
-// Flag tier).
-feature_flag! {
-    pub static REPORTING_FLAG: reporting {
-        title: "Reporting",
-        description: "Report rooms, users and messages to your homeserver's administrators (MSC4151, MSC4260, MSC4277). When off, nothing offers to report.",
-        default: true,
-        merge: Replace,
-        restricted: false,
-        tags: [],
-        max_scope: Account,
-    }
-}
 
 static INFO: ModuleInfo = ModuleInfo {
     title: "Reporting",
@@ -100,8 +84,6 @@ static GATE: Gate = Gate {
     }],
     room: None,
 };
-
-static SETTINGS: [&SettingGroup; 1] = [&REPORTING_FLAG];
 
 actions!(
     reporting,
@@ -173,7 +155,8 @@ fn register<A: Action>(reg: &mut ActionRegistry, index: usize) {
 }
 
 /// The default bindings (ui-and-keyboard.md, `TimelineEvent`, `Navigator`,
-/// `Members` and `Person`): `space r` then `r` (room), `e` (event) or `u` (user) in
+/// `Members` and `Person`), with Vim's keys alone, for the menus and the
+/// palette report too (D564): `space r` then `r` (room), `e` (event) or `u` (user) in
 /// a timeline, `space r r` for the selected room in the navigator, and
 /// `space r u` for the selected member in a members view and for the person
 /// a person view shows.
@@ -190,12 +173,19 @@ static BINDINGS: [KeyBindingSpec; 6] = [
     ),
 ];
 
+/// Their lead, for the which-key overlay.
+static KEY_GROUPS: [KeyGroupSpec; 1] = [KeyGroupSpec {
+    keystrokes: "space r",
+    name: "Report",
+}];
+
 const fn bind(
     context: &'static str,
     keystrokes: &'static str,
     action: &'static str,
 ) -> KeyBindingSpec {
     KeyBindingSpec {
+        layer: Layer::Vim,
         context,
         keystrokes,
         action,
@@ -226,8 +216,8 @@ impl FeatureModule for Reporting {
         &BINDINGS
     }
 
-    fn settings(&self) -> &'static [&'static SettingGroup] {
-        &SETTINGS
+    fn key_groups(&self) -> &'static [KeyGroupSpec] {
+        &KEY_GROUPS
     }
 }
 

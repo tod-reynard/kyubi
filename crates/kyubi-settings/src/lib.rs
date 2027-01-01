@@ -20,24 +20,33 @@ pub mod accounts;
 pub mod check;
 pub mod convert;
 pub mod edit;
+pub mod edit_dir;
 pub mod groups;
+pub mod here;
 pub mod jsonc;
+pub mod keymap;
+pub mod look;
+mod old_keys;
+pub mod profiles;
 pub mod read;
+pub mod reformat;
 mod registry;
 pub mod rooms;
 pub mod schema;
 pub mod shape;
 pub mod store;
 pub mod text;
+pub mod theme;
 pub mod toml;
 pub mod tree;
+pub mod watch;
 pub mod write;
 pub mod yaml;
 
 pub use kyubi_settings_macros::{SafeOrder, Setting};
 pub use registry::{
-    Deprecation, Effect, GroupRef, MergeKind, Registry, RegistryError, SafeOrder, SafeOrderDecl,
-    Scope, Setting, SettingGroup, SettingMeta, Storage, SyncMode, Tag, ValueError,
+    Deprecation, Effect, GroupRef, MergeKind, RENAMED, Registry, RegistryError, SafeOrder,
+    SafeOrderDecl, Scope, Setting, SettingGroup, SettingMeta, Storage, SyncMode, Tag, ValueError,
 };
 
 use vstd::prelude::*;
@@ -53,8 +62,6 @@ mod trusted;
 } // verus!
 
 use kyubi_core as _;
-use notify as _;
-use notify_debouncer_full as _;
 use tracing as _;
 
 /// What `#[derive(Setting)]` expands to. Not API.

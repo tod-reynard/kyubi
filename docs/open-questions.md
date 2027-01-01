@@ -322,6 +322,8 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q105. Post-quantum key exchange.**
   *Answered by the user, 2026-11-29:* no. Kyubi keeps exactly the TLS
   behaviour of matrix-sdk's default feature set (D23).
+  *Answered anew by the user, 2026-12-23:* yes, first by default, with a
+  setting. Recorded as D720.
 
 - **Q106. HEIC and AVIF attachments.** Which decoder, if any:
   `libheif-rs` (C, LGPL), dav1d through `image`'s `avif-native`, the
@@ -334,6 +336,8 @@ document in brackets at the end of an entry is the one that raised it.
   or for a `tor` or `tor-external` account while
   [Q107](#settled-by-a-test-or-prototype) is open, the image is offered
   as a plain file after the review panel. Recorded as D51.
+  *Since 2026-12-26* kyubi runs no ffmpeg of the user's (D852), and the
+  libraries it brings do this in a confined process (D856).
 
 - **Q110. Which GPL and AGPL GPUI code to adopt.**
   *Answered by the user, 2026-11-29:* option A, staying on D2 and
@@ -964,8 +968,11 @@ document in brackets at the end of an entry is the one that raised it.
   configuration.md]
 
   *Answered by the user, 2026-12-06:* the flag stays an ordinary module
-  flag, as built. Since 2026-12-23 it goes no narrower than an account
-  ([D650](architecture.md#decision-records)).
+  flag, as built.
+
+  *Answered anew by the user, 2026-12-26:* no feature that is finished
+  has a switch, so reporting has none
+  ([D651](architecture.md#decision-records)).
 
 - **Q152. Where does an event that is not loaded open?** Jumping from a
   pinned-events list entry, or from an "in thread" link, to an event the
@@ -1181,10 +1188,16 @@ document in brackets at the end of an entry is the one that raised it.
   and a root kyubi set up itself is sound, since `set_owner_only`
   applies inheritance to what is already there.
 
-  *Answered by the user, 2026-12-23*
-  ([D825](architecture.md#decision-records)): yes, the check refuses an
-  owner who is neither the user kyubi runs as nor root. What was added
-  to this question on 2026-12-19 stays open.
+  *Answered 2026-12-23*: the user said that the check refuses an owner
+  who is neither the user kyubi runs as nor root
+  ([D825](architecture.md#decision-records)), and the plan they accepted
+  says the rest ([D633](architecture.md#decision-records)). A folder of
+  another user is refused; the user's own side is the user, root or
+  SYSTEM, and Administrators. On Windows the entries must pass on to new
+  files too. What others may reach is first closed to them, and kyubi
+  refuses only what stays writable for them. Files that carry entries of
+  their own are not looked at one by one: closing the folder gives the
+  files already in it the folder's entries.
 
 - **Q160. Which media loads without a click outside a joined room, and
   from other servers?**
@@ -1410,15 +1423,15 @@ document in brackets at the end of an entry is the one that raised it.
   `code_background` or a token a design language adds (text on
   `accent`): should any of them be? ([Q117](#for-the-user) is now
   answered by D91 and D98, with canonical theme values in
-  [docs/design/themes/](design/themes/), so this question now settles
-  the validator's pair table on its own.) *Changed by D140, 2026-12-21:*
-  a theme has no account colours, so the indicators held to 3:1 are
-  `focus_ring`, `border` and `accent` alone. Since then nothing the
-  validator runs at load holds a colour that marks an account: a theme's
-  `hashed_colors` anchors are checked against the surfaces only for the
-  built-in themes, by a test. Should the validator hold a theme file's
-  anchors to a ratio on the four surfaces too? [verification.md,
-  ui-and-keyboard.md]
+  [Kyubi's theme file](../crates/kyubi-ui/assets/themes/kyubi/theme.toml),
+  so this question now settles the validator's pair table on its own.)
+  *Changed by D140, 2026-12-21:* a theme has no account colours, so the
+  indicators held to 3:1 are `focus_ring`, `border` and `accent` alone.
+  Since then nothing the validator runs at load holds a colour that
+  marks an account: a theme's `hashed_colors` anchors are checked
+  against the surfaces only for the built-in themes, by a test. Should
+  the validator hold a theme file's anchors to a ratio on the four
+  surfaces too? [verification.md, ui-and-keyboard.md]
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): the pairs and ratios stand
@@ -1643,6 +1656,14 @@ document in brackets at the end of an entry is the one that raised it.
   bindings in every preset, as built. A module that wants chords for
   `standard` can add them.
 
+  *Answered by the user, 2026-12-25*
+  ([D564](architecture.md#decision-records)), which replaces that: the
+  modules' `space` sequences belong to the Vim keys alone, and the
+  actions that need a key without them get one. The modules' other bare
+  keys stay in both presets. *Answered further, 2026-12-26*
+  ([D568](architecture.md#decision-records)): `standard` has no bare key
+  of a module either.
+
 - **Q203. Do the `ctrl-w` window commands stay in the `standard`
   preset?** D50 gives `standard` no `space`-led sequences, because a
   leader chord would bring back multi-stroke sequences in a preset meant
@@ -1656,6 +1677,9 @@ document in brackets at the end of an entry is the one that raised it.
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): they stay in both presets.
+  *Answered by the user, 2026-12-26*
+  ([D568](architecture.md#decision-records)): `ctrl-w` closes the tab in
+  `standard`, as in a browser, and leads nothing there.
 
 - **Q206. How does the members view show a room's other memberships?**
   The design names the view and its order (Q178), not how joined,
@@ -1957,6 +1981,17 @@ document in brackets at the end of an entry is the one that raised it.
   ([D821](architecture.md#decision-records)): every account kyubi holds,
   not only the profile's. Parts (2) to (4) stay open.
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): for (2), kyubi refuses
+  while the user ID of any account it holds cannot be read, and says
+  that an account is locked. It reads the user ID of every account it
+  can, started or not, so that only a locked one has this effect. For
+  (3), confirmed. For (4), nothing sent is changed, since the
+  [specification](https://spec.matrix.org/latest/appendices/#server-name)
+  treats server names case-sensitively (read 2026-12-23), but this one
+  comparison takes both server names in lower case, so that another
+  spelling of an own account is refused as well.
+
 - **Q259. What does kyubi do with a verification request that comes from
   another of the user's own accounts?** The room that carries it exists
   already, so both homeservers have seen the link. As specified, the
@@ -2208,6 +2243,10 @@ document in brackets at the end of an entry is the one that raised it.
   settings are read, and (7) is read as the `m.room.name` alone, so a
   direct room without a name is not named. The seven readings are still
   the owner's to confirm.
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the seven readings stay as
+  built.
 
 - **Q266. Should a room ID with a domain end at a space in logs too?**
   The answer to Q114 ends the span of an opaque room or event ID at the
@@ -2570,7 +2609,9 @@ document in brackets at the end of an entry is the one that raised it.
   metadata is removed through it. Until that is built, a video is
   offered as it is after the review, as now. Whether HEIC and AVIF leave
   D52's temporary file the same way is for the record that chooses the
-  library.
+  library. *Since 2026-12-26* they do
+  ([D856](architecture.md#decision-records)), and the user's ffmpeg is
+  gone.
 
 - **Q305. A transparent pixel of a re-encoded image: is "any alpha below
   the greatest, in the pixels as written" the meaning wanted, and should
@@ -2681,6 +2722,19 @@ document in brackets at the end of an entry is the one that raised it.
   ([D840](architecture.md#decision-records)): the rules stand as built
   ([D391](architecture.md#decision-records)). There is no delay before
   the first fetch.
+
+  *Amended by recommendation, 2026-12-26, open to change*
+  ([D773](architecture.md#decision-records)): (3) once the backup has
+  answered that it has no key, the session is not asked for again for an
+  hour, and then at the next sight of any of its rows; (6) a named
+  action asks for a message's key by hand, under either value of the
+  setting. The rest stands. KS-42 is specified again for it, with
+  readings 13 to 18 of its section; the ones to look at: (13) when the
+  one request after the hour fails, the next report of a message tries
+  again, and (17) "shown" is what an open timeline reports, so after the
+  hour a change of a message's row, such as another member's read
+  receipt, can ask too, and so can another account of the profile that
+  starts, which has the open timelines report their messages again.
 
 - **Q310. An onion homeserver written with a trailing dot: refuse it,
   strip the dot, or refuse it under `tor-external` alone?** NP-1 and the
@@ -3247,6 +3301,10 @@ document in brackets at the end of an entry is the one that raised it.
   adding extensions to the list does not. The rule may need to be over
   the type rather than over a list of endings.
 
+  *(d) has an answer for now (2026-12-26,
+  [D856](architecture.md#decision-records)), chosen without the owner:*
+  it asks.
+
   *(a) and (b) have an answer for now (2026-12-22,
   [D300](architecture.md#decision-records)), chosen without the owner:*
   a name keeps an extension its sniffed type is known by, a type kyubi
@@ -3557,6 +3615,12 @@ document in brackets at the end of an entry is the one that raised it.
   first (changed 2026-12-19). Still open: the shifted chords on Linux
   and macOS with non-US layouts, and AZERTY on Windows.
 
+  *Changed by the user, 2026-12-23:* `alt` and a digit chooses a tab,
+  and rooms take `alt-shift` and a digit, on macOS `ctrl-alt`
+  ([D860](architecture.md#decision-records)). What is still open now
+  touches the rooms' chords on Linux and Windows, and no longer the
+  tabs' nor macOS.
+
 - **Q345. A subspace's chevron in the room tree.** The chevron (12 px
   and a 7 px gap) stands before a subspace's avatar, while each level of
   depth indents by 14 px, so a subspace's avatar sits 19 px right of a
@@ -3732,8 +3796,10 @@ document in brackets at the end of an entry is the one that raised it.
   example, so that nothing has to be installed beside it. It should also
   play rare codecs and damaged files. The video is streamed in memory,
   and no part of it is written to disk unencrypted. Seeking to any place
-  without the whole download is wanted if it can be had. The library is
-  not chosen yet; the record that chooses it follows with the work.
+  without the whole download is wanted if it can be had. On 2026-12-25
+  the user chose FFmpeg's libraries over libmpv
+  ([D851](architecture.md#decision-records);
+  [plan](plans/video-playback.md)).
 
 - **Q355. Preview limits.** The largest encrypted file kyubi downloads
   whole to make a preview without a click (when the sender gave no
@@ -3741,6 +3807,13 @@ document in brackets at the end of an entry is the one that raised it.
   for decoded images; and whether animated images play on hover or
   selection only, or always. [plans/media.md, Image previews; Memory and
   threads]
+
+  *The part on animated images answered 2026-12-23
+  ([D750, D751](architecture.md#decision-records)):* the owner chose
+  that they play under the pointer by default, with a setting for always
+  and never, and always in the media viewer. The limits are open still.
+  They hold for the file of any image, sticker or custom emoji that is
+  to play, encrypted or not, whose size the event may not say.
 
   *Proposed 2026-12-21, not answered:* the core's spec of image previews
   ([verification.md §82](verification.md#82-image-previews)) takes 8 MiB
@@ -4140,7 +4213,12 @@ document in brackets at the end of an entry is the one that raised it.
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): readings 33 and 39 stay.
-  An untouched room fills the screen and loads ten rows more.
+  An untouched room fills the screen and loads ten rows more. Since
+  2026-12-26 ([D1030](architecture.md#decision-records)) changes of the
+  room are rows the selection rests on, so they count too, a folded run
+  once and a hidden change not at all. A room whose changes all fold or
+  are hidden still loads until ten such rows stand or its start is
+  reached.
 
 - **Q372. Are the readings of a stop and of a Tor outage right?** The
   one-time audit found that a pause was lost to the stop of the
@@ -4671,6 +4749,11 @@ document in brackets at the end of an entry is the one that raised it.
   proposed): the notification's rule holds back every event that came
   encrypted, whatever the room's state (NT-11). (b) is open.
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): for (b) the same. No
+  preview is requested for a link in an event that came encrypted,
+  whatever the room's state.
+
 - **Q386. Does `network.direct.ipv4_only` reach what the operating
   system and the browser fetch?** (Raised 2026-12-19 by Fable's second
   look, [HS-13](audits/2026-12-19-fable-second-look/HS-13.md), HS13-2;
@@ -5072,7 +5155,7 @@ document in brackets at the end of an entry is the one that raised it.
   recommendation was plain text in the first version. *Answered by the
   user, 2026-12-21 ([D132](architecture.md#decision-records)):* mentions
   stay mentions, and `@room` too, in every target; push rules notify
-  only members.
+  only members. Built on 2026-12-23 (D236).
 
 - **Q408. How far apart do a broadcast's accounts send?** (Raised
   2026-12-21, [plans/multi-room-send.md](plans/multi-room-send.md); D11,
@@ -5125,6 +5208,10 @@ document in brackets at the end of an entry is the one that raised it.
   the two constants of `kyubi-core::text_file` and its lemma in values.
   Are these the values? [verification.md, §124]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the sizes stay, 256 KiB
+  and 4 MiB.
+
 - **Q861. Are the joiners and the variation selectors named in a text
   file?** (Raised 2026-12-23 with the specification of
   [D570](architecture.md#decision-records).) A text file names what
@@ -5147,6 +5234,9 @@ document in brackets at the end of an entry is the one that raised it.
   Persian, emoji and names stay as they are; a single selector after
   each of many Chinese characters or emoji stays hidden. Or (c) all are
   named. Recommended: (b). [verification.md, §124]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (b), as built.
 
 - **Q420. How are one room's settings stored?** (Raised 2026-12-21,
   [plans/settings-scopes.md](plans/settings-scopes.md#options).) Sealed
@@ -5284,7 +5374,9 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered by the user, 2026-12-22:* D99's rules stay, with one change:
   a click on a room in the navigator focuses that room's composer. A
   click on a message still goes to the rows, and writing still keeps a
-  preview. Recorded in D200.
+  preview. Recorded in D200. *Added by the user, 2026-12-25*
+  ([D960](architecture.md#decision-records)): a setting with which
+  writing does not keep a preview, off by default.
 
 - **Q501. Are the gaps for mouse-only use part of M6?** (Raised
   2026-12-22, [D200](architecture.md#decision-records).) M6 is the first
@@ -5372,6 +5464,10 @@ document in brackets at the end of an entry is the one that raised it.
   until somebody asks for one, since the homeserver already learns which
   rooms are open and what is read to the end. Built without it.
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): no setting until somebody
+  asks for one.
+
 - **Q470. A line above the unread messages.** matrix-sdk-ui can put a
   read marker among a timeline's rows, and since D185 it does, because
   one switch turns on both it and the receipts. It stands after the
@@ -5386,8 +5482,11 @@ document in brackets at the end of an entry is the one that raised it.
   the room was opened, and send nothing? Recommended: the second, which
   adds nothing to the wire. *Built in part, 2026-12-22:* `g u` jumps to
   the first message after where the receipt stood when the room last
-  came into focus, and sends nothing. The line itself is still for the
-  owner. [ui-and-keyboard.md, The timeline]
+  came into focus, and sends nothing. *Answered 2026-12-23* by the
+  owner's request that rooms open at the unread mark, read as the
+  recommendation: a line of kyubi's own, from where its receipt stood,
+  and nothing sent ([D520](architecture.md#decision-records)).
+  [ui-and-keyboard.md, The timeline]
 
 - **Q740. Blocking one device of a person.** Other clients can keep a
   single device of a person from reading what one sends. matrix-sdk
@@ -5404,7 +5503,10 @@ document in brackets at the end of an entry is the one that raised it.
   `[patch.crates-io]` entry, which needs a D-record). The recommendation
   is (a), and (b) if it takes long: a button that promises to stop a
   device from reading must always do so. [accounts-and-crypto.md,
-  ui-and-keyboard.md]
+  ui-and-keyboard.md] *Answered 2026-12-23 by the owner and
+  [D444](architecture.md#decision-records):* (c), the button is built
+  and matrix-sdk-crypto is patched so that a block holds under every
+  value.
 
 - **Q620. What does kyubi do about poll events it cannot read?** A
   poll's back-fill may meet events that do not decrypt, and one of them
@@ -5448,7 +5550,12 @@ document in brackets at the end of an entry is the one that raised it.
   Keeping them would mean one more sealed value in each account's store,
   holding message text or the event's place. Recommended: leave it in
   memory, and look for the mentions of an unread room in the event cache
-  instead, which already holds them. [ui-and-keyboard.md]
+  instead, which already holds them. [ui-and-keyboard.md] *Answered
+  2026-12-23 by [D433 and D434](architecture.md#decision-records), for
+  the owner's wish that the inbox lists the messages and not just the
+  rooms:* nothing is kept, and after a start the messages that wait are
+  looked up in the event cache, and where it does not reach back to the
+  account's receipt, on the homeserver.
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): in memory only, as
@@ -5533,6 +5640,9 @@ document in brackets at the end of an entry is the one that raised it.
   ([D504](architecture.md#decision-records)). Recommended: keep it.
   [configuration.md]
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): keep it.
+
 - **Q791. Should a room's level reach the user's other clients?**
   (Raised 2026-12-23 with [D500](architecture.md#decision-records).) As
   built, a level holds in kyubi alone and the homeserver is told
@@ -5541,6 +5651,10 @@ document in brackets at the end of an entry is the one that raised it.
   profile's level still would not reach the phone, and two places could
   disagree. Recommended: leave it until it is missed.
   [accounts-and-crypto.md]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): levels stay in kyubi, and
+  the homeserver is told nothing.
 
 - **Q580. Does an invitation raise a notification?** (Raised 2026-12-22
   with [D280](architecture.md#decision-records).) The core's NT-14
@@ -5641,6 +5755,10 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): (a), as built.
 
+  *Overtaken, 2026-12-25* ([D615](architecture.md#decision-records)): a
+  thread makes a split only beside the centre's one tab group, where it
+  always fits, so the question no longer arises.
+
 - **Q632. Which tab is active after a merge?** (Raised 2026-12-22 by the
   [one-time audit](audits/2026-12-16-core-specs/L1.md), L1-12.)
   `merge(group, into)` moves all of `group`'s tabs after `into`'s active
@@ -5721,6 +5839,33 @@ document in brackets at the end of an entry is the one that raised it.
   ([D840](architecture.md#decision-records)): (a), as built. The offer
   of (c) is made only if the fault is ever seen.
 
+- **Q921. What should lock Kyubi by itself?** (Raised 2026-12-23,
+  [D636](architecture.md#decision-records).) A locked kyubi receives no
+  message and shows no notification until the passphrase is typed. Built
+  so: once a passphrase is set, the machine going to sleep locks it, and
+  neither the system's own lock nor a time without a key or click does
+  until the user turns it on. Or: (b) both are on as well, the time at
+  15 minutes, as in most password managers, for the price of silence
+  whenever nobody sits there. Or: (c) nothing locks by itself.
+  Recommended: as built.
+
+- **Q871. What does `hash` name a file that is sent unchanged?** (Raised
+  2026-12-23 while [D583](architecture.md#decision-records) was
+  specified.) The hash is of the bytes that are sent, so that nobody who
+  holds the user's original can tell by the name that this is it. A PDF,
+  an archive, a text or a video without ffmpeg is sent as it is, and so
+  is everything while `privacy.attachments.strip` is off. Its name is
+  then the beginning of the hash of the original file. (a) Leave it, and
+  have the review dialog say so for such a file. (b) Give such a file a
+  random name instead, which breaks the promise that one file has one
+  name. Whoever can open the file can compare it with the original in
+  either case; the name matters only to someone who sees it without the
+  file. Recommended: (a).
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a), the name stays the
+  beginning of the hash, and the review dialog says so for such a file.
+  [verification.md §17](verification.md#17-attachment-decisions)
+
 - **Q560. A long run of one person's messages.** Since
   [D264](architecture.md#decision-records) a message that follows one of
   the same person within five minutes has no name of its own. Each is
@@ -5736,6 +5881,478 @@ document in brackets at the end of an entry is the one that raised it.
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): neither, for now.
+
+- **Q1160. How is somebody verified again whose verified identity
+  changed?** (Raised 2026-12-25 by the specification of component 155.)
+  The notice about a *broken* or a *lapsed* person offers to verify them
+  again
+  ([accounts-and-crypto.md](accounts-and-crypto.md#when-somebodys-identity-changes)).
+  matrix-sdk 0.20.1 sends the request, and each later step, into the
+  direct room with `Room::send` *[source]*
+  (`encryption/identities/users.rs`, `encryption/mod.rs`). In an
+  encrypted room that shares the room key first, and under
+  `cross-signed-devices`, the default, sharing fails with
+  `VerifiedUserChangedIdentity` for exactly these people *[source]*
+  (`share_strategy.rs`). So the request cannot go out
+  *[inferred from the source, not tried]*, nor can this account answer
+  one of theirs. Under the two other values of `encryption.send_to` it
+  goes out. The ways: (a) say so at the button, and have the user go on
+  without the verification first and verify then; (b) take the
+  verification back as the request is made, and let kyubi itself hold
+  the room back until the verification is through or the user goes on
+  without, which has to be stored; (c) take it back as the request is
+  made and hold nothing back meanwhile, which drops the protection of
+  D871 if the verification is never finished; (d) have matrix-sdk let
+  the events of a verification through. *Recommendation:* (a) now, since
+  it says what happens, and (b) if it proves a nuisance. A test against
+  the test homeserver settles first whether the request fails as read.
+  *Decided by recommendation, 2026-12-25, open to change:* (b)
+  ([D873](architecture.md#decision-records)). (a) would make the way
+  that protects the user the one that first drops the protection.
+
+- **Q1190. Does a browser chosen for an account still count after the
+  account moves to Tor?** (Raised 2026-12-25 by the specification of
+  component 158, [D900](architecture.md#decision-records).) "Don't ask
+  again" can set a browser for one account. If that account connects
+  directly then, the panel warns of nothing. When the account is moved
+  to Tor later (D541), or `network.require_tor` is turned on, D900 lets
+  the choice count, since it was made for that account: a click opens
+  the site in that browser outside Tor, and the user was never told.
+  Built so, and changed if answered otherwise: (a) the choice counts.
+  Or: (b) it counts only while a link leaves no more behind than when it
+  was made, and else a click asks once more, with the warning; Kyubi
+  keeps with the choice what the panel warned of. Or: (c) changing the
+  connection says that links of this account open in that browser, and
+  offers to ask again. Recommended: (b), since it is the informed
+  consent the owner asked for, at the price of one more question. The
+  core needs no change for it: the shell says `own` only while it holds.
+  [verification.md, Which browser a link opens in] *Settled as proposed,
+  2026-12-25, by [D902](architecture.md#decision-records):* (b), with
+  the consent as a setting of its own, `links.leave_unasked`, which the
+  core is given in place of `own`.
+
+- **Q1191. Does a browser chosen for an account count while its
+  connection is not known?** (Raised 2026-12-25 by the same work.) The
+  connection is not known while the account changes it (D541) and where
+  the settings cannot be read. D900 lets a choice for the account count
+  wherever the panel would warn. Built so, and changed if answered
+  otherwise: (a) a click asks, and only Tor Browser opens at once. Or:
+  (b) the choice counts there too, as D900 says. Recommended: (a), since
+  D541 opens no browser then, it lasts a moment, and the panel still
+  opens the link in any browser. [verification.md, Which browser a link
+  opens in] *Settled as proposed, 2026-12-25, by
+  [D902](architecture.md#decision-records):* a connection that is not
+  known counts as Tor, so a click asks unless the user consented to
+  leaving Tor.
+
+- **Q1200. How should avatars that take the theme's colours work?**
+  (Raised 2026-12-25 with the [plan](plans/svg-avatars.md).) Four
+  choices shape both kyubi and the draft of the Matrix proposal. (a)
+  What may be recoloured: the whole shape in one colour, or parts of the
+  SVG that name theme colours. (b) Which colour fills it: the room's
+  identity colour, or one for all rooms, as in Sable. (c) Who can have
+  one: rooms and spaces, or people too. (d) Whether SVG is worth its
+  risk, or a PNG with a flag "fill my shape" is enough. **Recommended:**
+  the whole shape, since one colour always has contrast and needs no
+  names every client agrees on; the room's colour, which keeps rooms
+  apart; rooms and spaces only; and SVG, read in the confined process,
+  because it is sharp at every size and Sable's rooms have it already.
+
+- **Q1170. What is drawn when a security mark cannot be made readable?**
+  (Raised 2026-12-25 with component 156,
+  [D882, D883](architecture.md#decision-records).) Where no mix of the
+  mark's colour with white or black has the contrast, D883 lets the
+  caller draw the theme's text colour. Nothing makes that colour
+  readable: a theme whose text lacks contrast is only told so, and still
+  loads. So a theme with one dark grey and one light grey surface
+  (`#404040` and `#aaaaaa` at 3:1) and text in the colour of one of them
+  could hide a lock or a warning, which D882 is there to prevent. Nor
+  does a record say which ratio a mark needs. (a) Ask for each surface
+  by itself and not for all at once: for one background 3:1 and 4.5:1
+  can always be reached (stated as part of TV-8), so the case never
+  arises for a mark. Or: (b) draw white or black there, whichever has
+  the greater contrast. Or: (c) keep the text colour. Recommended: (a)
+  for security marks, at 3:1, and 7:1 in high contrast with (b) where
+  even that is out of reach. [verification.md, Theme lookup]
+  *Settled 2026-12-25 by [D885](architecture.md#decision-records):* (a),
+  at 4.5:1, and in high contrast at 7:1 or, out of its reach, 4.5:1.
+
+- **Q1171. Does a theme that extends Kyubi's hide the chosen theme?**
+  (Raised 2026-12-25 with component 156,
+  [D881](architecture.md#decision-records).) The user chooses Nord and
+  takes the text from Aizome. Aizome says `extends = "kyubi"`, as the
+  plan's example does, and sets only the interface's font. By D881 the
+  other fonts then come from Kyubi's own theme and not from Nord, since
+  what Aizome extends comes before the chosen theme, and Kyubi's theme
+  sets everything. If Aizome extended nothing they would come from Nord,
+  though the two themes look alike when chosen alone. (a) Keep it, and
+  have the bundled themes and the example extend nothing where they mean
+  Kyubi's theme, which every look ends in anyway. Or: (b) leave Kyubi's
+  own theme out of the chain of the theme a part is taken from. Built as
+  D881 says. Recommended: (a). [verification.md, Theme lookup]
+  *Settled 2026-12-25 by [D885](architecture.md#decision-records):* (a).
+
+- **Q1172. What is a security mark drawn on where the window is
+  see-through?** (Raised 2026-12-25 with component 156,
+  [D884, D885](architecture.md#decision-records).) D885 makes a mark
+  readable on the one surface it is drawn on, and that needs a surface
+  with one colour. In a see-through navigator or status bar, what lies
+  behind the window shines through, and no colour is sure to be seen on
+  it. A theme asks for the see-through window, so a stranger's theme
+  could bring this about. (a) Give each mark in a see-through part a
+  small solid ground of its own, painted in the theme's surface colour
+  without its opacity, and ask for that colour. Or: (b) ask `readable`
+  for 4.5:1 on black and on white together, as the plan does for text,
+  which leaves nearly only one middle brightness, so that the three
+  marks look much alike, and draw a solid ground where it answers that
+  there is none. Recommended: (a). Needed only when see-through windows
+  are built; until then every surface is solid. [verification.md, Theme
+  lookup]
+  *Settled 2026-12-26 by [D1000](architecture.md#decision-records):* a
+  mark is moved on until it is read over everything that can be behind
+  it, which nearly always works since the text there is covered for the
+  same contrast, and gets the small ground of (a) where no colour is.
+
+- **Q971. How do the bottom dock's tabs and the status bar's buttons fit
+  together?** (Raised 2026-12-26 by the owner.) The inbox, the log and
+  the tasks each appear twice, as a tab of the bottom dock and as a
+  button in the [status bar](ui-and-keyboard.md#the-status-bar), and in
+  different orders: the inbox is first among the tabs, and the last of
+  the buttons, which stand at the right. The name of the focused view,
+  at the left end, wants an end of the bar too. The two models behind
+  this differ: VS Code has tabs in its panel and few buttons, Zed has
+  buttons and no tabs. (a) Buttons only: the dock has no tab bar while
+  it holds nothing but built-in views. Or: (b) tabs only: the status bar
+  shows the counts and is no second way in. Or: (c) both, in one order
+  and lined up. Recommended: (a). The owner decided on 2026-12-26 to
+  keep both as they are for now, so nothing waits for the answer.
+
+- **Q970. Is a screen reader told that something slow is done?** (Raised
+  2026-12-23, while D680 was specified.)
+  [D680](architecture.md#decision-records) says that the end of a listed
+  task is said once. That covers a command on many people, and also an
+  image that took more than five seconds and has loaded, or a file that
+  was fetched. Built so, as D680 proposes since, and changed if answered
+  otherwise: (a) the end of an image, a file or an act on one person is
+  said when it failed, and not when it is done, since the picture, the
+  saved file or the person's new state is then there to be read. Or: (b)
+  both are said. Recommended: (a), so that a page of slow pictures does
+  not talk over what is being read.
+  [verification.md, Background tasks](verification.md#138-background-tasks)
+
+- **Q960. Remembering a choice about long messages where something wins
+  over the room.** (Raised 2026-12-23 by the specification of component
+  135.) A choice remembered from the question of
+  [D670](architecture.md#decision-records) is written where the value
+  that holds now comes from, and at the narrowest into the room's plain
+  value. In the [layer order](configuration.md#layer-order) three things
+  still win over that: a condition block of the room's own table, the
+  session, and a policy file. Written there, the choice would change
+  nothing and the next long message would ask again. And where the
+  setting could not be read, nobody knows which scope decides. Built so,
+  as D670 proposes, and changed if answered otherwise: (a) the question
+  has no *Remember my choice* in these cases; the core's `keep_in` says
+  so (`Decides::Stronger`). Or: (b) it is offered, and written into the
+  room all the same. Recommended: (a), since a promise that does nothing
+  is worse than none. [verification.md §135]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a), as built.
+
+- **Q1320. Should kyubi hold other protocols, and in which shape?**
+  (Raised 2026-12-26.) (a) Each protocol is an app of its own inside
+  kyubi's window, which shares the shell and no chat model. (b) Separate
+  programs on shared crates. (c) No other protocol; the documentation
+  names good clients and bridges. Recommended: (a), begun after the
+  first release, with one IRC channel in one panel as the first real
+  step and a decision after it whether to go on. (a) and (b) need the
+  same split of the shell, so (a) leaves (b) open. The cost that stays
+  is upkeep. [plans/protocol-apps.md, D1140]
+
+- **Q1321. Which protocols?** (Raised 2026-12-26.) Recommended: IRC
+  first, since free-software projects use it, a client for it is small,
+  and it is unlike Matrix enough to test the split. The second is chosen
+  when IRC is in use. Delta Chat leads today. XMPP waits for an OMEMO
+  library in Rust (Q1327), Nostr for its encrypted groups (Marmot) to
+  stay compatible, SimpleX for a helper program on all three systems.
+  [plans/protocol-apps.md, The second protocol]
+
+- **Q1322. May one profile hold accounts of several protocols?** (Raised
+  2026-12-26.) Accounts of one profile may be linked by their use
+  (D134), and people in an IRC channel often see the address one
+  connects from. Recommended: yes, since one window for both is the
+  point. The dialog that adds the account says what links them and
+  offers a new profile. [plans/protocol-apps.md, Security]
+
+- **Q1323. How is plain text kept apart from encrypted text?** (Raised
+  2026-12-26.) Recommended: a composer whose messages aren't encrypted
+  says so in words in its frame, and text copied in one app asks before
+  it is pasted or forwarded into another, as D351 asks between accounts.
+  Should an unencrypted Matrix room get the same words? Recommended:
+  yes. [plans/protocol-apps.md, Security]
+
+- **Q1324. Does kyubi keep the history of IRC channels on disk?**
+  (Raised 2026-12-26.) Most networks keep none, so without it a restart
+  empties every channel. Recommended: yes, in the account's sealed
+  store, for 90 days, to be changed or turned off for each account.
+  [plans/protocol-apps.md, The IRC app]
+
+- **Q1325. Does each protocol run in a process of its own?** (Raised
+  2026-12-26.) Recommended: a protocol whose parser is in the verified
+  core runs in kyubi's process; a foreign core (chatmail, SimpleX,
+  anything in C) runs in its own, and only state crosses the border.
+  [plans/protocol-apps.md, The seam]
+
+- **Q1326. Is the space rail shared by all protocols, or Matrix's own?**
+  (Raised 2026-12-26.) Recommended: shared, as a rail of groups that an
+  account may have: spaces on Matrix, networks on IRC behind a bouncer,
+  relays on Nostr. How spaces nest, what they hand down to settings,
+  their messages and their editing go to the Matrix app. An account
+  without groups keeps the rail with *Rooms* and *Direct messages*.
+  [plans/protocol-apps.md, The navigator and the rail]
+
+- **Q1327. Does kyubi write an OMEMO library with its rules proved in
+  Verus?** (Raised 2026-12-26.) Recommended: yes if XMPP is wanted, and
+  not before the IRC app is in use. OMEMO's own layer (devices, trust,
+  one-time keys, the text's encryption) comes first, since it is needed
+  on any base. Whether `libsignal` can carry the sessions below it is
+  tested before kyubi writes a ratchet. Primitives come from other
+  projects, and an outside review comes before anybody relies on it.
+  [plans/protocol-apps.md, An OMEMO library of kyubi's own]
+
+- **Q880. When has an `on-demand` account been left?** (Raised
+  2026-12-23 with component 146.) D595 pauses it so many minutes after
+  the user last turned to it, and not while one of its panels has the
+  focus. The specification counts from the last moment one of its panels
+  had the focus. Does a panel still have it while another application is
+  in front, or the screen is locked? If so, an account whose panel was
+  in front when the user walked away never pauses, which is the case the
+  setting is for. Recommended: a panel counts as focused only while
+  kyubi's window has the system's focus. The core takes either answer.
+  [verification.md, 146] *Answered 2026-12-23 as recommended (proposed),
+  in [D595](architecture.md#decision-records).*
+
+- **Q881. Does the random wait also follow a disconnect by hand?**
+  (Raised 2026-12-23 with component 146.) D596 begins the wait after the
+  user's yes to the question. A user who first disconnects one profile
+  of a group and then picks the other is asked nothing, and the two
+  could follow each other within a second. The specification lets the
+  wait follow every ending, however it came, and *Connect now* leaves it
+  out as always. Recommended: as specified. [verification.md, 146]
+  *Answered 2026-12-23 as recommended (proposed), in
+  [D596](architecture.md#decision-records).*
+
+- **Q1100. Offers of older messages that nobody sees.** (Raised
+  2026-12-26 by the specification of component 186.) Somebody can send
+  the account the keys of a room before the account has joined it,
+  before Kyubi knows of their own joining, or from a device they have
+  not signed yet. Such a bundle may not be shown yet, but it can become
+  one that may. If it counts against the same small limits as what is
+  shown, a person nobody sees can fill them, and a real offer is dropped
+  without a word. Choose: (a) an offer never pushes out another
+  person's, whether it is shown or not; (b) an offer that may be shown
+  takes the place of the oldest that may not; or (c) what is remembered
+  and what is shown are apart: everything is remembered up to a large
+  limit, and what a room shows is worked out anew each time from what
+  may be shown then. Recommended: (c). [verification.md §186]
+
+  *Decided by recommendation, 2026-12-26, open to change*
+  ([D840](architecture.md#decision-records)), in
+  [D1101](architecture.md#decision-records): (c). One bundle per person
+  and room is remembered, the newest, 128 per person and 512 per
+  account, whether or not the account is in the room. A room shows the 4
+  newest of those that may be shown now, and always one that is being
+  fetched. So a bundle that may not be shown takes nobody's place, and
+  it appears by itself once it may be. Where there are too many, the
+  oldest dismissed one goes first, then those of people the account has
+  no reason to hear from, and a stranger's new bundle never pushes out
+  one of somebody the account knows that is not dismissed. A dismissed
+  bundle is remembered as long as there is room, since the SDK's store
+  never forgets one and it would be offered again. An earlier answer of
+  the same day kept two lists, one of offers in joined rooms and one of
+  notes for the others. The audit of the specification found that
+  somebody in a joined room whose device was not signed could still fill
+  the first.
+
+- **Q1330. The picture of a room whose state is encrypted.** (Raised
+  2026-12-26 with [D1092](architecture.md#decision-records).) MSC4362
+  encrypts the event that names the picture, not the file, which stays
+  readable on the media server. Kyubi could (a) not change such a room's
+  picture; (b) change it and say that the homeserver can see the picture
+  itself; (c) encrypt the file as attachments are, which on 2026-12-26
+  no other client would read. Recommended: (a) until other clients agree
+  on (c), and keep showing a picture somebody else set.
+
+- **Q1140. Asking a server for a part of a video.** A jump ahead without
+  the whole download needs a `Range` request. Tuwunel 2.1.0 answers it
+  with the whole file (tested 2026-12-25), and Synapse's media code
+  reads no such header (read 2026-12-23), though a content network in
+  front of a server may. The SDK never sends one, so a client that does
+  stands out ([D23](architecture.md#decision-records)), and the server
+  learns where the user jumps. Off, on, or on for the accounts that
+  allow it? Recommended: off in the first version, then a setting for
+  each account. [plans/video-playback.md]
+
+- **Q1141. Where a video plays.** In the media viewer, in its row, or
+  either? Recommended: in the viewer first, in the row later.
+  [plans/video-playback.md]
+
+- **Q1142. Videos over 512 MiB**, the most that is handed to a confined
+  process today. "Save as" only, or played with what has arrived in a
+  temporary file, encrypted with a key that stays in memory?
+  Recommended: "Save as" only at first. [plans/video-playback.md]
+
+- **Q1340. A public room of a space, in the invitation's list.** (Raised
+  2026-12-26 by the specification of component 189.) D1104 lists the
+  rooms that let in the members of this very space. An encrypted room
+  that anybody can join lets them in too, but not because of the space.
+  Choose: (a) it is not on the list, and its history is shared by hand;
+  or (b) it is listed, since the person can join it as well and anybody
+  could have been given its history. Recommended: (a), since a bundle
+  that comes from such a room would not be taken without a question
+  either (D1107), and a homeserver could add a room to the list by
+  opening it. [verification.md §189]
+
+  *Decided by recommendation, 2026-12-26, open to change*
+  ([D840](architecture.md#decision-records)): (a), in HA-1.
+
+- **Q1341. A person whose identity changed after the invitation.**
+  (Raised 2026-12-26 by the specification of component 189.) The design
+  holds the notice back until the change is settled. It does not say
+  what comes then. Choose: (a) the note counts for the identity that was
+  invited, so nothing more is asked or sent under it, and
+  `/sharehistory` stays; or (b) once the user has settled the change,
+  the notice comes back for the new identity. Recommended: (a). A new
+  identity may be a new person at the keyboard, and the note cannot tell
+  which change the user settled. [verification.md §189]
+
+  *Decided by recommendation, 2026-12-26, open to change*
+  ([D840](architecture.md#decision-records)): (a), in HA-3, HA-13 and
+  HA-14.
+
+- **Q1342. When what should go by itself can't.** (Raised 2026-12-26 by
+  the specification of component 189.) The user chose that the rest goes
+  when the person joins, or with the next message, and each time it is
+  refused, for example since the person has signed no device. Choose:
+  (a) nothing is said, and it is tried again on the next occasion; or
+  (b) the notice names them after all. Recommended: (a) at first, since
+  the notice's *Share* would be refused for the same reason. Where the
+  room no longer lets in the space, so that it can never go by itself,
+  the notice asks. [verification.md §189]
+
+  *Decided by recommendation, 2026-12-26, open to change*
+  ([D840](architecture.md#decision-records)): (a), in HA-13.
+
+- **Q1343. When a ticked room is given up before its seven days are
+  over.** (Raised 2026-12-27 by the revision of component 189.) The
+  design says that a room refused for a reason that waiting does not
+  cure counts as one whose messages all came later. Choose: (a) only
+  where the homeserver refuses the file or the message for good, or the
+  file can't be made; every refusal by Kyubi's own rules is tried again
+  until the seven days are over; or (b) also where the rules refuse for
+  something that seldom changes, such as a room that has left the space.
+  Recommended: (a). Each of those facts can change back within a week,
+  and until then only the notice waits. [verification.md §189]
+
+  *Decided by recommendation, 2026-12-27, open to change*
+  ([D840](architecture.md#decision-records)): (a), in the callers of
+  `CannotGo`.
+
+- **Q1344. Somebody who comes to a room another way while their
+  invitation to the space stands.** (Raised 2026-12-27 by the revision
+  of component 189.) The joining of a room can be seen before that of
+  the space, so the notes can't tell the two cases apart at that moment.
+  Choose: (a) nothing is concluded, and once they join the space the
+  notice may ask about messages that they got as a member; or (b) a
+  person who has not joined the space some time after the room, such as
+  a day, came another way, and the room is never asked about for them.
+  Recommended: (a). What the notice says, that Kyubi did not send these
+  keys, stays true, and nobody is left without keys and without a
+  notice. [verification.md §189]
+
+  *Decided by recommendation, 2026-12-27, open to change*
+  ([D840](architecture.md#decision-records)): (a), in HA-11.
+
+- **Q1345. An invitation to a room itself, of somebody who has a note.**
+  (Raised 2026-12-27 by the revision of component 189.) matrix-sdk
+  shares the room's history with such an invitation, and the notes don't
+  know of it. Choose: (a) it counts as a share once the person is in the
+  room, so nothing more is asked or sent for this pair; messages between
+  that invitation and the joining are then not asked about; (b) the
+  notes are not told, and the notice says that Kyubi did not send keys
+  that it did send; or (c) it is noted when it goes out, with the
+  sessions the account held then, as if the room had gone along with the
+  invitation to the space, so what comes between it and the joining is
+  asked about or goes by the choice. Recommended: (c), since the notice
+  must be true (D1105) and the gap is the same one. Where the room was
+  not ticked or went before, the notes have no place for those sessions,
+  and (a) holds. [verification.md §189]
+
+  *Decided by recommendation, 2026-12-27, open to change*
+  ([D840](architecture.md#decision-records)): (c), in the callers of
+  `sent_ahead`. The answer of earlier that day was (a), and changed
+  after the second audit.
+
+- **Q1346. Turning a room's encrypted state on while a member's verified
+  identity has changed.** (Raised 2026-12-30 by the audit of D1097.) The
+  flag itself leaves in the clear and is not held back, and can't be
+  undone. The room's name and topic, which are then sent again, are held
+  back. So the room is changed for good, and its name stays plain and
+  marked until the user has settled the notice and sends the state
+  again. Choose: (a) that stays so, and Manage says what is left to do,
+  as it does today; or (b) turning it on is refused while the room is
+  held back. Recommended: (b), since the question says that the room's
+  name will be encrypted, and that would not be so. [D1093, D1097]
+  *Answered 2026-12-31 ([D1144](architecture.md#decision-records)):* the
+  user chose (b).
+
+- **Q1000. Does a key that comes too early at the question about a link
+  from outside start the second again?** (Raised 2026-12-23 while
+  [D711](architecture.md#decision-records) was specified.) The question
+  takes the keys where Kyubi's window was not the active one, so it can
+  come up under the hands of somebody who writes in another program. An
+  answer counts a second after the question came up. (a) As D711 says
+  and as specified: a key within that second does nothing at all, so the
+  first `enter` or `space` after it answers, though the person has typed
+  without a pause and seen nothing. Or: (b) a key or a click that comes
+  too early starts the second again, as for a setting that a link opened
+  (D710), so the question answers only after a second in which nobody
+  typed. That holds back somebody who presses `escape` twice in a hurry.
+  Recommended: (b). It is a small change to KL-16 of
+  [component 141](verification.md#141-app-links). [architecture.md,
+  D711] *Decided by recommendation, 2026-12-25, open to change*
+  ([D840](architecture.md#decision-records)): (b).
+
+- **Q1280. What ticking a space selects.** The space itself, with a
+  separate "Select the rooms in this space", or its rooms with it?
+  Recommended: the space itself, so that one tick never leaves or
+  changes rooms the user did not look at. *Built as recommended* unless
+  the owner says otherwise: the mockup they accepted on 2026-12-26 does
+  so, but they did not speak of it.
+  [plans/several-rooms-at-once.md](plans/several-rooms-at-once.md#selecting)
+
+- **Q1281. Whether changes to Kyubi's own settings of several rooms are
+  reviewed first.** They are local and can be changed back, but the old
+  values of many rooms are gone once overwritten. Recommended: review
+  them as Matrix state is reviewed. *Answered by the owner, 2026-12-26:*
+  as recommended, by accepting the mockup, which shows it (D1020).
+  [plans/several-rooms-at-once.md](plans/several-rooms-at-once.md#the-list-of-changes)
+
+- **Q1282. Whether a run over several rooms can be put back.** Kyubi
+  knows the old values, so it could offer the same list the other way
+  round. Encryption stays on, and everyone in the rooms sees both
+  changes. Recommended: yes, as a later step.
+  [plans/several-rooms-at-once.md](plans/several-rooms-at-once.md#order-of-work)
+
+- **Q1283. Whether a room's other changes still go when one of its
+  values changed meanwhile.** (Raised 2026-12-26 with component 175.)
+  D1020 says "the room is left alone", which can mean that change or
+  every change of the room. The user agreed to each line, and two
+  settings of a room are mostly independent; but a value that somebody
+  else just changed may be a sign that they are at work there.
+  *Decided 2026-12-26 as D1021:* none of the room's remaining changes
+  goes. The page the owner accepted that day says "that room is left
+  alone".
 
 ## Settled by a test or prototype
 
@@ -5888,6 +6505,11 @@ document in brackets at the end of an entry is the one that raised it.
   itself is built (`kyubi_matrix::account::device::rename`, after the
   account manager's dialog), but there is still no OAuth login and no
   MAS in the harness to measure against.
+  *Read in MAS's source, 2026-12-26, not measured:* MAS gives Synapse a
+  device's name when the device logs in and when it is renamed on MAS's
+  own page, and at no other time, so a rename or a removal
+  ([D545](architecture.md#decision-records)) should stick, while MAS's
+  page goes on showing the name it has.
 
 - **Q13. Erased `vstd` on stable.** Does `kyubi-core` build with plain
   `cargo build` on the pinned toolchain, with ghost code erased, and do
@@ -6496,7 +7118,14 @@ document in brackets at the end of an entry is the one that raised it.
   is untried. [gpui skill] *Not settled by M1 (2026-11-30):* M1 binds
   its keymap once, after `gpui_component::init`, and never rebuilds it,
   so the restore was not exercised. It is settled with the keymap
-  loader.
+  loader. *Answered by a test, 2026-12-23
+  ([D531](architecture.md#decision-records)):* the proposal works.
+  `kyubi-ui` copies every binding of the keymap once the component
+  library, the preset and the modules have bound theirs, and each read
+  of the user's file clears the keymap, binds the copy and then the
+  file's entries. The test
+  `keymap::user::tests::a_read_starts_from_the_built_in_bindings` counts
+  the same bindings before and after.
 
 - **Q71. Restoring an account offline.** `ClientBuilder::build()` with
   sliding-sync discovery needs the network. How does an account restore
@@ -6912,6 +7541,9 @@ document in brackets at the end of an entry is the one that raised it.
   `-format_whitelist` stop all network access on crafted input, such as
   an HLS playlist disguised as MP4? Until a test shows they do, ffmpeg
   never runs for Tor accounts. [privacy-and-security.md]
+  *Moot since 2026-12-26:* kyubi runs no ffmpeg of the user's
+  ([D852](architecture.md#decision-records)); its own libraries have no
+  network code and work in a process that reaches none.
 
 - **Q108. Shared drafts across panels.** When two panels show the same
   context, how is one composer draft shared between two GPUI inputs
@@ -7069,7 +7701,9 @@ document in brackets at the end of an entry is the one that raised it.
   patches welcome", because the mov demuxer reads a grid only from
   seekable input (`read_image_grid` returns `AVERROR_PATCHWELCOME`
   otherwise, FFmpeg commit 41e349c). Recorded as D52, which replaces
-  D51's stdin clause with a private temporary file.
+  D51's stdin clause with a private temporary file. *Since 2026-12-23*
+  no picture is written to a file for this
+  ([D637](architecture.md#decision-records)): a tiled HEIC is refused.
 
 - **Q127. VoiceOver and the virtualized timeline.** How does VoiceOver
   on macOS read kyubi's timeline, a feed whose off-screen rows are not

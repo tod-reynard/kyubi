@@ -28,7 +28,7 @@ pub fn unicode_emoji(text: &str) -> Option<&'static emojis::Emoji> {
 /// The key a reaction is shown and sent with: the emoji as the picker sends
 /// it where `key` is one in any form or a short code for one between colons,
 /// and `key` itself elsewhere.
-pub(super) fn plain(key: &str) -> &str {
+pub fn plain(key: &str) -> &str {
     let by_code = || {
         let code = key.strip_prefix(':')?.strip_suffix(':')?;
         emojis::get_by_shortcode(code)

@@ -24,29 +24,47 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, canvas, div,
+    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    canvas, div, relative,
 };
 use kyubi_core::replied::{quotes_to_ask, still_to_ask};
 use kyubi_core::send_queue::switch_due;
 use kyubi_core::sync_restart::restart_due;
 use kyubi_core::timeline_list::Screen;
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::one_line::Run;
 use kyubi_matrix::account::quotes::QuoteCommand;
-use kyubi_matrix::account::rows::{QuoteShown, QuoteText, Quoted, ReplyPreview};
+use kyubi_matrix::account::rows::{QuoteShown, QuoteText, Quoted, ReplyPreview, RoomKey};
 use tokio::sync::oneshot;
 
 use super::Workspace;
 use super::id_draw;
 use super::identity::Element;
-use super::navigator_view::id_tip;
+use super::messages_at::MessagesAt;
+use super::rich_rows::line_words;
 use super::row_actions::badge_text;
 use super::timeline_list::Ask;
-use super::timeline_view::{click_all, come_late};
+use super::timeline_view::{AVATAR_GAP, ROW_GAP, SENDER_AVATAR, click_all, come_late};
 use crate::a11y::Pressable as _;
-use crate::accounts::{Reader, UNNAMED_SENDER};
+use crate::accounts::{GoToReplied, Reader, UNNAMED_SENDER};
 use crate::assets::{Icon, icon};
 use crate::theme::{RADIUS_CONTROL, scaled};
+
+/// What a screen reader calls the quote that leads to its message.
+const TO_REPLIED: &str = "Go to the message this replies to";
+
+/// The height of a quote's line over a reply's head (D693), in design
+/// pixels, as all of these.
+const QUOTE_LINE: f32 = 17.;
+/// How far a quote moves its message down: its line and the gap below it.
+pub(super) const QUOTE_APART: f32 = QUOTE_LINE + ROW_GAP;
+/// The size of a quote's text, smaller than the message's.
+const QUOTE_TEXT: f32 = 12.;
+/// The gap between what stands on a quote's line.
+const QUOTE_GAP: f32 = 5.;
+/// The width of the curve from the avatar to the quote.
+const CURVE: f32 = 1.5;
 
 /// The action over a replied-to message.
 pub mod actions {
@@ -131,7 +149,7 @@ impl QuotesUi {
 
     /// An element that covers a quote and notes it when it is painted, if
     /// any of it shows.
-    fn noted(&self, account: usize, quoted: Quoted) -> AnyElement {
+    pub(super) fn noted(&self, account: usize, quoted: Quoted) -> AnyElement {
         let painted = Rc::clone(&self.painted);
         canvas(
             |_, _, _| (),
@@ -150,14 +168,25 @@ impl QuotesUi {
     }
 }
 
+/// The formatted line of a message that a quote shows, if it is one (D696).
+fn line_of(reply: &ReplyPreview) -> Option<&[Run]> {
+    match (reply.shown, &reply.text) {
+        (QuoteShown::Own | QuoteShown::Pooled, Some(QuoteText::Line(runs))) => Some(runs),
+        _ => None,
+    }
+}
+
 /// What a quote says, on one line (D691).
 pub(super) fn words(reply: &ReplyPreview) -> String {
     let said = match reply.shown {
+        // Of a room that is only read, nobody looks for it (D731).
+        QuoteShown::Loading if reply.quoted.is_none() => "An older message, not loaded",
         QuoteShown::Loading => "Loading the message…",
         QuoteShown::Own | QuoteShown::Pooled => match &reply.text {
             Some(QuoteText::Said(text)) => {
                 return text.split_whitespace().collect::<Vec<_>>().join(" ");
             }
+            Some(QuoteText::Line(runs)) => return line_words(runs),
             Some(QuoteText::Location) => "A shared location",
             Some(QuoteText::Sticker) => "A sticker",
             Some(QuoteText::Wordless) | None => "A message without text",
@@ -202,40 +231,89 @@ fn to_try_again(reply: &ReplyPreview) -> Result<u64, &'static str> {
     }
 }
 
+/// Whose a message is: by their display name, or by their user ID where they
+/// have none, or not known.
+#[derive(Clone, Default)]
+pub(super) struct Whose {
+    name: Option<String>,
+    id: Option<String>,
+}
+
+impl Whose {
+    /// The user ID the text for the eye names, if it names one.
+    pub(super) fn id(&self) -> Option<&str> {
+        self.id.as_deref()
+    }
+
+    /// The person, as [`Self::text`] has them, where the words before are
+    /// about them and not about their message.
+    pub(super) fn person(&self, reader: Reader) -> &str {
+        match (&self.name, &self.id) {
+            (None, None) => "the person you reply to",
+            _ => self.text(reader),
+        }
+    }
+
+    /// The person. Only the drawn text names a user ID (D92).
+    pub(super) fn text(&self, reader: Reader) -> &str {
+        match (&self.name, &self.id, reader) {
+            (Some(name), ..) => name,
+            (None, Some(id), Reader::Eye) => id,
+            (None, Some(_), Reader::Tree) => UNNAMED_SENDER,
+            (None, None, _) => "a message",
+        }
+    }
+}
+
 impl Workspace {
     /// The message a row replies to, on one line, over row `row` of panel
-    /// `p`, which shows a room of `account`.
+    /// `p`, which shows `room` of `account`.
     pub(super) fn render_quote(
         &self,
         reply: &ReplyPreview,
         (p, row): (u64, u64),
-        account: usize,
+        (account, room): (usize, RoomKey),
     ) -> AnyElement {
         let t = &self.tokens;
         let id = format!("kyubi.panel.{}.{p}.row.{row}.quote", self.message_view(p));
+        // The quote leads to its message (D521), but not to one that this
+        // account can't see. Its words and its curve are in full strength
+        // while the pointer is on it (D693).
+        let leads = reply.shown != QuoteShown::Refused;
+        let pointed = SharedString::from(format!("quote-{p}-{row}-pointed"));
         let text = div()
+            .debug_selector(|| format!("quote-{p}-{row}-words"))
             .flex_1()
             .min_w_0()
-            .truncate()
-            .text_color(t.text_muted)
-            .child(crate::emoji::text(words(reply)));
+            .child(match line_of(reply) {
+                Some(runs) => self.draw_quote_line(account, room, runs),
+                None => div().truncate().child(crate::emoji::text(words(reply))),
+            });
         // What the device holds comes in a moment, and is not announced as
         // loading first.
-        let text = if reply.shown == QuoteShown::Loading {
+        let text = if reply.shown == QuoteShown::Loading && reply.quoted.is_some() {
             come_late(format!("quote-{p}-{row}-loading"), text)
         } else {
-            text.into_any_element()
+            text.id(SharedString::from(format!("quote-{p}-{row}-words")))
+                .group_hover(pointed.clone(), |d| d.text_color(t.text))
+                .into_any_element()
         };
         let by_id = reply.named_by_id.then_some(0..reply.sender_name.len());
         let name = id_draw::draw_ids(&reply.sender_name, by_id.as_slice());
-        self.quote_line()
-            .relative()
-            .debug_selector(|| format!("quote-{p}-{row}"))
-            .children(self.pool_mark(reply, format!("quote-{p}-{row}-keys"), &id))
+        let said = div()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(scaled(QUOTE_GAP))
             .when(!reply.sender_name.is_empty(), |d| {
                 d.child(
+                    // A long name leaves half of the line to the words.
                     div()
                         .flex_none()
+                        .max_w(relative(0.5))
+                        .truncate()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(
                             self.identity(Element::TimelineNames, reply.face.seed)
@@ -244,7 +322,35 @@ impl Workspace {
                         .child(id_draw::styled(name, &[])),
                 )
             })
-            .child(text)
+            .child(text);
+        let said = if leads {
+            said.id(SharedString::from(id.clone()))
+                .role(Role::Link)
+                .aria_label(TO_REPLIED)
+                .cursor_pointer()
+                .pressable(
+                    id.clone(),
+                    click_all(p, vec![Box::new(GoToReplied { row: Some(row) })]),
+                )
+                .into_any_element()
+        } else {
+            said.into_any_element()
+        };
+        div()
+            .relative()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(QUOTE_GAP))
+            .h(scaled(QUOTE_LINE))
+            .line_height(scaled(QUOTE_LINE))
+            .text_size(scaled(QUOTE_TEXT))
+            .text_color(t.text_muted)
+            .when(leads, |d| d.group(pointed.clone()))
+            .child(self.quote_curve((p, row), pointed))
+            .debug_selector(|| format!("quote-{p}-{row}"))
+            .children(self.pool_mark(reply, format!("quote-{p}-{row}-keys"), &id))
+            .child(said)
             .when(reply.shown == QuoteShown::Failed, |d| {
                 let again = actions::LoadReplied {
                     panel: Some(p),
@@ -261,6 +367,27 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// The curve from the top of the replier's avatar up and over to the
+    /// quote (D693). It stands beside the quote's own box, over the avatar,
+    /// and says nothing that the row's words don't.
+    fn quote_curve(&self, (p, row): (u64, u64), pointed: SharedString) -> Stateful<Div> {
+        let t = &self.tokens;
+        let from = SENDER_AVATAR / 2. + AVATAR_GAP;
+        div()
+            .id(SharedString::from(format!("quote-{p}-{row}-curve")))
+            .debug_selector(|| format!("quote-{p}-{row}-curve"))
+            .absolute()
+            .left(scaled(-from - CURVE / 2.))
+            .w(scaled(from + CURVE / 2. - AVATAR_GAP / 2.))
+            .top(scaled((QUOTE_LINE - CURVE) / 2.))
+            .h(scaled(f32::midpoint(QUOTE_LINE, CURVE) + ROW_GAP))
+            .border_color(t.faint(t.text_muted, 0.6))
+            .group_hover(pointed, |d| d.border_color(t.text_muted))
+            .border_t(scaled(CURVE))
+            .border_l(scaled(CURVE))
+            .rounded_tl(scaled(6.))
+    }
+
     /// The mark of a text that another account's keys decrypted (D46), as a
     /// row's badge says it.
     fn pool_mark(&self, reply: &ReplyPreview, id: String, of: &str) -> Option<AnyElement> {
@@ -275,7 +402,7 @@ impl Workspace {
                 .aria_label(says(Reader::Tree))
                 .accessibility_id(format!("{of}.keys"))
                 .flex_none()
-                .tooltip(id_tip(drawn, &[named.as_str()]))
+                .tooltip(self.id_tip(drawn, &[named.as_str()]))
                 .child(icon(Icon::Key, 11.).text_color(self.tokens.text_muted))
                 .into_any_element(),
         )
@@ -300,12 +427,36 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// Whose message the draft of `at` answers, as far as it is known, if it
+    /// answers one of its room's messages.
+    pub(super) fn answered_said(&self, at: MessagesAt) -> Option<Whose> {
+        if at.thread.is_some() {
+            return None;
+        }
+        let known = |name: &str, by_id: bool| Whose {
+            name: Some(name.to_owned()).filter(|name| !name.is_empty() && !by_id),
+            id: Some(name.to_owned()).filter(|name| !name.is_empty() && by_id),
+        };
+        if self.drafts.reply_waits(at) {
+            let quote = self.drafts.waiting_quote(at).map(|quote| &quote.preview);
+            return Some(
+                quote.map_or_else(Whose::default, |of| known(&of.sender_name, of.named_by_id)),
+            );
+        }
+        let reply = self.timeline_ui.get(&at.panel.raw())?.reply_to?;
+        let row = self.row_of(at, reply.row);
+        Some(row.map_or_else(Whose::default, |row| {
+            known(&row.sender_name, row.named_by_id())
+        }))
+    }
+
     /// What the composer of panel `p` says while its draft answers a message
     /// that its timeline has not loaded (D412, D692).
     pub(super) fn render_waiting_reply(&self, p: u64) -> Option<AnyElement> {
         let panel = self.layout.panels().into_iter().find(|id| id.raw() == p)?;
         let at = self.messages_at(panel)?;
-        if !self.drafts.reply_waits(at) {
+        // An edit holds the draft aside, with what it answers.
+        if !self.drafts.reply_waits(at) || !self.replies_at(at) {
             return None;
         }
         let t = &self.tokens;
@@ -475,7 +626,7 @@ impl Workspace {
         let command = Command::Quotes(QuoteCommand::Press { quote, done });
         let model = self.accounts.get(account);
         if model.is_none_or(|model| model.handle.command(command).is_err()) {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return;
         }
         cx.spawn(async move |this, cx| {

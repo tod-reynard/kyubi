@@ -9,8 +9,9 @@
 //! of the room tree, for the account the navigator browses, which it names.
 //! It has three pages, each with one field: a new room, a new space, and an
 //! address. `tab` and `shift-tab` go between the pages, `secondary-e` turns a new
-//! room's encryption off and on, `enter` does what the page's button says,
-//! and `escape` closes the dialog. Browsing another account or space closes
+//! room's encryption off and on, `secondary-shift-e` that of its name and
+//! topic where `labs.encrypted_state` offers it (D1093), `enter` does what
+//! the page's button says, and `escape` closes the dialog. Browsing another account or space closes
 //! it too.
 //!
 //! Nothing is sent before `create_join::Submit`. A creation is the actor's
@@ -33,22 +34,35 @@ use gpui::{
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::ids::{MatrixUri, UriKind};
-use kyubi_core::layout::OpenKind;
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::{Command, Tab};
-use kyubi_matrix::account::links::{LinkCommand, LinkOutcome, LinkTarget, link_reply};
+use kyubi_matrix::account::knocking::Place;
+use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkOutcome, LinkTarget, link_reply};
 use kyubi_matrix::account::new_room::{
-    CreateError, CreateOutcome, CreateRoom, NewRoomKind, create_reply,
+    CreateError, CreateOutcome, CreateRoom, Created, Encrypts, NewRoomKind, create_reply,
 };
+use kyubi_matrix::account::reach::OwnAsked;
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::rows::RoomKey;
 
+use super::knocking::{From, Wish};
+use super::link_opener::linked_user;
+use super::navigator_view::id_wrap;
 use super::staged::InPlace as _;
+use super::status::StatusLine;
 use super::{Workspace, id_draw, move_in};
 use crate::a11y::{self, Pressable as _};
+use crate::features::account_switch;
 use crate::scroll::scrolled;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{RADIUS_CONTROL, scaled, spaced};
 use crate::views::ViewKind;
+
+/// What the user is told where a new room's encrypted name didn't go out.
+const UNNAMED: &str = "The room was created, but its name could not be sent encrypted, so it \
+                       has none yet. Give it one under Manage.";
+
+/// The setting that offers to encrypt a room's name and topic.
+pub(super) const ENCRYPTED_STATE: &str = "labs.encrypted_state";
 
 /// The dialog's actions, and the one that opens it.
 pub mod actions {
@@ -70,6 +84,9 @@ pub mod actions {
             PrevPage,
             /// Turn encryption off for the new room, or on again.
             ToggleEncryption,
+            /// Encrypt the new room's name and topic too, or not, where
+            /// `labs.encrypted_state` offers it.
+            ToggleStateEncryption,
             /// Create the room or the space, join the room, or start the
             /// chat: what the page's button says.
             Submit,
@@ -156,13 +173,14 @@ pub(super) enum CreateAct {
     Move(Step),
     Show(Page),
     ToggleEncryption,
+    ToggleStateEncryption,
     Submit,
     Cancel,
 }
 
 /// Why the dialog is still open after a try.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Problem {
+pub(super) enum Problem {
     /// The name is empty; nothing was sent.
     Empty,
     /// The address is none the core's parser reads; nothing was sent.
@@ -173,6 +191,13 @@ enum Problem {
     Create(CreateError),
     /// The join or the chat failed.
     Link(SharedString),
+    /// The address names another of the user's own accounts, which the
+    /// button starts a chat with when it is pressed again (D821).
+    Own {
+        /// The address it was asked of.
+        address: String,
+        asked: OwnAsked,
+    },
 }
 
 impl Problem {
@@ -183,6 +208,7 @@ impl Problem {
             Self::Stopped => "stopped",
             Self::Create(error) => error.name(),
             Self::Link(_) => "link",
+            Self::Own { .. } => "own_account",
         }
     }
 
@@ -192,7 +218,9 @@ impl Problem {
             Self::Address => "Enter an address such as #room:example.org or \
                               @name:example.org, or a matrix.to link."
                 .into(),
-            Self::Stopped => "The account has stopped. Nothing was sent.".into(),
+            Self::Stopped => "The account is not connected. Nothing was sent.".into(),
+            // The dialog names the accounts (`own_text`).
+            Self::Own { .. } => "This is another account of yours. Nothing was sent.".into(),
             Self::Create(error) => match error {
                 CreateError::Request => "The request could not be written. Nothing was sent.",
                 CreateError::NotAllowed => "The homeserver does not let this account create it.",
@@ -210,6 +238,13 @@ impl Problem {
                 CreateError::HeldBack(HeldBack::Unread) => {
                     "Whether this account is read-only could not be read. Nothing was sent."
                 }
+                // Of a message into a room that is there.
+                CreateError::HeldBack(
+                    HeldBack::IdentityBroken
+                    | HeldBack::VerificationLapsed
+                    | HeldBack::IdentityUnread
+                    | HeldBack::IdentityMoved,
+                ) => "Nothing was sent.",
             }
             .into(),
             Self::Link(text) => text.clone(),
@@ -221,7 +256,7 @@ impl Problem {
 pub(super) struct CreateJoin {
     /// Which of the window's dialogs it is, so that an outcome never
     /// reaches a later one.
-    id: u64,
+    pub(super) id: u64,
     /// The navigator it is drawn in.
     panel: u64,
     /// The account it acts through: the one browsed when it opened.
@@ -231,6 +266,8 @@ pub(super) struct CreateJoin {
     name: Entity<InputState>,
     address: Entity<InputState>,
     encrypted: bool,
+    /// Whether the user wants the room's name and topic encrypted too.
+    encrypted_state: bool,
     sending: bool,
     problem: Option<Problem>,
     /// The button's word follows the address as it is typed.
@@ -244,6 +281,15 @@ impl CreateJoin {
             Page::Address => &self.address,
         }
     }
+
+    /// What the user agrees to by asking for `typed` again: what the dialog
+    /// said of an account of theirs at that address.
+    fn agrees(&self, typed: &str) -> Option<OwnAsked> {
+        match self.problem.as_ref()? {
+            Problem::Own { address, asked } if address == typed => Some(*asked),
+            _ => None,
+        }
+    }
 }
 
 /// The dialog, without its text.
@@ -255,6 +301,8 @@ pub struct CreateJoinSnap {
     pub chars: usize,
     /// Whether a new room will be encrypted.
     pub encrypted: bool,
+    /// Whether its name and topic will be too, where that is offered.
+    pub encrypted_state: Option<bool>,
     /// The word on the button.
     pub submit: &'static str,
     /// Whether what was asked is out.
@@ -348,6 +396,7 @@ impl Workspace {
                 name,
                 address,
                 encrypted: true,
+                encrypted_state: false,
                 sending: false,
                 problem: None,
                 _changes: changes,
@@ -411,6 +460,16 @@ impl Workspace {
                 }
                 None
             }
+            CreateAct::ToggleStateEncryption => {
+                let offered = self.offers_encrypted_state(cx).is_some();
+                if let Some(dialog) = self.navigator.create.as_mut()
+                    && offered
+                    && !dialog.sending
+                {
+                    dialog.encrypted_state = !dialog.encrypted_state;
+                }
+                None
+            }
             CreateAct::Show(page) => Some(page),
             CreateAct::Move(step) => {
                 let at = Page::ALL.iter().position(|p| *p == dialog.page);
@@ -443,8 +502,12 @@ impl Workspace {
         let problem = match dialog.page {
             Page::Room | Page::Space if text.is_empty() => Some(Problem::Empty),
             Page::Room => {
-                let encrypted = dialog.encrypted;
-                self.send_create(text, NewRoomKind::Room { encrypted }, window, cx)
+                let encrypts = match (dialog.encrypted, self.offers_encrypted_state(cx)) {
+                    (false, _) => Encrypts::Nothing,
+                    (true, Some(true)) => Encrypts::MessagesAndState,
+                    (true, _) => Encrypts::Messages,
+                };
+                self.send_create(text, NewRoomKind::Room { encrypts }, window, cx)
             }
             Page::Space => self.send_create(text, NewRoomKind::Space, window, cx),
             Page::Address => self.send_address(&text, window, cx),
@@ -477,11 +540,14 @@ impl Workspace {
             let outcome: Option<CreateOutcome> = answer.await.ok();
             let _updated = this.in_place(cx, |this, window, cx| {
                 match outcome {
-                    Some(Ok(room)) => {
+                    Some(Ok(Created { room, named })) => {
                         let space = kind == NewRoomKind::Space;
                         let arriving = Arriving::new(account, room, space);
                         if this.create_done(id, arriving, window, cx) && !space {
-                            this.open_room_later(account, room, OpenKind::Target, window, cx);
+                            this.show_room_later(account, room, window, cx);
+                        }
+                        if !named {
+                            this.status = Some(StatusLine::failed(UNNAMED));
                         }
                     }
                     Some(Err(error)) => this.create_failed(id, Problem::Create(error)),
@@ -511,12 +577,16 @@ impl Workspace {
         if MatrixUri::parse_link(&href).is_none() {
             return Some(Problem::Address);
         }
+        let own = dialog.agrees(typed);
+        let address = typed.to_owned();
+        let panel = dialog.panel;
         let (done, answer) = link_reply();
         let command = Command::Links(LinkCommand::Open {
-            href,
+            href: href.clone(),
             // The dialog's button is the question (LA-9).
             confirmed: true,
             reason: None,
+            own,
             done,
         });
         if !self.send_from_dialog(account, command) {
@@ -529,13 +599,33 @@ impl Workspace {
                     Some(Ok(LinkTarget::Room { room, event })) => {
                         let arriving = Arriving::new(account, room, false);
                         if this.create_done(id, arriving, window, cx) {
-                            this.open_room_later(account, room, OpenKind::Target, window, cx);
+                            this.show_room_later(account, room, window, cx);
                             this.go_to_linked(account, room, event, window, cx);
                         }
                     }
-                    // The core asks nothing of a confirmed link (LA-9).
-                    Some(Ok(LinkTarget::AskJoin | LinkTarget::AskChat)) => {
+                    // An account of the user's own is asked about where the
+                    // dialog is still there to ask in; nothing was sent.
+                    Some(Ok(LinkTarget::AskChat { own: Some(asked) })) => {
+                        let open = this.navigator.create.as_ref();
+                        if open.is_some_and(|d| d.id == id) {
+                            this.create_failed(id, Problem::Own { address, asked });
+                        }
+                    }
+                    // The core asks nothing else of a confirmed link (LA-9).
+                    Some(Ok(LinkTarget::AskJoin | LinkTarget::AskChat { own: None })) => {
                         this.create_failed(id, Problem::Link("Nothing was opened.".into()));
+                    }
+                    // It may be a room that takes requests to join.
+                    Some(Err(LinkError::JoinForbidden)) => {
+                        let wish = Wish {
+                            panel,
+                            account,
+                            place: Place::Link(href),
+                            join_refused: true,
+                            reason: String::new(),
+                            from: From::Dialog(id),
+                        };
+                        this.ask_to_knock(wish, window, cx);
                     }
                     Some(Err(error)) => {
                         let text = sentence(&error.to_string());
@@ -563,6 +653,46 @@ impl Workspace {
             .get(account)
             .filter(|m| !m.removed)
             .is_some_and(|m| m.handle.command(command).is_ok())
+    }
+
+    /// The room's address in the open dialog, as a link, with the dialog's
+    /// account and number; none on another page, for an address that names
+    /// no room, or while the dialog waits.
+    pub(super) fn create_address(&self, cx: &App) -> Option<(usize, u64, String)> {
+        let dialog = self.navigator.create.as_ref()?;
+        if dialog.page != Page::Address || dialog.sending {
+            return None;
+        }
+        let href = super::room_preview::room_href(&dialog.address.read(cx).value())?;
+        Some((dialog.account, dialog.id, href))
+    }
+
+    /// Whether dialog `id` waits for the homeserver, on behalf of a preview.
+    pub(super) fn set_dialog_waiting(&mut self, id: u64, waits: bool) {
+        if let Some(dialog) = self.navigator.create.as_mut().filter(|d| d.id == id) {
+            dialog.sending = waits;
+            dialog.problem = None;
+        }
+    }
+
+    /// Dialog `id` asked for a preview, and it did not come.
+    pub(super) fn preview_failed_in_dialog(&mut self, id: u64, why: &str) {
+        self.create_failed(id, Problem::Link(sentence(why)));
+    }
+
+    /// Closes dialog `id`, whose preview opens. Whether it was still there.
+    pub(super) fn close_create_dialog(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let open = self.navigator.create.as_ref().is_some_and(|d| d.id == id);
+        if open {
+            self.navigator.create = None;
+            self.sync_focus(window, cx);
+        }
+        open
     }
 
     /// What dialog `id` asked for is there: the dialog closes, if it is
@@ -599,14 +729,14 @@ impl Workspace {
 
     /// What dialog `id` asked for did not come: the dialog says why, or the
     /// status line where it is closed.
-    fn create_failed(&mut self, id: u64, problem: Problem) {
+    pub(super) fn create_failed(&mut self, id: u64, problem: Problem) {
         self.data_revision += 1;
         match self.navigator.create.as_mut().filter(|d| d.id == id) {
             Some(dialog) => {
                 dialog.sending = false;
                 dialog.problem = Some(problem);
             }
-            None => self.status = Some(super::status::StatusLine::failed(problem.text())),
+            None => self.status = Some(StatusLine::failed(problem.text())),
         }
     }
 
@@ -677,24 +807,58 @@ impl Workspace {
             Page::Room | Page::Space => "Name",
             Page::Address => "Address of a room, a space or a person",
         };
-        let encryption =
-            (dialog.page == Page::Room).then(|| self.render_encryption(&base, dialog.encrypted));
+        let encryption = (dialog.page == Page::Room).then(|| {
+            self.render_box(
+                format!("{base}.encrypted"),
+                "Encrypt its messages",
+                dialog.encrypted,
+                Box::new(actions::ToggleEncryption),
+            )
+        });
+        let state_encryption = self.offers_encrypted_state(cx).map(|chosen| {
+            self.render_box(
+                format!("{base}.encrypted_state"),
+                "Encrypt its name and topic too",
+                chosen,
+                Box::new(actions::ToggleStateEncryption),
+            )
+        });
         let notes = self.create_notes(dialog, cx).into_iter().map(|text| {
             div()
                 .text_size(scaled(12.))
                 .text_color(t.text_muted)
                 .child(text)
         });
-        let problem = dialog.problem.as_ref().map(|problem| {
-            let text = problem.text();
+        // The question about an own account goes once its address does.
+        let typed = dialog.address.read(cx).value();
+        let shown = dialog.problem.as_ref().filter(|problem| match problem {
+            Problem::Own { address, .. } => address == typed.trim(),
+            _ => true,
+        });
+        let problem = shown.map(|problem| {
+            let (text, ids) = match problem {
+                Problem::Own { address, asked } => {
+                    let link = address_link(address);
+                    let other = linked_user(&link);
+                    let text = self.own_text(dialog.account, *asked, other.as_deref());
+                    let ids = self.own_ids(dialog.account, other.as_deref());
+                    (text, ids.into_iter().map(str::to_owned).collect())
+                }
+                _ => (problem.text().to_string().into(), Vec::new()),
+            };
+            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
             div()
                 .id(SharedString::from(format!("create-problem-{p}")))
                 .role(Role::Alert)
-                .aria_label(text.clone())
+                .aria_label(text.label)
                 .accessibility_id(format!("{base}.problem"))
                 .text_size(scaled(12.))
                 .text_color(t.warning)
-                .child(text)
+                .child(id_wrap(
+                    &text.drawn,
+                    &ids,
+                    &format!("create-problem-{p}-text"),
+                ))
         });
         let form = div()
             .id(SharedString::from(format!("create-join-{p}")))
@@ -741,6 +905,7 @@ impl Workspace {
             )
             .child(self.add_field(what, "CreateJoinField", dialog.field()))
             .children(encryption)
+            .children(state_encryption)
             .children(notes)
             .children(problem)
             .child(self.render_create_buttons(p, &base, dialog, cx));
@@ -771,7 +936,7 @@ impl Workspace {
             )
             .cursor_pointer()
             .px(scaled(8.))
-            .py(scaled(4.))
+            .py(spaced(4.))
             .rounded(RADIUS_CONTROL)
             .text_size(scaled(12.))
             .text_color(if chosen { t.text } else { t.text_muted })
@@ -781,25 +946,38 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The box that says whether a new room is encrypted.
-    fn render_encryption(&self, base: &str, encrypted: bool) -> AnyElement {
-        let label = "Encrypt its messages";
+    /// Whether a new room's name and topic are to be encrypted; `None` where
+    /// that isn't offered: on the other pages, in a room whose messages
+    /// aren't, and while the account has `labs.encrypted_state` off.
+    fn offers_encrypted_state(&self, cx: &App) -> Option<bool> {
+        let dialog = self.navigator.create.as_ref()?;
+        let acct = self.accounts.get(dialog.account)?.acct.to_string();
+        let room = dialog.page == Page::Room && dialog.encrypted;
+        let offered = room && account_switch(ENCRYPTED_STATE, &acct, cx);
+        offered.then_some(dialog.encrypted_state)
+    }
+
+    /// A box that says what of a new room is encrypted.
+    fn render_box(
+        &self,
+        id: String,
+        label: &'static str,
+        chosen: bool,
+        action: Box<dyn gpui::Action>,
+    ) -> AnyElement {
         div()
-            .id(SharedString::from(format!("{base}.encrypted")))
+            .id(SharedString::from(id.clone()))
             .role(Role::CheckBox)
             .aria_label(label)
-            .aria_toggled(encrypted.into())
-            .pressable(
-                format!("{base}.encrypted"),
-                a11y::click_handler(None, Box::new(actions::ToggleEncryption)),
-            )
+            .aria_toggled(chosen.into())
+            .pressable(id, a11y::click_handler(None, action))
             .cursor_pointer()
             .flex()
             .flex_row()
             .items_center()
             .gap(scaled(8.))
             .text_size(scaled(12.5))
-            .child(self.tick_mark(encrypted))
+            .child(self.tick_mark(chosen))
             .child(label)
             .into_any_element()
     }
@@ -809,7 +987,12 @@ impl Workspace {
         let mut notes = Vec::new();
         match dialog.page {
             Page::Room => {
-                notes.push(if dialog.encrypted {
+                notes.push(if self.offers_encrypted_state(cx) == Some(true) {
+                    "Only people who are invited can join. The homeservers can't read the \
+                     room's name and topic. They still see its members, who changed what kind \
+                     of thing and when, and its picture. Most other Matrix apps show the room \
+                     without a name, and so does an invitation to it. This can't be undone."
+                } else if dialog.encrypted {
                     "Only people who are invited can join. The room's name is not encrypted: \
                      the members' homeservers can read it. Encryption cannot be turned off \
                      later."
@@ -880,6 +1063,15 @@ impl Workspace {
                 true,
                 Box::new(actions::Submit),
             ))
+            .when(self.create_address(cx).is_some(), |row| {
+                row.child(self.text_button(
+                    p,
+                    format!("{base}.preview"),
+                    "Preview",
+                    false,
+                    Box::new(super::room_preview::actions::Open),
+                ))
+            })
         };
         row.child(self.text_button(
             p,
@@ -897,6 +1089,7 @@ impl Workspace {
             page: dialog.page.key(),
             chars: dialog.field().read(cx).value().chars().count(),
             encrypted: dialog.page == Page::Room && dialog.encrypted,
+            encrypted_state: self.offers_encrypted_state(cx),
             submit: submit_word(dialog, cx),
             sending: dialog.sending,
             problem: dialog.problem.as_ref().map(Problem::name),
@@ -915,12 +1108,19 @@ fn submit_word(dialog: &CreateJoin, cx: &App) -> &'static str {
     match dialog.page {
         Page::Room => "Create room",
         Page::Space => "Create space",
-        Page::Address => address_verb(&dialog.address.read(cx).value()),
+        Page::Address => {
+            let typed = dialog.address.read(cx).value();
+            if dialog.agrees(typed.trim()).is_some() {
+                "Chat with my account"
+            } else {
+                address_verb(&typed)
+            }
+        }
     }
 }
 
 /// `text`, which starts with a small letter, as a sentence.
-fn sentence(text: &str) -> SharedString {
+pub(super) fn sentence(text: &str) -> SharedString {
     let mut chars = text.chars();
     let first: String = chars
         .next()

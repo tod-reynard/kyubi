@@ -13,7 +13,7 @@ use super::*;
 verus! {
 
 /// No mentions.
-pub(super) open spec fn spec_none() -> Seq<Mention> {
+pub(crate) open spec fn spec_none() -> Seq<Mention> {
     Seq::empty()
 }
 
@@ -259,7 +259,7 @@ pub(super) proof fn lemma_letters(table: TableModel, a: u8, b: u8, one: int, two
 }
 
 /// CL-5 and CL-12. What was escaped closes at its end, and is itself again.
-pub(super) proof fn lemma_escaped(text: Seq<u8>, at: int, bytes: Seq<u8>, mark: u8)
+pub(crate) proof fn lemma_escaped(text: Seq<u8>, at: int, bytes: Seq<u8>, mark: u8)
     requires
         mark == b'"' || mark == b'\'',
         0 <= at < text.len(),

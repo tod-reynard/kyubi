@@ -12,7 +12,7 @@ use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
 use kyubi_core::add_account::{Left, PageStep};
 use kyubi_core::layout::Region;
 use kyubi_matrix::account::manager::{AddFailure, AddNews};
-use kyubi_settings::groups::{Keymap, KeymapPreset};
+use kyubi_settings::groups::KeymapPreset;
 
 use super::add_account::{AddSnap, actions as add};
 use super::{PanelKind, Workspace};
@@ -27,7 +27,7 @@ const TYPED: [&str; 2] = ["@someone:hs.invalid", "not-a-password"];
 fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
-        crate::keymap::bind_preset(cx, Keymap::vim(KeymapPreset::Standard));
+        crate::keymap::bind_preset(cx, KeymapPreset::Vim);
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
     super::contract_tests::hold(&workspace, cx);

@@ -9,7 +9,7 @@
 //! review and used only where the server advertises `org.matrix.msc4306`
 //! (D49).
 //!
-//! The module declares its gate, its flag, its settings, its actions and
+//! The module declares its gate, its settings, its actions and
 //! their default bindings. Its views, the thread panel and the thread list,
 //! are hosted in `kyubi-ui`, because they are a timeline plus a composer
 //! and a list; each action's handler, installed only where `kyubi-core`
@@ -20,10 +20,9 @@
 //! Every badge, list filter, notification and subscription-toggle decision
 //! is `kyubi_core::thread_rules`' (TH-1 to TH-12), which `kyubi-ui` asks.
 //!
-//! The account's client is built with threading support when
-//! `features.threads` is on when the account starts, with subscriptions
-//! when `threads.subscriptions` is on too; a change takes effect at the
-//! account's next start (`kyubi_matrix::account::Threading`). The module's
+//! The account's client is built with threading support, and with
+//! subscriptions when `threads.subscriptions` is on; a change takes effect
+//! at the account's next start (`kyubi_matrix::account::Threading`). The module's
 //! account hook carries the module's account-level resolution to the actor,
 //! which then hides thread replies in the room timelines it opens.
 //!
@@ -46,8 +45,8 @@ use kyubi_feature_api::gate::{
 };
 use kyubi_feature_api::hooks::AccountHooks;
 use kyubi_feature_api::host::{self, HostRequest};
-use kyubi_feature_api::keys::KeyBindingSpec;
-use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
+use kyubi_feature_api::keys::{KeyBindingSpec, Layer};
+use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, register_module};
 use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::threads::ThreadCommand;
@@ -55,7 +54,7 @@ use kyubi_settings::{Setting, SettingGroup};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The module's ID: it names `features.threads`, the `threads.` settings
+/// The module's ID: it names the `threads.` settings
 /// and the `threads::` action namespace.
 pub const ID: ModuleId = ModuleId::new("threads");
 
@@ -63,26 +62,12 @@ pub const ID: ModuleId = ModuleId::new("threads");
 #[derive(Clone, Copy, Debug)]
 pub struct Threads;
 
-// `features.threads`: on by default, as threads are in spec v1.4 (Maturity
-// `Spec`, features-and-mscs.md, Flag tier; configuration.md registers it
-// as room scope, `replace`).
-feature_flag! {
-    pub static THREADS_FLAG: threads {
-        title: "Threads",
-        description: "Read and reply in threads, with threaded read receipts, per-thread unread counts and thread subscriptions (MSC3440, MSC3771, MSC3773, MSC4306, MSC4308). When off, replies in a thread stand among the room's other messages, and nothing opens, lists or follows a thread. Unread counts and read receipts follow when the account next starts.",
-        default: true,
-        merge: Replace,
-        restricted: false,
-        tags: [],
-        max_scope: Account,
-    }
-}
-
 /// Where a thread opens (`threads.open_in`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum OpenIn {
-    /// Beside the room's messages. The room's next thread takes its place.
+    /// Beside the room's messages, in the split that is there or in a new one.
+    /// The room's next thread takes its place.
     #[default]
     Split,
     /// In a tab next to the room's own.
@@ -94,11 +79,11 @@ pub enum OpenIn {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Notify {
+    /// Replies in every thread.
+    All,
     /// Replies in threads you are subscribed to, and mentions.
     #[default]
     Subscribed,
-    /// Replies in every thread.
-    All,
     /// Mentions alone.
     Mentions,
 }
@@ -121,8 +106,9 @@ impl Notify {
 #[setting(group = "threads", order = 2100, feature = "threads")]
 pub struct ThreadSettings {
     /// # Where threads open
-    /// Where a thread opens: `split` beside its room, where the room's next
-    /// thread takes its place, or `tab` in a tab next to the room's.
+    /// Where a thread opens: `split` beside its room, in the split that is
+    /// there or in a new one if there is none, where the next thread takes its
+    /// place, or `tab` in a tab next to the room's.
     #[setting(max_scope = "profile", keywords = ["thread", "panel", "split", "tab"])]
     pub open_in: OpenIn,
     /// # Reuse the thread tab
@@ -186,7 +172,7 @@ static GATE: Gate = Gate {
     room: None,
 };
 
-static SETTINGS: [&SettingGroup; 2] = [&THREADS_FLAG, <ThreadSettings as Setting>::GROUP];
+static SETTINGS: [&SettingGroup; 1] = [<ThreadSettings as Setting>::GROUP];
 
 actions!(
     threads,
@@ -374,34 +360,41 @@ const SIDEBAR: &str = "ThreadsSidebar && !Input";
 /// `ThreadPanel`). `t` opens a thread from the timeline's selected event;
 /// `shift-p` in a thread panel is the core's `panel::KeepOpen`, not the
 /// module's.
-static BINDINGS: [KeyBindingSpec; 28] = [
-    bind(TIMELINE, "t", "threads::Open"),
-    bind(TIMELINE, "space o h", "threads::OpenList"),
-    bind(TIMELINE, "shift-t", "threads::FocusList"),
-    bind(PANEL, "g r", "threads::SelectRoot"),
-    bind(PANEL, "g p", "threads::FocusParent"),
-    bind(PANEL, "q", "threads::Close"),
-    bind(PANEL, "shift-s", "threads::ToggleSubscription"),
-    bind(PANEL, "r", "threads::ReplyInThread"),
-    bind(PANEL, "shift-r", "threads::MarkRead"),
-    bind(PANEL, "n", "threads::NextUnread"),
-    bind(PANEL, "shift-n", "threads::PrevUnread"),
-    bind(PANEL, "j", "threads::SelectNext"),
-    bind(PANEL, "k", "threads::SelectPrev"),
-    bind(PANEL, "shift-t", "threads::FocusList"),
-    bind(LIST, "o", "threads::Open"),
+static BINDINGS: [KeyBindingSpec; 30] = [
+    bare(TIMELINE, "t", "threads::Open"),
+    // A list of its own has no key but this: `shift-t` shows the one beside
+    // the timeline (D564).
+    KeyBindingSpec {
+        layer: Layer::Vim,
+        ..bind(TIMELINE, "space o h", "threads::OpenList")
+    },
+    bare(TIMELINE, "shift-t", "threads::FocusList"),
+    bare(PANEL, "g r", "threads::SelectRoot"),
+    bare(PANEL, "g p", "threads::FocusParent"),
+    bare(PANEL, "q", "threads::Close"),
+    bare(PANEL, "shift-s", "threads::ToggleSubscription"),
+    bare(PANEL, "r", "threads::ReplyInThread"),
+    bare(PANEL, "shift-r", "threads::MarkRead"),
+    bare(PANEL, "n", "threads::NextUnread"),
+    bare(PANEL, "shift-n", "threads::PrevUnread"),
+    bare(PANEL, "j", "threads::SelectNext"),
+    bare(PANEL, "k", "threads::SelectPrev"),
+    bind(PANEL, "down", "threads::SelectNext"),
+    bind(PANEL, "up", "threads::SelectPrev"),
+    bare(PANEL, "shift-t", "threads::FocusList"),
+    bare(LIST, "o", "threads::Open"),
     bind(LIST, "enter", "threads::Open"),
-    bind(LIST, "shift-s", "threads::ToggleSubscription"),
-    bind(LIST, "f", "threads::ToggleFilter"),
-    bind(LIST, "m", "threads::LoadMore"),
-    bind(LIST, "n", "threads::NextUnread"),
-    bind(LIST, "shift-n", "threads::PrevUnread"),
-    bind(LIST, "j", "threads::SelectNext"),
-    bind(LIST, "k", "threads::SelectPrev"),
+    bare(LIST, "shift-s", "threads::ToggleSubscription"),
+    bare(LIST, "f", "threads::ToggleFilter"),
+    bare(LIST, "m", "threads::LoadMore"),
+    bare(LIST, "n", "threads::NextUnread"),
+    bare(LIST, "shift-n", "threads::PrevUnread"),
+    bare(LIST, "j", "threads::SelectNext"),
+    bare(LIST, "k", "threads::SelectPrev"),
     bind(LIST, "down", "threads::SelectNext"),
     bind(LIST, "up", "threads::SelectPrev"),
-    bind(LIST, "shift-r", "threads::MarkRead"),
-    bind(SIDEBAR, "shift-t", "threads::ToggleList"),
+    bare(LIST, "shift-r", "threads::MarkRead"),
+    bare(SIDEBAR, "shift-t", "threads::ToggleList"),
     bind(SIDEBAR, "shift-enter", "threads::OpenOther"),
 ];
 
@@ -411,10 +404,24 @@ const fn bind(
     action: &'static str,
 ) -> KeyBindingSpec {
     KeyBindingSpec {
+        layer: Layer::Every,
         context,
         keystrokes,
         action,
         args: None,
+    }
+}
+
+/// As [`bind`], for a key that types a character, which `standard` leaves to
+/// writing.
+const fn bare(
+    context: &'static str,
+    keystrokes: &'static str,
+    action: &'static str,
+) -> KeyBindingSpec {
+    KeyBindingSpec {
+        layer: Layer::Bare,
+        ..bind(context, keystrokes, action)
     }
 }
 
@@ -495,9 +502,9 @@ impl FeatureModule for Threads {
     }
 
     fn start_settings(&self) -> &'static [&'static str] {
-        // `kyubi_matrix::account::Threading` is read from both when the
+        // `kyubi_matrix::account::Threading` is read from it when the
         // account's client is built.
-        &["features.threads", "threads.subscriptions"]
+        &["threads.subscriptions"]
     }
 
     fn account_hooks(&self) -> Option<&dyn AccountHooks> {

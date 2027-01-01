@@ -21,9 +21,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 pub enum InternetMark {
     /// It carries the mark.
     Set,
-    /// The system has such a mark, and the file does not carry it: its file
-    /// system cannot hold one.
-    Refused,
+    /// The file system it is on has no room for one, as FAT and many
+    /// network shares have none on Windows (D304).
+    NoRoom,
+    /// The file could have carried it, and the system refused; with the
+    /// system's number for why, if it gave one.
+    Refused(Option<i32>),
     /// The system has no such mark.
     Unknown,
 }
@@ -164,12 +167,22 @@ fn beside(folder: &Path, writes: &Writes) -> io::Result<(File, Unfinished)> {
 /// internet zone, and the address and referrer a browser adds are left out
 /// ([MS-FSCC] 5.6.1).
 #[cfg(windows)]
-fn mark(_file: &File, path: &Path) -> InternetMark {
+fn mark(file: &File, path: &Path) -> InternetMark {
+    use windows::Win32::Foundation::ERROR_INVALID_NAME;
     let mut stream = path.as_os_str().to_owned();
     stream.push(":Zone.Identifier");
     match fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n") {
         Ok(()) => InternetMark::Set,
-        Err(_) => InternetMark::Refused,
+        Err(error) => {
+            // The file itself was made under this name, so what is wrong
+            // with the name can only be that it names a stream.
+            let no_stream = error.raw_os_error() == Some(ERROR_INVALID_NAME.0.cast_signed());
+            if no_stream || crate::windows::holds_streams(file).is_ok_and(|holds| !holds) {
+                InternetMark::NoRoom
+            } else {
+                InternetMark::Refused(error.raw_os_error())
+            }
+        }
     }
 }
 
@@ -184,7 +197,10 @@ fn mark(file: &File, _path: &Path) -> InternetMark {
     let value = format!("0081;{now:08x};kyubi;");
     match crate::unix::set_attribute(file, c"com.apple.quarantine", value.as_bytes()) {
         Ok(()) => InternetMark::Set,
-        Err(_) => InternetMark::Refused,
+        Err(error) => match error.raw_os_error() {
+            Some(libc::ENOTSUP) => InternetMark::NoRoom,
+            code => InternetMark::Refused(code),
+        },
     }
 }
 
@@ -196,6 +212,8 @@ const fn mark(_file: &File, _path: &Path) -> InternetMark {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    use super::InternetMark;
     use super::{Writes, beside, write_received};
     use std::io::{ErrorKind, Write as _};
 
@@ -219,6 +237,22 @@ mod tests {
         let late = write_received(&folder.join("b.txt"), b"fox", false, &writes);
         assert_eq!(late.map_err(|e| e.kind()), Err(ErrorKind::Interrupted));
         assert_eq!(files(), 1);
+        std::fs::remove_dir_all(&folder).expect("the folder goes");
+    }
+
+    /// A mark that a disk with room for it refuses is told from a disk with
+    /// none: here the stream's own folder is gone, error 3.
+    #[cfg(windows)]
+    #[test]
+    fn a_refused_mark_keeps_the_systems_reason() {
+        let folder = std::env::temp_dir().join(format!("kyubi-refused-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let writes = Writes::default();
+        let (file, part) = beside(&folder, &writes).expect("a part");
+        let gone = folder.join("gone").join("a.txt");
+        assert_eq!(super::mark(&file, &gone), InternetMark::Refused(Some(3)));
+        assert_eq!(super::mark(&file, &part.path), InternetMark::Set);
+        drop((file, part));
         std::fs::remove_dir_all(&folder).expect("the folder goes");
     }
 }

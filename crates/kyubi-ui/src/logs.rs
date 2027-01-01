@@ -27,11 +27,14 @@
 //! session (Q361, D108): `kyubi` installs one over its `tracing` filter.
 
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::id_escape::escape_identifier;
+use kyubi_core::log_badge::{LogCounts, seen_after};
 use kyubi_core::log_filter::{Level, Shape};
+use tokio::sync::watch;
 use zeroize::Zeroizing;
 
 /// How many records the ring keeps.
@@ -92,14 +95,35 @@ impl LogText {
     /// control character is a space instead.
     pub fn draw(&self, out: &mut String, most: usize, row: bool) {
         for c in self.clear().chars().take(most) {
-            if row && c.is_control() {
-                out.push(' ');
-            } else if matches!(c, ' '..='~') || (self.clear.is_none() && !c.is_control()) {
-                out.push(c);
-            } else {
-                for piece in escape_identifier(c.encode_utf8(&mut [0; 4])) {
-                    out.push_str(&piece.drawn);
-                }
+            self.draw_char(out, c, row);
+        }
+    }
+
+    /// Appends the clear value to `out` as [`Self::draw`] does off a row,
+    /// until it has drawn `most` characters, escapes counted as drawn, and
+    /// returns how many characters of the value are left.
+    pub fn draw_cut(&self, out: &mut String, most: usize) -> usize {
+        let mut chars = self.clear().chars();
+        let mut drawn = 0;
+        while drawn < most {
+            let Some(c) = chars.next() else {
+                return 0;
+            };
+            let before = out.len();
+            self.draw_char(out, c, false);
+            drawn += out.get(before..).map_or(0, |new| new.chars().count());
+        }
+        chars.count()
+    }
+
+    fn draw_char(&self, out: &mut String, c: char, row: bool) {
+        if row && c.is_control() {
+            out.push(' ');
+        } else if matches!(c, ' '..='~') || (self.clear.is_none() && !c.is_control()) {
+            out.push(c);
+        } else {
+            for piece in escape_identifier(c.encode_utf8(&mut [0; 4])) {
+                out.push_str(&piece.drawn);
             }
         }
     }
@@ -294,17 +318,29 @@ pub fn outline_json(record: &serde_json::Value, show: &[String]) -> serde_json::
     })
 }
 
-/// What the log view's details cell says of a record, in the clear: the
-/// event's message, then its other fields and its spans' as `name=value`,
-/// on one line, reading at most `most` characters of each value. The account
+/// The fields the log view's details cell shows of a record, in its order:
+/// the event's message, then its other fields and its spans'. The account
 /// span's `acct` has a column of its own.
-pub fn details_text(record: &Record, most: usize) -> Zeroizing<String> {
+pub fn details_fields(record: &Record) -> impl Iterator<Item = &(String, FieldValue)> {
+    let message = record.fields.iter().filter(|(n, _)| n == MESSAGE_FIELD);
+    let own = record.fields.iter().filter(|(n, _)| n != MESSAGE_FIELD);
+    let spans = record.spans.iter().filter(|(n, _)| n != ACCOUNT_FIELD);
+    message.chain(own).chain(spans)
+}
+
+/// What the log view's details cell says of a record, in the clear: its
+/// [`details_fields`] as `name=value`, the message without its name, on one
+/// line, reading at most `most` characters of each value; and where each of
+/// them stands in that line.
+pub fn details_text(record: &Record, most: usize) -> (Zeroizing<String>, Vec<Range<usize>>) {
     let mut text = Zeroizing::new(String::new());
-    let mut add = |name: Option<&str>, value: &FieldValue| {
+    let mut places = Vec::new();
+    for (name, value) in details_fields(record) {
         if !text.is_empty() {
             text.push_str("  ");
         }
-        if let Some(name) = name {
+        let start = text.len();
+        if name != MESSAGE_FIELD {
             text.push_str(name);
             text.push('=');
         }
@@ -312,16 +348,9 @@ pub fn details_text(record: &Record, most: usize) -> Zeroizing<String> {
             FieldValue::Str(s) => s.draw(&mut text, most, true),
             other => text.push_str(&other.to_json().to_string()),
         }
-    };
-    for (_, value) in record.fields.iter().filter(|(n, _)| n == MESSAGE_FIELD) {
-        add(None, value);
+        places.push(start..text.len());
     }
-    let own = record.fields.iter().filter(|(n, _)| n != MESSAGE_FIELD);
-    let spans = record.spans.iter().filter(|(n, _)| n != ACCOUNT_FIELD);
-    for (name, value) in own.chain(spans) {
-        add(Some(name), value);
-    }
-    text
+    (text, places)
 }
 
 /// The JSON type name of a value.
@@ -341,6 +370,24 @@ pub fn json_type(value: &serde_json::Value) -> &'static str {
 #[derive(Clone, Default)]
 pub struct LogRing {
     inner: Arc<Mutex<Ring>>,
+    tally: watch::Sender<LogTally>,
+}
+
+/// The warnings and errors stored since the run began, and those of them
+/// that a log panel has read while it was on screen, in any window (D814).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct LogTally {
+    pub all: LogCounts,
+    pub seen: LogCounts,
+}
+
+impl Default for LogTally {
+    fn default() -> Self {
+        Self {
+            all: LogCounts::none(),
+            seen: LogCounts::none(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -357,14 +404,47 @@ impl std::fmt::Debug for LogRing {
 
 impl LogRing {
     /// Stores a record, numbering it and dropping the oldest when full.
+    ///
+    /// It is counted once it is stored and the ring is free again: whoever
+    /// reads the tally first and the records after it finds every record
+    /// that was counted, but for those the full ring dropped.
     pub fn push(&self, mut record: Record) {
-        let mut ring = self.inner.lock().unwrap();
-        ring.next_seq += 1;
-        record.seq = ring.next_seq;
-        if ring.records.len() == RING_CAPACITY {
-            ring.records.pop_front();
+        let level = level_of(record.level);
+        {
+            let mut ring = self.inner.lock().unwrap();
+            ring.next_seq += 1;
+            record.seq = ring.next_seq;
+            if ring.records.len() == RING_CAPACITY {
+                ring.records.pop_front();
+            }
+            ring.records.push_back(record);
         }
-        ring.records.push_back(record);
+        self.tally.send_if_modified(|tally| {
+            let before = tally.all;
+            tally.all = before.counted(level);
+            tally.all != before
+        });
+    }
+
+    /// How many warnings and errors were stored, and how many seen.
+    pub fn tally(&self) -> LogTally {
+        *self.tally.borrow()
+    }
+
+    /// Wakes its holder when a warning or an error is stored, and when the
+    /// log was seen.
+    pub fn tally_changes(&self) -> watch::Receiver<LogTally> {
+        self.tally.subscribe()
+    }
+
+    /// Takes `all`, the counts from before a log panel on screen read the
+    /// ring, as seen.
+    pub fn look(&self, all: LogCounts) {
+        self.tally.send_if_modified(|tally| {
+            let before = tally.seen;
+            tally.seen = seen_after(all, before, true);
+            tally.seen != before
+        });
     }
 
     /// The records after `since`, oldest first.
@@ -555,9 +635,23 @@ mod tests {
             assert!(!text.contains("@qz"), "{text}");
         }
         assert_eq!(to_json_clear(&r)["fields"]["user"], "@qz:example.org");
+        let (details, places) = details_text(&r, 100);
         assert_eq!(
-            details_text(&r, 100).as_str(),
+            details.as_str(),
             "could not send  tries=2  user=@qz:example.org  txn=m1"
+        );
+        let fields: Vec<&str> = places
+            .iter()
+            .filter_map(|at| details.get(at.clone()))
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                "could not send",
+                "tries=2",
+                "user=@qz:example.org",
+                "txn=m1"
+            ]
         );
     }
 

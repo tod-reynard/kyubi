@@ -425,8 +425,12 @@ pub enum Then {
     Search,
     /// `escape` with nothing left to end: what it does without Vim.
     Leave,
-    /// `k` on the first line.
-    Above,
+    /// `k` that leads over the first line.
+    Above {
+        /// How many lines above the first it leads, from 1 to
+        /// [`REPEATS_MAX`].
+        rows: u32,
+    },
 }
 
 /// What a command does.
@@ -1237,6 +1241,11 @@ pub closed spec fn spec_below(t: Seq<Cell>, i: int, n: int) -> int {
 /// VI-5. The start of the n-th line above that at `i`, or of the first.
 pub closed spec fn spec_above(t: Seq<Cell>, i: int, n: int) -> int {
     spec_or(spec_prev(t, Mark::LineStart, i, n + 1), 0)
+}
+
+/// VI-23. How many lines are above the one at `i`: the breaks before it.
+pub closed spec fn spec_lines_above(t: Seq<Cell>, i: int) -> int {
+    spec_times(t, '\n', 0, i)
 }
 
 // ---------------------------------------------------------------------
@@ -2118,9 +2127,16 @@ pub closed spec fn spec_carry(
         None => Goal::Column((caret - start) as usize),
     };
     match c.act {
-        Act::Move(m) => if m == Motion::Up && start == 0 && p.mode == Mode::Normal && c.count
-            == None::<u32> {
-            spec_then(p, Then::Above)
+        // VI-23. The caret goes as far up as there are lines, and what is
+        // left of the count then leads over the first one.
+        Act::Move(m) => if m == Motion::Up && p.mode == Mode::Normal && spec_lines_above(t, caret)
+            < n {
+            Done {
+                then: Then::Above {
+                    rows: spec_min(n - spec_lines_above(t, caret), REPEATS_MAX as int) as u32,
+                },
+                ..spec_move(t, p, goal, m, c.count, last)
+            }
         } else {
             spec_move(t, p, goal, m, c.count, last)
         },
@@ -2278,6 +2294,21 @@ pub closed spec fn spec_apply(
     } else {
         done
     }
+}
+
+/// VI-23. The place in a text for keys that come from above it.
+pub closed spec fn spec_from_above(t: Seq<Cell>, place: Place) -> Place {
+    let caret = spec_min(place.caret as int, t.len() as int);
+    spec_normal(
+        spec_rest(
+            t,
+            if spec_lines_above(t, caret) == 0 {
+                caret
+            } else {
+                0
+            },
+        ),
+    )
 }
 
 // ---------------------------------------------------------------------
@@ -2511,6 +2542,8 @@ pub fn press(p: Pending, mode: Mode, k: Key) -> (r: Press)
 /// - VI-13: a place past the text's end is one at its end.
 /// - VI-14: with `read_only` the text is never changed, the mode never
 ///   becomes Insert or Replace, and nothing is undone, done again or sent.
+/// - VI-23: `k` in Normal with a count that is greater than the lines above
+///   goes to the first line, and the shell goes on with what is left.
 pub fn apply(
     t: &[Cell],
     place: Place,
@@ -2529,6 +2562,26 @@ pub fn apply(
         r.then is Send),
 {
     carry::apply(t, place, c, last, reg, reg_lines, read_only)
+}
+
+/// The place in the text for keys that come from the messages above it, as
+/// `j` on the newest one brings them.
+///
+/// VI-23: in Normal and in the text's first line, where the caret was if it
+/// was in that line and else at its start.
+pub fn from_above(t: &[Cell], place: Place) -> (r: Place)
+    ensures
+        r == spec_from_above(t@, place),
+        r.mode == Mode::Normal,
+        r.goal is None,
+        r.caret <= t@.len(),
+        forall|k: int| 0 <= k < r.caret ==> (#[trigger] t@[k]).ch != '\n',
+        place.caret < t@.len() && (forall|k: int|
+            0 <= k <= place.caret ==> (#[trigger] t@[k]).ch != '\n') ==> r.caret == place.caret,
+        (exists|k: int| 0 <= k < place.caret && k < t@.len() && (#[trigger] t@[k]).ch == '\n')
+            ==> r.caret == 0,
+{
+    carry::from_above(t, place)
 }
 
 /// The place for the caret and the selection that the shell found in the

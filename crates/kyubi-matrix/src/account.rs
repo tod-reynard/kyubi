@@ -18,58 +18,96 @@
 pub mod actor;
 pub mod adding;
 pub mod advice;
+mod arrivals;
 pub mod attachments;
 pub mod avatars;
+pub mod bots;
 pub mod broadcast;
+pub mod buttons;
+#[cfg(test)]
+mod buttons_property_tests;
+pub mod changes;
+mod counts;
 pub mod crypto;
 mod databases;
 pub mod deed;
+pub mod deleting;
 pub mod device;
+pub mod device_blocks;
 pub mod devices;
 pub mod downloads;
 pub mod drafts;
+pub mod drawings;
 pub mod edits;
+pub mod encrypted_state;
+pub mod everyone;
+pub mod exposure;
 pub mod facts;
 pub mod file_facts;
 pub mod filter;
 pub mod focused;
+mod heard;
 pub mod held;
+pub mod history;
+pub mod history_share;
+pub mod identities;
 pub mod identity_reset;
 pub mod image_packs;
+mod keep_out;
+pub mod knocking;
 mod late;
 mod late_keys;
 pub mod latest;
 pub mod layouts;
 pub mod levels;
+pub mod linked;
 pub mod links;
 pub mod login;
+pub mod long_messages;
+pub mod look;
 pub mod manager;
 pub mod mark_read;
 mod media_rules;
 pub mod members;
 pub mod membership;
 pub mod mentions;
+pub mod message_acts;
+pub mod message_index;
 mod missed;
 pub mod moderation;
+pub mod network_map;
 pub mod new_room;
 pub mod notify;
+pub mod one_line;
+pub mod own_deleted;
+pub mod own_member;
+pub mod own_reads;
 pub mod own_users;
 pub mod person;
+pub mod pictures;
 pub mod pins;
 pub mod poll_start;
 pub mod polls;
 pub mod previews;
+pub mod profile_work;
+pub mod put_out;
 pub mod quiet;
 pub mod quotes;
+pub mod reach;
+mod reaction_uses;
 pub mod reactions;
 pub mod read_only;
 mod readers;
 pub mod receipts;
+mod received;
 pub mod removal;
 pub mod reporting;
+pub mod requests;
+pub mod resend_state;
 pub mod restart;
 pub mod room_admin;
 pub mod room_info;
+pub mod room_preview;
 pub mod room_settings;
 pub mod rows;
 mod runtime;
@@ -77,11 +115,17 @@ pub mod saved;
 pub mod search;
 pub mod send_as;
 pub mod services;
+pub mod several_rooms;
+pub mod shared_rooms;
 mod space_children;
 pub mod space_edits;
 pub mod spaces;
+mod state_writes;
+pub mod steer;
+pub mod streams;
 pub mod texts;
 pub mod threads;
+pub mod topic;
 pub mod tor_service;
 mod typing;
 pub mod unread;
@@ -94,14 +138,23 @@ use std::time::Duration;
 
 use kyubi_core::egress::{Destination, EgressPermit, EgressSettings, OsFetch, Stage, Transport};
 use kyubi_core::network::{Environment, PolicyRefusals, UrlParts};
+pub use kyubi_net::KeyExchange;
 use kyubi_net::tor::{TorLease, TorUnavailable};
 use kyubi_net::{ClientInputs, ConnectGate, SocksEndpoint, SocksSlots, TorAccess};
 use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::sliding_sync::VersionBuilder;
-use matrix_sdk::{AuthSession, Client, ClientBuildError, SqliteStoreConfig, ThreadingSupport};
+use matrix_sdk::store::StoreConfig;
+use matrix_sdk::{
+    AuthSession, Client, ClientBuildError, SqliteCryptoStore, SqliteEventCacheStore,
+    SqliteMediaStore, SqliteStateStore, SqliteStoreConfig, ThreadingSupport,
+};
+use matrix_sdk_base::cross_process_lock::CrossProcessLockConfig;
 use matrix_sdk_base::crypto::{CollectStrategy, DecryptionSettings, TrustRequirement};
 
 use self::avatars::AuthenticatedMedia;
+use self::history_share::HistoryParts;
+use self::message_index::MessageIndex;
+pub use self::runtime::{of_this_thread, this_thread_is_of};
 use crate::storage::{AcctId, NetworkPolicy, StoreKey, StoredSession};
 
 /// What the core is told of `network.default_policy` when it admits an
@@ -183,6 +236,10 @@ pub struct ClientSpec<'a> {
     /// scope: `policy_check` reads the system in force from it and `env`,
     /// and a plain system while it is off (NP-9).
     pub detect_environment: bool,
+    /// The resolved `network.key_exchange` (D720): the key exchange the
+    /// client's TLS handshakes offer first, from the first request of a
+    /// login on.
+    pub key_exchange: KeyExchange,
     /// The resolved `encryption.backup_download`, read when the client is
     /// built: the SDK fixes its backup download strategy then.
     pub backup_download: BackupDownload,
@@ -193,8 +250,8 @@ pub struct ClientSpec<'a> {
     /// The resolved `encryption.send_to`, read when the client is built:
     /// the SDK fixes its room-key recipient strategy then.
     pub send_to: SendTo,
-    /// `features.threads` and `threads.subscriptions`, read when the client
-    /// is built: the SDK fixes its threading support then, so a change
+    /// Whether threads are compiled in, and `threads.subscriptions`, read when
+    /// the client is built: the SDK fixes its threading support then, so a change
     /// applies at the account's next start
     /// ([features-and-mscs.md](../../docs/features-and-mscs.md#threads)).
     pub threading: Threading,
@@ -221,8 +278,7 @@ pub enum Versions {
 }
 
 /// The threading support an account's client is built with: off unless the
-/// threads module is compiled in and `features.threads` is on when the
-/// account starts ([features-and-mscs.md](../../docs/features-and-mscs.md#threads)).
+/// threads module is compiled in ([features-and-mscs.md](../../docs/features-and-mscs.md#threads)).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Threading {
     /// `ThreadingSupport::Disabled`: thread replies stay in the main
@@ -628,7 +684,8 @@ async fn admit(spec: &ClientSpec<'_>, homeserver: &UrlParts) -> Result<Admitted,
 /// [`BuildError::Unsupported`] when the server lacks simplified sliding
 /// sync; the other variants when a library fails.
 pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
-    build_client_telling(spec, &|_host| {}).await
+    let (client, _unattended) = build_client_telling(spec, &|_host| {}).await?;
+    Ok(client)
 }
 
 /// Hears the host of every server an account is about to talk to or turns
@@ -638,7 +695,9 @@ pub type TellHost<'a> = &'a (dyn Fn(&str) + Send + Sync);
 
 /// [`build_client`], telling `tell` each host before the client's first
 /// request to it, since the request's own log records hold its URL: the
-/// host first contacted, then the one discovery names.
+/// host first contacted, then the one discovery names. The message index
+/// follows the client's event cache (D890), and takes in what it writes once
+/// it is attended.
 #[expect(
     clippy::disallowed_methods,
     reason = "the one sanctioned matrix_sdk::Client constructor; it always calls .http_client(..)"
@@ -646,7 +705,7 @@ pub type TellHost<'a> = &'a (dyn Fn(&str) + Send + Sync);
 async fn build_client_telling(
     spec: &ClientSpec<'_>,
     tell: TellHost<'_>,
-) -> Result<Client, BuildError> {
+) -> Result<(Client, Beside), BuildError> {
     let discover = spec.stage == Stage::Onboarding;
     let first = if discover {
         first_contact(spec.homeserver)?
@@ -678,13 +737,14 @@ async fn build_client_telling(
                 NetworkPolicy::Proxy { url } => Some(url),
                 _ => None,
             },
+            key_exchange: spec.key_exchange,
         },
     )
     .map_err(BuildError::Http)?;
+    let downloads = http.downloads();
     // Held by the client, whose stores can open no database without it.
     let databases = databases::open(spec.dirs, spec.store_key).await?;
-    let store = SqliteStoreConfig::with_low_memory_config(&spec.dirs.sdk)
-        .key(Some(spec.store_key.as_bytes()));
+    let (stores, index, crypto) = open_stores(spec, databases.clone()).await?;
     // `None` asks nothing of the network in `build()`; the version is set
     // below, before anything syncs. Discovery takes it after the core has
     // judged the discovered host.
@@ -702,7 +762,8 @@ async fn build_client_telling(
         .respect_login_well_known(false)
         .http_client(http.into_reqwest())
         .media_fetcher(Arc::new(AuthenticatedMedia::default()))
-        .sqlite_store_with_config_and_cache_path(store, Some(&spec.dirs.cache))
+        .store_config(stores)
+        .cross_process_store_config(store_locks())
         .sliding_sync_version_builder(version_builder)
         .handle_refresh_tokens()
         // Every account gets a cross-signing identity and a key backup, and
@@ -723,7 +784,7 @@ async fn build_client_telling(
             sender_device_trust_requirement: spec.receive_from.requirement(),
         })
         .with_enable_share_history_on_invite(true)
-        // `features.threads` and `threads.subscriptions` at account start.
+        // `threads.subscriptions` at account start.
         .with_threading_support(spec.threading.support())
         // The SDK's default today, said here because the navigator's latest
         // messages rest on it (D175): with it on, every synced room without
@@ -768,7 +829,55 @@ async fn build_client_telling(
             .map_err(|_none| BuildError::Unsupported)?;
         client.set_sliding_sync_version(version);
     }
-    Ok(client)
+    let beside = Beside {
+        index,
+        history: HistoryParts::new(crypto, downloads),
+    };
+    Ok((client, beside))
+}
+
+/// What the account's actor holds beside the client it was made with.
+#[derive(Clone, Debug)]
+pub struct Beside {
+    /// The message index that follows the client's event cache (D890).
+    pub index: MessageIndex,
+    /// What sharing history needs (D1103).
+    pub history: HistoryParts,
+}
+
+/// How the stores tell this process from another one with the same account:
+/// as the SDK's builder does by itself. Kyubi runs once for each data folder.
+fn store_locks() -> CrossProcessLockConfig {
+    CrossProcessLockConfig::multi_process("main")
+}
+
+/// Opens the account's stores under its key, the state and the keys in one
+/// directory and what can be fetched again in the other: what the SDK's
+/// `sqlite_store_with_config_and_cache_path` does (matrix-sdk 0.20.1,
+/// `client/builder/mod.rs`, `build_store_config`), but that the message
+/// index stands between the event cache and its store.
+async fn open_stores(
+    spec: &ClientSpec<'_>,
+    databases: databases::Held,
+) -> Result<(StoreConfig, MessageIndex, Arc<SqliteCryptoStore>), BuildError> {
+    let kept = SqliteStoreConfig::with_low_memory_config(&spec.dirs.sdk)
+        .key(Some(spec.store_key.as_bytes()));
+    let cached = kept.clone().path(&spec.dirs.cache);
+    let (state, crypto, events, media) = tokio::try_join!(
+        SqliteStateStore::open_with_config(&kept),
+        SqliteCryptoStore::open_with_config(&kept),
+        SqliteEventCacheStore::open_with_config(&cached),
+        SqliteMediaStore::open_with_config(&cached),
+    )
+    .map_err(|e| BuildError::Build(e.into()))?;
+    let index = MessageIndex::open_held(&spec.dirs.cache, Some(databases)).await;
+    let crypto = Arc::new(crypto);
+    let stores = StoreConfig::new(store_locks())
+        .state_store(state)
+        .crypto_store(Arc::clone(&crypto))
+        .event_cache_store(index.watch(events))
+        .media_store(media);
+    Ok((stores, index, crypto))
 }
 
 /// Logging in failed.
@@ -885,7 +994,7 @@ pub async fn login_password(
         stage: Stage::Account,
         ..*spec
     };
-    let client = restore(&account, session.clone())
+    let (client, _unattended) = restore(&account, session.clone())
         .await
         .map_err(|e| LoginError::Accepted(Box::new(e)))?;
     Ok((client, session))
@@ -901,7 +1010,7 @@ async fn sign_out(client: &Client) -> bool {
 }
 
 /// Builds the account's client on the account stage and restores a stored
-/// session into it, once.
+/// session into it, once. What comes beside it is for the account's actor.
 ///
 /// # Errors
 ///
@@ -909,13 +1018,15 @@ async fn sign_out(client: &Client) -> bool {
 pub async fn restore(
     spec: &ClientSpec<'_>,
     session: impl Into<AuthSession>,
-) -> Result<Client, LoginError> {
-    let client = build_client(spec).await.map_err(LoginError::Build)?;
+) -> Result<(Client, Beside), LoginError> {
+    let (client, beside) = build_client_telling(spec, &|_host| {})
+        .await
+        .map_err(LoginError::Build)?;
     client
         .restore_session(session)
         .await
         .map_err(|e| LoginError::Restore(Box::new(e)))?;
-    Ok(client)
+    Ok((client, beside))
 }
 
 impl fmt::Debug for ClientSpec<'_> {

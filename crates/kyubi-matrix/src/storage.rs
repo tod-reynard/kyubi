@@ -10,6 +10,8 @@
 //!   fixture store as two of its implementations;
 //! - [`key_file`]: the third, for a system without a keyring: the keys in
 //!   `<data>/keys.enc`, which one passphrase opens (D392);
+//! - [`key_move`]: moving the keys between a keyring and the key file (D634);
+//! - [`log_stream`]: the encrypted log files (D74, D635);
 //! - [`keys`]: the random 32-byte store key per account and the
 //!   installation's state key;
 //! - [`sealed`]: the XChaCha20-Poly1305 seal of kyubi's own state files;
@@ -31,7 +33,9 @@
 pub mod account_settings;
 pub mod book;
 pub mod key_file;
+pub mod key_move;
 pub mod keys;
+pub mod log_stream;
 pub mod registry;
 pub mod rooms;
 pub mod sealed;
@@ -40,7 +44,9 @@ pub mod session;
 pub mod windows;
 
 pub use book::{AccountBook, Added, BookError};
-pub use key_file::{KEYS_FILE, KeyFileError, PassphraseStore, Stretch, key_file_exists};
+pub use key_file::{
+    KEYS_FILE, KeyFileError, KeyFiles, PassphraseStore, Stretch, Unlocking, key_file_exists,
+};
 pub use keys::{StateKey, StoreKey};
 pub use registry::{DEFAULT_PROFILE, NetworkPolicy, Registry, RegistryEntry, RegistryError};
 pub use sealed::{Purpose, SealError};

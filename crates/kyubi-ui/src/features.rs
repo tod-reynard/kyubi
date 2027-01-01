@@ -22,7 +22,7 @@
 //! A module's flag in a room is a room-scope setting, resolved with the
 //! room's ID, condition facts and space graph, which only the account
 //! actor holds (D54). The watch of a room asks the actor for the room's
-//! values of every module flag, `timeline.unsupported_events` and
+//! values of every module flag, of the `timeline` settings and of
 //! `composer.markdown`; the actor resolves them through the settings store
 //! and reports them by `RoomKey` ([`AccountEvent::RoomSettings`]), now, when the room's inputs
 //! change and after a settings write. Until a room's values arrive the
@@ -40,7 +40,7 @@
 //! with a new claim set, and the actor builds it again
 //! ([features-and-mscs.md, Timeline filter composition](../../docs/features-and-mscs.md#timeline-filter-composition)).
 //!
-//! The Features view ([`diagnostics`]) shows, for each account, every
+//! The Labs view ([`diagnostics`]) shows, for each account, every
 //! module with its account-level resolution and the last status word each
 //! of its services reported (`AccountEvent::ServiceStatus`), which this
 //! module keeps until the services stop. Whether a word counts when it
@@ -52,6 +52,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{App, Div, Global, KeyBinding, KeyBindingContextPredicate, Stateful, Window};
+use kyubi_core::animation::AnimatedImages;
+use kyubi_core::changes::{DeletedBy, DeletedShown, Deletion, Look, LookRead, deleted_look, look};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{
     Arrivals, FlagRead, GateScope, Resolution, ShownRoom, answer_kept, flag_value, gate_change,
@@ -63,29 +65,33 @@ use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::keys::BindingError;
 use kyubi_feature_api::registry::{CoreDefaults, ModuleEntry, Modules};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Command};
+use kyubi_matrix::account::changes::{Change, Deleter, What};
 use kyubi_matrix::account::facts::{RoomFactsData, ServerFactsData};
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::read_only::READ_ONLY;
 use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingValues};
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::rows::{RoomKey, RowThread, TimelineRow};
 use kyubi_matrix::account::send_as::MARKDOWN;
 use kyubi_matrix::account::services::ServiceStart;
+use kyubi_matrix::log_events;
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::Keymap;
 use kyubi_settings::store::{Context as SettingsContext, Place};
 
 use crate::paste_check::PASTE_CHECK;
 use crate::settings::SettingsGlobal;
+use crate::workspace::NOTIFY_ON_REPLY;
+use crate::workspace::link_settings::{LEAVE_UNASKED, OPEN_WITH};
 
 pub mod diagnostics;
 
-/// The Features view's action
+/// The Labs view's action
 /// ([features-and-mscs.md, The gate](../../docs/features-and-mscs.md#the-gate)).
 pub mod actions {
     gpui::actions!(
         features,
         [
-            /// Open the Features view: each account's feature modules,
+            /// Open the Labs view: each account's feature modules,
             /// whether each is active for the account and why, and what
             /// its services last reported.
             Open,
@@ -104,6 +110,11 @@ impl Global for ModulesGlobal {}
 pub struct BindingFailures(pub Vec<(&'static str, BindingError)>);
 
 impl Global for BindingFailures {}
+
+/// The keymap whose defaults [`crate::keymap::bind_preset`] bound.
+pub(crate) struct InForce(pub(crate) Keymap);
+
+impl Global for InForce {}
 
 /// The key-group names the modules contribute, after the core's: each
 /// prefix spelled for this OS as the which-key overlay spells pending
@@ -133,17 +144,58 @@ pub fn core_defaults(keys: impl Into<Keymap>) -> CoreDefaults {
     }
 }
 
+/// Every linked module, frozen into the registries and checked for
+/// duplicates by `kyubi-core` (`check_registry` and `outcome`, RG-1 to
+/// RG-8), with the answer carried out: the registries as they are; in a
+/// release build, exactly the registrations the core keeps (the first of
+/// each key), with a diagnostic
+/// for each one dropped; or a refusal to start, whose reason names every
+/// clash. The core's own slash commands and the default bindings of
+/// `keys` go to the check first, so a module that registers one of them
+/// again is the one reported. `debug_build` is whether debug assertions
+/// are on.
+///
+/// # Errors
+///
+/// When a module's gate and flag disagree, or when the core refuses.
+pub fn linked(debug_build: bool, keys: impl Into<Keymap>) -> Result<Modules, String> {
+    let keys = keys.into();
+    let modules = Modules::collect().for_keys(keys);
+    // Each module's gate and flag agree with the rules (RG-9, RG-10), or
+    // kyubi does not start.
+    modules
+        .check_declarations()
+        .map_err(|undeclared| undeclared.to_string())?;
+    let checked = modules
+        .check(&core_defaults(keys), debug_build)
+        .map_err(|refused| refused.to_string())?;
+    for duplicate in &checked.duplicates {
+        // The names are ones kyubi's modules declare, never a Matrix
+        // identifier.
+        tracing::warn!(
+            name: log_events::FEATURES_DUPLICATE,
+            dropped = %duplicate.dropped,
+            kept = %duplicate.kept,
+        );
+    }
+    Ok(checked.modules)
+}
+
 /// Installs the frozen modules: sets the global, binds the default key
 /// binding fragments of every compiled-in module, after the core defaults
 /// and before any user keymap (features-and-mscs.md, Key binding
 /// fragments), and spells the modules' key-group prefixes for the
-/// which-key overlay ([`ModuleKeyGroups`]). A fragment acts only where its module's handlers are
+/// which-key overlay ([`ModuleKeyGroups`]). A fragment that is not of the
+/// keymap in force is left out (D564). One that is acts only where its module's handlers are
 /// installed, which is where the core's resolution, flag tier included,
 /// says the module is active; elsewhere the key goes on to the next
 /// binding or to text input. So a flag that changes needs no rebinding.
 /// Call after [`crate::init`].
 pub fn install(modules: Modules, cx: &mut App) {
-    let modules = Rc::new(modules);
+    let modules = Rc::new(match cx.try_global::<InForce>() {
+        Some(keys) => modules.for_keys(keys.0),
+        None => modules,
+    });
     let mut bindings: Vec<KeyBinding> = Vec::new();
     let mut failures = Vec::new();
     for (_, spec) in modules.bindings() {
@@ -248,6 +300,10 @@ struct AccountGate {
     /// The same settings for the room's threads, where `[thread]` blocks
     /// hold; kept and dropped with `room_settings`.
     thread_settings: HashMap<RoomKey, RoomSettingValues>,
+    /// The rooms of `room_settings` whose values were resolved before a
+    /// setting last changed. An actor that rests or is gone answers late or
+    /// never, so they may be out of date for long.
+    stale: BTreeSet<RoomKey>,
     /// The account-level resolutions: what services follow.
     account: Vec<(ModuleId, Resolution)>,
     /// Each watched room's resolutions: what panels install handlers by.
@@ -258,7 +314,7 @@ struct AccountGate {
     /// it was made: the gates the timeline's filter was built with.
     claims: HashMap<RoomKey, (Vec<bool>, TimelineClaims)>,
     /// The status word each running service reported last, by (module,
-    /// service): what the Features view shows. A module's are dropped when
+    /// service): what the Labs view shows. A module's are dropped when
     /// its services are stopped, and one that arrives while they do not run
     /// is not kept (GT-15).
     services: BTreeMap<(&'static str, &'static str), &'static str>,
@@ -279,13 +335,15 @@ impl AccountGate {
     }
 }
 
-/// One module's line in the Features view, for one account.
+/// One module's line in the Labs view, for one account.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FeatureLine {
     /// The module's ID.
     pub module: &'static str,
     /// Its title.
     pub title: &'static str,
+    /// Whether it is an experiment with a switch, `labs.<id>`.
+    pub switch: bool,
     /// Its account-level resolution; `None` before the account's server
     /// facts arrived, when nothing is resolved yet.
     pub resolution: Option<Resolution>,
@@ -554,6 +612,7 @@ impl FeatureState {
                 gate.rooms.remove(&room);
                 gate.room_settings.remove(&room);
                 gate.thread_settings.remove(&room);
+                gate.stale.remove(&room);
                 gate.room.remove(&room);
                 gate.claims.remove(&room);
                 let Some(handle) = handle(index) else {
@@ -585,7 +644,7 @@ impl FeatureState {
         closed
     }
 
-    /// Every module's line in the Features view for account `index`, in
+    /// Every module's line in the Labs view for account `index`, in
     /// module order: its account-level resolution, or none before the
     /// account's server facts arrived, and its services' last statuses.
     pub fn lines(&self, index: usize, cx: &App) -> Vec<FeatureLine> {
@@ -602,6 +661,7 @@ impl FeatureState {
                 FeatureLine {
                     module: id,
                     title: entry.module.info().title,
+                    switch: entry.flag_key.is_some(),
                     resolution: gate
                         .filter(|_| resolved)
                         .and_then(|g| previous(&g.account, entry.id)),
@@ -619,7 +679,7 @@ impl FeatureState {
 
     /// Sets account `index`'s account-level resolutions and marks its
     /// server facts as arrived, as the gate would have resolved them: for
-    /// view tests of the Features view.
+    /// view tests of the Labs view.
     #[cfg(test)]
     pub(crate) fn set_account_resolutions(
         &mut self,
@@ -699,8 +759,13 @@ impl FeatureState {
             } => {
                 let gate = self.gate(index);
                 if gate.keeps_answer(*room) {
+                    debug_assert!(
+                        only_asked_for(values, cx) && only_asked_for(in_thread, cx),
+                        "a room's answer holds a setting that no watch asks for",
+                    );
                     gate.room_settings.insert(*room, values.clone());
                     gate.thread_settings.insert(*room, in_thread.clone());
+                    gate.stale.remove(room);
                     self.resolve_room(index, handle, *room, cx);
                 }
             }
@@ -708,7 +773,7 @@ impl FeatureState {
                 self.maybe_ready(index, handle, *new, cx);
             }
             // A written-out word, never data (`ServiceCtx::report`): kept
-            // for the Features view while it counts, which is the core's to
+            // for the Labs view while it counts, which is the core's to
             // say (GT-15) from the module's account-level resolution now. A
             // module the registry does not hold has neither a resolution
             // nor services.
@@ -741,6 +806,8 @@ impl FeatureState {
     ) {
         for (index, (acct, handle, state)) in accounts.iter().enumerate() {
             self.resolve_account(index, acct, handle, *state, cx);
+            let gate = self.gate(index);
+            gate.stale = gate.room_settings.keys().copied().collect();
             let _sent = handle.command(Command::RefreshRoomSettings);
         }
     }
@@ -783,6 +850,41 @@ impl FeatureState {
         )
     }
 
+    /// `timeline.animated_images` for a room, as its actor resolved it for a
+    /// panel of the room or of a thread in it: `None` while it has not, or
+    /// where it could not be read.
+    pub fn animated_images(&self, index: usize, room: RoomKey) -> Option<AnimatedImages> {
+        let value = [LookupFor::Room, LookupFor::Thread]
+            .into_iter()
+            .find_map(|target| self.room_value(index, room, target, ANIMATED_IMAGES))?;
+        match value.as_str()? {
+            "always" => Some(AnimatedImages::Always),
+            "hover" => Some(AnimatedImages::Hover),
+            "never" => Some(AnimatedImages::Never),
+            _ => None,
+        }
+    }
+
+    /// How the room's timeline or its threads show changes of the room and
+    /// deleted messages (D1030, D1033): what reading the settings gave for
+    /// the room, once its actor resolved them, and for the account, since
+    /// they govern only how a row looks.
+    pub(crate) fn looks(
+        &self,
+        index: usize,
+        room: RoomKey,
+        target: LookupFor,
+        acct: &str,
+        cx: &App,
+    ) -> Looks {
+        let of_room = |key: &str| self.room_value(index, room, target, key).cloned();
+        let of_account = |key: &str| account_value(acct, key, cx);
+        Looks {
+            room: LookValues::read(of_room),
+            account: LookValues::read(of_account),
+        }
+    }
+
     /// Whether `composer.markdown` is on for a room or its threads, so that its composer
     /// colours Markdown (D180). As for a module's flag, a value its actor has
     /// not resolved is off (GT-8): the actor reads the setting again at each
@@ -813,6 +915,20 @@ impl FeatureState {
             .and_then(|values| values.get(key))
     }
 
+    /// Whether the actor that answers for `room` has not resolved `key` there,
+    /// or in a thread of it: not yet, or not at all.
+    pub fn lacks_room_value(
+        &self,
+        index: usize,
+        room: RoomKey,
+        target: LookupFor,
+        key: &str,
+    ) -> bool {
+        let gate = self.accounts.get(index);
+        gate.is_some_and(|gate| gate.watched.contains(&room))
+            && self.room_value(index, room, target, key).is_none()
+    }
+
     /// Whether [`Self::composer_markdown`] says what `room` of account
     /// `index` has: its settings have been read, or nothing reads them,
     /// since the room is not watched.
@@ -820,6 +936,22 @@ impl FeatureState {
         self.accounts.get(index).is_none_or(|gate| {
             gate.room_settings.contains_key(&room) || !gate.watched.contains(&room)
         })
+    }
+
+    /// [`Self::room_value`] where no setting has changed since it was
+    /// resolved, for what must not go on by a consent that was taken back:
+    /// an account that is paused answers only once it runs again.
+    pub fn current_room_value(
+        &self,
+        index: usize,
+        room: RoomKey,
+        target: LookupFor,
+        key: &str,
+    ) -> Option<&serde_json::Value> {
+        let gate = self.accounts.get(index)?;
+        (!gate.stale.contains(&room))
+            .then(|| self.room_value(index, room, target, key))
+            .flatten()
     }
 
     /// The resolutions for a panel's context: the room's, once its facts
@@ -833,6 +965,13 @@ impl FeatureState {
             Some(room) => gate.room.get(&room).map_or(&[], Vec::as_slice),
             None => &gate.account,
         }
+    }
+
+    /// Has account `index` keep what its actor says of `room`, as opening
+    /// its timeline does where there are modules.
+    #[cfg(test)]
+    pub(crate) fn watch(&mut self, index: usize, room: RoomKey) {
+        self.gate(index).watched.insert(room);
     }
 
     /// Sets account `index`'s resolutions for `room`, as the gate would
@@ -1051,6 +1190,129 @@ impl FeatureState {
 
 /// The room-scope setting that says how an unsupported event looks.
 const UNSUPPORTED_EVENTS: &str = "timeline.unsupported_events";
+/// The one that lists the user's quick reactions (D515).
+pub(crate) const QUICK_REACTIONS: &str = "timeline.quick_reactions";
+/// And how many of the most used stand behind them.
+pub(crate) const MOST_USED: &str = "timeline.most_used_reactions";
+
+/// The room-scope setting that says when animated pictures play (D750).
+const ANIMATED_IMAGES: &str = "timeline.animated_images";
+
+/// The room-scope setting that says whether joins, leaves and the like are
+/// shown.
+const MEMBERSHIP: &str = "timeline.show_membership_events";
+
+/// The room-scope setting that gives a type of state event its look.
+const BY_TYPE: &str = "timeline.event_visibility";
+
+/// The room-scope setting that says which deleted messages leave a line.
+const DELETED: &str = "timeline.show_deleted_messages";
+
+/// The settings [`Looks`] reads.
+const ROW_LOOKS: [&str; 3] = [MEMBERSHIP, BY_TYPE, DELETED];
+
+/// How a room's timeline shows changes of the room and deleted messages, as
+/// the settings say for the room and for the account.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Looks {
+    room: LookValues,
+    account: LookValues,
+}
+
+impl Looks {
+    /// The look of `change`, which `row` holds: the core's `look` (CG-1,
+    /// CG-2), and for a deleted message its `deleted_look` (CG-15).
+    pub(crate) fn of(&self, row: &TimelineRow, change: &Change) -> Look {
+        if let What::Message { by, .. } = &change.what {
+            let deletion = Deletion {
+                own: row.own,
+                by: match by {
+                    Deleter::Author => DeletedBy::Author,
+                    Deleter::Other(_) => DeletedBy::Other,
+                    Deleter::Unsaid => DeletedBy::Unsaid,
+                    Deleter::Awaited => DeletedBy::Awaited,
+                    Deleter::Refused => DeletedBy::Refused,
+                },
+                thread: matches!(row.thread, Some(RowThread::Root(_))),
+            };
+            return deleted_look(self.room.deleted, self.account.deleted, deletion);
+        }
+        look(
+            change.is_member(),
+            self.room.read_of(&change.event_type),
+            self.account.read_of(&change.event_type),
+        )
+    }
+}
+
+/// What reading the three settings gave at one place.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct LookValues {
+    /// `timeline.show_membership_events`, if it was read.
+    membership: Option<bool>,
+    /// `timeline.event_visibility`, if it was read: the types whose entry
+    /// names a look. An entry that names none counts as no entry.
+    by_type: Option<HashMap<String, Look>>,
+    /// `timeline.show_deleted_messages`, if it was read and names a choice.
+    deleted: Option<DeletedShown>,
+}
+
+impl LookValues {
+    fn read(of: impl Fn(&str) -> Option<serde_json::Value>) -> Self {
+        Self {
+            membership: of(MEMBERSHIP).and_then(|value| value.as_bool()),
+            by_type: of(BY_TYPE).and_then(|value| match value {
+                serde_json::Value::Object(types) => Some(
+                    types
+                        .into_iter()
+                        .filter_map(|(event_type, value)| Some((event_type, look_named(&value)?)))
+                        .collect(),
+                ),
+                _ => None,
+            }),
+            deleted: of(DELETED).and_then(|value| match value.as_str()? {
+                "all" => Some(DeletedShown::All),
+                "own" => Some(DeletedShown::Own),
+                "none" => Some(DeletedShown::Nothing),
+                _ => None,
+            }),
+        }
+    }
+
+    fn read_of(&self, event_type: &str) -> LookRead {
+        LookRead {
+            membership: self.membership,
+            look: self
+                .by_type
+                .as_ref()
+                .map(|types| types.get(event_type).copied()),
+        }
+    }
+}
+
+/// The look `value` names, if it names one.
+fn look_named(value: &serde_json::Value) -> Option<Look> {
+    match value.as_str()? {
+        "shown" => Some(Look::Shown),
+        "collapsed" => Some(Look::Collapsed),
+        "hidden" => Some(Look::Hidden),
+        _ => None,
+    }
+}
+
+/// The value of the setting `key` for account `acct`, at account scope.
+fn account_value(acct: &str, key: &str, cx: &App) -> Option<serde_json::Value> {
+    let settings = cx.try_global::<SettingsGlobal>()?;
+    settings
+        .0
+        .stack(&SettingsContext::Account {
+            account: acct,
+            place: Place::Account,
+        })
+        .and_then(|stack| stack.get(key))
+        .ok()
+        .map(|r| r.value)
+}
 
 /// The room-scope settings a room watch asks its actor to resolve: every
 /// module's flag, and the settings the workspace reads itself.
@@ -1059,8 +1321,30 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
         .modules()
         .iter()
         .filter_map(|m| m.flag_key.clone())
-        .chain([UNSUPPORTED_EVENTS, MARKDOWN, READ_ONLY, PASTE_CHECK].map(str::to_owned))
+        .chain(ROW_LOOKS.map(str::to_owned))
+        .chain([OPEN_WITH, LEAVE_UNASKED].map(str::to_owned))
+        .chain(
+            [
+                UNSUPPORTED_EVENTS,
+                MARKDOWN,
+                READ_ONLY,
+                PASTE_CHECK,
+                NOTIFY_ON_REPLY,
+            ]
+            .map(str::to_owned),
+        )
+        .chain([QUICK_REACTIONS, MOST_USED, ANIMATED_IMAGES].map(str::to_owned))
         .collect()
+}
+
+/// Whether `values` holds only settings that a room watch asks for. An
+/// actor answers with nothing else, so a test that hands the workspace
+/// another one shows what never happens in the app (B1186).
+fn only_asked_for(values: &RoomSettingValues, cx: &App) -> bool {
+    cx.try_global::<ModulesGlobal>().is_none_or(|modules| {
+        let asked = room_setting_keys(&modules.0);
+        values.0.iter().all(|(key, _)| asked.contains(key))
+    })
 }
 
 /// Each module's flag in a room, from the room's resolved values. Whether
@@ -1099,21 +1383,25 @@ fn unsupported_read(value: Option<&str>) -> UnsupportedRead {
     }
 }
 
+/// Whether the switch `key` is on for account `acct`, at account scope. One
+/// that can't be read is off.
+pub(crate) fn account_switch(key: &str, acct: &str, cx: &App) -> bool {
+    let value = cx.try_global::<SettingsGlobal>().and_then(|settings| {
+        let context = SettingsContext::Account {
+            account: acct,
+            place: Place::Account,
+        };
+        let stack = settings.0.stack(&context).ok()?;
+        stack.get(key).ok()?.value.as_bool()
+    });
+    value == Some(true)
+}
+
 /// What reading `timeline.unsupported_events` for account `acct` gave, at
 /// account scope.
 fn account_unsupported_read(acct: &str, cx: &App) -> UnsupportedRead {
-    let value = cx.try_global::<SettingsGlobal>().and_then(|settings| {
-        settings
-            .0
-            .stack(&SettingsContext::Account {
-                account: acct,
-                place: Place::Account,
-            })
-            .and_then(|stack| stack.get(UNSUPPORTED_EVENTS))
-            .ok()
-            .and_then(|r| r.value.as_str().map(str::to_owned))
-    });
-    unsupported_read(value.as_deref())
+    let value = account_value(acct, UNSUPPORTED_EVENTS, cx);
+    unsupported_read(value.as_ref().and_then(serde_json::Value::as_str))
 }
 
 /// The resolved `timeline.unsupported_events` for account `acct`, at

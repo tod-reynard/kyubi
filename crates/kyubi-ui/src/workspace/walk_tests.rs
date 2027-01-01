@@ -60,6 +60,7 @@ use gpui::{
     Action, Entity, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
     TestAppContext, TestDispatcher, VisualTestContext, point, px,
 };
+use gpui_component::scroll::ScrollbarMode;
 use kyubi_core::layout::{AcctRef, Drawn, PanelId, Region};
 use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, AccountState, ActorGone, Command, Tab,
@@ -74,9 +75,10 @@ use proptest::prelude::*;
 use proptest_state_machine::{ReferenceStateMachine, StateMachineTest, prop_state_machine};
 
 use super::drag_tests::entry;
+use super::session_file::WindowsFile;
 use super::session_plan::Saving;
 use super::view_tests::{message_row, model};
-use super::{PanelKind, Workspace, contract_tests, node_name, region_name};
+use super::{PanelKind, Workspace, contract_tests, log_view, node_name, region_name};
 use crate::clipboard::{Clipboard, ClipboardError, ClipboardGlobal, Copied};
 use crate::logs::{FieldValue, FilterReload, FilterReloadGlobal, LogRing, LogRingGlobal, Record};
 use crate::paint;
@@ -93,6 +95,10 @@ const SEED: u64 = 1;
 
 /// The most steps in one walk.
 const STEPS: usize = 40;
+
+/// How often `escape` is pressed to leave any place: a menu over a dialog's
+/// field, the dialog, a message field's mode and the field.
+const ESCAPES: usize = 5;
 
 /// Actions the walk never takes: quitting ends the app the walk runs in,
 /// and GPUI's test window has no OS character palette
@@ -217,6 +223,18 @@ enum Step {
     /// An event and a key in one update: GPUI draws the event's frame
     /// before it dispatches the key, too soon for anyone to see it.
     KeyRace(Event, &'static str),
+}
+
+impl Step {
+    /// Whether the log takes in a record in this step.
+    fn records(&self) -> bool {
+        matches!(
+            self,
+            Self::Background(Event::Record)
+                | Self::Race(Event::Record, ..)
+                | Self::KeyRace(Event::Record, _)
+        )
+    }
 }
 
 /// What the reference model tracks: the key map preset and the test
@@ -573,6 +591,10 @@ impl Running {
             // the test platform does not tick: a scrollbar fading in would
             // differ between two frames. Reduced motion settles them at once.
             cx.set_reduce_motion(true);
+            // A bar hides a while after the last scroll: how long ago that was
+            // it reads from the wall clock, and the timer that draws it hidden
+            // goes by the walk's clock. So they stay.
+            gpui_component::Theme::set_scrollbar_mode(ScrollbarMode::Always, cx);
             crate::keymap::bind_preset(cx, preset);
             cx.set_global(FilterReloadGlobal(reload));
             cx.set_global(ClipboardGlobal(plain));
@@ -848,8 +870,32 @@ impl Running {
             }
         }
         self.cx.run_until_parked();
+        if step.records() {
+            // The window draws a record at once, and the next one only when
+            // this time is over (D814).
+            self.cx.background_executor.advance_clock(log_view::WAKE);
+            self.cx.run_until_parked();
+        }
+        self.log_rests();
         if !matches!(step, Step::Move(..)) {
             self.pointer_rests();
+        }
+    }
+
+    /// Lets the pause between two draws for the log's news end, where the log
+    /// is on screen and counted something that no frame shows yet. A flood of
+    /// errors draws the window at most once in that time (D814), so until
+    /// then the frame may lag behind the log. News still missing after the
+    /// pause is a stale frame.
+    fn log_rests(&mut self) {
+        let tally = self.ring.tally();
+        if tally.all != tally.seen
+            && self
+                .workspace
+                .read_with(&self.cx, |ws, _| ws.log_on_screen())
+        {
+            self.cx.background_executor.advance_clock(log_view::WAKE);
+            self.cx.run_until_parked();
         }
     }
 
@@ -990,7 +1036,7 @@ impl Running {
         let workspace = self.workspace.clone();
         self.cx.update(|window, cx| {
             let Some(focused) = window.focused(cx) else {
-                return Ok(());
+                return Err("nothing has the keys".to_owned());
             };
             if !focused.is_rendered(window) {
                 return Err("the focused element is not in the frame drawn".to_owned());
@@ -1218,7 +1264,35 @@ impl Running {
 
     /// Saves the workspace, restores the save and saves again: the two
     /// saves are the same.
+    ///
+    /// A message's own panel and its source name a row, which only this run
+    /// knows, and a restore leaves them out (D268). With one of them open,
+    /// what the restore gave is compared.
     fn round_trip(&mut self) {
+        let left_out = self.workspace.clone().update(&mut self.cx, |ws, _| {
+            ws.layout.panels().into_iter().any(|p| {
+                matches!(
+                    ws.panel_kind(p),
+                    PanelKind::Event(..) | PanelKind::Source(..)
+                )
+            })
+        });
+        if left_out {
+            let _without_them = self.save_and_restore();
+        }
+        let Some((first, second)) = self.save_and_restore() else {
+            return;
+        };
+        if first != second {
+            self.fail(&format!(
+                "save, restore, save gives another file:\nfirst:  {first:?}\nsecond: {second:?}"
+            ));
+        }
+    }
+
+    /// What the workspace saves, and what it saves once that is restored.
+    /// `None` where it saves nothing.
+    fn save_and_restore(&mut self) -> Option<(WindowsFile, WindowsFile)> {
         let workspace = self.workspace.clone();
         let first = workspace.update(&mut self.cx, |ws, _| {
             for a in 0..ws.accounts.len() {
@@ -1247,12 +1321,8 @@ impl Running {
             }
             ws.session_file()
         });
-        let Some((first, _, _)) = first else {
-            return;
-        };
-        let Some(window) = first.windows.first().cloned() else {
-            return;
-        };
+        let (first, _, _) = first?;
+        let window = first.windows.first().cloned()?;
         workspace.update_in(&mut self.cx, |ws, window_, cx| {
             let _restored = ws.restore_window(&window, window_, cx);
             for ask in ws.find_asks() {
@@ -1290,11 +1360,7 @@ impl Running {
         let Some((second, _, _)) = second else {
             self.fail("the restored workspace does not save");
         };
-        if first != second {
-            self.fail(&format!(
-                "save, restore, save gives another file:\nfirst:  {first:?}\nsecond: {second:?}"
-            ));
-        }
+        Some((first, second))
     }
 }
 
@@ -1340,6 +1406,28 @@ fn active_tabs(tree: &NodeSnap, out: &mut HashSet<u64>) {
     }
 }
 
+impl Running {
+    /// D567. In the `vim` preset a few presses of `escape` lead out of
+    /// wherever the walk ended, to where Vim's window keys work.
+    fn has_a_way_out(&mut self) {
+        for _ in 0..ESCAPES {
+            self.cx.simulate_keystrokes("escape");
+            self.cx.run_until_parked();
+        }
+        self.done.push(format!("{ESCAPES} times key escape"));
+        let leads = self.cx.update(|window, cx| {
+            let ctrl_w = Keystroke::parse("ctrl-w").expect("a key");
+            let _taken = window.dispatch_keystroke(ctrl_w, cx);
+            window.has_pending_keystrokes()
+        });
+        if !leads {
+            self.fail("ctrl-w leads no window keys");
+        }
+        self.cx.simulate_keystrokes("escape");
+        self.cx.run_until_parked();
+    }
+}
+
 /// Whether state named `what` may be kept for a panel of `kind`.
 fn kind_fits(what: &str, kind: PanelKind) -> bool {
     match what {
@@ -1368,9 +1456,9 @@ impl StateMachineTest for Walk {
 
     fn init_test(model: &Model) -> Running {
         let preset = if model.vim {
-            Keymap::vim(KeymapPreset::Standard)
+            KeymapPreset::Vim
         } else {
-            Keymap::plain(KeymapPreset::Kyubi)
+            KeymapPreset::Kyubi
         };
         Running::start(preset, model.seed)
     }
@@ -1382,7 +1470,10 @@ impl StateMachineTest for Walk {
         running
     }
 
-    fn teardown(mut running: Running, _: Model) {
+    fn teardown(mut running: Running, model: Model) {
+        if model.vim {
+            running.has_a_way_out();
+        }
         running.round_trip();
         paint::stop_noting();
         running.app.quit();
@@ -1444,6 +1535,17 @@ fn end(running: Running) {
     drop(running);
 }
 
+/// Two records in a row with the log open: the second is drawn when the
+/// log's wait is over, and only then is the frame judged.
+#[test]
+fn records_in_a_row_are_judged_when_the_log_has_drawn_them() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(&mut running, Box::new(crate::actions::OpenLog));
+    take(&mut running, &Step::Background(Event::Record));
+    take(&mut running, &Step::Background(Event::Record));
+    end(running);
+}
+
 /// B66, as the walk first found it: the account manager opened from the
 /// start panel takes focus with a handle the last frame lacked, so the
 /// window bar and the status line drew without their keys until
@@ -1490,12 +1592,13 @@ fn a_press_in_a_new_tab_panel_leaves_the_keys_with_its_filter() {
 
 /// B68, as the walk found it: hint mode started while it ran took its own
 /// element as where to go back, so a key that ended it left the keys with
-/// an element no frame draws.
+/// an element no frame draws. The same start ends it since (D1143), and
+/// another one still starts over.
 #[test]
 fn hint_mode_started_twice_goes_back_where_it_began() {
-    let mut running = Running::start(Keymap::vim(KeymapPreset::Standard), 0);
+    let mut running = Running::start(KeymapPreset::Vim, 0);
     act(&mut running, Box::new(super::hints::actions::Start));
-    act(&mut running, Box::new(super::hints::actions::Start));
+    act(&mut running, Box::new(super::hints::actions::StartSplit));
     take(&mut running, &Step::Key("j"));
     end(running);
 }
@@ -1533,12 +1636,49 @@ fn a_list_at_a_new_width_keeps_its_scroll_bar() {
     end(running);
 }
 
+/// B626, as the walk found it: a press reached a panel in the moment its
+/// account was removed, took the keys to it, and no key did anything after.
+#[test]
+fn a_press_on_a_panel_that_goes_leaves_the_keys_with_another() {
+    let mut running = Walk::init_test(&Model {
+        vim: false,
+        seed: 0,
+        removed: [false; 2],
+    });
+    take(&mut running, &Step::Key("enter"));
+    take(&mut running, &Step::Race(Event::Remove(0), 151, 35));
+    end(running);
+}
+
+/// B626, as the walk found it: the hints' labels went while they had the
+/// keys, and the next key went nowhere. The frame that gives the keys back
+/// also draws what has them.
+#[test]
+fn the_keys_come_back_after_hints_and_are_drawn_where_they_are() {
+    let mut running = Walk::init_test(&Model {
+        vim: true,
+        seed: 0,
+        removed: [false; 2],
+    });
+    take(&mut running, &Step::Key("f"));
+    act(
+        &mut running,
+        Box::new(crate::actions::OpenLayout::default()),
+    );
+    act(&mut running, Box::new(crate::actions::ResetLayout));
+    take(&mut running, &Step::KeyRace(Event::Reorder(0), "enter"));
+    take(&mut running, &Step::Race(Event::Reorder(0), 151, 806));
+    take(&mut running, &Step::Race(Event::Reorder(0), 148, 0));
+    take(&mut running, &Step::Key("enter"));
+    end(running);
+}
+
 /// B279, as the walk found it: the form for a new account took the keys and
 /// left the switcher open, and while one is open the workspace gives focus to
 /// no panel, so a new tab over the form left the keys with its hidden field.
 #[test]
 fn the_form_for_a_new_account_closes_the_switcher() {
-    let mut running = Running::start(Keymap::vim(KeymapPreset::Standard), 0);
+    let mut running = Running::start(KeymapPreset::Vim, 0);
     act(&mut running, Box::new(crate::actions::switcher::Open));
     act(&mut running, Box::new(super::add_account::actions::Add));
     let workspace = running.workspace.clone();
@@ -1579,7 +1719,7 @@ fn the_palette_names_the_keys_of_the_panel_that_has_the_focus() {
 /// row, its border crossing the row's edge.
 #[test]
 fn a_new_tab_row_keeps_its_marker_in_a_narrow_dock() {
-    let mut running = Running::start(Keymap::vim(KeymapPreset::Standard), 0);
+    let mut running = Running::start(KeymapPreset::Vim, 0);
     act(&mut running, Box::new(crate::actions::NewTab));
     act(
         &mut running,
@@ -1595,7 +1735,7 @@ fn a_new_tab_row_keeps_its_marker_in_a_narrow_dock() {
 /// in strips just outside its overlay mark, across the two panels' edge.
 #[test]
 fn the_palette_over_two_panels_is_an_overlay() {
-    let mut running = Running::start(Keymap::vim(KeymapPreset::Standard), 0);
+    let mut running = Running::start(KeymapPreset::Vim, 0);
     take(&mut running, &Step::Key(":"));
     act(
         &mut running,
@@ -1634,12 +1774,26 @@ fn a_tooltip_over_two_panels_is_an_overlay() {
     end(running);
 }
 
+/// The same for the box over the composer, as the walk found it: the usage
+/// of a slash command chosen from the menu lies over the messages' faces.
+#[test]
+fn the_help_of_a_command_is_an_overlay() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    take(&mut running, &Step::Key("o"));
+    act(
+        &mut running,
+        Box::new(crate::accounts::composer::StartCommand),
+    );
+    take(&mut running, &Step::Press(161, 700));
+    end(running);
+}
+
 /// B72, as the walk found it: `navigator::FocusFilter` from a panel other
 /// than the navigator, here after the navigator closed, took the keys into
 /// its filter field, which no frame drew.
 #[test]
 fn the_navigator_filter_takes_focus_only_from_the_navigator() {
-    let mut running = Running::start(Keymap::vim(KeymapPreset::Standard), 0);
+    let mut running = Running::start(KeymapPreset::Vim, 0);
     act(&mut running, Box::new(crate::actions::Close));
     act(
         &mut running,
@@ -1721,4 +1875,100 @@ fn the_pointer_on_a_space_tab_draws_it() {
         take(&mut running, &Step::Move(5, y));
     }
     end(running);
+}
+
+/// B599, as the walk found it: hint mode ran while a dialog opened in the
+/// panel it began in, and gave the keys back to the panel instead of the
+/// dialog's field.
+#[test]
+fn hint_mode_gives_the_keys_to_a_dialog_that_opened_meanwhile() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(
+        &mut running,
+        Box::new(crate::workspace::hints::actions::SetTarget),
+    );
+    act(
+        &mut running,
+        Box::new(crate::workspace::create_join::actions::OpenCreateJoin),
+    );
+    take(&mut running, &Step::Race(Event::Reorder(0), 0, 0));
+    take(&mut running, &Step::Key("enter"));
+    end(running);
+}
+
+/// `reason::Leave` run by name leaves the keys where they are when they are
+/// in no question's field, here a new tab's filter (B528).
+#[test]
+fn leaving_a_reason_that_is_not_there_moves_no_keys() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(&mut running, Box::new(crate::actions::NewTab));
+    act(&mut running, Box::new(super::reason_field::actions::Leave));
+    end(running);
+}
+
+/// B569, as the walk found it: a press on a room left the hints' labels up.
+/// The menu opened next gave the keys back to them when it closed, and they
+/// gave them to the panel that the room had replaced.
+#[test]
+fn a_press_ends_the_hints_and_leaves_a_way_out() {
+    let mut running = Running::start(KeymapPreset::Vim, 0);
+    act(&mut running, Box::new(crate::actions::NextTab));
+    running.cx.simulate_keystrokes("space l f");
+    running.cx.run_until_parked();
+    let labelled = |running: &mut Running| {
+        let workspace = running.workspace.clone();
+        running
+            .cx
+            .update(|_, cx| workspace.read(cx).hints.running())
+    };
+    assert!(labelled(&mut running), "the labels are up");
+    take(&mut running, &Step::Press(29, 149));
+    assert!(!labelled(&mut running), "the press ended them");
+    take(&mut running, &Step::Press(0, 0));
+    running.has_a_way_out();
+    end(running);
+}
+
+/// B1350, as the walk found it: a menu that was open while a key went to
+/// the next tab gave the keys back to the field of the tab before.
+#[test]
+fn a_menu_gives_the_keys_to_the_tab_that_is_shown_now() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(&mut running, Box::new(crate::actions::NewTab));
+    act(&mut running, Box::new(crate::actions::NewTab));
+    take(&mut running, &Step::Press(972, 981));
+    act(&mut running, Box::new(crate::actions::NextTab));
+    take(&mut running, &Step::Race(Event::Reorder(0), 0, 976));
+    end(running);
+}
+
+/// B1352, as the walk found it on Windows: something still held the handle of
+/// what had the keys as GPUI said that they were lost.
+#[test]
+fn keys_that_a_gone_panel_still_holds_go_to_another() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    take(&mut running, &Step::Key("right"));
+    take(&mut running, &Step::Move(939, 937));
+    take(&mut running, &Step::Race(Event::Remove(0), 151, 35));
+    end(running);
+}
+
+/// B1351, as the walk found it: a search opened over the list of layouts
+/// left the list open behind it, and `escape` led out of its field no more.
+#[test]
+fn a_search_closes_the_list_it_was_opened_over() {
+    let lists: [Box<dyn Action>; 2] = [
+        Box::new(crate::actions::OpenLayout::default()),
+        Box::new(crate::actions::palette::Open),
+    ];
+    for list in lists {
+        let mut running = Running::start(KeymapPreset::Vim, 0);
+        act(&mut running, list);
+        act(
+            &mut running,
+            Box::new(crate::workspace::search::actions::InRoom),
+        );
+        running.has_a_way_out();
+        end(running);
+    }
 }

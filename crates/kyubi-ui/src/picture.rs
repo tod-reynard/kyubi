@@ -21,14 +21,19 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{
-    App, Bounds, Canvas, Corners, Pixels, Rems, RenderImage, Styled as _, Window, canvas, px,
+    App, AsyncApp, Bounds, Canvas, Corners, Pixels, Rems, RenderImage, Styled as _, Window, canvas,
+    px,
 };
 use image::{Frame, RgbaImage};
+use kyubi_decoder::{Decoder, Kind, NotDecoded};
 
 use crate::device_px::{device_span, thumbnail_size};
 use crate::theme::scaled;
+use crate::theme::shape::Corner;
+use crate::workspace::Scene;
 
 /// How many sizes of one picture are kept: a window moved to a display of
 /// another scale, a zoom, or a picture drawn at two sizes at once (the rail
@@ -65,6 +70,8 @@ pub(crate) struct Picture {
     making: RefCell<HashSet<(u32, u32)>>,
     /// How many sizes are kept.
     most: usize,
+    /// What it plays as, for a custom emoji that may move (D750).
+    scene: Option<Scene>,
 }
 
 impl Picture {
@@ -75,7 +82,22 @@ impl Picture {
             sizes: RefCell::default(),
             making: RefCell::default(),
             most: SIZES_KEPT,
+            scene: None,
         }
+    }
+
+    /// The picture, which may move as `scene` says wherever it is drawn as a
+    /// custom emoji.
+    pub(crate) fn with_scene(self, scene: Scene) -> Self {
+        Self {
+            scene: Some(scene),
+            ..self
+        }
+    }
+
+    /// What it plays as, if it may move.
+    pub(crate) const fn scene(&self) -> Option<&Scene> {
+        self.scene.as_ref()
     }
 
     /// The picture of `pixels`, which may be 64 MiB of them, of which few
@@ -87,12 +109,11 @@ impl Picture {
         }
     }
 
-    /// [`Self::large`] with `size` made, as [`viewed_size`] gives it, so that
-    /// the first frame it is drawn in has something to draw. That takes long:
-    /// call it off the main thread.
-    pub(crate) fn large_at(pixels: RgbaImage, (width, height): (u32, u32)) -> Self {
+    /// [`Self::large`] of what [`large_made`] made, so that the first frame it
+    /// is drawn in has something to draw.
+    pub(crate) fn large_at((pixels, size, image): LargeMade) -> Self {
         let picture = Self::large(pixels);
-        let _kept = picture.at(width, height);
+        picture.keep(size, image);
         picture
     }
 
@@ -140,6 +161,16 @@ impl Picture {
     }
 }
 
+/// A large picture's pixels, and the picture made of them at one size.
+pub(crate) type LargeMade = (RgbaImage, (u32, u32), Arc<RenderImage>);
+
+/// `pixels` made at `size`, as [`viewed_size`] gives it. That takes long: call
+/// it off the main thread.
+pub(crate) fn large_made(pixels: RgbaImage, size: (u32, u32)) -> LargeMade {
+    let image = rendered(&pixels, size.0, size.1);
+    (pixels, size, image)
+}
+
 /// `pixels` covering `width` by `height` device pixels, in BGRA as GPUI
 /// draws it.
 fn rendered(pixels: &RgbaImage, width: u32, height: u32) -> Arc<RenderImage> {
@@ -178,7 +209,7 @@ pub(crate) enum Cut {
     /// Square corners.
     Square,
     /// Corners rounded by this radius.
-    Rounded(Rems),
+    Rounded(Corner),
     /// Round: corners of half the shorter side.
     Round,
 }
@@ -188,7 +219,7 @@ pub(crate) enum Cut {
 pub(crate) fn pictured(picture: Rc<Picture>, cut: Cut) -> Canvas<()> {
     canvas(
         |_, _, _| {},
-        move |bounds, (), window, _| paint(&picture, cut, bounds, window),
+        move |bounds, (), window, _| paint_now(&picture, cut, bounds, window),
     )
 }
 
@@ -208,7 +239,7 @@ pub(crate) fn pictured_later(picture: Rc<Picture>, cut: Cut) -> Canvas<()> {
 
 /// Paints `picture` over `bounds` made at `size`, or the size made last until
 /// that one is made.
-fn paint_later(
+pub(crate) fn paint_later(
     picture: &Rc<Picture>,
     size: (u32, u32),
     cut: Cut,
@@ -240,9 +271,14 @@ pub(crate) fn paint_viewed(
     }
 }
 
+/// Paints a picture of a video, made for this place, over `bounds`.
+pub(crate) fn paint_frame(image: Arc<RenderImage>, bounds: Bounds<Pixels>, window: &mut Window) {
+    paint_made(image, Cut::Square, bounds, window);
+}
+
 /// Paints a small `picture` over `bounds`, as [`pictured`] does.
 pub(crate) fn paint_whole(picture: &Picture, bounds: Bounds<Pixels>, window: &mut Window) {
-    paint(picture, Cut::Square, bounds, window);
+    paint_now(picture, Cut::Square, bounds, window);
 }
 
 /// [`paint_viewed`] for a preview that stands in for the picture. It is small
@@ -270,22 +306,27 @@ pub(crate) fn viewed_size(
 }
 
 /// The device pixels `bounds` cover, or `None` where they cover none.
-fn covered(bounds: Bounds<Pixels>, window: &Window) -> Option<(u32, u32)> {
+pub(crate) fn covered(bounds: Bounds<Pixels>, window: &Window) -> Option<(u32, u32)> {
     let scale = window.scale_factor();
     let width = device_span(bounds.origin.x.into(), bounds.size.width.into(), scale);
     let height = device_span(bounds.origin.y.into(), bounds.size.height.into(), scale);
     (width > 0 && height > 0).then_some((width, height))
 }
 
-/// Paints `picture` over `bounds`.
-fn paint(picture: &Picture, cut: Cut, bounds: Bounds<Pixels>, window: &mut Window) {
+/// Paints `picture` over `bounds`, made at its size while the frame waits.
+pub(crate) fn paint_now(picture: &Picture, cut: Cut, bounds: Bounds<Pixels>, window: &mut Window) {
     if let Some((width, height)) = covered(bounds, window) {
         paint_made(picture.at(width, height), cut, bounds, window);
     }
 }
 
 /// Paints `image` over `bounds`, cut to `cut`.
-fn paint_made(image: Arc<RenderImage>, cut: Cut, bounds: Bounds<Pixels>, window: &mut Window) {
+pub(crate) fn paint_made(
+    image: Arc<RenderImage>,
+    cut: Cut,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+) {
     let radius = match cut {
         Cut::Square => px(0.),
         Cut::Rounded(radius) => radius.to_pixels(window.rem_size()),
@@ -325,9 +366,14 @@ pub(crate) mod painted {
 /// The window's decoded thumbnails, by the bytes a module gave.
 #[derive(Default)]
 struct Thumbnails {
+    /// What decodes them in a test, where there is no application.
+    decoder: Option<Decoder>,
     decoded: HashMap<Arc<[u8]>, Thumbnail>,
     /// The keys of `decoded`, the oldest first.
     order: VecDeque<Arc<[u8]>>,
+    /// Those of them that wait to be decoded, and whether a task does it.
+    waiting: VecDeque<Arc<[u8]>>,
+    working: bool,
 }
 
 /// A thumbnail being decoded, or what came of it.
@@ -375,7 +421,7 @@ pub(crate) fn thumbnail(bytes: &Arc<[u8]>) -> Shown {
             let bytes = Arc::clone(bytes);
             Shown::Waiting(nothing(canvas(
                 |_, _, _| {},
-                move |_, (), window, cx| decode(bytes, window, cx),
+                move |_, (), _, cx| decode(bytes, cx),
             )))
         }
     }
@@ -386,10 +432,37 @@ fn nothing(canvas: Canvas<()>) -> Canvas<()> {
     canvas.w(px(0.)).h(px(0.))
 }
 
-/// Starts decoding `bytes` unless it has been started, and draws the
-/// window again when it is done.
-fn decode(bytes: Arc<[u8]>, window: &mut Window, cx: &mut App) {
-    let started = THUMBNAILS.with(|thumbnails| {
+/// The application's decoder, or the one a test has set.
+pub(crate) fn decoder(cx: &App) -> Decoder {
+    THUMBNAILS
+        .with(|thumbnails| thumbnails.borrow().decoder.clone())
+        .or_else(|| {
+            let accounts = cx.try_global::<crate::accounts::AccountsGlobal>()?;
+            Some(accounts.0.decoder())
+        })
+        .unwrap_or_default()
+}
+
+/// Has this thread's test decode in its own process.
+#[cfg(test)]
+pub(crate) fn decode_in_process() {
+    THUMBNAILS.with_borrow_mut(|thumbnails| {
+        thumbnails.decoder = Some(Decoder::in_process());
+    });
+}
+
+/// Has this thread's test find a decoding program of another version.
+#[cfg(test)]
+pub(crate) fn decode_with_another_version() {
+    THUMBNAILS.with_borrow_mut(|thumbnails| {
+        thumbnails.decoder = Some(Decoder::of_another_version());
+    });
+}
+
+/// Has `bytes` decoded unless it is or will be, and the windows drawn again
+/// when it is done.
+fn decode(bytes: Arc<[u8]>, cx: &App) {
+    let starts = THUMBNAILS.with(|thumbnails| {
         let mut thumbnails = thumbnails.borrow_mut();
         if thumbnails.decoded.contains_key(&bytes) {
             return false;
@@ -403,30 +476,76 @@ fn decode(bytes: Arc<[u8]>, window: &mut Window, cx: &mut App) {
         thumbnails
             .decoded
             .insert(Arc::clone(&bytes), Thumbnail::Decoding);
-        true
+        thumbnails.waiting.push_back(bytes);
+        !std::mem::replace(&mut thumbnails.working, true)
     });
-    if !started {
-        return;
+    if starts {
+        cx.spawn(async move |cx| decode_waiting(cx).await).detach();
     }
-    let source = Arc::clone(&bytes);
-    let decoding = cx
-        .background_executor()
-        .spawn(async move { kyubi_media::sized::picture(&source, THUMBNAIL_SIDE) });
-    window
-        .spawn(cx, async move |cx| {
-            let outcome = match decoding.await {
-                Ok(pixels) => Thumbnail::Decoded(Rc::new(Picture::new(pixels))),
-                Err(_refused) => Thumbnail::Failed,
-            };
-            THUMBNAILS.with(|thumbnails| {
-                if let Some(entry) = thumbnails.borrow_mut().decoded.get_mut(&bytes) {
+}
+
+/// How long to wait each time no decoding process starts.
+const UNTIL_AGAIN: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(5),
+    Duration::from_secs(30),
+];
+
+/// Decodes the waiting thumbnails, one after another: each keeps one of the
+/// few threads GPUI has for such work.
+async fn decode_waiting(cx: &mut AsyncApp) {
+    while let Some(bytes) = next_waiting() {
+        // A module's thumbnail may be somebody else's file, so it goes the
+        // way of every received picture (D850).
+        let decoder = cx.update(|cx| decoder(cx));
+        let outcome = decoded(&decoder, &bytes, cx).await;
+        let known = outcome.is_some();
+        THUMBNAILS.with(|thumbnails| {
+            let mut thumbnails = thumbnails.borrow_mut();
+            if let Some(outcome) = outcome {
+                if let Some(entry) = thumbnails.decoded.get_mut(&bytes) {
                     *entry = outcome;
                 }
-            });
-            // The window may have closed since; then nothing is drawn.
-            let _closed = cx.update(|window, _| window.refresh());
-        })
-        .detach();
+            } else {
+                // Nothing was learnt of the file: whoever draws it next asks
+                // again.
+                thumbnails.decoded.remove(&bytes);
+                thumbnails.order.retain(|kept| *kept != bytes);
+            }
+        });
+        if known {
+            cx.update(App::refresh_windows);
+        }
+    }
+}
+
+/// The thumbnail to decode next. Without one the task that asks ends.
+fn next_waiting() -> Option<Arc<[u8]>> {
+    THUMBNAILS.with(|thumbnails| {
+        let mut thumbnails = thumbnails.borrow_mut();
+        let next = thumbnails.waiting.pop_front();
+        thumbnails.working = next.is_some();
+        next
+    })
+}
+
+/// What comes of decoding `bytes`, or nothing where no process has started
+/// for as long as this waits.
+async fn decoded(decoder: &Decoder, bytes: &Arc<[u8]>, cx: &AsyncApp) -> Option<Thumbnail> {
+    let mut waits = UNTIL_AGAIN.into_iter();
+    loop {
+        let (decoder, source) = (decoder.clone(), Arc::clone(bytes));
+        let decoding = cx
+            .background_executor()
+            .spawn(async move { decoder.picture(Kind::Thumbnail, THUMBNAIL_SIDE, &source) });
+        match decoding.await {
+            Ok(made) => return Some(Thumbnail::Decoded(Rc::new(Picture::new(made.image)))),
+            Err(NotDecoded::Refused) => return Some(Thumbnail::Failed),
+            Err(NotDecoded::Unavailable) => {
+                cx.background_executor().timer(waits.next()?).await;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -474,7 +593,10 @@ mod tests {
     fn a_thumbnail_is_decoded_when_drawn(cx: &mut TestAppContext) {
         // GPUI runs every iteration of a test on one thread, and the cache
         // is the thread's: start each one with none decoded.
-        super::THUMBNAILS.set(super::Thumbnails::default());
+        super::THUMBNAILS.set(super::Thumbnails {
+            decoder: Some(kyubi_decoder::Decoder::in_process()),
+            ..super::Thumbnails::default()
+        });
         let (large, small, junk) = (
             png(480, 120),
             png(30, 20),
@@ -499,6 +621,31 @@ mod tests {
             "nothing is drawn larger than it is"
         );
         assert!(matches!(thumbnail(&junk), Shown::Refused));
+    }
+
+    /// Where no decoding process starts, a thumbnail is no refused one: it is
+    /// asked for again after a while, and shown once a process starts (B866).
+    #[gpui::test]
+    fn a_thumbnail_waits_for_a_decoder(cx: &mut TestAppContext) {
+        super::THUMBNAILS.set(super::Thumbnails {
+            decoder: Some(kyubi_decoder::Decoder::default()),
+            ..super::Thumbnails::default()
+        });
+        let picture = png(30, 20);
+        let pictures = vec![Arc::clone(&picture)];
+        let (view, cx) = cx.add_window_view(|_, _| Thumbnails { pictures });
+        cx.run_until_parked();
+        assert!(matches!(thumbnail(&picture), Shown::Waiting(_)));
+        super::THUMBNAILS.with_borrow_mut(|thumbnails| {
+            thumbnails.decoder = Some(kyubi_decoder::Decoder::in_process());
+        });
+        for wait in super::UNTIL_AGAIN {
+            cx.executor().advance_clock(wait);
+            cx.run_until_parked();
+        }
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert!(matches!(thumbnail(&picture), Shown::Ready(..)));
     }
 
     /// A picture is made once for each size it is drawn at, and only the

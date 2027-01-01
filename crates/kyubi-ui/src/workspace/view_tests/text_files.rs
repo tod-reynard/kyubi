@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpui::{ClipboardItem, Entity, Modifiers, TestAppContext, VisualTestContext, point, px, size};
+use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::text_file::text_claim;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::downloads::FileKey;
@@ -74,6 +75,7 @@ pub(in crate::workspace) fn file_row(key: u64, name: &str) -> TimelineRow {
             kind: FileKind::File,
             name: Arc::from(name),
             bytes: Some(2_000),
+            length: None,
             captioned: false,
             text: text_claim(name, ""),
         });
@@ -324,6 +326,7 @@ fn the_keys_move_the_page(cx: &mut TestAppContext) {
     shown.run(super::super::media::actions::Open {
         panel: None,
         row: Some(3),
+        drawing: None,
     });
     shown.whole(Ok(&lines(1000)));
     let mut moved = |keys: &str| {
@@ -357,6 +360,7 @@ fn the_whole_file_is_copied(cx: &mut TestAppContext) {
     shown.run(super::super::media::actions::Open {
         panel: None,
         row: Some(3),
+        drawing: None,
     });
     shown.whole(Ok(&text));
     shown.run(gpui_base::input::Copy);
@@ -375,6 +379,7 @@ fn another_width_keeps_the_place(cx: &mut TestAppContext) {
     shown.run(super::super::media::actions::Open {
         panel: None,
         row: Some(3),
+        drawing: None,
     });
     let line = format!("{}\n", "word ".repeat(60));
     shown.whole(Ok(&line.repeat(100)));
@@ -433,14 +438,13 @@ fn press_link(shown: &mut Shown<'_>, href: &str) {
 #[gpui::test]
 fn a_link_of_a_document_asks_first(cx: &mut TestAppContext) {
     let mut shown = shown(cx);
-    // Where the policy is not known the link is only copied (LA-11).
     press_link(&mut shown, "https://example.org/fox");
     let panel = shown.panel;
     let asking = |shown: &mut Shown<'_>| {
         let ws = shown.workspace.clone();
         shown.cx.update(|_, cx| ws.read(cx).link_snap(panel))
     };
-    assert_eq!(asking(&mut shown).map(|ask| ask.ask), Some("copy"));
+    assert_eq!(asking(&mut shown).map(|ask| ask.ask), Some("browser"));
     assert_eq!(shown.viewing(), Some((5, "shown", Some("document"))));
     // The viewer's own keys wait.
     shown.keys("m");
@@ -449,11 +453,42 @@ fn a_link_of_a_document_asks_first(cx: &mut TestAppContext) {
     assert!(asking(&mut shown).is_none());
     assert!(shown.viewer().is_some());
 
-    shown.run(viewer::OpenLink { link: 0 });
-    shown.run(link::Confirm);
+    let again = viewer::OpenLink {
+        link: 0,
+        ask: false,
+    };
+    shown.run(again);
+    assert!(asking(&mut shown).is_some());
+    shown.run(link::Copy);
     assert_eq!(shown.copied().as_deref(), Some("https://example.org/fox"));
     assert_eq!(shown.cx.opened_url(), None);
     assert!(shown.viewer().is_some());
+}
+
+/// A link to a setting in a document shows that setting, without the viewer
+/// over it, and one that this version does not know leaves the viewer open
+/// (D710).
+#[gpui::test]
+fn a_link_of_a_document_shows_a_setting(cx: &mut TestAppContext) {
+    let direct = NetworkPolicy::Direct;
+    super::links::settings(cx, "document", AcctId::new_random(), direct, false);
+    let mut shown = shown(cx);
+    let asks = |shown: &mut Shown<'_>| {
+        let panel = shown.panel;
+        let asks = |ws: &Workspace, _: &gpui::App| ws.link_asking(panel);
+        shown.workspace.read_with(shown.cx, asks)
+    };
+    press_link(&mut shown, "kyubi://rooms/garden");
+    let said = shown.status().expect("the reason");
+    assert!(said.starts_with("Refused: this version"), "{said}");
+    assert!(shown.viewer().is_some() && !asks(&mut shown));
+    shown.keys("escape");
+
+    press_link(&mut shown, "kyubi://settings/composer.send_key");
+    assert!(shown.viewer().is_none() && !asks(&mut shown));
+    let open = super::setting_links::setting_shown(&shown.workspace, shown.cx);
+    assert_eq!(open, Some("composer.send_key"));
+    assert_eq!(shown.cx.opened_url(), None);
 }
 
 /// A link that goes nowhere in a message goes nowhere in a file: a script's,
@@ -587,6 +622,7 @@ fn hostile_files_are_drawn(cx: &mut TestAppContext) {
             shown.run(super::super::media::actions::Open {
                 panel: None,
                 row: Some(row),
+                drawing: None,
             });
             shown.whole(Ok(text));
             assert_eq!(shown.viewing().map(|(_, state, _)| state), Some("shown"));

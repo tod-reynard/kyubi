@@ -169,12 +169,41 @@ pub fn meta(meta: &SettingMeta) -> Result<core::SettingMeta, ConvertError> {
     })
 }
 
+/// The system that `name` stands for after `os=`, in a condition block of a
+/// settings file and in the `when` of a key binding alike (D530, D531).
+pub fn system(name: &str) -> Option<core::System> {
+    match name {
+        "linux" => Some(core::System::Linux),
+        "macos" => Some(core::System::MacOs),
+        "windows" => Some(core::System::Windows),
+        _ => None,
+    }
+}
+
+/// The system kyubi was built for. FreeBSD counts as Linux (D530).
+pub const fn host_system() -> core::System {
+    if cfg!(target_os = "windows") {
+        core::System::Windows
+    } else if cfg!(target_os = "macos") {
+        core::System::MacOs
+    } else {
+        core::System::Linux
+    }
+}
+
 /// The core's condition set of a block's sorted condition names, or `None`
 /// if a name is not one of the conditions the core knows.
 pub fn conditions(names: &[String]) -> Option<core::CondSet> {
     let mut set = no_conditions();
     for name in names {
         let flag = match name.as_str() {
+            _ if name.starts_with(SYSTEM_CONDITION) => {
+                match system(name.strip_prefix(SYSTEM_CONDITION)?)? {
+                    core::System::Linux => &mut set.linux,
+                    core::System::MacOs => &mut set.macos,
+                    core::System::Windows => &mut set.windows,
+                }
+            }
             "dm" => &mut set.dm,
             "encrypted" => &mut set.encrypted,
             "favourite" => &mut set.favourite,
@@ -189,6 +218,9 @@ pub fn conditions(names: &[String]) -> Option<core::CondSet> {
     Some(set)
 }
 
+/// What a condition on the operating system starts with.
+pub(crate) const SYSTEM_CONDITION: &str = "os=";
+
 /// The condition set that holds no condition.
 pub fn no_conditions() -> core::CondSet {
     core::CondSet {
@@ -197,6 +229,9 @@ pub fn no_conditions() -> core::CondSet {
         favourite: false,
         invite: false,
         low_priority: false,
+        linux: false,
+        macos: false,
+        windows: false,
         public: false,
         thread: false,
     }
@@ -210,6 +245,9 @@ pub fn condition_names(set: core::CondSet) -> Vec<&'static str> {
         (set.favourite, "favourite"),
         (set.invite, "invite"),
         (set.low_priority, "low_priority"),
+        (set.linux, "os=linux"),
+        (set.macos, "os=macos"),
+        (set.windows, "os=windows"),
         (set.public, "public"),
         (set.thread, "thread"),
     ]
@@ -241,8 +279,7 @@ pub fn permit(meta: &core::SettingMeta, key: &core::LayerKey) -> SlotPermit {
 
 /// The core's `permits` answer for a file section: the function the reading
 /// pipeline and the schema generator take. A file's values come from the
-/// source `File`; `permits` reads only whether a layer is a condition block,
-/// not which conditions it holds.
+/// source `File`.
 ///
 /// A setting whose metadata does not convert is refused as if it were out
 /// of scope; the registry tests make sure none exists.
@@ -253,7 +290,7 @@ pub fn file_permits(meta: &SettingMeta, slot: Slot) -> SlotPermit {
     let key = core::LayerKey {
         scope: scope(slot.scope),
         depth: 0,
-        condition: slot.condition_block.then(no_conditions),
+        condition: slot.condition,
         source: core::Source::File,
     };
     permit(&core_meta, &key)
@@ -263,7 +300,7 @@ pub fn file_permits(meta: &SettingMeta, slot: Slot) -> SlotPermit {
 /// model checking with Kani) of the conversions that carry numbers: what
 /// passes is model-checked up to the bound, not verified. The condition
 /// names are checked by an exhaustive test (`tests/convert.rs`) instead:
-/// their heap strings cost Kani more than 128 cases cost a test.
+/// their heap strings cost Kani more than 1024 cases cost a test.
 ///
 /// Every value here is held in `ManuallyDrop`. A value's drop glue recurses
 /// through lists and maps, and Kani unrolls that recursion to the unwind

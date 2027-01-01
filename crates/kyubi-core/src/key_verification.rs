@@ -10,7 +10,8 @@
 //! ([`cross_sign_permit`]), which takes no flow at all. KV-13 to KV-17 are
 //! in the submodule `own`: no flow runs between two of the user's own
 //! accounts ([`request_permit`], [`party`], [`permits_with`],
-//! [`allowed_with`]). KV-18 to KV-22 are in the submodule `late`: from which
+//! [`allowed_with`]), and an invite or a direct chat between them is asked
+//! about (KV-23 to KV-25, [`reach`]). KV-18 to KV-22 are in the submodule `late`: from which
 //! of a room's last messages on they are read again when a key came late
 //! ([`read_from`]).
 //!
@@ -64,7 +65,8 @@ pub use cross::{
 };
 pub use late::{FlowSeen, LateKind, LateMessage, read_from};
 pub use own::{
-    Party, PartyKind, RequestPermit, RequestStep, allowed_with, party, permits_with, request_permit,
+    Party, PartyKind, Reach, ReachModel, ReachPermit, ReachQuestion, ReachStep, RequestPermit,
+    RequestStep, allowed_with, party, permits_with, reach, request_permit,
 };
 
 verus! {

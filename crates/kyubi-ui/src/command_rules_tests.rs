@@ -2213,9 +2213,10 @@ fn target_name(target: Target) -> &'static str {
 
 /// CL-22 by ruma's parsers. A `!` alone is a room ID to ruma, but none by the
 /// specification's grammar, `!` and an opaque ID. matrix-sdk has ruma take IDs
-/// of any length, where the specification allows 255 bytes.
+/// of any length, where the specification allows 255 bytes. `*` alone is a
+/// pattern too, for everybody (D466).
 fn named(word: &str) -> &'static str {
-    if word.starts_with('@') && word.contains('*') {
+    if word == "*" || word.starts_with('@') && word.contains('*') {
         "pattern"
     } else if word.len() > 255 {
         "bare"

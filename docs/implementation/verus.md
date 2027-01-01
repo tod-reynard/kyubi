@@ -73,21 +73,32 @@ and time is never read.
 `copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
-`message_text`, `command`, `switch`, `levels`, `database`,
-`room_sidebar`, `image_packs`, `command_search`, `account_edit`,
-`reactions`, plus `trusted`. The names for components 8 to 18 are
-**proposed**. A new decision gets its own module, or a fold into an
-existing one as verification.md proposes, never a helper in the shell
-crate that needed it. Kept sends (component 99) are `send_queue`'s.
-Message edits and forwarding (component 93) are `message_edit`'s,
-completion (component 108) is `completion`'s, and a broadcast's message
-in its room's send queue (component 91) is `broadcast_queue`'s. What a
-file gives away (component 125) is `exposure`'s. Sealed settings
-(component 129) are `sealed_settings`'s.
-
-The message a reply answers (component 139) is `replied`'s. Vim keys
-(component 123) are `vim`'s. Beyond the two crates,
-[D18](../architecture.md#decision-records) has agents also try
+`message_text`, `message_times`, `message_arrivals`, `command`,
+`reading`, `switch`, `levels`, `kept_read`, `database`, `room_sidebar`,
+`lock`, `log_file`, `image_packs`, `command_search`, `account_edit`,
+`reactions`, `link_browser`, `topic`, `knocking`, `taskbar`,
+`log_badge`, `history_share`, `history_ahead`, `history`, `tab_keys`,
+`encrypted_state`, `app_link`, `outside_link`, `link_registration`,
+`link_command`, `link_list`, `ticks`, plus `trusted`. The names for
+components 8 to 18 are **proposed**. A new decision gets its own module,
+or a fold into an existing one as verification.md proposes, never a
+helper in the shell crate that needed it. Kept sends (component 99) are
+`send_queue`'s. Message edits and forwarding (component 93) are
+`message_edit`'s, completion (component 108) is `completion`'s, and a
+broadcast's message in its room's send queue (component 91) is
+`broadcast_queue`'s. Which rooms a space keeps out of a broadcast (BR-21
+of component 49) is `broadcast_spaces`'s. What a file gives away
+(component 125) is `exposure`'s. Sealed settings (component 129) are
+`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
+`badges` module. The message a reply answers (component 139) is
+`replied`'s. Vim keys (component 123) are `vim`'s. How a sum is spelled
+(component 164) is `sums`'s. Long messages (component 135) are
+`long_message`'s. Deleting many messages (component 176) is `sweep`'s.
+The account's own name and picture in one room (component 182) are
+`own_member`'s. The profile network map (component 183) is
+`network_map`'s. The redacted source (component 188) is `source_copy`'s.
+The message index (component 157) is `message_index`'s. Beyond the two
+crates, [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
 candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
@@ -107,11 +118,29 @@ rustfmt like the shell crate it is; the island's own files are listed in
 the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
 
-Text files (component 124) are `text_file`'s.
+Animated pictures (component 145) are `animation`'s.
+
+The decoding process (component 153) is `kyubi-core`'s `decoding`.
+Previews of rooms not joined (component 143) are `room_preview`'s: their
+properties are `RV-`, and `PreviewPermit` (one request of a preview) is
+one more of the capability tokens below. Text files (component 124) are
+`text_file`'s. Smooth scrolling (component 179) is `glide`'s.
+
+Changed identities (component 155) are `identity_change`'s.
+
+How the rails are arranged (component 162) is `rail_order`'s.
+
+The settings of several rooms (component 175) are `several_rooms`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
+
+Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
+found (component 193) are `emoji_search`'s.
+
+Received drawings (component 161) are `decoding`'s modules `drawing` and
+`code_block`.
 
 Property tests of the verified crates do not live in them, so the crates
 keep `vstd` as their only dependency (**proposed**,
@@ -120,6 +149,10 @@ keep `vstd` as their only dependency (**proposed**,
 component (the table there names them), and `kyubi-socks`'s tests live
 in `kyubi-tor`. An island crate holds its own tests, including those of
 its trusted library specifications.
+
+Bots' commands (component 160) are `bot_command`'s, and the buttons
+under their messages (component 170) are `bot_button`'s. Changes of the
+room (component 177) are `changes`'s.
 
 ## Pins
 
@@ -240,29 +273,100 @@ From
   picture is written with, in `attachment`), `CM-` (completion, the
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
-  `CL-` (the command language), `SW-` (feature switches), `NL-`
-  (notification levels), `DB-` (encrypted databases), `RB-` (the room's
-  sidebar), `IP-` (image packs), `PA-` (the palette's order), `AE-`
-  (editing an account), `RX-` (reactions of one meaning; `RG-` is the
-  registry's). The ranges are in the
-  [summary table](../verification.md#summary).
+  `TI-` (message times), `CL-` (the command language), `RR-` (reading a
+  room), `SW-` (feature switches), `NL-` (notification levels), `DB-`
+  (encrypted databases), `RB-` (the room's sidebar), `LK-` (the lock),
+  `LE-` (log files), `IP-` (image packs), `PA-` (the palette's order),
+  `AE-` (editing an account), `RX-` (reactions of one meaning; `RG-` is
+  the registry's), `TP-` (a room's topic), `KN-` (asking to join, in
+  `knocking`), `TB-` (the taskbar's icon), `TK-` (the keys when another
+  tab is shown), `GL-` (smooth scrolling). The ranges are in the
+  [summary table](../verification.md#summary). `LM-` is long messages.
+  `AM-` is animated pictures.
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
   helper lemma is private and named for what it states. Property tests
   cite the same IDs
   ([Verified components](../verification.md#verified-components)).
+- **`CG-`** is the prefix of changes of the room (component 177).
 - **`RP-`** is the prefix of the message a reply answers (component
   139).
+- **`OL-`** is the prefix of a message on one line (component 184); the
+  room list has `RL-` (component 14).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **Background tasks** (component 138) are the module `tasks`, and their
+  properties are `BT-`. They decide whether another ban goes out after a
+  cancel, so they are on the list of
+  [high-stakes components](#specifications-that-catch-a-wrong-rule):
+  BT-1, BT-4, BT-5, BT-7, BT-8, BT-17 and BT-18, what is sent after a
+  pause, a cancel or a restart, what is asked about again, and what is
+  written to the session file.
+- **`TV-`** is the prefix of the theme lookup (component 156, module
+  `theme_lookup`).
+- **The move of the data folder** (component 149) is the module
+  `data_move`, and its properties are `DM-`. A wrong answer deletes
+  every account's encryption keys, so it is on the list of
+  [high-stakes components](#specifications-that-catch-a-wrong-rule):
+  DM-1 to DM-7 and DM-9.
+- **`TW-`** is the prefix of see-through surfaces (component 171, module
+  `see_through`).
+- **`HC-`** is the prefix of strengthened colour schemes (component 172,
+  module `strong_scheme`).
+- **`FT-`** is the prefix of the fonts a theme brings (component 173,
+  module `theme_fonts`).
 - **`MX-`** is the prefix of what a file gives away (component 125).
+- **`BO-`** is the prefix of bot commands (component 160).
+- **`BB-`** is the prefix of bot buttons (component 170).
+- **`AF-`** is the prefix of what an address says (component 167).
+- **`TC-`** is the prefix of ticks (component 174).
+- **`HX-`** is the prefix of sharing history with somebody already in
+  the room (component 186).
+- **`HA-`** is the prefix of sharing the history of a space's rooms
+  ahead with an invitation (component 189).
+- **`MR-`** is the prefix of the settings of several rooms (component
+  175; `SR-` is the settings resolver's).
+- **The privacy audit** (component 126) is the module `privacy_audit`,
+  its properties are `PD-`, and what restoring a default changes (PD-10)
+  is among those that need two statements each.
+- **When an account is connected** (component 146) is the module
+  `connect_when` with `connect_when::apart`, and its properties are
+  `CW-`. It decides what connects, so it is on the list of
+  [high-stakes components](#specifications-that-catch-a-wrong-rule):
+  CW-1, CW-3 to CW-5, CW-9 to CW-15, CW-17 and CW-18.
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
+- **`KW-`** is the prefix of the operating system in a key binding's
+  `when`, in `keys` (component 120).
 - **`SD-`** is the prefix of sealed settings (component 129).
+- **`PO-`** is the prefix of the poll form (component 181, in `poll`'s
+  `form` module).
+- **`KB-`** is the prefix of key badges (component 154).
+- **`LU-`** is the prefix of the badge of the log's button (component
+  151).
+- **`ST-`** is the prefix of encrypted room state (component 185).
 - **`VI-`** is the prefix of Vim keys (component 123).
+- **`KL-`** is the prefix of app links, in `app_link`, `outside_link`,
+  `link_registration`, `link_command` and `link_list` (component 141).
+- **`QR-`** is the prefix of quick reactions (component 165).
+- **`ES-`** is the prefix of emoji that are found (component 193).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
+- **`MI-`** is the prefix of the message index (component 157).
+- **`DC-`** is the prefix of the decoding process (component 153).
+- **`DS-`** is the prefix of received drawings (component 161).
+- **`HF-`** is the prefix of fetching old messages (component 187),
+  **`HL-`** of letting go of them (component 191), and **`KR-`** of
+  which account keeps a shared room (component 192).
 - **`TF-`** is the prefix of text files (component 124).
+- **`RA-`** is the prefix of how the rails are arranged (component 162).
+- **`SU-`** is the prefix of how a sum is spelled (component 164).
+- **`DL-`** is the prefix of deleting many messages (component 176).
+- **`OM-`** is the prefix of the account's own name and picture in one
+  room (component 182).
+- **`NM-`** is the prefix of the profile network map (component 183,
+  module `network_map`).
+- **`RC-`** is the prefix of the redacted source (component 188).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -312,22 +416,41 @@ account's actor turns it into the `OwnReceipt` its calls take),
 `TypingStop` (the end of a typing notice), `RequestPermit` (a step of a
 verification request), `GateOpening` (the opening of a Tor account's
 connect gate), `EgressPermit` (a route off the machine),
-`AttachmentPermit` (an upload), `Plan` (a message to several rooms, in
-`broadcast`), `HierarchyPermit` (a page of a space's hierarchy),
-`SpaceEditPermit` (an edit of a space's children), `LeavePermit`
-(leaving one room, one way), `ActPermit` (one act on one person in one
-room), `EditPermit` (one edit of a room's settings), `LevelsPermit` (one
-edit of its power levels), `AclPermit` (one server access list for one
-room), `RevealPermit` (something the automation endpoint shows in
-clear), `ReplacePermit` (the rename of an encrypted copy over its
-database) and `Authorized` (a SOCKS connection). Each has private
-fields, no public constructor other than its verified decision function
-and no `Clone`, and the shell's effect function takes it by value. The
-core cannot make the shell ask for a token, so a shell integration test
+`AttachmentPermit` (an upload), `FilePermit` (one use of a received
+file's bytes), `Plan` (a message to several rooms, in `broadcast`),
+`HierarchyPermit` (a page of a space's hierarchy), `SpaceEditPermit` (an
+edit of a space's children), `SharePermit` (giving one person the keys
+of one room's older messages), `AheadPermit` (the same along with an
+invitation to a space, or after it without another question),
+`ShareOrderPermit` (one space's order, written into its account data),
+`LeavePermit` (leaving one room, one way), `KnockPermit` (asking to join
+one room, with one reason or none), `ActPermit` (one act on one person
+in one room), `DeletePermit` (the deletion of the message at one place
+of a list), `EditPermit` (one edit of a room's settings), `LevelsPermit`
+(one edit of its power levels), `AclPermit` (one server access list for
+one room), `Clear` (the next request to one of several rooms, in which
+all that is left to do still is as it was shown), `EditWrite` and
+`LevelsWrite` (such a request with moderation's permit for it),
+`OwnWrite` (such a change of one of Kyubi's own settings),
+`RevealPermit` (something the automation endpoint shows in clear),
+`ReplacePermit` (the rename of an encrypted copy over its database),
+`DecodePermit` (one file for one decoding process), `Request` (that
+file, as the process is asked for it), `Again` (the second request for a
+file) and `Authorized` (a SOCKS connection). Each has private fields, no
+public constructor other than its verified decision function and no
+`Clone`, and the shell's effect function takes it by value. The core
+cannot make the shell ask for a token, so a shell integration test
 checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
+`ReachPermit` (an invite or a direct chat to one user) is such a token
+too.
+
+`WorkTicket` is one more: one step of the renaming or deletion of a
+profile, or the move of an account, which `Work::done` takes back.
+`RemovalPermit` is one more: it takes the name of an account's device
+away, and its `RemovalRequest`s are the two renames that do it.
 **The Rust subset** is
 [Rust subset inside `verus!{}`](../verification.md#rust-subset-inside-verus)
 (**proposed**). The kyubi-specific points:
@@ -877,7 +1000,10 @@ to KT-18; each is in its ledger entry.
   that module: `theme` reads `rich_text`'s luminance through two lemmas
   added there, and the lemma of PL-21 needs `timing`'s lemmas of TM-1
   and TM-9, though the exec function gets the same facts from
-  `delay_in`'s `ensures`.
+  `delay_in`'s `ensures`. Values are the other case: for a
+  `compute_only` lemma here over a function of that module, the function
+  is made `pub open(crate)`, as `bot_command`'s `spec_kept` is for
+  `bot_button`.
 - **A ghost enum with `nat` fields** serves as the event of a run for a
   lemma over every run of a state machine's steps
   (`poll::BackfillEvent`, `spec_backfill_run`); it exists in the plain
@@ -1291,6 +1417,17 @@ ledger entry.
   loops as `while` loops, or pass the index to a helper that reads it
   (`timeline::registers_at`).
 
+### Findings of 2026-12-26, changes of the room
+
+- **Two closures with one text are two functions.** A closure in a
+  specification that captures a variable is not equal, to the solver, to
+  the same closure written again in a lemma, so a fact about
+  `s.filter(|x| f(x, a))` proved there does not reach the code's. Give
+  the predicate a name and an argument, or state the lemma over the
+  sequence the closure made.
+- **`if let ... && ...` is refused** in verified code at the pinned
+  release. Nest the two.
+
 ### Findings of 2026-12-22
 
 Found by the verus-prover's run on PC-1 to PC-9, at the pinned release;
@@ -1401,6 +1538,25 @@ the ledger entry is "What a file gives away, verified".
   written out between them (`exposure::lemma_mx10_a_queue_in_values`,
   3.7 million rlimit units).
 
+### Findings of 2026-12-26, the poll form
+
+Found by the verus-prover's run on PO-1 to PO-10, at the pinned release;
+the ledger entry is "The poll form, verified".
+
+- **`by (compute)` needs its values inside the `assert`.** A `let`
+  before the `assert` is a symbol to it. A recursive specification
+  function over a list that is only a symbol unfolds without end:
+  `rust_verify` itself, not `z3`, ran for ten minutes with no message
+  and took 4.5 GB. Put the `let` into the block that is asserted,
+  `assert({ let form = ..; .. }) by (compute)`, and the same statement
+  takes a moment.
+- **A type whose invariant refuses an empty list** does not let its list
+  be swapped out against an empty one
+  ([above](#findings-of-2026-12-23-what-a-file-gives-away)). Swap the
+  whole value against a new one, change the fields that were moved out,
+  and assign the finished value to `*self`
+  (`poll::form::PollForm::write`).
+
 ### Findings of 2026-12-23
 
 Found by the verus-prover's run on MT-9 to MT-16, at the pinned release;
@@ -1452,6 +1608,31 @@ the ledger entry is "The command language, verified".
   the frozen one does. It is the evidence to send to the specifier, and
   is not committed.
 
+### Findings of 2026-12-23, conditions on the operating system
+
+Found by the verus-specifier's run on component 120 and on D530's
+amendment of component 2, at the pinned release; both are in their
+ledger entries.
+
+- **`when` is a keyword too.** A variable named `when` before
+  `decreases` or in it is a syntax error, "expected an expression"
+  (`decreases x when y via z` is Verus's grammar). A module, an enum's
+  variant and an enum may keep the name in other cases of letters; the
+  parameter is `cond` in `keys::when`.
+- **A recursive specification function may call itself under a
+  quantifier**, and over a tree of `Box`es: `spec_holds` recurs inside a
+  `forall` over depths and an `exists` over places, with
+  `decreases cond` alone, and `Box::new` builds a tree in a
+  specification function.
+- **A struct pattern without `..` works in a specification function**,
+  and makes the compiler ask about a field added later (E0027, in a run
+  of Verus and not in a plain build, which erases the function). Use it
+  where a flag left out of a list would fail open, as in
+  `settings::layer`'s `asks_room`.
+- **A stub that takes an owned tree must use it.** Clippy's
+  `needless_pass_by_value` refuses one that ignores or only borrows it,
+  and `let_underscore_drop` a `let _ =` of it. Return it in one case.
+
 ### Findings of 2026-12-23, editing an account
 
 Found by the verus-prover's run on AE-1 to AE-13, at the pinned release;
@@ -1476,6 +1657,26 @@ the ledger entry is "Editing an account, verified".
   then holds only the finished proof. A patch of 700 lines is 10 kB, and
   GitHub takes 65 kB.
 
+### Findings of 2026-12-25, the theme lookup
+
+Found by the verus-prover's run on TV-1 to TV-10, at the pinned release;
+the ledger entry is "Theme lookup, verified".
+
+- **A product with a factor out of a specification function is no linear
+  term**, also where that function answers a literal:
+  `spec_tenfold(need) * other` held by luck in some runs and seeds and
+  failed in others. One lemma that names the factor in a `match` and
+  asserts `tenfold * other == 45 * other` in each arm gives the rule
+  with literals, and every later proof uses that lemma
+  (`theme_lookup::lemma_contrasts_are`).
+- **`hide` comes before `reveal`** in a body. After a `reveal` it is
+  refused ("this Verus builtin header should go at the beginning of the
+  function body").
+- **A walk over the steps of a search, in values, takes a bound on each
+  side.** No step is unfolded: where the contrast fails for two greys it
+  fails for every grey between them, so one lemma passes over up to 256
+  steps at once (`theme_lookup::lemma_greys_passed`).
+
 ### Findings of 2026-12-23, image packs
 
 Found while image packs (component 118) were proved, at the pinned
@@ -1495,6 +1696,32 @@ release.
   `reveal_with_fuel` of two such specification functions met the limit.
   The lemma that says what the walk finds, called for each entry, gives
   the values (`image_packs::lemma_ip1_to_ip3_by_example`).
+
+### Findings of 2026-12-25, renaming and deleting a profile
+
+Found while PF-17 to PF-24 (component 92) were proved, at the pinned
+release.
+
+- **`==` between two values of a derived enum whose variants have fields
+  proved nothing in exec code.** `ticket.step == run.current()` left a
+  contract that needs the equality open; a private function that matches
+  the pair, with `r == (a == b)`, closed it
+  (`profiles::work::same_step`).
+- **`let Some(Run { profile, task }) = .. else` is refused by the plain
+  build's lints.** `verus!` writes the shorthand out, and
+  `non_shorthand_field_patterns` fires. Bind the struct and read its
+  fields.
+- **`by (compute)` on a recursive function over `Seq` literals ran for
+  minutes** and was stopped. A specification function that walks the
+  lists by index, unfolded with `reveal_with_fuel`, and a lemma that
+  ties it to the recursive one, proved 14 runs in one function
+  (`profiles::work::lemma_pf23_renames_in_values`).
+- **A state machine with one step function takes one lemma for an
+  event.** `lemma_event` says that the state and the answer after event
+  `n` are `spec_work` of the state before it. Each statement about whole
+  runs is then an induction that returns the place where the run began,
+  one for each kind of run (`profiles::work::lemma_deletion_so_far`,
+  `lemma_rename_steps`).
 
 ### Findings of 2026-12-23, text files
 
@@ -1538,6 +1765,57 @@ pinned release.
   `take(i)`.** Each step needs one hint,
   `s.take(i + 1).drop_last() =~= s.take(i)`, and the end one,
   `s.take(s.len()) =~= s`.
+
+### Findings of 2026-12-25, how a sum is spelled
+
+Found by the verus-prover's run on SU-1 to SU-7, at the pinned release;
+the ledger entry is "How a sum is spelled, verified".
+
+- **A function's value at every place of a text is one computed
+  assertion.** `(0..12int).all_spec(|at: int| p(at))` of
+  `vstd::compute::RangeAll`, by `compute_only`, gives a
+  `forall|at: int| 0 <= at < 12 ==> p(at)` through its broadcast lemma,
+  once the proof names the closure's value at `at`
+  (`sums::lemma_su4_values`). The text is a hidden specification
+  function without arguments, not a literal.
+- **`hide` is taken only at the start of a body.** Behind a `let` or an
+  `assert` Verus stops with "this Verus builtin header should go at the
+  beginning of the function body", which it calls a likely bug of its
+  own.
+
+### Findings of 2026-12-26, links from outside
+
+Found by the verus-prover's run on KL-13 to KL-25, at the pinned
+release; the ledger entry is "App links (links from outside, and
+registering for them), partly verified".
+
+- **A trigger over a `let` that a `match` or an `if` gives is dropped.**
+  In
+  `let line = match system { .. }; match words(line) { Some(words) => if exists|k| .. bad(#[trigger] words[k]) ..`,
+  the `let` is put in its place, so the pattern holds an if-then-else.
+  Z3 warns that `'if' cannot be used in patterns` and drops the pattern;
+  the warning stands in the run's output without a file or a function,
+  and is no error. That such an `exists` is false can be proved; that it
+  is true cannot, with every term named. A specification function of its
+  own for the part under the `match` cures it. Whoever writes a
+  specification should prove once that such an `exists` can hold. In
+  `kyubi-core::link_command` that function is `spec_reads_line`. A
+  trigger that holds a list written out (`seq![..]`) is refused with an
+  error; there too a specification function for the list cures it.
+- **`compute_only` works out equality of characters, not their order.**
+  `'a' == 'b'`, `seq![..]` with `+`, `take`, `skip`, `update`, `insert`
+  and `remove`, a `match` and recursive functions are worked out.
+  `'a' < 'b'`, `c as u32`, a view of a string literal, a closure and
+  `contains` are not. So `kyubi-core::link_list` has each text once as
+  its characters (`listed_line`), proved equal by `reveal_strlit`, and
+  the rule once more without the others (`computed_put_in`), proved
+  equal to the specification for every input.
+- **`hide` steadies a proof that comes and goes.** A lemma that took 3
+  million units went past the limit when an unrelated function changed
+  in the file, several times in `link_list`. Hiding the functions that
+  the lemma only passes on kept the module below 10 million units a
+  function with six random seeds (`--smt-option smt.random_seed=<n>`),
+  which is a quick test of it.
 
 ### The rustc argument file on Windows (2026-12-13)
 
@@ -1653,6 +1931,55 @@ Workaround: `__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1`, cargo
 to one `-L dependency=`.
 ```
 
+### Findings of 2026-12-25, the rails
+
+Found while how the rails are arranged (component 162) was proved, at
+the pinned release.
+
+- **A new module can break another module's proof.** The frozen spec of
+  `rail_order` made a loop of `room_order::sorting` run out of its
+  rlimit, though neither uses the other. A focused run of the new module
+  does not show it; the gate over the whole crate does. A step of its
+  own as a lemma cured it (`lemma_merge_step`).
+- **Hints trimmed in a run outside the crate can be missing in it.** Of
+  160 hints that `verus` on the module's own files did not need, the
+  gate needed two again. Trim there, since a run takes 10 s, and then
+  run the gate.
+- **A module with submodules runs outside cargo through symlinks**: a
+  root file with `pub mod rail_order;` beside links to `rail_order.rs`
+  and to the directory `rail_order`, and a stub for each import.
+- **`<[T]>::to_vec` has no specification.** `settings::bytes_copy`
+  copies a byte string, and the crate may use it.
+
+### Findings of 2026-12-25, quick reactions
+
+Found by the verus-prover's run on QR-1 to QR-10, at the pinned release;
+the ledger entry is "Quick reactions, verified".
+
+- **A guard on a `match` over an indexed place panics Verus.**
+  `match list[i] { Some(key) if key > 3 => .. }` stops it with
+  "assertion failed: stms0.len() == 0" (`vir/src/ast_to_sst.rs`, line
+  3928), and so does `matches!(list[i], Some(key) if ..)`, whatever the
+  guard is. In a crate's focused run only "could not compile" shows. A
+  `match` on a local that holds the item verifies.
+- **A clause whose own triggers stand only inside a nested `exists` is
+  not found from an equal `forall`.** `spec_left` and `spec_counts` say
+  "for all `a < b` there are `x < y` with `all[x] == r[a]` and
+  `all[y] == r[b]`". In the negated goal `r[a]` and `r[b]` occur only
+  under the inner quantifier, so no ground term matches the triggers of
+  an `assert forall` in the same words, and it fails although proved.
+  What worked: a specification function from a place in `r` to its place
+  in `all`, one fact for each place, one fact that the function keeps
+  the order, and two ground terms of `all` to begin with, those of the
+  first and the last place of `r` (`lemma_filter_is_left`,
+  `lemma_places_are_counts`).
+- **A trim can leave a proof that holds by luck.** After a trim that
+  kept only what a function's own run needed, the module verified three
+  times, and a lemma ran out of its budget as soon as an unrelated
+  function changed. Runs with `--smt-option smt.random_seed=<n>` and a
+  look at the rlimit units before and after a removal are cheap; put a
+  hint back whose removal multiplies the cost.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)
@@ -1753,34 +2080,105 @@ that every other statement named. What that means in kyubi:
   between own accounts), 49 (sending to several rooms), 82 (image
   previews), 86 (copied text: a masked spoiler is never copied as text),
   111 (person panel: PV-1 to PV-4, what is asked of the homeserver about
-  a person, and PV-8 to PV-12 and PV-16, which devices are said to
-  read), 92 (profiles: PF-1, what launch connects, and PF-15, capture
-  during a switch), 106 (identity reset), 98 (adding an account: AA-1 to
-  AA-3, what an add undoes and leaves on the server, AA-7 to AA-9, the
-  login page and a proxy's address, and AA-11, when OAuth may be used),
-  95 (joining and leaving a room), 115 (moderation) and 96 (what a
-  re-encoded picture is written with) and 102 (wrong-account guards) and
-  114 (the command language: CL-8, what is refused before a command
-  acts, CL-18, whom a pattern names, and CL-22, whom a word names), 121
-  (editing an account: AE-1 to AE-3, with which policy an account starts
-  again, AE-4 to AE-6, which devices are signed out, and AE-8 to AE-12,
-  when a request that cannot be undone is sent and what is said of its
-  end) and 130 (encrypted databases: DB-1 to DB-6). A new component that
-  decides what leaves the machine, what is shown in clear, or what is
-  kept secret joins the list.
+  a person, PV-18 to PV-22, which other accounts are looked through and
+  what each asks, PV-8 to PV-12 and PV-16, which devices are said to
+  read, and PV-30 to PV-36 and PV-38, which device is blocked, by which
+  accounts, and what each asks for it), 92 (profiles: PF-1, what launch
+  connects, and PF-15, capture during a switch), 106 (identity reset),
+  98 (adding an account: AA-1 to AA-3, what an add undoes and leaves on
+  the server, AA-7 to AA-9, the login page and a proxy's address, and
+  AA-11, when OAuth may be used), 95 (joining and leaving a room), 115
+  (moderation) and 96 (what a re-encoded picture is written with) and
+  102 (wrong-account guards) and 114 (the command language: CL-8, what
+  is refused before a command acts, CL-18, whom a pattern names, and
+  CL-22, whom a word names), 121 (editing an account: AE-1 to AE-3, with
+  which policy an account starts again, AE-4 to AE-6, which devices are
+  signed out, and AE-8 to AE-12, when a request that cannot be undone is
+  sent and what is said of its end), 158 (which browser a link opens in:
+  LB-4, LB-5 and LB-8, what opens outside Tor, and LB-14, what is agreed
+  to), 130 (encrypted databases: DB-1 to DB-6), 144 (asking to join:
+  KN-2 to KN-4, when a request is sent and with which reason, and KN-6,
+  who is told of one) and 136 (the lock: LK-1) and 137 (log files: LE-1
+  to LE-6). A new component that decides what leaves the machine, what
+  is shown in clear, or what is kept secret joins the list.
+
+Component 92 (profiles) is there with three more statements: PF-18 and
+PF-23, a rename's steps and end, and PF-19 to PF-21, when a profile may
+be deleted and when its settings, "require Tor" among them, go.
+
+Component 25 (verification actions) is there with KV-23 to KV-25 as
+well, an invite between two of the user's own accounts.
 
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
 it, and MX-9, which kind a tag is.
 
-Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
-account's settings count as unread.
+MX-12 and MX-14 of component 125 are on it as well: what a check that
+the user starts may download, whether a download for a look alone may
+start, and what is kept of one that has ended. Component 5 (device
+names) is on it with DN-17 too, and with DN-18 to DN-21, taking a name
+away. Component 129 (sealed settings) is on it too: SD-1 to SD-3, when
+an account's settings count as unread.
 
-Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
-when the homeserver is asked for it, and RP-9, what a quote may show.
-Component 124 (text files) is on it too: TF-5 to TF-9, what is fetched
-without a click, and TF-12, which characters cannot hide. So is
-component 123 (Vim keys): VI-17, what reaches the clipboard.
+Component 160 (bot commands) is on it too: BO-10, which command a name
+runs, BO-3 to BO-5, which values it is sent with and what the hint says
+of them, BO-7 and BO-15, what a word is read as, BO-12, what the menu
+writes, and BO-13, which names can be typed at all. Component 170 (bot
+buttons) is on it too: BB-4 to BB-6, when a press sends something, BB-8,
+which addresses a button opens, and BB-9 and BB-10, what a form sends;
+and BB-12, when what it sent stands in the way of the next no more.
+Component 143 (previews of rooms not joined) is on it too: RV-1 to RV-5,
+what a preview asks the homeserver. Component 145 (animated pictures) is
+on it with AM-10, when a file is fetched. Component 139 (the message a
+reply answers) is on it too: RP-1 to RP-4, when the homeserver is asked
+for it, and RP-9, what a quote may show. Component 124 (text files) is
+on it too: TF-5 to TF-9, what is fetched without a click, and TF-12,
+which characters cannot hide. So is component 123 (Vim keys): VI-17,
+what reaches the clipboard. Component 135 (long messages) is on it too:
+LM-1 to LM-6, in which form the user's text goes, and that a file which
+would show what a spoiler hides is never sent unasked; and of LM-12 that
+such a text gives no caption. Component 186 (sharing history) is on it
+too: HX-1 to HX-6, when keys leave the machine, to which devices and
+which of them, HX-7, HX-10, HX-11, HX-14 and HX-15, when an offered
+bundle is fetched and imported, HX-16 and HX-17, how much and what of
+it, and HX-18, what a row read with a shared key says. Component 189
+(sharing ahead) is on it too: HA-3 to HA-5 and HA-14, when keys leave
+the machine without another question and to whom, HA-7 to HA-9 and
+HA-12, when that ends, HA-1, which rooms an invitation offers, and
+HA-16, which bundle is taken unasked. Component 176 (deleting many
+messages) is on it too: DL-3, that the whole history is read only where
+it was asked for, DL-4 to DL-6, which messages are deleted, DL-7 and
+DL-8, when one is, and DL-10, which edits go with them and in which
+order. Component 182 (the account's own name and picture in one room) is
+on it too: OM-1, that a change never joins a room, and OM-5, which
+fields of the member event are sent again.
+
+Component 161 (received drawings) is on it too: DS-1 to DS-3, what may
+be asked of such a process for an SVG picture, which answer is believed,
+and for how long it is let work, and DS-6, which file is drawn.
+
+Component 153 (the decoding process) is on it too: DC-1, which process
+may be given a file, DC-3 and DC-11, what may be asked of it, and DC-4,
+DC-5, DC-12 and DC-13, which of its answers are believed.
+
+Component 173 (fonts a theme brings) is on it too: FT-2, that no such
+file is cleaned, drawn in or handed to the system without a yes.
+
+Component 141 (app links) is on it too: KL-13 to KL-17, which answer
+opens a link that a stranger chose. Component 183 (the profile network
+map) is on it too: NM-1, that only accounts of the active profile
+contribute nodes, edges or `seen_by` entries, and NM-10, that opening a
+room visible to two or more active accounts under `All accounts` asks
+instead of picking one silently. Component 155 (changed identities) is
+on it too: CK-4 and CK-5, when nothing encrypted goes out into a room,
+CK-6, what takes a verification back, and CK-10, until when one that is
+owed keeps the room held. Component 175 (several rooms at once) is on it
+too: MR-4, MR-5, MR-8 to MR-11 and MR-13 to MR-15, which rooms and
+settings a request may be made for, whom a join rule lets in, and that a
+room's power levels go once and last. Component 184 (a message on one
+line) is on it too: OL-2, what is covered on the line over a reply,
+OL-3, what is left out of it, and OL-7, when the plain body may stand
+there instead.
 
 ### Checking a spec by mutating it
 

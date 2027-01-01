@@ -30,7 +30,7 @@ use crate::palette::Listing;
 use crate::views::ViewKind;
 
 /// The navigator's room at row `nth`, from 0, as the last frame drew it.
-fn room(cx: &mut VisualTestContext, nth: usize) -> Pressed {
+pub(super) fn room(cx: &mut VisualTestContext, nth: usize) -> Pressed {
     cx.update(|window, cx| {
         let drawn = Pressables::drawn(window, cx);
         let mut rooms = drawn.into_iter().filter(|d| d.id.contains(".entry."));
@@ -416,6 +416,9 @@ fn a_window_without_an_account_offers_to_add_one(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.run_until_parked();
+    let words = cx.update(|_, cx| workspace.read(cx).start_words(&["No room open"]));
+    assert_eq!(words.0, Some("Welcome to Kyubi"));
+    assert!(words.1.starts_with("Add a Matrix account"));
     let steps = cx.update(|_, cx| workspace.read(cx).start_steps());
     assert_eq!(steps.first(), Some(&StartStep::AddAccount));
     assert!(!steps.contains(&StartStep::FindRoom));
@@ -548,7 +551,7 @@ fn a_click_on_a_room_that_left_opens_no_other(cx: &mut TestAppContext) {
             (stale.press)(&ClickEvent::Mouse(click), window, cx);
         });
         cx.run_until_parked();
-        write(cx, "x");
+        write(cx, "q");
         assert_eq!(open(&workspace, cx), []);
         assert!(actors[0].take().iter().all(|h| !h.starts_with("read")));
         let status = super::drag_tests::status(&workspace, cx);

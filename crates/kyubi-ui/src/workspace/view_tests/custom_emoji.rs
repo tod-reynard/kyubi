@@ -7,23 +7,32 @@
 //! the picker and the `:` menu offer and put in the draft, and how a sticker
 //! goes out and waits for its questions.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use eyeball_im::VectorDiff;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{OpenKind, PanelId};
+use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, AccountState, ActorGone, Command, SendError, StickerSend,
 };
 use kyubi_matrix::account::image_packs::{ImagePack, PackImage, Stated};
 use kyubi_matrix::account::mentions::{DraftText, MentionTo};
+use kyubi_matrix::account::one_line::{Run, RunStyle};
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels};
-use kyubi_matrix::account::rows::{Reaction, RoomKey, RowEmoji, RowKey, TimelineRow};
+use kyubi_matrix::account::rows::{
+    QuoteShown, QuoteText, Reaction, ReplyPreview, RoomKey, RowEmoji, RowKey, TimelineRow,
+};
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::account::threads::ThreadKey;
+use kyubi_matrix::account::unread::{ReceiptAnswer, ReceiptAt, UnreadCommand};
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
+use super::super::drafts::ReplyTo;
+use super::super::quotes::words;
 use super::rich::{draw, html_row, status};
 use super::{draft, feed, message_row, thread_waiting, waiting, workspace};
 use crate::accounts::{self, composer};
@@ -39,8 +48,14 @@ const WAVE: &str = "mxc://example.org/wave";
 struct Asked {
     /// The rooms whose packs were asked for.
     packs: Vec<RoomKey>,
+    /// Those whose packs were looked for in what the account holds alone.
+    held: Vec<RoomKey>,
+    /// How often it was to look at its counts of reactions again.
+    looks: usize,
     /// The pictures asked for, with the room each is shown in.
     pictures: Vec<(PreviewKey, RoomKey)>,
+    /// The pictures that were to play, and whether they were pressed.
+    plays: Vec<(PreviewKey, bool)>,
     texts: Vec<DraftText>,
     reactions: Vec<(RowKey, String)>,
     stickers: Vec<Sent>,
@@ -54,6 +69,8 @@ struct Sent {
     name: String,
     answers: Option<RowKey>,
     thread: Option<ThreadKey>,
+    /// Whether it notifies the person it answers (D695).
+    notify: bool,
     send_confirmed: bool,
     row_confirmed: bool,
 }
@@ -76,21 +93,34 @@ impl AccountHandle for Account {
         let mut asked = lock(&self.asked);
         match command {
             Command::LoadImagePacks { room, .. } => asked.packs.push(room),
+            Command::HeldImagePacks { room } => asked.held.push(room),
+            Command::LookAtReactionUses => asked.looks += 1,
             Command::LoadPreviews { wants } => {
                 let wants = wants.iter().map(|want| (want.preview, want.room));
                 asked.pictures.extend(wants);
+            }
+            Command::PlayImage { want, .. } => {
+                asked.plays.push((want.preview, want.pressed));
             }
             Command::SendText { body, done, .. } => {
                 asked.texts.push(body);
                 let _answered = done.send(Ok(()));
             }
             Command::React { row, key, .. } => asked.reactions.push((row, key)),
+            // The room has no receipt.
+            Command::Unread(UnreadCommand::Receipt { done, .. }) => {
+                let _answered = done.send(ReceiptAnswer {
+                    at: ReceiptAt::Never,
+                    newest: None,
+                });
+            }
             Command::SendSticker(StickerSend {
                 send_as,
                 target,
                 thread,
                 answers,
                 image,
+                notify,
                 confirmed,
                 done,
                 ..
@@ -100,6 +130,7 @@ impl AccountHandle for Account {
                     name: image.shortcode.to_string(),
                     answers,
                     thread,
+                    notify,
                     send_confirmed: send_as.confirmed_for == Some(self.acct),
                     row_confirmed: confirmed,
                 });
@@ -116,7 +147,7 @@ impl AccountHandle for Account {
     }
 }
 
-fn image(key: u64, name: &str, emoji: bool, sticker: bool) -> PackImage {
+pub(super) fn image(key: u64, name: &str, emoji: bool, sticker: bool) -> PackImage {
     PackImage {
         uri: format!("mxc://example.org/{name}").into(),
         picture: PreviewKey(key),
@@ -168,6 +199,7 @@ impl<'a> Window<'a> {
         let (workspace, cx) = workspace(cx, Arc::new(handle));
         workspace.update_in(cx, |ws, window, cx| {
             ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+            ws.features.watch(0, RoomKey(1));
         });
         cx.run_until_parked();
         Self {
@@ -299,7 +331,7 @@ impl<'a> Window<'a> {
             room: RoomKey(1),
         };
         self.workspace.update(self.cx, |ws, _| {
-            ws.timeline_ui.entry(panel).or_default().reply_to = Some((RowKey(5), false, target));
+            ws.timeline_ui.entry(panel).or_default().reply_to = Some(ReplyTo::of(5, target));
         });
     }
 
@@ -308,7 +340,7 @@ impl<'a> Window<'a> {
         let workspace = &self.workspace;
         self.cx.update(|_, cx| {
             let ui = workspace.read(cx).timeline_ui.get(&panel)?;
-            ui.reply_to.map(|(row, ..)| row)
+            ui.reply_to.map(|reply| reply.row)
         })
     }
 
@@ -323,6 +355,7 @@ fn pixels() -> PreviewAnswer {
         width: 4,
         height: 4,
         rgba: vec![200; 64],
+        moves: None,
     })
 }
 
@@ -348,6 +381,7 @@ fn sent(name: &str) -> Sent {
         name: name.to_owned(),
         answers: None,
         thread: None,
+        notify: true,
         send_confirmed: false,
         row_confirmed: false,
     }
@@ -385,6 +419,106 @@ fn a_custom_emoji_is_asked_for_when_it_is_drawn(cx: &mut TestAppContext) {
     for answer in [pixels(), PreviewAnswer::Failed] {
         w.picture_comes(1, answer);
     }
+}
+
+/// The custom emoji of a message play while it is selected (D750), once the
+/// selection rested on it, and stand still in the others.
+#[gpui::test]
+fn the_emoji_of_the_selected_message_play(cx: &mut TestAppContext) {
+    cx.update(|cx| crate::features::install(Modules::collect(), cx));
+    let mut w = Window::new(cx);
+    w.cx.update(|window, cx| {
+        cx.set_reduce_motion(false);
+        window.activate_window();
+    });
+    super::motions::set(&w.workspace, w.cx, "hover");
+    w.rows(vec![
+        emoji_row(5, ("", "")),
+        html_row(6, "hello", "<p>hello</p>"),
+    ]);
+    w.picture_comes(1, pixels());
+    let wait = |w: &mut Window<'_>| {
+        draw(w.cx);
+        w.cx.executor().advance_clock(Duration::from_millis(200));
+        w.cx.run_until_parked();
+    };
+    w.cx.dispatch_action(accounts::SelectRow { row: 6 });
+    wait(&mut w);
+    assert!(w.asked().plays.is_empty(), "another is selected");
+    w.cx.dispatch_action(accounts::SelectRow { row: 5 });
+    wait(&mut w);
+    assert_eq!(w.asked().plays, [(PreviewKey(1), false)]);
+}
+
+/// A run of a quote's line that says `text`, with picture `picture` for a
+/// custom emoji.
+fn run(text: &str, style: RunStyle, picture: Option<u64>) -> Run {
+    Run {
+        text: text.into(),
+        style,
+        picture: picture.map(|key| RowEmoji {
+            uri: format!("mxc://example.org/{key}").into(),
+            preview: PreviewKey(key),
+        }),
+    }
+}
+
+/// The line over a reply asks for the pictures of its custom emoji as a
+/// message does, but never for one that a spoiler covers or that the line has
+/// no room for, and says its words with each spoiler masked (D696). No emoji
+/// under a spoiler is drawn (B1069). Where a picture can't be had its name
+/// stands.
+#[gpui::test]
+fn a_quote_draws_its_custom_emoji(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let plain = RunStyle::default();
+    let covered = RunStyle {
+        spoiler: true,
+        ..plain
+    };
+    let bold = RunStyle {
+        bold: true,
+        ..plain
+    };
+    let quote = ReplyPreview {
+        shown: QuoteShown::Own,
+        sender_name: "Dave".to_owned(),
+        text: Some(QuoteText::Line(Arc::new([
+            run("hi ", plain, None),
+            run(":wave:", bold, Some(1)),
+            run(" the \u{1f98a} butler ", covered, None),
+            run(":fox:", covered, Some(3)),
+            run(&" and so on".repeat(200), plain, None),
+            run(":tada:", plain, Some(4)),
+        ]))),
+        ..ReplyPreview::default()
+    };
+    assert_eq!(
+        words(&quote),
+        format!("hi :wave:(spoiler){}:tada:", " and so on".repeat(200))
+    );
+    let _before = crate::emoji::drawn::take();
+    w.rows(vec![TimelineRow {
+        reply: Some(Arc::new(quote)),
+        ..message_row(5, false)
+    }]);
+    let place = crate::emoji::PLACE;
+    let line = |texts: &BTreeSet<String>| {
+        let mut lines = texts.iter().filter(|text| text.contains("and so on"));
+        lines.next().cloned().expect("the quote is drawn")
+    };
+    assert!(
+        line(&crate::emoji::drawn::take()).starts_with(&format!("hi {place} the {place} butler"))
+    );
+    // The last stands past the cut.
+    assert_eq!(w.asked().pictures, [(PreviewKey(1), RoomKey(1))]);
+    w.picture_comes(1, PreviewAnswer::Failed);
+    let _before = crate::emoji::drawn::take();
+    draw(w.cx);
+    assert!(
+        line(&crate::emoji::drawn::take()).starts_with(&format!("hi :wave: the {place} butler"))
+    );
+    assert_eq!(w.asked().pictures.len(), 1, "asked for once");
 }
 
 /// A custom emoji is shown large with its picture, its name and that it is
@@ -560,7 +694,7 @@ fn packs_come_to_an_open_picker(cx: &mut TestAppContext) {
     assert_eq!(w.picked().2.as_deref(), Some(":fox:"));
 }
 
-/// The `:` menu offers a pack's emoji behind Unicode's, with its pack; a
+/// The `:` menu offers a pack's emoji behind Unicode's as good, with its pack; a
 /// code typed whole is Unicode's first, and then a pack's.
 #[gpui::test]
 fn a_short_code_completes_a_custom_emoji(cx: &mut TestAppContext) {
@@ -568,12 +702,11 @@ fn a_short_code_completes_a_custom_emoji(cx: &mut TestAppContext) {
     w.write();
     w.typed(":tad");
     assert_eq!(w.asked().packs, [RoomKey(1)], "the menu asks for news");
-    // Unicode has a stadium too.
-    assert_eq!(
-        w.offered().last().map(String::as_str),
-        Some(":tada:, Foxes")
-    );
-    w.keys("up enter");
+    // Unicode has a stadium too, which only has it inside.
+    let offered = w.offered();
+    assert_eq!(offered[..2], ["🎉, tada", ":tada:, Foxes"]);
+    assert_eq!(offered.len(), 3);
+    w.keys("down enter");
     assert_eq!(w.text(), ":tada: ");
     w.typed(":tada:");
     assert_eq!(w.text(), ":tada: 🎉");
@@ -616,13 +749,15 @@ fn a_sticker_is_sent_as_it_is_taken(cx: &mut TestAppContext) {
     w.write();
     w.typed("later");
     w.reply_to_5();
-    w.keys("secondary-e secondary-e");
+    // The reply's bell holds for it as for a text (D695).
+    w.keys("alt-i secondary-e secondary-e");
     let own = Some("Your pack".to_owned());
     assert_eq!(w.picked(), ("stickers", own, Some(":nap:".to_owned())));
     w.keys("enter");
     assert_eq!(w.picker(), None);
     let mut answer = sent("nap");
     answer.answers = Some(RowKey(5));
+    answer.notify = false;
     assert_eq!(w.asked().stickers, [answer]);
     assert_eq!((w.text().as_str(), w.reply_to()), ("later", None));
 
@@ -635,6 +770,24 @@ fn a_sticker_is_sent_as_it_is_taken(cx: &mut TestAppContext) {
     w.click("emoji-1-0");
     assert_eq!(w.asked().stickers, [sent("fox")]);
     assert_eq!(w.text(), "later");
+}
+
+/// A sticker sent from further up goes to the end, as a message does (D521).
+#[gpui::test]
+fn a_sticker_brings_the_view_to_the_end(cx: &mut TestAppContext) {
+    let mut w = Window::with_packs(cx);
+    w.rows((1..=80).map(|k| message_row(k, false)).collect());
+    w.keys("escape g g");
+    let panel = w.focused().raw();
+    let at_tail = |w: &mut Window<'_>| {
+        let workspace = &w.workspace;
+        w.cx.update(|_, cx| workspace.read(cx).lists.at_tail(panel))
+    };
+    assert!(!at_tail(&mut w));
+    w.write();
+    w.keys("secondary-e secondary-e enter");
+    assert_eq!(w.asked().stickers.len(), 1);
+    assert!(at_tail(&mut w));
 }
 
 /// `composer.confirm_send` asks about a sticker as about a message, in a
@@ -705,7 +858,210 @@ fn a_room_without_stickers_says_so(cx: &mut TestAppContext) {
     w.keys("enter ctrl-pagedown down");
     assert_eq!(
         w.status().as_deref(),
-        Some("Refused: no sticker is selected")
+        Some("Refused: select a sticker first")
     );
     assert_eq!(w.asked().stickers, []);
+}
+
+/// The settings of room 1 as its actor answers them.
+pub(super) fn quick_settings(list: &[&str], most: u8) -> AccountEvent {
+    use kyubi_matrix::account::room_settings::RoomSettingValues;
+    let values = RoomSettingValues(vec![
+        (
+            "timeline.quick_reactions".to_owned(),
+            Some(serde_json::json!(list)),
+        ),
+        (
+            "timeline.most_used_reactions".to_owned(),
+            Some(serde_json::json!(most)),
+        ),
+    ]);
+    AccountEvent::RoomSettings {
+        room: RoomKey(1),
+        in_thread: values.clone(),
+        values,
+    }
+}
+
+const PARTY: &str = "\u{1f389}";
+const EYES: &str = "\u{1f440}";
+const FOX: &str = "mxc://example.org/fox";
+
+/// The quick reactions are the user's list, a custom one by its name in the
+/// room's packs, and behind it what the account sent most. An entry that is
+/// not to be had keeps its place and says so (D515, QR-1 to QR-4).
+#[gpui::test]
+fn the_quick_reactions_are_the_user_s(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    // Without settings: the ones there always were, and nothing counted.
+    let thumb = "\u{1f44d}";
+    w.rows(vec![message_row(5, false)]);
+    assert_eq!(
+        quick(&mut w),
+        [(thumb, 1), ("\u{2764}\u{fe0f}", 2), ("\u{1f44e}", 3)].map(at)
+    );
+    assert!(w.asked().held.is_empty(), "no entry needs them");
+    // The room may have a list of its own, so no key sends by another.
+    w.cx.dispatch_action(accounts::SelectRow { row: 5 });
+    w.cx.dispatch_action(accounts::QuickReact { nth: 1 });
+    w.cx.run_until_parked();
+    let unread = "Refused: the settings of this room are not read yet";
+    assert_eq!(w.status().as_deref(), Some(unread));
+
+    // A most used custom emoji is looked up in what the account holds: no
+    // homeserver is asked for packs that nobody named.
+    w.event(AccountEvent::ReactionUses(vec![FOX.into()]));
+    assert_eq!(quick(&mut w).len(), 3);
+    w.cx.run_until_parked();
+    assert_eq!(w.asked().held, [RoomKey(1)]);
+    assert_eq!(w.asked().packs, []);
+    w.event(AccountEvent::ReactionUses(Vec::new()));
+
+    // A name no emoji of Unicode's has needs the room's packs, once.
+    w.event(quick_settings(&[":fox:", "nap", ":tada:"], 2));
+    assert_eq!(quick(&mut w), [at((PARTY, 3))]);
+    w.cx.run_until_parked();
+    assert_eq!(w.asked().packs, [RoomKey(1)]);
+    w.packs_come(packs());
+    // `nap` is a sticker alone, and Unicode's own `:tada:` goes first.
+    let list = [(FOX, 1), (PARTY, 3)].map(at);
+    assert_eq!(quick(&mut w), list);
+
+    // Of the most used, the first two that the room has and the list lacks.
+    let used = [
+        PARTY,
+        "mxc://example.org/elsewhere",
+        EYES,
+        FOX,
+        thumb,
+        "\u{1f600}",
+    ];
+    w.event(AccountEvent::ReactionUses(used.map(Into::into).to_vec()));
+    let all: Vec<_> = list
+        .iter()
+        .cloned()
+        .chain([(EYES.to_owned(), None), (thumb.to_owned(), None)])
+        .collect();
+    assert_eq!(quick(&mut w), all);
+
+    // Each key sends the entry of its place, or says why not.
+    for (nth, key) in [(1, FOX), (3, PARTY)] {
+        w.cx.dispatch_action(accounts::QuickReact { nth });
+        w.cx.run_until_parked();
+        assert_eq!(
+            w.asked().reactions.last(),
+            Some(&(RowKey(5), key.to_owned()))
+        );
+    }
+    for nth in [0, 2, 5] {
+        w.cx.dispatch_action(accounts::QuickReact { nth });
+        w.cx.run_until_parked();
+        let why = format!("Refused: quick reaction {nth} is not set, or this room lacks it");
+        assert_eq!(w.status(), Some(why));
+    }
+    assert_eq!(w.asked().reactions.len(), 2);
+    assert_eq!(w.asked().packs, [RoomKey(1)], "once for a room");
+    assert_eq!(w.asked().held, [RoomKey(1)]);
+    // Any settings may turn the counting off.
+    let looks = w.asked().looks;
+    w.workspace.update(w.cx, Workspace::refresh_features);
+    assert_eq!(w.asked().looks, looks + 1);
+}
+
+fn at((key, nth): (&str, usize)) -> (String, Option<usize>) {
+    (key.to_owned(), Some(nth))
+}
+
+/// The quick reactions offered in room 1, each with its place in the list.
+fn quick(w: &mut Window<'_>) -> Vec<(String, Option<usize>)> {
+    let workspace = &w.workspace;
+    w.cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let at = ws.messages_at(ws.layout.focused_panel()).expect("a room");
+        let quick = ws.quick_reactions(at, std::iter::empty(), cx).into_iter();
+        quick.map(|one| (one.key, one.nth)).collect()
+    })
+}
+
+/// A message's menu has them at the top, those the account sent marked. It
+/// opens on its first entry, `up` leads to them, and the pointer and the keys
+/// send them alike (D515, QR-8).
+#[gpui::test]
+fn a_message_s_menu_starts_with_the_quick_reactions(cx: &mut TestAppContext) {
+    use crate::workspace::context_menu_actions as menu;
+    let mut w = Window::with_packs(cx);
+    w.event(quick_settings(&["fox", PARTY], 1));
+    w.event(AccountEvent::ReactionUses(vec![EYES.into()]));
+    let mut row = message_row(5, false);
+    row.reactions = vec![Reaction {
+        key: PARTY.to_owned(),
+        count: 1,
+        own: true,
+        others: Vec::new(),
+        image: None,
+    }];
+    w.rows(vec![row]);
+    w.cx.dispatch_action(accounts::SelectRow { row: 5 });
+    let open = |w: &mut Window<'_>| {
+        w.cx.dispatch_action(menu::Open::default());
+        w.cx.run_until_parked();
+        draw(w.cx);
+        w.cx.run_until_parked();
+    };
+    let shown = |w: &mut Window<'_>| {
+        let workspace = &w.workspace;
+        w.cx.update(|_, cx| {
+            let menu = workspace.read(cx).menu.as_ref().expect("a menu");
+            menu.read(cx).quick_shown()
+        })
+    };
+    open(&mut w);
+    let cells = [(FOX, false), (PARTY, true), (EYES, false)];
+    let cells = cells.map(|(key, own)| (key.to_owned(), own)).to_vec();
+    assert_eq!(shown(&mut w), (cells.clone(), None));
+    // Past the ends nothing moves, and down goes back to the entries.
+    for (keys, selected) in [
+        ("up", Some(0)),
+        ("left", Some(0)),
+        ("right right right", Some(2)),
+        ("down", None),
+        ("right", None),
+        ("up left right", Some(1)),
+    ] {
+        w.keys(keys);
+        assert_eq!(shown(&mut w), (cells.clone(), selected), "{keys}");
+    }
+    w.keys("enter");
+    assert_eq!(w.asked().reactions, [(RowKey(5), PARTY.to_owned())]);
+    open(&mut w);
+    w.click("menu-most_used.1");
+    assert_eq!(
+        w.asked().reactions.last(),
+        Some(&(RowKey(5), EYES.to_owned()))
+    );
+    assert!(w.workspace.read_with(w.cx, |ws, _| ws.menu.is_none()));
+
+    // A menu of something else has none.
+    w.workspace.update_in(w.cx, |ws, window, cx| {
+        let on = Some(menu::Subject::StatusBar);
+        ws.open_menu(&menu::Open { on, at: None }, window, cx);
+    });
+    assert_eq!(shown(&mut w), (Vec::new(), None));
+}
+
+/// The picker starts with what the account sent most, without its tone and
+/// behind what was picked in this window.
+#[gpui::test]
+fn the_picker_starts_with_the_most_used(cx: &mut TestAppContext) {
+    let mut w = Window::with_packs(cx);
+    let used = ["\u{1f44d}\u{1f3fd}", FOX, EYES];
+    w.event(AccountEvent::ReactionUses(used.map(Into::into).to_vec()));
+    w.write();
+    w.cx.dispatch_action(composer::PickEmoji);
+    w.cx.run_until_parked();
+    let (_, category, selected) = w.picked();
+    assert_eq!(category.as_deref(), Some("Recent and common"));
+    assert_eq!(selected.as_deref(), Some("\u{1f44d}"));
+    w.keys("right");
+    assert_eq!(w.picked().2.as_deref(), Some(EYES));
 }

@@ -61,6 +61,8 @@ jobs:
       - if: steps.fmt.outputs.whole == 'true'
         run: .github/scripts/install-verus.sh x86-linux c955d5958877f4f907cce80aa996d4239a481984829d82e325938c7bf242b0db
       - run: just lint
+      # What a clone without the hooks may have let through, in its history.
+      - run: uv run --no-project python scripts/privacy_guard.py commits
       # The one test that reads documents, as ci.yml's `fmt` job runs it. It
       # stopped landings that nothing had told of it.
       - name: The inventory test

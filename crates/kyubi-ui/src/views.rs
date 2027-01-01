@@ -23,7 +23,7 @@ pub enum ViewKind {
     Settings,
     /// The log viewer.
     Log,
-    /// The Features view: each account's feature modules and why each is
+    /// The Labs view: each account's feature modules and why each is
     /// active or not (features-and-mscs.md, The gate).
     Features,
     /// A new-tab panel (D104, D112): a filtered list of what opens in a
@@ -34,11 +34,22 @@ pub enum ViewKind {
     /// The inbox (D430): the unread rooms of every account of the window,
     /// each with the messages that notified, and the invitations.
     Notifications,
+    /// The privacy dashboard (D590): what the accounts of the window's
+    /// profile give away, and the way to each remedy.
+    PrivacyDashboard,
+    /// The background tasks of the window's profile (D680).
+    Tasks,
+    /// The theme editor (D889): the colours, shape, fonts and icons of the
+    /// theme in use, changed beside the live interface.
+    ThemeEditor,
+    /// The 2D profile network map (D1070): locally synced spaces, rooms,
+    /// active people, directed space relationships and live message signals.
+    NetworkMap,
 }
 
 impl ViewKind {
     /// Every kind, in key order.
-    pub const ALL: [ViewKind; 8] = [
+    pub const ALL: [ViewKind; 12] = [
         ViewKind::Start,
         ViewKind::Navigator,
         ViewKind::AccountManager,
@@ -47,15 +58,23 @@ impl ViewKind {
         ViewKind::Features,
         ViewKind::NewTab,
         ViewKind::Notifications,
+        ViewKind::PrivacyDashboard,
+        ViewKind::Tasks,
+        ViewKind::ThemeEditor,
+        ViewKind::NetworkMap,
     ];
 
     /// The views a new-tab panel offers after the rooms, in the order it
     /// lists them (D112).
-    pub const OFFERED: [ViewKind; 6] = [
+    pub const OFFERED: [ViewKind; 10] = [
         ViewKind::Navigator,
         ViewKind::Notifications,
+        ViewKind::NetworkMap,
         ViewKind::Settings,
         ViewKind::AccountManager,
+        ViewKind::PrivacyDashboard,
+        ViewKind::Tasks,
+        ViewKind::ThemeEditor,
         ViewKind::Log,
         ViewKind::Features,
     ];
@@ -71,6 +90,10 @@ impl ViewKind {
             ViewKind::Features => 6,
             ViewKind::NewTab => 7,
             ViewKind::Notifications => 8,
+            ViewKind::PrivacyDashboard => 9,
+            ViewKind::Tasks => 10,
+            ViewKind::ThemeEditor => 11,
+            ViewKind::NetworkMap => 12,
         };
         ContextKey::new(raw)
     }
@@ -95,8 +118,12 @@ impl ViewKind {
             ViewKind::Navigator | ViewKind::Notifications => {
                 (PanelRole::Navigation, PanelAccounts::All)
             }
-            ViewKind::AccountManager | ViewKind::Features => (PanelRole::Other, PanelAccounts::All),
-            ViewKind::Settings | ViewKind::Log | ViewKind::NewTab => {
+            ViewKind::AccountManager
+            | ViewKind::Features
+            | ViewKind::PrivacyDashboard
+            | ViewKind::Tasks
+            | ViewKind::NetworkMap => (PanelRole::Other, PanelAccounts::All),
+            ViewKind::Settings | ViewKind::Log | ViewKind::NewTab | ViewKind::ThemeEditor => {
                 (PanelRole::Other, PanelAccounts::NoAccount)
             }
         };
@@ -112,7 +139,12 @@ impl ViewKind {
     /// to when it is closed elsewhere (D780). A new view that opens in a dock
     /// is named here too.
     pub fn home(self) -> Option<Region> {
-        matches!(self, ViewKind::Log | ViewKind::Notifications).then_some(Region::Bottom)
+        match self {
+            ViewKind::Log | ViewKind::Notifications | ViewKind::Tasks => Some(Region::Bottom),
+            // Beside what it changes.
+            ViewKind::ThemeEditor => Some(Region::Right),
+            _ => None,
+        }
     }
 
     /// The views that belong in a dock, as the core takes them.
@@ -139,6 +171,10 @@ impl ViewKind {
             ViewKind::Features => "features",
             ViewKind::NewTab => "new_tab",
             ViewKind::Notifications => "notifications",
+            ViewKind::PrivacyDashboard => "privacy_dashboard",
+            ViewKind::Tasks => "tasks",
+            ViewKind::ThemeEditor => "theme_editor",
+            ViewKind::NetworkMap => "network_map",
         }
     }
 
@@ -150,9 +186,13 @@ impl ViewKind {
             ViewKind::AccountManager => "Accounts",
             ViewKind::Settings => "Settings",
             ViewKind::Log => "Log",
-            ViewKind::Features => "Features",
+            ViewKind::Features => "Labs",
             ViewKind::NewTab => "New tab",
             ViewKind::Notifications => "Inbox",
+            ViewKind::PrivacyDashboard => "Privacy",
+            ViewKind::Tasks => "Tasks",
+            ViewKind::ThemeEditor => "Theme",
+            ViewKind::NetworkMap => "Network map",
         }
     }
 
@@ -167,6 +207,10 @@ impl ViewKind {
             ViewKind::Features => "Features",
             ViewKind::NewTab => "NewTab",
             ViewKind::Notifications => "Navigation Notifications",
+            ViewKind::PrivacyDashboard => "PrivacyDashboard",
+            ViewKind::Tasks => "BackgroundTasks",
+            ViewKind::ThemeEditor => "ThemeEditor",
+            ViewKind::NetworkMap => "NetworkMap",
         }
     }
 
@@ -179,12 +223,17 @@ impl ViewKind {
             ViewKind::Start => &["No room open"],
             // The navigator and the account manager draw themselves with no
             // account too, each with its way to add one; a new-tab panel
-            // draws its list, which says when nothing matches, and so does
-            // the inbox.
+            // draws its list, which says when nothing matches, and so do the
+            // inbox, the privacy dashboard, the background tasks and the
+            // network map.
             ViewKind::Navigator
             | ViewKind::AccountManager
             | ViewKind::NewTab
-            | ViewKind::Notifications => &[],
+            | ViewKind::Notifications
+            | ViewKind::PrivacyDashboard
+            | ViewKind::Tasks
+            | ViewKind::ThemeEditor
+            | ViewKind::NetworkMap => &[],
             ViewKind::Features => &["No accounts"],
             ViewKind::Settings => &["No settings store in this window"],
             ViewKind::Log => &["No log records"],

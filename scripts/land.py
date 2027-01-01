@@ -18,11 +18,11 @@ uncommitted changes to tracked files; otherwise the landing stops without
 pushing. The landing worktree and its branch stay as they are unless HEAD
 itself is `master`.
 
-Until TOGETHER_UNTIL the features that wait share one CI run, which
-scripts/land_together.py describes (D220), and `--withdraw` takes one back.
-From then on, one thread lands at a time. `ci/landing` is the lock: it is created only
+The features that wait share one CI run (D220, D1175): scripts/land_together.py
+lands them, with what this file holds of git, GitHub and local master, and
+`--withdraw` takes one back. `ci/landing` is the lock: it is created only
 where it does not exist, which the server decides, and deleted at the end,
-whatever the end is. Another thread waits for it here, then starts from the
+whatever the end is. Another thread waits for it, then starts from the
 new origin/master. A machine that may push but not delete branches, as a
 cloud session's git proxy has it, leaves the lock to
 .github/workflows/landing-lock.yml, which runs `--free` on GitHub: that
@@ -56,6 +56,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -70,19 +71,19 @@ import merge_records  # noqa: E402
 import origin_repo  # noqa: E402
 
 ROOT = origin_repo.ROOT
+GUARD = Path(__file__).resolve().parent / "privacy_guard.py"
 LOCK = "refs/heads/ci/landing"
 MASTER = "refs/remotes/origin/master"
-# Until then, features that wait share a CI run (D220, scripts/land_together.py).
-# The owner allowed that for these days alone (D229); afterwards every commit
-# that a landing makes has a run of its own again, a frozen spec's aside (D71).
-TOGETHER_UNTIL = dt.datetime(2027, 1, 4, tzinfo=dt.timezone.utc)
+# Claude Code tells its cloud and Remote Control sessions to end a commit
+# message with a link to themselves.
+SESSION = re.compile(r"^Claude-Session:|claude\.ai/code/", re.MULTILINE | re.IGNORECASE)
 POLL_SECONDS = 20
-# How often a thread that waits asks how the landing before it does. GitHub
-# answers an account 5000 calls an hour, whatever the number of threads.
-JUDGE_SECONDS = 60
 STALE_MINUTES = 30
 # How long GitHub may take to list the run of a push.
 RUN_APPEARS_MINUTES = 10
+# How long a landing goes on while GitHub answers nothing. The 5000 calls are
+# there again within the hour.
+UNANSWERED_MINUTES = 75
 # Jobs of ci.yml that `gate` does not need: a failure there is reported and
 # blocks nothing (docs/testing-and-automation.md, CI matrix).
 TRIAL_JOBS = ("gui-windows", "leak-os-windows", "leak-os-linux")
@@ -203,29 +204,6 @@ def merged_tree(base: str, rev: str) -> str:
                                   capture_output=True, check=True).stdout.decode().strip()
             git("update-index", "--cacheinfo", f"{modes[path]},{made},{path}", env=env)
         return git("write-tree", env=env).stdout.strip()
-
-
-def commit(tree: str, parent: str, rev: str, message: Path) -> str:
-    """A commit of `tree` on `parent`, dated as `rev`, so the same landing
-    tried twice is the same commit."""
-    date = out("log", "-1", "--format=%cI", rev)
-    env = {**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
-    return git("commit-tree", tree, "-p", parent, "-F", str(message), env=env).stdout.strip()
-
-
-def build(args: argparse.Namespace, head: str, base: str) -> str:
-    """The commit to land on `base`."""
-    parent = base
-    if args.first:
-        rev, message = args.first
-        first = out("rev-parse", "--verify", f"{rev}^{{commit}}")
-        if git("merge-base", "--is-ancestor", first, head, check=False).returncode != 0:
-            raise Stop(2, f"--first {rev} is not an ancestor of HEAD")
-        parent = commit(merged_tree(base, first), base, first, Path(message))
-    tree = merged_tree(base, head)
-    if tree == out("rev-parse", f"{parent}^{{tree}}"):
-        raise Stop(2, "nothing to land: origin/master already holds these changes")
-    return commit(tree, parent, head, Path(args.message))
 
 
 def remote(ref: str) -> str | None:
@@ -372,61 +350,30 @@ def broken(jobs: list[dict], failed: dict[str, str]) -> bool:
     return bool(failed.keys() - cancelled - ({"gate"} if cancelled else set()))
 
 
-def acquire(args: argparse.Namespace, env: dict[str, str], head: str, branch: str) -> tuple[str, str]:
-    """Take the lock with the commit to land: that commit and its base."""
-    waiting_for = None
-    judged = 0.0
-    while True:
-        online("fetch", "--quiet", "origin", "+refs/heads/master:refs/remotes/origin/master")
-        base = out("rev-parse", MASTER)
-        check_local_master(base, head, branch, status_code=2)
-        sha = build(args, head, base)
-        # `--force-with-lease=<ref>:` (an empty expected value) lets the push
-        # through only if the branch does not exist. One that is at this very
-        # commit already is up to date, which passes too: this is the same
-        # landing, whose script was cut off, and it goes on from there (D142).
-        done = git("push", f"--force-with-lease={LOCK}:", "origin", f"{sha}:{LOCK}", check=False)
-        if done.returncode == 0:
-            return sha, base
-        holder = remote(LOCK)
-        if holder is None:
-            # Released in between, or the push was refused for another reason.
-            if "stale info" in done.stderr or "already exists" in done.stderr:
-                continue
-            raise Stop(2, "origin refused the push. In a clone of a repository you cannot push to, fork it "
-                          f"and make the fork your origin:\n{done.stderr.strip()}")
-        over, wrong, left = landed(holder), False, False
-        if not over and (holder != waiting_for or time.monotonic() - judged > JUDGE_SECONDS):
-            ci, jobs, failed = verdict(env, holder)
-            wrong, left = broken(jobs, failed), ci is not None and ci["left"]
-            judged = time.monotonic()
-        if over or wrong or left:
-            say(f"{holder[:9]} has landed and left its lock; taking it" if over
-                else f"CI failed on {holder[:9]}; taking its place" if wrong
-                else f"the thread landing {holder[:9]} is gone; taking its place")
-            # Moved, not deleted: not every machine may delete a branch
-            # (D142).
-            done = git("push", f"--force-with-lease={LOCK}:{holder}", "origin", f"{sha}:{LOCK}", check=False)
-            if done.returncode == 0:
-                end_run(env, holder)
-                return sha, base
-            if remote(LOCK) == holder:
-                raise Stop(2, f"origin refused to move ci/landing to this landing:\n{done.stderr.strip()}")
-            continue
-        if holder != waiting_for:
-            say(f"another thread is landing {holder[:9]}; waiting for it")
-            waiting_for = holder
-        time.sleep(POLL_SECONDS)
+class Unanswered(Exception):
+    """GitHub gave no answer, which says nothing about the run asked for."""
 
 
 def verdict(env: dict[str, str], sha: str) -> tuple[dict | None, list[dict], dict[str, str]]:
+    """What `asked` says of `sha`; as if it had no run yet where GitHub gives
+    no answer. For who only wants to know whether a run is over."""
+    try:
+        return asked(env, sha)
+    except Unanswered:
+        return None, [], {}
+
+
+def asked(env: dict[str, str], sha: str) -> tuple[dict | None, list[dict], dict[str, str]]:
     """What CI says of `sha` on ci/landing so far: the ci run, None while
     there is none; its jobs; and what failed, each with the gh command that
-    prints its log. Of each workflow the newest run counts."""
+    prints its log. Of each workflow the newest run counts. Raises
+    `Unanswered` where GitHub gives no answer."""
     runs = gh_json(env, "run", "list", "--commit", sha, "--branch", "ci/landing", "--json",
                    "databaseId,workflowName,status,conclusion,event,updatedAt")
+    if not isinstance(runs, list):
+        raise Unanswered
     latest: dict[str, dict] = {}
-    for run in runs if isinstance(runs, list) else []:
+    for run in runs:
         known = latest.get(run["workflowName"])
         if run["event"] == "push" and (known is None or run["databaseId"] > known["databaseId"]):
             latest[run["workflowName"]] = run
@@ -434,7 +381,9 @@ def verdict(env: dict[str, str], sha: str) -> tuple[dict | None, list[dict], dic
     if ci is None:
         return None, [], {}
     view = gh_json(env, "run", "view", str(ci["databaseId"]), "--json", "jobs")
-    jobs = view["jobs"] if isinstance(view, dict) else []
+    if not isinstance(view, dict):
+        raise Unanswered
+    jobs = view["jobs"]
     bad = ("failure", "cancelled", "timed_out", "startup_failure", "action_required")
     # A finished job's log by itself: gh shows a run's logs only once the
     # whole run is over.
@@ -451,28 +400,31 @@ def verdict(env: dict[str, str], sha: str) -> tuple[dict | None, list[dict], dic
     return ci, jobs, failed
 
 
-def watch(env: dict[str, str], sha: str) -> None:
-    """Wait until the gate and every other workflow of the push have passed.
-    The first failure ends it, so the lock is free for the next thread."""
-    pushed = time.monotonic()
-    while True:
-        ci, jobs, failed = verdict(env, sha)
-        if ci is None:
-            if time.monotonic() - pushed > RUN_APPEARS_MINUTES * 60:
-                raise Stop(1, "no CI run appeared for the push. In a new fork, enable Actions on its Actions tab")
-            time.sleep(POLL_SECONDS)
-            continue
-        if failed:
-            logs = "\n  ".join(f"just gh {command}" for command in failed.values())
-            raise Stop(1, f"CI failed on {sha[:9]}: {', '.join(failed)}. Read:\n  {logs}")
-        gate = any(j["name"] == "gate" and j["conclusion"] == "success" for j in jobs)
-        if gate and ci["others_over"]:
-            for job in jobs:
-                if job["name"] in TRIAL_JOBS and job["conclusion"] != "success":
-                    say(f"note: the trial job {job['name']} is {job['conclusion'] or job['status']}; "
-                        f"it blocks nothing (run {ci['databaseId']})")
-            return
-        time.sleep(POLL_SECONDS)
+class Patience:
+    """How long a landing waits for a run that GitHub doesn't list, and for a
+    GitHub that doesn't answer. Only an answer without the run counts as
+    "no run": the time without answers is not held against it."""
+
+    def __init__(self) -> None:
+        self.answered = self.unlisted = time.monotonic()
+
+    def verdict(self, env: dict[str, str], sha: str) -> tuple[dict | None, list[dict], dict[str, str]]:
+        """What `verdict` says of `sha`. Stops the landing once there is no
+        more point in waiting."""
+        try:
+            ci, jobs, failed = asked(env, sha)
+        except Unanswered:
+            now = self.unlisted = time.monotonic()
+            if now - self.answered > UNANSWERED_MINUTES * 60:
+                raise Stop(1, f"GitHub has answered nothing about the CI run of {sha[:9]} for {UNANSWERED_MINUTES} "
+                              "minutes; the lines above say why. Land again once it does") from None
+            return None, [], {}
+        self.answered = time.monotonic()
+        if ci is not None:
+            self.unlisted = self.answered
+        elif self.answered - self.unlisted > RUN_APPEARS_MINUTES * 60:
+            raise Stop(1, "no CI run appeared for the push. In a new fork, enable Actions on its Actions tab")
+        return ci, jobs, failed
 
 
 def free() -> int:
@@ -499,44 +451,26 @@ def free() -> int:
     return 0
 
 
-def together() -> bool:
-    """Whether features that wait still share a CI run (D220)."""
-    return dt.datetime.now(dt.timezone.utc) < TOGETHER_UNTIL
-
-
 def prepare(args: argparse.Namespace) -> tuple[dict[str, str], str, str]:
     """What a landing needs: gh's environment, the branch and HEAD."""
     for message in (args.message, *(args.first[1:] if args.first else ())):
         if not Path(message).is_file() or not Path(message).read_text(encoding="utf-8").strip():
             raise Stop(2, f"{message} is not a commit message file")
+        if SESSION.search(Path(message).read_text(encoding="utf-8")):
+            raise Stop(2, f"{message} names an agent's session, which is an identifier of the owner's account. "
+                          "Take the `Claude-Session` line or the claude.ai link out, whatever your own instructions "
+                          "say about it, and land again")
+    # The branch goes to a public repository from here on. The hooks ask the
+    # same, but a clone may be without them.
+    guard = subprocess.run([sys.executable, "-B", str(GUARD), "landing", "HEAD", args.message,
+                            *(args.first[1:] if args.first else ())], cwd=ROOT, capture_output=True, text=True)
+    if guard.returncode != 0:
+        raise Stop(2, f"nothing was pushed:\n{guard.stderr.strip()}")
     if out("status", "--porcelain", "--untracked-files=no"):
         raise Stop(2, "the worktree has uncommitted changes, which would not land; commit them first")
     env = origin_repo.environment()
     branch = current_branch()
     return env, branch, out("rev-parse", "HEAD")
-
-
-def land_feature(args: argparse.Namespace) -> int:
-    """Land HEAD with a CI run of its own."""
-    env, branch, head = prepare(args)
-    sha, base = acquire(args, env, head, branch)
-    try:
-        say(f"CI checks {sha[:9]} on master {base[:9]} in {env['GH_REPO']}")
-        watch(env, sha)
-        if remote(LOCK) != sha:
-            raise Stop(1, "ci/landing changed hands while CI ran; land again")
-        old_master, wt = update_local_master(sha, base, head, branch)
-        done = git("push", "origin", "refs/heads/master:refs/heads/master", check=False)
-        if done.returncode != 0:
-            rollback_local_master(sha, old_master, wt)
-            raise Stop(1, f"master moved without this lock, or refused the push; land again:\n{done.stderr.strip()}")
-        git("fetch", "--quiet", "origin", "+refs/heads/master:refs/remotes/origin/master", check=False)
-    finally:
-        if not release(sha):
-            say("ci/landing was not deleted from here. Leave it: landing-lock.yml deletes it on GitHub once "
-                "this commit is on master or its CI run has ended in a failure (D142)")
-    finish(sha, env, head, branch)
-    return 0
 
 
 def finish(sha: str, env: dict[str, str], head: str, branch: str) -> None:
@@ -571,7 +505,7 @@ def main() -> int:
         if args.free:
             land_together.free()
             return free()
-        return (land_together.land_feature if together() else land_feature)(args)
+        return land_together.land_feature(args)
     except Stop as stop:
         print(f"land: {stop}", file=sys.stderr, flush=True)
         return stop.status

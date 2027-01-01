@@ -22,8 +22,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Bounds, Context, Div, IntoElement as _, ParentElement as _, Pixels, SharedString,
-    Styled as _, TextLayout, canvas, div, point, size,
+    AnyElement, Bounds, Context, Div, Hitbox, HitboxBehavior, IntoElement as _, ParentElement as _,
+    Pixels, SharedString, Styled as _, TextLayout, canvas, div, point, size,
 };
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::image_packs::{ImagePack, PackImage};
@@ -33,10 +33,10 @@ use kyubi_matrix::markdown::NO_NAME;
 use tokio::sync::mpsc;
 
 use super::Workspace;
+use super::motions::{Made, Spot, moving, watched};
 use super::previews::Shown;
 use super::rich_rows::pill_pieces;
-use crate::palette::fold;
-use crate::picture::{Cut, Picture, paint_whole, pictured};
+use crate::picture::{Cut, Picture, paint_made, paint_whole, pictured};
 use crate::theme::scaled;
 
 /// A room of one account: whose packs they are.
@@ -47,19 +47,26 @@ pub(super) struct PacksUi {
     known: HashMap<At, Arc<[ImagePack]>>,
     /// What was asked for by drawing, which only reads the workspace.
     asked: RefCell<HashSet<At>>,
-    wants: mpsc::UnboundedSender<At>,
+    /// The rooms whose packs were looked for in what the account holds.
+    looked: RefCell<HashSet<At>>,
+    /// The asks, each with whether the homeserver may be asked too.
+    wants: mpsc::UnboundedSender<(At, bool)>,
 }
 
 impl PacksUi {
     /// No packs yet, with the task that carries the asks to the actors.
     pub(super) fn new(cx: &mut Context<'_, Workspace>) -> Self {
-        let (wants, mut asked) = mpsc::unbounded_channel::<At>();
+        let (wants, mut asked) = mpsc::unbounded_channel::<(At, bool)>();
         cx.spawn(async move |this, cx| {
-            while let Some(at) = asked.recv().await {
-                if this
-                    .update(cx, |this, _| this.load_packs(at, true))
-                    .is_err()
-                {
+            while let Some((at, further)) = asked.recv().await {
+                let load = |this: &mut Workspace| {
+                    if further {
+                        this.load_packs(at, true);
+                    } else {
+                        this.look_for_packs(at);
+                    }
+                };
+                if this.update(cx, |this, _| load(this)).is_err() {
                     break;
                 }
             }
@@ -68,16 +75,27 @@ impl PacksUi {
         Self {
             known: HashMap::new(),
             asked: RefCell::default(),
+            looked: RefCell::default(),
             wants,
         }
     }
 
     /// The packs of `at` as far as they are known, having asked for them if
     /// nothing did yet.
-    fn draw(&self, at: At) -> &[ImagePack] {
+    pub(super) fn draw(&self, at: At) -> &[ImagePack] {
         if self.asked.borrow_mut().insert(at) {
             // The task ends only with the workspace.
-            let _closed = self.wants.send(at);
+            let _closed = self.wants.send((at, true));
+        }
+        self.known.get(&at).map_or(&[], |packs| packs)
+    }
+
+    /// The same for what neither a message nor a setting names, such as a
+    /// most used reaction: having looked for them in what the account holds,
+    /// and asked no homeserver.
+    pub(super) fn held(&self, at: At) -> &[ImagePack] {
+        if !self.asked.borrow().contains(&at) && self.looked.borrow_mut().insert(at) {
+            let _closed = self.wants.send((at, false));
         }
         self.known.get(&at).map_or(&[], |packs| packs)
     }
@@ -86,12 +104,14 @@ impl PacksUi {
     /// too: it synced, and while it was away they came from its store alone.
     pub(super) fn ask_again(&mut self, of: usize) {
         self.asked.borrow_mut().retain(|at| at.0 != of);
+        self.looked.borrow_mut().retain(|at| at.0 != of);
     }
 
     /// Drops a removed account's packs.
     pub(super) fn forget_account(&mut self, account: usize) {
         self.known.retain(|(of, _), _| *of != account);
         self.asked.borrow_mut().retain(|(of, _)| *of != account);
+        self.looked.borrow_mut().retain(|(of, _)| *of != account);
     }
 }
 
@@ -119,61 +139,13 @@ pub(super) fn from_pack(pack: &ImagePack) -> String {
     }
 }
 
-/// The pictures of `packs` that `takes` whose name `query` stands in, or with
-/// `words` whose description, the best first (D551). Each picture is there once, by its pack and its place in it.
-pub(super) fn found(
-    packs: &[ImagePack],
-    takes: fn(&PackImage) -> bool,
-    query: &str,
-    words: bool,
-) -> Vec<(usize, usize)> {
-    // A name has `_` where a person types a space.
-    let plain = |text: &str| fold(&text.replace('_', " "));
-    let query = plain(query);
-    let holds = |text: &[u32]| query.is_empty() || text.windows(query.len()).any(|w| w == query);
-    let (texts, held): (Vec<_>, Vec<_>) = packs
-        .iter()
-        .enumerate()
-        .flat_map(|(n, pack)| {
-            let images = pack.images.iter().enumerate();
-            images.map(move |(at, image)| (n, at, image))
-        })
-        .filter(|(.., image)| takes(image))
-        .map(|one| {
-            let more = if words { &*one.2.description } else { "" };
-            ((plain(&one.2.shortcode), plain(more)), one)
-        })
-        .filter(|((name, more), _)| holds(name) || holds(more))
-        .unzip();
-    let best = crate::matching::best_named(&query, texts).into_iter();
-    let mut found: Vec<_> = best.filter_map(|at| held.get(at).copied()).collect();
-    let mut seen = HashSet::new();
-    found.retain(|(.., image)| seen.insert(image.picture));
-    found.into_iter().map(|(n, at, _)| (n, at)).collect()
-}
-
-/// How many of the pictures `found` for `query` go before Unicode's emoji:
-/// those called exactly that, unless an emoji of Unicode's has the very
-/// short code. The others stand behind Unicode's.
-pub(super) fn before_unicode(packs: &[ImagePack], found: &[(usize, usize)], query: &str) -> usize {
-    if crate::emoji_table::with_code(query).is_some() {
-        return 0;
-    }
-    let query = fold(query);
-    let named = |(n, at): &&(usize, usize)| {
-        let image = packs.get(*n).and_then(|pack| pack.images.get(*at));
-        image.is_some_and(|image| fold(&image.shortcode) == query)
-    };
-    found.iter().take_while(named).count()
-}
-
 /// A picture that is there or on its way, in its place; none for one that
 /// is held back or failed, which is called by its name.
 pub(super) fn placed(shown: Shown, side: f32) -> Option<Div> {
     match shown {
         Shown::Picture(picture) => Some(fitted(Some(picture), side)),
         Shown::Loading => Some(fitted(None, side)),
-        Shown::Held | Shown::TooLarge | Shown::Failed => None,
+        Shown::Held | Shown::TooLarge | Shown::Failed | Shown::Updated => None,
     }
 }
 
@@ -232,7 +204,7 @@ impl ReactionKey {
             face: match shown {
                 Shown::Loading => Face::Coming,
                 Shown::Picture(picture) => Face::Picture(picture),
-                Shown::Held | Shown::TooLarge | Shown::Failed => Face::Text,
+                Shown::Held | Shown::TooLarge | Shown::Failed | Shown::Updated => Face::Text,
             },
             custom: true,
         }
@@ -269,9 +241,15 @@ pub(super) fn fitted(picture: Option<Rc<Picture>>, side: f32) -> Div {
         .justify_center()
         .children(picture.map(|picture| {
             let (width, height) = shares(&picture);
-            pictured(picture, Cut::Square)
-                .w(scaled(width * side))
-                .h(scaled(height * side))
+            let sized = |d: Div| d.w(scaled(width * side)).h(scaled(height * side));
+            sized(div()).child(match picture.scene().cloned() {
+                Some(scene) => moving(picture, scene, Cut::Square, Made::Now)
+                    .size_full()
+                    .into_any_element(),
+                None => pictured(picture, Cut::Square)
+                    .size_full()
+                    .into_any_element(),
+            })
         }))
 }
 
@@ -287,19 +265,63 @@ fn shares(picture: &Picture) -> (f32, f32) {
     (width / longer, height / longer)
 }
 
-/// Paints each picture over its place in `text`, once its `layout` is
-/// placed.
-pub(super) fn over_text(
+/// Covers `text` where it is drawn, and has `came` told of each of `places`
+/// that can be seen there: one behind the cut of a line, or outside of what
+/// the window shows, is not.
+pub(super) fn when_seen<T: 'static>(
     layout: TextLayout,
     text: String,
-    pictures: Vec<(Range<usize>, Rc<Picture>)>,
+    places: Vec<(Range<usize>, T)>,
+    came: impl Fn(&T) + 'static,
 ) -> impl gpui::IntoElement {
     canvas(
         |_, _, _| (),
         move |_, (), window, _| {
-            for (range, picture) in &pictures {
-                if let Some(place) = pill_pieces(&layout, &text, range).first() {
-                    paint_whole(picture, within(*place, shares(picture)), window);
+            let drawn = layout.text();
+            let mask = window.content_mask().bounds;
+            for (range, what) in &places {
+                if drawn.get(range.clone()) == text.get(range.clone())
+                    && pill_pieces(&layout, &text, range)
+                        .iter()
+                        .any(|piece| !piece.intersect(&mask).is_empty())
+                {
+                    came(what);
+                }
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// Paints each picture over its place in `text`, once its `layout` is
+/// placed. The pointer anywhere on the text plays those that move: one is
+/// too small to aim at (D750). `at` names the place of the one it is given
+/// the number of, or nothing where that one stands still.
+pub(super) fn over_text(
+    layout: TextLayout,
+    text: String,
+    pictures: Vec<(Range<usize>, Rc<Picture>)>,
+    at: impl Fn(usize) -> Option<Spot> + 'static,
+) -> impl gpui::IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox: Hitbox, window, cx| {
+            let pointed = watched(&hitbox, window);
+            // A text that is cut short has something else there, or nothing.
+            let drawn = layout.text();
+            for (n, (range, picture)) in pictures.iter().enumerate() {
+                if drawn.get(range.clone()) != text.get(range.clone()) {
+                    continue;
+                }
+                let Some(place) = pill_pieces(&layout, &text, range).first().copied() else {
+                    continue;
+                };
+                let place = within(place, shares(picture));
+                let scene = at(n).and_then(|spot| Some(picture.scene()?.at(spot)));
+                match scene.and_then(|scene| scene.frame(place, pointed, window, cx)) {
+                    Some(image) => paint_made(image, Cut::Square, place, window),
+                    None => paint_whole(picture, place, window),
                 }
             }
         },
@@ -322,11 +344,19 @@ impl Workspace {
     /// Asks account `of`'s actor for the packs of a room, which answers
     /// with what it holds at once.
     pub(super) fn load_packs(&self, (account, room): At, drawn: bool) {
+        self.packs.asked.borrow_mut().insert((account, room));
         if let Some(model) = self.accounts.get(account).filter(|m| !m.removed) {
             // A stopped account's packs are asked for once it syncs.
             let _stopped = model
                 .handle
                 .command(Command::LoadImagePacks { room, drawn });
+        }
+    }
+
+    /// Asks for what account `of` holds of a room's packs alone.
+    fn look_for_packs(&self, (account, room): At) {
+        if let Some(model) = self.accounts.get(account).filter(|m| !m.removed) {
+            let _stopped = model.handle.command(Command::HeldImagePacks { room });
         }
     }
 
@@ -349,7 +379,6 @@ impl Workspace {
             return;
         }
         let at = (account, room);
-        self.packs.asked.borrow_mut().insert(at);
         if self
             .packs
             .known
@@ -432,60 +461,25 @@ mod tests {
     use std::sync::Arc;
 
     use gpui::{Bounds, point, px, size};
-    use kyubi_matrix::account::image_packs::{ImagePack, PackImage, Stated};
-    use kyubi_matrix::account::previews::PreviewKey;
+    use kyubi_matrix::account::image_packs::ImagePack;
 
-    use super::{before_unicode, found, pack_name, within};
+    use super::{pack_name, within};
 
-    fn pack(name: Option<&str>, own: bool, images: &[(u64, &str, &str, bool)]) -> ImagePack {
-        let images = images
-            .iter()
-            .map(|(key, name, description, emoji)| PackImage {
-                uri: format!("mxc://example.org/{key}").into(),
-                picture: PreviewKey(*key),
-                shortcode: (*name).into(),
-                description: (*description).into(),
-                emoji: *emoji,
-                sticker: !emoji,
-                stated: Stated::default(),
-            });
+    fn pack(name: Option<&str>, own: bool) -> ImagePack {
         ImagePack {
             name: name.map(Arc::from),
             own,
-            images: images.collect(),
+            images: Vec::new().into(),
         }
     }
 
-    /// A picture is found by its name before one by its description, once
-    /// however many packs have it, and only where it is of use.
     #[test]
-    fn a_picture_is_found_by_its_name_and_its_description() {
+    fn a_pack_is_called_by_its_name() {
         let packs = [
-            pack(
-                Some("Foxes"),
-                false,
-                &[
-                    (1, "sleepy", "a fox that sleeps", true),
-                    (2, "fox_sticker", "", false),
-                ],
-            ),
-            pack(
-                None,
-                true,
-                &[(3, "fox", "", true), (4, "red_fox", "", true)],
-            ),
-            pack(None, false, &[(3, "fox", "", true)]),
+            pack(Some("Foxes"), false),
+            pack(None, true),
+            pack(None, false),
         ];
-        let emoji = |query, words| found(&packs, |image| image.emoji, query, words);
-        assert_eq!(emoji("fox", false), [(1, 0), (1, 1)]);
-        assert_eq!(emoji("FOX", true), [(1, 0), (1, 1), (0, 0)]);
-        assert_eq!(emoji("", false), [(0, 0), (1, 0), (1, 1)]);
-        assert_eq!(emoji("fx", true), []);
-        let first = |query| before_unicode(&packs, &emoji(query, false), query);
-        assert_eq!((first("fox"), first("Fox"), first("fo")), (1, 1, 0));
-        let known = [pack(None, false, &[(5, "tada", "", true)])];
-        assert_eq!(before_unicode(&known, &[(0, 0)], "tada"), 0);
-        assert_eq!(found(&packs, |image| image.sticker, "fox", false), [(0, 1)]);
         let names: Vec<_> = packs.iter().map(pack_name).collect();
         assert_eq!(names, ["Foxes", "Your pack", "Unnamed pack"]);
     }

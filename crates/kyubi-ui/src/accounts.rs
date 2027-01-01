@@ -17,23 +17,31 @@
     reason = "the unsafe is in the impls gpui's Action derive generates; these argument structs hold plain strings"
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use eyeball_im::{Vector, VectorDiff};
 use gpui::{Action, actions};
 use kyubi_core::levels::RoomLevel;
+use kyubi_core::levels::everyone::{RoomMentions, own_mentions};
 use kyubi_core::room_tree::SpaceChildren;
 use kyubi_core::timeline_list::{ListCall, ListDiff, list_call};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Tab, diff_kind};
-use kyubi_matrix::account::avatars::Profile;
+use kyubi_matrix::account::avatars::{Face, Profile};
 use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::held::Held;
+use kyubi_matrix::account::identities::IdentityNotice;
 use kyubi_matrix::account::manager::Manager;
-use kyubi_matrix::account::rows::{Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow};
+use kyubi_matrix::account::own_deleted::DeletedByOther;
+use kyubi_matrix::account::put_out::OutOf;
+use kyubi_matrix::account::rows::{
+    Membership, Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow,
+};
 use kyubi_matrix::storage::AcctId;
 use schemars::JsonSchema;
 use serde::Deserialize;
+
+use crate::workspace::plain_room_name;
 
 /// The account manager `kyubi` hands the UI at startup, as a GPUI global.
 pub struct AccountsGlobal(pub Arc<Manager>);
@@ -108,10 +116,20 @@ actions!(
         /// Move the selection a page up the timeline; older rows are asked
         /// for while it stands near the start.
         PageUp,
-        /// Select the first message the account had not read when the room
-        /// last came into focus. Where the timeline has not loaded it, open
-        /// an event panel at the last message read.
+        /// Go to the first message the account had not read when the room
+        /// opened. Where the timeline has not loaded it, open an event panel
+        /// at the last message read.
         GoToUnread,
+        /// Go back to the message that was selected before `escape` or a
+        /// jump to an end of the messages chose another. Again, and the
+        /// two change places.
+        ReturnToRow,
+        /// Mark the focused room read up to now, its threads too, without
+        /// leaving the place it shows (D431, D521).
+        MarkRead,
+        /// Go to the next message that mentions the user and has not been on
+        /// screen: the first one below, or else the first of all.
+        GoToNextMention,
         /// Reply to the selected row: the composer's next message replies
         /// to it. A row decrypted with another account's keys asks first.
         Reply,
@@ -122,6 +140,10 @@ actions!(
         /// sent it, its latest edit's, and how it was encrypted. Nothing of
         /// it is written to a log.
         ViewSource,
+        /// Show the selected row's source with stand-ins for names, IDs and
+        /// words, to look over before it is copied for somebody else
+        /// (D1120).
+        ViewRedactedSource,
         /// Copy the shown source to the clipboard.
         CopySource,
         /// Copy the selected message's text to the clipboard.
@@ -129,9 +151,9 @@ actions!(
         /// Open the selected message's text read-only, to select a part of
         /// it by key.
         SelectText,
-        /// Say the selected row's notes in the status line: its shield,
-        /// edited, pinned, the key pool's and its send state, as the icons
-        /// before its time show them.
+        /// Say in the status line when the selected row was sent, to the
+        /// second, and its notes: its shield, edited, pinned, the key pool's
+        /// and its send state, as its icons show them.
         ShowRowNotes,
         /// Mention the sender of the selected message in the composer, and
         /// go there.
@@ -142,6 +164,13 @@ actions!(
         /// Show the emoji of the selected message large, each with its name
         /// and its short codes, or close that again.
         ShowEmoji,
+        /// Show what each link of the selected message names: a person with
+        /// their picture, a message with its sender and its room, or the
+        /// address; or close that again.
+        ShowLinks,
+        /// Show who has read up to the selected row, and when, or close
+        /// that again.
+        ShowReaders,
         /// Pick a reaction to the selected row in the emoji picker.
         PickReaction,
     ]
@@ -167,11 +196,31 @@ pub struct React {
     pub key: String,
 }
 
+/// React to the selected row with the `nth` of your quick reactions, the
+/// setting `timeline.quick_reactions`, or take that reaction back. A row
+/// decrypted with another account's keys asks first.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = timeline)]
+pub struct QuickReact {
+    /// Its place in the list, from 1.
+    pub nth: usize,
+}
+
 /// Select the root of the thread the row replies in: the given row, or
 /// else the selected one. The root must be loaded.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
 #[action(namespace = timeline)]
 pub struct SelectThreadRoot {
+    /// The row, by its interned key; the selected row when absent.
+    #[serde(default)]
+    pub row: Option<u64>,
+}
+
+/// Go to the message that a row replies to: the given row, or else the
+/// selected one. One the panel has not loaded opens in an event panel.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+#[action(namespace = timeline)]
+pub struct GoToReplied {
     /// The row, by its interned key; the selected row when absent.
     #[serde(default)]
     pub row: Option<u64>,
@@ -187,37 +236,8 @@ pub struct SelectRow {
 }
 
 fn thumbs_up() -> String {
-    QUICK_REACTIONS[0].reaction.to_owned()
+    "\u{1f44d}".to_owned()
 }
-
-/// A reaction with a key, and in the media viewer a button, of its own.
-pub(crate) struct QuickReaction {
-    /// Its key in the `kyubi` preset.
-    pub(crate) keys: &'static str,
-    /// What it sends.
-    pub(crate) reaction: &'static str,
-    /// Its name.
-    pub(crate) name: &'static str,
-}
-
-/// The quick reactions.
-pub(crate) const QUICK_REACTIONS: [QuickReaction; 3] = [
-    QuickReaction {
-        keys: "l",
-        reaction: "\u{1f44d}",
-        name: "Thumbs up",
-    },
-    QuickReaction {
-        keys: "h",
-        reaction: "\u{2764}\u{fe0f}",
-        name: "Heart",
-    },
-    QuickReaction {
-        keys: "d",
-        reaction: "\u{1f44e}",
-        name: "Thumbs down",
-    },
-];
 
 /// The confirmation before acting on a row the key pool decrypted (D46;
 /// accounts-and-crypto.md, Acting on a pooled message).
@@ -251,6 +271,23 @@ pub mod send_as {
     );
 }
 
+/// The question about a long message (ui-and-keyboard.md, Long messages;
+/// D670). `send_as::Cancel` goes back to the draft.
+pub mod long_message {
+    gpui::actions!(
+        long_message,
+        [
+            /// Send the long message as a file.
+            SendAsFile,
+            /// Send it as a message all the same.
+            SendAsMessage,
+            /// Remember the answer that follows, in the settings the box
+            /// names, or do not.
+            ToggleRemember,
+        ]
+    );
+}
+
 /// The question before text copied as one account is pasted as another
 /// (accounts-and-crypto.md, Never sending from the wrong account; D351).
 pub mod paste {
@@ -280,6 +317,24 @@ pub mod composer {
             /// completion menu, cancel the edit, clear the reply target,
             /// or else leave the composer and focus the timeline.
             Leave,
+            /// Close or cancel what is open in the composer, as `escape`
+            /// does in the `standard` preset: the completion menu, the edit
+            /// or the reply, one at a press. The keys stay in the composer.
+            Cancel,
+            /// Go up a line in the composer, and from its first line to the
+            /// newest message, as if the composer were the last lines of the
+            /// messages' document: `up` in the `standard` preset (D568).
+            Up,
+            /// Paste into the message field of the room or thread in view,
+            /// from wherever the keyboard is.
+            Paste,
+            /// Leave the composer for the messages above it, and select the
+            /// next one, as `j` does there; from the messages it only
+            /// selects. The draft, the reply and the edit stay (D860).
+            LeaveDown,
+            /// Leave the composer for the messages above it, and select the
+            /// previous one, as `k` does there (D860).
+            LeaveUp,
             /// Select the next entry of the composer's completion menu.
             NextCompletion,
             /// Select the previous entry of the composer's completion menu.
@@ -289,11 +344,19 @@ pub mod composer {
             /// opens one, from which a second `tab` takes the selected
             /// entry (`composer::Accept`).
             Complete,
+            /// Have the reply that is being written notify the person it
+            /// answers, or not: the bell on the reply (D695).
+            ToggleReplyBell,
+            /// Answer no message any more, and keep what was written.
+            CancelReply,
             /// Pick an emoji for the composer from the emoji picker.
             PickEmoji,
             /// Pick a sticker to send from the stickers of the room's image
             /// packs.
             PickSticker,
+            /// Open the dialog that drafts a new poll for the room, or
+            /// close it and keep the draft (D1050).
+            TogglePoll,
             /// Put a `/` in the empty composer, which lists the slash
             /// commands.
             StartCommand,
@@ -368,6 +431,21 @@ pub mod navigator {
             SelectNext,
             /// Select the previous room of the room tree.
             SelectPrev,
+            /// Move the space shown up the space rail by one place
+            /// (D940).
+            MoveSpaceUp,
+            /// Move the space shown down the space rail by one place.
+            MoveSpaceDown,
+            /// Move the browsed account to the left on the account rail by
+            /// one place (D941).
+            MoveAccountLeft,
+            /// Move the browsed account to the right on the account rail by
+            /// one place.
+            MoveAccountRight,
+            /// Put the account rail at the bottom of the navigator, or back
+            /// at its top. The choice is a setting, `navigator.account_rail`
+            /// (D941).
+            ToggleAccountRail,
             /// Browse the next account on the account rail.
             NextAccount,
             /// Browse the previous account on the account rail.
@@ -383,13 +461,16 @@ pub mod navigator {
             /// Open the selected room as a preview and go to its composer,
             /// ready to write. What a click on the room does.
             Write,
-            /// Open the selected room in a tab that is kept, in the
-            /// navigator's target, or keep its preview. What a double click
+            /// Open the selected room, or the messages in the selected
+            /// space, in a tab that is kept, in the navigator's target, or
+            /// keep its preview. What a double click
             /// on the room does.
             OpenTab,
-            /// Open the selected room in a new group right of the target.
+            /// Open the selected room, or the messages in the selected
+            /// space, in a new group right of the target.
             OpenRight,
-            /// Open the selected room in a new group below the target.
+            /// Open the selected room, or the messages in the selected
+            /// space, in a new group below the target.
             OpenBelow,
             /// Open the selected room as a preview, which the next one
             /// replaces, or only bring it forward if it is open. Focus stays
@@ -430,11 +511,48 @@ pub mod navigator {
             /// navigator, with a larger picture, or go back to one line for
             /// each room. The choice is a setting, `navigator.rows` (D175).
             ToggleRows,
+            /// Have the navigator show the open room by itself, whenever
+            /// another one is opened or focused, or stop that. The choice
+            /// is a setting, `navigator.follow_open_room` (D453).
+            ToggleFollow,
             /// Show the tab of direct messages, the second of the strip,
             /// whatever space holds them (D176).
             ShowDirect,
             /// Show the last space tab of the strip (D119).
             ShowLastSpace,
+            /// Tick the selected room or space, or take the tick off: leaving
+            /// and the acts of the bar take the ticked ones (D1010).
+            Mark,
+            /// Tick the selected row and the next one, and go there.
+            MarkNext,
+            /// Tick the selected row and the previous one, and go there.
+            MarkPrev,
+            /// Tick every room and space the navigator lists, or take their
+            /// ticks off once all have one.
+            MarkAll,
+            /// Take every tick off, of what is not listed now too.
+            ClearMarks,
+            /// Tick the space whose tab is shown, itself and none of its
+            /// rooms, or take its tick off.
+            MarkSpace,
+            /// Tick every room in the selected space and its subspaces, or
+            /// take their ticks off once all have one.
+            MarkRoomsUnder,
+            /// Tick every room in the space whose tab is shown and in its
+            /// subspaces, or take their ticks off once all have one.
+            MarkSpaceRooms,
+            /// Open every ticked room in a tab, or the selected one.
+            OpenMarked,
+            /// Mark every ticked room read, or the selected one.
+            ReadMarked,
+            /// Open the room below the one in view, among the rooms the
+            /// room tree draws, as the navigator's preview, and focus it:
+            /// the first where the tree does not list the one in view
+            /// (D860).
+            OpenNextRoom,
+            /// Open the room above the one in view, or the last where the
+            /// tree does not list it (D860).
+            OpenPrevRoom,
         ]
     );
 
@@ -446,6 +564,40 @@ pub mod navigator {
     pub struct ShowNthSpace {
         /// The space's place among the strip's spaces, from 1.
         pub space: usize,
+    }
+
+    /// Tick a row of the room tree by its interned key, or take the tick
+    /// off: what a click on its box does, and one on the row with `ctrl`
+    /// (`cmd` on macOS).
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct MarkEntry {
+        /// The entry's interned key.
+        pub entry: u64,
+        /// The interned key of the subspace the entry stands under.
+        #[serde(default)]
+        pub under: Option<u64>,
+    }
+
+    /// Tick everything from the selected row of the room tree to the one of
+    /// this interned key: what a click with `shift` does.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct MarkTo {
+        /// The entry's interned key.
+        pub entry: u64,
+        /// The interned key of the subspace the entry stands under.
+        #[serde(default)]
+        pub under: Option<u64>,
+    }
+
+    /// Tick the space of a tab of the rail, or take its tick off: what a
+    /// click on the tab with `ctrl` (`cmd` on macOS) does.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct MarkTab {
+        /// The space's interned key, as `ShowTab` takes it.
+        pub tab: String,
     }
 
     /// List the navigator's rooms in the order named (D175): on a space's
@@ -465,12 +617,73 @@ pub mod navigator {
         pub rows: kyubi_settings::groups::RoomRows,
     }
 
-    /// Browse one account of the rail, by its position from 1.
+    /// Open the messages written in a space itself, as a click on a room
+    /// opens the room (D454): of the space selected in the navigator.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct OpenMessages {
+        /// Open those of the space whose tab the navigator shows instead.
+        #[serde(default)]
+        pub space: bool,
+    }
+
+    /// Browse one account of the rail, by its number.
     #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = navigator)]
     pub struct BrowseAccount {
-        /// The account's position on the rail, from 1 (its `acct:<n>`).
+        /// The account's number (its `acct:<n>`), which stays when the rail
+        /// is arranged.
         pub account: usize,
+    }
+
+    /// Browse the account at a place of the account rail (D941).
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct BrowseNthAccount {
+        /// The place on the rail, from 1.
+        pub place: usize,
+    }
+
+    /// Move an account to a place of the account rail (D941). What dropping
+    /// it there does.
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct MoveAccount {
+        /// The account's number (its `acct:<n>`).
+        pub account: usize,
+        /// Its place afterwards, from 1.
+        pub place: usize,
+    }
+
+    /// Move a space of the browsed account to a place of the space rail
+    /// (D940). What dropping it there does.
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct MoveSpace {
+        /// The space's interned key, as in its `.tab.<key>` ID.
+        pub space: u64,
+        /// Its place afterwards, from 1, among the rail's spaces.
+        pub place: usize,
+    }
+
+    /// Give a space of the browsed account a tab on the space rail (D940).
+    #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct PinSpace {
+        /// The space's interned key; the one selected in the navigator's
+        /// list when absent.
+        #[serde(default)]
+        pub space: Option<u64>,
+    }
+
+    /// Take a space off the space rail (D940). A top-level one is listed
+    /// among the rooms outside spaces from then on.
+    #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct UnpinSpace {
+        /// The space's interned key; the one shown when absent.
+        #[serde(default)]
+        pub space: Option<u64>,
     }
 
     /// Show one of the browsed account's tabs, as in its `.tab.<key>` ID.
@@ -609,6 +822,11 @@ pub struct AccountModel {
     /// How much each joined room notifies (D500), as the account reported it
     /// last.
     pub levels: HashMap<RoomKey, RoomLevel>,
+    /// The rooms where a message to everyone counts as an ordinary one
+    /// (D506), as the account reported them last.
+    pub ordinary_everyone: HashSet<RoomKey>,
+    /// Whether the account is muted by its own level (D504).
+    pub muted_by_level: bool,
     /// The homeserver it was added on, for the automation endpoint's
     /// fixture-session check.
     pub homeserver: String,
@@ -616,24 +834,51 @@ pub struct AccountModel {
     pub state: AccountState,
     /// The room-list entries, in the actor's order.
     pub rooms: Vector<RoomEntry>,
+    /// The rooms somebody removed the account from or banned it from (D438),
+    /// the latest first, as the account's list has them. They are in no
+    /// other list here.
+    pub out: Vec<OutOf>,
+    /// The account's messages that somebody else deleted (D1081), the latest
+    /// first, as the account's list has them.
+    pub deleted: Vec<DeletedByOther>,
+    /// The name and the face of the last rooms that left the list while
+    /// the account was invited or asked to join: what a panel still open
+    /// on one is called.
+    pub gone: Vec<(RoomKey, String, Face)>,
     /// The rows of each open timeline.
     pub timelines: HashMap<RoomKey, Vector<TimelineRow>>,
     /// The other people typing in each room whose timeline is open (D186),
     /// while the account syncs.
     pub typing: HashMap<RoomKey, Vec<Person>>,
+    /// The reactions it sent most from this computer, the most used first
+    /// (D516).
+    pub most_used: Vec<Arc<str>>,
     /// What the account may redact in each room whose timeline is open
     /// (D250), as the actor last said it.
     pub redact_rights: HashMap<RoomKey, RedactRights>,
     /// What holds back a room's sends (D251), for each room where something
     /// does.
     pub held: HashMap<RoomKey, Held>,
+    /// What a room says of its members' changed identities (D870), for each
+    /// opened room that says something.
+    pub identities: HashMap<RoomKey, IdentityNotice>,
     /// Its top-level joined spaces, as the actor's batches leave them:
-    /// what the core's `kept_tab_after` reads.
+    /// what the core's `kept_tab_after` reads. The pinned subspaces are
+    /// among them, and those taken off the space rail are not (D940).
     pub spaces: Vector<SpaceTab>,
     /// The spaces the navigator's tab strip shows for it (RL-20): the
     /// mirror [`Self::spaces`] once a batch is applied, except while the
-    /// list is being replaced, when it keeps what it showed.
+    /// list is being replaced, when it keeps what it showed, and while a
+    /// move of the user's is on its way, which it shows already.
     pub strip: Vector<SpaceTab>,
+    /// Its place among the accounts of its profile: the registry's number
+    /// (D941).
+    pub order: u32,
+    /// How many moves of its spaces the actor has yet to answer.
+    pub space_moves: usize,
+    /// Its top-level spaces that are not on the rail (D940): the tab of
+    /// rooms outside spaces lists them.
+    pub outside_spaces: Vec<RoomKey>,
     /// The rooms of the tab the actor last sent changes for.
     pub tab_rooms: Vector<RoomEntry>,
     /// Which tab [`Self::tab_rooms`] belongs to; none before the first.
@@ -644,9 +889,74 @@ pub struct AccountModel {
     /// The account's own Matrix profile, once read: its display name, its
     /// user ID and its avatar.
     pub own_profile: Option<Profile>,
+    /// What the account has told of its spaces.
+    pub told: Told,
 }
 
+/// Whether an account has told what places its rooms in the navigator:
+/// until it has, nothing says which tab a room is in.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Told {
+    /// Its top-level spaces.
+    pub spaces: bool,
+    /// What its spaces hold.
+    pub children: bool,
+}
+
+/// What a room without a known name is called where its ID can't stand
+/// (D92).
+const UNNAMED_ROOM: &str = "A room without a name";
+
+/// What a label, a snapshot or a title calls the room.
+pub fn room_label(out: &OutOf) -> String {
+    match (out.quiet, out.named) {
+        (true, false) => UNNAMED_ROOM.to_owned(),
+        // Whoever bans strangers chose the name for them to read.
+        (true, true) => plain_room_name(&out.room.name),
+        (false, _) => out.room.name.clone(),
+    }
+}
+
+/// How many rooms [`AccountModel::gone`] keeps.
+const MOST_GONE: usize = 32;
+
 impl AccountModel {
+    /// Applies a batch of the room list, and notes the rooms it takes out
+    /// that the account had yet to join.
+    fn apply_rooms(&mut self, diffs: Vec<VectorDiff<RoomEntry>>) {
+        let waiting =
+            |e: &&RoomEntry| matches!(e.membership, Membership::Invited | Membership::Knocked);
+        let before: Vec<_> = self
+            .rooms
+            .iter()
+            .filter(waiting)
+            .map(|e| (e.room, e.name.clone(), e.face))
+            .collect();
+        for diff in diffs {
+            diff.apply(&mut self.rooms);
+        }
+        let listed = |room: RoomKey| self.rooms.iter().any(|e| e.room == room);
+        let left: Vec<_> = before.into_iter().filter(|(r, ..)| !listed(*r)).collect();
+        if left.is_empty() {
+            return;
+        }
+        self.gone
+            .retain(|(room, ..)| left.iter().all(|(r, ..)| r != room));
+        self.gone.extend(left);
+        let over = self.gone.len().saturating_sub(MOST_GONE);
+        self.gone.drain(..over);
+    }
+
+    /// The face of a room the account lists, or listed until just now.
+    pub fn room_face(&self, room: RoomKey) -> Option<Face> {
+        let listed = self.rooms.iter().chain(&self.tab_rooms);
+        listed
+            .filter(|e| e.room == room)
+            .map(|e| e.face)
+            .chain(self.gone.iter().filter(|(r, ..)| *r == room).map(|g| g.2))
+            .next()
+    }
+
     /// The account's name where the window draws it (D96): its user ID,
     /// which no other account shares as it may a display name, or its label
     /// while the ID is not known. Text to draw only (D92).
@@ -661,6 +971,33 @@ impl AccountModel {
     /// drawn in the monospace face (D123); `None` while it is the label.
     pub fn drawn_id(&self) -> Option<&str> {
         (self.user_id.is_some() || self.own_profile.is_some()).then(|| self.drawn_name())
+    }
+
+    /// What a message to everyone in a room counts as (D506): a mention until
+    /// the account has said otherwise.
+    pub fn room_mentions(&self, room: RoomKey) -> RoomMentions {
+        if self.ordinary_everyone.contains(&room) {
+            RoomMentions::Ordinary
+        } else {
+            RoomMentions::Mention
+        }
+    }
+
+    /// How many unread messages of an entry of its list count as mentions
+    /// (NL-11).
+    pub fn mentions_in(&self, entry: &RoomEntry) -> u64 {
+        own_mentions(
+            self.room_mentions(entry.room),
+            entry.highlights,
+            entry.everyone,
+        )
+    }
+
+    /// Whether a row of `room` counts as a mention of the account there: one
+    /// to everyone alone does only where such messages do.
+    pub fn mentioned_in(&self, room: RoomKey, row: &TimelineRow) -> bool {
+        let (mentions, everyone) = (u64::from(row.mention), u64::from(row.everyone));
+        own_mentions(self.room_mentions(room), mentions, everyone) > 0
     }
 
     /// The account's name for `reader`.
@@ -691,9 +1028,7 @@ impl AccountModel {
                 }
             }
             AccountEvent::Rooms(diffs) => {
-                for diff in diffs {
-                    diff.apply(&mut self.rooms);
-                }
+                self.apply_rooms(diffs);
             }
             AccountEvent::Spaces(diffs) => {
                 let kinds: Vec<_> = diffs.iter().map(diff_kind).collect();
@@ -704,11 +1039,20 @@ impl AccountModel {
                 // browsed or not, so it is right when the account is
                 // browsed. The core says whether it shows the mirror.
                 match kyubi_core::room_list::strip_after(&kinds) {
-                    kyubi_core::room_list::StripStep::Show => self.strip = self.spaces.clone(),
+                    kyubi_core::room_list::StripStep::Show => {
+                        // A move that has no answer yet keeps the tabs as
+                        // the user put them.
+                        if self.space_moves == 0 {
+                            self.strip = self.spaces.clone();
+                        }
+                        self.told.spaces = true;
+                    }
                     kyubi_core::room_list::StripStep::Hold => {}
                 }
             }
+            AccountEvent::OutsideSpaces(spaces) => self.outside_spaces = spaces,
             AccountEvent::SpaceChildren(children) => {
+                self.told.children = true;
                 self.space_children = children
                     .into_iter()
                     .map(|(space, children)| SpaceChildren {
@@ -718,7 +1062,12 @@ impl AccountModel {
                     .collect();
             }
             AccountEvent::Levels(levels) => self.levels = levels.into_iter().collect(),
+            AccountEvent::RoomMentions(rooms) => {
+                self.ordinary_everyone = rooms.into_iter().collect();
+            }
+            AccountEvent::AccountMuted(muted) => self.muted_by_level = muted,
             AccountEvent::Profile(profile) => self.own_profile = Some(profile),
+            AccountEvent::ReactionUses(uses) => self.most_used = uses,
             AccountEvent::TabRooms { tab, diffs } => {
                 // Every batch applies, so the mirror stays in step with the
                 // actor's list; which tab it belongs to is noted beside it.
@@ -750,6 +1099,10 @@ impl AccountModel {
                 self.held.remove(&room);
                 self.held.extend(held.map(|held| (room, held)));
             }
+            AccountEvent::IdentityNotice { room, notice } => {
+                self.identities.remove(&room);
+                self.identities.extend(notice.map(|notice| (room, notice)));
+            }
             // The workspace hands the verifications and the device, recovery
             // and backup states to the account's verification panel before
             // the model sees them (`workspace/verification.rs`), and a
@@ -761,8 +1114,16 @@ impl AccountModel {
             // And reads the invitations it shows again (`membership.rs`).
             | AccountEvent::Identities
             | AccountEvent::IdentityReset(_)
+            | AccountEvent::OwnIdentity { .. }
             | AccountEvent::NewRecoveryKey(_)
             | AccountEvent::InviteFailed { .. }
+            // And the older messages others offer (`workspace/share_history.rs`).
+            | AccountEvent::OfferedHistory { .. }
+            // And what is shared ahead with invitations to a space
+            // (`workspace/share_history/lacking.rs`, `workspace/share_ahead.rs`).
+            | AccountEvent::LackingKeys { .. }
+            | AccountEvent::SharingAhead(_)
+            | AccountEvent::AheadNotNoted { .. }
             // The feature-module gate takes these before the model applies
             // the event (`crate::features`); a service's status is not drawn
             // yet.
@@ -770,8 +1131,10 @@ impl AccountModel {
             | AccountEvent::RoomFacts { .. }
             | AccountEvent::RoomSettings { .. }
             // And the workspace the settings of the spaces
-            // (`workspace/nav_style.rs`).
+            // (`workspace/nav_style.rs`) and live network map pulses
+            // (`workspace/network_map.rs`).
             | AccountEvent::SpaceSettings { .. }
+            | AccountEvent::NetworkPulse(_)
             // The workspace hands a space browser's hierarchy to the browser
             // before the model sees the event.
             | AccountEvent::Hierarchy { .. }
@@ -785,13 +1148,19 @@ impl AccountModel {
             | AccountEvent::Members(_)
             // And what a room is set to to the Manage views that show it.
             | AccountEvent::Moderation(_)
+            // And who asks to join a room, and what became of the account's
+            // own requests (`workspace/requests.rs`, `workspace/knocking.rs`).
+            | AccountEvent::Requests(_)
+            | AccountEvent::Answered(_)
             // And a search's results and what a room is to their views.
             | AccountEvent::Search(_)
+            | AccountEvent::History(_)
             | AccountEvent::RoomInfo(_)
             | AccountEvent::Person(_)
             // And an event-focused timeline to its event panel.
             | AccountEvent::Focused(_)
-
+            // And how a preview of a room stands to its panel.
+            | AccountEvent::RoomPreview(_)
             // And an avatar to the window's images (`workspace/avatars.rs`).
             | AccountEvent::Avatar { .. }
             | AccountEvent::Preview { .. }
@@ -799,10 +1168,14 @@ impl AccountModel {
             | AccountEvent::TextPreview { .. }
             // What a file holds too (`workspace/file_facts.rs`).
             | AccountEvent::FileFacts { .. }
+            | AccountEvent::OlderPhotos(_)
             // And a room's image packs too (`workspace/custom_emoji.rs`).
             | AccountEvent::ImagePacks { .. }
+            // And the commands of a room's bots (`workspace/bot_commands.rs`).
+            | AccountEvent::BotCommands { .. }
             // And why an account was not started to the status line.
             | AccountEvent::TorRequired
+            | AccountEvent::SpaceOrderNotShared
             | AccountEvent::DatabaseShut
             // And a notification's facts to the window's notifier, and what
             // was read, deleted or active to its inbox (`workspace/inbox.rs`).
@@ -810,8 +1183,18 @@ impl AccountModel {
             | AccountEvent::ReadUpTo { .. }
             | AccountEvent::Deleted(_)
             | AccountEvent::Activity(_)
+            // And what waited there before the start.
+            | AccountEvent::Unread(_)
+            | AccountEvent::Looks(_)
+            // And when messages came in to `workspace/arrived.rs`.
+            | AccountEvent::Arrived(_)
             // And the account's timed mutes too (`workspace/quiet.rs`).
             | AccountEvent::Mutes(_)
+            // And its removals from rooms (`workspace/put_out.rs`).
+            | AccountEvent::PutOut(_)
+            | AccountEvent::PutOutNotifies(_)
+            // And its deleted messages (`workspace/own_deleted.rs`).
+            | AccountEvent::DeletedByOthers(_)
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }
@@ -860,12 +1243,18 @@ impl AccountModel {
         }
     }
 
-    /// The display name of a room the account lists.
+    /// The display name of a room the account lists, was put out of, or
+    /// listed until just now.
     pub fn room_name(&self, room: RoomKey) -> String {
-        self.rooms
-            .iter()
-            .find(|e| e.room == room)
-            .map_or_else(String::new, |e| e.name.clone())
+        if let Some(listed) = self.rooms.iter().find(|e| e.room == room) {
+            return listed.name.clone();
+        }
+        if let Some(out) = self.out.iter().find(|out| out.room.room == room) {
+            return room_label(out);
+        }
+        let mut gone = self.gone.iter();
+        gone.find(|(r, ..)| *r == room)
+            .map_or_else(String::new, |(_, name, _)| name.clone())
     }
 }
 
@@ -922,7 +1311,7 @@ pub struct Marker {
 
 impl Marker {
     /// The marker an account's `accounts.marker_tag` gives.
-    pub fn new(markers: &kyubi_settings::groups::AccountMarkers) -> Self {
+    pub fn new(markers: &kyubi_settings::groups::Accounts) -> Self {
         let tag = (!markers.marker_tag.0.is_empty()).then(|| markers.marker_tag.0.clone());
         Self { tag }
     }
@@ -935,16 +1324,17 @@ pub fn state_name(state: AccountState) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use kyubi_settings::groups::{AccountMarkers, MarkerTag};
+    use kyubi_settings::groups::{Accounts, MarkerTag};
 
     use super::Marker;
 
     /// A marker is its tag; an empty tag is none.
     #[test]
     fn marker_tag() {
-        assert_eq!(Marker::new(&AccountMarkers::default()).tag, None);
-        let tagged = AccountMarkers {
+        assert_eq!(Marker::new(&Accounts::default()).tag, None);
+        let tagged = Accounts {
             marker_tag: MarkerTag("W".to_owned()),
+            ..Accounts::default()
         };
         assert_eq!(
             Marker::new(&tagged),

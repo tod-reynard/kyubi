@@ -889,12 +889,20 @@ pub fn edit(
     registry: &Registry,
     edit: &SettingEdit,
 ) -> Result<String, EditError> {
+    edit_by(text, |tree| plan(tree, text, kind, registry, edit, FORMAT))
+}
+
+/// Changes a YAML file as `plan` says for its tree, as [`edit`] does.
+pub(crate) fn edit_by(
+    text: &str,
+    plan: impl FnOnce(&Node) -> Result<Plan, EditError>,
+) -> Result<String, EditError> {
     let parsed = super::parse(text).map_err(|_syntax| EditError::Syntax)?;
     if parsed.further_documents.is_some() {
         return Err(EditError::FurtherDocuments);
     }
     let root = parsed.root;
-    let plan = plan(&root, text, kind, registry, edit, FORMAT)?;
+    let plan = plan(&root)?;
     let doc = Doc::new(text)?;
     let splices = match plan {
         Plan::Unchanged => return Ok(text.to_owned()),

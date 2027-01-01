@@ -131,7 +131,7 @@ impl AnnouncerUi {
 }
 
 /// The rows a diff carries, in order.
-fn carried(diff: &VectorDiff<TimelineRow>) -> Vec<&TimelineRow> {
+pub(super) fn carried(diff: &VectorDiff<TimelineRow>) -> Vec<&TimelineRow> {
     match diff {
         VectorDiff::Append { values } | VectorDiff::Reset { values } => values.iter().collect(),
         VectorDiff::PushFront { value }
@@ -172,7 +172,7 @@ fn held_row(row: &TimelineRow) -> HeldRow {
             | RowContent::Other
             | RowContent::Typed { .. }
             | RowContent::OtherMessageLike { .. }
-            | RowContent::OtherState { .. }
+            | RowContent::Change(_)
             | RowContent::UnknownMsgType { .. } => None,
         },
     }
@@ -192,7 +192,7 @@ fn carried_row(diff: usize, row: &TimelineRow) -> CarriedRow {
             RowContent::Virtual(_) => RowShows::Virtual,
             RowContent::Typed { .. } => RowShows::Typed,
             RowContent::OtherMessageLike { .. } => RowShows::OtherMessageLike,
-            RowContent::OtherState { .. } => RowShows::OtherState,
+            RowContent::Change(_) => RowShows::OtherState,
             RowContent::UnknownMsgType { .. } => RowShows::UnknownMsgType,
         },
         own: row.own,
@@ -489,6 +489,7 @@ mod tests {
             time: None,
             face: Face::default(),
             mention: false,
+            everyone: false,
             edited: false,
             reply: None,
             reactions: Vec::new(),

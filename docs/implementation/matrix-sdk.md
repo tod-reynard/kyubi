@@ -69,7 +69,7 @@ family moved to the 0.20.1 security release on 2026-12-21):
 
 | Crate | Version | Used in | Features |
 |---|---|---|---|
-| `matrix-sdk` | `0.20.1` (2026-12-17) | `kyubi-matrix`; feature crates through it | defaults kept, plus `bundled-sqlite`, `qrcode`, `sso-login`; `unstable-msc4388` and `unstable-msc4354` only when a module in the default set needs them; not `socks`, which only forwards to `reqwest/socks` |
+| `matrix-sdk` | `0.20.1` (2026-12-17) | `kyubi-matrix`; feature crates through it | defaults kept, plus `bundled-sqlite`, `qrcode`, `sso-login`, `experimental-send-custom-to-device` (D1100); `unstable-msc4388` and `unstable-msc4354` only when a module in the default set needs them; not `socks`, which only forwards to `reqwest/socks` |
 | `matrix-sdk-ui` | `0.20.1` | `kyubi-matrix` | default `rustls-aws-lc-rs`; not `experimental-search`, whose index names files by room ID (D360) |
 | `matrix-sdk-base` | `0.20.1` | `kyubi-matrix`, directly | none; it is a direct dependency only for `CollectStrategy`, `DecryptionSettings` and `TrustRequirement`, which matrix-sdk does not re-export ([crate map](../architecture.md#crate-map)). Keep it at matrix-sdk's version |
 | `ruma` | `0.18.0` (2026-11-16) | `kyubi-feature-api`, `kyubi-feature-*`, `kyubi-matrix` | each module enables the `unstable-mscNNNN` features it needs; the cfg `ruma_unstable_exhaustive_types` stays unset |
@@ -85,8 +85,10 @@ family moved to the 0.20.1 security release on 2026-12-21):
   native-tls features ([cargo-deny](../dependencies.md#cargo-deny),
   [D20][dr]), and the
   [feature-unification audits](../dependencies.md#feature-unification-audits)
-  check that no rustls `prefer-post-quantum` node enters the root
-  workspace ([D23][dr]; [Q105][qu], answered no).
+  check that. The key exchange is `network.key_exchange`'s: the rustls
+  configuration is built in `kyubi-net`'s `tls.rs` and handed to reqwest
+  whole, so reqwest's own TLS options (`tls_version_min`,
+  `tls_certs_only`) do nothing there ([D720][dr]).
 - A bump follows [Bump cadence](../dependencies.md#bump-cadence): one
   change moves every matrix-sdk crate, ruma and the ruma features
   together, after reading the CHANGELOGs. Re-read every API the skill
@@ -140,7 +142,7 @@ kyubi's names for things the skill describes generically:
 | `kyubi-core::send::send_check`, `receipt_permit`, `SendPermit`, `ReceiptPermit` | Permits for a send and for a receipt or typing notice; a `ReceiptPermit` names its account, room and thread or main timeline ([D61][dr]) | verified 2026-12-04 and called by the actor since 2026-12-05: `send_as` asks `SendSession::check`, which reads what `composer.confirm_send` gave and wraps `send_check` (SA-11, SA-12), and `receipts` asks `receipt_public` and `typing_step` (SA-9, SA-10); `kyubi-ui` gets its receipt permits from `ReceiptWatch::step` (SA-13, SA-14); [verification.md, 9](../verification.md#9-sending-account-checks), [Never sending from the wrong account](../accounts-and-crypto.md#never-sending-from-the-wrong-account), [Types that make bugs uncompilable](../testing-and-automation.md#1-types-that-make-bugs-uncompilable) |
 | `resolve(gate, flag, &ServerFacts, ..)` | Gate evaluation in `kyubi-core` | proposed; [The gate](../features-and-mscs.md#the-gate) |
 | `kyubi_core::timeline::admits(&EventFacts, &claims)` | Terms 2 and 3 of the composed filter; the path is illustrative | proposed; [Timeline filter composition](../features-and-mscs.md#timeline-filter-composition) |
-| `kyubi-matrix/src/key_pool.rs` | The pool coordinator; the only sanctioned call site of `Room::decrypt_event`: `decrypt_for`, a candidate's pooled decryption under a `KeyPoolPermit` ([D46][dr]), and `read_own`, the requesting account's read of its own client under an `OwnReadPermit` (KS-45, [D114][dr]), and `read_quoted`, an account's own fetched message once its key came ([D690][dr]) | proposed |
+| `kyubi-matrix/src/key_pool.rs` | The pool coordinator; the only sanctioned call site of `Room::decrypt_event`: `decrypt_for`, a candidate's pooled decryption under a `KeyPoolPermit` ([D46][dr]), and `read_own`, the requesting account's read of its own client under an `OwnReadPermit` (KS-45, [D114][dr]), and `read_quoted`, an account's own fetched message once its key came ([D690][dr]), and `read_indexed`, an account's own message for its index ([D893][dr]) | proposed |
 | `kyubi-matrix/src/key_export.rs` | The only sanctioned call site of `export_room_keys` and `import_room_keys`: the user's own file export and import of one account | proposed |
 | `kyubi_matrix::room::invite_without_history` | The raw `/invite` request after a failed MSC4268 share, when the user chooses it ([Q70][qu], answered) | built 2026-12-02 (M5), called by the actor's `Command::InviteWithoutHistory`; [When the history share fails](../accounts-and-crypto.md#when-the-history-share-fails-q70) |
 
@@ -231,7 +233,7 @@ and
 | `with_decryption_settings` | from `encryption.receive_from`: `cross-signed`, `cross-signed-or-legacy`, **`any-device`** (default since D135) map to `CrossSigned`, `CrossSignedOrLegacy`, `Untrusted` | `tighten-only`; same section |
 | `with_enable_share_history_on_invite` | `true` | [D12][dr] (proposed), kept by [D46][dr] |
 | `with_event_cache` | on (SDK default, kept) | |
-| `with_threading_support` | `Enabled { with_subscriptions }` when `features.threads` is on at account start, with `with_subscriptions` from `threads.subscriptions`; otherwise `Disabled` | [Threads](../features-and-mscs.md#threads) |
+| `with_threading_support` | `Enabled { with_subscriptions }`, with `with_subscriptions` from `threads.subscriptions` at account start; `Disabled` in a build without the threads module | [Threads](../features-and-mscs.md#threads) |
 | `media_fetcher` | proposed: kyubi's own, authenticated endpoints only, caches keyed per account; design open | [Q73][qt] |
 | `proxy`, `user_agent` on `ClientBuilder` | never called; both are on the clippy `disallowed-methods` list | [Enforcement](../privacy-and-security.md#the-one-http-client-constructor) |
 
@@ -248,14 +250,14 @@ and
   and a network-policy change rebuilds the `Client`
   ([Network policies](../privacy-and-security.md#network-policies)). A
   changed `accounts.store_profile` takes effect at the actor's next
-  restart. `features.threads` and `threads.subscriptions` are read at
-  account start ([Threads](../features-and-mscs.md#threads)); restarting
-  the actor when they change is proposed, not designed. As built
-  (2026-12-12), `encryption.receive_from` is read at account start too:
-  `main.rs`'s `restore_inputs` resolves it in each registry account's
-  own context into `ClientSettings::receive_from`, and a new login takes
-  its profile's value through `Manager::with_profile`.
-  `encryption.send_to` takes the same path since 2026-12-21 (D135):
+  restart. `threads.subscriptions` is read at account start
+  ([Threads](../features-and-mscs.md#threads)); restarting the actor
+  when it changes is proposed, not designed. As built (2026-12-12),
+  `encryption.receive_from` is read at account start too: `main.rs`'s
+  `restore_inputs` resolves it in each registry account's own context
+  into `ClientSettings::receive_from`, and a new login takes its
+  profile's value through `Manager::with_profile`. `encryption.send_to`
+  takes the same path since 2026-12-21 (D135):
   `ClientSettings::send_to`, and `SendTo::strategy` into
   `with_room_key_recipient_strategy`. The restart on a change is not
   built for either (TODO.md).
@@ -352,7 +354,7 @@ order below is proposed.
 | SDK call | kyubi rule | Setting (scope, default) |
 |---|---|---|
 | `client.set_presence(PresenceState::Offline, None, false)` | after every `build()`, before `SyncService::start`, unless the setting is on | `privacy.presence.publish` (account, `false`) |
-| `mark_as_read` / `send_single_receipt` | `ReceiptType::ReadPrivate` unless the setting resolves true for (account, room); sent only under a `ReceiptPermit` for the focused panel's account ([D11][dr], proposed). `kyubi-ui` passes focus, composer and tail state to the core and sends only what it allows ([Focus rules](../ui-and-keyboard.md#focus-rules)); the actor never compares focus itself | `privacy.receipts.public` (room, `false`) |
+| `mark_as_read` / `send_single_receipt` | `ReceiptType::ReadPrivate`, `Read` where the setting resolves to `public` for (account, room), and no call at all where it is `none` or cannot be read ([D522][dr]): `account/own_reads.rs` keeps the read then; sent only under a `ReceiptPermit` for the focused panel's account ([D11][dr], proposed). `kyubi-ui` passes focus, composer and tail state to the core and sends only what it allows ([Focus rules](../ui-and-keyboard.md#focus-rules)); the actor never compares focus itself | `privacy.receipts.send` (room, `private`) |
 | `typing_notice` | only when the setting is on, and then only under a `ReceiptPermit` | `privacy.typing.send` (room, `false`) |
 | `Media::get_media_preview` | one call site, the gated server-preview path; never in encrypted rooms, whatever the setting | `privacy.url_previews.server` (room, `false`) |
 | media and avatars | only through the account's own `Client`, on authenticated endpoints, never `?access_token=`; bytes reach GPUI as `ImageSource::Image` or `Render`, never a URL; GPUI's HTTP client stays `NullHttpClient` | `privacy.media.autoload` (room, `joined`) |
@@ -653,8 +655,8 @@ onboarding.
   `.user_agent(SDK_DEFAULT_USER_AGENT)`, TLS 1.2 minimum,
   `.referer(false)`, a custom redirect policy whose hop decision is the
   core's (proposed), and exactly one `Proxy::all` or `.no_proxy()`;
-  `tor`, `tor-external` and `proxy` call `tls_certs_only` with locally
-  loaded roots ([Q76][qt], proposed). Recipe:
+  `tor`, `tor-external` and `proxy` verify against locally loaded roots
+  alone ([Q76][qt], proposed). Recipe:
   [The one HTTP client constructor](../privacy-and-security.md#the-one-http-client-constructor).
 - **No implicit configuration** ([D20][dr]). Never call
   `ClientBuilder::proxy`; never read a proxy from the environment or the
@@ -825,10 +827,11 @@ decision in an `async fn` ([D15][dr], [D18][dr]). Design:
    ([Focus rules](../ui-and-keyboard.md#focus-rules)). The core returns
    a `ReceiptPermit` for A, or nothing.
 3. With the permit, the UI sends the receipt command through A's
-   `AccountHandle`. A's actor takes `privacy.receipts.public` as
-   resolved for (A, R) and calls the SDK with
-   `ReceiptType::ReadPrivate`, or `Read` only when the setting resolves
-   true, consuming the permit.
+   `AccountHandle`. A's actor takes `privacy.receipts.send` as resolved
+   for (A, R) and calls the SDK with `ReceiptType::ReadPrivate`, or
+   `Read` only when the setting resolves to `public`, consuming the
+   permit. Where it is `none`, the actor keeps the read in the account's
+   store instead ([D522][dr]).
 4. B, which shares R, sends nothing
    ([No side effects across accounts](../accounts-and-crypto.md#no-side-effects-across-accounts)).
 
@@ -893,6 +896,9 @@ fetched itself is in no event cache, so matrix-sdk does not decrypt it
 again when its key comes ([D690][dr]). It concerns one account alone and
 takes no permit.
 
+`read_indexed` reads an old message that the account fetched for its own
+index, or one that waited in the index for its key ([D893][dr]).
+
 ## Gotchas specific to kyubi
 
 1. **Two signatures for `make_http_client`.** The recipe in
@@ -907,8 +913,8 @@ takes no permit.
    setter for the recipient strategy, the decryption settings or
    threading support on a built `Client`
    (`Client::decryption_settings()` is only a getter), so a changed
-   `encryption.send_to`, `encryption.receive_from`, `features.threads`
-   or `threads.subscriptions` reaches the SDK only through a rebuilt
+   `encryption.send_to`, `encryption.receive_from` or
+   `threads.subscriptions` reaches the SDK only through a rebuilt
    `Client`. Do not look for a way to apply it live; route the change to
    an actor restart as [Building a Client](#building-a-client)
    describes.
@@ -916,10 +922,10 @@ takes no permit.
    a name: Synapse stores `""` and returns it to key queries, and no
    rename returns a device to none. Do not write the OAuth clearing call
    until [Q12][qt] is answered.
-4. **A public receipt still needs the permit.**
-   `privacy.receipts.public` resolving true chooses the receipt type,
-   not the account. Without a `ReceiptPermit` for the focused panel's
-   account, nothing is sent.
+4. **A public receipt still needs the permit.** `privacy.receipts.send`
+   chooses the receipt type, or that none is sent, not the account.
+   Without a `ReceiptPermit` for the focused panel's account, nothing is
+   sent.
 5. **`MockClientBuilder` proves nothing about kyubi's construction.** It
    skips discovery, `kyubi-net` and `build_client`, even with kyubi's
    settings passed through `on_builder`. Header, User-Agent, proxy and
@@ -1026,7 +1032,7 @@ Each question that bears on Matrix code, and where above it applies:
 | [Q73][qt] | authenticated-only media fetcher | [Building a Client](#building-a-client) |
 | [Q74][qt], [Q99][qt] | loopback homeservers in tests; encryption mocks and `build_client` | [Tests](#tests) |
 | [Q76][qt] | certificate roots for proxied policies | [Transport and Tor](#transport-and-tor) |
-| [Q105][qu] | post-quantum key exchange (answered no, D23) | [Versions and features](#versions-and-features) |
+| [Q105][qu] | post-quantum key exchange (first by default since 2026-12-23, D720) | [Versions and features](#versions-and-features) |
 
 [dr]: ../architecture.md#decision-records
 [qu]: ../open-questions.md#for-the-user

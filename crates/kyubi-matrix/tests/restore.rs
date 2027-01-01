@@ -26,6 +26,7 @@ use kyubi_matrix::account::manager::{
     Restored, Seeds,
 };
 use kyubi_matrix::account::person::{PersonCommand, PersonEvent, PersonIn};
+use kyubi_matrix::account::profile_work::Written;
 use kyubi_matrix::account::saved::{SavedCommand, SavedId};
 use kyubi_matrix::account::{BackupDownload, ReceiveFrom, SendTo, Threading, url_parts};
 use kyubi_matrix::key_pool::KeyPool;
@@ -36,7 +37,7 @@ use kyubi_matrix::storage::{
 use matrix_sdk::SessionMeta;
 use matrix_sdk::authentication::SessionTokens;
 use matrix_sdk::authentication::matrix::MatrixSession;
-use matrix_sdk::ruma::{owned_device_id, owned_user_id};
+use matrix_sdk::ruma::{OwnedUserId, UserId, owned_device_id, owned_user_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
@@ -146,9 +147,13 @@ impl SecretStore for MemoryStore {
 
 /// A synthetic session, which no server ever issued.
 fn session() -> StoredSession {
+    session_of(owned_user_id!("@restore:hs.test"))
+}
+
+fn session_of(user_id: OwnedUserId) -> StoredSession {
     StoredSession::Matrix(MatrixSession {
         meta: SessionMeta {
-            user_id: owned_user_id!("@restore:hs.test"),
+            user_id,
             device_id: owned_device_id!("RESTORED"),
         },
         tokens: SessionTokens {
@@ -287,8 +292,8 @@ pub(crate) fn run(test: impl Future<Output = ()>) {
 }
 
 /// AS-9: every entry is listed in `order`, in the state the core gives it.
-/// An entry that is not enabled is paused and its keys are not read; an
-/// enabled one without its keys is locked. Neither has an actor, so its
+/// An entry that is not enabled is paused, and its keys give its user ID and
+/// nothing else, read once (D597, D793); an enabled one without its keys is locked. Neither has an actor, so its
 /// handle refuses commands. Only the starting account gets a wait.
 #[test]
 fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait() {
@@ -304,7 +309,6 @@ fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait() {
         pause_entry(&store, &temp, paused);
         let reads_before = store.reads_of(SecretName::StoreKey(paused))
             + store.reads_of(SecretName::Session(paused));
-
         let manager = manager(&temp, &store, &[]);
         let mut listed: Vec<Restored> = step(
             "the restore lists",
@@ -327,11 +331,17 @@ fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait() {
             ],
             "listed in order, each where at_restore says"
         );
+        let named: Vec<bool> = listed.iter().map(|r| r.user_id.is_some()).collect();
+        assert_eq!(
+            named,
+            [true, false, true],
+            "a paused account has its name, a locked one has none to read"
+        );
         assert_eq!(
             store.reads_of(SecretName::StoreKey(paused))
                 + store.reads_of(SecretName::Session(paused)),
-            reads_before,
-            "a paused account's keys are not read"
+            reads_before + 2,
+            "read once, for the list of the user's own accounts"
         );
         for restored in &mut listed[1..] {
             assert_eq!(
@@ -486,11 +496,11 @@ fn an_account_waits_its_own_delay_only_where_its_settings_ask_for_one() {
     });
 }
 
-/// D134: activating a profile lists, reads the keys of and starts that
-/// profile's accounts and no other's. A profile is activated again only once
+/// D134: activating a profile lists and starts that profile's accounts and no
+/// other's. Of the others kyubi reads once whose they are (D793). A profile is activated again only once
 /// its stop was reported, and its accounts then start anew.
 #[test]
-fn only_the_activated_profiles_accounts_are_read_and_started() {
+fn only_the_activated_profiles_accounts_are_started() {
     run(async {
         let temp = Temp::new("one-profile");
         let store = Arc::new(MemoryStore::default());
@@ -527,8 +537,8 @@ fn only_the_activated_profiles_accounts_are_read_and_started() {
         assert_eq!(listed.iter().map(|r| r.acct).collect::<Vec<_>>(), [here]);
         assert_eq!(
             reads(other),
-            before,
-            "the other profile's keys are not read"
+            before + 2,
+            "the other profile's account is read once, for whose it is"
         );
 
         let _closed = activate(DEFAULT_PROFILE).await.unwrap_err();
@@ -549,6 +559,141 @@ fn only_the_activated_profiles_accounts_are_read_and_started() {
         let running = again.first_mut().expect("the account");
         assert_eq!(running.acct, here);
         while next_state(&mut running.events, STEP).await != Some(AccountState::WaitingForTor) {}
+    });
+}
+
+/// D590: accounts are compared by the registry: over Tor there is no
+/// address, one proxy is one address whatever the credentials, and an
+/// account of another profile is among the others and never named.
+#[test]
+fn accounts_are_compared_by_the_registry() {
+    let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    runtime.block_on(async {
+        let temp = Temp::new("links");
+        let store = Arc::new(MemoryStore::default());
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        let proxy = |user: &str| NetworkPolicy::Proxy {
+            url: format!("socks5h://{user}:x@127.0.0.1:1080"),
+        };
+        let mut own = Vec::new();
+        for (url, network, profile) in [
+            ("https://a.test", NetworkPolicy::Direct, DEFAULT_PROFILE),
+            ("https://a.test/", NetworkPolicy::Tor, DEFAULT_PROFILE),
+            ("https://b.test", proxy("one"), DEFAULT_PROFILE),
+            ("https://c.test", proxy("two"), DEFAULT_PROFILE),
+            ("https://a.test", NetworkPolicy::Direct, "other"),
+            ("https://d.test", NetworkPolicy::Tor, "other"),
+        ] {
+            let acct = AcctId::new_random();
+            book.add(acct, url, network, profile).expect("entry");
+            if profile == DEFAULT_PROFILE {
+                own.push(acct);
+            }
+        }
+        drop(book);
+        let manager = manager(&temp, &store, &[]);
+        let links = manager.links(DEFAULT_PROFILE, &own);
+        assert!(!links.unreadable);
+        let [first, over_tor, one, two] = &links.accounts[..] else {
+            unreachable!("four accounts were asked about")
+        };
+        assert!(first.server == over_tor.server, "one homeserver");
+        assert!(first.address.is_some() && over_tor.address.is_none());
+        assert!(one.address.is_some() && one.address == two.address);
+        assert_ne!(one.address, first.address);
+        assert_eq!(links.elsewhere.servers.len(), 2);
+        assert!(links.elsewhere.servers.contains(&first.server));
+        assert_eq!(
+            links.elsewhere.addresses.as_slice(),
+            first.address.as_slice()
+        );
+        assert_eq!((links.unread, links.unnamed), (2, 4));
+        assert_eq!(manager.links("other", &[]).elsewhere.servers.len(), 4);
+    });
+}
+
+/// D821, D793: a paused account and one of a profile that was never activated
+/// are the user's own from the first start on, and one that moved to such a
+/// profile stays so: a direct chat with each is asked about first, and no
+/// request names them.
+#[test]
+fn accounts_that_do_not_run_are_the_users_own_too() {
+    use kyubi_matrix::account::links::{LinkCommand, LinkTarget, link_reply};
+
+    run(async {
+        let temp = Temp::new("own-everywhere");
+        let store = Arc::new(MemoryStore::default());
+        let server = MatrixMockServer::new().await;
+        server
+            .mock_versions()
+            .with_simplified_sliding_sync()
+            .ok()
+            .mount()
+            .await;
+        server.mock_login().ok().mount().await;
+        server.mock_who_am_i().ok().mount().await;
+        server.mock_sliding_sync().ok_json(one_room()).mount().await;
+        let homeserver = server.uri();
+        let paused = user_id!("@paused:hs.test");
+        let elsewhere = user_id!("@elsewhere:hs.test");
+        let moves = user_id!("@moves:hs.test");
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        let mut made = Vec::new();
+        for (user, profile) in [
+            (paused, DEFAULT_PROFILE),
+            (moves, DEFAULT_PROFILE),
+            (elsewhere, "other"),
+        ] {
+            let acct = AcctId::new_random();
+            StoreKey::create(store.as_ref(), acct).expect("store key");
+            let session = session_of(user.to_owned());
+            let bytes = session.to_bytes().expect("session bytes");
+            store
+                .set(SecretName::Session(acct), &bytes)
+                .expect("session");
+            book.add(acct, "https://hs.test", NetworkPolicy::Tor, profile)
+                .expect("entry");
+            made.push(acct);
+        }
+        drop(book);
+        pause_entry(&store, &temp, made[0]);
+        let manager = manager(&temp, &store, std::slice::from_ref(&homeserver));
+        let mut listed = step(
+            "the restore lists",
+            manager.restore_with(DEFAULT_PROFILE, RestoreInputs::default(), seeds(vec![1; 4])),
+        )
+        .await
+        .expect("the list");
+        let (_acct, handle, _events) = add_synced(&manager, &homeserver).await;
+        let asks = async |user: &UserId| {
+            let (done, answer) = link_reply();
+            let open = Command::Links(LinkCommand::Open {
+                href: format!("https://matrix.to/#/{user}"),
+                confirmed: true,
+                reason: None,
+                own: None,
+                done,
+            });
+            handle.command(open).expect("the actor runs");
+            let target = step("the link is judged", answer).await.expect("answered");
+            matches!(target, Ok(LinkTarget::AskChat { own: Some(_) }))
+        };
+        for user in [paused, elsewhere, moves] {
+            assert!(asks(user).await, "asked about first");
+        }
+        let mover = listed.remove(1);
+        let moved = manager.move_account(Arc::new(mover.handle), "third");
+        assert_eq!(step("it moves", moved).await, Ok(true));
+        assert!(asks(moves).await, "still the user's own");
+        let requests = server.server().received_requests().await;
+        assert!(
+            requests
+                .expect("recorded")
+                .iter()
+                .all(|r| !r.url.path().ends_with("/createRoom")),
+            "nothing was started"
+        );
+        stop("the account stops", &handle).await;
     });
 }
 
@@ -627,6 +772,83 @@ fn a_moved_account_starts_in_its_new_profile_alone() {
         let row = rows.first_mut().expect("the account");
         assert_eq!((row.acct, row.profile.as_str()), (made[1], "other"));
         while next_state(&mut row.events, STEP).await != Some(AccountState::WaitingForTor) {}
+    });
+}
+
+/// D243, D244: the accounts of a profile get its new name in one write, and
+/// those of one to be deleted go where each was sent. They are named from
+/// this computer alone, and start under the new name.
+#[test]
+fn a_renamed_profiles_accounts_follow_and_a_deleted_ones_go_where_sent() {
+    run(async {
+        let temp = Temp::new("rename");
+        let store = Arc::new(MemoryStore::default());
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        let mut made = Vec::new();
+        for (n, profile) in ["work", DEFAULT_PROFILE, "work"].into_iter().enumerate() {
+            let acct = AcctId::new_random();
+            StoreKey::create(store.as_ref(), acct).expect("store key");
+            // The last one's session cannot be read.
+            if n < 2 {
+                store
+                    .set(
+                        SecretName::Session(acct),
+                        &session().to_bytes().expect("session bytes"),
+                    )
+                    .expect("session");
+            }
+            book.add(acct, "https://hs.test", NetworkPolicy::Tor, profile)
+                .expect("entry");
+            made.push(acct);
+        }
+        drop(book);
+        let manager = manager(&temp, &store, &[]);
+        let on_disk = || {
+            let registry = AccountBook::open(store.as_ref(), &temp.data())
+                .and_then(|book| book.registry())
+                .expect("the registry as it is on disk");
+            let of = registry.accounts.into_iter().map(|e| e.profile);
+            of.collect::<Vec<_>>()
+        };
+        assert_eq!(manager.accounts_in("work"), Some(2));
+
+        let named = step("they are named", manager.named("work"))
+            .await
+            .expect("names");
+        let of: Vec<_> = named
+            .iter()
+            .map(|n| (n.acct, n.user_id.is_some()))
+            .collect();
+        assert_eq!(of, [(made[0], true), (made[2], false)]);
+
+        let written = manager.rename_profile("work", "clients");
+        assert_eq!(step("renamed", written).await, Ok(Written::Yes));
+        assert_eq!(on_disk(), ["clients", DEFAULT_PROFILE, "clients"]);
+        assert_eq!(manager.accounts_in("work"), Some(0));
+        let listed = manager.restore_with("clients", RestoreInputs::default(), seeds(vec![1; 4]));
+        let listed = step("it is activated", listed).await.expect("the list");
+        let accts: Vec<_> = listed.iter().map(|r| r.acct).collect();
+        assert_eq!(accts, [made[0], made[2]]);
+
+        let moves = vec![
+            (made[0], DEFAULT_PROFILE.to_owned()),
+            (made[2], "home".to_owned()),
+        ];
+        let written = manager.move_accounts(moves);
+        assert_eq!(step("moved", written).await, Ok(Written::Yes));
+        assert_eq!(on_disk(), [DEFAULT_PROFILE, DEFAULT_PROFILE, "home"]);
+
+        // A registry that cannot be written is as it was.
+        let sealed = temp.data().join("accounts.enc");
+        let kept = std::fs::read(&sealed).expect("the registry");
+        std::fs::remove_file(&sealed).expect("deleted");
+        std::fs::create_dir(&sealed).expect("a folder in its place");
+        let written = manager.rename_profile("home", "away");
+        assert_eq!(step("not told", written).await, Ok(Written::Unknown));
+        assert_eq!(manager.accounts_in("home"), Some(1));
+        std::fs::remove_dir(&sealed).expect("deleted");
+        std::fs::write(&sealed, kept).expect("put back");
+        assert_eq!(on_disk(), [DEFAULT_PROFILE, DEFAULT_PROFILE, "home"]);
     });
 }
 
@@ -918,6 +1140,7 @@ fn a_waiting_account_never_starts_after_a_disconnect_or_a_quit() {
                 max_secs: 3,
                 spread: HashSet::from([acct]),
                 accounts: HashMap::from([(acct, direct())]),
+                modes: None,
             };
             // 1 s before it starts, and 3 s before it would stop.
             let listed = step(
@@ -1636,6 +1859,7 @@ fn a_restored_account_builds_its_client_with_its_own_threading() {
         drop((events, handle, first));
 
         let own = ClientSettings {
+            key_exchange: kyubi_matrix::account::KeyExchange::default(),
             require_tor: false,
             ipv4_only: false,
             backup_download: BackupDownload::Once,
@@ -1720,6 +1944,7 @@ fn a_restored_account_is_built_with_its_own_receive_from() {
         drop((events, handle, first));
 
         let own = ClientSettings {
+            key_exchange: kyubi_matrix::account::KeyExchange::default(),
             require_tor: false,
             ipv4_only: false,
             backup_download: BackupDownload::Once,

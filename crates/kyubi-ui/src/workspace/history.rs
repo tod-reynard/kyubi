@@ -13,7 +13,7 @@ use gpui::{
     Context, IntoElement, MouseButton, MouseDownEvent, NavigationDirection, Styled as _, Window,
     canvas,
 };
-use kyubi_core::layout::{EditError, Layout, PanelId, Region};
+use kyubi_core::layout::{EditError, Layout, Link, NodeId, NodeView, OpenTarget, PanelId, Region};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::threads::ThreadCommand;
@@ -42,7 +42,7 @@ impl Workspace {
         let focused = self.layout.focused_panel();
         match raw {
             Some(raw) => self.panel_numbered(raw),
-            None if self.layout.is_preview(focused) => Some(focused),
+            None if self.is_not_kept(focused) => Some(focused),
             None if self.panel_kind(focused) == PanelKind::View(ViewKind::Navigator) => self
                 .layout
                 .panels()
@@ -52,13 +52,13 @@ impl Workspace {
         }
     }
 
-    /// Makes the preview numbered `raw` an ordinary tab. Any other panel
-    /// stays as it is. Focus does not move, so a draft being typed is not
-    /// interrupted.
+    /// Makes the preview numbered `raw`, or the view beside a room that
+    /// would make way for the next, an ordinary tab, since the user asked
+    /// for that; what they do in it asks [`Self::keep_used`]. Any
+    /// other panel stays as it is. Focus does not move, so a draft being
+    /// typed is not interrupted.
     pub(super) fn keep_preview(&mut self, raw: u64, cx: &mut Context<'_, Self>) {
-        let preview = self
-            .panel_numbered(raw)
-            .filter(|p| self.layout.is_preview(*p));
+        let preview = self.panel_numbered(raw).filter(|p| self.is_not_kept(*p));
         if let Some(panel) = preview
             && self.layout.pin_preview(panel).is_ok()
         {
@@ -80,9 +80,22 @@ impl Workspace {
             cx.notify();
             return;
         }
+        // First back to the message a jump in this room was made from (D521).
+        if back && self.back_to_message(cx) {
+            return;
+        }
         let typing = self.composer_has_keys(self.layout.focused_panel(), window, cx);
-        if self.bring_back(window, cx, |l| l.jump(back)) && typing {
+        if self.go(back, window, cx) && typing {
             self.focus_composer_as_left(window, cx);
+        }
+    }
+
+    /// Goes back or forward in the core's list. Where only asking makes a
+    /// tab, a view that belongs beside a room comes back there (D961).
+    fn go(&mut self, back: bool, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
+        match self.place_of_jump(back, cx) {
+            Some(place) => self.bring_back(window, cx, |l| l.jump_beside(back, place)),
+            None => self.bring_back(window, cx, |l| l.jump(back)),
         }
     }
 
@@ -90,7 +103,10 @@ impl Workspace {
     /// at is ready to type in, as after a click on it; a jump that leads
     /// nowhere leaves the keys where they are.
     fn jump_by_mouse(&mut self, back: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if !self.holds_the_keys() && self.bring_back(window, cx, |l| l.jump(back)) {
+        if self.holds_the_keys() || (back && self.back_to_message(cx)) {
+            return;
+        }
+        if self.go(back, window, cx) {
             self.focus_composer_as_left(window, cx);
         }
     }
@@ -101,10 +117,16 @@ impl Workspace {
     /// dialogs are not counted: what is typed in them does not keep that
     /// view in place (D205).
     pub(super) fn holds_the_keys(&self) -> bool {
-        let panel = self.layout.focused_panel().raw();
+        self.has_over(self.layout.focused_panel().raw())
+    }
+
+    /// Whether something lies over all the panels, or over panel `panel`.
+    pub(super) fn has_over(&self, panel: u64) -> bool {
         self.palette.is_some()
             || self.menu.is_some()
+            || self.links.panel.is_some()
             || self.viewer.is_some()
+            || self.quiet.dialog.is_some()
             || self.room_picker.is_some()
             || self.layout_list.is_some()
             || self.broadcasts.takes_keys()
@@ -114,18 +136,24 @@ impl Workspace {
             || self.asks_room_reset(panel)
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
-            || self.poll_dialogs.dialogs.contains_key(&panel)
+            || self.poll_dialogs.is_open(panel)
+            || self.buttons.forms.contains_key(&panel)
             || self.review_dialogs.dialogs.contains_key(&panel)
             || self.text_dialogs.is_open(panel)
             || self.membership.question(panel).is_some()
             || self.room_commands.asks(panel)
             || self.acting.question(panel).is_some()
+            || self.deleting.question(panel).is_some()
+            || self.knocking.question(panel).is_some()
+            || self.share_history.question(panel).is_some()
             || self.manage.busy(panel)
+            || self.several_asks(self.layout.focused_panel())
             || (self.inbox.asking.is_some()
                 && self.panel_kind(self.layout.focused_panel())
                     == PanelKind::View(ViewKind::Notifications))
             || self.edits.is_asking(panel)
             || self.emoji_picker.is_some()
+            || self.quiet.dialog.is_some()
     }
 
     /// An element without size that has the mouse's side buttons go back and
@@ -286,17 +314,80 @@ impl Workspace {
         self.edit(window, cx, |l| l.focus_group(group));
     }
 
-    /// `tab_group::ActivateTab`: brings forward the focused group's tab at
-    /// place `nth`, from 1. The core's `activate` refuses a place the group
-    /// does not have, 0 included (LT-2).
+    /// The tab group whose tabs the tab keys choose among: the focused one,
+    /// or from the navigator, which is alone in its dock (D94), the one its
+    /// rooms open in (D860).
+    pub(super) fn group_of_tabs(&self) -> NodeId {
+        let panel = self.layout.focused_panel();
+        (self.panel_kind(panel) == PanelKind::View(ViewKind::Navigator))
+            .then(|| self.opens_in(panel))
+            .flatten()
+            .unwrap_or_else(|| self.layout.focus())
+    }
+
+    /// The tab group a room opened from `panel` goes to: the one its target
+    /// link names, else the default one (D17).
+    fn opens_in(&self, panel: PanelId) -> Option<NodeId> {
+        let linked = self.layout.links().into_iter().find_map(|link| match link {
+            Link::Target { from, to } if from == panel => Some(to),
+            _ => None,
+        });
+        linked.or_else(|| match self.layout.default_target(panel)? {
+            OpenTarget::Group(group) | OpenTarget::RightOf(group) => Some(group),
+        })
+    }
+
+    /// The panel in front in the group of [`Self::opens_in`].
+    pub(super) fn panel_beside(&self, panel: PanelId) -> Option<PanelId> {
+        match self.layout.node(self.opens_in(panel)?)? {
+            NodeView::TabGroup { panels, active, .. } => panels.get(active).copied(),
+            NodeView::Split { .. } => None,
+        }
+    }
+
+    /// `tab_group::NextTab` and `PrevTab`: brings forward the tab after or
+    /// before the active one of [`Self::group_of_tabs`], and focuses it.
+    pub(super) fn step_tab_in_view(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let group = self.group_of_tabs();
+        self.changing_tab(window, cx, |this, window, cx| {
+            this.edit(window, cx, |l| {
+                l.activate_relative(group, forward)?;
+                l.focus_group(group)
+            });
+        });
+    }
+
+    /// `tab_group::ActivateTab`: brings forward the tab at place `nth`, from
+    /// 1, of [`Self::group_of_tabs`], and focuses it. The core's `activate`
+    /// refuses a place the group does not have, 0 included (LT-2).
     pub(super) fn activate_nth_tab(
         &mut self,
         nth: usize,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let group = self.layout.focus();
+        let group = self.group_of_tabs();
         let index = nth.checked_sub(1).unwrap_or(usize::MAX);
-        self.edit(window, cx, |l| l.activate(group, index));
+        self.changing_tab(window, cx, |this, window, cx| {
+            this.edit(window, cx, |l| {
+                l.activate(group, index)?;
+                l.focus_group(group)
+            });
+        });
+    }
+
+    /// `tab_group::LastTab`: brings forward the last tab of
+    /// [`Self::group_of_tabs`], and focuses it.
+    pub(super) fn activate_last_tab(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let tabs = match self.layout.node(self.group_of_tabs()) {
+            Some(NodeView::TabGroup { panels, .. }) => panels.len(),
+            _ => 0,
+        };
+        self.activate_nth_tab(tabs, window, cx);
     }
 }

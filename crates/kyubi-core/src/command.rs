@@ -4,8 +4,8 @@
 //! what the word at the caret is, and whom a word or a pattern names.
 //!
 //! Component 114 of [verification.md](../../../docs/verification.md),
-//! properties CL-1 to CL-22 but for CL-19, which is retired (D460, D461,
-//! D462).
+//! properties CL-1 to CL-22 but for CL-19, which is retired (D460 to D462,
+//! D466).
 //! [`split_draft`](crate::composer::split_draft) separates `/name` from the
 //! rest (SL-3); this module reads the rest by the command's [`Table`]. The
 //! shell asks:
@@ -53,6 +53,14 @@ mod words;
 use vstd::prelude::*;
 
 #[cfg(verus_only)]
+pub(crate) use self::{
+    built::lemma_escaped,
+    words::{
+        lemma_close, lemma_covered, lemma_fits, lemma_word_end, lemma_word_end_is,
+        lemma_word_start, lemma_word_start_is,
+    },
+};
+#[cfg(verus_only)]
 use self::{
     built::*, caret::*, cut::*, hidden::*, names::*, pattern::*, place::*, reader::*, same::*,
     words::*,
@@ -70,7 +78,7 @@ verus! {
 
 /// CL-1. Whether a byte is white space: a space, a tab, a line feed or a
 /// carriage return, the four that end a command's name (SL-3).
-pub closed spec fn spec_space(byte: u8) -> bool {
+pub open(crate) spec fn spec_space(byte: u8) -> bool {
     byte == 0x20u8 || byte == 0x09u8 || byte == 0x0au8 || byte == 0x0du8
 }
 
@@ -88,7 +96,7 @@ pub closed spec fn spec_digit(byte: u8) -> bool {
 /// words, or 0 where there is none: a vertical tab, a form feed, or, in
 /// UTF-8, U+00A0, U+1680, U+2000 to U+200B, U+2028, U+2029, U+202F, U+205F,
 /// U+3000 or U+FEFF.
-pub closed spec fn spec_wide(text: Seq<u8>, at: int) -> int {
+pub open(crate) spec fn spec_wide(text: Seq<u8>, at: int) -> int {
     if !(0 <= at < text.len()) {
         0
     } else if text[at] == 0x0bu8 || text[at] == 0x0cu8 {
@@ -104,7 +112,7 @@ pub closed spec fn spec_wide(text: Seq<u8>, at: int) -> int {
 
 /// CL-8 and CL-15. Whether three bytes are one of the characters of
 /// [`spec_wide`] that have three.
-pub closed spec fn spec_wide_three(a: u8, b: u8, c: u8) -> bool {
+pub open(crate) spec fn spec_wide_three(a: u8, b: u8, c: u8) -> bool {
     ||| a == 0xe1u8 && b == 0x9au8 && c == 0x80u8
     ||| a == 0xe2u8 && b == 0x80u8 && (0x80u8 <= c <= 0x8bu8 || c == 0xa8u8 || c == 0xa9u8 || c
         == 0xafu8)
@@ -114,7 +122,7 @@ pub closed spec fn spec_wide_three(a: u8, b: u8, c: u8) -> bool {
 }
 
 /// CL-8. Whether white space that parts no words ends right before `at`.
-pub closed spec fn spec_behind_wide(text: Seq<u8>, at: int) -> bool {
+pub open(crate) spec fn spec_behind_wide(text: Seq<u8>, at: int) -> bool {
     spec_wide(text, at - 1) == 1 || spec_wide(text, at - 2) == 2 || spec_wide(text, at - 3) == 3
 }
 
@@ -127,7 +135,7 @@ pub closed spec fn spec_long_dash(text: Seq<u8>, at: int) -> bool {
 }
 
 /// CL-1. Whether a mention holds the byte at `at`.
-pub closed spec fn spec_covered(mentions: Seq<Mention>, at: int) -> bool
+pub open(crate) spec fn spec_covered(mentions: Seq<Mention>, at: int) -> bool
     decreases mentions.len(),
 {
     mentions.len() > 0 && (mentions.last().start <= at < mentions.last().end || spec_covered(
@@ -138,12 +146,12 @@ pub closed spec fn spec_covered(mentions: Seq<Mention>, at: int) -> bool
 
 /// CL-1. Whether the byte at `at` parts two words: it is white space, and no
 /// mention holds it.
-pub closed spec fn spec_break(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> bool {
+pub open(crate) spec fn spec_break(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> bool {
     0 <= at < text.len() && spec_space(text[at]) && !spec_covered(mentions, at)
 }
 
 /// CL-1. Where the next word from `at` on starts, or the text's end.
-pub closed spec fn spec_word_start(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> int
+pub open(crate) spec fn spec_word_start(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> int
     decreases text.len() - at,
 {
     if at < text.len() && spec_break(text, mentions, at) {
@@ -155,7 +163,7 @@ pub closed spec fn spec_word_start(text: Seq<u8>, mentions: Seq<Mention>, at: in
 
 /// CL-1. Where the word that holds `at` ends: at the first byte from `at` on
 /// that parts words, or at the text's end.
-pub closed spec fn spec_word_end(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> int
+pub open(crate) spec fn spec_word_end(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> int
     decreases text.len() - at,
 {
     if at < text.len() && !spec_break(text, mentions, at) {
@@ -194,7 +202,7 @@ pub closed spec fn spec_char_end(text: Seq<u8>, at: int) -> int
 
 /// CL-10. What the bytes from `start` up to `end` hold of the first `upto`
 /// mentions.
-pub closed spec fn spec_holds(mentions: Seq<Mention>, start: int, end: int, upto: int) -> Holds
+pub open(crate) spec fn spec_holds(mentions: Seq<Mention>, start: int, end: int, upto: int) -> Holds
     decreases upto,
 {
     if upto <= 0 || upto > mentions.len() {
@@ -209,7 +217,7 @@ pub closed spec fn spec_holds(mentions: Seq<Mention>, start: int, end: int, upto
 }
 
 /// CL-10. The span from `start` up to `end`.
-pub closed spec fn spec_span(mentions: Seq<Mention>, start: int, end: int) -> Span {
+pub open(crate) spec fn spec_span(mentions: Seq<Mention>, start: int, end: int) -> Span {
     Span {
         start: start as usize,
         end: end as usize,
@@ -268,12 +276,12 @@ pub closed spec fn spec_hidden_flag(
 /// CL-2. Whether a long name can be typed: it is not empty, starts with no
 /// `-`, and holds no `=` and no white space that parts words. A flag with any
 /// other name is found by its letter alone.
-pub closed spec fn spec_typable(long: Seq<u8>) -> bool {
+pub open(crate) spec fn spec_typable(long: Seq<u8>) -> bool {
     long.len() > 0 && long[0] != b'-' && spec_typable_from(long, 0)
 }
 
 /// CL-2. Whether a long name holds no `=` and no white space from `at` on.
-pub closed spec fn spec_typable_from(long: Seq<u8>, at: int) -> bool
+pub open(crate) spec fn spec_typable_from(long: Seq<u8>, at: int) -> bool
     decreases long.len() - at,
 {
     at >= long.len() || long[at] != b'=' && !spec_space(long[at]) && spec_typable_from(long, at + 1)
@@ -357,13 +365,13 @@ pub closed spec fn spec_find_short(flags: Seq<FlagModel>, letter: u8, from: int)
 
 /// CL-5. Whether a quotation starts at `at`: a quotation mark stands there
 /// that no mention holds.
-pub closed spec fn spec_quoted(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> bool {
+pub open(crate) spec fn spec_quoted(text: Seq<u8>, mentions: Seq<Mention>, at: int) -> bool {
     0 <= at < text.len() && (text[at] == b'"' || text[at] == b'\'') && !spec_covered(mentions, at)
 }
 
 /// CL-5. Whether the byte at `at` is a backslash that stands before `mark` or
 /// before another backslash, and so stands for that byte.
-pub closed spec fn spec_escapes(
+pub open(crate) spec fn spec_escapes(
     text: Seq<u8>,
     mentions: Seq<Mention>,
     mark: u8,
@@ -377,9 +385,12 @@ pub closed spec fn spec_escapes(
 
 /// CL-5. Where a quotation that `mark` began ends: at the first such mark
 /// from `at` on that is not escaped and that no mention holds.
-pub closed spec fn spec_close(text: Seq<u8>, mentions: Seq<Mention>, mark: u8, at: int) -> Option<
-    int,
->
+pub open(crate) spec fn spec_close(
+    text: Seq<u8>,
+    mentions: Seq<Mention>,
+    mark: u8,
+    at: int,
+) -> Option<int>
     decreases text.len() - at,
 {
     if at < 0 || at >= text.len() {
@@ -616,13 +627,30 @@ pub closed spec fn spec_short_flags(
 }
 
 /// CL-6. Whether a word that starts with this byte is one of the command's
-/// arguments: `@` for people, `#` or `!` for rooms.
+/// arguments: `@` for people, `#` or `!` for rooms. For people
+/// [`spec_everybody`] is the one other.
 pub closed spec fn spec_is_argument(arguments: Arguments, first: u8) -> bool {
     match arguments {
         Arguments::None => false,
         Arguments::People { .. } => first == b'@',
         Arguments::Rooms { .. } => first == b'#' || first == b'!',
     }
+}
+
+/// CL-6. Whether the word that starts at `at` stands for everybody (D466): `*`
+/// alone, which no mention holds, as the first person of a command that takes
+/// people. `count` is how many arguments the command has before it.
+pub closed spec fn spec_everybody(
+    arguments: Arguments,
+    text: Seq<u8>,
+    mentions: Seq<Mention>,
+    count: int,
+    at: int,
+) -> bool {
+    &&& arguments is People && spec_takes_more(arguments, 0)
+    &&& count == 0
+    &&& text[at] == b'*' && !spec_covered(mentions, at)
+    &&& spec_word_end(text, mentions, at) == at + 1
 }
 
 /// CL-6. Whether a command that has `count` arguments takes one more.
@@ -662,7 +690,13 @@ pub closed spec fn spec_word(
         } else {
             spec_short_flags(table, text, mentions, reader, at + 1)
         }
-    } else if open && spec_is_argument(table.arguments, text[at]) {
+    } else if open && (spec_is_argument(table.arguments, text[at]) || spec_everybody(
+        table.arguments,
+        text,
+        mentions,
+        reader.args.len() as int,
+        at,
+    )) {
         if spec_takes_more(table.arguments, reader.args.len() as int) {
             WordStep::Next(Reader { at: end, args: reader.args.push(word), ..reader })
         } else {
@@ -785,7 +819,7 @@ pub closed spec fn spec_read_on(
 /// CL-11. Whether the mentions are the mention list of a draft of `len` bytes
 /// (SL-6): none is empty or ends past the end, and each ends where the next
 /// one starts or before it.
-pub closed spec fn spec_fits(len: int, mentions: Seq<Mention>) -> bool {
+pub open(crate) spec fn spec_fits(len: int, mentions: Seq<Mention>) -> bool {
     &&& forall|i: int|
         0 <= i < mentions.len() ==> (#[trigger] mentions[i]).start < mentions[i].end
             && mentions[i].end <= len
@@ -879,7 +913,7 @@ pub closed spec fn spec_read(
 
 /// CL-12. The bytes from `at` up to `end` of a quotation by `mark`, with each
 /// escape resolved.
-pub closed spec fn spec_unescaped(
+pub open(crate) spec fn spec_unescaped(
     text: Seq<u8>,
     mentions: Seq<Mention>,
     mark: u8,
@@ -900,9 +934,12 @@ pub closed spec fn spec_unescaped(
 /// CL-12. The bytes a span stands for: what stands between the marks of a
 /// quotation, with its escapes resolved, and of anything else the bytes as
 /// they are.
-pub closed spec fn spec_unquote(text: Seq<u8>, mentions: Seq<Mention>, start: int, end: int) -> Seq<
-    u8,
-> {
+pub open(crate) spec fn spec_unquote(
+    text: Seq<u8>,
+    mentions: Seq<Mention>,
+    start: int,
+    end: int,
+) -> Seq<u8> {
     if !(0 <= start <= end <= text.len()) {
         Seq::empty()
     } else if spec_fits(text.len() as int, mentions) && spec_quoted(text, mentions, start)
@@ -1181,9 +1218,11 @@ pub closed spec fn spec_names_everybody(pattern: Seq<u8>) -> bool {
 }
 
 /// CL-22. What a word names. A word that starts with `@` and holds a `*` is a
-/// pattern, though an old user ID may hold a `*` too.
+/// pattern, though an old user ID may hold a `*` too, and so is exactly
+/// `*`, but no run of several.
 pub closed spec fn spec_target(word: Seq<u8>) -> Target {
-    if word.len() > 0 && word[0] == b'@' && word.contains(b'*') {
+    if word.len() > 0 && word[0] == b'@' && word.contains(b'*') || word.len() == 1 && word[0]
+        == b'*' {
         Target::Pattern
     } else if user_id_acceptable(word) {
         Target::User
@@ -1659,7 +1698,7 @@ impl State {
 
 /// Whether no mention is empty and each ends where the next one starts or
 /// before it: [`spec_fits`] without the text's length.
-spec fn spec_apart(mentions: Seq<Mention>) -> bool {
+pub(crate) open spec fn spec_apart(mentions: Seq<Mention>) -> bool {
     &&& forall|i: int| 0 <= i < mentions.len() ==> (#[trigger] mentions[i]).start < mentions[i].end
     &&& forall|i: int, j: int|
         0 <= i < j < mentions.len() ==> (#[trigger] mentions[i]).end <= (
@@ -1667,13 +1706,13 @@ spec fn spec_apart(mentions: Seq<Mention>) -> bool {
 }
 
 /// Whether every mention before `place` ends at `at` or before.
-spec fn spec_passed(mentions: Seq<Mention>, place: int, at: int) -> bool {
+pub(crate) open spec fn spec_passed(mentions: Seq<Mention>, place: int, at: int) -> bool {
     &&& 0 <= place <= mentions.len()
     &&& forall|i: int| 0 <= i < place ==> (#[trigger] mentions[i]).end <= at
 }
 
 /// Whether a byte is white space (CL-1).
-fn space(byte: u8) -> (r: bool)
+pub(crate) fn space(byte: u8) -> (r: bool)
     ensures
         r == spec_space(byte),
 {
@@ -1707,7 +1746,7 @@ fn wide_three(a: u8, b: u8, c: u8) -> (r: bool)
 }
 
 /// How many bytes the white space at `at` has that parts no words (CL-8).
-fn wide(text: &[u8], at: usize) -> (r: usize)
+pub(crate) fn wide(text: &[u8], at: usize) -> (r: usize)
     ensures
         r == spec_wide(text@, at as int),
 {
@@ -1777,7 +1816,7 @@ fn held(mentions: &[Mention], place: &mut usize, at: usize) -> (r: bool)
 }
 
 /// Whether the byte at `at` parts two words (CL-1).
-fn parts(text: &[u8], mentions: &[Mention], place: &mut usize, at: usize) -> (r: bool)
+pub(crate) fn parts(text: &[u8], mentions: &[Mention], place: &mut usize, at: usize) -> (r: bool)
     requires
         spec_apart(mentions@),
         spec_passed(mentions@, *old(place) as int, at as int),
@@ -1790,7 +1829,8 @@ fn parts(text: &[u8], mentions: &[Mention], place: &mut usize, at: usize) -> (r:
 }
 
 /// Where the next word from `from` on starts, or the text's end (CL-1).
-fn word_start(text: &[u8], mentions: &[Mention], place: &mut usize, from: usize) -> (at: usize)
+pub(crate) fn word_start(text: &[u8], mentions: &[Mention], place: &mut usize, from: usize) -> (at:
+    usize)
     requires
         spec_apart(mentions@),
         spec_passed(mentions@, *old(place) as int, from as int),
@@ -1823,7 +1863,8 @@ fn word_start(text: &[u8], mentions: &[Mention], place: &mut usize, from: usize)
 }
 
 /// Where the word that holds `from` ends (CL-1).
-fn word_end(text: &[u8], mentions: &[Mention], place: &mut usize, from: usize) -> (at: usize)
+pub(crate) fn word_end(text: &[u8], mentions: &[Mention], place: &mut usize, from: usize) -> (at:
+    usize)
     requires
         spec_apart(mentions@),
         spec_passed(mentions@, *old(place) as int, from as int),
@@ -1908,7 +1949,7 @@ fn char_end(text: &[u8], from: usize) -> (at: usize)
 
 /// The span from `start` up to `end` (CL-10). `place` is one the mentions
 /// before `start` lie before.
-fn span(mentions: &[Mention], place: usize, start: usize, end: usize) -> (r: Span)
+pub(crate) fn span(mentions: &[Mention], place: usize, start: usize, end: usize) -> (r: Span)
     requires
         spec_apart(mentions@),
         spec_passed(mentions@, place as int, start as int),
@@ -2147,7 +2188,7 @@ fn find_short(flags: &[Flag<'_>], byte: u8) -> (r: Option<usize>)
 }
 
 /// Whether a quotation starts at `at` (CL-5).
-fn quoted(text: &[u8], mentions: &[Mention], place: &mut usize, at: usize) -> (r: bool)
+pub(crate) fn quoted(text: &[u8], mentions: &[Mention], place: &mut usize, at: usize) -> (r: bool)
     requires
         spec_apart(mentions@),
         spec_passed(mentions@, *old(place) as int, at as int),
@@ -2184,9 +2225,13 @@ fn escapes(
 }
 
 /// Where a quotation that `mark` began ends (CL-5).
-fn close(text: &[u8], mentions: &[Mention], place: &mut usize, mark: u8, from: usize) -> (r: Option<
-    usize,
->)
+pub(crate) fn close(
+    text: &[u8],
+    mentions: &[Mention],
+    place: &mut usize,
+    mark: u8,
+    from: usize,
+) -> (r: Option<usize>)
     requires
         spec_apart(mentions@),
         spec_passed(mentions@, *old(place) as int, from as int),
@@ -2625,6 +2670,41 @@ fn is_argument(arguments: Arguments, first: u8) -> (r: bool)
     }
 }
 
+/// Whether the word that starts at `at` is `*` alone, as the first person
+/// (CL-6). `count` is how many arguments stand before it.
+fn everybody(
+    arguments: Arguments,
+    text: &[u8],
+    mentions: &[Mention],
+    place: usize,
+    count: usize,
+    at: usize,
+) -> (r: bool)
+    requires
+        spec_apart(mentions@),
+        spec_passed(mentions@, place as int, at as int),
+        at < text@.len(),
+        !spec_break(text@, mentions@, at as int),
+    ensures
+        r == spec_everybody(arguments, text@, mentions@, count as int, at as int),
+{
+    let mut ahead = place;
+    proof {
+        assert(text@.len() == text.len());
+        reveal_with_fuel(spec_word_end, 3);
+        if at + 1 < text@.len() {
+            lemma_word_end(text@, mentions@, at + 2);
+        }
+    }
+    matches!(arguments, Arguments::People { .. }) && takes_more(arguments, 0) && count == 0
+        && text[at] == b'*' && !held(mentions, &mut ahead, at) && (at + 1 == text.len() || parts(
+        text,
+        mentions,
+        &mut ahead,
+        at + 1,
+    ))
+}
+
 /// Whether a command that has `count` arguments takes one more (CL-6).
 fn takes_more(arguments: Arguments, count: usize) -> (r: bool)
     ensures
@@ -2709,7 +2789,14 @@ fn word_step(
                 Some(mistake) => Step::Wrong(mistake),
             };
         }
-        if is_argument(table.arguments, text[at]) {
+        if is_argument(table.arguments, text[at]) || everybody(
+            table.arguments,
+            text,
+            mentions,
+            place,
+            state.args.len(),
+            at,
+        ) {
             let word = word_span(text, mentions, &mut place, at);
             if !takes_more(table.arguments, state.args.len()) {
                 return Step::Wrong(Mistake { kind: MistakeKind::TooMany, span: word });
@@ -3202,8 +3289,9 @@ fn read_words(table: &Table<'_>, text: &[u8], from: usize, mentions: &[Mention])
 ///   word.
 /// - CL-5: a value that starts with a quotation mark goes on to the same
 ///   mark.
-/// - CL-6: flags stand anywhere among the arguments, until `--`, which ends
-///   both, or the message or the reason.
+/// - CL-6: an argument starts with the sign of its kind, or is `*` alone as the
+///   first person. Flags stand anywhere among the arguments, until `--`, which
+///   ends both, or the message or the reason.
 /// - CL-7: the message or the reason starts at the first word that is neither,
 ///   or behind `--`, and runs to the draft's end. A command without flags and
 ///   arguments that takes a message reads nothing else.
@@ -3440,7 +3528,8 @@ pub fn place_at(
         r.place matches Place::Argument { start } ==> from <= start < caret <= text@.len()
             && match table.arguments {
             Arguments::None => false,
-            Arguments::People { .. } => text@[start as int] == b'@',
+            Arguments::People { .. } => text@[start as int] == b'@' || text@[start as int] == b'*'
+                && caret == start + 1,
             Arguments::Rooms { .. } => text@[start as int] == b'#' || text@[start as int] == b'!',
         },
         r.place matches Place::Value { flag, start } ==> from < start <= caret <= text@.len()
@@ -3607,7 +3696,8 @@ pub fn matches_pattern(pattern: &[u8], id: &[u8]) -> (r: bool)
 }
 
 /// Says whether a pattern would match every user ID, however it is written:
-/// `*`, `**`, `@*`, `@*:*`, `*:*` and so on. Such a pattern is refused.
+/// `*`, `**`, `@*`, `@*:*`, `*:*` and so on. Such a pattern names everybody and
+/// is taken (D466); the words of the question say so.
 ///
 /// CL-18: it does exactly where it matches the two IDs `@x:y` and `@z:w`,
 /// which share nothing but the two signs. CL-20: no precondition and no panic.
@@ -3633,7 +3723,8 @@ pub fn names_everybody(pattern: &[u8]) -> (r: bool)
 /// mention names what the mention does.
 ///
 /// CL-22: a word that starts with `@` and holds a `*` is a pattern, also where
-/// it would be an old user ID; a whole user ID is one that
+/// it would be an old user ID, and so is exactly `*`, which stands for everybody
+/// (D466), though several `*` are none; a whole user ID is one that
 /// [`UserId::parse`](crate::ids::UserId::parse) takes; a whole room is one that
 /// [`RoomAlias::parse`](crate::ids::RoomAlias::parse) or
 /// [`RoomId::parse`](crate::ids::RoomId::parse) takes; and anything else is a
@@ -3642,16 +3733,18 @@ pub fn target(word: &str) -> (r: Target)
     ensures
         r == spec_target(encode_utf8(word@)),
         // CL-22. In plain terms.
-        r is Pattern <==> encode_utf8(word@).len() > 0 && encode_utf8(word@)[0] == b'@' && (exists|
-            i: int,
-        |
-            0 <= i < encode_utf8(word@).len() && #[trigger] encode_utf8(word@)[i] == b'*'),
+        r is Pattern <==> {
+            ||| encode_utf8(word@).len() > 0 && encode_utf8(word@)[0] == b'@' && (exists|i: int|
+                0 <= i < encode_utf8(word@).len() && #[trigger] encode_utf8(word@)[i] == b'*')
+            ||| encode_utf8(word@) == seq![b'*']
+        },
         r is User ==> user_id_acceptable(encode_utf8(word@)),
         r is Room <==> room_alias_ok(encode_utf8(word@)) || room_id_ok(encode_utf8(word@)),
         r is Bare ==> !user_id_acceptable(encode_utf8(word@)),
 {
     let bytes = word.as_bytes();
-    if !bytes.is_empty() && bytes[0] == b'@' && holds_star(bytes) {
+    if !bytes.is_empty() && bytes[0] == b'@' && holds_star(bytes) || bytes.len() == 1 && bytes[0]
+        == b'*' {
         Target::Pattern
     } else if UserId::parse(word).is_ok() {
         Target::User
@@ -3694,10 +3787,11 @@ pub proof fn lemma_cl1_every_word_moves_on(
 }
 
 /// CL-1, CL-6 and CL-10. The arguments in plain terms, without the reader:
-/// each starts with the sign its kind asks for, stands from the text's start or
-/// from behind white space up to white space or the draft's end, and holds
-/// white space only in a mention. They are apart and in the draft's order, no
-/// more than the table allows, and before the message or the reason.
+/// each starts with the sign its kind asks for, or is `*` alone and the first
+/// person; stands from the text's start or from behind white space up to white
+/// space or the draft's end; and holds white space only in a mention. They are
+/// apart and in the draft's order, no more than the table allows, and before
+/// the message or the reason.
 pub proof fn lemma_cl6_the_arguments_in_plain_terms(
     table: TableModel,
     text: Seq<u8>,
@@ -3714,8 +3808,11 @@ pub proof fn lemma_cl6_the_arguments_in_plain_terms(
                     &&& from <= arg.start < arg.end <= text.len()
                     &&& match table.arguments {
                         Arguments::None => false,
-                        Arguments::People { most, .. } => text[arg.start as int] == b'@' && (
-                        most matches Some(most) ==> reading.args.len() <= most),
+                        Arguments::People { most, .. } => (text[arg.start as int] == b'@' || i == 0
+                            && arg.end == arg.start + 1 && text[arg.start as int] == b'*'
+                            && !spec_covered(mentions, arg.start as int)) && (most matches Some(
+                            most,
+                        ) ==> reading.args.len() <= most),
                         Arguments::Rooms { most, .. } => (text[arg.start as int] == b'#'
                             || text[arg.start as int] == b'!') && (most matches Some(most)
                             ==> reading.args.len() <= most),
@@ -4552,6 +4649,84 @@ pub proof fn lemma_cl11_only_over_a_mention_list(
     lemma_fits(text.len() as int, mentions);
 }
 
+/// CL-6 and CL-8, for the values below: a command that has a last text and
+/// neither a flag nor an argument, as a bot's may (component 160).
+pub open(crate) spec fn spec_text_alone() -> TableModel {
+    TableModel {
+        flags: Seq::empty(),
+        arguments: Arguments::None,
+        follows: Follows::Reason { needed: false, flag: None },
+    }
+}
+
+/// CL-6 and CL-8, for the values below: nothing but a text, from `at` on.
+pub open(crate) spec fn spec_text_from(at: usize) -> Result<ReadingModel, Mistake> {
+    Ok(ReadingModel { flags: Seq::empty(), args: Seq::empty(), rest: Some(at) })
+}
+
+/// CL-6 and CL-8, in values, for a command without flags whose last text is a
+/// reason and no message: `--` still ends the flags, and what looks like one is
+/// refused unless it is quoted or stands behind `--`.
+pub proof fn lemma_cl8_no_flags_in_values()
+    ensures
+// `t`.
+
+        spec_read(spec_text_alone(), seq![b't'], 0, Seq::empty()) == spec_text_from(0),
+        // `-- t`.
+        spec_read(spec_text_alone(), seq![b'-', b'-', b' ', b't'], 0, Seq::empty())
+            == spec_text_from(3),
+        // `-- --a`.
+        spec_read(spec_text_alone(), seq![b'-', b'-', b' ', b'-', b'-', b'a'], 0, Seq::empty())
+            == spec_text_from(3),
+        // `t "--a"`.
+        spec_read(
+            spec_text_alone(),
+            seq![b't', b' ', b'"', b'-', b'-', b'a', b'"'],
+            0,
+            Seq::empty(),
+        ) == spec_text_from(0),
+        // `-5`.
+        spec_read(spec_text_alone(), seq![b'-', b'5'], 0, Seq::empty()) == spec_text_from(0),
+        // `t --a`.
+        spec_read(spec_text_alone(), seq![b't', b' ', b'-', b'-', b'a'], 0, Seq::empty()) == Err::<
+            ReadingModel,
+            Mistake,
+        >(Mistake { kind: MistakeKind::FlagInReason, span: spec_plain(2, 5) }),
+        // `--a`.
+        spec_read(spec_text_alone(), seq![b'-', b'-', b'a'], 0, Seq::empty()) == Err::<
+            ReadingModel,
+            Mistake,
+        >(Mistake { kind: MistakeKind::UnknownFlag, span: spec_plain(0, 3) }),
+{
+    assert(spec_read_whole(spec_text_alone(), seq![b't'], 0, Seq::empty()) == spec_text_from(0))
+        by (compute_only);
+    assert(spec_read_whole(spec_text_alone(), seq![b'-', b'-', b' ', b't'], 0, Seq::empty())
+        == spec_text_from(3)) by (compute_only);
+    assert(spec_read_whole(
+        spec_text_alone(),
+        seq![b'-', b'-', b' ', b'-', b'-', b'a'],
+        0,
+        Seq::empty(),
+    ) == spec_text_from(3)) by (compute_only);
+    assert(spec_read_whole(
+        spec_text_alone(),
+        seq![b't', b' ', b'"', b'-', b'-', b'a', b'"'],
+        0,
+        Seq::empty(),
+    ) == spec_text_from(0)) by (compute_only);
+    assert(spec_read_whole(spec_text_alone(), seq![b'-', b'5'], 0, Seq::empty()) == spec_text_from(
+        0,
+    )) by (compute_only);
+    assert(spec_read_whole(spec_text_alone(), seq![b't', b' ', b'-', b'-', b'a'], 0, Seq::empty())
+        == Err::<ReadingModel, Mistake>(
+        Mistake { kind: MistakeKind::FlagInReason, span: spec_plain(2, 5) },
+    )) by (compute_only);
+    assert(spec_read_whole(spec_text_alone(), seq![b'-', b'-', b'a'], 0, Seq::empty()) == Err::<
+        ReadingModel,
+        Mistake,
+    >(Mistake { kind: MistakeKind::UnknownFlag, span: spec_plain(0, 3) })) by (compute_only);
+}
+
 /// CL-12, in values: a quotation with an escaped mark, with an escaped
 /// backslash before its end, with a backslash that escapes nothing, an empty
 /// one, what is none, and spans that are no value.
@@ -4687,7 +4862,9 @@ pub proof fn lemma_cl14_completion_says_what_the_cut_draft_says(
 /// a mistake, at every caret in an argument and at its end the place is that
 /// argument, from the same first byte; in a value and at its end, that flag's
 /// value; and in the message or the reason, that. Only behind the first byte
-/// of a message or a reason that starts with `-` may a flag be offered.
+/// of a message or a reason that starts with `-` may a flag be offered, and only
+/// behind the first byte of one that starts with `*`, of a command that was
+/// given nobody, an argument: there `*` may still be everybody.
 pub proof fn lemma_cl14_what_runs_is_what_completed(
     table: TableModel,
     text: Seq<u8>,
@@ -4719,7 +4896,8 @@ pub proof fn lemma_cl14_what_runs_is_what_completed(
             &&& reading.rest matches Some(rest) ==> (rest < caret ==> place == (Place::Rest {
                 start: rest,
             }) || place == (Place::Flag { start: rest }) && caret == rest + 1 && text[rest as int]
-                == b'-')
+                == b'-' || place == (Place::Argument { start: rest }) && caret == rest + 1
+                && text[rest as int] == b'*' && reading.args.len() == 0)
         },
 {
     if spec_fits(text.len() as int, mentions) {
@@ -5089,6 +5267,35 @@ pub proof fn lemma_cl22_people_in_values()
 {
     lemma_short_name(seq![b'@', b'a', b':', b'b'], b'@');
     let pattern = seq![b'@', b'*', b':', b'b'];
+    let sign = seq![b'@'];
+    assert(sign[0] != b'*');
+}
+
+/// CL-22, in values: `*` is a pattern, and CL-18 says of whom: of everybody. A
+/// `*` beside anything else that does not start with `@` makes none, so `**`,
+/// `*:b` and `a*` are bare names, and a room is not found by one either.
+pub proof fn lemma_cl22_a_star_alone_in_values()
+    ensures
+// `*`.
+
+        spec_target(seq![b'*']) is Pattern,
+        spec_names_everybody(seq![b'*']),
+        // `**`.
+        spec_target(seq![b'*', b'*']) is Bare,
+        // `*:b`.
+        spec_target(seq![b'*', b':', b'b']) is Bare,
+        // `a*`.
+        spec_target(seq![b'a', b'*']) is Bare,
+        // `#*`.
+        spec_target(seq![b'#', b'*']) is Bare,
+{
+    lemma_cl18_everybody_in_values();
+    let other = seq![b'*', b':', b'b'];
+    assert(other[1] != b'*');
+    let bare = seq![b'a', b'*'];
+    assert(bare[0] != b'*');
+    let room = seq![b'#', b'*'];
+    assert(room[0] != b'*');
 }
 
 /// CL-22, in values: a whole address, a room ID with and without a server, a
@@ -5958,6 +6165,161 @@ pub proof fn lemma_cl6_arguments_in_values()
         0,
         Seq::empty(),
     ) == spec_slip(MistakeKind::NoPlace, 3, 5)) by (compute_only);
+}
+
+/// CL-6 and CL-7, in values: `*` as the first person, before and behind a flag
+/// and before somebody else (D466); and as text: behind somebody, behind
+/// `--`, as a part of a word, by a mention's name, and where the command takes
+/// no person.
+pub proof fn lemma_cl6_everybody_in_values()
+    ensures
+// `* --red`.
+
+        spec_said(spec_people(), spec_reason(), seq![b'*', b' ', b'-', b'-', b'r', b'e', b'd'])
+            == spec_got(seq![spec_bare(3)], seq![spec_plain(0, 1)], None),
+        // `--red *`.
+        spec_said(spec_people(), spec_reason(), seq![b'-', b'-', b'r', b'e', b'd', b' ', b'*'])
+            == spec_got(seq![spec_bare(3)], seq![spec_plain(6, 7)], None),
+        // `* @a`.
+        spec_said(spec_people(), spec_reason(), seq![b'*', b' ', b'@', b'a']) == spec_got(
+            Seq::empty(),
+            seq![spec_plain(0, 1), spec_plain(2, 4)],
+            None,
+        ),
+        // `@a:b * x`.
+        spec_said(
+            spec_people(),
+            spec_reason(),
+            seq![b'@', b'a', b':', b'b', b' ', b'*', b' ', b'x'],
+        ) == spec_got(Seq::empty(), seq![spec_plain(0, 4)], Some(5)),
+        // `* *`, of which the second starts the reason.
+        spec_said(spec_people(), spec_reason(), seq![b'*', b' ', b'*']) == spec_got(
+            Seq::empty(),
+            seq![spec_plain(0, 1)],
+            Some(2),
+        ),
+        // `-- *`.
+        spec_said(spec_people(), spec_reason(), seq![b'-', b'-', b' ', b'*']) == spec_got(
+            Seq::empty(),
+            Seq::empty(),
+            Some(3),
+        ),
+        // `** x`.
+        spec_said(spec_people(), spec_reason(), seq![b'*', b'*', b' ', b'x']) == spec_got(
+            Seq::empty(),
+            Seq::empty(),
+            Some(0),
+        ),
+        // `*:b`.
+        spec_said(spec_people(), spec_reason(), seq![b'*', b':', b'b']) == spec_got(
+            Seq::empty(),
+            Seq::empty(),
+            Some(0),
+        ),
+        // `@a *`, behind somebody, where nothing may follow.
+        spec_said(spec_people(), Follows::Nothing, seq![b'@', b'a', b' ', b'*']) == spec_slip(
+            MistakeKind::NoPlace,
+            3,
+            4,
+        ),
+        // `*`, for a command without arguments.
+        spec_said(Arguments::None, spec_message(), seq![b'*']) == spec_got(
+            Seq::empty(),
+            Seq::empty(),
+            Some(0),
+        ),
+        // `*`, for a command on rooms.
+        spec_said(Arguments::Rooms { least: 0, most: None }, Follows::Nothing, seq![b'*'])
+            == spec_slip(MistakeKind::NoPlace, 0, 1),
+        // `*`, for a command that takes no person.
+        spec_said(Arguments::People { least: 0, most: Some(0) }, spec_message(), seq![b'*'])
+            == spec_got(Seq::empty(), Seq::empty(), Some(0)),
+        // `*`, with a mention there.
+        spec_read(
+            spec_sample(spec_people(), spec_reason()),
+            seq![b'*'],
+            0,
+            seq![Mention { start: 0, end: 1 }],
+        ) == spec_got(Seq::empty(), Seq::empty(), Some(0)),
+{
+    assert(spec_read_whole(
+        spec_sample(spec_people(), spec_reason()),
+        seq![b'*', b' ', b'-', b'-', b'r', b'e', b'd'],
+        0,
+        Seq::empty(),
+    ) == spec_got(seq![spec_bare(3)], seq![spec_plain(0, 1)], None)) by (compute_only);
+    assert(spec_read_whole(
+        spec_sample(spec_people(), spec_reason()),
+        seq![b'-', b'-', b'r', b'e', b'd', b' ', b'*'],
+        0,
+        Seq::empty(),
+    ) == spec_got(seq![spec_bare(3)], seq![spec_plain(6, 7)], None)) by (compute_only);
+    assert(spec_read_whole(
+        spec_sample(spec_people(), spec_reason()),
+        seq![b'*', b' ', b'@', b'a'],
+        0,
+        Seq::empty(),
+    ) == spec_got(Seq::empty(), seq![spec_plain(0, 1), spec_plain(2, 4)], None)) by (compute_only);
+    assert(spec_read_whole(
+        spec_sample(spec_people(), spec_reason()),
+        seq![b'@', b'a', b':', b'b', b' ', b'*', b' ', b'x'],
+        0,
+        Seq::empty(),
+    ) == spec_got(Seq::empty(), seq![spec_plain(0, 4)], Some(5))) by (compute_only);
+    assert(spec_read_whole(
+        spec_sample(spec_people(), spec_reason()),
+        seq![b'*', b' ', b'*'],
+        0,
+        Seq::empty(),
+    ) == spec_got(Seq::empty(), seq![spec_plain(0, 1)], Some(2))) by (compute_only);
+    assert(spec_read_whole(
+        spec_sample(spec_people(), spec_reason()),
+        seq![b'-', b'-', b' ', b'*'],
+        0,
+        Seq::empty(),
+    ) == spec_got(Seq::empty(), Seq::empty(), Some(3))) by (compute_only);
+    assert(spec_read_whole(
+        spec_sample(spec_people(), spec_reason()),
+        seq![b'*', b'*', b' ', b'x'],
+        0,
+        Seq::empty(),
+    ) == spec_got(Seq::empty(), Seq::empty(), Some(0))) by (compute_only);
+    assert(spec_read_whole(
+        spec_sample(spec_people(), spec_reason()),
+        seq![b'*', b':', b'b'],
+        0,
+        Seq::empty(),
+    ) == spec_got(Seq::empty(), Seq::empty(), Some(0))) by (compute_only);
+    assert(spec_read_whole(
+        spec_sample(spec_people(), Follows::Nothing),
+        seq![b'@', b'a', b' ', b'*'],
+        0,
+        Seq::empty(),
+    ) == spec_slip(MistakeKind::NoPlace, 3, 4)) by (compute_only);
+    assert(spec_read_whole(
+        spec_sample(Arguments::None, spec_message()),
+        seq![b'*'],
+        0,
+        Seq::empty(),
+    ) == spec_got(Seq::empty(), Seq::empty(), Some(0))) by (compute_only);
+    assert(spec_read_whole(
+        spec_sample(Arguments::Rooms { least: 0, most: None }, Follows::Nothing),
+        seq![b'*'],
+        0,
+        Seq::empty(),
+    ) == spec_slip(MistakeKind::NoPlace, 0, 1)) by (compute_only);
+    assert(spec_read_whole(
+        spec_sample(Arguments::People { least: 0, most: Some(0) }, spec_message()),
+        seq![b'*'],
+        0,
+        Seq::empty(),
+    ) == spec_got(Seq::empty(), Seq::empty(), Some(0))) by (compute_only);
+    assert(spec_read_whole(
+        spec_sample(spec_people(), spec_reason()),
+        seq![b'*'],
+        0,
+        seq![Mention { start: 0, end: 1 }],
+    ) == spec_got(Seq::empty(), Seq::empty(), Some(0))) by (compute_only);
 }
 
 /// CL-6, in values: one argument too many, and the same behind `--`, where it
@@ -7115,6 +7477,58 @@ pub proof fn lemma_cl13_arguments_in_values()
         Seq::empty(),
         spec_reader(0),
     ) == (SpotModel { place: Place::Nothing, open: Seq::empty() })) by (compute_only);
+}
+
+/// CL-13, in values: behind `*` alone stands an argument, which the next byte
+/// may make the reason (CL-14); and behind somebody it is the reason's.
+pub proof fn lemma_cl13_everybody_in_values()
+    ensures
+// `*`, the caret at 1.
+
+        spec_shown(spec_people(), spec_reason(), seq![b'*'], 1) == (SpotModel {
+            place: Place::Argument { start: 0 },
+            open: Seq::empty(),
+        }),
+        // `*b`, the caret at 1.
+        spec_shown(spec_people(), spec_reason(), seq![b'*', b'b'], 1) == (SpotModel {
+            place: Place::Argument { start: 0 },
+            open: Seq::empty(),
+        }),
+        // `*b`, the caret at 2.
+        spec_shown(spec_people(), spec_reason(), seq![b'*', b'b'], 2) == (SpotModel {
+            place: Place::Rest { start: 0 },
+            open: Seq::empty(),
+        }),
+        // `@a *`, the caret at 4.
+        spec_shown(spec_people(), spec_reason(), seq![b'@', b'a', b' ', b'*'], 4) == (SpotModel {
+            place: Place::Rest { start: 3 },
+            open: Seq::empty(),
+        }),
+{
+    assert(spec_spot_on(
+        spec_sample(spec_people(), spec_reason()),
+        seq![b'*'].take(1),
+        Seq::empty(),
+        spec_reader(0),
+    ) == (SpotModel { place: Place::Argument { start: 0 }, open: Seq::empty() })) by (compute_only);
+    assert(spec_spot_on(
+        spec_sample(spec_people(), spec_reason()),
+        seq![b'*', b'b'].take(1),
+        Seq::empty(),
+        spec_reader(0),
+    ) == (SpotModel { place: Place::Argument { start: 0 }, open: Seq::empty() })) by (compute_only);
+    assert(spec_spot_on(
+        spec_sample(spec_people(), spec_reason()),
+        seq![b'*', b'b'].take(2),
+        Seq::empty(),
+        spec_reader(0),
+    ) == (SpotModel { place: Place::Rest { start: 0 }, open: Seq::empty() })) by (compute_only);
+    assert(spec_spot_on(
+        spec_sample(spec_people(), spec_reason()),
+        seq![b'@', b'a', b' ', b'*'].take(4),
+        Seq::empty(),
+        spec_reader(0),
+    ) == (SpotModel { place: Place::Rest { start: 3 }, open: Seq::empty() })) by (compute_only);
 }
 
 /// CL-13, in values: between two words, with the flags not given yet, and

@@ -22,14 +22,14 @@
 
 use gpui::{App, AsyncApp, BorrowAppContext as _};
 use kyubi_matrix::account::room_settings::{
-    RoomEdit, RoomEditKind, RoomLookup, RoomReportRequest, RoomRequest, RoomsGiven, RoomsLookup,
-    RoomsOwn, SpaceSetting, SpacesLookup,
+    RoomChange, RoomEdit, RoomEditKind, RoomLookup, RoomRefusal, RoomReportRequest, RoomRequest,
+    RoomsGiven, RoomsLookup, RoomsOwn, SpaceSetting, SpacesEdit, SpacesLookup,
 };
 use kyubi_matrix::storage::rooms::RoomsRead;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::rooms::RoomsText;
 use kyubi_settings::store::{Place, Settings};
-use kyubi_settings::write::{Edit, Target};
+use kyubi_settings::write::{Edit, Target, WriteError};
 use kyubi_ui::settings::{RoomReports, SettingsGlobal};
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
@@ -59,6 +59,12 @@ pub(crate) fn serve(mut requests: mpsc::UnboundedReceiver<RoomRequest>, cx: &mut
                 RoomRequest::Edit(edit) => {
                     if let Some(settings) = cx.try_global::<SettingsGlobal>() {
                         let text = edited(&settings.0, &edit);
+                        let _gone = edit.reply.send(text);
+                    }
+                }
+                RoomRequest::EditSpaces(edit) => {
+                    if let Some(settings) = cx.try_global::<SettingsGlobal>() {
+                        let text = edited_spaces(&settings.0, &edit);
                         let _gone = edit.reply.send(text);
                     }
                 }
@@ -115,7 +121,12 @@ fn in_spaces(settings: &Settings, lookup: &SpacesLookup) -> Vec<SpaceSetting> {
     settings
         .in_spaces(&lookup.account, &spaces, &lookup.graph, &lookup.key)
         .into_iter()
-        .map(|(own, applies)| SpaceSetting { own, applies })
+        .zip(&spaces)
+        .map(|((own, applies), (space, _))| SpaceSetting {
+            own,
+            applies,
+            beside: settings.beside_in_space(&lookup.account, space, &lookup.key),
+        })
         .collect()
 }
 
@@ -141,7 +152,9 @@ fn in_rooms(settings: &Settings, lookup: &RoomsLookup) -> Vec<Option<RoomsOwn>> 
 
 /// Gives the store an account's room settings. The one error, a schema
 /// missing from the build, leaves them not taken, which the actor is told by
-/// the dropped answer.
+/// the dropped answer. Old tables of rooms in the account's own settings are
+/// handed to the actor with the rest (D621); ones that cannot be moved apply
+/// from where they are.
 fn take(settings: &mut Settings, given: RoomsGiven) {
     let rooms = match given.rooms {
         RoomsRead::Missing => RoomsText::Missing,
@@ -149,13 +162,14 @@ fn take(settings: &mut Settings, given: RoomsGiven) {
         RoomsRead::Unread => RoomsText::Unread,
     };
     if settings.set_rooms(&given.account, rooms).is_ok() {
-        let _gone = given.taken.send(());
+        let more = settings.fold_rooms(&given.account).ok().flatten();
+        let _gone = given.taken.send(more.map(Zeroizing::new));
     }
 }
 
 /// The account's room settings with a change made to them, or why it is
-/// refused: a message that names no room and no value.
-fn edited(settings: &Settings, edit: &RoomEdit) -> Result<Zeroizing<String>, String> {
+/// refused.
+fn edited(settings: &Settings, edit: &RoomEdit) -> Result<Zeroizing<String>, RoomRefusal> {
     let account = edit.account.clone();
     let id = edit.room_id.to_string();
     let target = if edit.space {
@@ -165,24 +179,54 @@ fn edited(settings: &Settings, edit: &RoomEdit) -> Result<Zeroizing<String>, Str
     };
     let text = match &edit.kind {
         RoomEditKind::Clear => settings.clear_room(&edit.account, &target),
+        RoomEditKind::Text(typed) => {
+            let base = typed.base.as_ref().map(|base| base.as_str());
+            settings.accept_room_text(&edit.account, &target, &typed.typed, base)
+        }
         RoomEditKind::Change(changes) => {
-            let edits: Vec<Edit> = changes
-                .iter()
-                .map(|change| Edit {
-                    target: target.clone(),
-                    condition: None,
-                    key: change.key.clone(),
-                    op: match &change.value {
-                        Some(value) => EditOp::Set(value.clone()),
-                        None => EditOp::Remove,
-                    },
-                })
-                .collect();
+            let edits: Vec<Edit> = changes.iter().map(|c| of(&target, c)).collect();
             settings.edit_rooms(&edit.account, &edits)
         }
     };
-    text.map(Zeroizing::new)
-        .map_err(|refused| refused.to_string())
+    text.map(Zeroizing::new).map_err(refusal)
+}
+
+/// The account's room settings with changes made in several spaces, or why
+/// they are refused.
+fn edited_spaces(settings: &Settings, edit: &SpacesEdit) -> Result<Zeroizing<String>, RoomRefusal> {
+    let mut edits = Vec::new();
+    for (space, changes) in &edit.changes {
+        let target = Target::Space {
+            account: edit.account.clone(),
+            space: space.to_string(),
+        };
+        edits.extend(changes.iter().map(|change| of(&target, change)));
+    }
+    settings
+        .edit_rooms(&edit.account, &edits)
+        .map(Zeroizing::new)
+        .map_err(refusal)
+}
+
+/// Why the store refused a change, as the actor is told.
+fn refusal(refused: WriteError) -> RoomRefusal {
+    match refused {
+        WriteError::Conflict => RoomRefusal::Changed,
+        refused => RoomRefusal::Because(refused.to_string()),
+    }
+}
+
+/// A change of one setting of a room or a space, as the store takes it.
+fn of(target: &Target, change: &RoomChange) -> Edit {
+    Edit {
+        target: target.clone(),
+        condition: None,
+        key: change.key.clone(),
+        op: match &change.value {
+            Some(value) => EditOp::Set(value.clone()),
+            None => EditOp::Remove,
+        },
+    }
 }
 
 /// Gives the settings editor the report of a room's settings, which names no
@@ -206,8 +250,8 @@ fn report(request: &RoomReportRequest, cx: &mut App) -> Option<()> {
 mod tests {
     use kyubi_core::egress::NetworkPolicy;
     use kyubi_core::network::EnvFindings;
-    use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph};
-    use kyubi_matrix::account::room_settings::RoomChange;
+    use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph, System};
+    use kyubi_matrix::account::room_settings::TypedText;
     use kyubi_matrix::account::rows::RoomKey;
     use kyubi_settings::schema::FileFormat;
     use kyubi_settings::store::{AccountInfo, Options};
@@ -217,13 +261,18 @@ mod tests {
     use super::*;
 
     const ACCT: &str = "acct-00000000-0000-4000-8000-0000000000e1";
-    const KEY: &str = "privacy.receipts.public";
+    const KEY: &str = "privacy.typing.send";
 
     /// A store over a new directory, which knows the account.
     fn store(name: &str) -> (Settings, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("kyubi-{name}-{}", std::process::id()));
         let _clean = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("the config directory");
+        store_in(dir)
+    }
+
+    /// A store over what is in `dir`, which knows the account.
+    fn store_in(dir: std::path::PathBuf) -> (Settings, std::path::PathBuf) {
         let mut settings = Settings::load(Options {
             config: dir.clone(),
             machine_policy: None,
@@ -249,6 +298,7 @@ mod tests {
 
     fn facts() -> Facts {
         Facts {
+            os: System::Linux,
             direct: false,
             encrypted: true,
             join_rule: JoinRule::Invite,
@@ -335,6 +385,48 @@ mod tests {
         let _removed = std::fs::remove_dir_all(&dir);
     }
 
+    /// What a space's table holds beside a plain value is told too: a value
+    /// under a condition, and a part that could not be read.
+    #[test]
+    fn a_space_tells_what_else_its_table_holds() {
+        const KEEP_OUT: &str = "broadcast.keep_out";
+        let one = |table: &str| format!(r#"{{ "spaces": {{ "!one:example.org": {table} }} }}"#);
+        for (text, own, beside) in [
+            (one("{}"), None, vec![]),
+            (one(r#"{ "broadcast.keep_out": true }"#), Some(true), vec![]),
+            (one(r#"{ "broadcast.keep_out": "yes" }"#), None, vec![None]),
+            (one("7"), None, vec![None]),
+            (r#"{ "spaces": 7 }"#.to_owned(), None, vec![None]),
+            (
+                one(r#"{ "[encrypted]": { "broadcast.keep_out": true } }"#),
+                None,
+                vec![Some(json!(true))],
+            ),
+            (
+                one(r#"{ "[encrypted]": { "broadcast.keep_out": 7 } }"#),
+                None,
+                vec![None],
+            ),
+        ] {
+            let (mut settings, dir) = store("serve-beside");
+            give(&mut settings, RoomsRead::Text(text.clone().into()));
+            let (reply, _answer) = oneshot::channel();
+            let lookup = SpacesLookup {
+                account: ACCT.to_owned(),
+                spaces: vec![("!one:example.org".try_into().expect("a room ID"), facts())],
+                graph: SpaceGraph { rooms: Vec::new() },
+                key: KEEP_OUT.to_owned(),
+                reply,
+            };
+            let found = in_spaces(&settings, &lookup).remove(0);
+            assert_eq!(found.beside, beside, "{text}");
+            if beside.is_empty() {
+                assert_eq!(found.own, own.map(|own| json!(own)), "{text}");
+            }
+            let _removed = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     /// A change is made to the text the store holds and applies to its room
     /// once the actor gives it back; a lost file refuses it.
     #[test]
@@ -357,12 +449,74 @@ mod tests {
 
         let refused =
             edited(&settings, &to(Some(json!("!one:example.org")))).expect_err("no boolean");
+        let RoomRefusal::Because(refused) = refused else {
+            panic!("nothing was changed meanwhile");
+        };
         assert!(
             !refused.contains("example.org"),
             "names no value: {refused}"
         );
+        // A typed text replaces the one it started from, and no other.
+        let typed = |typed: &str, base: &str| RoomEdit {
+            kind: RoomEditKind::Text(TypedText {
+                typed: Zeroizing::new(typed.to_owned()),
+                base: Some(Zeroizing::new(base.to_owned())),
+            }),
+            ..to(None)
+        };
+        let target = Target::Room {
+            account: to(None).account,
+            room: to(None).room_id.to_string(),
+        };
+        let base = settings.draft(&target).expect("a draft").text;
+        edited(&settings, &typed("{}", &base)).expect("unchanged");
+        let changed = edited(&settings, &typed("{}", "{ /* older */ }"));
+        assert_eq!(changed, Err(RoomRefusal::Changed));
         give(&mut settings, RoomsRead::Unread);
         edited(&settings, &to(Some(json!(true)))).expect_err("lost");
+        let _removed = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Old tables of rooms in the account's own settings are handed over to
+    /// be sealed, and go once that is done. A typed text takes the place of
+    /// a room's settings, and one with a mistake is refused.
+    #[test]
+    fn old_tables_and_typed_texts_are_taken() {
+        let (settings, dir) = store("serve-texts");
+        drop(settings);
+        let folder = dir.join("accounts").join(ACCT);
+        std::fs::create_dir_all(&folder).expect("the old directory");
+        let old = format!(r#"{{ "rooms": {{ "!one:example.org": {{ "{KEY}": true }} }} }}"#);
+        std::fs::write(folder.join("settings.jsonc"), old).expect("the old file");
+        let (mut settings, dir) = store_in(dir);
+        let more = |settings: &mut Settings, rooms| {
+            let (taken, mut answer) = oneshot::channel();
+            let account = ACCT.to_owned();
+            let given = RoomsGiven {
+                account,
+                rooms,
+                taken,
+            };
+            take(settings, given);
+            answer.try_recv().expect("the store took them")
+        };
+        let text = more(&mut settings, RoomsRead::Missing).expect("a text to seal");
+        assert_eq!(look(&settings, "!one:example.org"), Some(json!(true)));
+        assert!(more(&mut settings, RoomsRead::Text(text)).is_none());
+        assert_eq!(look(&settings, "!one:example.org"), Some(json!(true)));
+
+        let typed = |typed: &str| RoomEdit {
+            kind: RoomEditKind::Text(TypedText {
+                typed: Zeroizing::new(typed.to_owned()),
+                base: None,
+            }),
+            ..to(None)
+        };
+        let text = edited(&settings, &typed("{ /* mine */ }")).expect("taken");
+        assert!(text.contains("mine"));
+        more(&mut settings, RoomsRead::Text(text));
+        assert_eq!(look(&settings, "!one:example.org"), Some(json!(false)));
+        edited(&settings, &typed("{")).expect_err("a mistake");
         let _removed = std::fs::remove_dir_all(&dir);
     }
 

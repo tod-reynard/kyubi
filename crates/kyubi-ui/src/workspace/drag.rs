@@ -34,7 +34,7 @@ use super::{Workspace, node_name};
 use crate::actions::Towards;
 use crate::actions::panel::{Drop, Place, What};
 use crate::emoji::faces::EmojiFaces as _;
-use crate::theme::{RADIUS_OVERLAY, Tokens, scaled};
+use crate::theme::{OUTLINE, PILL, RADIUS_OVERLAY, Tokens, scaled, spaced};
 use crate::views::ViewKind;
 
 /// How opaque what is being dragged stays where it came from.
@@ -55,12 +55,22 @@ pub(super) struct Dragging {
 }
 
 /// What follows the pointer.
-struct Ghost {
+pub(super) struct Ghost {
     title: SharedString,
     tokens: Tokens,
     /// Where in its source the drag began, which GPUI keeps under the
     /// pointer.
     offset: Point<Pixels>,
+}
+
+impl Ghost {
+    pub(super) const fn new(title: SharedString, tokens: Tokens, offset: Point<Pixels>) -> Self {
+        Self {
+            title,
+            tokens,
+            offset,
+        }
+    }
 }
 
 impl Render for Ghost {
@@ -73,16 +83,16 @@ impl Render for Ghost {
             .child(
                 div()
                     .px(scaled(10.))
-                    .py(scaled(4.))
+                    .py(spaced(4.))
                     .max_w(scaled(240.))
                     .truncate()
                     .rounded(RADIUS_OVERLAY)
-                    .border_1()
+                    .border(OUTLINE)
                     .border_color(t.accent)
                     .bg(t.overlay)
                     .text_color(t.text)
                     .text_size(scaled(12.5))
-                    .font_family(crate::assets::SANS)
+                    .font_family(crate::theme::fonts::interface())
                     .emoji_faces()
                     .child(crate::emoji::text(self.title.clone())),
             )
@@ -161,9 +171,13 @@ impl Workspace {
 
     /// Forgets the last drag once GPUI has ended it. Each frame starts so.
     pub(super) fn settle_drag(&mut self, cx: &App) {
-        if !cx.has_active_drag() && self.drag.what.is_some() {
+        if cx.has_active_drag() {
+            return;
+        }
+        if self.drag.what.is_some() {
             self.drag = DragUi::default();
         }
+        self.poll_dialogs.settle_drag();
     }
 
     /// Lets `source` be dragged as `what`, named `title`, and fades it
@@ -180,11 +194,7 @@ impl Workspace {
             .on_drag(Dragging { what, title }, move |dragging, offset, _, cx| {
                 let title = dragging.title.clone();
                 let tokens = tokens.clone();
-                cx.new(|_| Ghost {
-                    title,
-                    tokens,
-                    offset,
-                })
+                cx.new(|_| Ghost::new(title, tokens, offset))
             })
             .when(self.drag.what == Some(what), |d| d.opacity(SOURCE_OPACITY))
     }
@@ -192,6 +202,7 @@ impl Workspace {
     /// The handlers of the whole window: what is being dragged, and letting
     /// go of it.
     pub(super) fn drag_root(root: Stateful<Div>, cx: &Context<'_, Self>) -> Stateful<Div> {
+        let root = Self::rail_root(root, cx);
         root.on_drag_move(cx.listener(|this, event: &DragMoveEvent<Dragging>, _, cx| {
             let dragging = event.drag(cx);
             if this.drag.what != Some(dragging.what) {
@@ -447,8 +458,8 @@ impl Workspace {
         };
         let pill = div()
             .px(scaled(11.))
-            .py(scaled(4.))
-            .rounded_full()
+            .py(spaced(4.))
+            .rounded(PILL)
             .bg(colour)
             .text_color(t.on_accent)
             .text_size(scaled(11.4))
