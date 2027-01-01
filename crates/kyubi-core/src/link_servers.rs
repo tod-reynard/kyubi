@@ -4,7 +4,7 @@
 //! to join through (D1320).
 //!
 //! Component 221 of [verification.md](../../../docs/verification.md),
-//! properties VS-1 to VS-8. The shell lists the servers it knows of in the
+//! properties VS-1 to VS-10. The shell lists the servers it knows of in the
 //! room, each with what the room itself and its members say of it, and asks
 //! [`choose`]. Where the answer says that more should be known first, it
 //! reads the whole member list and asks again.
@@ -588,6 +588,53 @@ pub fn choose(servers: &[Server], complete: bool, own: OwnServer) -> (choice: Ch
         asks: matches!(own, OwnServer::Ask) && !none && only_own,
         unsure: !complete && (unmet || (only_own && (none || !matches!(own, OwnServer::Allow)))),
         servers: chosen,
+    }
+}
+
+/// Says whether a link in a message may name a room by its main address, which
+/// is on a server of `whose`.
+///
+/// - VS-9: it may, but for an address on a server of the user's own where the
+///   setting is `never`. The address is the same for everybody.
+/// - VS-8: the function has no precondition and never panics.
+pub fn by_address(whose: Whose, own: OwnServer) -> (may: bool)
+    ensures
+        may <==> (own is Never ==> whose is Others),
+        // VS-9 in literal terms.
+        whose is Others ==> may,
+        !(own is Never) ==> may,
+        whose is Asked && own is Never ==> !may,
+        whose is User && own is Never ==> !may,
+{
+    match (whose, own) {
+        (Whose::Others, _) | (_, OwnServer::Ask | OwnServer::Allow) => true,
+        (Whose::User | Whose::Asked, OwnServer::Never) => false,
+    }
+}
+
+/// The servers that a link in a message names, which asks nobody. `another` is
+/// whether an account may send it that isn't the one that was asked.
+///
+/// - VS-10: those of the choice, but none where the user would have to agree
+///   and another account may be the sender. Who sends a message names their
+///   own server with it, and no other account's.
+/// - VS-8: the function has no precondition and never panics.
+pub fn in_message(choice: Choice, another: bool) -> (servers: Vec<usize>)
+    ensures
+        servers@ == if choice.asks && another {
+            Seq::empty()
+        } else {
+            choice.servers@
+        },
+        // VS-10 in literal terms.
+        choice.asks && another ==> servers.len() == 0,
+        !another ==> servers@ == choice.servers@,
+        !choice.asks ==> servers@ == choice.servers@,
+{
+    if choice.asks && another {
+        Vec::new()
+    } else {
+        choice.servers
     }
 }
 

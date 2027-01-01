@@ -78,7 +78,7 @@ use matrix_sdk_ui::timeline::{Timeline, TimelineItem};
 use tokio::sync::oneshot;
 
 use super::history_share::OwnJoins;
-use super::link_servers::Reading;
+use super::link_servers::Purpose;
 use super::moderation::{Failure, Sent, Stop, Tries, failure, once, patiently};
 use super::notify::ProfileIds;
 use super::quiet::Shown;
@@ -349,16 +349,17 @@ impl std::fmt::Debug for Permalink {
     }
 }
 
-/// Which servers a link names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Which servers a link names. Of several links the greatest counts: one that
+/// has to be asked for is asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Through {
     /// Servers that say nothing of the user, or that the user lets links name.
     Servers,
+    /// None: it opens only for those who are in the room.
+    Nobody,
     /// The user's own alone: there is no other, and the user is asked before
     /// the link is copied.
     OwnOnly,
-    /// None: it opens only for those who are in the room.
-    Nobody,
 }
 
 /// What a permalink command answers.
@@ -1350,7 +1351,7 @@ pub async fn permalink(
     let sdk_room = client.get_room(&room_id).ok_or(PermalinkError::NotOpen)?;
     let named = keys
         .link_servers()
-        .of_room(&sdk_room, Reading::Asking)
+        .of_room(&sdk_room, Purpose::Copied)
         .await
         .map_err(|_unread| PermalinkError::Route)?;
     Ok(Permalink {

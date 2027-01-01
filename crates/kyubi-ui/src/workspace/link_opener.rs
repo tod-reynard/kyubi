@@ -198,7 +198,8 @@ const NAMES_OWN: &str =
     "Not copied: the link names your own homeserver. Copy it again from the room to agree";
 
 /// What a link without a server is good for, after it was copied.
-const NO_SERVER: &str = "It names no server, so it opens only for those in the room";
+const NO_SERVER: &str =
+    "It names no server to join through, so it opens only for those in the room";
 
 /// What the status line says of a join or a chat the user agreed to, done
 /// when they were elsewhere.

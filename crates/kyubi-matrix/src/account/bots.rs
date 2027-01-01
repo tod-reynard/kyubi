@@ -52,7 +52,7 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, Busy, SendError};
 use super::buttons::Pressed;
 use super::image_packs::label;
-use super::link_servers::Reading;
+use super::link_servers::Purpose;
 use super::previews::locked;
 use super::rows::{Keys, RoomKey, SendFailure, UserKey};
 use super::send_as::{SendAs, Target};
@@ -580,7 +580,7 @@ async fn route(client: &Client, keys: &Keys, room: &RoomId) -> Vec<String> {
     let Some(room) = client.get_room(room) else {
         return Vec::new();
     };
-    let named = keys.link_servers().of_room(&room, Reading::Stored).await;
+    let named = keys.link_servers().of_room(&room, Purpose::Sent).await;
     let servers = named.unwrap_or_default().servers;
     servers.iter().map(ToString::to_string).collect()
 }

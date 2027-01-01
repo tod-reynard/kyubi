@@ -3928,7 +3928,7 @@ sent. *Built (2026-12-13):* `shift-y` (`timeline::CopyPermalink`, in
 `Timeline && !Input`) copies the selected row's `matrix.to` permalink,
 which the panel's account writes through the core's `of_event` and
 `format_matrix_to` (ID-13, ID-14) from the room ID, the event ID and the
-servers that the core chooses (VS-1 to VS-8,
+servers that the core chooses (VS-1 to VS-10,
 [D1320](architecture.md#decision-records), since 2027-01-01), each
 identifier read first by the core's parser. Those are servers of the
 room's addresses and of its other members, never the homeserver of one

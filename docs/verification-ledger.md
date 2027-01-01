@@ -89285,7 +89285,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   a new component, VS-1 to VS-8, for
   [D1320](architecture.md#decision-records), in a new module,
   `kyubi-core::link_servers` (`choose`). Specified and proved: all of
-  them. Specification and bodies are in one commit.
+  them. VS-9 (`by_address`) and VS-10 (`in_message`) came later that
+  day, after the `shell-reviewer` (`claude-opus-5-6`) found that the
+  shell decided both, and wrongly: 27 items verified with them, on the
+  first run. Specification and bodies are in one commit.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -89298,7 +89301,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   spec and code come from one mind.
 
 - **Size**: `link_servers.rs` has about 970 lines, documentation
-  included: seven exec functions, twelve specification functions and six
+  included: nine exec functions, twelve specification functions and six
   lemmas.
 
 - **Effort**: one session, with the module alone in a file outside the

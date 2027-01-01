@@ -368,7 +368,7 @@ attempt, successful or not, is recorded in
 | 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
-| 221 | Which servers a link names | `kyubi-core::link_servers` | VS-1 to VS-8 | A link names at most three servers that can let somebody in: those of the room's addresses first, then that of its most powerful member and those with the most; one of the user's own only where the room's address is on it, where the user allows it, or alone and after a question; and where it names another, nothing about the user's own changes it ([D1320](architecture.md#decision-records)) |
+| 221 | Which servers a link names | `kyubi-core::link_servers` | VS-1 to VS-10 | A link names at most three servers that can let somebody in: those of the room's addresses first, then that of its most powerful member and those with the most; one of the user's own only where the room's address is on it, where the user allows it, or alone and after a question; and where it names another, nothing about the user's own changes it ([D1320](architecture.md#decision-records)) |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -57211,6 +57211,8 @@ pub enum Whose { Others, User, Asked }
 pub struct Server { address: Option<u32>, power: i64, people: u32, whose: Whose, open: bool }
 pub struct Choice { servers: Vec<usize>, asks: bool, unsure: bool }
 pub fn choose(servers: &[Server], complete: bool, own: OwnServer) -> Choice;
+pub fn by_address(whose: Whose, own: OwnServer) -> bool;
+pub fn in_message(choice: Choice, another: bool) -> Vec<usize>;
 ```
 
 **What the shell supplies.**
@@ -57231,8 +57233,12 @@ pub fn choose(servers: &[Server], complete: bool, own: OwnServer) -> Choice;
   it has stands.
 - `own` is `links.own_server` for the room, and `Ask` where that can't
   be read.
-- A link that is copied waits for the user's yes where `asks` is set.
-  One that goes into the account's own message does not.
+- A link that is copied waits for the user's yes where `asks` is set; of
+  several that are copied at once, where it is set for one. A link in a
+  message goes through `in_message`, with `another` for a message to
+  several rooms.
+- For a room's entry in a space `own` is always `Ask`, and the entry
+  does not wait for a yes.
 
 **Properties** (**proposed**):
 
@@ -57265,7 +57271,17 @@ pub fn choose(servers: &[Server], complete: bool, own: OwnServer) -> Choice;
   link names a server on which nobody is known, or nothing but the
   user's own servers was found; under `allow`, where nothing was. Second
   statement: the literal clause.
-- VS-8. Totality. The function has no precondition and never panics.
+- VS-8. Totality. The functions have no precondition and never panic.
+- VS-9. `by_address`: a link in a message may name a room by its main
+  address, but for one on a server of the user's own under `never`.
+  Second statement: the four literal clauses.
+- VS-10. `in_message`: a link in a message names the servers of the
+  choice. Where the user would have had to agree, and an account may
+  send the message that isn't the one that was asked, it names none.
+  Second statement: the three literal clauses.
+
+VS-9 and VS-10 came on 2027-01-01 from the review of the shell, which
+had decided both by itself, and wrongly.
 
 **Readings chosen**, where D1320 is silent:
 

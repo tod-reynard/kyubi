@@ -11,19 +11,19 @@
 //! `kyubi_core::link_servers::choose` (component 221), which takes the room's
 //! addresses first and leaves the user's own servers out. All of it is read
 //! from the store, but for the member list, which the account's homeserver is
-//! asked for where the core wants it and the link is one that is copied.
+//! asked for where the core wants it and the link is not one in a message.
 //!
 //! Server names are identifiers: nothing here logs one.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use kyubi_core::link_servers::{Choice, OwnServer, Server, Whose, choose};
+use kyubi_core::link_servers::{Choice, OwnServer, Server, Whose, by_address, choose, in_message};
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
 use matrix_sdk::ruma::events::SyncStateEvent;
 use matrix_sdk::ruma::events::room::server_acl::RoomServerAclEventContent;
-use matrix_sdk::ruma::{OwnedServerName, ServerName};
+use matrix_sdk::ruma::{OwnedServerName, RoomAliasId, ServerName, UserId};
 use matrix_sdk::{Room, RoomMemberships, RoomState};
 
 use super::members::{Power, power};
@@ -50,14 +50,21 @@ struct Told {
     users: Option<ProfileUsers>,
 }
 
-/// Where the servers of a room are read from.
+/// What the servers of a room are for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Reading {
-    /// The store alone: for a link in a message the user sends, which must
-    /// not wait for a homeserver.
-    Stored,
-    /// The homeserver too, where the store knows too little.
-    Asking,
+pub(super) enum Purpose {
+    /// A link that is copied, for which the user can be asked. The homeserver
+    /// is asked who is in the room where the store knows too little.
+    Copied,
+    /// A message of this account. It doesn't wait for a homeserver.
+    Sent,
+    /// A message that any account may send (D236). Nor does this.
+    SentByAny,
+    /// The entry of a room in a space, or of a space in a room, which others
+    /// join through for years. It names a server always, since Matrix takes
+    /// one without for no entry, and the homeserver is asked as for a link that
+    /// is copied.
+    Listed,
 }
 
 /// The servers a link names.
@@ -95,24 +102,57 @@ impl LinkServers {
     /// # Errors
     ///
     /// The store could not give the room's members or its server ACL.
-    pub(super) async fn of_room(&self, room: &Room, reading: Reading) -> matrix_sdk::Result<Named> {
-        let own = self.own_server(room).await;
+    pub(super) async fn of_room(&self, room: &Room, purpose: Purpose) -> matrix_sdk::Result<Named> {
+        let own = match purpose {
+            Purpose::Listed => OwnServer::Ask,
+            Purpose::Copied | Purpose::Sent | Purpose::SentByAny => self.own_server(room).await,
+        };
         let (names, mut choice) = self.choose(room, own).await?;
-        if !(choice.unsure && reading == Reading::Asking) {
-            return Ok(named(names, &choice));
+        match purpose {
+            Purpose::Sent | Purpose::SentByAny => {
+                let servers = in_message(choice, purpose == Purpose::SentByAny);
+                return Ok(Named {
+                    servers: picked(&names, &servers),
+                    asks: false,
+                });
+            }
+            Purpose::Copied | Purpose::Listed if !choice.unsure => {
+                return Ok(named(&names, &choice));
+            }
+            Purpose::Copied | Purpose::Listed => {}
         }
         match tokio::time::timeout(MEMBERS_LIMIT, room.sync_members()).await {
             Ok(Ok(())) => {
                 let names;
                 (names, choice) = self.choose(room, own).await?;
-                Ok(named(names, &choice))
+                Ok(named(&names, &choice))
             }
             // The core's answer over what is known stands.
             Ok(Err(error)) => {
                 fault::failed("link_members", &error);
-                Ok(named(names, &choice))
+                Ok(named(&names, &choice))
             }
-            Err(_late) => Ok(named(names, &choice)),
+            Err(_late) => Ok(named(&names, &choice)),
+        }
+    }
+
+    /// Whether a link in a message may name `room` by its address `alias`.
+    pub(super) async fn by_address(&self, room: &Room, alias: &RoomAliasId) -> bool {
+        let whose = self.whose(room.own_user_id(), alias.server_name());
+        by_address(whose, self.own_server(room).await)
+    }
+
+    /// Whose the server `name` is, where `asked` is the account that is asked.
+    fn whose(&self, asked: &UserId, name: &ServerName) -> Whose {
+        if name == asked.server_name() {
+            return Whose::Asked;
+        }
+        let users = self.told().users;
+        let users = users.map(|users| users.read_every()).unwrap_or_default();
+        if users.iter().any(|user| user.server_name() == name) {
+            Whose::User
+        } else {
+            Whose::Others
         }
     }
 
@@ -166,17 +206,8 @@ impl LinkServers {
             let server = at(&mut servers, asked.server_name());
             server.people = server.people.saturating_add(1);
         }
-        let users = self.told().users;
-        let users = users.map(|users| users.read_every()).unwrap_or_default();
-        let users: BTreeSet<&ServerName> = users.iter().map(|user| user.server_name()).collect();
         for (name, server) in &mut servers {
-            server.whose = if name == asked.server_name() {
-                Whose::Asked
-            } else if users.contains(&**name) {
-                Whose::User
-            } else {
-                Whose::Others
-            };
+            server.whose = self.whose(asked, name);
             server.open =
                 !name.is_ip_literal() && acl.as_ref().is_none_or(|acl| acl.is_allowed(name));
         }
@@ -198,12 +229,17 @@ fn at<'a>(servers: &'a mut BTreeMap<OwnedServerName, Server>, name: &ServerName)
 }
 
 /// What `choice` picked of `names`.
-fn named(names: Vec<OwnedServerName>, choice: &Choice) -> Named {
-    let servers = choice.servers.iter();
+fn named(names: &[OwnedServerName], choice: &Choice) -> Named {
     Named {
-        servers: servers.filter_map(|&at| names.get(at).cloned()).collect(),
+        servers: picked(names, &choice.servers),
         asks: choice.asks,
     }
+}
+
+/// The names at `places`.
+fn picked(names: &[OwnedServerName], places: &[usize]) -> Vec<OwnedServerName> {
+    let places = places.iter();
+    places.filter_map(|&at| names.get(at).cloned()).collect()
 }
 
 /// The room's server ACL, if it has one that can be read, as matrix-sdk's
@@ -220,3 +256,7 @@ async fn acl(room: &Room) -> matrix_sdk::Result<Option<RoomServerAclEventContent
             SyncOrStrippedState::Stripped(event) => Some(event.content),
         }))
 }
+
+#[cfg(test)]
+#[path = "link_servers_tests.rs"]
+mod tests;

@@ -532,7 +532,9 @@ fn a_permalink_with_the_users_own_server_asks_first(cx: &mut TestAppContext) {
     assert_eq!(held(&mut window).as_deref(), Some(PERMALINK));
     assert_eq!(
         status(&workspace, &mut window).as_deref(),
-        Some("Permalink copied. It names no server, so it opens only for those in the room")
+        Some(
+            "Permalink copied. It names no server to join through, so it opens only for those in the room"
+        )
     );
 }
 

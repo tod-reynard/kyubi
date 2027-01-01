@@ -22023,8 +22023,10 @@ addresses (`m.room.canonical_alias`), each on a server that knows it.
   server without one is not named.
 - **Then the members' servers**, as the specification recommends,
   without those of the user's own accounts, of every profile of this
-  Kyubi. At most three servers in all, none that the room shuts out or
-  that is an IP address.
+  Kyubi. An account whose user ID Kyubi can't read, as of a locked one,
+  counts as somebody else's, as it does when somebody is invited
+  ([Q258](open-questions.md#for-the-user) (2)). At most three servers in
+  all, none that the room shuts out or that is an IP address.
 - **Where the user's own servers are all there is**, Kyubi says so
   before it copies. The link then names what the room's addresses name,
   or else only the server of the account whose panel it is. Before it
@@ -22039,11 +22041,19 @@ addresses (`m.room.canonical_alias`), each on a server that knows it.
   mentioned and in what a bot is told, name servers by the same rule.
   They ask nothing where only the user's own are left: who sends the
   message names their server already, and the room's address the others.
-  Under `never` they name none (**proposed**).
-- **Not changed**: the `via` of a room that the user lists in a space,
-  which everybody in the space joins through for years and which carries
-  its sender's name; and the servers a request to the account's own
-  homeserver names, to join a room again for example.
+  A message to several rooms can go out through another account than the
+  one that writes its links, so then such a link names none. Under
+  `never` no message names a server of the user's own, also not by the
+  room's main address (**proposed**).
+- **A room's entry in a space** (its `via`) goes by the same rule, since
+  it stands there for years. It never names the server of another of the
+  user's accounts unless the room's address does. Where nobody else is
+  there it names the sender's server without a question and whatever the
+  setting says: the event carries its sender's name, and Matrix takes an
+  entry without a server for none.
+- **Not changed**: the servers that a request to the account's own
+  homeserver names, to join a room again for example. They go to nobody
+  else, and the servers that are then asked are in the room.
 
 The core chooses: `kyubi_core::link_servers` (component 221).
 

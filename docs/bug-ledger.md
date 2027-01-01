@@ -18745,7 +18745,8 @@ found is answered under I or V, which would have come before it.
 
 - **Found by**: the owner, in the installed build.
 - **Where**: `kyubi_matrix::account::links` (`permalink`), unverified
-  shell, and the links in sent messages (`mentions.rs`, `bots.rs`).
+  shell, the links in sent messages (`mentions.rs`, `bots.rs`) and the
+  `via` of a room in a space (`space_edits.rs`).
 - **What goes wrong**: the servers a link names came from matrix-sdk's
   `Room::route`, which chooses among the members the store holds. A room
   whose members were never asked for holds the user's own and those who

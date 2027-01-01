@@ -394,11 +394,12 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let of = answers.len();
             let mut links = Vec::with_capacity(of);
-            // They are links to one room, so what is true of one is of all.
+            // They are links to one room, but the members can come between two
+            // of them.
             let mut through = Through::Servers;
             for answer in answers {
                 if let Ok(Ok(link)) = answer.await {
-                    through = link.through;
+                    through = through.max(link.through);
                     links.push(link.link);
                 }
             }
