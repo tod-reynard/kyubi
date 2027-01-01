@@ -126,6 +126,7 @@ impl Workspace {
             || self.links.panel.is_some()
             || self.viewer.is_some()
             || self.quiet.dialog.is_some()
+            || self.freeze_reports.is_some()
             || self.room_picker.is_some()
             || self.layout_list.is_some()
             || self.broadcasts.takes_keys()
@@ -153,6 +154,7 @@ impl Workspace {
             || self.edits.is_asking(panel)
             || self.emoji_picker.is_some()
             || self.quiet.dialog.is_some()
+            || self.freeze_reports.is_some()
     }
 
     /// An element without size that has the mouse's side buttons go back and

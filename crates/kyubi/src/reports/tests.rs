@@ -318,7 +318,7 @@ fn a_report_reads_as_text() {
         .filter_map(|line| serde_json::from_str(line).ok())
         .collect();
     assert_eq!(known.len(), 6);
-    let report = file::report("a".to_owned(), &known, &LogEnd::NotClosed).expect("a report");
+    let report = file::report("a".to_owned(), &known, LogEnd::NotClosed).expect("a report");
     assert_eq!(report.kind, ReportKind::Freeze { seconds: None });
     assert_eq!(report.at_ms, Some(1_767_225_605_000));
     let expected = "Kyubi did not respond

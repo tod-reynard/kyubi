@@ -210,13 +210,13 @@ pub(super) fn read(path: &Path, name: String, key: &LogKey) -> Report {
         lines.extend(some.filter_map(|line| serde_json::from_str::<Line>(line).ok()));
     });
     match end {
-        Ok(end) => report(name.clone(), &lines, &end).unwrap_or_else(|| unreadable(name)),
+        Ok(end) => report(name.clone(), &lines, end).unwrap_or_else(|| unreadable(name)),
         Err(_) => unreadable(name),
     }
 }
 
 /// What `lines` say, if they are a report's.
-pub(super) fn report(name: String, lines: &[Line], end: &LogEnd) -> Option<Report> {
+pub(super) fn report(name: String, lines: &[Line], end: LogEnd) -> Option<Report> {
     let (first, rest) = lines.split_first()?;
     let mut text = String::new();
     let (kind, about) = match first {
@@ -273,42 +273,40 @@ pub(super) fn report(name: String, lines: &[Line], end: &LogEnd) -> Option<Repor
 fn head(text: &mut String, first: &Line, rest: &[Line], about: &About) {
     let when = time(about.at_ms, "%Y-%m-%d %H:%M:%S UTC");
     // Writing to a `String` does not fail.
-    let _written = match first {
-        Line::Panic {
-            file,
-            line,
-            message,
-            ..
-        } => {
-            let message = message
-                .as_deref()
-                .unwrap_or("left out, because it may quote something private");
-            write!(
-                text,
-                "A part of Kyubi failed\nWhen: {when}\nWhere: {file}:{line}\nMessage: {message}\n"
-            )
-        }
-        _ => {
-            let over = rest.iter().find_map(|line| match line {
-                Line::Over { ms } => Some(*ms),
-                _ => None,
-            });
-            let last = rest.iter().filter_map(|line| match line {
-                Line::Stack { after_ms, .. } | Line::NoStack { after_ms, .. } => Some(*after_ms),
-                _ => None,
-            });
-            let long = match over {
-                Some(ms) => format!("at least {} seconds", ms / 1000),
-                None => format!(
-                    "at least {} seconds; then Kyubi ended, or was ended, without answering",
-                    last.max().unwrap_or(0) / 1000
-                ),
-            };
-            write!(
-                text,
-                "Kyubi did not respond\nWhen it was noticed: {when}\nHow long: {long}\n"
-            )
-        }
+    let _written = if let Line::Panic {
+        file,
+        line,
+        message,
+        ..
+    } = first
+    {
+        let message = message
+            .as_deref()
+            .unwrap_or("left out, because it may quote something private");
+        write!(
+            text,
+            "A part of Kyubi failed\nWhen: {when}\nWhere: {file}:{line}\nMessage: {message}\n"
+        )
+    } else {
+        let over = rest.iter().find_map(|line| match line {
+            Line::Over { ms } => Some(*ms),
+            _ => None,
+        });
+        let last = rest.iter().filter_map(|line| match line {
+            Line::Stack { after_ms, .. } | Line::NoStack { after_ms, .. } => Some(*after_ms),
+            _ => None,
+        });
+        let long = match over {
+            Some(ms) => format!("at least {} seconds", ms / 1000),
+            None => format!(
+                "at least {} seconds; then Kyubi ended, or was ended, without answering",
+                last.max().unwrap_or(0) / 1000
+            ),
+        };
+        write!(
+            text,
+            "Kyubi did not respond\nWhen it was noticed: {when}\nHow long: {long}\n"
+        )
     };
     let _written = writeln!(
         text,

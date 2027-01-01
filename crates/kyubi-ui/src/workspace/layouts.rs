@@ -354,6 +354,7 @@ impl Workspace {
         self.keep_create_join(&none);
         self.log.forget_panels();
         self.quiet.dialog = None;
+        self.freeze_reports = None;
         // Its entries act on a row or a panel by number.
         self.menu = None;
         self.data_revision += 1;

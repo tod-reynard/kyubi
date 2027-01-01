@@ -143,6 +143,8 @@ pub mod actions {
         [
             /// Put focus in the log filter.
             FocusFilter,
+            /// Show the reports of freezes and crashes, or put them away.
+            OpenReports,
             /// Clear the log filter and go back to the records.
             ClearFilter,
             /// Keep the log filter and go back to the records.
@@ -1775,6 +1777,7 @@ impl Workspace {
                         Box::new(actions::CopySelectedRedacted),
                     ))
                     .child(button("fields", "Fields", Box::new(actions::ToggleDetail)))
+                    .child(button("reports", "Reports", Box::new(actions::OpenReports)))
                     .child(self.log_more_button(p, &id)),
             )
             .when_some(state.directives.as_ref(), |d, field| {
