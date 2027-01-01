@@ -204,28 +204,28 @@ fn measure(cx: &mut TestAppContext, name: &str, scale: &Scale) {
         snap.spaces, snap.rooms, snap.people
     );
 
-    let mut steps = Vec::new();
+    // Here the background's work runs on the same thread, so the two parts of
+    // a moving frame are taken by hand.
+    let (mut held, mut behind) = (Vec::new(), Vec::new());
     for _ in 0..30 {
         let at = Instant::now();
-        cx.executor().advance_clock(Duration::from_millis(33));
+        let taken = ws.update(cx, |ws, cx| ws.step_network_map_by_hand(cx));
         cx.run_until_parked();
-        steps.push(at.elapsed());
+        let Some(steps) = taken else { break };
+        held.push(at.elapsed().saturating_sub(steps));
+        behind.push(steps);
     }
-    steps.sort();
-    println!(
-        "   one moving frame            median {:?}, worst {:?}",
-        steps[15], steps[29]
-    );
-
-    let mut redraws = Vec::new();
-    for _ in 0..10 {
-        let at = Instant::now();
-        ws.update(cx, |ws, cx| ws.notify_network_canvas(cx));
-        cx.run_until_parked();
-        redraws.push(at.elapsed());
+    for (what, times) in [
+        ("held by a moving frame ", &mut held),
+        ("its steps, elsewhere   ", &mut behind),
+    ] {
+        times.sort();
+        println!(
+            "   {what}     median {:?}, worst {:?}",
+            times.get(times.len() / 2),
+            times.last()
+        );
     }
-    redraws.sort();
-    println!("   drawing it again            median {:?}", redraws[5]);
     println!(
         "   memory while open           {} MB, at most {} MB",
         memory("VmRSS:"),

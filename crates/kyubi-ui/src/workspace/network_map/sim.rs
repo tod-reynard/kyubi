@@ -50,6 +50,9 @@ const CHANGED_LEAST: f32 = 0.05;
 /// Steps at once while the map is hot. Nobody can follow the nodes then, so
 /// those steps aren't drawn.
 const HOT_STEPS: u32 = 40;
+/// Nodes moved between two frames while the map is hot, so that a large map
+/// shows what it is at several times a second.
+const HOT_NODES: usize = 200_000;
 /// Steps at once after a user's change that should end at rest unseen
 /// (reduced motion).
 const STEPS_TO_REST: u32 = 200;
@@ -653,14 +656,14 @@ impl Simulation {
             layout.set_radius(at, node.radius);
         }
         self.warmed = false;
+        let at_once =
+            |moved: usize| u32::try_from(moved / self.nodes.len().max(1)).unwrap_or(u32::MAX);
         let steps = if to_rest {
             STEPS_TO_REST
         } else if self.alpha > 0.35 {
-            HOT_STEPS
+            at_once(HOT_NODES).clamp(8, HOT_STEPS)
         } else if self.alpha > 0.1 && self.alpha_target <= ALPHA_MIN {
-            u32::try_from(WARM_NODES / self.nodes.len().max(1))
-                .unwrap_or(u32::MAX)
-                .clamp(2, 12)
+            at_once(WARM_NODES).clamp(2, 12)
         } else {
             2
         };
