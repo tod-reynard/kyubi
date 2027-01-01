@@ -11,7 +11,7 @@
 //! gone soon after nothing has: it is quiet (BT-16). It is not kept over a
 //! restart, since the fetching keeps its own place, and the user's pause.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use gpui::{BorrowAppContext as _, Context};
 use kyubi_core::tasks::{Item, Phase, on_list};
@@ -25,6 +25,7 @@ use serde_json::Value;
 use super::super::Workspace;
 use super::super::labels::moment;
 use super::super::status::StatusLine;
+use super::super::zoom::held_by;
 use super::{About, Task, TasksUi, What};
 use crate::settings::SettingsGlobal;
 
@@ -43,6 +44,10 @@ pub(in crate::workspace) struct Fetching {
     /// Whether the user has just paused it, or gone on, and the account has
     /// not said yet that it does: what it said before that is out of date.
     asked: Option<bool>,
+    /// The rooms that were finished and have more to fetch again, and since
+    /// when nothing is missing there: they are for the next task (section 138
+    /// of verification.md).
+    again: BTreeMap<RoomKey, u64>,
 }
 
 impl Fetching {
@@ -73,12 +78,21 @@ impl TasksUi {
         })
     }
 
-    /// Takes the fetching of account `account` off the list, and forgets
-    /// what was asked of it.
-    pub(super) fn drop_fetching(&mut self, account: usize) {
-        self.given_up.remove(&account);
+    /// Takes the fetching of account `account` off the list; whether it was
+    /// there.
+    fn drop_fetching(&mut self, account: usize) -> bool {
+        let before = self.list.len();
         self.list
             .retain(|task| task.account != Some(account) || !matches!(task.what, What::Fetch(_)));
+        self.list.len() != before
+    }
+
+    /// The actor of account `account` has ended, or the account is removed:
+    /// its fetching leaves the list, and what was asked of it is forgotten.
+    /// Whether it was there.
+    pub(super) fn fetching_gone(&mut self, account: usize) -> bool {
+        self.cancels.remove(&account);
+        self.drop_fetching(account)
     }
 }
 
@@ -91,19 +105,23 @@ impl Workspace {
         now: HistoryNow,
         cx: &mut Context<'_, Self>,
     ) {
-        let HistoryNow { stands, rooms } = now;
-        match stands {
-            // Nothing was chosen, or nothing is known yet.
-            HistoryStands::Unknown | HistoryStands::Unasked => {
-                self.tasks.drop_fetching(account);
-                return self.tasks_moved(cx);
-            }
-            // The account has heard of a cancel.
-            HistoryStands::Done | HistoryStands::Trimmed => {
-                self.tasks.given_up.remove(&account);
-            }
-            _ if self.tasks.given_up.contains(&account) => return,
-            _ => {}
+        let HistoryNow {
+            stands,
+            rooms,
+            cancels,
+        } = now;
+        if self
+            .tasks
+            .cancels
+            .get(&account)
+            .is_some_and(|sent| cancels < *sent)
+        {
+            return;
+        }
+        // Nothing was chosen, or nothing is known yet.
+        if matches!(stands, HistoryStands::Unknown | HistoryStands::Unasked) {
+            self.tasks.drop_fetching(account);
+            return self.tasks_moved(cx);
         }
         let since: Vec<(RoomKey, u64)> = rooms
             .iter()
@@ -112,21 +130,54 @@ impl Workspace {
                 _ => None,
             })
             .collect();
-        let Some(id) = self.fetching_goes_on(account, &since, cx) else {
+        // Where all is done nothing is fetched, whatever is missing.
+        let done = matches!(stands, HistoryStands::Done | HistoryStands::Trimmed);
+        let Some(id) = self.fetching_goes_on(account, &since, done, cx) else {
             return;
         };
         self.fetching_stands(account, stands);
         self.fetching_ended(account, &rooms);
         self.task_moved(id, cx);
+        if !done {
+            self.fetch_again(account, id, cx);
+        }
+    }
+
+    /// Once task `id`, which fetched for account `account`, is over, begins
+    /// another with the rooms that were finished in it and have more to fetch
+    /// again.
+    fn fetch_again(&mut self, account: usize, id: u64, cx: &mut Context<'_, Self>) {
+        let Some(task) = self.tasks.task_mut(id).filter(|task| task.over.is_some()) else {
+            return;
+        };
+        let What::Fetch(fetching) = &mut task.what else {
+            return;
+        };
+        let (stands, asked) = (fetching.stands, fetching.asked);
+        let again: Vec<(RoomKey, u64)> = std::mem::take(&mut fetching.again).into_iter().collect();
+        let Some(id) = self.fetching_goes_on(account, &again, false, cx) else {
+            return;
+        };
+        if let Some(task) = self.tasks.fetching(account)
+            && let What::Fetch(fetching) = &mut task.what
+        {
+            fetching.asked = asked;
+            if asked == Some(true) {
+                let _taken = task.work.hold();
+            }
+        }
+        self.fetching_stands(account, stands);
+        self.task_moved(id, cx);
     }
 
     /// The fetching task of account `account` with the rooms `since`, which
-    /// have more to fetch; a new one where none goes on. None where nothing is
-    /// to be fetched.
+    /// have more to fetch; a new one where none goes on, unless all is `done`.
+    /// None where nothing is to be fetched.
     fn fetching_goes_on(
         &mut self,
         account: usize,
         since: &[(RoomKey, u64)],
+        done: bool,
         cx: &mut Context<'_, Self>,
     ) -> Option<u64> {
         let about = |(room, ms): &(RoomKey, u64)| About::Fetched {
@@ -134,28 +185,32 @@ impl Workspace {
             since_ms: *ms,
         };
         if let Some(task) = self.tasks.fetching(account) {
-            let mut had: HashMap<RoomKey, &mut u64> = task
-                .steps
-                .iter_mut()
-                .filter_map(|step| match &mut step.about {
-                    About::Fetched { room, since_ms } => Some((*room, since_ms)),
-                    _ => None,
-                })
-                .collect();
+            let mut had: HashMap<RoomKey, (bool, &mut u64)> = HashMap::new();
+            for (at, step) in task.steps.iter_mut().enumerate() {
+                if let About::Fetched { room, since_ms } = &mut step.about {
+                    let finished = task.work.item(at) == Some(Item::Done);
+                    had.insert(*room, (finished, since_ms));
+                }
+            }
+            let mut again = Vec::new();
             let mut new = Vec::new();
             for room in since {
                 match had.get_mut(&room.0) {
-                    Some(since_ms) => **since_ms = room.1,
+                    Some((true, _)) => again.push(*room),
+                    Some((false, since_ms)) => **since_ms = room.1,
                     None => new.push(about(room)),
                 }
             }
             drop(had);
+            if let What::Fetch(fetching) = &mut task.what {
+                fetching.again.extend(again);
+            }
             if new.is_empty() || task.work.more(new.len()) {
                 task.steps.extend(new.into_iter().map(super::Step::of));
             }
             return Some(task.id);
         }
-        if since.is_empty() {
+        if since.is_empty() || done {
             return None;
         }
         self.tasks.drop_fetching(account);
@@ -202,6 +257,9 @@ impl Workspace {
                 Some((*room, why))
             })
             .collect();
+        if let What::Fetch(fetching) = &mut task.what {
+            fetching.again.retain(|room, _| !ended.contains_key(room));
+        }
         for (at, step) in task.steps.iter_mut().enumerate() {
             if let About::Fetched { room, .. } = &step.about
                 && let Some(why) = ended.get(room)
@@ -226,7 +284,7 @@ impl Workspace {
         } else {
             HistoryCommand::GoOn
         };
-        self.ask_history(account, command);
+        let _taken = self.ask_history(account, command);
     }
 
     /// The user cancelled task `id`, which fetches: the account keeps what it
@@ -241,8 +299,10 @@ impl Workspace {
         for at in 0..task.steps.len() {
             let _was_waiting = task.work.hear(at, Item::NotSent);
         }
-        self.tasks.given_up.insert(account);
-        self.ask_history(account, HistoryCommand::Cancel);
+        if self.ask_history(account, HistoryCommand::Cancel) {
+            let sent = self.tasks.cancels.entry(account).or_default();
+            *sent = sent.saturating_add(1);
+        }
         self.status = Some(match self.keep_only_what_arrives(account, cx) {
             Ok(()) => CANCELLED.into(),
             Err(why) => StatusLine::failed(format!(
@@ -252,11 +312,11 @@ impl Workspace {
         });
     }
 
-    fn ask_history(&self, account: usize, command: HistoryCommand) {
-        if let Some(model) = self.accounts.get(account) {
-            // An actor that has ended fetches nothing.
-            let _sent = model.handle.command(Command::History(command));
-        }
+    /// Whether the account's actor was still there to take it. One that has
+    /// ended fetches nothing.
+    fn ask_history(&self, account: usize, command: HistoryCommand) -> bool {
+        let model = self.accounts.get(account);
+        model.is_some_and(|m| m.handle.command(Command::History(command)).is_ok())
     }
 
     /// Sets account `account` to fetch nothing old.
@@ -265,10 +325,16 @@ impl Workspace {
         account: usize,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), String> {
-        let acct = self.accounts.get(account).map(|m| m.acct.to_string());
-        let (Some(acct), true) = (acct, cx.has_global::<SettingsGlobal>()) else {
+        let of = self.accounts.get(account);
+        let of = of.map(|model| (model.acct.to_string(), model.profile.clone()));
+        let (Some((acct, profile)), true) = (of, cx.has_global::<SettingsGlobal>()) else {
             return Err("there are no settings to write".to_owned());
         };
+        // It would change nothing. The account holds to the cancel by itself.
+        let holder = held_by(&cx.global::<SettingsGlobal>().0, &profile, HISTORY.0);
+        if let Some(holder) = holder {
+            return Err(format!("{holder} holds it"));
+        }
         let edit = Edit {
             target: Target::Account(acct),
             condition: None,

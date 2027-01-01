@@ -335,6 +335,7 @@ fn the_fetching_is_said_and_leads_to_the_tasks(cx: &mut TestAppContext) {
         let now = HistoryNow {
             stands,
             rooms: Vec::new(),
+            cancels: 0,
         };
         workspace.update(cx, |ws, cx| {
             ws.account_event(account, AccountEvent::History(now), cx);
@@ -366,6 +367,7 @@ fn the_fetching_is_said_and_leads_to_the_tasks(cx: &mut TestAppContext) {
         let now = HistoryNow {
             stands: HistoryStands::Fetches,
             rooms: vec![(RoomKey(1), RoomHistory::Since(1_741_953_600_000))],
+            cancels: 0,
         };
         workspace.update(cx, |ws, cx| {
             ws.account_event(account, AccountEvent::History(now), cx);

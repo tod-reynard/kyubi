@@ -43384,7 +43384,9 @@ does not prove:
   on. When it answers that they were not taken, the shell keeps no line
   for them in that task. After a cancel nothing old is fetched of them
   (D683). When the task was over because all was fetched, they begin a
-  task of their own, by the next point.
+  task of their own, by the next point. A room that was `Done` in a task
+  and has more to fetch again is kept beside it, and is among the rooms
+  of the next one.
 - **A pause and a cancel of the fetching outlive its task** (D683), and
   a `Work` does not know of the one before. The shell keeps both with
   the search's index as soon as `hold`, `go_on` or `end` was taken, and

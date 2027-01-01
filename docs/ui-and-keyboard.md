@@ -2480,11 +2480,18 @@ all of them, whose steps are the rooms. Built 2026-12-26 in
   and says how far back it is.
 - **What holds it up** is on the task's line: "Waits for the
   connection", or "The space for old messages is used up".
-- **A pause** holds at once, and over a restart.
+- **A pause** holds at once, and over a restart, also where Kyubi quits
+  before the request on its way has its answer. Going on waits up to
+  thirty seconds, drawn at random, before the first request, since "Go
+  on with all" may reach several accounts.
 - **A cancel** takes the task off the list, keeps what was fetched, and
   sets `search.history` of the account to `arriving`. The status line
-  says so, or that the setting could not be written. The cancel holds
-  then too, over restarts, until that setting is changed.
+  says so, or that the setting could not be written, as where a policy
+  or the command line holds it. The cancel holds then too, over
+  restarts, until that setting is changed.
+- **A room that is finished and has more to fetch again**, as after a
+  sync that left messages out, comes in the next task, which begins when
+  this one is over.
 - **It is gone from the list** once every room is finished or the
   account has stopped. Nothing is said of either.
 - **From another view** `Workspace::fetching_task` names the listed task

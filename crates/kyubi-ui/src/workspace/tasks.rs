@@ -560,12 +560,12 @@ pub(super) struct TasksUi {
     /// Draws a countdown or a time again while it is on screen.
     tick: Option<gpui::Task<()>>,
     /// What was said last of a task that ended.
-    said: SharedString,
+    pub(super) said: SharedString,
     again: bool,
     keeping: Keeping,
-    /// The accounts whose fetching the user cancelled and that have not said
-    /// yet that they heard of it: what they say before that is out of date.
-    given_up: BTreeSet<usize>,
+    /// How many cancels of its fetching each account's actor was sent: what
+    /// it says before it has heard of them all is out of date.
+    cancels: HashMap<usize, u32>,
 }
 
 /// A clock's time in milliseconds.
@@ -589,7 +589,7 @@ impl TasksUi {
             said: SharedString::default(),
             again: false,
             keeping: Keeping::default(),
-            given_up: BTreeSet::new(),
+            cancels: HashMap::new(),
         }
     }
 
@@ -689,7 +689,7 @@ impl TasksUi {
 
     /// Forgets the tasks of a removed account, and the names of its rooms.
     pub(super) fn forget_account(&mut self, account: usize) {
-        self.drop_fetching(account);
+        let _fetched = self.fetching_gone(account);
         self.list.retain(|task| {
             let stays = task.account != Some(account);
             // Its actor may go on for a while: the account moves elsewhere.
@@ -1131,6 +1131,9 @@ impl Workspace {
     /// not come. A paused one has none, and must not go on at the next actor
     /// (D682). Images that loaded there do not come any more.
     pub(super) fn actor_gone(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        // It goes on by itself when the account is back, and nothing is said
+        // of it, paused or not (D683).
+        let fetched = self.tasks.fetching_gone(account);
         let paused = |task: &&Task| task.account == Some(account) && task.phase() == Phase::Held;
         let paused: Vec<u64> = self
             .tasks
@@ -1144,10 +1147,11 @@ impl Workspace {
         }
         self.previews_let_go(account, cx);
         self.forget_network_map_account(account, false, cx);
-        // It goes on by itself when the account is back, and nothing is said
-        // of it (D683).
-        self.tasks.drop_fetching(account);
-        self.refresh_tasks(cx);
+        if fetched {
+            self.tasks_moved(cx);
+        } else {
+            self.refresh_tasks(cx);
+        }
     }
 
     /// Whether task `id` was cut off.
