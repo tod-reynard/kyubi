@@ -3561,13 +3561,20 @@ fn nav_entry<'a>(snapshot: &'a Value, account: &str, room: &str) -> Option<&'a V
 }
 
 /// What a room entry's label says of its marks, from the snapshot's
-/// `unread` and `mentions` (`labels::marks_text`, D501).
+/// `unread`, `count` and `mentions` (`labels::marks_text`, D1145).
 fn badge_text(entry: &Value) -> String {
-    match entry["mentions"].as_u64().unwrap_or_default() {
-        0 if entry["unread"] != true => "nothing unread".to_owned(),
-        0 => "unread".to_owned(),
+    let number = |of: &str| entry[of].as_u64().unwrap_or_default();
+    let (count, mentions) = (number("count"), number("mentions"));
+    let mentioned = match mentions {
         1 => "1 mention".to_owned(),
-        mentions => format!("{mentions} mentions"),
+        _ => format!("{mentions} mentions"),
+    };
+    match (count > mentions, mentions) {
+        (true, 0) => format!("{count} unread"),
+        (true, _) => format!("{count} unread, {mentioned}"),
+        (false, 0) if entry["unread"] == true => "unread".to_owned(),
+        (false, 0) => "nothing unread".to_owned(),
+        (false, _) => mentioned,
     }
 }
 

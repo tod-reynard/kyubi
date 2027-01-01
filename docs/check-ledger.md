@@ -11704,3 +11704,33 @@ Backfilled on 2026-12-19 (issue 2).
   cancelled after an hour without an end and left no log; the same tests
   took 10 minutes when started again, so nothing is known to be wrong.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2027-01-01, a desktop test holds the old label of a room, slip
+
+- **Check**: `gui-linux` of `ci-e2e.yml` and `gui-windows` of
+  `ci-windows.yml`, runs 53005966453, 53005966653, 53161821215 and
+  53161821132, on master.
+- **Change under test**: numbers that follow the room's level (D1145).
+- **What failed**:
+  `with_the_notifier_the_content_levels_and_do_not_disturb_hold_and_labels_read`
+  makes a room's label from the snapshot by the rule before D1145, and
+  waited for "unread" where it reads "4 unread".
+- **Cause**: the search for tests that hold the old rule left out
+  `kyubi-e2e`, whose runs no landing waits for. The notice after the
+  landing came before those runs had ended.
+- **Bug**: none.
+- **Follow-up**: the test goes by the count too.
+- **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-31, `a_space_invitation_shares_the_history_of_its_rooms` timed out once, open
+
+- **Check**: `e2e` of `ci-e2e.yml`, run 53005966453, on master.
+- **Change under test**: the same, which doesn't touch the sharing of
+  history.
+- **What failed**: "timed out waiting for the second room to be read",
+  after 161 seconds, as the last of 59 tests.
+- **Cause**: not found. It passed on the next master, run 53161821215.
+- **Bug**: none known.
+- **Follow-up**: none yet. If it comes back, look at what the second
+  room waits for.
+- **Model**: Claude Opus 5.6 in T3 Code.
