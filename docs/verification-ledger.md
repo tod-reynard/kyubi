@@ -72793,6 +72793,120 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2027-01-01, Parts a theme takes from others, not verified
+
+- **Component and properties**:
+  [199. Parts a theme takes from others](verification.md#199-parts-a-theme-takes-from-others),
+  in `kyubi-core::theme_parts`, a new module and a new component.
+  Attempted: TX-1 to TX-8 (what a theme says, where a take stands, what
+  comes along and how far, the whole order, what is told, no take at
+  all, no harm and no loss, totality). Specified and frozen; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-specifier, a subagent
+  (Claude Code harness, in a cloud container). The auditor and the
+  prover are separate agents.
+- **Size**: one file, `theme_parts.rs`: three types, one constant, one
+  public function with a stub body, 19 specification functions and five
+  lemmas with empty bodies. `theme_lookup.rs` is unchanged.
+- **Effort**: one session, with Verus in the container. The first run
+  did not compile: a name bound by `matches` before `&&` does not reach
+  past `==>`. After that the module type-checked: 6 verified and 6
+  errors, the stub and the five lemmas, all expected; about four minutes
+  a run on a shared machine. Clippy with warnings denied passed.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: TX-1 `spec_is_givers`, by way of
+  `spec_decides`, and
+  `lemma_tx2_a_take_stands_after_the_theme_that_says_it`; TX-2 the
+  clause with `spec_laid_out`, and the same lemma; TX-3
+  `spec_is_givers`, `lemma_tx3_a_theme_brings_its_own_take_along` and
+  `lemma_tx3_eight_takes_and_no_more`; TX-4 the clause with
+  `spec_laid_out`, the clause on the first theme, the one on Kyubi's
+  own, and `lemma_tx3_a_theme_brings_its_own_take_along`; TX-5
+  `spec_is_take` and `spec_is_givers`; TX-6 is itself written with
+  TV-4's clause and the chains of the answer alone; TX-7 the two clauses
+  on places, the one on `contains`, and the two lemmas `lemma_tx7_..`;
+  TX-8 the signature.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Misreadings (M), each applied to the specification function and
+  the body together, and slips in the body (S):
+  - TX-1. M: an empty text says nothing, so the next theme's word counts
+    (`spec_word` answers `None` for it): `spec_is_givers`, and the
+    second order of `lemma_tx2_..`. M: the last theme of the chain that
+    says anything counts: `spec_is_givers`, and the third order of the
+    same lemma. M: an empty text is looked up like an ID (drop
+    `id.len() > 0` in `spec_taken`): `spec_is_givers`, and TX-6's clause
+    that no take is told. S: only the first theme of the chain is asked.
+    S: `says` is read one place off.
+  - TX-2. M: what is taken comes after the whole chain: the clause with
+    `spec_laid_out`, and `lemma_tx2_..`. M: it comes before the theme
+    that says it: the same, and the clause on the first theme. M: it
+    takes the place of the rest of the chain: the clause on `contains`.
+    S: the theme that says the take is left out of the first piece of
+    its chain.
+  - TX-3. M: a theme taken from does not bring its own take (one take at
+    most): `spec_is_givers`, and the first order of
+    `lemma_tx3_a_theme_brings_..`. M: nine takes, and M: seven
+    (`MAX_TAKES`): `lemma_tx3_eight_takes_and_no_more`, and for nine the
+    literal 8 of `spec_is_givers`. M: past the eighth take nothing
+    counts, not even the chain: the clause with `spec_laid_out`, and the
+    lemma of eight. S: the takes of the setting's theme and of the
+    chosen one are counted together.
+  - TX-4. M: the chosen theme comes before the setting's: the clause on
+    the first theme, and the clause with `spec_laid_out`. M: with a
+    setting, what the chosen theme says does not count: `spec_is_givers`
+    for the chosen one, and the second order of
+    `lemma_tx3_a_theme_brings_..`. M: the setting's theme brings nothing
+    along: `spec_is_givers` for `from`, and the same order. S: Kyubi's
+    own is added though it is there already. S: it is not added when its
+    place is 0.
+  - TX-5. M: a take that leads to no theme is not told:
+    `spec_is_givers`, by which the takes end only where nobody is said.
+    S: `by` is the first theme of the chain and not the one that says
+    the take. S: the takes stand innermost first. S: the takes of `from`
+    and `chosen` change places.
+  - TX-6. M: "nobody" ends the chain, so that what the theme extends
+    does not count (`chain.take(after)` in the arm without a take):
+    TX-6's clause, and the second order of `lemma_tx2_..`. S: the order
+    of a part without takes leaves out the chain of `from`.
+  - TX-7. M: a take to a theme that came up already is not followed:
+    `spec_is_givers`, and `lemma_tx7_two_that_take_from_each_other`. M:
+    a theme counts where it comes last (another function in the place of
+    `spec_first_times`): the clause on the first theme, and both lemmas
+    `lemma_tx7_..`. S: a theme that says a take is added without asking
+    whether it is there.
+  - TX-8. S: `says` is read at a place without asking how long it is.
+- **Second check**: none yet; an open item of [TODO.md](../TODO.md)
+  ("The property test of the parts a theme takes from others"), for
+  neither Verus role (D77).
+- **Human help**: none. The shape of the answer is the session's that
+  builds the feature; the specifier gave each of the two outer themes
+  its own list of takes, so that the takes can be said one by one.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier held it against D1210, D880, D881 and
+  D885, and read the caller, `kyubi-ui`'s `theme/library.rs`, which
+  calls `part_order` until the proof is done. A stub that answers
+  nothing fails the contract, and so does an answer that is always
+  `part_order`'s, by `spec_is_givers`. A scratch model in Python, not
+  committed, with 60,000 random lists of up to nine themes, short and
+  long lists of what they say, and both kinds of rings, found the two
+  statements of the order equal, TX-6, the first theme, what the order
+  holds and the rule on a theme that takes from itself as stated; and it
+  gave every order in the lemmas, from lists of themes that meet their
+  premises. The verus-auditor's audit (D89) is due before the proof. Not
+  reviewed by a person. The component is not on the high-stakes list: it
+  decides how the window looks. Security marks take no colour from it
+  (D885), and a font that a theme brings is still asked about (D1006).
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body and the lemmas, the prover's; and what
+  section 199 lists under "Not proved".
+- **Notes**: the lemmas take the chains they speak of as premises, since
+  `spec_chain` is closed outside `theme_lookup`, whose own lemmas say
+  what a chain is.
+
 ### 2026-12-23, Background tasks, not verified
 
 - **Component and properties**:
