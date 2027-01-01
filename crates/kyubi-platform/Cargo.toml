@@ -16,7 +16,14 @@ workspace = true
 name = "it"
 path = "tests/it/main.rs"
 
+[features]
+# Where a thread is in the program, for the reports of freezes and crashes
+# (D1160). `kyubi` alone asks for it, so that `kyubi-tor` does not carry what
+# reads the symbols.
+stack = ["dep:backtrace"]
+
 [dependencies]
+backtrace = { workspace = true, optional = true }
 zeroize.workspace = true
 
 [target.'cfg(windows)'.dependencies]
@@ -38,6 +45,7 @@ windows = { workspace = true, features = [
   "Win32_System_JobObjects",
   "Win32_System_ErrorReporting",
   "Win32_System_IO",
+  "Win32_System_Kernel",
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",
   "Win32_System_Pipes",
