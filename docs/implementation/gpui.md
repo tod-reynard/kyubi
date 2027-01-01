@@ -626,6 +626,14 @@ that jump, and one that moves a selection by key calls `end_slide`
 first. View tests ask for less motion; one that turns it off makes its
 own frames (`view_tests/smooth.rs`), since a test window has none.
 
+**What lies over a list lets the wheel through** (`gpui` 0.3.0, B1672).
+`.occlude()` keeps the wheel from everything behind an element, also
+from the list it is a child of. Something small drawn over what scrolls,
+such as a message's buttons, takes `.block_mouse_except_scroll()`:
+clicks and hover stop there, the wheel does not. `.occlude()` is for
+what scrolls itself and for what covers the view, such as a menu or a
+dialog.
+
 **A list's scroll bar needs a height for every row** (`gpui` 0.3.0,
 `list.rs`, read 2026-12-22). A `ListState` counts a row it has not drawn
 as nothing, so a bar over it spans only the rows drawn so far, and a

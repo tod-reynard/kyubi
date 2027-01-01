@@ -544,3 +544,73 @@ fn the_wheel_ends_a_slide(cx: &mut TestAppContext) {
     room.until_still();
     assert!(near(room.below(), way), "{} {way}", room.below());
 }
+
+/// Wherever the pointer is over the messages, the wheel scrolls them: on a
+/// message's buttons, on what lies over the messages and at the edge that
+/// resizes the panel too (B1672).
+///
+/// Not a `gpui::test`, which CI repeats under 50 seeds: it draws some
+/// hundreds of frames, and no order of tasks changes what it sees.
+#[test]
+fn nothing_over_the_messages_holds_the_wheel() {
+    let mut app = TestAppContext::single();
+    let mut room = room(&mut app);
+    room.less_motion(true);
+    room.far_up(2);
+    let panel = room.panel;
+    let view = room.list().viewport_bounds();
+    let none = Modifiers::default();
+    let scrolls = |room: &mut Room<'_>, at: Point<Pixels>, what: &str| {
+        room.cx.simulate_mouse_move(at, None::<MouseButton>, none);
+        room.draw();
+        for lines in [-3., 3.] {
+            let before = room.below();
+            room.cx.simulate_event(ScrollEvent {
+                position: at,
+                delta: ScrollDelta::Lines(point(0., lines)),
+                ..ScrollEvent::default()
+            });
+            room.draw();
+            let way = room.below() - before;
+            assert!(near(way.abs(), 100.), "{what} at {at:?}: {way}");
+        }
+    };
+    for across in 0..=6_u8 {
+        for down in 0..=6_u8 {
+            let part = |whole: Pixels, n: u8| whole * (0.002 + 0.166 * f32::from(n));
+            let at =
+                view.origin + point(part(view.size.width, across), part(view.size.height, down));
+            scrolls(&mut room, at, "the grid");
+        }
+    }
+    // The buttons of each message that is pointed at.
+    let mut on_buttons = 0;
+    for down in 1..10_u8 {
+        let at = view.origin
+            + point(
+                view.size.width * 0.5,
+                view.size.height * (0.1 * f32::from(down)),
+            );
+        room.cx.simulate_mouse_move(at, None::<MouseButton>, none);
+        room.draw();
+        for row in 1001..=1200 {
+            let name: &'static str = format!("row-buttons-{panel}-{row}").leak();
+            let Some(buttons) = room.cx.debug_bounds(name) else {
+                continue;
+            };
+            if view.contains(&buttons.center()) {
+                on_buttons += 1;
+                scrolls(&mut room, buttons.center(), name);
+            }
+        }
+    }
+    assert!(on_buttons >= 5, "{on_buttons}");
+    // What lies over the messages while they are scrolled up.
+    let over = room.cx.update(|window, cx| {
+        crate::a11y::Pressables::drawn(window, cx)
+            .into_iter()
+            .find(|drawn| drawn.id.ends_with(".newest"))
+            .map(|drawn| drawn.bounds.center())
+    });
+    scrolls(&mut room, over.expect("the button to the newest"), "newest");
+}
