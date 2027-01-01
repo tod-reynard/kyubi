@@ -11752,3 +11752,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1510.
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, two tests of whole crates on a cloud thread's machine, environment
+
+- **Check**: all tests of `kyubi-settings` and of `kyubi-matrix`, one
+  crate at a time, as "Cloud threads" in
+  [testing-and-automation.md](testing-and-automation.md#cloud-threads)
+  asks for before a landing.
+- **Change under test**: the reasons in two log events (B1500).
+- **What failed**: `schema::the_generated_schemas_are_pinned`, 1 of 287,
+  and `restore::each_account_keeps_to_ipv4_by_its_own_setting`, 1 of
+  1,777.
+- **Cause**: neither is about the change. Built alone, `kyubi-settings`
+  sorts the keys of its schemas, as in the entry "the pinned protocol
+  schema after a build of one crate". And the machine has no IPv6, whose
+  loopback address the second test opens.
+- **Bug**: none.
+- **Follow-up**: the first passes with
+  `--features serde_json/preserve_order,schemars/preserve_order`. The
+  second is left to CI.
+- **Model**: Claude Opus 5.6, in a cloud thread.

@@ -1982,7 +1982,8 @@ While kyubi runs, a saved settings or keymap file is in force at once
   linked file's target is watched too. The list is made again after each
   look, so a new profile's directory joins it. A directory that the
   system does not let kyubi watch leaves the others watched; the status
-  line says so, and the log has `config.files_not_watched`. When
+  line says so, and the log has `config.files_not_watched` with the
+  reason, such as `permission_denied` or `too_many_watches`. When
   `<config>` itself is a link, one that is turned to another directory
   is noticed at the next start.
 - **When it is looked at.** Once nothing was reported for 100 ms, or
