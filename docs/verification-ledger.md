@@ -89277,3 +89277,57 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   number to `room_badge`.
 
 - **Notes**: none.
+
+### 2027-01-01, One run at a time, verified
+
+- **Component and properties**:
+  [211. One run at a time](verification.md#211-one-run-at-a-time), a new
+  component, RU-1 to RU-7, for
+  [D1274](architecture.md#decision-records), in a new module,
+  `kyubi-core::reruns`. Specified and proved: all of them. Specification
+  and bodies are in one commit, which is also the frozen spec.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, a cloud
+  machine, Verus run there, at a reasoning-effort setting of 8), in the
+  session that writes the shell, for the specification, the bodies and
+  the proof: all from one mind. No switch of model.
+- **Size**: `reruns.rs` has 405 lines, by `wc`, documentation included.
+  The seven exec functions need no hint; two of the seven lemmas are
+  inductions over a history.
+- **Effort**: one session. The module, alone in a file, verified on its
+  first run, and again with the audit's two lemmas: 19 verified, 0
+  errors, in 1.5 s.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: named under each property in verification.md.
+- **Mutants**: planned for the independent pass (D84), not run:
+  - RU-1: (1) `asked` starts a run while one is on its way; (2) a view
+    that closed forgets the run. `lemma_ru1_never_two_runs`.
+  - RU-2: (3) a change during a run is not noted; (4) the end of a run
+    after which a pause is owed leads to `Idle`.
+    `lemma_ru2_no_change_is_lost`.
+  - RU-3: (5) each change starts the pause again. The clauses of
+    `changed` and `lemma_ru3_changes_put_nothing_off`.
+  - RU-4: (6) a wish during a run is followed by a pause. The clauses of
+    `ended`.
+  - RU-5: (7) the end of a run starts a pause where nothing changed.
+- **Second check**: none yet: TODO.md, "The property test of one run at
+  a time".
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: `claude-fable-5-2` as the verus-auditor, the same
+  day. No clause was wrong. (1) Nothing said that a closed view tells no
+  change, and the shell told some where another profile was shown: the
+  section says it now, and the shell asks in one place. (2) Whether an
+  answer is shown is the shell's to decide, and D1274 read as if it were
+  the core's: reworded. (3) While member lists are fetched, all accounts
+  were read for the progress of one: only that one is now. It also found
+  that a run at once after a change, and a closed view that still owes,
+  broke a single clause each and no lemma:
+  `lemma_ru3_only_a_change_waits` and `lemma_ru6_a_closed_view_ends_it`
+  were added.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 211 lists under *Not proved*.
+- **Notes**: none.
