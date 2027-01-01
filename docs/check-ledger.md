@@ -11778,3 +11778,38 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit. The tests press `secondary-`, and
   [gpui.md](implementation/gpui.md#testing) says so.
 - **Model**: several.
+
+### 2027-01-01, opening an inbox entry whose message has no line, bug
+
+- **Check**: the view test
+  `opening_it_without_its_line_selects_the_message_after`, in a cloud
+  container.
+- **Change under test**: tests alone, for what the inbox's entries of
+  deleted messages (D1081) open at.
+- **What failed**: with `timeline.show_deleted_messages` at `none`
+  nothing was selected, and the status bar said "That message could not
+  be shown".
+- **Cause**: the way to a message ends without one where the selection
+  may not rest on its row. An earlier draft of the test passed: it
+  opened the entry while the line was still drawn, and the change of the
+  setting moved the selection.
+- **Bug**: B1510.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, an import nobody uses, and a field that gave way to nothing, slip
+
+- **Check**: clippy in `ci-macos.yml`, run 53212904135, job
+  164785687997; and
+  `zoom_tests::the_bars_field_covers_nothing_in_a_narrow_window`, in the
+  thread's own test run.
+- **Change under test**: the repair of the 106 tests above, and of
+  B1544.
+- **What failed**: `vim.rs` imported `MAC` and did not use it. And the
+  window bar's field was 10 px wide in a window of 320 px, where the
+  test wants 60.
+- **Cause**: clippy had not been run again after the last edits, and
+  only the test of the docks' buttons after the first repair of the bar.
+- **Bug**: none; neither reached `master`.
+- **Follow-up**: both mended.
+- **Model**: Claude Opus 5.6.
