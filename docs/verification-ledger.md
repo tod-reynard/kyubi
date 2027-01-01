@@ -89277,3 +89277,103 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   number to `room_badge`.
 
 - **Notes**: none.
+
+### 2027-01-01, What the picture of a Tor circuit says, not verified
+
+- **Component and properties**:
+  [227. What the picture of a Tor circuit says](verification.md#227-what-the-picture-of-a-tor-circuit-says),
+  a new component, TR-1 to TR-8, in a new module,
+  `kyubi-core::tor_circuit` (`stops`, `said`, `asks_again`), for
+  [D1350 and D1351](architecture.md#decision-records). Specified and
+  frozen with stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the page
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model.
+
+- **Size**: eight specification functions, one of them only for a lemma,
+  six lemmas and three exec functions, all stubs.
+
+- **Effort**: one session, with Verus in its own container. The module
+  in the crate (`cargo verus focus`, `--verify-only-module`): 12
+  verified, 3 errors, all postconditions, one for each stub. Each stub
+  fails the clause on its specification function, and `said` and
+  `asks_again` a literal one too, so a function that never draws, never
+  says anything or never asks does not pass. The six lemmas verify with
+  empty bodies. Before the freeze the statements were tried against a
+  throwaway implementation outside the repository, with the standalone
+  `verus`: 18 verified, 0 errors. The throwaway text is not in the
+  repository.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: TR-1: the four literal refusals of `stops` and
+  `lemma_tr1_what_is_built_is_drawn`. TR-2: the four clauses of `stops`
+  marked so. TR-3: the clauses of `stops` on the first stop and the exit
+  and `lemma_tr3_pictures_in_values`. TR-4: the clauses on the meeting
+  relay and the homeserver and
+  `lemma_tr4_an_onion_service_takes_the_exit_away`. TR-5: the first two
+  literal clauses of `said`. TR-6: its third one and
+  `lemma_tr8_whom_the_helper_is_asked_about`. TR-7: its last three,
+  `lemma_tr7_no_circuit_of_another_run` and
+  `lemma_tr7_a_new_circuit_in_values`. TR-8: the literal clause of
+  `asks_again` and `lemma_tr8_whom_the_helper_is_asked_about`.
+
+- **Mutants** (planned; a misreading goes into the body and the
+  specification function together):
+  - TR-1. Misreadings: one relay is enough; three are needed; a bridge
+    may stand anywhere; `HOPS_MAX` is 7. Slip: nine hops pass.
+  - TR-2. Misreadings: a stop names its own place, not its hop's; the
+    stops go from the homeserver to this computer. Slip: no homeserver.
+  - TR-3. Misreading: a bridge is called the entry relay. Slip: the
+    relay before the last is the exit as well.
+  - TR-4. Misreading: the last relay before an onion service is the
+    exit. Slip: the homeserver is never an onion one.
+  - TR-5. Misreadings: `tor-external` is treated as `tor`; `proxy` as
+    `tor-external`.
+  - TR-6. Misreadings: `Offline` is not connected; `WaitingForTor` is
+    asked about; an unsettled account shows its last answer. Slip: "and"
+    for "or".
+  - TR-7. Misreadings: any answer counts, whatever its run; one about a
+    later run counts; an answer without a circuit is as none. Slip: one
+    circuit is none in use.
+  - TR-8. Misreadings: nothing is asked once circuits are shown; an
+    account that is not connected is asked about. Slip: nothing is asked
+    where none is in use.
+
+  All 25 were tried on the throwaway text, to see whether the statements
+  suffice. Verus rejected each slip in its function, and each misreading
+  by a literal clause or a lemma. The independent pass (D84) is still to
+  come.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of the picture of a Tor circuit").
+
+- **Human help**: the owner's request behind D1350; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: by its author against D1350, D1351, the `circuits`
+  messages of privacy-and-security.md and the states of
+  accounts-and-crypto.md, with `account_state`, the restart of an
+  account and arti 0.49.0's lengths of circuits read for what comes in.
+  The caller was being written at the same time and was not there to
+  read. The readings are in section 227. The component is not on the
+  high-stakes list: it lets nothing leave the machine and is given no
+  address. The audit (D89) is still to come.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 227's *Not proved*
+  lists.
+
+- **Notes**: none.

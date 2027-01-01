@@ -12240,6 +12240,57 @@ impl fmt::Debug for crate::topic::TopicShown {
     }
 }
 
+// The picture of a Tor circuit (TR-1 to TR-8): kinds, places and counts, never
+// a relay, its address or its country (D1350).
+debug_variants!(crate::tor_circuit::Hop {
+    Relay,
+    Bridge,
+    Onion
+});
+debug_variants!(crate::tor_circuit::Said {
+    Nothing,
+    Unseen,
+    NotConnected,
+    Asking,
+    NoneInUse,
+    Circuits
+});
+
+impl fmt::Debug for crate::tor_circuit::StopKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Computer => f.write_str("Computer"),
+            Self::Entry => f.write_str("Entry"),
+            Self::Bridge => f.write_str("Bridge"),
+            Self::Middle => f.write_str("Middle"),
+            Self::Meeting => f.write_str("Meeting"),
+            Self::Exit => f.write_str("Exit"),
+            Self::OnionRelays => f.write_str("OnionRelays"),
+            Self::Homeserver { onion } => {
+                f.debug_struct("Homeserver").field("onion", onion).finish()
+            }
+        }
+    }
+}
+
+impl fmt::Debug for crate::tor_circuit::Stop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stop")
+            .field("kind", &self.kind)
+            .field("hop", &self.hop)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::tor_circuit::Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Answer")
+            .field("run", &self.run)
+            .field("circuits", &self.circuits)
+            .finish()
+    }
+}
+
 // The quick reactions (QR-1 to QR-10): the shell's own numbers, places and
 // counts, never an emoji.
 debug_variants!(crate::quick_reactions::Counting {
