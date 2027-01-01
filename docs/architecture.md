@@ -21997,3 +21997,24 @@ with the next start.
 Reason: on 2026-12-26 the owner saw "Image could not be loaded. Try
 again" for a picture that nothing was wrong with (B1300). Only the log
 could have said why.
+
+### D1260. A page fills its panel, and how wide it may get is a setting (accepted)
+
+2027-01-01, the owner's request. "Manage room", room info and other
+pages stopped at 620 to 880 design pixels, each at a number of its own.
+In a wide panel that left a column at one side and nothing beside it,
+which does not fit a window that the user divides themselves.
+
+- **A page is as wide as its panel**: "Manage room" and "Manage space",
+  the page for several rooms, room info, a person, the privacy
+  dashboard, the theme editor, Labs and a new tab. Timelines have been
+  since D104.
+- **`appearance.page_width`** says how wide a page gets for whoever
+  wants a narrower column, one number for all of them, from 320 to 4000
+  design pixels. Its default, `auto`, is the panel's width.
+- **What keeps a width of its own**: dialogs, menus and tooltips, which
+  lie over a panel and are as wide as what they hold; an invitation or a
+  form in the middle of its panel; and a text file opened to be read,
+  whose lines are hard to follow when they are long.
+- **A new page** calls `.on_page(self.page_width)` on each part that
+  runs across the panel, and has no width of its own.

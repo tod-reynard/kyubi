@@ -34,11 +34,8 @@ use super::{Workspace, id_draw};
 use crate::a11y::{self, Pressable as _};
 use crate::assets::Icon;
 use crate::scroll::scrolled;
-use crate::theme::{MARK, OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
+use crate::theme::{MARK, OUTLINE, OnPage as _, RADIUS_CONTROL, fonts, scaled, spaced};
 
-/// How wide the lines get, in design pixels: a value is found beside its
-/// label, however wide the panel is.
-const WIDTH: f32 = 760.;
 /// How many names a question lists before it counts the rest.
 const NAMED: usize = 8;
 
@@ -313,7 +310,7 @@ impl Workspace {
 
     fn sub_heading(&self, text: &'static str) -> AnyElement {
         div()
-            .max_w(scaled(WIDTH))
+            .on_page(self.page_width)
             .px(scaled(8.))
             .pt(spaced(10.))
             .pb(spaced(2.))
@@ -325,7 +322,7 @@ impl Workspace {
 
     fn manage_note(&self, text: String) -> AnyElement {
         div()
-            .max_w(scaled(WIDTH))
+            .on_page(self.page_width)
             .px(scaled(8.))
             .py(spaced(3.))
             .text_size(scaled(12.))
@@ -362,7 +359,7 @@ impl Workspace {
             Section::Overview | Section::Access => {}
         }
         div()
-            .max_w(scaled(WIDTH))
+            .on_page(self.page_width)
             .px(scaled(8.))
             .pt(spaced(16.))
             .pb(spaced(4.))
@@ -492,7 +489,7 @@ impl Workspace {
             .aria_label(spoken)
             .keys_on(selected)
             .selectable(id, Some(p), select)
-            .max_w(scaled(WIDTH))
+            .on_page(self.page_width)
             .px(scaled(8.))
             .py(spaced(if tall { 6. } else { 4. }))
             .rounded(RADIUS_CONTROL)
