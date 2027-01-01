@@ -368,7 +368,7 @@ attempt, successful or not, is recorded in
 | 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
-| 209 | Cleaning up after a wave of spam | `kyubi-core::cleanup` | CU-1 to CU-10 | After people were removed or banned, a message is deleted only if the user chose so and the act on its sender in its own room was done or had nothing left to do, never for what came of it in another room and never where one of its outcomes is a failure; somebody came into a room only where an event in the span has them in it and says that they were not before, a removal takes those who are still there and a ban also who left again, who is spared is never taken, and of whom the homeserver does not say is counted and not taken; and the reading ends where a deletion's does, after 200 events in a row older than the span ([D1261, D1262](architecture.md#decision-records)); specified 2027-01-01, not audited, not proved |
+| 209 | Cleaning up after a wave of spam | `kyubi-core::cleanup` | CU-1 to CU-10 | After people were removed or banned, a message is deleted only if the user chose so and the act on its sender in its own room was done or had nothing left to do, never for what came of it in another room and never where one of its outcomes is a failure; somebody came into a room only where an event in the span has them in it and says that they were not before, a removal takes those who are still there and a ban also who left again, who is spared is never taken, and of whom the homeserver does not say is counted and not taken; and the reading ends where a deletion's does, after 200 events in a row older than the span ([D1261, D1262](architecture.md#decision-records)); specified and proved 2027-01-01, not audited |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -57206,11 +57206,13 @@ removed or banned with [component 115](#115-moderation), which is asked
 about a newcomer as about anybody else.
 
 **Status.** Specified and frozen on 2027-01-01 by the verus-specifier
-(ledger entry "Cleaning up after a wave of spam, not verified"). The
-bodies are stubs. Not audited ([D89](architecture.md#decision-records)),
-not proved, and no mutation pass
-([D84](architecture.md#decision-records)). It decides what is deleted
-for good and who is banned in a wave, so it is on the
+(ledger entry "Cleaning up after a wave of spam, not verified"), and
+proved the same day by the verus-prover, CU-1 to CU-10, with no clause
+changed (ledger entry "Cleaning up after a wave of spam, verified"). Not
+audited ([D89](architecture.md#decision-records)), no mutation pass
+([D84](architecture.md#decision-records)), and no property test. It
+decides what is deleted for good and who is banned in a wave, so it is
+on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
 
 *Sketch (as frozen; each function also has the clauses below):*
@@ -57403,10 +57405,12 @@ their messages" (D1261: only who may delete others' messages in one of
 the rooms) is not decided here.
 
 **Cost.** `over` and `read` take the same few steps for each event. A
-reading keeps what it read, some 40 bytes for each event. The bodies of
-`follow` and `newcomers` are still to be written: a batch may hold
-thousands of pairs and messages, and a busy room tens of thousands of
-events, so neither should take time in the product of two of these.
+reading keeps what it read, some 40 bytes for each event. `follow` goes
+once through the pairs and once through the messages, and `newcomers`
+twice through the events, with a lookup in an ordered map or set for
+each, so neither takes time in the product of two of these: a million
+pairs with a million messages took 0.3 s, and a million events 0.24 s
+(2027-01-01, release build on the cloud machine).
 
 **Effort.** The ledger entry gives it.
 

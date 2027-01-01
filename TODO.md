@@ -3412,16 +3412,17 @@ What M6 built is under Done. What is left of the rules in
       a wave of spam". Done when it stands in `kyubi-matrix`, fails on
       the frozen spec's stubs and passes on the proved bodies.
 
-- [ ] Audit, prove and mutate the spec of cleaning up after a wave of
-      spam, component 209
+- [ ] Audit and mutate the spec of cleaning up after a wave of spam,
+      component 209
       ([verification.md](docs/verification.md#209-cleaning-up-after-a-wave-of-spam)).
-      It is specified and frozen with stubs (2027-01-01, ledger entry
-      "Cleaning up after a wave of spam, not verified"). Done when the
-      audit (D89) is answered, `kyubi-core` verifies with it, the
-      mutation pass (D84) has run with each survivor fixed or explained,
-      and the owner has read its top-level statements, since it is on
-      the high-stakes list of
-      [the companion](docs/implementation/verus.md).
+      It is specified, and CU-1 to CU-10 are proved with no clause
+      changed (2027-01-01, ledger entry "Cleaning up after a wave of
+      spam, verified"). What remains: the audit, the mutation pass and
+      the owner's reading. Done when the audit (D89) is answered, with
+      `kyubi-core` verifying whatever it changes, the mutation pass
+      (D84) has run with each survivor fixed or explained, and the owner
+      has read its top-level statements, since it is on the high-stakes
+      list of [the companion](docs/implementation/verus.md).
 
 - [ ] The property test of a message on one line
       ([verification.md](docs/verification.md#184-a-message-on-one-line),

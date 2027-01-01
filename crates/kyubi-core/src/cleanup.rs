@@ -21,6 +21,8 @@
 //! [`moderation`](crate::moderation)'s, which is asked about each newcomer as
 //! about anybody else. Nothing here names a person or a room but by the shell's
 //! own numbers.
+use std::collections::{BTreeMap, BTreeSet};
+
 use vstd::prelude::*;
 
 use crate::moderation::{Act, Refusal};
@@ -30,8 +32,12 @@ use crate::moderation::{
 };
 #[cfg(verus_only)]
 use crate::room_list::Membership;
+use crate::sweep::OLD_IN_A_ROW;
 #[cfg(verus_only)]
-use crate::sweep::{Fact, OLD_IN_A_ROW, RangeModel, spec_after, spec_over};
+use crate::sweep::{
+    Fact, RangeModel, lemma_dl6_when_a_run_is_over, spec_after, spec_aged, spec_old_stretch,
+    spec_over,
+};
 
 verus! {
 
@@ -264,6 +270,150 @@ pub closed spec fn spec_read_enough(since_ms: u64, events: Seq<Change>) -> bool
     ) >= OLD_IN_A_ROW)
 }
 
+/// CU-1. What became of a person in a room, by the pairs themselves.
+proof fn lemma_fate(act: Act, pairs: Seq<Acted>, n: int, room: u64, user: u64)
+    requires
+        0 <= n <= pairs.len(),
+    ensures
+        ({
+            let fate = spec_fate(act, pairs, n, room, user);
+            &&& fate is Some <==> exists|i: int|
+                0 <= i < n && (#[trigger] pairs[i]).room == room && pairs[i].user == user
+            &&& fate != Some(false) <==> forall|i: int|
+                0 <= i < n && (#[trigger] pairs[i]).room == room && pairs[i].user == user
+                    ==> spec_reached(act, pairs[i].came)
+        }),
+    decreases n,
+{
+    if n > 0 {
+        lemma_fate(act, pairs, n - 1, room, user);
+    }
+}
+
+/// CU-1 to CU-3. Whether a message goes where the user chose it, as
+/// [`follow`]'s literal clause has it.
+spec fn spec_goes(act: Act, pairs: Seq<Acted>, message: Wrote) -> bool {
+    &&& act is Remove || act is Ban
+    &&& exists|i: int|
+        0 <= i < pairs.len() && (#[trigger] pairs[i]).room == message.room && pairs[i].user
+            == message.user
+    &&& forall|i: int|
+        0 <= i < pairs.len() && (#[trigger] pairs[i]).room == message.room && pairs[i].user
+            == message.user ==> {
+            ||| pairs[i].came is Done
+            ||| act is Remove && pairs[i].came == Came::Refused(Refusal::NotThere)
+            ||| act is Remove && pairs[i].came == Came::Refused(Refusal::IsBanned)
+            ||| act is Ban && pairs[i].came == Came::Refused(Refusal::AlreadyBanned)
+        }
+}
+
+/// CU-1 to CU-3. That is where its sender was reached in its own room.
+proof fn lemma_goes(act: Act, pairs: Seq<Acted>, message: Wrote)
+    ensures
+        spec_goes(act, pairs, message) <==> spec_fate(
+            act,
+            pairs,
+            pairs.len() as int,
+            message.room,
+            message.user,
+        ) == Some(true),
+{
+    let n = pairs.len() as int;
+    lemma_fate(act, pairs, n, message.room, message.user);
+    if spec_goes(act, pairs, message) {
+        match spec_fate(act, pairs, n, message.room, message.user) {
+            Some(true) => {},
+            Some(false) => {},
+            None => {},
+        }
+    }
+}
+
+/// CU-2, CU-3 and CU-9. Which of the first `n` messages are deleted, and in what
+/// order.
+proof fn lemma_follow(act: Act, delete: bool, pairs: Seq<Acted>, found: Seq<Wrote>, n: int)
+    requires
+        0 <= n <= found.len() <= usize::MAX,
+    ensures
+        ({
+            let places = spec_follow(act, delete, pairs, found, n);
+            &&& forall|at: usize| #[trigger]
+                places.contains(at) <==> delete && at < n && spec_fate(
+                    act,
+                    pairs,
+                    pairs.len() as int,
+                    found[at as int].room,
+                    found[at as int].user,
+                ) == Some(true)
+            &&& forall|i: int, j: int| 0 <= i < j < places.len() ==> places[i] < places[j]
+        }),
+    decreases n,
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    if n > 0 && delete {
+        lemma_follow(act, delete, pairs, found, n - 1);
+        let before = spec_follow(act, delete, pairs, found, n - 1);
+        assert forall|i: int| 0 <= i < before.len() implies #[trigger] before[i] < n - 1 by {
+            assert(before.contains(before[i]));
+        }
+    }
+}
+
+/// Whether `fates` holds what became of everybody by the first `n` pairs.
+spec fn spec_fates(act: Act, pairs: Seq<Acted>, n: int, fates: BTreeMap<(u64, u64), bool>) -> bool {
+    &&& vstd::std_specs::btree::btree_map_wf(&fates)
+    &&& forall|room: u64, user: u64|
+        #![trigger fates@.contains_key((room, user))]
+        #![trigger spec_fate(act, pairs, n, room, user)]
+        spec_fate(act, pairs, n, room, user) == if fates@.contains_key((room, user)) {
+            Some(fates@[(room, user)])
+        } else {
+            None
+        }
+}
+
+/// CU-1. Whether the act on one person in one room reached them.
+fn reached(act: Act, came: Came) -> (r: bool)
+    ensures
+        r == spec_reached(act, came),
+{
+    matches!(
+        (act, came),
+        (Act::Remove | Act::Ban, Came::Done)
+            | (Act::Remove, Came::Refused(Refusal::NotThere | Refusal::IsBanned))
+            | (Act::Ban, Came::Refused(Refusal::AlreadyBanned))
+    )
+}
+
+/// CU-1. What became of each person in each room that the act was asked for, in
+/// one pass.
+fn fates_of(act: Act, pairs: &[Acted]) -> (fates: BTreeMap<(u64, u64), bool>)
+    ensures
+        spec_fates(act, pairs@, pairs@.len() as int, fates),
+{
+    let mut fates: BTreeMap<(u64, u64), bool> = BTreeMap::new();
+    let mut i: usize = 0;
+    while i < pairs.len()
+        invariant
+            i <= pairs.len(),
+            spec_fates(act, pairs@, i as int, fates),
+        decreases pairs.len() - i,
+    {
+        broadcast use vstd::laws_cmp::group_laws_cmp;
+
+        let pair = pairs[i];
+        let key = (pair.room, pair.user);
+        let before = match fates.get(&key) {
+            Some(before) => *before,
+            None => true,
+        };
+        fates.insert(key, before && reached(act, pair.came));
+        i += 1;
+    }
+    fates
+}
+
 /// Says which of the messages that were found are deleted after people were
 /// removed or banned, by their places in `found`.
 ///
@@ -308,7 +458,368 @@ pub fn follow(act: Act, delete: bool, pairs: &[Acted], found: &[Wrote]) -> (plac
         // CU-9. In the order they were found, and so each once.
         forall|i: int, j: int| 0 <= i < j < places@.len() ==> places@[i] < places@[j],
 {
-    Vec::new()
+    let mut places: Vec<usize> = Vec::new();
+    if delete {
+        let fates = fates_of(act, pairs);
+        let mut i: usize = 0;
+        while i < found.len()
+            invariant
+                i <= found.len(),
+                delete,
+                spec_fates(act, pairs@, pairs@.len() as int, fates),
+                places@ == spec_follow(act, delete, pairs@, found@, i as int),
+            decreases found.len() - i,
+        {
+            broadcast use vstd::laws_cmp::group_laws_cmp;
+
+            let message = found[i];
+            if let Some(true) = fates.get(&(message.room, message.user)) {
+                places.push(i);
+            }
+            i += 1;
+        }
+    }
+    proof {
+        assert(found.len() <= usize::MAX);
+        lemma_follow(act, delete, pairs@, found@, found@.len() as int);
+        assert forall|at: usize| #[trigger]
+            places@.contains(at) <==> {
+                &&& delete
+                &&& at < found@.len()
+                &&& spec_goes(act, pairs@, found@[at as int])
+            } by {
+            if at < found@.len() {
+                lemma_goes(act, pairs@, found@[at as int]);
+            }
+        }
+    }
+    places
+}
+
+/// CU-8. The events that are older than the span, back from the last, are what
+/// they are called, and the one before them is in the span.
+proof fn lemma_old_run(since_ms: u64, events: Seq<Change>)
+    ensures
+        ({
+            let old = spec_old_run(since_ms, events);
+            &&& old <= events.len()
+            &&& forall|i: int|
+                events.len() - old <= i < events.len() ==> (#[trigger] events[i]).at_ms < since_ms
+            &&& old < events.len() ==> events[events.len() - old - 1].at_ms >= since_ms
+        }),
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        let less = events.drop_last();
+        lemma_old_run(since_ms, less);
+        let old = spec_old_run(since_ms, events);
+        assert forall|i: int| events.len() - old <= i < events.len() implies (
+        #[trigger] events[i]).at_ms < since_ms by {
+            assert(i < less.len() ==> less[i].at_ms < since_ms);
+        }
+    }
+}
+
+/// CU-8. Enough was read where 200 events in a row are older than the span.
+proof fn lemma_read_enough(since_ms: u64, events: Seq<Change>)
+    ensures
+        spec_read_enough(since_ms, events) <==> exists|from: int|
+            0 <= from <= events.len() - 200 && #[trigger] spec_all_old(since_ms, events, from),
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        let less = events.drop_last();
+        lemma_read_enough(since_ms, less);
+        lemma_old_run(since_ms, events);
+        let old = spec_old_run(since_ms, events);
+        if spec_read_enough(since_ms, less) {
+            let from = choose|from: int|
+                0 <= from <= less.len() - 200 && #[trigger] spec_all_old(since_ms, less, from);
+            assert forall|i: int| from <= i < from + 200 implies (#[trigger] events[i]).at_ms
+                < since_ms by {
+                assert(less[i].at_ms < since_ms);
+            }
+            assert(spec_all_old(since_ms, events, from));
+        } else if old >= 200 {
+            assert(spec_all_old(since_ms, events, events.len() - 200));
+        } else {
+            assert forall|from: int|
+                0 <= from <= events.len() - 200 implies !#[trigger] spec_all_old(
+                since_ms,
+                events,
+                from,
+            ) by {
+                if spec_all_old(since_ms, events, from) {
+                    if from < events.len() - 200 {
+                        assert forall|i: int| from <= i < from + 200 implies (
+                        #[trigger] less[i]).at_ms < since_ms by {
+                            assert(events[i].at_ms < since_ms);
+                        }
+                        assert(spec_all_old(since_ms, less, from));
+                    } else {
+                        assert(events[events.len() - old - 1].at_ms < since_ms);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// CU-4 to CU-7. What the first `n` events say of a person, by the events
+/// themselves.
+proof fn lemma_story(since_ms: u64, events: Seq<Change>, n: int, user: u64)
+    requires
+        0 <= n <= events.len(),
+    ensures
+        ({
+            let story = spec_story(since_ms, events, n, user);
+            &&& story.stays is Some <==> exists|i: int|
+                0 <= i < n && (#[trigger] events[i]).user == user
+            &&& story.stays == Some(true) <==> exists|i: int|
+                0 <= i < n && (#[trigger] events[i]).user == user && events[i].in_now && forall|
+                    newer: int,
+                |
+                    0 <= newer < i ==> (#[trigger] events[newer]).user != user
+            &&& !story.spared <==> forall|i: int|
+                0 <= i < n && (#[trigger] events[i]).user == user ==> !events[i].spared
+            &&& story.entered <==> exists|i: int|
+                0 <= i < n && (#[trigger] events[i]).user == user && spec_entry(since_ms, events[i])
+            &&& story.unsure <==> exists|i: int|
+                0 <= i < n && (#[trigger] events[i]).user == user && spec_unsure(
+                    since_ms,
+                    events[i],
+                )
+        }),
+    decreases n,
+{
+    if n > 0 {
+        lemma_story(since_ms, events, n - 1, user);
+    }
+}
+
+/// CU-4, CU-5, CU-7 and CU-9. Who came in by the first `n` events, and in what
+/// order.
+proof fn lemma_entered(act: Act, since_ms: u64, events: Seq<Change>, n: int)
+    requires
+        0 <= n <= events.len(),
+    ensures
+        ({
+            let entered = spec_entered(act, since_ms, events, n);
+            &&& forall|user: u64| #[trigger]
+                entered.contains(user) <==> spec_story(since_ms, events, n, user).entered
+                    && spec_meant(act, spec_story(since_ms, events, events.len() as int, user))
+            &&& entered.no_duplicates()
+            &&& forall|i: int, j: int|
+                0 <= i < j < entered.len() ==> spec_sooner(
+                    since_ms,
+                    events,
+                    Some(false),
+                    #[trigger] entered[i],
+                    #[trigger] entered[j],
+                )
+        }),
+    decreases n,
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    if n > 0 {
+        lemma_entered(act, since_ms, events, n - 1);
+        let before = spec_entered(act, since_ms, events, n - 1);
+        let entered = spec_entered(act, since_ms, events, n);
+        let user = events[n - 1].user;
+        if entered != before {
+            lemma_story(since_ms, events, n - 1, user);
+            assert forall|i: int| 0 <= i < before.len() implies spec_sooner(
+                since_ms,
+                events,
+                Some(false),
+                #[trigger] before[i],
+                user,
+            ) by {
+                assert(before.contains(before[i]));
+                lemma_story(since_ms, events, n - 1, before[i]);
+            }
+        }
+    }
+}
+
+/// CU-5 to CU-7 and CU-9. Who is unclear by the first `n` events, and in what
+/// order.
+proof fn lemma_unclear(act: Act, since_ms: u64, events: Seq<Change>, n: int)
+    requires
+        0 <= n <= events.len(),
+    ensures
+        ({
+            let unclear = spec_unclear(act, since_ms, events, n);
+            &&& forall|user: u64| #[trigger]
+                unclear.contains(user) <==> {
+                    let story = spec_story(since_ms, events, events.len() as int, user);
+                    spec_story(since_ms, events, n, user).unsure && !story.entered && spec_meant(
+                        act,
+                        story,
+                    )
+                }
+            &&& unclear.no_duplicates()
+            &&& forall|i: int, j: int|
+                0 <= i < j < unclear.len() ==> spec_sooner(
+                    since_ms,
+                    events,
+                    None,
+                    #[trigger] unclear[i],
+                    #[trigger] unclear[j],
+                )
+        }),
+    decreases n,
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    if n > 0 {
+        lemma_unclear(act, since_ms, events, n - 1);
+        let before = spec_unclear(act, since_ms, events, n - 1);
+        let unclear = spec_unclear(act, since_ms, events, n);
+        let user = events[n - 1].user;
+        if unclear != before {
+            lemma_story(since_ms, events, n - 1, user);
+            assert forall|i: int| 0 <= i < before.len() implies spec_sooner(
+                since_ms,
+                events,
+                None,
+                #[trigger] before[i],
+                user,
+            ) by {
+                assert(before.contains(before[i]));
+                lemma_story(since_ms, events, n - 1, before[i]);
+            }
+        }
+    }
+}
+
+/// Whether an event in the span has a person in the room, with this said of
+/// before.
+spec fn spec_has(since_ms: u64, events: Seq<Change>, was_in: Option<bool>, user: u64) -> bool {
+    exists|i: int|
+        0 <= i < events.len() && (#[trigger] events[i]).user == user && events[i].in_now
+            && events[i].was_in == was_in && since_ms <= events[i].at_ms
+}
+
+/// CU-4 to CU-7. What all events say of a person, as the literal clauses of
+/// [`Arrivals::newcomers`] have it.
+proof fn lemma_has(act: Act, since_ms: u64, events: Seq<Change>, user: u64)
+    ensures
+        ({
+            let story = spec_story(since_ms, events, events.len() as int, user);
+            &&& story.entered <==> spec_has(since_ms, events, Some(false), user)
+            &&& story.unsure <==> spec_has(since_ms, events, None, user)
+            &&& story.entered || story.unsure ==> (spec_meant(act, story) <==> spec_for(
+                act,
+                events,
+                user,
+            ))
+        }),
+{
+    lemma_story(since_ms, events, events.len() as int, user);
+}
+
+/// What the events read so far say of one person, as [`Story`] has it.
+#[derive(Clone, Copy)]
+struct Told {
+    /// Whether they are in the room, by their newest event.
+    stays: bool,
+    /// Whether an event says that they are spared.
+    spared: bool,
+    /// Whether an event is their coming in, in the span.
+    entered: bool,
+    /// Whether an event may be, and the homeserver does not say.
+    unsure: bool,
+}
+
+impl Told {
+    /// What it says.
+    spec fn story(self) -> Story {
+        Story {
+            stays: Some(self.stays),
+            spared: self.spared,
+            entered: self.entered,
+            unsure: self.unsure,
+        }
+    }
+}
+
+/// Whether `told` holds what the first `n` events say, of everybody they are
+/// about.
+spec fn spec_told(since_ms: u64, events: Seq<Change>, n: int, told: BTreeMap<u64, Told>) -> bool {
+    &&& vstd::std_specs::btree::btree_map_wf(&told)
+    &&& forall|user: u64|
+        #![trigger told@.contains_key(user)]
+        #![trigger spec_story(since_ms, events, n, user)]
+        spec_story(since_ms, events, n, user) == if told@.contains_key(user) {
+            told@[user].story()
+        } else {
+            Story { stays: None, spared: false, entered: false, unsure: false }
+        }
+}
+
+/// CU-4. Whether an event is somebody's coming in.
+fn is_entry(since_ms: u64, change: Change) -> (r: bool)
+    ensures
+        r == spec_entry(since_ms, change),
+{
+    change.in_now && matches!(change.was_in, Some(false)) && change.at_ms >= since_ms
+}
+
+/// CU-6. Whether an event may be somebody's coming in, and the homeserver does
+/// not say.
+fn is_unsure(since_ms: u64, change: Change) -> (r: bool)
+    ensures
+        r == spec_unsure(since_ms, change),
+{
+    change.in_now && change.was_in.is_none() && change.at_ms >= since_ms
+}
+
+/// CU-5 and CU-7. Whether an act is for a person.
+fn is_meant(act: Act, told: Told) -> (r: bool)
+    ensures
+        r == spec_meant(act, told.story()),
+{
+    !told.spared && match act {
+        Act::Remove => told.stays,
+        Act::Ban => true,
+        _ => false,
+    }
+}
+
+/// CU-4 to CU-7. What a room's member events say of everybody, in one pass.
+fn told_by(since_ms: u64, events: &[Change]) -> (told: BTreeMap<u64, Told>)
+    ensures
+        spec_told(since_ms, events@, events@.len() as int, told),
+{
+    let mut told: BTreeMap<u64, Told> = BTreeMap::new();
+    let mut i: usize = 0;
+    while i < events.len()
+        invariant
+            i <= events.len(),
+            spec_told(since_ms, events@, i as int, told),
+        decreases events.len() - i,
+    {
+        broadcast use vstd::laws_cmp::group_laws_cmp;
+
+        let change = events[i];
+        let before = match told.get(&change.user) {
+            Some(before) => *before,
+            None => Told { stays: change.in_now, spared: false, entered: false, unsure: false },
+        };
+        told.insert(
+            change.user,
+            Told {
+                stays: before.stays,
+                spared: before.spared || change.spared,
+                entered: before.entered || is_entry(since_ms, change),
+                unsure: before.unsure || is_unsure(since_ms, change),
+            },
+        );
+        i += 1;
+    }
+    told
 }
 
 /// Who came into a room in the span.
@@ -385,6 +896,24 @@ impl Arrivals {
                 old(self)@.events.push(change)
             },
     {
+        proof {
+            use_type_invariant(&*self);
+        }
+        if self.old < OLD_IN_A_ROW {
+            let old = if change.at_ms < self.since_ms {
+                self.old + 1
+            } else {
+                0
+            };
+            let since_ms = self.since_ms;
+            let mut read = Arrivals::begin(since_ms);
+            core::mem::swap(self, &mut read);
+            let mut events = read.events;
+            let ghost before = events@;
+            events.push(change);
+            assert(events@.drop_last() =~= before);
+            *self = Arrivals { since_ms, events, old };
+        }
     }
 
     /// Whether enough was read.
@@ -405,7 +934,11 @@ impl Arrivals {
                     from,
                 ),
     {
-        false
+        proof {
+            use_type_invariant(self);
+            lemma_read_enough(self.since_ms, self.events@);
+        }
+        self.old >= OLD_IN_A_ROW
     }
 
     /// Says whom an act takes of those who came in, by what was read. The shell
@@ -483,7 +1016,72 @@ impl Arrivals {
                     #[trigger] newcomers.unclear@[j],
                 ),
     {
-        Newcomers { entered: Vec::new(), unclear: Vec::new() }
+        let since_ms = self.since_ms;
+        let events = self.events.as_slice();
+        let told = told_by(since_ms, events);
+        let mut entered: Vec<u64> = Vec::new();
+        let mut unclear: Vec<u64> = Vec::new();
+        // Who came in, and who may have, by the events before the next.
+        let mut came: BTreeSet<u64> = BTreeSet::new();
+        let mut open: BTreeSet<u64> = BTreeSet::new();
+        let ghost all = events@.len() as int;
+        let mut i: usize = 0;
+        while i < events.len()
+            invariant
+                i <= events.len(),
+                all == events@.len(),
+                spec_told(since_ms, events@, all, told),
+                vstd::std_specs::btree::btree_set_wf(&came),
+                vstd::std_specs::btree::btree_set_wf(&open),
+                forall|user: u64| #[trigger]
+                    came@.contains(user) <==> spec_story(since_ms, events@, i as int, user).entered,
+                forall|user: u64| #[trigger]
+                    open@.contains(user) <==> spec_story(since_ms, events@, i as int, user).unsure,
+                entered@ == spec_entered(act, since_ms, events@, i as int),
+                unclear@ == spec_unclear(act, since_ms, events@, i as int),
+            decreases events.len() - i,
+        {
+            broadcast use vstd::laws_cmp::group_laws_cmp;
+
+            let change = events[i];
+            proof {
+                lemma_story(since_ms, events@, all, change.user);
+            }
+            if let Some(story) = told.get(&change.user) {
+                let meant = is_meant(act, *story);
+                if is_entry(since_ms, change) && came.insert(change.user) && meant {
+                    entered.push(change.user);
+                }
+                if is_unsure(since_ms, change) && open.insert(change.user) && meant
+                    && !story.entered {
+                    unclear.push(change.user);
+                }
+            }
+            i += 1;
+        }
+        proof {
+            lemma_entered(act, since_ms, events@, all);
+            lemma_unclear(act, since_ms, events@, all);
+            assert forall|user: u64| #[trigger]
+                entered@.contains(user) <==> spec_for(act, events@, user) && spec_has(
+                    since_ms,
+                    events@,
+                    Some(false),
+                    user,
+                ) by {
+                lemma_has(act, since_ms, events@, user);
+            }
+            assert forall|user: u64| #[trigger]
+                unclear@.contains(user) <==> spec_for(act, events@, user) && spec_has(
+                    since_ms,
+                    events@,
+                    None,
+                    user,
+                ) && !spec_has(since_ms, events@, Some(false), user) by {
+                lemma_has(act, since_ms, events@, user);
+            }
+        }
+        Newcomers { entered, unclear }
     }
 }
 
@@ -567,6 +1165,27 @@ pub proof fn lemma_cu2_each_pair_speaks_for_itself(
                 || act is Remove) && before != Some(false) ==> after == Some(true)
         }),
 {
+    lemma_fate_of_the_first(act, pairs, more, pairs.len() as int, room, user);
+}
+
+/// CU-1. One more pair says nothing about the pairs before it.
+proof fn lemma_fate_of_the_first(
+    act: Act,
+    pairs: Seq<Acted>,
+    more: Acted,
+    n: int,
+    room: u64,
+    user: u64,
+)
+    requires
+        0 <= n <= pairs.len(),
+    ensures
+        spec_fate(act, pairs.push(more), n, room, user) == spec_fate(act, pairs, n, room, user),
+    decreases n,
+{
+    if n > 0 {
+        lemma_fate_of_the_first(act, pairs, more, n - 1, room, user);
+    }
 }
 
 /// A pair, for the values below.
@@ -613,6 +1232,132 @@ pub proof fn lemma_cu2_messages_in_values()
             &&& spec_follow(Act::SetLevel(0), true, pairs, found, 8) =~= Seq::<usize>::empty()
         }),
 {
+    assert({
+        let pairs = seq![
+            spec_pair(1, 7, Came::Done),
+            spec_pair(2, 7, Came::Not),
+            spec_pair(1, 8, Came::Refused(Refusal::AlreadyBanned)),
+            spec_pair(1, 9, Came::Refused(Refusal::Rank)),
+            spec_pair(1, 10, Came::Done),
+            spec_pair(1, 10, Came::Not),
+        ];
+        let found = seq![
+            Wrote { room: 2, user: 7 },
+            Wrote { room: 1, user: 8 },
+            Wrote { room: 1, user: 9 },
+            Wrote { room: 1, user: 7 },
+            Wrote { room: 2, user: 8 },
+            Wrote { room: 1, user: 10 },
+            Wrote { room: 1, user: 11 },
+            Wrote { room: 1, user: 8 },
+        ];
+        spec_follow(Act::Ban, true, pairs, found, 8) =~= seq![1usize, 3, 7]
+    }) by (compute);
+    assert({
+        let pairs = seq![
+            spec_pair(1, 7, Came::Done),
+            spec_pair(2, 7, Came::Not),
+            spec_pair(1, 8, Came::Refused(Refusal::AlreadyBanned)),
+            spec_pair(1, 9, Came::Refused(Refusal::Rank)),
+            spec_pair(1, 10, Came::Done),
+            spec_pair(1, 10, Came::Not),
+        ];
+        let found = seq![
+            Wrote { room: 2, user: 7 },
+            Wrote { room: 1, user: 8 },
+            Wrote { room: 1, user: 9 },
+            Wrote { room: 1, user: 7 },
+            Wrote { room: 2, user: 8 },
+            Wrote { room: 1, user: 10 },
+            Wrote { room: 1, user: 11 },
+            Wrote { room: 1, user: 8 },
+        ];
+        spec_follow(Act::Remove, true, pairs, found, 8) =~= seq![3usize]
+    }) by (compute);
+    assert({
+        let pairs = seq![
+            spec_pair(1, 7, Came::Done),
+            spec_pair(2, 7, Came::Not),
+            spec_pair(1, 8, Came::Refused(Refusal::AlreadyBanned)),
+            spec_pair(1, 9, Came::Refused(Refusal::Rank)),
+            spec_pair(1, 10, Came::Done),
+            spec_pair(1, 10, Came::Not),
+        ];
+        let found = seq![
+            Wrote { room: 2, user: 7 },
+            Wrote { room: 1, user: 8 },
+            Wrote { room: 1, user: 9 },
+            Wrote { room: 1, user: 7 },
+            Wrote { room: 2, user: 8 },
+            Wrote { room: 1, user: 10 },
+            Wrote { room: 1, user: 11 },
+            Wrote { room: 1, user: 8 },
+        ];
+        spec_follow(Act::Ban, false, pairs, found, 8) =~= Seq::<usize>::empty()
+    }) by (compute);
+    assert({
+        let pairs = seq![
+            spec_pair(1, 7, Came::Done),
+            spec_pair(2, 7, Came::Not),
+            spec_pair(1, 8, Came::Refused(Refusal::AlreadyBanned)),
+            spec_pair(1, 9, Came::Refused(Refusal::Rank)),
+            spec_pair(1, 10, Came::Done),
+            spec_pair(1, 10, Came::Not),
+        ];
+        let found = seq![
+            Wrote { room: 2, user: 7 },
+            Wrote { room: 1, user: 8 },
+            Wrote { room: 1, user: 9 },
+            Wrote { room: 1, user: 7 },
+            Wrote { room: 2, user: 8 },
+            Wrote { room: 1, user: 10 },
+            Wrote { room: 1, user: 11 },
+            Wrote { room: 1, user: 8 },
+        ];
+        spec_follow(Act::Unban, true, pairs, found, 8) =~= Seq::<usize>::empty()
+    }) by (compute);
+    assert({
+        let pairs = seq![
+            spec_pair(1, 7, Came::Done),
+            spec_pair(2, 7, Came::Not),
+            spec_pair(1, 8, Came::Refused(Refusal::AlreadyBanned)),
+            spec_pair(1, 9, Came::Refused(Refusal::Rank)),
+            spec_pair(1, 10, Came::Done),
+            spec_pair(1, 10, Came::Not),
+        ];
+        let found = seq![
+            Wrote { room: 2, user: 7 },
+            Wrote { room: 1, user: 8 },
+            Wrote { room: 1, user: 9 },
+            Wrote { room: 1, user: 7 },
+            Wrote { room: 2, user: 8 },
+            Wrote { room: 1, user: 10 },
+            Wrote { room: 1, user: 11 },
+            Wrote { room: 1, user: 8 },
+        ];
+        spec_follow(Act::Invite, true, pairs, found, 8) =~= Seq::<usize>::empty()
+    }) by (compute);
+    assert({
+        let pairs = seq![
+            spec_pair(1, 7, Came::Done),
+            spec_pair(2, 7, Came::Not),
+            spec_pair(1, 8, Came::Refused(Refusal::AlreadyBanned)),
+            spec_pair(1, 9, Came::Refused(Refusal::Rank)),
+            spec_pair(1, 10, Came::Done),
+            spec_pair(1, 10, Came::Not),
+        ];
+        let found = seq![
+            Wrote { room: 2, user: 7 },
+            Wrote { room: 1, user: 8 },
+            Wrote { room: 1, user: 9 },
+            Wrote { room: 1, user: 7 },
+            Wrote { room: 2, user: 8 },
+            Wrote { room: 1, user: 10 },
+            Wrote { room: 1, user: 11 },
+            Wrote { room: 1, user: 8 },
+        ];
+        spec_follow(Act::SetLevel(0), true, pairs, found, 8) =~= Seq::<usize>::empty()
+    }) by (compute);
 }
 
 /// CU-1, in values: of a removal, who left by themselves or was banned was
@@ -674,6 +1419,120 @@ pub proof fn lemma_cu4_a_wave_in_values()
             &&& spec_unclear(Act::Unban, 1_000, events, 14) =~= Seq::<u64>::empty()
         }),
 {
+    assert({
+        let events = seq![
+            spec_change(1, 1_900, Some(true), true),
+            spec_change(2, 1_800, Some(true), false),
+            spec_change(3, 1_700, None, true),
+            spec_change(2, 1_600, Some(false), true),
+            spec_change(1, 1_500, Some(false), true),
+            Change { spared: true, ..spec_change(4, 1_400, Some(false), true) },
+            spec_change(5, 1_000, Some(false), true),
+            spec_change(6, 999, Some(false), true),
+            spec_change(7, 1_300, Some(true), true),
+            spec_change(8, 1_200, None, true),
+            spec_change(8, 1_100, Some(false), true),
+            spec_change(9, 1_080, Some(true), false),
+            spec_change(9, 1_070, None, true),
+            spec_change(10, 1_050, Some(false), false),
+        ];
+        spec_entered(Act::Ban, 1_000, events, 14) =~= seq![2u64, 1, 5, 8]
+    }) by (compute);
+    assert({
+        let events = seq![
+            spec_change(1, 1_900, Some(true), true),
+            spec_change(2, 1_800, Some(true), false),
+            spec_change(3, 1_700, None, true),
+            spec_change(2, 1_600, Some(false), true),
+            spec_change(1, 1_500, Some(false), true),
+            Change { spared: true, ..spec_change(4, 1_400, Some(false), true) },
+            spec_change(5, 1_000, Some(false), true),
+            spec_change(6, 999, Some(false), true),
+            spec_change(7, 1_300, Some(true), true),
+            spec_change(8, 1_200, None, true),
+            spec_change(8, 1_100, Some(false), true),
+            spec_change(9, 1_080, Some(true), false),
+            spec_change(9, 1_070, None, true),
+            spec_change(10, 1_050, Some(false), false),
+        ];
+        spec_unclear(Act::Ban, 1_000, events, 14) =~= seq![3u64, 9]
+    }) by (compute);
+    assert({
+        let events = seq![
+            spec_change(1, 1_900, Some(true), true),
+            spec_change(2, 1_800, Some(true), false),
+            spec_change(3, 1_700, None, true),
+            spec_change(2, 1_600, Some(false), true),
+            spec_change(1, 1_500, Some(false), true),
+            Change { spared: true, ..spec_change(4, 1_400, Some(false), true) },
+            spec_change(5, 1_000, Some(false), true),
+            spec_change(6, 999, Some(false), true),
+            spec_change(7, 1_300, Some(true), true),
+            spec_change(8, 1_200, None, true),
+            spec_change(8, 1_100, Some(false), true),
+            spec_change(9, 1_080, Some(true), false),
+            spec_change(9, 1_070, None, true),
+            spec_change(10, 1_050, Some(false), false),
+        ];
+        spec_entered(Act::Remove, 1_000, events, 14) =~= seq![1u64, 5, 8]
+    }) by (compute);
+    assert({
+        let events = seq![
+            spec_change(1, 1_900, Some(true), true),
+            spec_change(2, 1_800, Some(true), false),
+            spec_change(3, 1_700, None, true),
+            spec_change(2, 1_600, Some(false), true),
+            spec_change(1, 1_500, Some(false), true),
+            Change { spared: true, ..spec_change(4, 1_400, Some(false), true) },
+            spec_change(5, 1_000, Some(false), true),
+            spec_change(6, 999, Some(false), true),
+            spec_change(7, 1_300, Some(true), true),
+            spec_change(8, 1_200, None, true),
+            spec_change(8, 1_100, Some(false), true),
+            spec_change(9, 1_080, Some(true), false),
+            spec_change(9, 1_070, None, true),
+            spec_change(10, 1_050, Some(false), false),
+        ];
+        spec_unclear(Act::Remove, 1_000, events, 14) =~= seq![3u64]
+    }) by (compute);
+    assert({
+        let events = seq![
+            spec_change(1, 1_900, Some(true), true),
+            spec_change(2, 1_800, Some(true), false),
+            spec_change(3, 1_700, None, true),
+            spec_change(2, 1_600, Some(false), true),
+            spec_change(1, 1_500, Some(false), true),
+            Change { spared: true, ..spec_change(4, 1_400, Some(false), true) },
+            spec_change(5, 1_000, Some(false), true),
+            spec_change(6, 999, Some(false), true),
+            spec_change(7, 1_300, Some(true), true),
+            spec_change(8, 1_200, None, true),
+            spec_change(8, 1_100, Some(false), true),
+            spec_change(9, 1_080, Some(true), false),
+            spec_change(9, 1_070, None, true),
+            spec_change(10, 1_050, Some(false), false),
+        ];
+        spec_entered(Act::Invite, 1_000, events, 14) =~= Seq::<u64>::empty()
+    }) by (compute);
+    assert({
+        let events = seq![
+            spec_change(1, 1_900, Some(true), true),
+            spec_change(2, 1_800, Some(true), false),
+            spec_change(3, 1_700, None, true),
+            spec_change(2, 1_600, Some(false), true),
+            spec_change(1, 1_500, Some(false), true),
+            Change { spared: true, ..spec_change(4, 1_400, Some(false), true) },
+            spec_change(5, 1_000, Some(false), true),
+            spec_change(6, 999, Some(false), true),
+            spec_change(7, 1_300, Some(true), true),
+            spec_change(8, 1_200, None, true),
+            spec_change(8, 1_100, Some(false), true),
+            spec_change(9, 1_080, Some(true), false),
+            spec_change(9, 1_070, None, true),
+            spec_change(10, 1_050, Some(false), false),
+        ];
+        spec_unclear(Act::Unban, 1_000, events, 14) =~= Seq::<u64>::empty()
+    }) by (compute);
 }
 
 /// CU-4, CU-6 and CU-7, in values: somebody who was there long before, left and
@@ -701,6 +1560,54 @@ pub proof fn lemma_cu9_who_comes_twice_in_values()
             &&& spec_unclear(Act::Ban, 1_000, events, 11) =~= Seq::<u64>::empty()
         }),
 {
+    assert({
+        let events = seq![
+            spec_change(1, 1_900, Some(false), true),
+            spec_change(2, 1_800, Some(false), true),
+            spec_change(1, 1_700, Some(true), false),
+            spec_change(1, 1_600, Some(false), true),
+            Change { spared: true, ..spec_change(3, 1_500, Some(true), true) },
+            spec_change(3, 1_400, Some(false), true),
+            spec_change(4, 1_350, None, true),
+            Change { spared: true, ..spec_change(4, 1_300, None, true) },
+            spec_change(5, 1_200, Some(false), true),
+            spec_change(5, 1_100, Some(true), false),
+            spec_change(5, 200, Some(false), true),
+        ];
+        spec_entered(Act::Remove, 1_000, events, 11) =~= seq![1u64, 2, 5]
+    }) by (compute);
+    assert({
+        let events = seq![
+            spec_change(1, 1_900, Some(false), true),
+            spec_change(2, 1_800, Some(false), true),
+            spec_change(1, 1_700, Some(true), false),
+            spec_change(1, 1_600, Some(false), true),
+            Change { spared: true, ..spec_change(3, 1_500, Some(true), true) },
+            spec_change(3, 1_400, Some(false), true),
+            spec_change(4, 1_350, None, true),
+            Change { spared: true, ..spec_change(4, 1_300, None, true) },
+            spec_change(5, 1_200, Some(false), true),
+            spec_change(5, 1_100, Some(true), false),
+            spec_change(5, 200, Some(false), true),
+        ];
+        spec_entered(Act::Ban, 1_000, events, 11) =~= seq![1u64, 2, 5]
+    }) by (compute);
+    assert({
+        let events = seq![
+            spec_change(1, 1_900, Some(false), true),
+            spec_change(2, 1_800, Some(false), true),
+            spec_change(1, 1_700, Some(true), false),
+            spec_change(1, 1_600, Some(false), true),
+            Change { spared: true, ..spec_change(3, 1_500, Some(true), true) },
+            spec_change(3, 1_400, Some(false), true),
+            spec_change(4, 1_350, None, true),
+            Change { spared: true, ..spec_change(4, 1_300, None, true) },
+            spec_change(5, 1_200, Some(false), true),
+            spec_change(5, 1_100, Some(true), false),
+            spec_change(5, 200, Some(false), true),
+        ];
+        spec_unclear(Act::Ban, 1_000, events, 11) =~= Seq::<u64>::empty()
+    }) by (compute);
 }
 
 /// CU-5. A ban takes whom a removal takes, in the same order, and beside them
@@ -722,6 +1629,47 @@ pub proof fn lemma_cu5_a_ban_also_takes_who_left(since_ms: u64, events: Seq<Chan
             )
         }),
 {
+    let n = events.len() as int;
+    lemma_entered(Act::Remove, since_ms, events, n);
+    lemma_entered(Act::Ban, since_ms, events, n);
+    lemma_story(since_ms, events, n, user);
+    lemma_removed_of_the_banned(
+        since_ms,
+        events,
+        n,
+        |one: u64| spec_story(since_ms, events, n, one).stays == Some(true),
+    );
+}
+
+/// CU-5. By the first `n` events a removal takes those of whom a ban takes who
+/// are still there.
+proof fn lemma_removed_of_the_banned(
+    since_ms: u64,
+    events: Seq<Change>,
+    n: int,
+    there: spec_fn(u64) -> bool,
+)
+    requires
+        0 <= n <= events.len(),
+        forall|one: u64| #[trigger]
+            there(one) <==> spec_story(since_ms, events, events.len() as int, one).stays == Some(
+                true,
+            ),
+    ensures
+        spec_entered(Act::Remove, since_ms, events, n) =~= spec_entered(
+            Act::Ban,
+            since_ms,
+            events,
+            n,
+        ).filter(there),
+    decreases n,
+{
+    reveal(Seq::filter);
+    if n > 0 {
+        lemma_removed_of_the_banned(since_ms, events, n - 1, there);
+        let before = spec_entered(Act::Ban, since_ms, events, n - 1);
+        assert(before.push(events[n - 1].user).drop_last() =~= before);
+    }
 }
 
 /// CU-8. A reading ends where DL-6 ends the search for messages over the same
@@ -741,6 +1689,28 @@ pub proof fn lemma_cu8_it_ends_as_a_deletion_does(
             spec_after(RangeModel { since: Some(since_ms), last: None }, facts, facts.len() as int),
         ),
 {
+    let range = RangeModel { since: Some(since_ms), last: None };
+    let n = facts.len() as int;
+    lemma_read_enough(since_ms, events);
+    lemma_dl6_when_a_run_is_over(range, facts, n);
+    if spec_read_enough(since_ms, events) {
+        let from = choose|from: int|
+            0 <= from <= n - 200 && #[trigger] spec_all_old(since_ms, events, from);
+        assert forall|i: int| from <= i < from + 200 implies (#[trigger] facts[i]).at_ms
+            < since_ms by {
+            assert(events[i].at_ms < since_ms);
+        }
+        assert(spec_old_stretch(range, facts, from));
+    }
+    if spec_aged(range, facts, n) {
+        let from = choose|from: int|
+            0 <= from <= n - 200 && #[trigger] spec_old_stretch(range, facts, from);
+        assert forall|i: int| from <= i < from + 200 implies (#[trigger] events[i]).at_ms
+            < since_ms by {
+            assert(facts[i].at_ms < since_ms);
+        }
+        assert(spec_all_old(since_ms, events, from));
+    }
 }
 
 /// CU-8, in values: 199 events before the span, one in its first millisecond, and
@@ -774,6 +1744,35 @@ pub proof fn lemma_cu8_two_hundred_in_values()
             &&& !spec_read_enough(999, events)
         }),
 {
+    let events = Seq::new(
+        400,
+        |i: int|
+            spec_change(
+                i as u64,
+                if i == 199 {
+                    1_000
+                } else {
+                    999
+                },
+                Some(false),
+                true,
+            ),
+    );
+    lemma_read_enough(1_000, events.take(199));
+    lemma_read_enough(1_000, events.take(200));
+    lemma_read_enough(1_000, events.take(399));
+    lemma_read_enough(1_000, events);
+    lemma_read_enough(999, events);
+    assert(events.take(200)[199].at_ms == 1_000);
+    assert(events.take(399)[199].at_ms == 1_000);
+    assert(spec_all_old(1_000, events, 200));
+    assert forall|from: int| 0 <= from <= 200 implies !#[trigger] spec_all_old(
+        999,
+        events,
+        from,
+    ) by {
+        assert(events[from].at_ms >= 999);
+    }
 }
 
 } // verus!

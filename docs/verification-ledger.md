@@ -89388,3 +89388,103 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_cu8_it_ends_as_a_deletion_does` on that and
   `lemma_dl6_when_a_run_is_over`. `vstd` knows maps with `u64` keys, so
   neither `follow` nor `newcomers` needs a search for each entry.
+
+### 2027-01-01, Cleaning up after a wave of spam, verified
+
+- **Component and properties**:
+  [209. Cleaning up after a wave of spam](verification.md#209-cleaning-up-after-a-wave-of-spam),
+  in `kyubi-core::cleanup`, frozen in the entry
+  [before this one](#2027-01-01-cleaning-up-after-a-wave-of-spam-not-verified).
+  Attempted and proved: CU-1 to CU-10. Not proved: none. No clause, no
+  specification function and no statement of a lemma changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as in the
+  entry before. The proof, `claude-opus-5-6`, as the verus-prover,
+  another subagent of the session that plans D1261 and D1262 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model, and no spec went back to the specifier.
+
+- **Size**: `cleanup.rs` 1,778 lines, 1,468 without blank and comment
+  lines: 267 exec, types and `use` lines included, and 1,201 of
+  specification and proof, a ratio of 4.5. Counted by a script over the
+  formatted source: clauses, invariants, `proof` blocks, assertions and
+  ghost `let`s in exec functions count as proof. New are six private
+  exec functions, eleven private lemmas and five private specification
+  functions.
+
+- **Effort**: one session of about an hour. Verus ran on the cloud
+  machine (D1147), on the module by itself, 3 to 4 minutes a run, nearly
+  all of it for compiling the crate. Everything was written before the
+  first run.
+
+  The runs that failed, all for want of a hint:
+
+  - 43 verified, 3 errors: the literal clauses of `follow` and of
+    `newcomers` did not follow from the lemmas over the walks, and
+    `lemma_old_run` needed that an event of the shorter list is one of
+    the longer. The literal clauses got a private specification function
+    each and a lemma that ties it to the walk.
+  - 46 verified, 2 errors: `lemma_goes`, and the bound of a slice's
+    length by `usize::MAX`, which Verus knows only where `found.len()`
+    is written and not `found@.len()`.
+  - 47 verified, 1 error: `lemma_goes` again. That a fate is there and
+    is not `Some(false)` did not give `Some(true)` until the proof went
+    through the three cases in a `match`.
+
+  The fourth run was the first without an error. Then the hints were
+  trimmed: with all candidates out, 40 verified and 7 errors, and what
+  these needed came back. Clippy had four warnings on the first bodies
+  (`match_like_matches_macro`, `semicolon_if_nothing_returned`, twice
+  `non_shorthand_field_patterns`), which are gone.
+
+  Final: the gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating --num-threads 3`:
+  14,788 verified, 0 errors, in 12 minutes 12 s from nothing. The module
+  takes 0.65 s in the solver. `scripts/verus-api-check.py`: 0 findings.
+  Clippy on the crate, all targets and features: no warning.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as the component's section lists them, all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan of the
+  entry before stands as it is, for the independent mutation pass.
+
+- **Second check**: missing; the `TODO.md` item "The property test of
+  cleaning up after a wave of spam".
+
+- **Human help**: none.
+
+- **Unsupported features met**:
+  `let Arrivals { since_ms, mut events, .. }` in exec code makes rustc
+  warn of redundant field patterns, which are the macro's and not the
+  source's; the fields are read one by one. `read` takes the reading out
+  of its place by `core::mem::swap` with a fresh one, as the specifier's
+  trial had it.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the entry before. The prover found no gap
+  in the clauses. Not audited yet (D89), and the owner has not read the
+  top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 209 lists under *Not proved*, and
+  the shell's calls, which are not written yet.
+
+- **Notes**: the specifier's note named `HashMap`; the bodies use
+  `BTreeMap` and `BTreeSet`, as the other modules of the core do, which
+  need no random state. A pair of numbers is a key that `vstd` knows,
+  with `vstd::laws_cmp::group_laws_cmp`. `newcomers` first gathers what
+  all events say of each person and then walks the events again, since
+  whether somebody is listed rests on events behind the one that lists
+  them. Outside the tree, 50,000 random batches and 50,000 random
+  histories of up to ten events agreed with a plain search through the
+  lists, written by the prover from the clauses and so no second check.
