@@ -31,6 +31,7 @@ gpui-component facts were read in the `gpui-component` 0.11.0 and
 
 - [Requirements covered](#requirements-covered)
 - [For newcomers and power users alike](#for-newcomers-and-power-users-alike)
+  - [Names of own accounts](#names-of-own-accounts)
 - [What kyubi-core decides](#what-kyubi-core-decides)
 - [The workspace model](#the-workspace-model)
 - [The layout tree](#the-layout-tree)
@@ -118,6 +119,9 @@ What a change to the interface is asked, before it is done:
   What only a power user wants does not show until it is used.
 - **In words:** does it say what it does without kyubi's own terms? The
   [glossary](architecture.md#glossary) is for the documents.
+- **People:** is an account of the user's named as anybody else is?
+  [Names of own accounts](#names-of-own-accounts) says where "you" is
+  right.
 
 | What someone with a mouse expects | State on 2026-12-23 |
 |---|---|
@@ -150,6 +154,26 @@ What a change to the interface is asked, before it is done:
 
 [TODO.md](../TODO.md) has the items, done: "One place that a click opens
 into" and "What the mouse cannot do yet", under *Workspace*.
+
+### Names of own accounts
+
+Wherever people are listed or named, an account of the user's is there
+by its display name, with its avatar, its colour and its place in the
+order, as others in the room see it
+([D1230](architecture.md#decision-records)). It is never "You", "Me" or
+"Kai (you)". With several accounts in one window "You" doesn't say
+which.
+
+| Instead of | Write |
+|---|---|
+| "You, Mika and Ren reacted" | "Kai, Mika and Ren reacted" |
+| "You: see you there" under a room's name | "Kai: see you there" |
+| "Mika deleted your message" in the room's timeline | "Mika deleted this message", under the sender's name |
+
+A text that speaks to the user says "you", since it names nobody: "You
+can't send messages here", "Mika invited you", "Take back your vote".
+`just own-name-check`, part of `just lint`, finds the usual forms of the
+first kind in the code and the mockups.
 
 ## What kyubi-core decides
 
@@ -7226,8 +7250,7 @@ and shows none of it.
 
 | Who deleted it | The line |
 |---|---|
-| somebody else, one's own message | "Kenji deleted your message: “off topic”", with the reason in full if one was given |
-| somebody else, another's message | "Kenji deleted this message" |
+| somebody else | "Kenji deleted this message: “off topic”", with the reason in full if one was given; one's own message has the same words (D1230) |
 | its writer | "Message deleted" |
 | the homeserver does not say | "Message deleted" |
 | nobody: the deletion failed | "Message not deleted" |
@@ -7449,7 +7472,8 @@ have both, and the card of a message's emoji (`g e`) too (built
 - The names come from the account's stored member list, as those of the
   readers do, and a name that changes is drawn at once.
 - A reaction's label is its key, its count and the display names, such
-  as "👍 3: you, Mika and Ren". The card is
+  as "👍 3: Mika, Kai and Ren", the account itself by its name like
+  anybody else ([D1230](architecture.md#decision-records)). The card is
   `kyubi.panel.timeline.<p>.reacted`, in a thread panel
   `kyubi.panel.thread.<p>.reacted`, a `Group`, with a `List` of the same
   labels, or of the readers' names while it shows those (D704).
@@ -7457,7 +7481,7 @@ have both, and the card of a message's emoji (`g e`) too (built
   and the rows keep their keys.
 
 *Built (2026-12-22):* `workspace/who_reacted.rs`, over the reactions'
-`others`, which `kyubi-matrix`'s `account/readers.rs` fills.
+`people`, which `kyubi-matrix`'s `account/readers.rs` fills.
 
 ### Emoji, large
 

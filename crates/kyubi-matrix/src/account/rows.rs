@@ -388,10 +388,11 @@ pub struct Reaction {
     /// (MSC4027, D510): it is drawn in place of the key, which nothing
     /// shows.
     pub image: Option<PreviewKey>,
-    /// The others who did, in the order their reactions came: those whose
-    /// profiles are read from the account's store, where the readers are
+    /// The people who sent it, the account itself among them like anybody
+    /// else (D1230), in the order their reactions came: those whose profiles
+    /// are read from the account's store, where the readers are
     /// (`account::readers`); empty elsewhere.
-    pub others: Vec<Person>,
+    pub people: Vec<Person>,
 }
 
 impl std::fmt::Debug for Reaction {
@@ -2523,7 +2524,7 @@ fn reactions(keys: &Keys, event: &EventTimelineItem) -> Vec<Reaction> {
             count: one.people.len(),
             own: one.own,
             image: picture(keys, key),
-            others: Vec::new(),
+            people: Vec::new(),
         })
         .collect()
 }
