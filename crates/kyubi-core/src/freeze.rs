@@ -18,8 +18,9 @@ verus! {
 /// How long the recorder sleeps between two ticks.
 pub const TICK: u64 = 1_000;
 
-/// The most that one tick counts for, however much time has passed: a computer
-/// that slept, or had no time for the recorder, had none for the window.
+/// The longest that one tick may have taken to count: in a longer one the
+/// recorder did not run, since the computer slept or had no time for it, and
+/// then the window did not either.
 pub const MOST_TICK: u64 = 2_000;
 
 /// How long the window has to be silent to count as frozen.
@@ -75,7 +76,7 @@ pub closed spec fn spec_look_at(looks: nat) -> nat
 /// What one tick adds to the silence.
 pub closed spec fn spec_counted(passed: u64) -> u64 {
     if passed > MOST_TICK {
-        MOST_TICK
+        0
     } else {
         passed
     }
@@ -91,8 +92,11 @@ closed spec fn spec_silence(n: int) -> u64 {
 }
 
 /// FZ-1 to FZ-3. What is known after a tick, and what it means.
-pub closed spec fn spec_tick(waiting: Waiting, passed: u64, answered: bool) -> (Waiting, Tick) {
-    if answered {
+pub closed spec fn spec_tick(waiting: Waiting, passed: u64, answered: bool, watched: bool) -> (
+    Waiting,
+    Tick,
+) {
+    if answered || !watched {
         (
             spec_asked(),
             if waiting.looks > 0 {
@@ -124,38 +128,48 @@ pub fn asked() -> (waiting: Waiting)
 }
 
 /// Decides what it means that `passed` went by since the last tick, and whether
-/// the window has `answered` the last question since.
+/// the window has `answered` the last question since. It is `watched` while
+/// reports are wanted, the keys are there and kyubi is not ending.
 ///
 /// The caller asks the window anew after a tick at which it had answered, and
 /// only then. The function has no precondition and never panics.
-pub fn tick(waiting: Waiting, passed: u64, answered: bool) -> (after: (Waiting, Tick))
+pub fn tick(waiting: Waiting, passed: u64, answered: bool, watched: bool) -> (after: (
+    Waiting,
+    Tick,
+))
     ensures
-        after == spec_tick(waiting, passed, answered),
+        after == spec_tick(waiting, passed, answered, watched),
         // FZ-1: a freeze begins only with a silence of five seconds, and with
         // the first tick that makes it so long.
-        after.1 == (Tick::Look { first: true }) <==> !answered && waiting.looks == 0
-            && waiting.silent + spec_counted(passed) >= 5_000,
-        // FZ-1: however long the tick was, it counts for two seconds at most.
-        !answered && waiting.silent <= u64::MAX - 2_000 ==> after.0.silent <= waiting.silent + 2_000
-            && after.0.silent <= waiting.silent + passed && (passed <= 2_000 ==> after.0.silent
-            == waiting.silent + passed),
+        after.1 == (Tick::Look { first: true }) <==> watched && !answered && waiting.looks == 0
+            && waiting.silent + (if passed > 2_000 {
+            0
+        } else {
+            passed as int
+        }) >= 5_000,
+        // FZ-1: a tick counts for what passed, or for nothing if it was long.
+        watched && !answered && passed > 2_000 ==> after.0.silent == waiting.silent,
+        watched && !answered && passed <= 2_000 && waiting.silent <= u64::MAX - 2_000
+            ==> after.0.silent == waiting.silent + passed,
         // FZ-2.
         after.1 is Look ==> after.0.looks == waiting.looks + 1 && after.0.looks <= 8,
         after.1 is Look ==> after.1->first == (waiting.looks == 0),
-        !answered && !(after.1 is Look) ==> after.0.looks == waiting.looks,
+        watched && !answered && !(after.1 is Look) ==> after.0.looks == waiting.looks,
         // FZ-3.
-        answered ==> after.0.silent == 0 && after.0.looks == 0,
-        after.1 is Over <==> answered && waiting.looks > 0,
+        answered || !watched ==> after.0.silent == 0 && after.0.looks == 0,
+        after.1 is Over <==> (answered || !watched) && waiting.looks > 0,
         after.1 is Over ==> after.1->Over_0 == waiting.silent,
 {
     vstd::pervasive::unreached()
 }
 
-/// FZ-5. Whether a panic gets a report: one for each `known` place in the code,
-/// and for so many in one run that they never push out every other report.
-pub fn panic_is_written(written: u32, known: bool) -> (write: bool)
+/// FZ-5. Whether a panic gets a report: while they are `wanted` and there is a
+/// `key` to encrypt it with, each place in the code once, so unless it is
+/// `known`, and only so many in one run that they never push out every other
+/// report.
+pub fn panic_is_written(wanted: bool, key: bool, written: u32, known: bool) -> (write: bool)
     ensures
-        write <==> !known && written < 5,
+        write <==> wanted && key && !known && written < 5,
         MOST_PANICS < crate::log_file::FILES_KEPT,
 {
     vstd::pervasive::unreached()
@@ -184,21 +198,27 @@ pub proof fn lemma_fz2_looks_in_values()
         spec_look_at(6) == 320_000,
         spec_look_at(7) == 640_000,
         forall|waiting: Waiting, passed: u64|
-            waiting.looks >= 8 ==> !(#[trigger] spec_tick(waiting, passed, false).1 is Look),
+            waiting.looks >= 8 ==> !(#[trigger] spec_tick(waiting, passed, false, true).1 is Look),
 {
 }
 
-/// FZ-1. A night's sleep in values: a window that had just been asked when the
-/// lid was closed for eight hours, and answers within two ticks after, was
-/// never frozen.
+/// FZ-1. A night's sleep in values: a window that had been silent for three
+/// seconds when the lid was closed for eight hours has after it been silent for
+/// three seconds, and has two more to answer.
 pub proof fn lemma_fz1_a_night_in_values()
     ensures
         ({
-            let (asleep, woke) = spec_tick(spec_asked(), 28_800_000, false);
-            let (still, second) = spec_tick(asleep, 1_000, false);
-            &&& woke is Quiet && asleep.silent == 2_000
-            &&& second is Quiet && still.silent == 3_000
-            &&& spec_tick(still, 1_000, true).1 is Quiet
+            let (woke, first) = spec_tick(
+                Waiting { silent: 3_000, looks: 0 },
+                28_800_000,
+                false,
+                true,
+            );
+            let (still, second) = spec_tick(woke, 1_000, false, true);
+            &&& first is Quiet && woke.silent == 3_000
+            &&& second is Quiet && still.silent == 4_000
+            &&& spec_tick(still, 1_000, true, true).1 is Quiet
+            &&& spec_tick(still, 1_000, false, true).1 == Tick::Look { first: true }
         }),
 {
 }
@@ -209,6 +229,8 @@ pub struct Ticked {
     pub passed: u64,
     /// Whether the window had answered.
     pub answered: bool,
+    /// Whether it was watched.
+    pub watched: bool,
 }
 
 /// FZ-4. What a run comes to, from a question on: what is known at its end, how
@@ -220,7 +242,8 @@ pub closed spec fn spec_run(run: Seq<Ticked>) -> (Waiting, nat, nat)
         (spec_asked(), 0, 0)
     } else {
         let (waiting, begun, over) = spec_run(run.drop_last());
-        let (after, tick) = spec_tick(waiting, run.last().passed, run.last().answered);
+        let Ticked { passed, answered, watched } = run.last();
+        let (after, tick) = spec_tick(waiting, passed, answered, watched);
         (
             after,
             begun + if tick == (Tick::Look { first: true }) {
@@ -238,7 +261,8 @@ pub closed spec fn spec_run(run: Seq<Ticked>) -> (Waiting, nat, nat)
 }
 
 /// FZ-4. Over any run each freeze that began is over once, but for the one that
-/// still lasts; and one that lasts has been silent for five seconds or more.
+/// still lasts. And one that lasts was looked at after 5, 10, 20, 40, 80, 160,
+/// 320 and 640 seconds, as far as it has come (FZ-2).
 pub proof fn lemma_fz4_each_freeze_ends_once(run: Seq<Ticked>)
     ensures
         ({
@@ -250,6 +274,13 @@ pub proof fn lemma_fz4_each_freeze_ends_once(run: Seq<Ticked>)
             }
             &&& waiting.looks <= 8
             &&& waiting.looks > 0 <==> waiting.silent >= 5_000
+            &&& waiting.looks > 1 <==> waiting.silent >= 10_000
+            &&& waiting.looks > 2 <==> waiting.silent >= 20_000
+            &&& waiting.looks > 3 <==> waiting.silent >= 40_000
+            &&& waiting.looks > 4 <==> waiting.silent >= 80_000
+            &&& waiting.looks > 5 <==> waiting.silent >= 160_000
+            &&& waiting.looks > 6 <==> waiting.silent >= 320_000
+            &&& waiting.looks > 7 <==> waiting.silent >= 640_000
         }),
     decreases run.len(),
 {
@@ -273,7 +304,7 @@ pub proof fn lemma_fz1_prompt_windows_are_never_frozen(run: Seq<Ticked>)
 pub open spec fn spec_since_answer(run: Seq<Ticked>) -> nat
     decreases run.len(),
 {
-    if run.len() == 0 || run.last().answered {
+    if run.len() == 0 || run.last().answered || !run.last().watched {
         0
     } else {
         spec_since_answer(run.drop_last()) + run.last().passed as nat

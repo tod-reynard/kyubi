@@ -22006,8 +22006,9 @@ The owner asked for it after a freeze that left nothing to look at
 
 - **What counts as a freeze.** The recorder's own thread asks the
   window's thread a question about once a second. If no answer comes for
-  five seconds, the window is frozen. Time in which the computer slept
-  is not counted. `kyubi_core::freeze` decides it
+  five seconds, the window is frozen. Time in which the recorder itself
+  did not run, as while the computer sleeps, is not counted.
+  `kyubi_core::freeze` decides it
   ([verification.md, 194](verification.md#194-when-the-window-is-frozen)).
 - **What a report holds.** When it was and for how long; the functions
   the window's thread was in, with source file names and lines; the
@@ -22016,9 +22017,10 @@ The owner asked for it after a freeze that left nothing to look at
   name, room, address or account, and no path. So nothing in it needs
   the redactor.
 - **The report grows while the freeze lasts.** It begins after five
-  seconds and gets the functions again after 10, 20, 40 seconds and so
-  on, eight times at most. So there is one even if the user ends kyubi,
-  and a report without an end says that this is what happened.
+  seconds with the functions, and gets them again after 10, 20, 40
+  seconds and so on: eight times in all, the last after 640 seconds. So
+  there is one even if the user ends kyubi, and a report without an end
+  says that this is what happened.
 - **A panic** gets a report as well: where it was, the functions of its
   thread, and its message only where that is a fixed text in the source.
   A message made from values may quote anything. Each place in the code
@@ -22026,7 +22028,7 @@ The owner asked for it after a freeze that left nothing to look at
   do not push out the reports of freezes.
 - **Where.** `<cache>/reports/`, one file for each, named by the time.
   The files have the log files' form and key (D635): encrypted, readable
-  with this installation's keys alone. The newest ten are kept (LE-9).
+  with this installation's keys alone. The newest ten are kept (LE-8).
   Nothing is ever sent (D16).
 - **The window says so.** After a freeze, and at the next start after
   one that did not end or a panic, the status bar says that there is a
