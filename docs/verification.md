@@ -233,7 +233,7 @@ attempt, successful or not, is recorded in
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-24 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the Rooms tab, the tab of direct messages and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it, and a room no space holds is on exactly one of the two pinned tabs ([D176](architecture.md#decision-records); specified 2026-12-21, proved 2026-12-22); a space the account has not joined, such as an invitation to one, is listed as a room is (RL-24, [D280](architecture.md#decision-records); specified and proved 2026-12-22); a tab whose space is gone gives way to the Rooms tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-27 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; a list ranked for what is typed holds exactly the entries it fits, loosely scattered letters only where nothing fits better, in the order of twelve steps over a name and what else finds it ([D551](architecture.md#decision-records), KT-23 to KT-27, which replace KT-9 to KT-11, specified and proved 2026-12-23); the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-9 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded; text inside a spoiler stays inside one; the target of a link may be an app link, which no browser is given (HS-2, HS-3, [D710](architecture.md#decision-records)): specified and proved 2026-12-23 |
-| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-29, AT-32 to AT-53 and AT-60 to AT-67 (AT-22 superseded by AT-32; AT-18, AT-19 and AT-26 in part by AT-36; AT-27 in part by AT-39 to AT-41) | An outbound name comes from a fixed set, or writes in hexadecimal eight bytes the shell drew or the first eight of the hash it gives, and holds the original name only when the user chose that (AT-2, AT-4, AT-7 and AT-42 to AT-46, respecified and proved on 2026-12-23 for [D583](architecture.md#decision-records)); generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a sound or a video keeps only the parts on its format's list (AT-47 to AT-53 for D796, AT-60 to AT-67 for [D855](architecture.md#decision-records)); a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file keeps an extension only where that is listed for the type sniffed, gets the type's own or `.bin` after it otherwise and always when it begins with a full stop, and is never one the shell interprets (AT-33 to AT-39, specified and proved on 2026-12-22 for [D300](architecture.md#decision-records)), and never begins with a space or holds a percent sign (AT-40 and AT-41, specified and proved on 2026-12-22); a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` asks them since 2026-12-22; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records) and proved on 2026-12-13, not yet asked by `kyubi-media`); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80 and proved the same day); of a WAV, FLAC or MP4 sound file only what a player needs stays, by keep lists of its chunks, blocks and boxes, and a track that is no sound, sound that is not played and bytes that no sample names are asked about (AT-47 to AT-53, specified and proved on 2026-12-25 for [D796](architecture.md#decision-records)) |
+| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-53 and AT-60 to AT-67 (AT-22 superseded by AT-32; AT-18, AT-19 and AT-26 in part by AT-36; AT-27 in part by AT-39 to AT-41) | An outbound name comes from a fixed set, or writes in hexadecimal eight bytes the shell drew or the first eight of the hash it gives, and holds the original name only when the user chose that (AT-2, AT-4, AT-7 and AT-42 to AT-46, respecified and proved on 2026-12-23 for [D583](architecture.md#decision-records)); generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a sound or a video keeps only the parts on its format's list (AT-47 to AT-53 for D796, AT-60 to AT-67 for [D855](architecture.md#decision-records)); a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file keeps an extension only where that is listed for the type sniffed, gets the type's own or `.bin` after it otherwise and always when it begins with a full stop, and is never one the shell interprets (AT-33 to AT-39, specified and proved on 2026-12-22 for [D300](architecture.md#decision-records)), and never begins with a space or holds a percent sign (AT-40 and AT-41, specified and proved on 2026-12-22); a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` asks them since 2026-12-22; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records) and proved on 2026-12-13, not yet asked by `kyubi-media`); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80 and proved the same day); of a WAV, FLAC or MP4 sound file only what a player needs stays, by keep lists of its chunks, blocks and boxes, and a track that is no sound, sound that is not played and bytes that no sample names are asked about (AT-47 to AT-53, specified and proved on 2026-12-25 for [D796](architecture.md#decision-records)) |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-16 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only a sync response, never the service's `Running`, brings an account back from `Offline` or `Error` (AS-16, [D107](architecture.md#decision-records), specified 2026-12-18), and no sync report moves a `tor` account waiting for its bridge; only the user's unlock, resume or login starts an account that does not sync or send; after its bridge's `Down` a `tor` account is in none of the four states that reach the network (`Starting`, `Syncing`, `Offline`, `Error`) until its bridge's `Ready` or the user's start, which the actor follows with the bridge's state, and its `Ready` starts it (2026-12-19, the audit's V-1); no other account waits for Tor; a paused account sends nothing, and a stop keeps a paused, unsupported or locked account as it is (2026-12-19, V-3); an account keeps its store through a login only after a soft sign-out answered with the same device |
 | 19 | Data root and automation gate | `kyubi-core::dirs`, `kyubi-core::action_answer` | DR-1 to DR-4, AG-1 to AG-12 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels, the OS accessibility tree or the status line's text in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist. Specified and proved 2026-12-15 (AG-9 to AG-12): a `do` answers `Refused` or `Failed` only for a text put in the status line since its action was dispatched, by that text's kind, and never for an earlier action's text or one that reports a success |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-30 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry, and neither a harness file nor a passphrase ever moves one; a session never goes to a `keys.enc`; a `keys.enc` is used wherever there is one, a registry without it is never given up for a new passphrase, and Argon2id never runs with a file's numbers outside the bounds ([D392](architecture.md#decision-records); ST-4, ST-8, ST-9 and ST-18 as amended and ST-19 to ST-22 specified, frozen and proved on 2026-12-22); one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)); a folder of another user is refused, one that others can reach is mended once, and one they can still write to is not used, but on a drive that keeps no rights, where each is used as it is; an installation with accounts goes by where its keys are, whatever the setting says; no key is deleted from the keyring while that is the store in use, nor one that differs, nor one that the key file does not hold at that moment; and an old key file is put back where the keyring lost the state key, so that no registry beside one is set aside ([D633, D634](architecture.md#decision-records); ST-23 to ST-30 specified, audited, frozen again and proved on 2026-12-23) |
@@ -15003,13 +15003,15 @@ sent under.
   integer and writes it as UTC ISO 8601, never in a locale format; no
   kind takes a time yet (2026-12-04). The table's texts are in
   [privacy-and-security.md](privacy-and-security.md#file-names-bodies-and-generated-text).
-- AT-6. The send permit. `attachment_permit` returns `Ok` exactly when
-  the re-parse succeeded and either the inventory holds no finding, or
-  `policy` is `Ask` and every finding in it is among those the user
-  confirmed for this item. A failed re-parse, or a finding of kind
-  `Unknown`, counts as not clean. Read as follows (2026-12-04): a failed
-  re-parse never gets a permit, whatever was confirmed, since the first
-  sentence asks for a re-parse that succeeded
+- AT-6. The send permit. *Amended by AT-30 on 2027-01-01:* a video
+  needs, besides, an inventory that holds a finding, and one with
+  nothing listed is refused with `ParseFailed` too. `attachment_permit`
+  returns `Ok` exactly when the re-parse succeeded and either the
+  inventory holds no finding, or `policy` is `Ask` and every finding in
+  it is among those the user confirmed for this item. A failed re-parse,
+  or a finding of kind `Unknown`, counts as not clean. Read as follows
+  (2026-12-04): a failed re-parse never gets a permit, whatever was
+  confirmed, since the first sentence asks for a re-parse that succeeded
   ([Q141](open-questions.md#for-the-user)); a finding of kind `Unknown`
   counts like any other, so it refuses the item under `Refuse` and needs
   its own confirmation under `Ask`. A refusal says why: the re-parse
@@ -15100,32 +15102,34 @@ AVIF: the confined process of [D856](architecture.md#decision-records).
 Until 2026-12-26 two fields stood here for the user's own ffmpeg and for
 the account's policy.
 
-- AT-9. The action. With `privacy.attachments.strip` on, a still JPEG,
-  PNG, WebP or GIF image is re-encoded, or stripped by the keep lists
-  when original quality is asked for and its parts could be read. An
-  animated one is stripped, since re-encoding would lose the animation.
-  A HEIC or AVIF image is re-encoded where something decodes it and it
-  does not move (D856). Audio is stripped, since 2026-12-25 by the keep
-  lists of AT-47 to AT-53, and an MP4 or QuickTime video, since
-  2026-12-26 by those of AT-60 to AT-67. Both hold for every account:
-  neither needs a program that could reach a network, for which accounts
-  over Tor had an exception here. Nothing is stripped whose parse
-  failed, since a strip works on the parts the parse found. Every other
-  item is left as it is: WebM video, documents, archives, plain text, a
-  type without an entry, a HEIC or AVIF image that moves or that nothing
-  decodes, and every item while the setting is off.
-  `lemma_at9_the_action_of_each_type` says this for each of the 17 types
-  and for none by name, with no word of the class it falls in
-  (2026-12-22).
-- AT-10. An item left as it is gets the permit's answer. Its inventory
-  is the one the permit will read, so the action says now what AT-6 will
-  say: `Refuse` when the parse failed, or when it found something and
-  `privacy.attachments.unstrippable` is `refuse`, and then no
-  confirmation gets a permit; `AsIs` when the parse found nothing, and
-  then a permit needs no confirmation; `Ask` otherwise, and then a
-  permit is issued exactly when every finding is confirmed. An item that
-  is re-encoded or stripped is judged by AT-6 alone, over the re-parse
-  of what the step produced.
+- AT-9. The action. *Amended by AT-31 on 2027-01-01:* a video left as it
+  is whose parse found nothing is refused. With
+  `privacy.attachments.strip` on, a still JPEG, PNG, WebP or GIF image
+  is re-encoded, or stripped by the keep lists when original quality is
+  asked for and its parts could be read. An animated one is stripped,
+  since re-encoding would lose the animation. A HEIC or AVIF image is
+  re-encoded where something decodes it and it does not move (D856).
+  Audio is stripped, since 2026-12-25 by the keep lists of AT-47 to
+  AT-53, and an MP4 or QuickTime video, since 2026-12-26 by those of
+  AT-60 to AT-67. Both hold for every account: neither needs a program
+  that could reach a network, for which accounts over Tor had an
+  exception here. Nothing is stripped whose parse failed, since a strip
+  works on the parts the parse found. Every other item is left as it is:
+  WebM video, documents, archives, plain text, a type without an entry,
+  a HEIC or AVIF image that moves or that nothing decodes, and every
+  item while the setting is off. `lemma_at9_the_action_of_each_type`
+  says this for each of the 17 types and for none by name, with no word
+  of the class it falls in (2026-12-22).
+- AT-10. An item left as it is gets the permit's answer.
+  *Amended on 2027-01-01:* the permit is AT-30's, and a video is never
+  `AsIs` (AT-31). Its inventory is the one the permit will read, so the
+  action says now what AT-6 will say: `Refuse` when the parse failed, or
+  when it found something and `privacy.attachments.unstrippable` is
+  `refuse`, and then no confirmation gets a permit; `AsIs` when the
+  parse found nothing, and then a permit needs no confirmation; `Ask`
+  otherwise, and then a permit is issued exactly when every finding is
+  confirmed. An item that is re-encoded or stripped is judged by AT-6
+  alone, over the re-parse of what the step produced.
 - AT-11. The JPEG keep list. `jpeg_verdict` takes a segment's marker
   code and its data. The end-of-image marker (`0xD9`) is kept and ends
   the file. The coding segments are kept: the codes `0xC0` to `0xDF` but
@@ -15220,9 +15224,8 @@ Where the design did not speak, these readings were made on 2026-12-07
 for AT-9 to AT-17, for the owner to confirm. The first three were
 [Q161](open-questions.md#for-the-user): on 2026-12-12 the owner kept the
 first and the third and overruled the second, since a video always needs
-a confirmation ([D80](architecture.md#decision-records)); the frozen
-spec of AT-30 and AT-31, held on its own branch, takes that up
-([Q295](open-questions.md#for-the-user)).
+a confirmation ([D80](architecture.md#decision-records)); AT-30 and
+AT-31 take that up ("A video always needs a confirmation" below).
 
 - The design names four actions: strip, re-encode, ask, refuse. A fifth,
   `AsIs`, is for an item kyubi does not process whose parse found
@@ -15263,6 +15266,88 @@ spec of AT-30 and AT-31, held on its own branch, takes that up
 - The eight blocks, and the tables an image re-encoded by kyubi carries,
   mark an image as sent from kyubi, as the design accepts for the
   encoder's tables.
+
+**A video always needs a confirmation (added 2027-01-01).** The owner's
+answer to [Q161](open-questions.md#for-the-user)
+([D80](architecture.md#decision-records)): a video always needs a
+confirmation, even when its parse found nothing, since none of kyubi's
+parsers sees everything a video can hold. A confirmation is of a finding
+(AT-6), so `kyubi-media` lists one for every video, of kind `Pictures`
+(AT-60 to AT-67, below). The permit reads the item's type as well, so
+that the rule does not rest on the shell. Both were specified on
+2026-12-13 and waited for [Q295](open-questions.md#for-the-user), which
+[D840](architecture.md#decision-records) answered on 2026-12-23. They
+are written here again for the code as it is since D583 and D855.
+**Specified, not yet proved**: the bodies are the old ones.
+
+*Sketch; `video(s)` stands for
+`s.stem is Video || s.mime == Some(Mp4) || s.mime == Some(Webm) || s.mime == Some(QuickTime)`
+and `video_type(m)` for its last three, which the code writes out:*
+
+```rust
+// attachment_permit, beside AT-7's clauses
+answer is Ok <==> spec_permitted(upload@.sniffed, inventory@, confirmed@, policy),
+answer matches Err(reason) ==>
+    spec_refusal(upload@.sniffed, inventory@, confirmed@, policy, reason),
+video(upload.sniffed) && answer is Ok ==> policy is Ask && inventory.parse_ok
+    && inventory.findings@.len() > 0 && confirmed@.len() > 0 && /* each finding confirmed */,
+video(upload.sniffed) && inventory.findings@.len() == 0
+    ==> answer matches Err(NotClean::ParseFailed),
+answer matches Err(NotClean::ParseFailed) <==> !inventory.parse_ok
+    || (video(upload.sniffed) && inventory.findings@.len() == 0),
+!video(upload.sniffed) ==>
+    (answer is Ok <==> spec_clean_or_confirmed(inventory@, confirmed@, policy)),
+
+// attachment_action
+action is AsIs ==> inventory@.parse_ok && inventory@.findings.len() == 0
+    && !video_type(facts.mime),
+video_type(facts.mime) ==> action is Strip || action is Ask || action is Refuse,
+```
+
+- AT-30. No video without a confirmation. An item is a video when its
+  stem is `Video` or its sniffed type is MP4, WebM or QuickTime; either
+  is enough. `attachment_permit` returns `Ok` exactly when AT-6's
+  condition holds and, for a video, the inventory holds at least one
+  finding. So a video gets a permit only under `Ask`, and only when the
+  user confirmed every finding of an inventory that holds one. Under
+  `Refuse` no video gets a permit. A video whose inventory lists nothing
+  gets none, whatever was confirmed and under either policy, and the
+  reason is `ParseFailed`, which now reads "what the item holds is not
+  known". Every other item is judged by AT-6 alone. The permit's type
+  invariant (AT-7) records the condition. *Second statements:* the four
+  literal clauses of the sketch,
+  `lemma_at30_no_video_without_a_confirmation`,
+  `lemma_at30_videos_in_values` (fifteen cases) and the restated
+  `lemma_at6_a_refused_item_is_not_clean`.
+- AT-31. A video is never sent as it is without a question.
+  `attachment_action` answers `Strip`, `Ask` or `Refuse` for an MP4, a
+  WebM or a QuickTime item, never `AsIs` and never `ReEncode`. A video
+  that the step leaves as it is and whose parse found nothing is
+  `Refuse`, which is what the permit will answer, so AT-10's agreement
+  holds with AT-30's permit. Every other type is decided as it was.
+  *Second statements:* the literal clauses on `AsIs`, `Refuse` and the
+  video's three answers, `lemma_at31_a_video_is_never_sent_as_it_is`
+  (five of its clauses in values) and the restated
+  `lemma_at10_an_unprocessed_item_gets_the_permits_answer`.
+
+**When the shell asks** (AT-30, AT-31). As before: the action with the
+parse of the item as given, the permit with the re-parse of what the
+step produced. Every video that parses has a `Pictures` finding in both,
+so these two change no answer the user sees. They hold if that finding
+is ever lost: the video is then refused and not sent without a question.
+
+**Readings** (AT-30, AT-31), confirmed by D840: a video that was cleaned
+is asked about too; under `refuse` none is sent; an M4A file, an MP4
+container sent as audio, is not a video, and neither is an animated GIF
+or WebP. Made by the specifier: the reason is `ParseFailed` with its
+meaning widened and not a new one, since it already means that no
+confirmation helps; and the action knows the sniffed type alone, so
+AT-10's agreement is stated for a stem of `Video` that goes with a video
+type, which is what `kyubi-media`'s `sniff.rs` gives.
+
+**Not proved** (AT-30, AT-31). That `kyubi-media` lists the `Pictures`
+finding and that its words tell the user what they confirm; that the
+sniffed type is the file's.
 
 **The saved-file name (added 2026-12-07).** The sender chooses an
 inbound file's name and extension, so "Save as" never takes them as
@@ -16013,7 +16098,8 @@ What the shell does with them (`audio_parts/mp4.rs`, tested):
   too, and under `privacy.attachments.unstrippable = refuse` none is
   sent, as the owner's answer to [Q161](open-questions.md#for-the-user)
   and D840's reading of [Q295](open-questions.md#for-the-user) have it.
-  The permit's half of that (AT-30, AT-31) is still on its own branch.
+  The permit does not rest on that finding: a video without one is
+  refused (AT-30, AT-31).
 - In a file of fragments, what no sample names is not looked for.
 
 Second statements: `lemma_at62_names_in_values` and
