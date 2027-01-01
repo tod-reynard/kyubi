@@ -18,6 +18,7 @@
 //! `EX-1`.
 
 pub mod actions;
+mod draw;
 mod paint;
 pub(super) mod sim;
 mod view;
@@ -53,7 +54,7 @@ use kyubi_settings::groups::{
 use tokio::sync::{mpsc, oneshot, watch};
 
 use self::paint::NetworkMapCanvas;
-use self::sim::{Camera, ForceConfig, MAX_PULSES, Pulse, Ripple, Simulation};
+use self::sim::{Camera, ForceConfig, MAX_PULSES, Pulse, Ripple, Simulation, Wiring};
 use super::Workspace;
 use super::tasks::{About, What};
 use crate::accounts::Reader;
@@ -220,6 +221,8 @@ pub(super) struct NetworkMapUi {
     pub(super) live_signals: bool,
     pub(super) max_people_per_room: usize,
     pub(super) max_people_total: usize,
+    /// Lines between people and rooms drawn at once.
+    pub(super) max_lines: usize,
     pub(super) settings_loaded: bool,
 
     /// Last collected per-account local snapshots (keyed by 0-based account index)
@@ -244,6 +247,8 @@ pub(super) struct NetworkMapUi {
     canvas_entity: RefCell<Option<Entity<NetworkMapCanvas>>>,
     sim: Simulation,
     camera: Camera,
+    /// Whether the whole map was brought into view once, or the user moved it.
+    /// Until then the view follows the map as it settles.
     pub(super) fitted_once: bool,
     pub(super) canvas_size: (f32, f32),
     /// Last painted canvas bounds in window coordinates (updated in canvas prepaint).
@@ -287,9 +292,85 @@ pub(super) struct NetworkMapUi {
 }
 
 impl NetworkMapUi {
+    /// Gives back everything the map only needs while it is shown: the graph,
+    /// names, each account's answer, the layout and the canvas. Kept are the
+    /// user's choices, the view and where the nodes were, so that it opens as
+    /// it was left, and a running fetch of member lists (D1280).
+    fn release(&mut self) {
+        let mut old = std::mem::take(self);
+        old.sim.close();
+        *self = Self {
+            // The user's choices.
+            account_filter: old.account_filter,
+            size_mode: old.size_mode,
+            window: old.window,
+            show_hierarchy: old.show_hierarchy,
+            show_hulls: old.show_hulls,
+            show_people: old.show_people,
+            labels: old.labels,
+            live_signals: old.live_signals,
+            max_people_per_room: old.max_people_per_room,
+            max_people_total: old.max_people_total,
+            max_lines: old.max_lines,
+            settings_loaded: old.settings_loaded,
+            inspector_open: old.inspector_open,
+            controls_open: old.controls_open,
+            legend_open: old.legend_open,
+            selected: old.selected,
+            sim: old.sim,
+            camera: old.camera,
+            fitted_once: old.fitted_once,
+            canvas_size: old.canvas_size,
+            canvas_bounds: old.canvas_bounds,
+            reduced_motion: old.reduced_motion,
+            // What goes on without the map.
+            watching_pulses: old.watching_pulses,
+            backgrounded: old.backgrounded,
+            syncing_members: old.syncing_members,
+            sync_members_done: old.sync_members_done,
+            sync_members_failed: old.sync_members_failed,
+            sync_members_total: old.sync_members_total,
+            sync_members_task_id: old.sync_members_task_id,
+            sync_members_reported_done: old.sync_members_reported_done,
+            sync_members_reported_failed: old.sync_members_reported_failed,
+            sync_members_task_steps: old.sync_members_task_steps,
+            sync_members_cancels: old.sync_members_cancels,
+            sync_members_task: old.sync_members_task,
+            generation: old.generation.wrapping_add(1),
+            build_generation: old.build_generation.wrapping_add(1),
+            stale: true,
+            ..Self::default()
+        };
+    }
+
+    /// Whether anything is held that [`NetworkMapUi::release`] gives back.
+    #[cfg(test)]
+    pub(super) fn holds_data(&self) -> bool {
+        !self.graph.nodes.is_empty()
+            || !self.sim.nodes.is_empty()
+            || !self.snapshots.is_empty()
+            || !self.room_meta.is_empty()
+            || !self.person_meta.is_empty()
+            || !self.account_meta.is_empty()
+            || !self.canonical_hulls.is_empty()
+            || !self.room_kinds.is_empty()
+    }
+
     /// Precomputed `NodeKind` (`Space` or `Room`) for a room/space ID in `O(1)`.
     pub(super) fn room_kind(&self, id: u64) -> NodeKind {
         self.room_kinds.get(&id).copied().unwrap_or(NodeKind::Room)
+    }
+
+    /// How many lines between people and rooms there are, and how many of
+    /// them are drawn at most.
+    pub(super) fn lines(&self) -> (usize, usize) {
+        let all = self.sim.memberships().len();
+        (all, all.min(self.max_lines))
+    }
+
+    /// The node the pointer is on, or else the selected one.
+    fn focus(&self) -> Option<NodeRef> {
+        self.hovered.or(self.selected)
     }
 
     /// Current force-directed tuning parameters.
@@ -330,6 +411,7 @@ impl Default for NetworkMapUi {
             live_signals: true,
             max_people_per_room: 50,
             max_people_total: 1500,
+            max_lines: 20_000,
             settings_loaded: false,
             snapshots: HashMap::new(),
             graph: NetworkGraph {
@@ -496,6 +578,7 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
         .on_action(cx.listener(|this, _: &actions::ZoomIn, _, cx| {
             let (w, h) = this.network_canvas_dims();
             this.network_map.camera.zoom_around(w * 0.5, h * 0.5, 1.22);
+            this.network_map.fitted_once = true;
             this.network_map_acted(cx);
         }))
         .on_action(cx.listener(|this, _: &actions::ZoomOut, _, cx| {
@@ -503,6 +586,7 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
             this.network_map
                 .camera
                 .zoom_around(w * 0.5, h * 0.5, 1.0 / 1.22);
+            this.network_map.fitted_once = true;
             this.network_map_acted(cx);
         }))
         .on_action(cx.listener(|this, _: &actions::Fit, _, cx| {
@@ -513,16 +597,16 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
         }))
         .on_action(cx.listener(|this, _: &actions::Reseed, _, cx| {
             this.network_map.sim.reseed();
+            this.network_map.fitted_once = false;
+            this.fit_network_map_once();
             this.settle_or_animate_network(cx);
-            let (w, h) = this.network_canvas_dims();
-            this.network_map.camera = this.network_map.sim.fit(w, h);
             this.network_map_acted(cx);
         }))
         .on_action(cx.listener(|this, _: &actions::ResetLayout, _, cx| {
             this.network_map.sim.reset_layout();
+            this.network_map.fitted_once = false;
+            this.fit_network_map_once();
             this.settle_or_animate_network(cx);
-            let (w, h) = this.network_canvas_dims();
-            this.network_map.camera = this.network_map.sim.fit(w, h);
             this.network_map_acted(cx);
         }))
         .on_action(cx.listener(|this, _: &actions::ResetForces, _, cx| {
@@ -619,17 +703,18 @@ impl Workspace {
         !self.network_map.backgrounded && (self.stage.is_none() || self.shown)
     }
 
-    /// Stops pulse watching and background tasks when another profile takes the window (D134).
+    /// Gives back the map's memory when its last panel closes.
+    pub(super) fn network_map_closed(&mut self) {
+        self.cancel_network_member_sync();
+        self.network_map.release();
+    }
+
+    /// Stops pulse watching and background tasks, and gives back the map's
+    /// memory, when another profile takes the window (D134).
     pub(super) fn network_map_step_back(&mut self, cx: &App) {
         self.network_map.backgrounded = true;
         self.cancel_network_member_sync();
-        self.network_map.due = None;
-        self.network_map.collect_task = None;
-        self.network_map.build_task = None;
-        self.network_map.anim_task = None;
-        self.network_map.pulses.clear();
-        self.network_map.ripples.clear();
-        self.network_map.room_flash.clear();
+        self.network_map.release();
         self.sync_network_pulse_watch(cx);
     }
 
@@ -648,13 +733,7 @@ impl Workspace {
     pub(super) fn network_map_stop_all(&mut self) {
         self.network_map.backgrounded = true;
         self.cancel_network_member_sync();
-        self.network_map.due = None;
-        self.network_map.collect_task = None;
-        self.network_map.build_task = None;
-        self.network_map.anim_task = None;
-        self.network_map.pulses.clear();
-        self.network_map.ripples.clear();
-        self.network_map.room_flash.clear();
+        self.network_map.release();
         for index in self.network_map.watching_pulses.drain() {
             if let Some(account) = self.accounts.get(index) {
                 let _gone = account
@@ -680,6 +759,11 @@ impl Workspace {
             || self.network_map.max_people_total != next_total;
         self.network_map.max_people_per_room = next_per_room;
         self.network_map.max_people_total = next_total;
+        let max_lines = usize::try_from(cfg.max_lines.get()).unwrap_or(usize::MAX);
+        if self.network_map.max_lines != max_lines {
+            self.network_map.max_lines = max_lines;
+            self.network_map_acted(cx);
+        }
         if !self.network_map.settings_loaded {
             self.load_network_map_defaults(cx);
         } else if caps_changed && self.network_map_is_open() {
@@ -795,15 +879,11 @@ impl Workspace {
         }
     }
 
-    /// Settles physics synchronously under reduced motion, or starts the ~30 fps
-    /// animation loop otherwise.
+    /// Lets a warm map settle: at about 30 frames a second, or unseen under
+    /// reduced motion.
     pub(super) fn settle_or_animate_network(&mut self, cx: &mut Context<'_, Self>) {
         self.network_map.reduced_motion = cx.reduce_motion();
-        if self.network_map.reduced_motion {
-            self.network_map.sim.settle_static(160);
-        } else {
-            self.ensure_network_anim(cx);
-        }
+        self.ensure_network_anim(cx);
     }
 
     /// Adjusts one force-directed physics knob by `delta` discrete steps.
@@ -1313,6 +1393,7 @@ impl Workspace {
             usize::try_from(cfg.max_people_per_room.get()).unwrap_or(usize::MAX);
         self.network_map.max_people_total =
             usize::try_from(cfg.max_people_total.get()).unwrap_or(usize::MAX);
+        self.network_map.max_lines = usize::try_from(cfg.max_lines.get()).unwrap_or(usize::MAX);
     }
 
     /// Marks the network map stale after room/space/account changes and
@@ -1414,10 +1495,12 @@ impl Workspace {
     /// from the active profile's cached snapshots (or mirrored rooms while an
     /// actor snapshot has not arrived yet) and warm-syncs the 2D simulation.
     pub(super) fn rebuild_network_map_graph(&mut self, cx: &mut Context<'_, Self>) {
-        let reduced = cx.reduce_motion();
-        self.network_map.reduced_motion = reduced;
+        self.network_map.reduced_motion = cx.reduce_motion();
 
         let live = self.live_accounts();
+        let whole = live
+            .iter()
+            .all(|index| self.network_map.snapshots.contains_key(index));
         let mut active_accounts = Vec::with_capacity(live.len());
         let mut rooms = Vec::new();
         let mut people = Vec::new();
@@ -1587,7 +1670,8 @@ impl Workspace {
                     .background_executor()
                     .spawn(async move {
                         let graph = build_graph(&active_accounts, &rooms, &people, &filter);
-                        let caches = precompute_graph_caches(&graph, &active_accounts, &people);
+                        let caches =
+                            precompute_graph_caches(&graph, &active_accounts, &people, whole);
                         (graph, caches)
                     })
                     .await;
@@ -1602,7 +1686,6 @@ impl Workspace {
                         person_meta,
                         account_meta,
                         activity_partial,
-                        reduced,
                         cx,
                     );
                     cx.notify();
@@ -1610,7 +1693,7 @@ impl Workspace {
             }));
         } else {
             let graph = build_graph(&active_accounts, &rooms, &people, &filter);
-            let caches = precompute_graph_caches(&graph, &active_accounts, &people);
+            let caches = precompute_graph_caches(&graph, &active_accounts, &people, whole);
             self.apply_rebuilt_network_graph(
                 graph,
                 caches,
@@ -1618,7 +1701,6 @@ impl Workspace {
                 person_meta,
                 account_meta,
                 activity_partial,
-                reduced,
                 cx,
             );
         }
@@ -1636,11 +1718,11 @@ impl Workspace {
         person_meta: HashMap<u64, PersonMeta>,
         account_meta: HashMap<u64, AccountMeta>,
         activity_partial: bool,
-        reduced: bool,
         cx: &mut Context<'_, Self>,
     ) {
         // Keep selection only if still present in the rebuilt graph.
         if let Some(sel) = self.network_map.selected
+            && caches.whole
             && !graph
                 .nodes
                 .iter()
@@ -1650,7 +1732,6 @@ impl Workspace {
             self.network_map.choosing_account = None;
         }
 
-        let was_empty = self.network_map.graph.nodes.is_empty();
         self.network_map.graph = graph;
         self.network_map.room_kinds = caches.room_kinds;
         self.network_map.canonical_hulls = caches.canonical_hulls;
@@ -1660,26 +1741,14 @@ impl Workspace {
         self.network_map.account_meta = account_meta;
         self.network_map.activity_partial = activity_partial;
 
-        let size_mode = self.network_map.size_mode;
-        self.network_map
-            .sim
-            .sync_from_graph(&self.network_map.graph, size_mode);
-        if reduced {
-            self.network_map.sim.settle_static(160);
-        } else if was_empty && !self.network_map.graph.nodes.is_empty() {
-            // Pre-settle slightly so first frame is immediately readable while
-            // still animating into equilibrium.
-            self.network_map.sim.settle_static(55);
-            self.network_map.sim.reheat(0.32);
-            self.ensure_network_anim(cx);
-        } else {
-            self.ensure_network_anim(cx);
-        }
-        if !self.network_map.fitted_once && !self.network_map.graph.nodes.is_empty() {
-            let (w, h) = self.network_canvas_dims();
-            self.network_map.camera = self.network_map.sim.fit(w, h);
-            self.network_map.fitted_once = true;
-        }
+        self.network_map.sim.take_graph(
+            &self.network_map.graph,
+            caches.wiring,
+            self.network_map.size_mode,
+            caches.whole,
+        );
+        self.fit_network_map_once();
+        self.ensure_network_anim(cx);
         self.notify_network_canvas(cx);
     }
 
@@ -1700,6 +1769,18 @@ impl Workspace {
         let created = cx.new(|_| NetworkMapCanvas::new(weak, panel));
         *self.network_map.canvas_entity.borrow_mut() = Some(created.clone());
         created
+    }
+
+    /// Keeps the whole map in view until it has settled once or the user has
+    /// moved the view.
+    fn fit_network_map_once(&mut self) {
+        if self.network_map.fitted_once || self.network_map.graph.nodes.is_empty() {
+            return;
+        }
+        let (w, h) = self.network_canvas_dims();
+        self.network_map.camera = self.network_map.sim.fit(w, h);
+        self.network_map.fitted_once =
+            self.network_map.sim.is_whole() && !self.network_map.sim.is_active();
     }
 
     /// Repaints ONLY the isolated network-map canvas entity without triggering
@@ -1728,68 +1809,39 @@ impl Workspace {
         if self.network_map.pulses.len() >= MAX_PULSES {
             return;
         }
-        let to = if self.network_map.graph.nodes.iter().any(|n| {
-            (n.kind == NodeKind::Room || n.kind == NodeKind::Space) && n.id == pulse.room_shared_id
-        }) {
-            let kind = self
-                .network_map
-                .graph
-                .nodes
-                .iter()
-                .find(|n| {
-                    (n.kind == NodeKind::Room || n.kind == NodeKind::Space)
-                        && n.id == pulse.room_shared_id
-                })
-                .map_or(NodeKind::Room, |n| n.kind);
-            NodeRef {
-                kind,
-                id: pulse.room_shared_id,
-            }
-        } else {
+        let Some(&kind) = self.network_map.room_kinds.get(&pulse.room_shared_id) else {
             return;
+        };
+        let to = NodeRef {
+            kind,
+            id: pulse.room_shared_id,
         };
 
         // Match sender to either an emitted Person node or an own Account node
         // (never falling back to an own Account when a third-party sender is
         // hidden or capped).
-        let from = if self
-            .network_map
-            .graph
-            .nodes
-            .iter()
-            .any(|n| n.kind == NodeKind::Person && n.id == pulse.sender_shared_id)
-        {
-            NodeRef {
-                kind: NodeKind::Person,
-                id: pulse.sender_shared_id,
-            }
+        let person = NodeRef {
+            kind: NodeKind::Person,
+            id: pulse.sender_shared_id,
+        };
+        let from = if self.network_map.sim.index_of(person).is_some() {
+            person
         } else {
-            let Some(own_idx) = self
+            let own = self
                 .network_map
                 .snapshots
                 .iter()
-                .find_map(|(&idx, (_, snap))| {
-                    (snap.own_user_id != 0 && snap.own_user_id == pulse.sender_shared_id)
-                        .then_some(idx)
+                .find(|(_, (_, snap))| {
+                    snap.own_user_id != 0 && snap.own_user_id == pulse.sender_shared_id
                 })
-            else {
+                .map(|(&index, _)| NodeRef {
+                    kind: NodeKind::Account,
+                    id: u64::try_from(index).unwrap_or(u64::MAX),
+                });
+            let Some(own) = own.filter(|own| self.network_map.sim.index_of(*own).is_some()) else {
                 return;
             };
-            let own_acct = u64::try_from(own_idx).unwrap_or(u64::MAX);
-            if self
-                .network_map
-                .graph
-                .nodes
-                .iter()
-                .any(|n| n.kind == NodeKind::Account && n.id == own_acct)
-            {
-                NodeRef {
-                    kind: NodeKind::Account,
-                    id: own_acct,
-                }
-            } else {
-                return;
-            }
+            own
         };
 
         self.network_map.pulses.push(Pulse {
@@ -1823,17 +1875,8 @@ impl Workspace {
                     kind: e.member_kind,
                     id: e.member,
                 };
-                let to_kind = self
-                    .network_map
-                    .graph
-                    .nodes
-                    .iter()
-                    .find(|n| {
-                        (n.kind == NodeKind::Room || n.kind == NodeKind::Space) && n.id == e.room
-                    })
-                    .map_or(NodeKind::Room, |n| n.kind);
                 let to = NodeRef {
-                    kind: to_kind,
+                    kind: self.network_map.room_kind(e.room),
                     id: e.room,
                 };
                 let seed = self.node_colour_seed(from);
@@ -1856,60 +1899,74 @@ impl Workspace {
         self.network_map_acted(cx);
     }
 
-    /// Runs a lightweight ~30 fps animation loop while physics or live comets
-    /// are active; stops itself automatically once settled and quiet.
+    /// Runs the map's frames while it is warm or signals are under way, about
+    /// 30 a second. The steps of the layout are computed in the background,
+    /// beside the wait for the next frame. Under reduced motion there is one
+    /// frame, with the map at rest.
     pub(super) fn ensure_network_anim(&mut self, cx: &mut Context<'_, Self>) {
-        if self.network_map.anim_task.is_some()
-            || self.network_map.reduced_motion
-            || !self.network_map_is_open()
-            || !self.network_map_is_foreground()
-        {
-            return;
-        }
-        let needs = self.network_map.sim.is_active()
-            || !self.network_map.pulses.is_empty()
-            || !self.network_map.ripples.is_empty()
-            || !self.network_map.room_flash.is_empty();
-        if !needs {
+        if self.network_map.anim_task.is_some() || !self.network_map_needs_frames() {
             return;
         }
         self.network_map.anim_task = Some(cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(ANIM_STEP).await;
-                let keep_going = this
-                    .update(cx, |this, cx| {
-                        if !this.network_map_is_open()
-                            || !this.network_map_is_foreground()
-                            || this.network_map.reduced_motion
-                        {
-                            this.network_map.anim_task = None;
-                            return false;
-                        }
-                        let moved = this.network_map.sim.tick();
-                        let signals = this.step_network_signals(ANIM_STEP.as_secs_f32());
-                        if moved || signals {
-                            this.notify_network_canvas(cx);
-                            true
-                        } else {
-                            this.network_map.anim_task = None;
-                            false
-                        }
-                    })
-                    .unwrap_or(false);
-                if !keep_going {
+                let begun = this.update(cx, |this, _| {
+                    let going = this.network_map_needs_frames();
+                    if !going {
+                        this.network_map.anim_task = None;
+                    }
+                    let reduced = this.network_map.reduced_motion;
+                    going.then(|| (this.network_map.sim.begin_round(reduced), reduced))
+                });
+                let Ok(Some((round, reduced))) = begun else {
                     break;
+                };
+                let next_frame = cx.background_executor().timer(ANIM_STEP);
+                let round = match round {
+                    Some(round) => {
+                        let steps = cx.background_executor().spawn(async move { round.run() });
+                        Some(steps.await)
+                    }
+                    None => None,
+                };
+                let shown = this.update(cx, |this, cx| {
+                    if let Some(round) = round
+                        && this.network_map.sim.finish_round(round)
+                    {
+                        this.fit_network_map_once();
+                    }
+                    this.step_network_signals(ANIM_STEP.as_secs_f32());
+                    this.notify_network_canvas(cx);
+                });
+                if shown.is_err() {
+                    break;
+                }
+                if !reduced {
+                    next_frame.await;
                 }
             }
         }));
     }
 
-    fn step_network_signals(&mut self, dt: f32) -> bool {
+    /// Whether the map is shown and something in it moves. Under reduced
+    /// motion a node in hand is not settled around.
+    fn network_map_needs_frames(&self) -> bool {
+        let nm = &self.network_map;
+        let moves = if nm.reduced_motion {
+            nm.sim.is_active() && nm.dragging.is_none()
+        } else {
+            nm.sim.is_active()
+                || !nm.pulses.is_empty()
+                || !nm.ripples.is_empty()
+                || !nm.room_flash.is_empty()
+        };
+        moves && self.network_map_is_open() && self.network_map_is_foreground()
+    }
+
+    fn step_network_signals(&mut self, dt: f32) {
         let nm = &mut self.network_map;
-        let mut any = false;
         let mut i = nm.pulses.len();
         while i > 0 {
             i -= 1;
-            any = true;
             nm.pulses[i].t += dt * nm.pulses[i].speed;
             if nm.pulses[i].t >= 1.0 {
                 let done = nm.pulses.remove(i);
@@ -1924,18 +1981,15 @@ impl Workspace {
         let mut r = nm.ripples.len();
         while r > 0 {
             r -= 1;
-            any = true;
             nm.ripples[r].age += dt * 1.5;
             if nm.ripples[r].age >= 1.0 {
                 nm.ripples.remove(r);
             }
         }
         nm.room_flash.retain(|_, flash| {
-            any = true;
             *flash -= dt * 1.6;
             *flash > 0.02
         });
-        any
     }
 
     /// Steps selection using verified `kyubi_core::network_map::step_selection` (NM-12).
@@ -1975,6 +2029,7 @@ impl Workspace {
                     let z = self.network_map.camera.zoom;
                     self.network_map.camera.tx = w * 0.5 - wx * z;
                     self.network_map.camera.ty = h * 0.5 - wy * z;
+                    self.network_map.fitted_once = true;
                 }
             }
         }
@@ -2342,12 +2397,16 @@ struct GraphCaches {
     room_kinds: HashMap<u64, NodeKind>,
     canonical_hulls: Vec<(u64, Vec<NodeRef>)>,
     observed_people: usize,
+    wiring: Wiring,
+    /// Whether every account has told what it knows.
+    whole: bool,
 }
 
 fn precompute_graph_caches(
     graph: &NetworkGraph,
     active_accounts: &[AccountObs],
     people: &[PersonObs],
+    whole: bool,
 ) -> GraphCaches {
     let mut room_kinds: HashMap<u64, NodeKind> = HashMap::new();
     let mut space_ids = Vec::new();
@@ -2377,6 +2436,8 @@ fn precompute_graph_caches(
         room_kinds,
         canonical_hulls,
         observed_people: observed.len(),
+        wiring: Wiring::of(graph),
+        whole,
     }
 }
 

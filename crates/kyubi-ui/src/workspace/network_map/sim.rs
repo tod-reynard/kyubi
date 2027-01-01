@@ -1,22 +1,34 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! 2D Barnes–Hut velocity Verlet force simulation, camera transform,
-//! curved-arc geometry and convex-hull helper for the profile network map
-//! ([D1070](../../../../docs/architecture.md#decision-records);
-//! [plans/network-map.md](../../../../docs/plans/network-map.md)).
+//! Places, springs, camera transform, curved-arc geometry and convex-hull
+//! helper of the profile network map
+//! ([D1070](../../../../../docs/architecture.md#decision-records);
+//! [plans/network-map.md](../../../../../docs/plans/network-map.md)).
+//!
+//! [`Simulation`] stays with the interface: where each node is drawn, which
+//! are pinned, and how warm the map is. The steps are computed in a
+//! [`Round`], which takes the layout's memory along to a background thread and
+//! brings it back (D1280); what the user did meanwhile wins.
 //!
 //! Lives in `kyubi-ui` under verification exception `EX-1` (floating-point
-//! pixel geometry, [verification.md](../../../../docs/verification.md#where-verification-stops)),
-//! with bounded model checks (`#[cfg(kani)]`) on quadtree insertion,
-//! coordinate sanitization, camera clamping and Bezier curve evaluation
-//! (D109). Zero third-party physics crates (D842).
+//! pixel geometry, [verification.md](../../../../../docs/verification.md#where-verification-stops)),
+//! with bounded model checks (`#[cfg(kani)]`) on coordinate sanitization,
+//! camera clamping and Bezier curve evaluation (D109). Zero third-party
+//! physics crates (D842).
 
-use std::collections::{HashMap, HashSet};
+// Named by its path, as `kyubi-media` builds this file for Kani from elsewhere.
+#[path = "layout.rs"]
+mod layout;
+
+use std::collections::HashMap;
+use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
 
 use kyubi_core::network_map::{
     GraphNode, NetworkGraph, NodeKind, NodeRef, SizeMode, SpaceEdgeKind,
 };
+
+use self::layout::{Layout, Spring};
 
 /// Minimum allowed camera zoom.
 pub(super) const ZOOM_MIN: f32 = 0.12;
@@ -24,18 +36,26 @@ pub(super) const ZOOM_MIN: f32 = 0.12;
 pub(super) const ZOOM_MAX: f32 = 3.5;
 /// Coordinate bound keeping simulated positions finite and well-behaved.
 const COORD_BOUND: f32 = 6000.0;
-/// Maximum Barnes–Hut quadtree depth so coincident points always terminate.
-const MAX_QUAD_DEPTH: u8 = 20;
-/// Barnes–Hut opening angle threshold.
-const THETA: f32 = 0.9;
-/// Cutoff beyond which many-body repulsion is ignored.
-const CHARGE_DISTANCE_MAX: f32 = 1800.0;
 /// Minimum alpha before the simulation goes to sleep.
 const ALPHA_MIN: f32 = 0.002;
 /// Exponential cooling per simulation tick.
 const ALPHA_DECAY: f32 = 0.028;
-/// Per-tick velocity damping (`v *= 1 - VELOCITY_DECAY`).
-const VELOCITY_DECAY: f32 = 0.42;
+/// A step in which no node goes further than this ends the movement, whatever
+/// warmth is left: nobody would see another.
+const STILL: f32 = 0.04;
+/// How warm a map becomes of the smallest change, one node or line. A larger
+/// one warms it by the part of the map that is new, and fully from about
+/// two thirds on.
+const CHANGED_LEAST: f32 = 0.05;
+/// Steps at once while the map is hot. Nobody can follow the nodes then, so
+/// those steps aren't drawn.
+const HOT_STEPS: u32 = 40;
+/// Steps at once after a user's change that should end at rest unseen
+/// (reduced motion).
+const STEPS_TO_REST: u32 = 200;
+/// Nodes moved between two frames while the map is warm: a small map takes
+/// more steps a frame, and so settles sooner.
+const WARM_NODES: usize = 16_000;
 /// Maximum live message comets kept simultaneously.
 pub(super) const MAX_PULSES: usize = 32;
 
@@ -128,7 +148,7 @@ pub(super) fn room_core_metrics(node: &GraphNode, size_mode: SizeMode) -> (f32, 
     }
 }
 
-/// One simulated particle in 2D world coordinates.
+/// One node and where it is drawn, in world coordinates.
 #[derive(Clone, Debug)]
 pub(super) struct SimNode {
     /// Opaque `(kind, id)` key matching `GraphNode`.
@@ -137,27 +157,128 @@ pub(super) struct SimNode {
     pub(super) x: f32,
     /// Current world y.
     pub(super) y: f32,
-    /// Velocity x.
-    pub(super) vx: f32,
-    /// Velocity y.
-    pub(super) vy: f32,
-    /// Pinned x, if pinned by the user.
-    pub(super) fx: Option<f32>,
-    /// Pinned y, if pinned by the user.
-    pub(super) fy: Option<f32>,
+    /// Where the user pinned it.
+    pub(super) pin: Option<(f32, f32)>,
     /// Collision & drawing radius in world units.
     pub(super) radius: f32,
     /// Many-body charge (negative repels).
-    pub(super) charge: f32,
+    charge: f32,
 }
 
-/// One spring edge connecting two indices in `Simulation::nodes`.
+/// A line of the map between two indices in [`Simulation::nodes`].
 #[derive(Clone, Copy, Debug)]
-pub(super) struct SimEdge {
-    pub(super) source: usize,
-    pub(super) target: usize,
-    pub(super) distance: f32,
-    pub(super) strength: f32,
+pub(super) struct Link {
+    /// The person or account, or the parent space.
+    pub(super) source: u32,
+    /// The room, or the child.
+    pub(super) target: u32,
+    distance: f32,
+    strength: f32,
+}
+
+/// What a graph is as nodes and lines by index. Made once per graph, off the
+/// interface's thread: a map of 150,000 lines takes some 30 ms.
+#[derive(Default)]
+pub(super) struct Wiring {
+    index: HashMap<(u8, u64), u32>,
+    /// Lines between spaces and what is in them.
+    hierarchy: Vec<Link>,
+    /// Lines between people or accounts and their rooms, those first that
+    /// say most ([`Wiring::of`]).
+    memberships: Vec<Link>,
+    /// Changes with any node or line, whatever their order.
+    print: u64,
+}
+
+impl Wiring {
+    const fn lines(&self) -> usize {
+        self.hierarchy.len() + self.memberships.len()
+    }
+
+    /// The lines of `graph`. Memberships are sorted so that a part from the
+    /// front still shows the map's shape: every node's busiest line, then the
+    /// other lines on which messages were sent, then the silent ones.
+    pub(super) fn of(graph: &NetworkGraph) -> Self {
+        let count = graph.nodes.len();
+        let mut index = HashMap::with_capacity(count);
+        let hasher = BuildHasherDefault::<DefaultHasher>::default();
+        let mut print = 0_u64;
+        for (at, node) in (0_u32..).zip(&graph.nodes) {
+            let key = (kind_key(node.kind), node.id);
+            index.insert(key, at);
+            print = print.wrapping_add(hasher.hash_one(key));
+        }
+        let room = |id| {
+            let of = |kind| index.get(&(kind_key(kind), id)).copied();
+            of(NodeKind::Room).or_else(|| of(NodeKind::Space))
+        };
+
+        let mut hierarchy = Vec::with_capacity(graph.space_edges.len());
+        for edge in &graph.space_edges {
+            let parent = index.get(&(kind_key(NodeKind::Space), edge.parent));
+            if let (Some(&source), Some(target)) = (parent, room(edge.child)) {
+                let (distance, strength) = match edge.kind {
+                    SpaceEdgeKind::Canonical => (76.0, 0.55),
+                    SpaceEdgeKind::Listed => (138.0, 0.16),
+                };
+                let canonical = edge.kind == SpaceEdgeKind::Canonical;
+                print = print.wrapping_add(hasher.hash_one((source, target, canonical)));
+                hierarchy.push(Link {
+                    source,
+                    target,
+                    distance,
+                    strength,
+                });
+            }
+        }
+
+        // The edges come sorted by member, so a member's busiest is found in
+        // one pass over its run.
+        let mut ranked = Vec::with_capacity(graph.member_edges.len());
+        let mut busiest: Option<(u32, usize, u64)> = None;
+        for edge in &graph.member_edges {
+            let member = index.get(&(kind_key(edge.member_kind), edge.member));
+            let (Some(&source), Some(target)) = (member, room(edge.room)) else {
+                continue;
+            };
+            let (distance, strength) = match edge.member_kind {
+                NodeKind::Account => (118.0, 0.14),
+                _ => (62.0, 0.22),
+            };
+            print = print.wrapping_add(hasher.hash_one((source, target)));
+            let here = ranked.len();
+            let sent = edge.msgs_in_window;
+            ranked.push((
+                u8::from(sent == 0) + 1,
+                Link {
+                    source,
+                    target,
+                    distance,
+                    strength,
+                },
+            ));
+            busiest = match busiest {
+                Some((of, at, most)) if of == source && most >= sent => Some((of, at, most)),
+                Some((of, ..)) if of == source => Some((source, here, sent)),
+                before => {
+                    if let Some((_, at, _)) = before {
+                        ranked[at].0 = 0;
+                    }
+                    Some((source, here, sent))
+                }
+            };
+        }
+        if let Some((_, at, _)) = busiest {
+            ranked[at].0 = 0;
+        }
+        ranked.sort_by_key(|(rank, _)| *rank);
+        Self {
+            index,
+            hierarchy,
+            memberships: ranked.into_iter().map(|(_, link)| link).collect(),
+            print,
+        }
+    }
 }
 
 /// 2D pan/zoom camera mapping world coordinates `(wx, wy)` to screen
@@ -237,224 +358,116 @@ pub(super) struct Ripple {
     pub(super) colour_seed: u64,
 }
 
-/// Flat arena cell of the Barnes–Hut quadtree.
-#[derive(Clone, Copy, Debug)]
-struct QuadCell {
-    cx: f32,
-    cy: f32,
-    half: f32,
-    mass: f32,
-    com_x: f32,
-    com_y: f32,
-    /// `None` if empty or subdivided; `Some(body)` if a leaf holding one body
-    /// (or coincident bodies at `MAX_QUAD_DEPTH`).
-    body: Option<(f32, f32, f32)>,
-    /// Indices of the 4 child cells (NW, NE, SW, SE) when subdivided.
-    children: [usize; 4],
-    subdivided: bool,
-}
-
-impl QuadCell {
-    fn empty(cx: f32, cy: f32, half: f32) -> Self {
-        Self {
-            cx,
-            cy,
-            half,
-            mass: 0.0,
-            com_x: 0.0,
-            com_y: 0.0,
-            body: None,
-            children: [0; 4],
-            subdivided: false,
-        }
-    }
-
-    fn quadrant(&self, x: f32, y: f32) -> usize {
-        let east = usize::from(x >= self.cx);
-        let south = usize::from(y >= self.cy);
-        (south << 1) | east
-    }
-}
-
-struct QuadTree {
-    cells: Vec<QuadCell>,
-}
-
-impl QuadTree {
-    fn build_into(nodes: &[SimNode], cells: &mut Vec<QuadCell>) {
-        cells.clear();
-        if nodes.is_empty() {
-            return;
-        }
-        let mut min_x = f32::INFINITY;
-        let mut max_x = f32::NEG_INFINITY;
-        let mut min_y = f32::INFINITY;
-        let mut max_y = f32::NEG_INFINITY;
-        for n in nodes {
-            min_x = min_x.min(n.x);
-            max_x = max_x.max(n.x);
-            min_y = min_y.min(n.y);
-            max_y = max_y.max(n.y);
-        }
-        let cx = f32::midpoint(min_x, max_x);
-        let cy = f32::midpoint(min_y, max_y);
-        let half = (0.5 * (max_x - min_x).max(max_y - min_y)).max(16.0) + 1.0;
-
-        let target_cap = nodes.len().saturating_mul(2).max(16);
-        if cells.capacity() < target_cap {
-            cells.reserve(target_cap - cells.len());
-        }
-        let mut tree = Self {
-            cells: std::mem::take(cells),
-        };
-        tree.cells.push(QuadCell::empty(cx, cy, half));
-        for n in nodes {
-            tree.insert(0, n.x, n.y, n.charge, 0);
-        }
-        tree.finalize_mass();
-        *cells = tree.cells;
-    }
-
-    fn insert(&mut self, cell_idx: usize, x: f32, y: f32, charge: f32, depth: u8) {
-        let cell = self.cells[cell_idx];
-        if !cell.subdivided && cell.body.is_none() {
-            self.cells[cell_idx].body = Some((x, y, charge));
-            self.cells[cell_idx].mass = charge;
-            self.cells[cell_idx].com_x = x * charge;
-            self.cells[cell_idx].com_y = y * charge;
-            return;
-        }
-        if depth >= MAX_QUAD_DEPTH {
-            // Coincident or near-coincident points at max depth: aggregate
-            // into this leaf directly so recursion always terminates.
-            self.cells[cell_idx].mass += charge;
-            self.cells[cell_idx].com_x += x * charge;
-            self.cells[cell_idx].com_y += y * charge;
-            return;
-        }
-        if !self.cells[cell_idx].subdivided {
-            let existing = self.cells[cell_idx].body.take();
-            let qhalf = (cell.half * 0.5).max(1e-4);
-            let base = self.cells.len();
-            self.cells
-                .push(QuadCell::empty(cell.cx - qhalf, cell.cy - qhalf, qhalf));
-            self.cells
-                .push(QuadCell::empty(cell.cx + qhalf, cell.cy - qhalf, qhalf));
-            self.cells
-                .push(QuadCell::empty(cell.cx - qhalf, cell.cy + qhalf, qhalf));
-            self.cells
-                .push(QuadCell::empty(cell.cx + qhalf, cell.cy + qhalf, qhalf));
-            self.cells[cell_idx].children = [base, base + 1, base + 2, base + 3];
-            self.cells[cell_idx].subdivided = true;
-            self.cells[cell_idx].mass = 0.0;
-            self.cells[cell_idx].com_x = 0.0;
-            self.cells[cell_idx].com_y = 0.0;
-            if let Some((ex, ey, ec)) = existing {
-                let q = self.cells[cell_idx].quadrant(ex, ey);
-                let child = self.cells[cell_idx].children[q];
-                self.insert(child, ex, ey, ec, depth + 1);
-                self.cells[cell_idx].mass += ec;
-                self.cells[cell_idx].com_x += ex * ec;
-                self.cells[cell_idx].com_y += ey * ec;
-            }
-        }
-        let q = self.cells[cell_idx].quadrant(x, y);
-        let child = self.cells[cell_idx].children[q];
-        self.insert(child, x, y, charge, depth + 1);
-        self.cells[cell_idx].mass += charge;
-        self.cells[cell_idx].com_x += x * charge;
-        self.cells[cell_idx].com_y += y * charge;
-    }
-
-    fn finalize_mass(&mut self) {
-        for cell in &mut self.cells {
-            if cell.mass.abs() > 1e-6 {
-                cell.com_x /= cell.mass;
-                cell.com_y /= cell.mass;
-            }
-        }
-    }
-}
-
-fn apply_repulsion_cells(
-    cells: &[QuadCell],
-    stack: &mut Vec<usize>,
-    x: f32,
-    y: f32,
-    alpha: f32,
-) -> (f32, f32) {
-    if cells.is_empty() {
-        return (0.0, 0.0);
-    }
-    let mut fx = 0.0_f32;
-    let mut fy = 0.0_f32;
-    stack.clear();
-    stack.push(0usize);
-    let max_d2 = CHARGE_DISTANCE_MAX * CHARGE_DISTANCE_MAX;
-    while let Some(idx) = stack.pop() {
-        let cell = cells[idx];
-        if cell.mass.abs() <= 1e-6 {
-            continue;
-        }
-        let dx = cell.com_x - x;
-        let dy = cell.com_y - y;
-        let d2 = dx * dx + dy * dy;
-        if d2 > max_d2 {
-            continue;
-        }
-        let width = cell.half * 2.0;
-        if !cell.subdivided || (width * width < THETA * THETA * d2) {
-            if d2 < 1e-3 {
-                // Slight deterministic nudge prevents coincident bodies from sticking.
-                let jitter = f32::from(u16::try_from(idx & 0xFFFF).unwrap_or(0));
-                fx += (jitter * 0.13).sin() * 0.25 * alpha;
-                fy += (jitter * 0.17).cos() * 0.25 * alpha;
-            } else {
-                let eff_d2 = d2.max(25.0);
-                let w = cell.mass * alpha / eff_d2;
-                fx += dx * w;
-                fy += dy * w;
-            }
-        } else {
-            for &child in &cell.children {
-                if cells[child].mass.abs() > 1e-6 {
-                    stack.push(child);
-                }
-            }
-        }
-    }
-    (fx, fy)
-}
-
-/// Complete 2D force-directed physics state for the active profile graph.
+/// Where the nodes were when the map was last open, kept while it is closed
+/// so that it opens as it was left.
 #[derive(Default)]
-pub(super) struct Simulation {
-    pub(super) nodes: Vec<SimNode>,
-    pub(super) edges: Vec<SimEdge>,
-    index: HashMap<(u8, u64), usize>,
-    edge_keys: HashSet<((u8, u64), (u8, u64))>,
+struct Parked {
+    /// Each node's place, and whether it was pinned there.
+    places: HashMap<(u8, u64), (f32, f32, bool)>,
+    lines: usize,
+    print: u64,
+}
+
+/// Steps of the layout to compute away from the interface's thread.
+pub(super) struct Round {
+    layout: Box<Layout>,
     forces: ForceConfig,
     alpha: f32,
     alpha_target: f32,
-    /// Reusable Barnes–Hut arena to avoid per-tick heap churn.
-    quad_cells: Vec<QuadCell>,
-    /// Reusable DFS traversal stack for Barnes–Hut repulsion.
-    quad_stack: Vec<usize>,
-    /// Reusable uniform spatial hash grid for `O(N)` overlap separation.
-    collide_grid: HashMap<(i32, i32), Vec<usize>>,
+    steps: u32,
+    to_rest: bool,
+    epoch: u64,
 }
 
-fn ref_key(r: NodeRef) -> (u8, u64) {
-    let k = match r.kind {
+impl Round {
+    /// Computes the steps; fewer when the map comes to rest before.
+    pub(super) fn run(mut self) -> Self {
+        for _ in 0..self.steps {
+            self.alpha += (self.alpha_target - self.alpha) * ALPHA_DECAY;
+            let furthest = self.layout.step(self.forces, self.alpha);
+            let still = furthest < STILL && self.alpha_target <= ALPHA_MIN;
+            if still || (self.alpha <= ALPHA_MIN && self.alpha_target <= ALPHA_MIN) {
+                self.alpha = 0.0;
+                break;
+            }
+        }
+        if self.to_rest {
+            self.alpha = 0.0;
+        }
+        self
+    }
+}
+
+/// The nodes of the map, where they are drawn, and how warm the map is.
+#[derive(Default)]
+pub(super) struct Simulation {
+    pub(super) nodes: Vec<SimNode>,
+    wiring: Wiring,
+    forces: ForceConfig,
+    alpha: f32,
+    alpha_target: f32,
+    /// The layout between two rounds. Gone while a round has it.
+    layout: Option<Box<Layout>>,
+    /// Counts up when the nodes or their places were replaced, so that a
+    /// round begun before is not taken in.
+    epoch: u64,
+    /// Whether the map was warmed up since the round that is away began.
+    warmed: bool,
+    /// The map as it was left, until the whole graph is back.
+    parked: Option<Parked>,
+    whole: bool,
+}
+
+const fn kind_key(kind: NodeKind) -> u8 {
+    match kind {
         NodeKind::Account => 0,
         NodeKind::Space => 1,
         NodeKind::Room => 2,
         NodeKind::Person => 3,
-    };
-    (k, r.id)
+    }
+}
+
+const fn ref_key(r: NodeRef) -> (u8, u64) {
+    (kind_key(r.kind), r.id)
+}
+
+/// The angle between one node and the next on the spiral a map starts as:
+/// the golden one, which puts no two behind each other.
+const GOLDEN_ANGLE: f32 = 2.399_963_2;
+
+/// A place on the spiral.
+fn on_spiral(at: usize, distance: f32, turn: f32) -> (f32, f32) {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a map has at most some 20,000 nodes"
+    )]
+    let step = (at + 1) as f32;
+    let (angle, distance) = (step * GOLDEN_ANGLE + turn, distance * step.sqrt());
+    (
+        sanitize_coord(angle.cos() * distance),
+        sanitize_coord(angle.sin() * distance),
+    )
 }
 
 impl Simulation {
+    /// Gives back the nodes, the lines and the layout, and keeps the forces
+    /// and where each node was.
+    pub(super) fn close(&mut self) {
+        let old = std::mem::take(self);
+        self.forces = old.forces;
+        self.parked = old.parked.or_else(|| {
+            (!old.nodes.is_empty()).then(|| Parked {
+                places: old
+                    .nodes
+                    .iter()
+                    .map(|n| (ref_key(n.key), (n.x, n.y, n.pin.is_some())))
+                    .collect(),
+                lines: old.wiring.lines(),
+                print: old.wiring.print,
+            })
+        });
+    }
+
     /// Current force-directed tuning parameters.
     #[must_use]
     pub(super) const fn force_config(&self) -> ForceConfig {
@@ -478,213 +491,221 @@ impl Simulation {
     /// Clears all manual pins, scatters nodes deterministically, and reheats.
     pub(super) fn reset_layout(&mut self) {
         for n in &mut self.nodes {
-            n.fx = None;
-            n.fy = None;
+            n.pin = None;
         }
         self.reseed();
     }
 
-    /// Synchronizes particles and springs from `graph`, preserving positions,
-    /// velocities, and pinned coordinates of existing nodes (warm start) and
-    /// placing new nodes near their connected neighbour's centroid. Does NOT
-    /// reheat the simulation when graph topology is unchanged.
-    pub(super) fn sync_from_graph(&mut self, graph: &NetworkGraph, size_mode: SizeMode) {
-        type PrevState = (f32, f32, f32, f32, Option<f32>, Option<f32>);
-        let mut prev_pos: HashMap<(u8, u64), PrevState> = HashMap::with_capacity(self.nodes.len());
-        for n in &self.nodes {
-            prev_pos.insert(ref_key(n.key), (n.x, n.y, n.vx, n.vy, n.fx, n.fy));
-        }
-
-        let had_any = !prev_pos.is_empty();
-        let mut next_nodes = Vec::with_capacity(graph.nodes.len());
-        let mut next_index = HashMap::with_capacity(graph.nodes.len());
-        let golden = std::f32::consts::PI * (3.0 - 5.0_f32.sqrt());
-
-        for (i, gn) in graph.nodes.iter().enumerate() {
+    /// Takes over `graph`, wired as `wiring`. Nodes the map has, or had when
+    /// it was last open, keep their places and pins; new ones appear beside
+    /// what they are tied to. The map warms up by how much is new, and not at
+    /// all if nothing is.
+    ///
+    /// `whole` is false for the graph shown until every account has told what
+    /// it knows: where the other nodes were stays kept then.
+    pub(super) fn take_graph(
+        &mut self,
+        graph: &NetworkGraph,
+        wiring: Wiring,
+        size_mode: SizeMode,
+        whole: bool,
+    ) {
+        let parked = self.parked.take();
+        let mut fresh = vec![false; graph.nodes.len()];
+        let mut nodes = Vec::with_capacity(graph.nodes.len());
+        for (at, gn) in graph.nodes.iter().enumerate() {
             let key = NodeRef {
                 kind: gn.kind,
                 id: gn.id,
             };
-            let rk = ref_key(key);
-            let radius = node_radius(gn, size_mode);
-            let charge = match gn.kind {
-                NodeKind::Space => -340.0,
-                NodeKind::Account => -280.0,
-                NodeKind::Room => -180.0 - (f32::from(gn.member_score) / 1000.0) * 140.0,
-                NodeKind::Person => -65.0,
-            };
-            let (x, y, vx, vy, fx, fy) = if let Some(&(px, py, pvx, pvy, pfx, pfy)) =
-                prev_pos.get(&rk)
-            {
-                (px, py, pvx, pvy, pfx, pfy)
-            } else {
-                // Golden-angle spiral gives deterministic spread without overlap.
-                #[expect(
-                    clippy::cast_precision_loss,
-                    reason = "node count is small (<100_000) and used only for initial spiral angle"
-                )]
-                let idx = (i + 1) as f32;
-                let dist = match gn.kind {
-                    NodeKind::Space => 45.0 * idx.sqrt(),
-                    NodeKind::Account => 70.0 * idx.sqrt(),
-                    NodeKind::Room => 32.0 * idx.sqrt(),
-                    NodeKind::Person => 26.0 * idx.sqrt(),
+            let known = self
+                .index_of(key)
+                .and_then(|i| self.nodes.get(i))
+                .map(|n| ((n.x, n.y), n.pin))
+                .or_else(|| {
+                    let &(x, y, pinned) = parked.as_ref()?.places.get(&ref_key(key))?;
+                    Some(((x, y), pinned.then_some((x, y))))
+                });
+            fresh[at] = known.is_none();
+            let ((x, y), pin) = known.unwrap_or_else(|| {
+                let distance = match gn.kind {
+                    NodeKind::Space => 45.0,
+                    NodeKind::Account => 70.0,
+                    NodeKind::Room => 32.0,
+                    NodeKind::Person => 26.0,
                 };
-                let angle = idx * golden;
-                (
-                    sanitize_coord(angle.cos() * dist),
-                    sanitize_coord(angle.sin() * dist),
-                    0.0,
-                    0.0,
-                    None,
-                    None,
-                )
-            };
-            next_index.insert(rk, next_nodes.len());
-            next_nodes.push(SimNode {
+                (on_spiral(at, distance, 0.0), None)
+            });
+            nodes.push(SimNode {
                 key,
                 x,
                 y,
-                vx,
-                vy,
-                fx,
-                fy,
-                radius,
-                charge,
+                pin,
+                radius: node_radius(gn, size_mode),
+                charge: match gn.kind {
+                    NodeKind::Space => -340.0,
+                    NodeKind::Account => -280.0,
+                    NodeKind::Room => -180.0 - (f32::from(gn.member_score) / 1000.0) * 140.0,
+                    NodeKind::Person => -65.0,
+                },
             });
         }
 
-        let mut next_edges = Vec::with_capacity(graph.space_edges.len() + graph.member_edges.len());
-        let mut next_edge_keys = HashSet::with_capacity(next_edges.capacity());
-        for se in &graph.space_edges {
-            let p_idx = next_index.get(&ref_key(NodeRef {
-                kind: NodeKind::Space,
-                id: se.parent,
-            }));
-            let c_idx = next_index
-                .get(&ref_key(NodeRef {
-                    kind: NodeKind::Space,
-                    id: se.child,
-                }))
-                .or_else(|| {
-                    next_index.get(&ref_key(NodeRef {
-                        kind: NodeKind::Room,
-                        id: se.child,
-                    }))
-                });
-            if let (Some(&source), Some(&target)) = (p_idx, c_idx) {
-                let (distance, strength) = match se.kind {
-                    SpaceEdgeKind::Canonical => (76.0, 0.55),
-                    SpaceEdgeKind::Listed => (138.0, 0.16),
-                };
-                next_edge_keys.insert((
-                    ref_key(next_nodes[source].key),
-                    ref_key(next_nodes[target].key),
-                ));
-                next_edges.push(SimEdge {
-                    source,
-                    target,
-                    distance,
-                    strength,
-                });
-            }
+        let new = fresh.iter().filter(|new| **new).count();
+        if new < nodes.len() {
+            place_beside(&mut nodes, &fresh, &wiring);
         }
-        for me in &graph.member_edges {
-            let m_idx = next_index.get(&ref_key(NodeRef {
-                kind: me.member_kind,
-                id: me.member,
-            }));
-            let r_idx = next_index
-                .get(&ref_key(NodeRef {
-                    kind: NodeKind::Room,
-                    id: me.room,
-                }))
-                .or_else(|| {
-                    next_index.get(&ref_key(NodeRef {
-                        kind: NodeKind::Space,
-                        id: me.room,
-                    }))
-                });
-            if let (Some(&source), Some(&target)) = (m_idx, r_idx) {
-                let (distance, strength) = match me.member_kind {
-                    NodeKind::Account => (118.0, 0.14),
-                    _ => (62.0, 0.22),
-                };
-                next_edge_keys.insert((
-                    ref_key(next_nodes[source].key),
-                    ref_key(next_nodes[target].key),
-                ));
-                next_edges.push(SimEdge {
-                    source,
-                    target,
-                    distance,
-                    strength,
-                });
-            }
+        // Compared with the map as it was left, where there is one: what came
+        // back in between is only part of it.
+        let (nodes_before, lines_before, print_before) = parked.as_ref().map_or_else(
+            || (self.nodes.len(), self.wiring.lines(), self.wiring.print),
+            |left| (left.places.len(), left.lines, left.print),
+        );
+        let gone = (nodes_before + new).saturating_sub(nodes.len());
+        let lines = wiring.lines();
+        #[expect(clippy::cast_precision_loss, reason = "a part of a whole")]
+        let changed = (new + gone) as f32 / nodes.len().max(1) as f32
+            + lines_before.abs_diff(lines) as f32 / lines.max(1) as f32;
+        let same = wiring.print == print_before || (parked.is_some() && !whole && new == 0);
+
+        self.parked = parked.filter(|_| !whole);
+        self.whole = whole;
+        self.nodes = nodes;
+        self.wiring = wiring;
+        self.epoch += 1;
+        self.rebuild_layout();
+        if self.nodes.is_empty() {
+            self.alpha = 0.0;
+        } else if !same {
+            self.reheat((changed * 1.4).max(CHANGED_LEAST));
         }
+    }
 
-        // Warm-place newly spawned nodes near the centroid of existing neighbours.
-        if had_any {
-            let mut sum_x = vec![0.0_f32; next_nodes.len()];
-            let mut sum_y = vec![0.0_f32; next_nodes.len()];
-            let mut cnt = vec![0_u32; next_nodes.len()];
-            for e in &next_edges {
-                let s_old = prev_pos.contains_key(&ref_key(next_nodes[e.source].key));
-                let t_old = prev_pos.contains_key(&ref_key(next_nodes[e.target].key));
-                if s_old && !t_old {
-                    sum_x[e.target] += next_nodes[e.source].x;
-                    sum_y[e.target] += next_nodes[e.source].y;
-                    cnt[e.target] += 1;
-                } else if t_old && !s_old {
-                    sum_x[e.source] += next_nodes[e.target].x;
-                    sum_y[e.source] += next_nodes[e.target].y;
-                    cnt[e.source] += 1;
-                }
-            }
-            for (i, n) in next_nodes.iter_mut().enumerate() {
-                if cnt[i] > 0 {
-                    #[expect(
-                        clippy::cast_precision_loss,
-                        reason = "neighbour count and node index are small (<100_000) and used only for initial warm placement"
-                    )]
-                    let (denom, angle) = (cnt[i] as f32, (i as f32) * golden);
-                    n.x = sanitize_coord(sum_x[i] / denom + angle.cos() * 18.0);
-                    n.y = sanitize_coord(sum_y[i] / denom + angle.sin() * 18.0);
-                }
-            }
+    /// Whether the graph taken last was all there is.
+    pub(super) const fn is_whole(&self) -> bool {
+        self.whole
+    }
+
+    /// Lines between people or accounts and their rooms, by what they say
+    /// ([`Wiring::of`]).
+    pub(super) fn memberships(&self) -> &[Link] {
+        &self.wiring.memberships
+    }
+
+    /// The two ends of every line, by index.
+    pub(super) fn ties(&self) -> impl Iterator<Item = (usize, usize)> {
+        let links = self.wiring.hierarchy.iter().chain(&self.wiring.memberships);
+        links.map(|link| (link.source as usize, link.target as usize))
+    }
+
+    /// Lines between spaces and what is in them.
+    #[cfg(test)]
+    fn hierarchy(&self) -> &[Link] {
+        &self.wiring.hierarchy
+    }
+
+    /// Fills the layout from the nodes and lines. Nodes start at rest.
+    fn rebuild_layout(&mut self) {
+        let mut layout = self.layout.take().unwrap_or_default();
+        layout.clear();
+        let mut lines = vec![0_u32; self.nodes.len()];
+        let links = || self.wiring.hierarchy.iter().chain(&self.wiring.memberships);
+        for link in links() {
+            lines[link.source as usize] += 1;
+            lines[link.target as usize] += 1;
         }
-
-        let topology_changed = next_nodes.len() != self.nodes.len()
-            || next_edge_keys != self.edge_keys
-            || next_nodes
-                .iter()
-                .any(|n| !prev_pos.contains_key(&ref_key(n.key)));
-
-        self.nodes = next_nodes;
-        self.edges = next_edges;
-        self.index = next_index;
-        self.edge_keys = next_edge_keys;
-
-        if !had_any {
-            self.alpha = 1.0;
-        } else if topology_changed {
-            // Gentle reheat so added/removed nodes settle without violently
-            // jolting already-settled regions.
-            self.alpha = self.alpha.max(0.28);
+        for (at, node) in self.nodes.iter().enumerate() {
+            layout.add(node.x, node.y, node.radius, node.charge);
+            layout.hold(at, node.pin);
         }
-        // When topology did not change (e.g. a background sync tick with
-        // identical rooms/people), leave `self.alpha` untouched so the settled
-        // graph stays completely still.
+        #[expect(clippy::cast_precision_loss, reason = "a count of lines at a node")]
+        layout.set_springs(links().map(|link| {
+            let source = lines[link.source as usize] as f32;
+            let target = lines[link.target as usize] as f32;
+            Spring {
+                source: link.source,
+                target: link.target,
+                distance: link.distance,
+                strength: link.strength,
+                share: source / (source + target),
+            }
+        }));
+        self.layout = Some(layout);
+    }
+
+    /// Begins the next round: many steps while the map is hot, a few once the
+    /// eye can follow them, and with `to_rest` all there are. `None` when the
+    /// map is at rest.
+    ///
+    /// A round that never comes back is no loss: the next begins from where
+    /// the nodes are drawn.
+    pub(super) fn begin_round(&mut self, to_rest: bool) -> Option<Round> {
+        if !self.is_active() {
+            return None;
+        }
+        if self.layout.is_none() {
+            self.epoch += 1;
+            self.rebuild_layout();
+        }
+        let mut layout = self.layout.take()?;
+        for (at, node) in self.nodes.iter().enumerate() {
+            layout.hold(at, node.pin);
+            layout.set_radius(at, node.radius);
+        }
+        self.warmed = false;
+        let steps = if to_rest {
+            STEPS_TO_REST
+        } else if self.alpha > 0.35 {
+            HOT_STEPS
+        } else if self.alpha > 0.1 && self.alpha_target <= ALPHA_MIN {
+            u32::try_from(WARM_NODES / self.nodes.len().max(1))
+                .unwrap_or(u32::MAX)
+                .clamp(2, 12)
+        } else {
+            2
+        };
+        Some(Round {
+            layout,
+            forces: self.forces,
+            alpha: self.alpha,
+            alpha_target: self.alpha_target,
+            steps,
+            to_rest,
+            epoch: self.epoch,
+        })
+    }
+
+    /// Takes a round's places in, and says whether it did. What was pinned or
+    /// dragged since it began stays where the user put it.
+    pub(super) fn finish_round(&mut self, round: Round) -> bool {
+        if round.epoch != self.epoch {
+            return false;
+        }
+        for (node, (&x, &y)) in self
+            .nodes
+            .iter_mut()
+            .zip(round.layout.x.iter().zip(&round.layout.y))
+        {
+            (node.x, node.y) = node.pin.unwrap_or((x, y));
+        }
+        self.alpha = if self.warmed {
+            self.alpha.max(round.alpha)
+        } else {
+            round.alpha
+        };
+        self.layout = Some(round.layout);
+        true
     }
 
     /// Updates collision/drawing radii without disturbing positions when
     /// switching `Dual` / `Members` / `Activity`.
     pub(super) fn update_radii(&mut self, graph: &NetworkGraph, size_mode: SizeMode) {
         for gn in &graph.nodes {
-            if let Some(&idx) = self.index.get(&ref_key(NodeRef {
+            let key = NodeRef {
                 kind: gn.kind,
                 id: gn.id,
-            })) {
+            };
+            if let Some(idx) = self.index_of(key) {
                 self.nodes[idx].radius = node_radius(gn, size_mode);
             }
         }
@@ -693,26 +714,20 @@ impl Simulation {
 
     /// Re-scatters all unpinned nodes and reheats to full energy.
     pub(super) fn reseed(&mut self) {
-        let golden = std::f32::consts::PI * (3.0 - 5.0_f32.sqrt());
-        for (i, n) in self.nodes.iter_mut().enumerate() {
-            if n.fx.is_some() && n.fy.is_some() {
-                continue;
+        for (at, n) in self.nodes.iter_mut().enumerate() {
+            if n.pin.is_none() {
+                (n.x, n.y) = on_spiral(at, 36.0, 0.7);
             }
-            #[expect(clippy::cast_precision_loss, reason = "node count is small (<10_000)")]
-            let idx = (i + 1) as f32;
-            let dist = 36.0 * idx.sqrt();
-            let angle = idx * golden + 0.7;
-            n.x = sanitize_coord(angle.cos() * dist);
-            n.y = sanitize_coord(angle.sin() * dist);
-            n.vx = 0.0;
-            n.vy = 0.0;
         }
-        self.alpha = 1.0;
+        self.epoch += 1;
+        self.rebuild_layout();
+        self.reheat(1.0);
     }
 
     /// Raises simulation temperature so physics visibly settles.
     pub(super) fn reheat(&mut self, alpha: f32) {
         self.alpha = self.alpha.max(alpha.clamp(0.0, 1.0));
+        self.warmed = true;
     }
 
     /// Sets the target alpha (non-zero while dragging a node so neighbours
@@ -730,13 +745,13 @@ impl Simulation {
     /// Looks up a node's current index by `NodeRef`.
     #[must_use]
     pub(super) fn index_of(&self, key: NodeRef) -> Option<usize> {
-        self.index.get(&ref_key(key)).copied()
+        self.wiring.index.get(&ref_key(key)).map(|at| *at as usize)
     }
 
     /// Looks up a node's world position by `NodeRef`.
     #[must_use]
     pub(super) fn pos_of(&self, key: NodeRef) -> Option<(f32, f32)> {
-        let n = self.nodes.get(*self.index.get(&ref_key(key))?)?;
+        let n = self.nodes.get(self.index_of(key)?)?;
         Some((n.x, n.y))
     }
 
@@ -745,7 +760,7 @@ impl Simulation {
     pub(super) fn is_pinned(&self, key: NodeRef) -> bool {
         self.index_of(key)
             .and_then(|i| self.nodes.get(i))
-            .is_some_and(|n| n.fx.is_some() && n.fy.is_some())
+            .is_some_and(|n| n.pin.is_some())
     }
 
     /// Pins or unpins a node at its current coordinates.
@@ -754,14 +769,11 @@ impl Simulation {
             return false;
         };
         let n = &mut self.nodes[idx];
-        if n.fx.is_some() {
-            n.fx = None;
-            n.fy = None;
+        if n.pin.take().is_some() {
             self.reheat(0.35);
             false
         } else {
-            n.fx = Some(n.x);
-            n.fy = Some(n.y);
+            n.pin = Some((n.x, n.y));
             true
         }
     }
@@ -772,12 +784,8 @@ impl Simulation {
             let x = sanitize_coord(wx);
             let y = sanitize_coord(wy);
             let n = &mut self.nodes[idx];
-            n.x = x;
-            n.y = y;
-            n.fx = Some(x);
-            n.fy = Some(y);
-            n.vx = 0.0;
-            n.vy = 0.0;
+            (n.x, n.y) = (x, y);
+            n.pin = Some((x, y));
             self.reheat(0.35);
         }
     }
@@ -785,161 +793,17 @@ impl Simulation {
     /// Releases a pin on `key`.
     pub(super) fn unpin(&mut self, key: NodeRef) {
         if let Some(idx) = self.index_of(key) {
-            self.nodes[idx].fx = None;
-            self.nodes[idx].fy = None;
+            self.nodes[idx].pin = None;
             self.reheat(0.35);
         }
     }
 
-    /// Advances the velocity Verlet simulation by one step.
-    pub(super) fn tick(&mut self) -> bool {
-        if !self.is_active() {
-            return false;
+    /// Brings the map to rest here and now.
+    #[cfg(test)]
+    fn settle(&mut self) {
+        if let Some(round) = self.begin_round(true) {
+            self.finish_round(round.run());
         }
-        self.alpha += (self.alpha_target - self.alpha) * ALPHA_DECAY;
-        let alpha = self.alpha;
-        let cfg = self.forces;
-
-        // 1. Barnes–Hut many-body repulsion (reused arena + traversal stack).
-        QuadTree::build_into(&self.nodes, &mut self.quad_cells);
-        let repel_alpha = alpha * cfg.repel_strength;
-        let center_alpha = alpha * cfg.center_strength;
-        for n in &mut self.nodes {
-            let (fx, fy) = apply_repulsion_cells(
-                &self.quad_cells,
-                &mut self.quad_stack,
-                n.x,
-                n.y,
-                repel_alpha,
-            );
-            n.vx += fx;
-            n.vy += fy;
-            // Gentle gravity holds disconnected components in view.
-            n.vx -= n.x * center_alpha;
-            n.vy -= n.y * center_alpha;
-        }
-
-        // 2. Link springs.
-        for e in &self.edges {
-            let (sx, sy) = (self.nodes[e.source].x, self.nodes[e.source].y);
-            let (tx, ty) = (self.nodes[e.target].x, self.nodes[e.target].y);
-            let mut dx = tx - sx;
-            let mut dy = ty - sy;
-            let dist = (dx * dx + dy * dy).sqrt().max(1.0);
-            let target_dist = e.distance * cfg.link_distance;
-            let delta = (dist - target_dist) / dist * alpha * e.strength * cfg.link_strength;
-            dx *= delta;
-            dy *= delta;
-            self.nodes[e.target].vx -= dx * 0.5;
-            self.nodes[e.target].vy -= dy * 0.5;
-            self.nodes[e.source].vx += dx * 0.5;
-            self.nodes[e.source].vy += dy * 0.5;
-        }
-
-        // 3. `O(N)` uniform spatial hash grid overlap separation.
-        self.resolve_collisions(cfg.collide_padding);
-
-        // 4. Integrate velocities with damping and enforce pins.
-        let keep = 1.0 - VELOCITY_DECAY;
-        for n in &mut self.nodes {
-            if let (Some(fx), Some(fy)) = (n.fx, n.fy) {
-                n.x = sanitize_coord(fx);
-                n.y = sanitize_coord(fy);
-                n.vx = 0.0;
-                n.vy = 0.0;
-            } else {
-                n.vx = (n.vx * keep).clamp(-80.0, 80.0);
-                n.vy = (n.vy * keep).clamp(-80.0, 80.0);
-                n.x = sanitize_coord(n.x + n.vx);
-                n.y = sanitize_coord(n.y + n.vy);
-            }
-        }
-
-        self.is_active()
-    }
-
-    fn resolve_collisions(&mut self, padding: f32) {
-        if self.nodes.len() < 2 {
-            return;
-        }
-        let max_r = self.nodes.iter().fold(8.0_f32, |acc, n| acc.max(n.radius));
-        let cell_size = (max_r * 2.0 + padding).max(16.0);
-        let inv_cell = 1.0 / cell_size;
-
-        for bucket in self.collide_grid.values_mut() {
-            bucket.clear();
-        }
-        for (i, n) in self.nodes.iter().enumerate() {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "coordinates are clamped to [-COORD_BOUND, COORD_BOUND] so cell indices fit well inside i32"
-            )]
-            let cx = (n.x * inv_cell).floor() as i32;
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "coordinates are clamped to [-COORD_BOUND, COORD_BOUND] so cell indices fit well inside i32"
-            )]
-            let cy = (n.y * inv_cell).floor() as i32;
-            self.collide_grid.entry((cx, cy)).or_default().push(i);
-        }
-
-        let len = self.nodes.len();
-        for i in 0..len {
-            let (xi, yi, ri) = (self.nodes[i].x, self.nodes[i].y, self.nodes[i].radius);
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "coordinates are clamped to [-COORD_BOUND, COORD_BOUND]"
-            )]
-            let cx = (xi * inv_cell).floor() as i32;
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "coordinates are clamped to [-COORD_BOUND, COORD_BOUND]"
-            )]
-            let cy = (yi * inv_cell).floor() as i32;
-
-            for dy_cell in -1..=1 {
-                for dx_cell in -1..=1 {
-                    let Some(bucket) = self.collide_grid.get(&(cx + dx_cell, cy + dy_cell)) else {
-                        continue;
-                    };
-                    for &j in bucket {
-                        if j <= i {
-                            continue;
-                        }
-                        let dx = self.nodes[j].x - self.nodes[i].x;
-                        let dy = self.nodes[j].y - self.nodes[i].y;
-                        let min_dist = ri + self.nodes[j].radius + padding;
-                        let d2 = dx * dx + dy * dy;
-                        if d2 < min_dist * min_dist {
-                            let dist = d2.sqrt().max(0.5);
-                            let push = (min_dist - dist) / dist * 0.42;
-                            let px = dx * push;
-                            let py = dy * push;
-                            self.nodes[j].x = sanitize_coord(self.nodes[j].x + px);
-                            self.nodes[j].y = sanitize_coord(self.nodes[j].y + py);
-                            self.nodes[i].x = sanitize_coord(self.nodes[i].x - px);
-                            self.nodes[i].y = sanitize_coord(self.nodes[i].y - py);
-                        }
-                    }
-                }
-            }
-        }
-        // Drop empty buckets occasionally if the graph shrunk sharply.
-        if self.collide_grid.len() > len.saturating_mul(4).max(256) {
-            self.collide_grid.retain(|_, v| !v.is_empty());
-        }
-    }
-
-    /// Runs up to `max_steps` ticks synchronously until settled (used for
-    /// reduced motion and initial layout convergence).
-    pub(super) fn settle_static(&mut self, max_steps: usize) {
-        self.alpha_target = 0.0;
-        for _ in 0..max_steps {
-            if !self.tick() {
-                break;
-            }
-        }
-        self.alpha = 0.0;
     }
 
     /// Computes a camera framing all nodes inside `(width, height)` with margin.
@@ -1001,6 +865,31 @@ impl Simulation {
             }
         }
         best.map(|(_, _, key)| key)
+    }
+}
+
+/// Puts each `fresh` node beside the middle of what it is tied to among the
+/// others, and leaves it where it is if that is nothing.
+fn place_beside(nodes: &mut [SimNode], fresh: &[bool], wiring: &Wiring) {
+    let mut ties = vec![(0.0_f32, 0.0_f32, 0_u32); nodes.len()];
+    for link in wiring.hierarchy.iter().chain(&wiring.memberships) {
+        let (source, target) = (link.source as usize, link.target as usize);
+        for (new, old) in [(source, target), (target, source)] {
+            if fresh[new] && !fresh[old] {
+                let tie = &mut ties[new];
+                tie.0 += nodes[old].x;
+                tie.1 += nodes[old].y;
+                tie.2 += 1;
+            }
+        }
+    }
+    for (at, (node, (x, y, count))) in nodes.iter_mut().zip(ties).enumerate() {
+        if count > 0 {
+            #[expect(clippy::cast_precision_loss, reason = "a count of ties and an angle")]
+            let (count, angle) = (count as f32, at as f32 * GOLDEN_ANGLE);
+            node.x = sanitize_coord(x / count + angle.cos() * 18.0);
+            node.y = sanitize_coord(y / count + angle.sin() * 18.0);
+        }
     }
 }
 
@@ -1142,8 +1031,8 @@ pub(super) fn padded_convex_hull(points: &[(f32, f32, f32)]) -> Vec<(f32, f32)> 
 
 /// Kani bounded model checks (D109, testing-and-automation.md §9): checks
 /// the camera's zoom bounds and that curves are finite, with no panic and no
-/// NaN. That the quadtree ends on coincident points is a unit test's
-/// (`coincident_nodes_end_the_tree_at_its_last_level`): Kani doesn't finish.
+/// NaN. The layout's tree has unit tests instead (`layout.rs`): Kani doesn't
+/// finish on it.
 #[cfg(kani)]
 mod model_check {
     use super::{Camera, ZOOM_MAX, ZOOM_MIN, eval_quad_bezier, quad_arc_control, sanitize_coord};
@@ -1178,6 +1067,8 @@ mod model_check {
 
 #[cfg(test)]
 mod tests {
+    use kyubi_core::network_map::{MemberEdge, SpaceEdge};
+
     use super::*;
 
     fn room_node(id: u64) -> GraphNode {
@@ -1193,82 +1084,172 @@ mod tests {
         }
     }
 
-    /// Two nodes in one place are never told apart, so the tree goes down to
-    /// its last level for them, and ends there.
-    #[test]
-    fn coincident_nodes_end_the_tree_at_its_last_level() {
-        let sim_node = |id, x, y| SimNode {
-            key: NodeRef {
-                kind: NodeKind::Room,
-                id,
-            },
-            x,
-            y,
-            vx: 0.0,
-            vy: 0.0,
-            fx: None,
-            fy: None,
-            radius: 12.0,
-            charge: -180.0,
-        };
-        let places = || (-200_i16..=200).map(|step| f32::from(step) * COORD_BOUND / 200.0 + 0.1);
-        let (mut cells, mut stack) = (Vec::new(), Vec::new());
-        for (x, y) in places().flat_map(|x| places().map(move |y| (x, y))) {
-            QuadTree::build_into(&[sim_node(1, x, y), sim_node(2, x, y)], &mut cells);
-            assert_eq!(cells.len(), 1 + 4 * usize::from(MAX_QUAD_DEPTH));
-            let (fx, fy) = apply_repulsion_cells(&cells, &mut stack, x, y, 0.5);
-            assert!(fx.is_finite() && fy.is_finite(), "{x}, {y}");
+    fn person(id: u64) -> GraphNode {
+        GraphNode {
+            kind: NodeKind::Person,
+            ..room_node(id)
         }
+    }
+
+    fn joined(member: u64, room: u64, msgs_in_window: u64) -> MemberEdge {
+        MemberEdge {
+            member,
+            member_kind: NodeKind::Person,
+            room,
+            msgs_in_window,
+        }
+    }
+
+    fn take(sim: &mut Simulation, graph: &NetworkGraph) {
+        sim.take_graph(graph, Wiring::of(graph), SizeMode::Dual, true);
+    }
+
+    /// Two rooms, and three people who are in both.
+    fn small_graph() -> NetworkGraph {
+        NetworkGraph {
+            nodes: vec![room_node(1), room_node(2), person(3), person(4), person(5)],
+            space_edges: Vec::new(),
+            member_edges: vec![
+                joined(3, 1, 0),
+                joined(3, 2, 7),
+                joined(4, 1, 0),
+                joined(4, 2, 0),
+                joined(5, 1, 9),
+                joined(5, 2, 2),
+            ],
+        }
+    }
+
+    /// A part from the front holds a line of everybody, the busiest, and the
+    /// silent lines come last.
+    #[test]
+    fn lines_are_sorted_by_what_they_say() {
+        let wiring = Wiring::of(&small_graph());
+        let order: Vec<_> = wiring
+            .memberships
+            .iter()
+            .map(|link| (link.source, link.target))
+            .collect();
+        assert_eq!(order, [(2, 1), (3, 0), (4, 0), (4, 1), (2, 0), (3, 1)]);
     }
 
     #[test]
     fn unchanged_topology_does_not_reheat_settled_simulation() {
-        let graph = NetworkGraph {
-            nodes: vec![room_node(1), room_node(2)],
-            space_edges: Vec::new(),
-            member_edges: Vec::new(),
-        };
+        let graph = small_graph();
         let mut sim = Simulation::default();
-        sim.sync_from_graph(&graph, SizeMode::Dual);
-        sim.settle_static(200);
+        take(&mut sim, &graph);
+        sim.settle();
         assert!(!sim.is_active(), "simulation should be settled");
 
-        // Re-syncing identical topology (as on background Matrix sync ticks)
-        // must keep the simulation asleep instead of jolting nodes.
-        sim.sync_from_graph(&graph, SizeMode::Dual);
-        assert!(
-            !sim.is_active(),
-            "unchanged topology must not reheat settled simulation"
-        );
+        // The same graph again, as after a sync that changed nothing here,
+        // must keep the map still.
+        take(&mut sim, &graph);
+        assert!(!sim.is_active());
+
+        // One line less is a small change, and warms it a little.
+        let mut less = graph;
+        less.member_edges.pop();
+        take(&mut sim, &less);
+        assert!(sim.is_active());
+        assert!(sim.alpha < 0.3, "{}", sim.alpha);
+    }
+
+    /// A line that was swapped for another is a change, though their number
+    /// is the same.
+    #[test]
+    fn a_swapped_line_is_a_change() {
+        let mut graph = small_graph();
+        graph.member_edges.remove(1);
+        let mut sim = Simulation::default();
+        take(&mut sim, &graph);
+        sim.settle();
+        graph.member_edges[0].room = 2;
+        take(&mut sim, &graph);
+        assert!(sim.is_active());
     }
 
     #[test]
-    fn spatial_grid_separates_overlapping_nodes() {
-        let mut sim = Simulation {
-            nodes: (0_u16..64)
-                .map(|i| SimNode {
-                    key: NodeRef {
-                        kind: NodeKind::Person,
-                        id: u64::from(i),
-                    },
-                    x: f32::from(i) * 0.1,
-                    y: 0.0,
-                    vx: 0.0,
-                    vy: 0.0,
-                    fx: None,
-                    fy: None,
-                    radius: 6.0,
-                    charge: -65.0,
-                })
-                .collect(),
-            ..Simulation::default()
+    fn a_map_opens_as_it_was_left() {
+        let graph = small_graph();
+        let mut sim = Simulation::default();
+        take(&mut sim, &graph);
+        sim.settle();
+        sim.toggle_pin(sim.nodes[0].key);
+        let places: Vec<_> = sim.nodes.iter().map(|n| (n.x, n.y, n.pin)).collect();
+
+        sim.close();
+        assert!(sim.nodes.is_empty() && sim.layout.is_none());
+
+        // First only the rooms are back, then everybody.
+        let rooms = NetworkGraph {
+            nodes: graph.nodes[..2].to_vec(),
+            space_edges: Vec::new(),
+            member_edges: Vec::new(),
         };
-        sim.resolve_collisions(5.0);
-        let max_span = sim
-            .nodes
+        sim.take_graph(&rooms, Wiring::of(&rooms), SizeMode::Dual, false);
+        assert!(!sim.is_active());
+        take(&mut sim, &graph);
+        assert!(!sim.is_active());
+        let now: Vec<_> = sim.nodes.iter().map(|n| (n.x, n.y, n.pin)).collect();
+        assert_eq!(now, places);
+        assert!(sim.parked.is_none());
+    }
+
+    /// The round that took the layout along never comes back when the map is
+    /// hidden meanwhile.
+    #[test]
+    fn a_lost_round_is_begun_again() {
+        let mut sim = Simulation::default();
+        take(&mut sim, &small_graph());
+        drop(sim.begin_round(false));
+        let round = sim.begin_round(false).expect("still warm");
+        assert!(sim.finish_round(round.run()));
+    }
+
+    /// What the user does while a round is away is not undone by it, and a
+    /// round for nodes that are gone is dropped.
+    #[test]
+    fn a_round_gives_way_to_the_user() {
+        let graph = small_graph();
+        let mut sim = Simulation::default();
+        take(&mut sim, &graph);
+        let round = sim.begin_round(false).expect("a warm map");
+        let key = sim.nodes[2].key;
+        sim.drag_to(key, 400.0, -30.0);
+        assert!(sim.finish_round(round.run()));
+        assert_eq!(sim.pos_of(key), Some((400.0, -30.0)));
+        assert!(sim.is_active());
+
+        let round = sim.begin_round(false).expect("still warm");
+        take(&mut sim, &graph);
+        assert!(!sim.finish_round(round.run()));
+        assert!(sim.begin_round(false).is_some(), "the map goes on");
+    }
+
+    #[test]
+    fn hierarchy_lines_join_a_space_and_its_rooms() {
+        let mut graph = small_graph();
+        graph.nodes.insert(
+            0,
+            GraphNode {
+                kind: NodeKind::Space,
+                ..room_node(9)
+            },
+        );
+        graph.space_edges.push(SpaceEdge {
+            parent: 9,
+            child: 2,
+            kind: SpaceEdgeKind::Canonical,
+            has_opposite: false,
+        });
+        let mut sim = Simulation::default();
+        take(&mut sim, &graph);
+        let links: Vec<_> = sim
+            .hierarchy()
             .iter()
-            .fold(0.0_f32, |acc, n| acc.max(n.x.abs().max(n.y.abs())));
-        assert!(max_span > 10.0, "overlapping nodes should push apart");
+            .map(|l| (l.source, l.target))
+            .collect();
+        assert_eq!(links, [(0, 2)]);
     }
 
     #[test]
@@ -1279,7 +1260,7 @@ mod tests {
             member_edges: Vec::new(),
         };
         let mut sim = Simulation::default();
-        sim.sync_from_graph(&graph, SizeMode::Dual);
+        take(&mut sim, &graph);
         let key = NodeRef {
             kind: NodeKind::Room,
             id: 1,
