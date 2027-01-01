@@ -1118,7 +1118,7 @@ What M6 built is under Done. What is left of the rules in
   in the ledger.
   - What the fourth pass of 2026-12-15 left: its survivor and the
     misreadings it names, against the statements that answered them, and
-    AT-30 and AT-31, should they land.
+    AT-30 and AT-31, on `master` since 2027-01-01.
   - Component 2, "Settings resolver (what could not be read)", SR-23 and
     SR-24.
   - The layout's drops and previews since D99, and the group drops of

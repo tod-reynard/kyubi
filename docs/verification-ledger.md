@@ -89331,3 +89331,108 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what section 211 lists under *Not proved*.
 - **Notes**: none.
+
+### 2027-01-01, Attachment decisions (a video always needs a confirmation), verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  AT-30 (a video gets a permit only when its inventory holds a finding
+  and every finding is confirmed) and AT-31 (the action of a video is
+  never `AsIs`), both proved. They amend AT-6, AT-9 and AT-10. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+
+  - First specification, 2026-12-13: `claude-fable-5-2`, as the
+    verus-specifier, reasoning effort 10.
+  - First proof, the same day: `claude-opus-5-5`, as the verus-prover,
+    reasoning effort 15. Both were held on a branch of their own until
+    the owner answered Q295, and never landed.
+  - Carried over to the code as it is since D583 and D855, 2027-01-01:
+    `claude-opus-5-6` in Claude Code, one session, which also wrote the
+    tests. The roles of D71 were not split for this, and the
+    specification was audited.
+
+- **Size**: by `git diff --numstat`, the specification 202 lines added
+  and 20 removed in `attachment.rs` and 103 and 23 in
+  `attachment/action.rs`; the bodies and the proof 72 added in
+  `attachment.rs` and 4 added and 1 removed in `attachment/action.rs`.
+  Of these about 16 are exec lines (`is_video`, one guard, one match).
+
+- **Effort**: on 2026-12-13 the proof took about 30 minutes and three
+  focused runs: a witness that the list of confirmed IDs is not empty, a
+  lemma for the first finding not confirmed, and the value `[7]` in the
+  lemma in values. On 2027-01-01 most hunks applied; the module's words,
+  the two `ensures` of `attachment_action` and one proof block were
+  written again by hand, since the spec now speaks of the strip setting
+  and the parse where it spoke of ffmpeg. The first run of Verus on the
+  result, `check-verus` 53208747597 on CI (`--no-cheating`, 14 minutes
+  with the build), gave 14,745 verified and 0 errors.
+
+- **Exec bugs a failed proof exposed**: none. That a video with nothing
+  listed got a permit was the old rule.
+
+- **Second statements**: AT-30 is `spec_permitted`, stated again by four
+  clauses of `attachment_permit` that read the arguments' own fields, by
+  `lemma_at30_no_video_without_a_confirmation`, by
+  `lemma_at30_videos_in_values` and by the lemma of AT-6. AT-31 is
+  `spec_unprocessed`, stated again by the literal clauses of
+  `attachment_action`, by `lemma_at31_a_video_is_never_sent_as_it_is`
+  and by the lemma of AT-10.
+
+- **Mutants**: planned by the specifier on 2026-12-13, not run (D84).
+  Slips: (1) the permit does not read the type; (2) it reads the sniffed
+  type and not the stem; (3) it leaves out WebM; (4) it refuses a video
+  with nothing listed under `Refuse` alone; (5) it answers `Refused` for
+  one, not `ParseFailed`; (6) the action answers `Ask` for a video in
+  which nothing was found; (7) the action tests for a video only among
+  the types it never rewrites. Misreadings: (8) under `Ask` a video with
+  nothing listed is permitted; (9) a video is told by its sniffed type
+  alone; (10) by its stem alone; (11) any confirmed ID is enough; (12)
+  an M4A file is a video; (13) the action of a video in which nothing
+  was found is `Ask`; (14) with `privacy.attachments.strip` off such a
+  video is `AsIs`. The mutation pass of the component has them
+  ([TODO.md](../TODO.md)).
+
+- **Second check**: in `kyubi-media`, the test
+  `a_video_is_never_permitted_without_a_confirmation`, and
+  `tests/processing.rs`, which now asks the permit with the type the
+  action was asked with. Both are written from D80 and D840.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `claude-fable-5-2` at `high`, as the verus-auditor,
+  before the proof was run. It found no wrong rule, and:
+
+  1. The permit takes any finding of a video, not the `Pictures` one,
+     while component 17 said that a video without that finding is
+     refused. D840 asks only that something be listed, so the sentence
+     was corrected and not the spec.
+  2. The documents disagree on WebM: privacy-and-security.md says that
+     none is sent, and D80 that it has an `Unknown` finding the user may
+     confirm. As built none is sent. The spec follows D80 and holds
+     under both; which one is meant is the owner's to say.
+  3. The refusal of a video with nothing listed said that the file could
+     not be read. It says now that it could not be checked, as D840
+     asks.
+
+  The owner answered Q295 (D840). That the owner has read the two
+  `ensures` themselves is not recorded.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that `kyubi-media` lists a finding for every
+  video, and that the sniffed type is the file's (both tested).
+
+- **Notes**: since D855 `kyubi-media` lists a finding for every video it
+  can read, so no file is treated differently today. What changes is
+  that the rule no longer rests on the shell.
