@@ -79,7 +79,7 @@ use crate::scroll::{past_inset, scroll_bar, scrolled};
 use crate::secret_clipboard;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{LogRowSnap, ModelSnap};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
+use crate::theme::{FOCUS, OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The setting the session filter writes (D34, D108).
@@ -2047,7 +2047,7 @@ impl Workspace {
                     div()
                         .absolute()
                         .inset_0()
-                        .border_1()
+                        .border(FOCUS)
                         .border_color(t.focus_ring)
                         .debug_selector(|| format!("log-{p}-outline-{seq}")),
                 )

@@ -13286,7 +13286,7 @@ function drawNetFrame(dt) {
       const fs = n.kind === 'space' ? 11.5 : (n.kind === 'account' ? 11 : (n.kind === 'room' ? 11 : 10));
       const fw = (n.kind === 'space' || n.kind === 'account' || n.id === state.netSelected) ? 650 : 500;
       ctx.font = `${fw} ${fs}px "Source Sans 3", system-ui, sans-serif`;
-      const text = n.kind === 'account' ? `${n.name} (you)` : n.name;
+      const text = n.name;
       const tw = ctx.measureText(text).width;
       const box = { x0: sx - tw * 0.5 - 4, y0: sy + rPx + 3, x1: sx + tw * 0.5 + 4, y1: sy + rPx + 3 + fs + 3 };
 

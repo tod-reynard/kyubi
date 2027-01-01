@@ -1138,7 +1138,11 @@ impl World {
             cx.set_global(ClipboardGlobal(Rc::new(Taking)));
             cx.set_global(SecretClipboardGlobal(Rc::new(Taking)));
             cx.set_global(LogRingGlobal(log()));
-            cx.set_reduce_motion(true);
+            let still = kyubi_ui::os_window::SystemWindow {
+                less_motion: kyubi_core::system_looks::Says::Yes,
+                ..Default::default()
+            };
+            kyubi_ui::os_window::report(still, cx);
             let withheld = kyubi_ui::notify::Delivery::Withheld;
             kyubi_ui::init(cx, withheld, Keymap::default());
             let modules = Modules::freeze([&Telling as &'static dyn FeatureModule]);

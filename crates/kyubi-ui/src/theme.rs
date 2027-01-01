@@ -10,7 +10,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpui::{
-    AnyElement, App, Hsla, IntoElement as _, ParentElement as _, Pixels, Rems, Rgba, Styled as _,
+    AnyElement, App, Hsla, IntoElement as _, ParentElement as _, Pixels, Rems, Rgba, Styled,
     Window, WindowAppearance, div, px, rems, rgb,
 };
 use kyubi_core::appearance::{self, AppearanceMode, ContrastSetting, OsAppearance, ThemeMode};
@@ -21,7 +21,7 @@ use kyubi_core::see_through::Behind;
 use kyubi_core::theme::ThemeColours;
 use kyubi_core::theme_lookup::mark_colour;
 use kyubi_settings::Setting;
-use kyubi_settings::groups::{self, AppearanceFonts, Zoom};
+use kyubi_settings::groups::{self, AppearanceFonts};
 use kyubi_settings::store::{ContextStack, Role};
 use kyubi_settings::theme::{Colour, ThemeFont, Token};
 
@@ -39,6 +39,7 @@ pub mod shape;
 mod stronger;
 pub mod verdict;
 pub(crate) mod window;
+mod wishes;
 
 use draft::Draft;
 use library::{Colours, Fault, KYUBI, Wish};
@@ -60,15 +61,48 @@ pub const fn scaled(pixels: f32) -> Rems {
     rems(pixels / TEXT_SIZE)
 }
 
+/// How wide a page of settings or of facts in a panel gets
+/// (`interface.panels.page_width`, D1260): as wide as the panel, or no wider than
+/// the user said, in design pixels.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PageWidth(pub Option<u32>);
+
+/// What a page is drawn with: every part of one that would otherwise run
+/// across the panel takes the same width.
+pub trait OnPage: Styled + Sized {
+    /// No wider than `page` says.
+    #[must_use]
+    fn on_page(self, page: PageWidth) -> Self {
+        self.on_page_with(page, 0.)
+    }
+
+    /// The same, for a part that has `beside` design pixels more around what
+    /// it holds than the page's other parts do.
+    #[must_use]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a setting of at most 4000 design pixels"
+    )]
+    fn on_page_with(self, page: PageWidth, beside: f32) -> Self {
+        match page.0 {
+            Some(widest) => self.max_w(scaled(widest as f32 + beside)),
+            None => self,
+        }
+    }
+}
+
+impl<T: Styled> OnPage for T {}
+
 /// The text size at 100 %, in logical pixels: what [`scaled`] divides by.
 const TEXT_SIZE: f32 = 16.;
 /// The size of gpui-component's monospace text at 100 %, its own default.
 const MONO_SIZE: f32 = 13.;
 
-/// The window's text size at `zoom` (D170).
-pub fn text_size(zoom: Zoom) -> Pixels {
+/// The window's text size where everything is drawn at `percent` of its
+/// usual size (D170, D1220).
+pub fn text_size(percent: u32) -> Pixels {
     // At most 300, so the conversion is exact.
-    let percent = f32::from(u16::try_from(zoom.get()).unwrap_or(u16::MAX));
+    let percent = f32::from(u16::try_from(percent).unwrap_or(u16::MAX));
     px(TEXT_SIZE * percent / 100.)
 }
 
@@ -131,6 +165,8 @@ pub(crate) struct Wanted {
     pub(crate) fonts: AppearanceFonts,
     /// `appearance.window.*`.
     pub(crate) window: groups::AppearanceWindow,
+    /// `appearance.accessibility.*`.
+    accessibility: groups::AppearanceAccessibility,
     /// Whether `appearance.window.effect` is the user's own, a session's or a
     /// policy's, and not the theme's or the default (D1008).
     own_effect: bool,
@@ -166,6 +202,7 @@ impl Wanted {
             shape: changed(&stack, draft),
             fonts: changed(&stack, draft),
             window: changed(&stack, draft),
+            accessibility: stack.group().unwrap_or_default(),
             own_effect: draft.setting(EFFECT).is_none() && is_set(&stack, EFFECT),
             own_overlays: draft.setting(OVERLAYS).is_none() && is_set(&stack, OVERLAYS),
             draft: draft.clone(),
@@ -254,12 +291,13 @@ impl Wanted {
         };
         let kind = library::scheme_of(look);
         let own_accent = wish.sets(kind, Token::Accent);
+        let system = os_window::now(cx);
         let tokens = Tokens::of(&colours, look, growing).made_as(&Making {
             wanted: &self.window,
-            own_effect: self.own_effect,
-            own_overlays: self.own_overlays,
+            effect: self.transparency(system.transparency, self.own_effect),
+            menus: self.transparency(system.transparency, self.own_overlays),
             own_accent,
-            system: os_window::now(cx),
+            system,
             picture,
         });
         (look, tokens, faults)
@@ -836,7 +874,7 @@ pub fn to_rgb(colour: Hsla) -> Rgb {
 pub fn apply_to_components(
     t: &Tokens,
     mode: ThemeMode,
-    zoom: Zoom,
+    size: u32,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -849,7 +887,7 @@ pub fn apply_to_components(
     gpui_component::Theme::update(cx, |theme| {
         theme.font_family = fonts::interface();
         theme.mono_font_family = fonts::code();
-        let text = text_size(zoom);
+        let text = text_size(size);
         theme.font_size = text;
         theme.mono_font_size = scaled(MONO_SIZE).to_pixels(text);
         theme.radius = RADIUS_CONTROL.to_pixels(text);

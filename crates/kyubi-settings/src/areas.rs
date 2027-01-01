@@ -66,6 +66,7 @@ pub const AREAS: &[Area] = &[
         sections: &[
             section("colours", "Theme and colours"),
             section("size", "Size"),
+            section("accessibility", "Accessibility"),
             section("fonts", "Fonts"),
             section("icons", "Emoji and icons"),
             section("shape", "Shape"),

@@ -61,7 +61,9 @@ use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::{Client, Room, RoomState};
 use matrix_sdk_base::check_validity_of_replacement_events;
-use matrix_sdk_ui::timeline::{EmbeddedEvent, MsgLikeContent, MsgLikeKind, TimelineItemContent};
+use matrix_sdk_ui::timeline::{
+    EmbeddedEvent, MsgLikeContent, MsgLikeKind, Profile, TimelineDetails, TimelineItemContent,
+};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::Sleep;
@@ -487,6 +489,63 @@ fn found(event: &TimelineEvent) -> Found {
     }
 }
 
+/// How a message that a timeline holds stands.
+fn stage_of(content: &TimelineItemContent) -> Stage {
+    if content.is_redacted() {
+        Stage::Deleted
+    } else if content.is_unable_to_decrypt() {
+        Stage::Undecryptable
+    } else {
+        Stage::Readable
+    }
+}
+
+/// The latest reply of a thread, as the account has it.
+pub(super) enum LatestReply<'a> {
+    /// As matrix-sdk-ui tells of it.
+    Item {
+        /// Its event ID, unless it is on its way.
+        event: Option<&'a EventId>,
+        /// Who sent it.
+        sender: &'a UserId,
+        /// Their profile in the room.
+        profile: &'a TimelineDetails<Profile>,
+        /// What it says; `None` for an event the SDK makes nothing of.
+        content: Option<&'a TimelineItemContent>,
+    },
+    /// As the account's event cache holds it.
+    Event(&'a HeldReply),
+}
+
+/// A reply that the account's event cache holds.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct HeldReply {
+    event: OwnedEventId,
+    pub(super) sender: OwnedUserId,
+    stage: Stage,
+    text: QuoteText,
+}
+
+impl HeldReply {
+    /// `event`, with when it was sent; `None` for one that cannot be read at
+    /// all.
+    pub(super) fn of(keys: &Keys, event: &TimelineEvent) -> Option<(u64, Self)> {
+        let says = event.raw().deserialize().ok()?;
+        let stage = match found(event) {
+            Found::Readable => Stage::Readable,
+            Found::Undecryptable => Stage::Undecryptable,
+            Found::Deleted => Stage::Deleted,
+        };
+        let held = Self {
+            event: says.event_id().to_owned(),
+            sender: says.sender().to_owned(),
+            stage,
+            text: QuoteText::of_event(keys, &says),
+        };
+        Some((says.origin_server_ts().get().into(), held))
+    }
+}
+
 /// A note to the account's [`Runner`].
 enum Note {
     /// Look for a message on the device.
@@ -770,26 +829,63 @@ impl Quotes {
         event: &EventId,
         loaded: &EmbeddedEvent,
     ) -> ReplyPreview {
-        let stage = if loaded.content.is_redacted() {
-            Stage::Deleted
-        } else if loaded.content.is_unable_to_decrypt() {
-            Stage::Undecryptable
-        } else {
-            Stage::Readable
-        };
+        let stage = stage_of(&loaded.content);
+        let person = rows::person_of(keys, &loaded.sender, &loaded.sender_profile);
+        let sender = self.named(room, &loaded.sender, person);
+        self.held(Some(event), &loaded.sender, sender, stage, || {
+            QuoteText::of_item(keys, &loaded.content)
+        })
+    }
+
+    /// The quote of a message that is held and stands at `stage`, by `user`,
+    /// whom the quote names as `sender`. Nothing is read of one whose words
+    /// are not shown.
+    fn held(
+        &self,
+        event: Option<&EventId>,
+        user: &UserId,
+        sender: Person,
+        stage: Stage,
+        text: impl FnOnce() -> QuoteText,
+    ) -> ReplyPreview {
         let (seat, ignored) = {
             let inner = self.lock();
-            (inner.seat.clone(), inner.ignored.contains(&loaded.sender))
+            (inner.seat.clone(), inner.ignored.contains(user))
         };
         let pool = seat
             .filter(|_| stage == Stage::Undecryptable)
-            .and_then(|seat| seat.entry(event));
-        let person = rows::person_of(keys, &loaded.sender, &loaded.sender_profile);
-        let sender = self.named(room, &loaded.sender, person);
-        // Nothing is read of a message whose words are not shown.
-        let text = (stage == Stage::Readable && !ignored)
-            .then(|| QuoteText::of_item(keys, &loaded.content));
+            .zip(event)
+            .and_then(|(seat, event)| seat.entry(event));
+        let text = (stage == Stage::Readable && !ignored).then(text);
         show(stage, ignored, pool, Some(sender), text)
+    }
+
+    /// The latest reply of a thread, as the line under the thread's root and
+    /// the thread list show it (D1250). Whoever shows the line names its
+    /// sender anew when their profile comes.
+    pub(super) fn latest_reply(&self, keys: &Keys, reply: LatestReply<'_>) -> ReplyPreview {
+        match reply {
+            LatestReply::Item {
+                event,
+                sender,
+                profile,
+                content,
+            } => {
+                let person = rows::person_of(keys, sender, profile);
+                let stage = content.map_or(Stage::Readable, stage_of);
+                self.held(event, sender, person, stage, || {
+                    content.map_or(QuoteText::Wordless, |content| {
+                        QuoteText::of_item(keys, content)
+                    })
+                })
+            }
+            LatestReply::Event(held) => {
+                let person = Person::new(keys, &held.sender, None, None);
+                self.held(Some(&held.event), &held.sender, person, held.stage, || {
+                    held.text.clone()
+                })
+            }
+        }
     }
 
     /// The message a stored draft answers, whose composer hears of each

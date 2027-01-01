@@ -557,8 +557,9 @@ impl JsonSchema for FontName {
 }
 
 /// The fonts Kyubi is drawn in, by the names your system lists them under,
-/// or by the name of a folder in a theme that brings them. What you don't
-/// set comes from the theme (D888, D1006, D1009).
+/// or by the name of a folder in a theme that brings them. `system` is the
+/// font your system uses itself. What you don't set comes from the theme
+/// (D888, D1006, D1009, D1220).
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance.fonts")]
 pub struct AppearanceFonts {
@@ -687,6 +688,84 @@ impl Default for AppearanceShape {
             shadows: Within::default(),
             panel_shadows: Within::default(),
             raised: false,
+        }
+    }
+}
+
+/// Whether something is done where the system's settings ask for it, or
+/// whatever they say (D1220).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum FollowSystem {
+    /// As the system says.
+    #[default]
+    System,
+    /// Always.
+    On,
+    /// Never.
+    Off,
+}
+
+/// How scroll bars show (D1220).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ScrollBars {
+    /// As the system shows its own.
+    #[default]
+    System,
+    /// Only when they are needed, and then they go.
+    Overlay,
+    /// Always.
+    Always,
+}
+
+/// What your system's settings ask of every program, and whether Kyubi
+/// does it (D1220). High contrast is
+/// `appearance.colours.contrast`.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "appearance.accessibility")]
+pub struct AppearanceAccessibility {
+    /// # Less motion
+    /// Whether scrolling, the network map and everything else that moves by
+    /// itself holds still. Animated pictures then wait for a press.
+    #[setting(max_scope = "profile", keywords = ["accessibility", "animation", "reduce motion", "vestibular", "effects", "gif"])]
+    pub reduce_motion: FollowSystem,
+
+    /// # Less transparency
+    /// Whether the window and menus are solid and no picture lies behind
+    /// them. `on` counts even against an effect or an opacity of your own.
+    /// With `system`, your own still counts and a theme's doesn't.
+    #[setting(max_scope = "profile", keywords = ["accessibility", "transparency", "transparent", "reduce transparency", "solid", "opaque", "blur", "mica"])]
+    pub reduce_transparency: FollowSystem,
+
+    /// # Follow the system's text size
+    /// Whether Kyubi grows with the text size of the system's settings. It
+    /// multiplies the zoom.
+    #[setting(max_scope = "profile", keywords = ["accessibility", "text size", "font size", "scale", "larger", "zoom"])]
+    pub follow_text_scale: bool,
+
+    /// # Scroll bars
+    /// Whether scroll bars show as the system's do, only when they are
+    /// needed, or always.
+    #[setting(max_scope = "profile", keywords = ["accessibility", "scrollbar", "scroll", "overlay", "hide"])]
+    pub scrollbars: ScrollBars,
+
+    /// # Don't tell things apart by colour alone
+    /// Whether a count of unread messages with a mention among them has an
+    /// `@` in front, which its colour alone says otherwise.
+    #[setting(max_scope = "profile", keywords = ["accessibility", "colour blind", "color blind", "differentiate", "shapes", "mention", "badge"])]
+    pub differentiate_without_colour: FollowSystem,
+}
+
+impl Default for AppearanceAccessibility {
+    /// D1220: each follows the system.
+    fn default() -> Self {
+        Self {
+            reduce_motion: FollowSystem::default(),
+            reduce_transparency: FollowSystem::default(),
+            follow_text_scale: true,
+            scrollbars: ScrollBars::default(),
+            differentiate_without_colour: FollowSystem::default(),
         }
     }
 }
@@ -941,6 +1020,13 @@ pub struct Panels {
     /// border while the window is split, or the others dimmed.
     #[setting(max_scope = "profile", keywords = ["focus", "border", "frame", "colour"])]
     pub focus_mark: FocusMark,
+
+    /// # Width of pages
+    /// How wide settings, lists and facts run in a panel, such as where you
+    /// manage a room or look at a person, from 320 to 4000. `auto` fills the
+    /// panel. Messages always do.
+    #[setting(max_scope = "profile", keywords = ["width", "wide", "narrow", "column", "margin", "panel", "manage", "info"])]
+    pub page_width: OrAuto<320, 4000>,
 }
 
 /// The bar at the foot of the window (D420).

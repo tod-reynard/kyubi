@@ -780,7 +780,7 @@ fn the_unread_mark_is_slid_to(cx: &mut TestAppContext) {
             cx.run_until_parked();
         }
         assert!(look(&workspace, cx).screen.0 > 13, "past the mark");
-        cx.update(|_, cx| cx.set_reduce_motion(less));
+        cx.update(|_, cx| crate::os_window::pretend_less_motion(less, cx));
         cx.executor().advance_clock(Duration::from_secs(1));
         keys(cx, "g u");
         let slid = super::smooth::frames(&workspace, cx);

@@ -17,7 +17,9 @@ use kyubi_core::thread_rules::{Subscription, UnreadCounts};
 use kyubi_matrix::account::actor::{AccountEvent, PageAnswer, page_reply};
 use kyubi_matrix::account::read_only::READ_ONLY;
 use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingsLookups};
-use kyubi_matrix::account::rows::{self, Keys, RoomKey, RowContent, RowThread, TimelineRow};
+use kyubi_matrix::account::rows::{
+    self, Keys, QuoteText, ReplyPreview, RoomKey, RowContent, RowThread, TimelineRow,
+};
 use kyubi_matrix::account::send_as::{SendAs, SendChecks, Target};
 use kyubi_matrix::account::threads::{
     ListUpdate, Paging, Roots, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadKey,
@@ -273,7 +275,7 @@ async fn the_thread_list_converts_and_subscriptions_wait_for_the_server() {
         .find(|e| e.root_body == "their question")
         .expect("their root");
     assert_eq!(own.replies, 2);
-    assert_eq!(own.latest_body.as_deref(), Some("a reply"));
+    assert_eq!(said(own.latest.as_ref()), Some("a reply"));
     assert!(own.info.participated, "the user started it (TH-2)");
     assert!(!theirs.info.participated);
     assert!(!own.info.mentioned);
@@ -474,6 +476,14 @@ async fn main_rows(
         .collect()
 }
 
+/// What a thread's latest reply says, as plain text.
+fn said(latest: Option<&ReplyPreview>) -> Option<&str> {
+    match latest?.text.as_ref()? {
+        QuoteText::Said(text) => Some(text),
+        _ => None,
+    }
+}
+
 fn body_of(row: &TimelineRow) -> Option<&str> {
     match &row.content {
         RowContent::Message { body, .. } => Some(body),
@@ -578,8 +588,8 @@ async fn main_timeline_rows_carry_their_thread() {
     }
     .expect("the root's row carries its summary");
     assert!(summary.replies >= 1);
-    if let Some(latest) = &summary.latest_body {
-        assert_eq!(latest, "a reply");
+    if summary.latest.is_some() {
+        assert_eq!(said(summary.latest.as_ref()), Some("a reply"));
     }
     let info = summary.info.expect("the facts were read");
     assert!(matches!(info.subscription, Subscription::Unavailable));
@@ -767,6 +777,8 @@ async fn a_root_without_its_summary_shows_the_replies_held() {
         .expect("an event")
         .remove("unsigned");
     let mut newest = reply("$second:hs.test", "$root:hs.test", OWN, "the last word");
+    newest["content"]["format"] = serde_json::json!("org.matrix.custom.html");
+    newest["content"]["formatted_body"] = serde_json::json!("<p>the <b>last</b></p>\n<p>word</p>");
     newest["origin_server_ts"] = serde_json::json!(1_900_000_000_000_u64);
     let first = reply(
         "$first:hs.test",
@@ -829,8 +841,13 @@ async fn a_root_without_its_summary_shows_the_replies_held() {
         panic!("the root shows its thread");
     };
     assert_eq!(summary.replies, 2);
-    assert_eq!(summary.latest_sender.as_deref(), Some(OWN));
-    assert_eq!(summary.latest_body.as_deref(), Some("the last word"));
+    let latest = summary.latest.as_ref();
+    assert!(latest.is_some_and(|latest| latest.sender_name == OWN && latest.named_by_id));
+    let Some(QuoteText::Line(runs)) = latest.and_then(|latest| latest.text.as_ref()) else {
+        panic!("a formatted reply is a formatted line");
+    };
+    let line: String = runs.iter().map(|run| &*run.text).collect();
+    assert_eq!(line, "the last word");
     assert!(summary.info.expect("its facts").participated);
     assert_eq!(of("the newest"), None);
     threads.stop();

@@ -22,6 +22,7 @@ use crate::assets::{Icon, icon};
 use crate::theme::{
     OUTLINE, RADIUS_CONTROL, Tokens, scaled, shape::Corner, shape::Depth as _, spaced,
 };
+use crate::workspace::tick::{tick_box, whole};
 use crate::workspace::{Arranged, browser_icon, link_actions};
 
 /// How a browser that is not on this computer is called: as its entry is, or
@@ -205,22 +206,7 @@ impl Line<'_> {
             .items_center()
             .gap(scaled(6.))
             .text_size(scaled(12.5))
-            .child(
-                div()
-                    .flex_none()
-                    .size(scaled(15.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(Corner::Small(4.))
-                    .border(OUTLINE)
-                    .map(|d| match (on, self.locked) {
-                        (true, false) => d.border_color(t.link).bg(t.link),
-                        (true, true) => d.border_color(t.text_disabled).bg(t.text_disabled),
-                        (false, _) => d.border_color(t.border).bg(t.background),
-                    })
-                    .children(on.then(|| icon(Icon::Check, 11.).text_color(t.background))),
-            )
+            .child(tick_box(t, whole(on), self.locked))
             .children(text)
             .into_any_element()
     }

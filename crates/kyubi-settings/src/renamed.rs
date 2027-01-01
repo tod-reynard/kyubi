@@ -31,6 +31,7 @@ pub const RENAMED: &[(&str, &str)] = &[
     ("appearance.focus_mark", "interface.panels.focus_mark"),
     ("appearance.icon_stroke", "appearance.icons.stroke"),
     ("appearance.mode", "appearance.colours.mode"),
+    ("appearance.page_width", "interface.panels.page_width"),
     (
         "appearance.smooth_scrolling",
         "controls.mouse.smooth_scrolling",

@@ -72,7 +72,7 @@ use super::arrivals;
 use super::attachments::{
     self, Attachment, AttachmentSend, Drawn, FileRelation, Items, NotSent, PrepareError, Review,
 };
-use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
+use super::avatars::{AvatarAsk, AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
 use super::bots::{BotCommandSend, Bots, ButtonPress, Invocation, Listing, RoomCommands};
 use super::broadcast::{
     self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
@@ -156,6 +156,7 @@ use super::rows::{
     self, Keys, Person, RoomActivity, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey,
 };
 use super::runtime::spawn_owner;
+use super::sealed_changes::{NewKeys, SealedChanges};
 use super::search::{self, SearchCommand, SearchEvent, Searches};
 use super::send_as::{Asked, Confirms, SendAs, SendChecks, SendRefusal, Target, read_as};
 use super::services::ServiceStart;
@@ -337,14 +338,16 @@ pub enum Command {
         /// Its handle.
         item: u64,
     },
-    /// Load avatars the UI draws. Each is loaded only as
-    /// `privacy.media.autoload` and the homeserver's settings allow
-    /// (`kyubi_core::egress::media_loads`), and is answered with
-    /// [`AccountEvent::Avatar`]; one that is held back or fails is not
-    /// answered.
+    /// The avatars that one frame draws and the UI has no image of. Each that
+    /// is asked for is loaded only as `privacy.media.autoload` and the
+    /// homeserver's settings allow (`kyubi_core::egress::media_loads`), and
+    /// is answered with [`AccountEvent::Avatar`]; one that is held back or
+    /// fails is not answered. What the last frame drew goes first, and where
+    /// too many wait the oldest are put off
+    /// ([`AccountEvent::AvatarsPutOff`], D1155).
     LoadAvatars {
         /// The avatars, and the room each is shown for.
-        wants: Vec<AvatarWant>,
+        asks: Vec<AvatarAsk>,
     },
     /// Load the previews of images the UI draws. Each is loaded only as
     /// `kyubi_core::egress::preview_fetch` and `media_loads` allow, and is
@@ -1446,6 +1449,12 @@ pub enum AccountEvent {
         avatar: AvatarKey,
         /// The image.
         image: AvatarImage,
+    },
+    /// Avatars that were asked for and no longer wait, since too many do: the
+    /// UI may ask for them again.
+    AvatarsPutOff {
+        /// Which, and for which room each.
+        wants: Vec<AvatarWant>,
     },
     /// A message changed that a stored draft of `room` answers and the
     /// room's timeline has not loaded: `DraftCommand::FindReply` says what
@@ -2720,6 +2729,7 @@ pub async fn start_prepared(
         keys: keys.clone(),
         key: Arc::clone(&thread_key),
         busy: busy.clone(),
+        imported: imported.clone(),
     })
     .await;
     tasks.push(tokio::spawn(
@@ -3648,7 +3658,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::BrowseTab { tab } => {
                 let _sent = actor.tabs.send(tab);
             }
-            Command::LoadAvatars { wants } => actor.avatars.load(wants),
+            Command::LoadAvatars { asks } => actor.avatars.load(&asks),
             Command::LoadPreviews { wants } => actor.previews.load(wants),
             Command::PlayImage { want, done } => actor.previews.play(want, done),
             Command::PlayAttachment { item, done } => {
@@ -5995,6 +6005,7 @@ impl Actor {
             polls: self.polls.watch(),
             read_by: ReadBy::new(self.keys.clone(), Some(roots.clone())),
             mention_marks: MentionMarks::default(),
+            sealed_changes: SealedChanges::new(self.keys.clone()),
             roots,
             typists: Arc::clone(&typists),
             pinned: std::sync::Mutex::new(sdk_room.pinned_event_ids().unwrap_or_default()),
@@ -7637,6 +7648,8 @@ struct Forward {
     read_by: ReadBy,
     /// Which rows are to everyone in the room (D506).
     mention_marks: MentionMarks,
+    /// What the encrypted changes of the room say (D1098).
+    sealed_changes: SealedChanges,
     /// Says who types in the room (D186).
     typists: Arc<Typists>,
     /// The room's pinned events, which mark their rows; kept up to date
@@ -7789,6 +7802,7 @@ impl Forward {
             .as_ref()
             .and_then(|seat| seat.entry(item.as_event()?.event_id()?));
         let mut row = rows::row(&self.keys, self.room, self.generation, item, pool);
+        self.sealed_changes.attach(item, &mut row);
         self.polls.attach(&self.room_id, item, &mut row);
         self.roots.attach(&self.room_id, item, &mut row);
         self.read_by.attach(item, &mut row);
@@ -7911,6 +7925,8 @@ impl Forward {
         // So is a change to the members, before any reader's profile is
         // read.
         let mut members = Some(MemberChanges::of(&self.sdk_room));
+        // And the keys, before any encrypted change is opened.
+        let mut new_keys = NewKeys::of(&self.keys);
         // Who types, which the server says anew at each change; the handler
         // goes with the guard when this task ends.
         let (_typing_guard, typing) = self.sdk_room.subscribe_to_typing_notifications();
@@ -7919,6 +7935,9 @@ impl Forward {
         let mut rights = RightsWatch::new(self.sdk_room.clone(), self.room, self.events.clone());
         let mut mirror = items;
         self.mention_marks
+            .learn(&self.sdk_room, mirror.iter())
+            .await;
+        self.sealed_changes
             .learn(&self.sdk_room, mirror.iter())
             .await;
         let mut shown: eyeball_im::Vector<TimelineRow> =
@@ -7961,8 +7980,9 @@ impl Forward {
                 diffs = stream.next() => {
                     let Some(diffs) = diffs else { break };
                     let reset = resets_list(&diffs);
-                    let items = diffs.iter().flat_map(|diff| diff_values(diff));
-                    self.mention_marks.learn(&self.sdk_room, items).await;
+                    let items = || diffs.iter().flat_map(|diff| diff_values(diff));
+                    self.mention_marks.learn(&self.sdk_room, items()).await;
+                    self.sealed_changes.learn(&self.sdk_room, items()).await;
                     let mut out = Vec::with_capacity(diffs.len());
                     for diff in diffs {
                         for item in diff_values(&diff) {
@@ -7991,6 +8011,13 @@ impl Forward {
                         continue;
                     };
                     if self.read_by.relearn(&self.sdk_room, &mirror, &changed).await
+                        && !self.send(self.reconvert(&mirror, &mut shown))
+                    {
+                        break;
+                    }
+                }
+                () = new_keys.came(&self.room_id) => {
+                    if self.sealed_changes.learn_again(&self.sdk_room, mirror.iter()).await
                         && !self.send(self.reconvert(&mirror, &mut shown))
                     {
                         break;

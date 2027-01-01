@@ -25,10 +25,8 @@ use super::{Workspace, id_draw};
 use crate::a11y::{self, Pressable as _};
 use crate::assets::{Icon, icon};
 use crate::scroll::{list_scroll_bar, scrolled};
-use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, Tokens, mark_icon, scaled, spaced};
+use crate::theme::{Mark, OUTLINE, OnPage as _, RADIUS_CONTROL, Tokens, mark_icon, scaled, spaced};
 
-/// How wide the lines get, in design pixels.
-const WIDTH: f32 = 860.;
 /// How tall a row of the list of changes is taken to be before it is drawn.
 const ROW_ABOUT: f32 = 30.;
 
@@ -88,7 +86,7 @@ impl Workspace {
                 if half.led && at == half.selected {
                     lead = Some(children.len());
                 }
-                children.push(Self::several_section(p, &base, line.section));
+                children.push(self.several_section(p, &base, line.section));
             }
             if at == half.selected {
                 selected = Some(children.len());
@@ -98,7 +96,7 @@ impl Workspace {
         if page.side == Side::Mine {
             children.push(
                 div()
-                    .max_w(scaled(WIDTH))
+                    .on_page(self.page_width)
                     .px(scaled(10.))
                     .pt(spaced(18.))
                     .text_size(scaled(12.))
@@ -342,14 +340,14 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn several_section(p: u64, base: &str, title: &'static str) -> AnyElement {
+    fn several_section(&self, p: u64, base: &str, title: &'static str) -> AnyElement {
         let id = title.to_lowercase().replace(' ', "_");
         div()
             .id(SharedString::from(format!("several-{p}-section-{id}")))
             .role(Role::Heading)
             .aria_label(title)
             .accessibility_id(format!("{base}.section.{id}"))
-            .max_w(scaled(WIDTH))
+            .on_page(self.page_width)
             .px(scaled(10.))
             .pt(spaced(18.))
             .pb(spaced(4.))
@@ -455,7 +453,7 @@ impl Workspace {
             .aria_label(spoken.join(", "))
             .keys_on(selected)
             .selectable(id.clone(), Some(p), select)
-            .max_w(scaled(WIDTH))
+            .on_page(self.page_width)
             .pl(scaled(8.))
             .pr(scaled(10.))
             .py(spaced(5.))
@@ -795,7 +793,7 @@ impl Workspace {
         };
         div()
             .flex_none()
-            .max_w(scaled(WIDTH + 32.))
+            .on_page_with(self.page_width, 32.)
             .px(scaled(16.))
             .pt(spaced(12.))
             .pb(spaced(8.))
@@ -898,7 +896,7 @@ impl Workspace {
         let frame = || div().px(scaled(16.));
         let inner = || {
             div()
-                .max_w(scaled(WIDTH))
+                .on_page(self.page_width)
                 .px(scaled(10.))
                 .border_x(OUTLINE)
                 .border_color(t.divider)

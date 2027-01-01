@@ -245,19 +245,21 @@ fn plain(row: u64, key: &str) -> Vec<Sent> {
     vec![(Some(THREAD.0), row, key.to_owned(), false, false)]
 }
 
-/// Message `key` with a thumb by the account and Mika.
+/// Message `key` with a thumb by Mika and by the account as Kai.
 fn reacted_row(key: u64) -> TimelineRow {
     let mut row = message_row(key, false);
     row.reactions = vec![Reaction {
         key: THUMB.to_owned(),
         count: 2,
         own: true,
-        others: vec![Person {
-            user: UserKey(1),
-            name: "Mika".to_owned(),
-            id: Some("@mika:example.org".to_owned()),
-            face: Face::default(),
-        }],
+        people: [(1, "Mika", "@mika"), (2, "Kai", "@kai")]
+            .map(|(n, name, local)| Person {
+                user: UserKey(n),
+                name: name.to_owned(),
+                id: Some(format!("{local}:example.org")),
+                face: Face::default(),
+            })
+            .to_vec(),
         image: None,
     }];
     row
@@ -337,7 +339,8 @@ fn the_keys_show_who_reacted_in_a_thread(cx: &mut TestAppContext) {
     t.keys("g +");
     assert!(t.drawn(card.clone()) && t.drawn(entry.clone()));
     let drawn = crate::emoji::drawn::take();
-    assert!(drawn.contains("You, Mika @mika:example.org"), "{drawn:?}");
+    let who = "Mika @mika:example.org, Kai @kai:example.org";
+    assert!(drawn.contains(who), "{drawn:?}");
     t.select(1);
     assert!(t.drawn(card.clone()) && !t.drawn(entry));
     t.keys("escape");

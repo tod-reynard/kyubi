@@ -15,6 +15,7 @@ use kyubi_matrix::account::history::{HistoryNow, HistoryStands};
 use kyubi_matrix::account::search::{Older, Reaches, SearchEvent, SearchResults};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::edit::EditOp;
+use kyubi_settings::groups::AppearanceShape;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{AccountInfo, Context, Options, Place, Settings};
 use kyubi_settings::write::{Edit, Target};
@@ -28,6 +29,7 @@ use super::workspace_of;
 use crate::a11y::Pressables;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::ModelSnap;
+use crate::theme::shape;
 
 /// The settings of a profile with `accounts`, over a user file and a machine
 /// policy that hold `file` and `policy`.
@@ -193,6 +195,33 @@ fn how_far_back_is_answered_by_the_mouse_alone(cx: &mut TestAppContext) {
     cx.simulate_input("t");
     cx.run_until_parked();
     assert_eq!(said(&heard), ["query 1 t"]);
+}
+
+/// In a theme without outlines each choice keeps its ring, since an empty one
+/// would be nothing at all (D1133, B1481).
+#[gpui::test]
+fn a_choice_keeps_its_ring_without_outlines(cx: &mut TestAppContext) {
+    let (_workspace, cx) = undecided(cx, "rings", vec![fake().0], None);
+    cx.dispatch_action(search::InRoom);
+    shape::set(&AppearanceShape {
+        lines: 0.try_into().unwrap_or_default(),
+        ..AppearanceShape::default()
+    });
+    let (quads, _, scale) = crate::paint::redraw(cx);
+    let rows = cx.update(|window, cx| Pressables::drawn(window, cx));
+    for depth in ["arriving", "90-days"] {
+        let end = format!(".depth.{depth}");
+        let row = rows.iter().find(|row| row.id.ends_with(&end));
+        let row = row.expect("the choice is drawn").bounds.scale(scale);
+        let rings = quads.iter().filter(|q| {
+            row.contains(&q.bounds.center())
+                && q.bounds.size.width.0 < 20. * scale
+                && q.border_widths.top.0 > 0.
+                && q.border_color.a > 0.
+        });
+        assert!(rings.count() > 0, "{depth}");
+    }
+    shape::set(&AppearanceShape::default());
 }
 
 /// What a policy holds is not written over, and an account's own `ask` is

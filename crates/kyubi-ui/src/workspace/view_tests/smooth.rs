@@ -81,7 +81,8 @@ impl Room<'_> {
     }
 
     fn less_motion(&mut self, less: bool) {
-        self.cx.update(|_, cx| cx.set_reduce_motion(less));
+        self.cx
+            .update(|_, cx| crate::os_window::pretend_less_motion(less, cx));
         self.cx.run_until_parked();
     }
 

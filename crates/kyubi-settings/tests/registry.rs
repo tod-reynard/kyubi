@@ -120,6 +120,7 @@ fn defaults_are_the_documented_ones() {
         ("appearance.colours.contrast", json!("system")),
         ("appearance.size.zoom", json!(100)),
         ("interface.panels.focus_mark", json!("room")),
+        ("interface.panels.page_width", json!("auto")),
         ("appearance.identity_colours.expand_palette", json!(true)),
         ("appearance.icons.emoji", json!("system")),
         ("appearance.icons.stroke", json!(100)),

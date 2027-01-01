@@ -1163,6 +1163,7 @@ impl AccountModel {
             | AccountEvent::RoomPreview(_)
             // And an avatar to the window's images (`workspace/avatars.rs`).
             | AccountEvent::Avatar { .. }
+            | AccountEvent::AvatarsPutOff { .. }
             | AccountEvent::Preview { .. }
             // And a text file's first lines to its card (`workspace/texts.rs`).
             | AccountEvent::TextPreview { .. }

@@ -83,8 +83,9 @@ checks (D25), are in
 - `just lint` (D83) runs what builds nothing: `md-check`,
   `skills-check`, `agents-check`, `reuse`, `setting-keys-check` (no
   former key of a setting is used, D1191; `just setting-keys` renames
-  them), `upstream-lint`, `locks-check` (the `Cargo.lock` of each of the
-  four workspaces, which asks the index and downloads no crate),
+  them), `upstream-lint`, `own-name-check` (`scripts/own-name-check.py`,
+  D1230), `locks-check` (the `Cargo.lock` of each of the four
+  workspaces, which asks the index and downloads no crate),
   `fmt-check-changed` (the format check narrowed to the Rust files
   changed since the merge base with `origin/master`: `cargo fmt --check`
   on each changed crate formatted as Rust, verusfmt on each changed file

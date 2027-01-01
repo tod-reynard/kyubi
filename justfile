@@ -63,7 +63,7 @@ fmt:
 # Committing); this runs CI's clippy, test and verify jobs here, to reproduce a
 # CI failure locally.
 [doc("Run CI's clippy, test and verify jobs here, to reproduce a failure (slow)")]
-ci: sweep md-check skills-check agents-check reuse setting-keys-check upstream-lint locks-check fmt-check clippy deny test verify erasure
+ci: sweep md-check skills-check agents-check reuse setting-keys-check upstream-lint own-name-check locks-check fmt-check clippy deny test verify erasure
 
 # The checks that build nothing, for while you iterate (D83): Markdown, the
 # skill and agent mirrors, REUSE, former setting keys, the list of what waits on other projects, the lock file
@@ -72,7 +72,7 @@ ci: sweep md-check skills-check agents-check reuse setting-keys-check upstream-l
 # `just check` runs them first; `just lint all` checks the format of every
 # file.
 [doc("Check formatting, Markdown, licences and the Verus API; builds nothing")]
-lint scope="changed": privacy md-check skills-check agents-check reuse setting-keys-check upstream-lint locks-check (fmt-check-changed scope) api-check
+lint scope="changed": privacy md-check skills-check agents-check reuse setting-keys-check upstream-lint own-name-check locks-check (fmt-check-changed scope) api-check
 
 # `just lint`, then the cargo stages the branch's changes can affect, and only
 # those (every stage with the scope `all`): clippy on the root workspace and
@@ -200,6 +200,12 @@ privacy-test:
 md-check:
     {{ rumdl }} check .
     @bytes=$(wc -c < AGENTS.md | tr -d '[:space:]'); [ "$bytes" -le 22000 ] || { echo "AGENTS.md is $bytes bytes; cap is 22000 bytes (move reference detail to docs/development.md)" >&2; exit 1; }
+
+# D1230: an account of the user is named as anybody else is, never "You". It
+# reads the code's texts and the mockups in about a second.
+[doc("Fail if a text calls the user's own account \"You\"")]
+own-name-check:
+    uv run --no-project python scripts/own-name-check.py
 
 # Each workspace has a lock file of its own, and a new dependency of a crate
 # that several of them use belongs in each. Resolving asks the index alone: it
