@@ -57550,7 +57550,8 @@ a fold changes are choices over plain data, so under D15 the core makes
 them: `kyubi-core::settings_outline`.
 
 **Status.** Specified and frozen on 2027-01-01 (ledger entry "The
-settings outline"). Neither audited nor proved yet.
+settings outline"), audited (D89) and revised the same day. Not proved
+yet.
 
 *Sketch (as frozen; the clauses are in the module):*
 
@@ -57560,20 +57561,26 @@ pub enum OutlineEntry { Area { area: usize, open: bool }, Section { at: usize } 
 pub struct Outline { pub entries: Vec<OutlineEntry>, pub marked: Option<usize> }
 pub fn outline(sections: &Vec<ListedSection>, folded: &Vec<usize>, searching: bool,
     here: Option<usize>) -> Outline;
-pub fn fold_toggled(folded: &Vec<usize>, area: usize) -> Vec<usize>;
-pub fn all_toggled(sections: &Vec<ListedSection>, folded: &Vec<usize>) -> Vec<usize>;
+pub fn fold_toggled(folded: &Vec<usize>, area: usize, searching: bool) -> Vec<usize>;
+pub fn all_toggled(sections: &Vec<ListedSection>, folded: &Vec<usize>, searching: bool)
+    -> Vec<usize>;
 ```
 
 **What the shell supplies** (`kyubi-ui`'s `settings_editor`):
 
-- `sections`: those with a setting under the query, in the editor's
-  order, each with the rank of its area in `areas.rs`. One of an area
-  without sections, as Labs, is `alone`;
+- `sections`: those with a setting under the query, sorted by area in
+  the order of `areas.rs`, and within an area by section, each with the
+  rank of its area. So the sections of an area are adjacent, and each
+  stands under its own heading. The core does not ask for it: the
+  readings say what happens otherwise. A test of the shell is to hold
+  the order;
+- `alone`: set for the one entry of an area that has no sections at all,
+  as Labs. An area with a single section, as Advanced with its "Logs",
+  is not meant, and has a heading;
 - `folded`: the areas that are folded, as the last toggle gave them.
   Only which areas it has counts, not their order or how often;
-- `searching`: whether a search is on. The two toggles are not told, so
-  D1192's "the folds are as they were once it ends" holds only if the
-  shell calls neither while it is;
+- `searching`: whether a search is on, the same for the list and for the
+  two toggles;
 - `here`: the place of the section in view among `sections`.
 
 **Properties.**
@@ -57598,12 +57605,14 @@ pub fn all_toggled(sections: &Vec<ListedSection>, folded: &Vec<usize>) -> Vec<us
   clauses, which go by what the list has and not by the folds.
 - OU-5. One area. `fold_toggled` folds the area if it was open, unfolds
   it if it was folded, and leaves every other as it was; twice is as
-  never. Second statements: the literal clauses and
+  never. While a search is on it changes no fold, so that the folds are
+  as they were once it ends. Second statements: the literal clauses and
   `lemma_ou5_twice_is_never`.
 - OU-6. All areas. `all_toggled` folds every area that has a heading
   where one of them is open, and unfolds them all where none is. Any
-  other area stays as it was, one with an alone section too. Second
-  statement: the three literal clauses, one for each case.
+  other area stays as it was, one without sections too. While a search
+  is on it changes no fold. Second statement: the four literal clauses,
+  one for each case.
 - OU-7. Totality. No function has a precondition and none panics.
 
 *Determinacy.* The literal clauses alone leave one list of entries and
@@ -57616,12 +57625,11 @@ nothing or unfold everything fail.
 - Sections of one area that are not adjacent: the heading stands only
   before the first of them, and a later one stands where it was given,
   under another area's heading. So no area has two headings that fold
-  together. `areas.rs` keeps the sections of an area together.
+  together. The shell sorts the sections, so it does not come to this.
 - An area with sections both alone and not has a heading for the latter.
   An alone one of it is always in the list, also before the heading.
   `areas.rs` has no such area.
-- A fold of an area whose only section is alone is kept and shows
-  nowhere.
+- A fold of an area without sections is kept and shows nowhere.
 - "Every area" of the key for all is every one that has a heading in the
   list. Where there is none, nothing changes.
 

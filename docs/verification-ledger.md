@@ -89689,8 +89689,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   [195. The settings outline](verification.md#195-the-settings-outline),
   a new component, OU-1 to OU-7, for
   [D1192](architecture.md#decision-records), in a new module,
-  `kyubi-core::settings_outline`. Specified and frozen; not audited, not
-  proved.
+  `kyubi-core::settings_outline`. Specified, audited and frozen again;
+  not proved.
 - **Kind**: core (`kyubi-core`).
 - **Versions**: Verus `0.2026.11.22.1ce6a59`,
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
@@ -89698,7 +89698,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   verus-specifier, a subagent of the session that writes the shell
   (Claude Code harness, a cloud machine, at a reasoning-effort setting
   of 8). No switch of model.
-- **Size**: 376 lines in `settings_outline.rs` by `wc`, documentation
+- **Size**: 393 lines in `settings_outline.rs` by `wc`, documentation
   included: eight specification functions and one for the examples,
   three lemmas with empty bodies, three exec functions with stubs.
 - **Effort**: one session. The module, alone in a file, was well formed
@@ -89708,7 +89708,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   two of the lemmas. `lemma_ou5_twice_is_never` passes as it stands. The
   process was killed for lack of memory right after it had printed that,
   at 5.9 GB and five minutes, beside two other builds; alone in a file
-  the module takes two seconds.
+  the module takes two seconds. Revised after the audit, it was checked
+  alone in a file only: again 5 verified and the same 5 errors.
 - **Exec bugs a failed proof exposed**: none. No body is written.
 - **Second statements**: named under each property in verification.md.
 - **Mutants**: planned for the independent pass (D84). Misreadings, in
@@ -89732,6 +89733,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     for an open one; (16) areas that are not listed fold or unfold too,
     and (17) an area with only an alone section counts: the clause on
     any other area.
+  - OU-5 and OU-6, added by the audit: (24) a toggle during a search
+    changes the folds: the last literal clause on a search in each.
   - Slips, in the body alone: (18) OU-1, the heading pushed after its
     section; (19) OU-2, `!searching`; (20) OU-3, `at` counted in the
     entries and not in the sections; (21) OU-4, `marked` a place in
@@ -89748,8 +89751,17 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   not (24,880 cases): the literal clauses hold of the specification's
   list and mark, refuse each of mutants 1 to 11, and, up to three
   sections, hold of no other order of the entries. OU-5 and OU-6 were
-  only read. The audit (D89) is open.
+  only read. Then `claude-fable-5-2`, as the verus-auditor (D89), the
+  same day, on commit `0894c573`, with three findings:
+  1. Sections of an area that are not adjacent can stand under another
+     area's heading. The contract stays, since the editor sorts them by
+     area and section; section 195 says so now, and that a test of the
+     shell is to hold the order.
+  2. The toggles were not told of a search, so keeping the folds during
+     one was left to the shell. Both take `searching` now and change no
+     fold while it is true, with a clause each and mutant 24.
+  3. `ListedSection::alone` read as if it meant an area with a single
+     section. Reworded: an area without any.
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what section 195 lists under *Not proved*.
-- **Notes**: the toggles are not told of a search, so the shell must not
-  call them during one.
+- **Notes**: none.

@@ -20,8 +20,9 @@ verus! {
 pub struct ListedSection {
     /// The rank of the section's area.
     pub area: usize,
-    /// Whether the section is all there is of its area, as Labs is: its entry
-    /// is the heading too, and never folds.
+    /// Whether the area has no sections at all, as Labs: this entry stands for
+    /// the area itself, has no heading and never folds. An area with a single
+    /// section is not meant; that one stands under its heading.
     pub alone: bool,
 }
 
@@ -116,9 +117,15 @@ pub closed spec fn spec_marked(
     }
 }
 
-/// OU-5. Whether `area` is folded after the fold of `pressed` was turned over.
-pub closed spec fn spec_folded_after_one(folded: Seq<usize>, pressed: usize, area: usize) -> bool {
-    folded.contains(area) != (area == pressed)
+/// OU-5. Whether `area` is folded after the fold of `pressed` was turned
+/// over, which a search prevents.
+pub closed spec fn spec_folded_after_one(
+    folded: Seq<usize>,
+    pressed: usize,
+    searching: bool,
+    area: usize,
+) -> bool {
+    folded.contains(area) != (area == pressed && !searching)
 }
 
 /// OU-6. Whether an area has a section listed that is not alone, and so a
@@ -129,13 +136,14 @@ pub closed spec fn spec_foldable(sections: Seq<ListedSection>, area: usize) -> b
 }
 
 /// OU-6. Whether `area` is folded after all were folded, or unfolded where
-/// none was open.
+/// none was open, which a search prevents.
 pub closed spec fn spec_folded_after_all(
     sections: Seq<ListedSection>,
     folded: Seq<usize>,
+    searching: bool,
     area: usize,
 ) -> bool {
-    if spec_foldable(sections, area) {
+    if !searching && spec_foldable(sections, area) {
         exists|open: usize| #[trigger] spec_foldable(sections, open) && !folded.contains(open)
     } else {
         folded.contains(area)
@@ -239,35 +247,40 @@ pub fn outline(
 }
 
 /// Turns the fold of one area over: folds it when it is open, unfolds it when
-/// it is folded, and leaves every other as it is.
+/// it is folded, and leaves every other as it is. While a search is on it
+/// changes nothing, since the list shows no fold then.
 ///
 /// OU-5. Where `folded` has no area twice, neither has the answer. OU-7: the
 /// function has no precondition and never panics.
-pub fn fold_toggled(folded: &Vec<usize>, area: usize) -> (answer: Vec<usize>)
+pub fn fold_toggled(folded: &Vec<usize>, area: usize, searching: bool) -> (answer: Vec<usize>)
     ensures
         forall|other: usize| #[trigger]
-            answer@.contains(other) <==> spec_folded_after_one(folded@, area, other),
-        answer@.contains(area) <==> !folded@.contains(area),
+            answer@.contains(other) <==> spec_folded_after_one(folded@, area, searching, other),
+        !searching ==> (answer@.contains(area) <==> !folded@.contains(area)),
         forall|other: usize|
             other != area ==> (#[trigger] answer@.contains(other) <==> folded@.contains(other)),
+        // While a search is on, no fold changes.
+        searching ==> forall|other: usize| #[trigger]
+            answer@.contains(other) <==> folded@.contains(other),
         folded@.no_duplicates() ==> answer@.no_duplicates(),
 {
-    let _ = (folded, area);
+    let _ = (folded, area, searching);
     Vec::new()
 }
 
 /// Folds every area that has a heading, or unfolds them all where none of
-/// them is open.
+/// them is open. While a search is on it changes nothing.
 ///
-/// OU-6. An area whose sections are not listed, or only one that is alone,
-/// stays as it is. Where `folded` has no area twice, neither has the answer.
+/// OU-6. An area whose sections are not listed, or that has none, stays as it
+/// is. Where `folded` has no area twice, neither has the answer.
 /// OU-7: the function has no precondition and never panics.
-pub fn all_toggled(sections: &Vec<ListedSection>, folded: &Vec<usize>) -> (answer: Vec<usize>)
+pub fn all_toggled(sections: &Vec<ListedSection>, folded: &Vec<usize>, searching: bool) -> (answer:
+    Vec<usize>)
     ensures
         forall|area: usize| #[trigger]
-            answer@.contains(area) <==> spec_folded_after_all(sections@, folded@, area),
+            answer@.contains(area) <==> spec_folded_after_all(sections@, folded@, searching, area),
         // Where one of them is open, all are folded.
-        (exists|i: int|
+        !searching && (exists|i: int|
             0 <= i < sections@.len() && !(#[trigger] sections@[i]).alone && !folded@.contains(
                 sections@[i].area,
             )) ==> forall|i: int|
@@ -275,7 +288,7 @@ pub fn all_toggled(sections: &Vec<ListedSection>, folded: &Vec<usize>) -> (answe
                 sections@[i].area,
             ),
         // Where all of them are folded, all are open.
-        (forall|i: int|
+        !searching && (forall|i: int|
             0 <= i < sections@.len() && !(#[trigger] sections@[i]).alone ==> folded@.contains(
                 sections@[i].area,
             )) ==> forall|i: int|
@@ -287,9 +300,12 @@ pub fn all_toggled(sections: &Vec<ListedSection>, folded: &Vec<usize>) -> (answe
             (forall|i: int|
                 0 <= i < sections@.len() && !(#[trigger] sections@[i]).alone ==> sections@[i].area
                     != area) ==> (#[trigger] answer@.contains(area) <==> folded@.contains(area)),
+        // While a search is on, no fold changes.
+        searching ==> forall|area: usize| #[trigger]
+            answer@.contains(area) <==> folded@.contains(area),
         folded@.no_duplicates() ==> answer@.no_duplicates(),
 {
-    let _ = (sections, folded);
+    let _ = (sections, folded, searching);
     Vec::new()
 }
 
@@ -299,7 +315,7 @@ pub closed spec fn spec_under(area: usize) -> ListedSection {
 }
 
 /// OU-1 to OU-3. D1192's list in values: areas 3 and 5 with two sections and
-/// one, and Labs, area 9, whose one section is alone.
+/// one, and Labs, area 9, which has none.
 pub proof fn lemma_ou1_lists_in_values()
     ensures
         ({
@@ -362,12 +378,13 @@ pub proof fn lemma_ou5_twice_is_never(
     once: Seq<usize>,
     twice: Seq<usize>,
     pressed: usize,
+    searching: bool,
 )
     requires
         forall|area: usize| #[trigger]
-            once.contains(area) <==> spec_folded_after_one(folded, pressed, area),
+            once.contains(area) <==> spec_folded_after_one(folded, pressed, searching, area),
         forall|area: usize| #[trigger]
-            twice.contains(area) <==> spec_folded_after_one(once, pressed, area),
+            twice.contains(area) <==> spec_folded_after_one(once, pressed, searching, area),
     ensures
         forall|area: usize| #[trigger] twice.contains(area) <==> folded.contains(area),
 {
