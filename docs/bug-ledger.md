@@ -16489,6 +16489,25 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: the account says nothing until it
   could read the list, and takes back what it said when the index fails.
 
+### B1341. 2026-12-27, a room's messages are deleted where its space could not be read
+
+- **Found by**: an agent reading the settings' code anew when the
+  fetching of old messages was put on the change that tells a list which
+  was read from one that was not (D237). The fetching landed without
+  this repair.
+- **Where**: `kyubi-matrix`'s `account/history.rs`, unverified shell.
+- **What goes wrong**: a store that fails to give a space's list of
+  rooms gives an empty one. A room whose space keeps its messages for
+  longer than the profile does is then asked about without that space,
+  and its old messages are deleted from the search.
+- **Since**: the fetching of old messages (D893).
+- **Would have caught it first**: a failure in place of each answer that
+  something is deleted by.
+- **Regression test**:
+  `nothing_goes_by_settings_asked_without_every_space`.
+- **Fixed by**: this entry's commit, 2027-01-01: what was read before
+  stands until every list could be read.
+
 ### B1342. 2026-12-27, what was missing before "only what arrives" was chosen is fetched
 
 - **Found by**: a test of the change itself, twelve at a time on a busy

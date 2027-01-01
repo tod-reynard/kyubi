@@ -212,6 +212,37 @@ async fn it_looks_again_after_it_stood_in_line() {
     assert!(account.asked().await > 0);
 }
 
+/// A space that the store did not name may be the one whose setting keeps a
+/// room's messages: no answer counts that was asked for without it.
+#[tokio::test]
+async fn nothing_goes_by_settings_asked_without_every_space() {
+    let mut account = Account::new(State::Offline).await;
+    account.history.stop().await;
+    let (events, _heard) = mpsc::unbounded_channel();
+    let (_choice, chosen) = watch::channel("everything");
+    let (mut fetcher, _controls) = Fetcher::new(Parts {
+        client: account.client.clone(),
+        acct: AcctId::new_random(),
+        keys: Keys::default(),
+        events,
+        index: account.index.clone(),
+        lookups: Some(settings(chosen)),
+        indexes: None,
+        turns: Turns::default(),
+        loads: Loads::default(),
+        sync: account.state.subscribe(),
+        answers: account.answers.subscribe(),
+        times: Some(TIMES),
+    });
+    let mut lost = ManyInputs::read(&account.client).await;
+    lost.lose_lists();
+    fetcher.inputs = Some(lost);
+    fetcher.read_settings().await;
+    assert!(fetcher.days.is_empty() && fetcher.stale);
+    fetcher.read_settings().await;
+    assert!(fetcher.days.contains_key(tea()) && !fetcher.stale);
+}
+
 /// Where nothing is kept for the whole account, nothing stays of a room that
 /// it left.
 #[tokio::test]
