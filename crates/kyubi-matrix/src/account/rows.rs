@@ -1018,18 +1018,16 @@ pub struct RootSummary {
     /// How many events the thread holds besides its root; may be 0 when
     /// every reply was redacted.
     pub replies: u32,
-    /// The latest reply's sender, by display name, once the SDK has it.
-    pub latest_sender: Option<String>,
-    /// The latest reply's text, once the SDK has it; empty for an event
-    /// without one.
-    pub latest_body: Option<String>,
+    /// The latest reply on one line, as a quote shows a message (D1250),
+    /// once the account has it.
+    pub latest: Option<ReplyPreview>,
     /// The thread's facts, read where the timeline hides thread replies
     /// (the threads module is active for the account), once read.
     pub info: Option<ThreadInfo>,
 }
 
 impl std::fmt::Debug for RootSummary {
-    /// Without the latest reply's sender and text.
+    /// Without the latest reply.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RootSummary")
             .field("thread", &self.thread)
