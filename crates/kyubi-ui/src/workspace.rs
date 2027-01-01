@@ -7260,6 +7260,11 @@ impl Workspace {
         if self.accounts.get(index).is_none_or(|a| a.removed) {
             return;
         }
+        // It changes nothing that is drawn: no frame is asked for (D1155).
+        if let kyubi_matrix::account::actor::AccountEvent::AvatarsPutOff { wants } = &event {
+            self.avatars.put_off(index, wants);
+            return;
+        }
         let this = self;
         // The announcer hears what failed to send, read against the rows
         // held before the event, and a lost Tor connection (`announcer.rs`).

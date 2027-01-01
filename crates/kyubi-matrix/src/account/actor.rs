@@ -72,7 +72,7 @@ use super::arrivals;
 use super::attachments::{
     self, Attachment, AttachmentSend, Drawn, FileRelation, Items, NotSent, PrepareError, Review,
 };
-use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
+use super::avatars::{AvatarAsk, AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
 use super::bots::{BotCommandSend, Bots, ButtonPress, Invocation, Listing, RoomCommands};
 use super::broadcast::{
     self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
@@ -338,14 +338,16 @@ pub enum Command {
         /// Its handle.
         item: u64,
     },
-    /// Load avatars the UI draws. Each is loaded only as
-    /// `privacy.media.autoload` and the homeserver's settings allow
-    /// (`kyubi_core::egress::media_loads`), and is answered with
-    /// [`AccountEvent::Avatar`]; one that is held back or fails is not
-    /// answered.
+    /// The avatars that one frame draws and the UI has no image of. Each that
+    /// is asked for is loaded only as `privacy.media.autoload` and the
+    /// homeserver's settings allow (`kyubi_core::egress::media_loads`), and
+    /// is answered with [`AccountEvent::Avatar`]; one that is held back or
+    /// fails is not answered. What the last frame drew goes first, and where
+    /// too many wait the oldest are put off
+    /// ([`AccountEvent::AvatarsPutOff`], D1155).
     LoadAvatars {
         /// The avatars, and the room each is shown for.
-        wants: Vec<AvatarWant>,
+        asks: Vec<AvatarAsk>,
     },
     /// Load the previews of images the UI draws. Each is loaded only as
     /// `kyubi_core::egress::preview_fetch` and `media_loads` allow, and is
@@ -1447,6 +1449,12 @@ pub enum AccountEvent {
         avatar: AvatarKey,
         /// The image.
         image: AvatarImage,
+    },
+    /// Avatars that were asked for and no longer wait, since too many do: the
+    /// UI may ask for them again.
+    AvatarsPutOff {
+        /// Which, and for which room each.
+        wants: Vec<AvatarWant>,
     },
     /// A message changed that a stored draft of `room` answers and the
     /// room's timeline has not loaded: `DraftCommand::FindReply` says what
@@ -3650,7 +3658,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::BrowseTab { tab } => {
                 let _sent = actor.tabs.send(tab);
             }
-            Command::LoadAvatars { wants } => actor.avatars.load(wants),
+            Command::LoadAvatars { asks } => actor.avatars.load(&asks),
             Command::LoadPreviews { wants } => actor.previews.load(wants),
             Command::PlayImage { want, done } => actor.previews.play(want, done),
             Command::PlayAttachment { item, done } => {
