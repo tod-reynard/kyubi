@@ -3696,6 +3696,12 @@ pub struct Notifications {
     /// (`shown`).
     #[setting(max_scope = "application", keywords = ["badge", "taskbar", "dock", "icon", "total", "profiles", "accounts"])]
     pub badge_profiles: IconBadgeProfiles,
+    /// # Dot for other unread messages
+    /// Show a small dot on Kyubi's icon while messages are unread that do not
+    /// notify and nothing that does is. A Linux desktop that shows only
+    /// numbers shows nothing for it.
+    #[setting(max_scope = "application", keywords = ["badge", "dot", "taskbar", "dock", "icon", "unread"])]
+    pub badge_unread: bool,
     /// # Flash the taskbar icon
     /// Flash Kyubi's icon when a notification is shown while you are in
     /// another program: a few times, or until you open Kyubi. Linux desktops
@@ -3725,6 +3731,7 @@ impl Default for Notifications {
             quiet_whole_days: BTreeSet::new(),
             badge: IconBadge::Number,
             badge_profiles: IconBadgeProfiles::Active,
+            badge_unread: false,
             flash: IconFlash::Brief,
         }
     }

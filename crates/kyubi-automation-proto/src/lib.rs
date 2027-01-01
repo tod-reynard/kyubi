@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 90;
+pub const PROTOCOL_VERSION: u32 = 91;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -2652,6 +2652,12 @@ pub struct RailSnapshot {
     pub tag: Option<String>,
     /// Whether it is the browsed account.
     pub selected: bool,
+    /// The number on its avatar: its unread messages that notify.
+    #[serde(default)]
+    pub count: u64,
+    /// Whether anything in its rooms is unread: a dot where there is no number.
+    #[serde(default)]
+    pub unread: bool,
 }
 
 /// One space tab of the navigator.

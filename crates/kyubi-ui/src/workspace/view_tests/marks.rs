@@ -20,6 +20,7 @@ use super::super::{Workspace, labels, node_name};
 use super::click;
 use super::navigator::{browsing, hearing};
 use crate::actions;
+use crate::snapshot::ModelSnap;
 
 fn draw(cx: &mut VisualTestContext) {
     cx.run_until_parked();
@@ -611,6 +612,85 @@ fn a_collapsed_group_adds_up_its_tabs(cx: &mut TestAppContext) {
     unread(&workspace, cx, 2, (0, 0), Level::Mentions);
     assert!(drawn(cx, format!("strip-{shown}-unread")));
     assert!(!drawn(cx, format!("strip-{shown}-count")));
+}
+
+/// A collapsed group that holds a room and a thread of it counts the
+/// thread's unread replies once: the room's number has them (D1240).
+#[gpui::test]
+fn a_collapsed_group_counts_a_thread_with_its_room(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    open(&workspace, cx, 1, OpenKind::Target);
+    let (room, thread) = (RoomKey(1), ThreadKey(7));
+    let (of_room, of_thread) = workspace.update_in(cx, |ws, window, cx| {
+        let from = ws.layout.focused_panel();
+        ws.open_thread(from, 0, room, thread, window, cx);
+        (from, ws.layout.focused_panel())
+    });
+    unread(&workspace, cx, 1, (2, 1), Level::Mentions);
+    let counts = kyubi_matrix::account::threads::Counts {
+        unread: UnreadCounts {
+            messages: 1,
+            notifications: 1,
+            mentions: 1,
+        },
+        everyone: 0,
+    };
+    let info = ThreadInfo {
+        subscription: Subscription::Unavailable,
+        participated: true,
+        mentioned: true,
+        counts,
+    };
+    workspace.update(cx, |ws, cx| {
+        let root = None;
+        let event = ThreadEvent::Info {
+            room,
+            thread,
+            root,
+            info,
+        };
+        ws.threads.apply(0, event);
+        cx.notify();
+    });
+    draw(cx);
+    let sum = |panels: &[PanelId]| {
+        let marks = workspace.read_with(cx, |ws, _| ws.group_marks(panels));
+        (marks.unread, marks.count)
+    };
+    assert_eq!(sum(&[of_thread]), (true, 1), "by itself");
+    assert_eq!(sum(&[of_room]), (true, 1));
+    assert_eq!(sum(&[of_room, of_thread]), (true, 1), "not two");
+}
+
+/// The account rail has the number of what notifies in the account, a dot
+/// where only other messages are unread, and nothing for a room that is muted
+/// (D1241). Its name and the snapshot say the same.
+#[gpui::test]
+fn the_account_rail_has_a_number_or_a_dot(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    let panel = workspace.read_with(cx, |ws, _| ws.layout.focused_panel());
+    for (mentions, level, number, dot) in [
+        (0, Level::Mentions, 0, true),
+        (2, Level::Mentions, 2, false),
+        (2, Level::All, 5, false),
+        (0, Level::Quiet, 0, false),
+        (2, Level::Mute, 0, false),
+    ] {
+        unread(&workspace, cx, 1, (5, mentions), level);
+        unread(&workspace, cx, 2, (0, 0), level);
+        let said = format!("{mentions} {level:?}");
+        let part = |what: &str| format!("rail-{}-1-{what}", panel.raw());
+        assert_eq!(drawn(cx, part("count")), number > 0, "{said}");
+        assert_eq!(drawn(cx, part("unread")), dot, "{said}");
+        let snap = cx.update(|_, cx| workspace.read(cx).panel_model(panel, cx));
+        let Some(ModelSnap::Navigator { rail, .. }) = snap else {
+            panic!("no navigator");
+        };
+        let unread = dot || number > 0;
+        assert_eq!((rail[0].count, rail[0].unread), (number, unread), "{said}");
+    }
 }
 
 /// A screen reader hears the marks after the tab's name, in the words of the

@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 90,
+  "protocol_version": 91,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -3597,6 +3597,18 @@ expression: schema
           "selected": {
             "description": "Whether it is the browsed account.",
             "type": "boolean"
+          },
+          "count": {
+            "description": "The number on its avatar: its unread messages that notify.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "default": 0
+          },
+          "unread": {
+            "description": "Whether anything in its rooms is unread: a dot where there is no number.",
+            "type": "boolean",
+            "default": false
           }
         },
         "required": [

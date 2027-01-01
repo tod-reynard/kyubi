@@ -32,7 +32,7 @@ use gpui_base::VirtualListScrollHandle;
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{Drawn, NodeView, OpenKind, PanelId};
 use kyubi_core::levels::total_marks;
-use kyubi_core::levels::{Level, SpaceItself, SpaceRow, space_row};
+use kyubi_core::levels::{SpaceItself, SpaceRow, space_row};
 use kyubi_core::navigator::{self as nav_rules, Before, Entry, Follow, Step};
 use kyubi_core::room_list::{self, RoomFacts, SpaceList};
 use kyubi_core::room_order::{NamedRoom, RoomOrder, ordered_rows};
@@ -1044,7 +1044,8 @@ impl Workspace {
             .collect()
     }
 
-    /// The rooms of account `account` that show a mark, and its spaces.
+    /// The rooms of account `account` that show a mark that sums count, and
+    /// its spaces. A room that a timed mute holds for is in no sum (D1240).
     pub(super) fn marked_rooms(&self, account: usize) -> MarkedRooms {
         let mut marked = MarkedRooms::default();
         let Some(model) = self.accounts.get(account) else {
@@ -1052,10 +1053,11 @@ impl Workspace {
         };
         for entry in &model.rooms {
             let badge = labels::entry_marks(model, entry);
-            if badge.unread {
+            let counts = badge.unread && !self.is_hushed(account, entry.room);
+            if counts {
                 marked.badges.insert(entry.room.0, badge);
             }
-            if badge.unread || entry.space {
+            if counts || entry.space {
                 marked.rooms.push(TreeRoom {
                     room: entry.room.0,
                     space: entry.space,
@@ -1124,8 +1126,9 @@ impl Workspace {
         let entry = model.and_then(|m| m.rooms.iter().find(|e| e.room == space));
         let itself = SpaceItself {
             space: space.0,
-            level: model.map_or(Level::Mentions, |m| labels::level_of(m, space)),
-            badge: labels::counted(model.zip(entry)),
+            badge: model
+                .zip(entry)
+                .map_or_else(|| total_marks(&[]), |(m, e)| labels::entry_badge(m, e)),
             written: entry
                 .and_then(|e| e.latest.as_ref())
                 .is_some_and(|latest| latest.kind.written()),

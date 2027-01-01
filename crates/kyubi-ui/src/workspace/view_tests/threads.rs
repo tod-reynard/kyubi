@@ -394,6 +394,7 @@ fn the_next_unread_move_is_carried_out_when_the_list_arrives(cx: &mut TestAppCon
                 direct: false,
                 highlights: 0,
                 everyone: 0,
+                silent: 0,
                 space: false,
                 encrypted: true,
                 topic: None,

@@ -20156,7 +20156,7 @@ to hide.
   the room's first key is sent, and the name is held back after the
   flag.
 
-### D1145. A number counts what notifies, and the inbox lists nothing else (accepted; the choices listed as proposed are proposed)
+### D1145. A number counts what notifies, and the inbox lists nothing else (accepted; the choices listed as proposed are proposed; what a number is made of amended by D1240 and D1242 on 2027-01-01)
 
 2026-12-31, the owner's request. A direct message at `all` showed a dot
 where the taskbar and the inbox counted it, and the inbox was full of
@@ -20367,6 +20367,65 @@ D704 and the "your message" of D1033.
 Reason: the owner's choice. Kyubi shows several accounts at once, so
 "You" does not say which one. Agents had kept writing it from D267, D704
 and the mockups, and from habit, so the rule is in `AGENTS.md` too.
+
+### D1240. A room's number never disagrees with the inbox (accepted; the choices listed as proposed are proposed)
+
+2027-01-01, the first step of the plan
+[Notifications and the inbox](plans/notifications-and-inbox.md), whose
+rule the owner accepted as D1145. A room could have an unread message in
+the inbox and no number: a reply in a thread, which the room's count
+leaves out, and a message with a keyword whose rule doesn't highlight.
+This amends D1145.
+
+- **One rule makes a room's number** (`kyubi_core::inbox::number`,
+  [component 205](verification.md#205-a-rooms-number)). It is what the
+  account counts at the room's level, never less than what it has heard
+  there. What it heard and doesn't count comes on top: replies in
+  threads, and in a room set to mentions the messages that a rule of the
+  user's own names.
+- **Each account keeps what it heard itself.** The inbox holds a message
+  once however many accounts receive it, and a room's number is the
+  account's own. The list is in memory alone and has no text.
+- **Before an account has told its levels**, the inbox and the numbers
+  both show what was heard, and of the counts the mentions.
+- **A mute for a while** (D340) leaves a room's own row and tab as they
+  are, and every sum leaves the room out: its space, the pinned tabs, a
+  folded group of tabs, the account, the switcher, the taskbar
+  (**proposed**). Somebody who mutes a room for an hour doesn't want to
+  be called to it, and still sees what is there when they look.
+- **A group of tabs with a room and a thread of it** counts the thread's
+  replies once.
+- **The profile switcher** has the taskbar's total: a room that several
+  accounts are in counts once.
+- **What is left**: messages by the profile's own other accounts are
+  counted at `all` and never listed (Q1430).
+
+### D1241. The account rail has a dot for other unread messages (accepted as a feature; the place is proposed)
+
+2027-01-01, the same step. An account with unread messages of which none
+notifies looked like one without any. It now has the dot that an unread
+space has, at the top right of its picture, where the number would be.
+The dot of an open tab stays at the other corner. The account's label,
+its tooltip and the snapshot say "unread" too. Rooms that are muted,
+also for a while, give no dot.
+
+### D1242. Messages that notify at no level are in no number (accepted)
+
+2027-01-01, the same step. At `all` a room counted notices and the
+messages of people whom a push rule silences, and neither ever notifies
+(D830). Kyubi asks the push rules about the unread messages that
+matrix-sdk has loaded and takes those off. One that is not loaded yet
+still counts, since nothing is known of it.
+
+### D1243. The taskbar's icon can have a dot for other unread messages (accepted)
+
+2027-01-01, the same step, and the private and quiet choice is the
+default: the icon shows what notifies and nothing else. With
+`notifications.badge_unread` it has a dot while no message notifies and
+another one is unread. A number wins over the dot, and with
+`notifications.badge` at `off` there is neither. The window's title
+counts what notifies alone. A Linux desktop is told a number and no dot
+(D832), so there the setting changes nothing.
 
 ### D1250. A thread's latest reply is one line, shown as a quote shows a message (accepted; the choice listed as proposed is proposed)
 

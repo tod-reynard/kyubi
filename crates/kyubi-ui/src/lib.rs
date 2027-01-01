@@ -47,6 +47,7 @@ mod emoji;
 mod emoji_table;
 pub mod features;
 pub mod file_watch;
+pub mod heard;
 #[cfg(test)]
 mod hint_tests;
 pub mod html;

@@ -3688,9 +3688,6 @@ What M6 built is under Done. What is left of the rules in
     program that asked for notifications without asking for badges, as
     GPUI does. To be tried with a signed app; done when the label shows,
     or kyubi asks for badges too.
-  - A reply in a followed thread notifies and flashes the icon but is
-    not counted, since matrix-sdk counts a room without its threads.
-    Done when the total holds the threads' unread replies that notify.
   - On Wayland desktops other than Plasma and GNOME with a dock, such as
     Sway, the icon does not ask for attention: GPUI's
     `request_attention` does nothing there (0.3.0, read 2026-12-23).
@@ -7152,13 +7149,13 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] Finish the notifications and the inbox
       ([plan](docs/plans/notifications-and-inbox.md), proposed
-      2026-12-31; its first part is built as D1145). *Problem:* the
-      account rail shows no unread mark, the inbox doesn't say which
-      rooms it has not looked through, bans stand among messages,
-      invitations never notify, and a message that several accounts
-      receive has to be read in each. *Outcome:* the plan's five steps,
-      each landed by itself. Done when each step's own condition in the
-      plan holds and its questions have answers.
+      2026-12-31, taken up 2027-01-01). Built: one rule for every number
+      (D1145, D1240), the account rail's dot (D1241). *Problem:* the
+      inbox doesn't say which rooms it has not looked through, bans
+      stand among messages, invitations never notify, and a message that
+      several accounts receive has to be read in each. *Outcome:* the
+      plan's steps 2 to 5, each landed by itself. Done when each step's
+      own condition in the plan holds and its questions have answers.
 
 - [ ] What acting on several rooms still lacks
       ([plan](docs/plans/several-rooms-at-once.md), D1020, D1021).

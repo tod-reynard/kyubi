@@ -6355,6 +6355,41 @@ document in brackets at the end of an entry is the one that raised it.
   goes. The page the owner accepted that day says "that room is left
   alone".
 
+- **Q1430. Whether a room at "All messages" counts what the profile's
+  own other accounts wrote.** The inbox never lists such a message
+  unless `notifications.from_own_accounts` is on, and matrix-sdk counts
+  it, so the room has a number without an entry. What one account reads
+  counts as read in the others with step 5 of the plan, and so does what
+  it wrote, which leaves the messages of an account whose own timeline
+  is behind. Recommended: leave it at that.
+  [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md)
+
+- **Q1431. Whether the taskbar shows anything for unread messages that
+  don't notify.** *Decided 2027-01-01 as D1243*, by the owner's rule for
+  such choices, a setting with the quiet choice as the default: nothing,
+  or a dot with `notifications.badge_unread`.
+
+- **Q1432. Whether deletions of the user's own messages by others stand
+  on the inbox's tab of removals or beside messages.** Recommended, and
+  taken until the owner says otherwise (2027-01-01): on the tab of
+  removals.
+  [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md#3-tabs-messages-invites-requests-removals)
+
+- **Q1433. Which invitations notify by default.** Recommended, and taken
+  until the owner says otherwise (2027-01-01): those of somebody the
+  account shares a direct chat with. All and none are the other choices.
+  [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md#4-notifications-for-invitations-and-requests)
+
+- **Q1434. What reading a message in one account does in the profile's
+  others.** *Answered by the owner, 2027-01-01:* a setting, and by
+  default it counts as read there on this computer alone.
+  [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md#5-one-message-several-accounts)
+
+- **Q1435. Whether a room's number in the other account goes down with
+  the inbox's entry.** Recommended, and taken until the owner says
+  otherwise (2027-01-01): both together, so that the two never disagree.
+  [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md#5-one-message-several-accounts)
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

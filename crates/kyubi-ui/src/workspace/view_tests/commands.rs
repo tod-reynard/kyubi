@@ -404,6 +404,7 @@ fn entry(room: RoomKey, name: &str) -> RoomEntry {
         direct: false,
         highlights: 0,
         everyone: 0,
+        silent: 0,
         membership: Membership::Joined,
         space: room == SPACE,
         encrypted: false,

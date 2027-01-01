@@ -10606,9 +10606,7 @@ impl fmt::Debug for crate::taskbar::RoomUnread {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RoomUnread")
             .field("room", &self.room)
-            .field("level", &self.level)
-            .field("messages", &self.messages)
-            .field("mentions", &self.mentions)
+            .field("count", &self.count)
             .field("muted", &self.muted)
             .finish()
     }
@@ -10619,6 +10617,7 @@ impl fmt::Debug for crate::taskbar::ProfileUnread {
         f.debug_struct("ProfileUnread")
             .field("shown", &self.shown)
             .field("total", &self.total)
+            .field("unread", &self.unread)
             .finish()
     }
 }

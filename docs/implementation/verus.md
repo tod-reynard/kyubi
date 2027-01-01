@@ -327,6 +327,8 @@ From
   the room (component 186).
 - **`HA-`** is the prefix of sharing the history of a space's rooms
   ahead with an invitation (component 189).
+- **`HN-`** is the prefix of a room's number (component 205, in
+  `inbox`'s `number` module).
 - **`MR-`** is the prefix of the settings of several rooms (component
   175; `SR-` is the settings resolver's).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
