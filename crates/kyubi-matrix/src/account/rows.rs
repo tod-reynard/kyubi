@@ -203,7 +203,7 @@ pub enum SendState {
 pub enum SendFailure {
     /// This device is not signed by the account's cross-signing identity,
     /// or the account has none. Under `IdentityBasedStrategy` (MSC4153,
-    /// `encryption.send_to = cross-signed-devices`) the SDK refuses to
+    /// `security.encryption.send_to = cross-signed-devices`) the SDK refuses to
     /// encrypt from it (`SendingFromUnverifiedDevice`,
     /// `CrossSigningNotSetup`) until it is verified with another device,
     /// recovered with the recovery key, or the identity is reset
@@ -742,7 +742,7 @@ pub enum FileKind {
 /// Why an event could not be decrypted, as matrix-sdk-ui's `UtdCause`
 /// guesses it (matrix-sdk-crypto 0.20.0 `types/events/utd_cause.rs`), so
 /// the row can say whether the key is still to come, was withheld, or was
-/// refused by the account's own `encryption.receive_from`.
+/// refused by the account's own `security.encryption.receive_from`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Utd {
     /// No explanation is known: the key has not arrived (`Unknown`).
@@ -761,16 +761,16 @@ pub enum Utd {
     /// The sender withheld the key, or could not send it
     /// (`WithheldBySender`).
     WithheldBySender,
-    /// Refused by `encryption.receive_from`: the sender's device is not
+    /// Refused by `security.encryption.receive_from`: the sender's device is not
     /// signed by its owner (`UnsignedDevice`).
     RefusedUnsignedDevice,
-    /// Refused by `encryption.receive_from`: the sender's device could not
+    /// Refused by `security.encryption.receive_from`: the sender's device could not
     /// be found securely (`UnknownDevice`).
     RefusedUnknownDevice,
-    /// Refused by `encryption.receive_from`: the sender's identity changed
+    /// Refused by `security.encryption.receive_from`: the sender's identity changed
     /// since it was verified (`VerificationViolation`).
     RefusedIdentityChanged,
-    /// Refused by `encryption.receive_from`, as the key pool's own read of
+    /// Refused by `security.encryption.receive_from`, as the key pool's own read of
     /// the row found (`SenderIdentityNotTrusted`), where the timeline item's
     /// cause still says the key was missing.
     RefusedByTrust,
@@ -1084,7 +1084,7 @@ pub enum RowPool {
         shield: Shield,
     },
     /// Account `by` could decrypt it, but this account's
-    /// `encryption.receive_from` hides the result (KS-22).
+    /// `security.encryption.receive_from` hides the result (KS-22).
     Hidden {
         /// The account that could decrypt it.
         by: AcctId,

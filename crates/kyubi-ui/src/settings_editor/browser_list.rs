@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The widget of `links.browsers` (D900): a line for each browser, in the
+//! The widget of `general.links.browsers` (D900): a line for each browser, in the
 //! order a link offers them, with whether it is offered and whether links go
 //! to a private window of it. Every press writes the setting, by the action
 //! that `settings::Set` is for any other.

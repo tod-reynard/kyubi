@@ -532,7 +532,7 @@ fn a_press_under_way_takes_no_second_one(cx: &mut TestAppContext) {
     assert_eq!(w.said(), Some(why));
 }
 
-/// What the account refuses is said, and `composer.confirm_send` asks before
+/// What the account refuses is said, and `writing.composer.confirm_send` asks before
 /// a press as before a message.
 #[gpui::test]
 fn a_press_is_refused_or_asked_about(cx: &mut TestAppContext) {

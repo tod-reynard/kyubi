@@ -90,23 +90,23 @@ pub type KnownServerHook = Arc<dyn Fn(&str) + Send + Sync>;
 /// [features-and-mscs.md](../../../docs/features-and-mscs.md#threads)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClientSettings {
-    /// `network.require_tor`: while it is on, the core refuses the account
+    /// `network.tor.required`: while it is on, the core refuses the account
     /// unless it uses Tor (NP-4).
     pub require_tor: bool,
-    /// `network.direct.ipv4_only` (D43): the core then binds a `direct`
+    /// `network.connections.ipv4_only` (D43): the core then binds a `direct`
     /// client to IPv4 (EG-15).
     pub ipv4_only: bool,
-    /// `network.key_exchange` (D720): the key exchange the client's TLS
+    /// `network.connections.key_exchange` (D720): the key exchange the client's TLS
     /// handshakes offer first.
     pub key_exchange: KeyExchange,
-    /// `encryption.backup_download`.
+    /// `security.encryption.backup_download`.
     pub backup_download: BackupDownload,
-    /// `encryption.receive_from`: the client's trust requirement, and the
+    /// `security.encryption.receive_from`: the client's trust requirement, and the
     /// value the key pool keeps for the account's actor.
     pub receive_from: ReceiveFrom,
-    /// `encryption.send_to`: the client's room-key recipient strategy.
+    /// `security.encryption.send_to`: the client's room-key recipient strategy.
     pub send_to: SendTo,
-    /// Threads, with `threads.subscriptions`.
+    /// Threads, with `messages.threads.subscriptions`.
     pub threading: Threading,
 }
 
@@ -141,7 +141,7 @@ pub struct RestoreInputs {
     /// (D134): each waits a random delay of its own before it starts. Every
     /// other account starts at once.
     pub spread: HashSet<AcctId>,
-    /// Each account's `accounts.start_mode` (D595). An account missing here
+    /// Each account's `accounts.connection.start_mode` (D595). An account missing here
     /// has one that is not known, which is a reason to rest; without the
     /// whole table, as where no settings are read, each starts with its
     /// profile.
@@ -318,7 +318,7 @@ pub(super) struct Shared {
     /// Each profile's client settings, for a login into it. They are read
     /// anew when the window activates a profile or starts a login.
     pub(super) profiles: Arc<Mutex<HashMap<String, ClientSettings>>>,
-    /// By profile, the signal that `network.require_tor` came on for it
+    /// By profile, the signal that `network.tor.required` came on for it
     /// since it was last activated.
     pub(super) tor_required: Arc<Mutex<HashMap<String, Halt>>>,
     pub(super) detect_environment: bool,
@@ -425,7 +425,7 @@ impl Shared {
             .unwrap_or_default()
     }
 
-    /// The signal that `network.require_tor` came on for `profile`
+    /// The signal that `network.tor.required` came on for `profile`
     /// since it was last activated.
     pub(super) fn tor_required(&self, profile: &str) -> Halt {
         self.tor_required
@@ -504,7 +504,7 @@ impl Manager {
     /// profile: a login into it takes them, and so does a restored account
     /// of it that [`RestoreInputs`] does not name. A client keeps what it
     /// was built with, so a change takes effect when the account next
-    /// starts, but for `network.require_tor` turned on
+    /// starts, but for `network.tor.required` turned on
     /// ([`Self::require_tor`]). An account of a profile the manager was never
     /// told of gets
     /// [`ClientSettings::default`], which refuses it unless it uses Tor.
@@ -523,7 +523,7 @@ impl Manager {
         self
     }
 
-    /// `network.require_tor` resolves to on for `profile` now: from here on
+    /// `network.tor.required` resolves to on for `profile` now: from here on
     /// a login into it is refused unless it uses Tor (NP-4), one under way
     /// ends where it stands, and an account that was just logged in stops
     /// before its sync starts. The accounts that run already are stopped
@@ -594,7 +594,7 @@ impl Manager {
     }
 
     /// The key pool of the accounts this manager adds, for the window to
-    /// tell it `key_pool.enabled` as resolved for each profile.
+    /// tell it `security.key_pool.enabled` as resolved for each profile.
     #[must_use]
     pub fn key_pool(&self) -> &KeyPool {
         &self.shared.key_pool
@@ -1822,7 +1822,7 @@ fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
     let _stepped = state.stopped();
 }
 
-/// The `encryption.receive_from` `client` was built with, from its
+/// The `security.encryption.receive_from` `client` was built with, from its
 /// decryption settings.
 fn built_receive_from(client: &matrix_sdk::Client) -> ReceiveFrom {
     ReceiveFrom::of_requirement(client.decryption_settings().sender_device_trust_requirement)

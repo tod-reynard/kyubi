@@ -22,7 +22,7 @@ use vstd::prelude::*;
 
 verus! {
 
-/// `notifications.badge`: what the icon shows of the total.
+/// `notifications.taskbar.badge`: what the icon shows of the total.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BadgeStyle {
     /// The number.
@@ -33,7 +33,7 @@ pub enum BadgeStyle {
     Off,
 }
 
-/// `notifications.badge_profiles`: which profiles the total is over.
+/// `notifications.taskbar.badge_profiles`: which profiles the total is over.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BadgeProfiles {
     /// Every profile whose accounts run, shown or in the background.
@@ -42,7 +42,7 @@ pub enum BadgeProfiles {
     Shown,
 }
 
-/// `notifications.flash`: how the icon asks for attention.
+/// `notifications.taskbar.flash`: how the icon asks for attention.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FlashStyle {
     /// A few flashes.
@@ -122,7 +122,7 @@ pub enum FlashEvent {
         is_new: bool,
         /// Whether a window of kyubi is the active one.
         window_active: bool,
-        /// `notifications.flash`.
+        /// `notifications.taskbar.flash`.
         style: FlashStyle,
     },
     /// A window of kyubi became the active one.
@@ -513,7 +513,7 @@ pub fn overlay(badge: Badge) -> (picture: Overlay)
 /// of it. There is one state for all of kyubi's windows and profiles.
 ///
 /// TB-5: a flash starts exactly for a new notification while no window of
-/// kyubi is the active one and `notifications.flash` is not off, also where
+/// kyubi is the active one and `notifications.taskbar.flash` is not off, also where
 /// one was started before.
 ///
 /// TB-6: it stops exactly where one was started and not stopped since, and

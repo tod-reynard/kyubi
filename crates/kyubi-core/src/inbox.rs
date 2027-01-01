@@ -95,7 +95,7 @@ mod sorting;
 pub mod standing;
 
 /// IB-1. Whether the inbox lists an event: the notification decision (NT-1 to
-/// NT-9) would show it as a new notification, were `notifications.enabled` on
+/// NT-9) would show it as a new notification, were `notifications.messages.enabled` on
 /// and do-not-disturb off, with nothing shown before.
 pub closed spec fn spec_lists(ev: EventModel, settings: NotifySettings, own: Seq<u64>) -> bool {
     spec_notify(
@@ -993,7 +993,7 @@ pub struct Note {
     /// Whether it notifies in a room that is set to mentions alone too, by what
     /// was decided when it was heard: a mention does, a message that a push
     /// rule of the user's own on its words lets through, and a reply in a
-    /// thread that `threads.notify` lets through.
+    /// thread that `messages.threads.notify` lets through.
     pub loud: bool,
     /// The root of the thread it is a reply in, interned as events are;
     /// `None` for a message that is no thread reply.
@@ -1251,7 +1251,7 @@ pub enum Settle {
 /// users of the profile's local accounts, as
 /// [`decide_notification`](crate::notify::decide_notification) takes them.
 ///
-/// - IB-1: what that decision would show, were `notifications.enabled` on and
+/// - IB-1: what that decision would show, were `notifications.messages.enabled` on and
 ///   do-not-disturb off, with nothing shown before.
 /// - IB-13: the function has no precondition and never panics.
 pub fn listed(ev: &EventFacts<'_>, settings: NotifySettings, own: &[u64]) -> (list: bool)
@@ -4324,7 +4324,7 @@ pub proof fn lemma_ib4_the_counts_have_no_say(
 }
 
 /// IB-4 and IB-5 in values, a room set to mentions alone, with an ordinary
-/// message, a mention, two replies in a thread of which `threads.notify` lets
+/// message, a mention, two replies in a thread of which `messages.threads.notify` lets
 /// the second through, and a message with a word the user is told of, none of
 /// them done: the mention, that reply and that message are unread and listed,
 /// and the others neither, "Show read" or not. In a room set to every message

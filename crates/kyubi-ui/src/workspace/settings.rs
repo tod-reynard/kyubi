@@ -82,7 +82,7 @@ const NO_TAB: &str = "This editor has no such tab";
 /// Said where the tab of an account is asked for, but not of which.
 const WHICH: &str = "Say which account, by its position on the rail";
 
-/// The browsers as the row of `links.browsers` lists them.
+/// The browsers as the row of `general.links.browsers` lists them.
 fn arranged(view: &EditorView, cx: &App) -> Vec<Arranged> {
     let row = view.rows.iter().find(|row| row.key == BROWSERS);
     let list = row.and_then(|row| serde_json::from_value(row.current.clone()).ok());

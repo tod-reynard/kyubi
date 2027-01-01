@@ -418,7 +418,7 @@ fn room_for(form: Form, cx: &mut App) -> Size<Pixels> {
         &crate::theme::draft::Draft::default(),
         cx,
     );
-    let rem = crate::theme::text_size(wanted.appearance.zoom);
+    let rem = crate::theme::text_size(wanted.size.zoom);
     size(
         scaled(WIDE).to_pixels(rem),
         scaled(form.tall()).to_pixels(rem),
@@ -1130,7 +1130,7 @@ fn look(window: &mut Window, cx: &mut App) -> Tokens {
     crate::theme::shape::set(&wanted.shape);
     wanted.draw_fonts_locked(cx);
     let (look, tokens, _) = wanted.colours(false, None, window, cx);
-    crate::theme::apply_to_components(&tokens, look.mode, wanted.appearance.zoom, window, cx);
+    crate::theme::apply_to_components(&tokens, look.mode, wanted.size.zoom, window, cx);
     tokens
 }
 

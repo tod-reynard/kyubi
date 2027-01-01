@@ -749,12 +749,12 @@ pub(crate) fn look(config: &Path, gone: &[String]) -> Looked {
     Looked { changed, held }
 }
 
-/// The themes as the choices of the settings `appearance.theme` and
+/// The themes as the choices of the settings `appearance.colours.theme` and
 /// `appearance.from.*`, the latter with the chosen theme first, and the
 /// fonts as those of `appearance.fonts.*`.
 pub(crate) fn choices(key: &str) -> Option<Vec<Choice>> {
     let chosen = match key {
-        "appearance.theme" => None,
+        "appearance.colours.theme" => None,
         "appearance.from.light_colours" | "appearance.from.dark_colours" => Some(Choice {
             value: String::new(),
             label: "The chosen theme".to_owned(),

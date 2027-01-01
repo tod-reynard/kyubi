@@ -143,7 +143,7 @@ check = [{ crate = "gpui_platform_windows", after = "0.3.0", file = "src/system_
 
 [gpui-notification-image]
 for = "GPUI's system notifications taking an image"
-holds_up = "`notifications.images` does nothing"
+holds_up = "`notifications.details.images` does nothing"
 then = "bump GPUI and build the setting"
 check = [
   { crate = "gpui", after = "0.3.0", file = "src/platform.rs", within = '(?s)pub struct SystemNotification \{.*?\n\}', has = '\bpub \w*(?:image|icon|picture)\w*:' },

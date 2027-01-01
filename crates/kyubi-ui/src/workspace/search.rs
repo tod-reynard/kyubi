@@ -123,7 +123,7 @@ pub mod actions {
     );
 
     /// How far back old messages are fetched. The names are the values of
-    /// the setting `search.history` (D893).
+    /// the setting `messages.search.history` (D893).
     #[derive(
         Clone,
         Copy,

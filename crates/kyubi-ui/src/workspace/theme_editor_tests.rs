@@ -26,7 +26,8 @@ use crate::views::ViewKind;
 
 /// How wide the right dock is before anyone moves its edge, in em.
 const WIDTH: u32 = 32;
-const PROFILE: &str = r#"{ "appearance.mode": "dark", "appearance.theme": "nord" }"#;
+const PROFILE: &str =
+    r#"{ "appearance.colours.mode": "dark", "appearance.colours.theme": "nord" }"#;
 /// The file that saving Nord writes.
 const OWN: &str = "themes/nord/theme.jsonc";
 
@@ -87,13 +88,13 @@ fn the_editor_opens_beside_what_it_changes(cx: &mut TestAppContext) {
     run(
         cx,
         settings_editor::Select {
-            key: "appearance.theme".to_owned(),
+            key: "appearance.colours.theme".to_owned(),
         },
     );
     let at = drawn(
         cx,
         "kyubi.panel.settings.",
-        ".setting.appearance.theme.edit",
+        ".setting.appearance.colours.theme.edit",
     );
     click(cx, at);
     assert_eq!(open(cx).0, vec![Some(Region::Right)]);
@@ -110,8 +111,8 @@ fn a_dragged_colour_is_drawn_at_once_and_saved_in_a_copy(cx: &mut TestAppContext
     let config = Config::new(&[(
         "default",
         r##"{
-            "appearance.mode": "dark",
-            "appearance.theme": "nord",
+            "appearance.colours.mode": "dark",
+            "appearance.colours.theme": "nord",
             "appearance.custom.dark": { "accent": "#ff0000", "link": "#00ffff" }
         }"##,
     )]);

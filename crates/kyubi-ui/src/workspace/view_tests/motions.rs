@@ -133,7 +133,7 @@ struct Shown<'a> {
 }
 
 /// Room 1 open with a GIF (row 5), which is loaded, under a text (row 6),
-/// which is selected, and `timeline.animated_images` at `setting`.
+/// which is selected, and `messages.media.animated_images` at `setting`.
 fn shown<'a>(cx: &'a mut TestAppContext, setting: &str) -> Shown<'a> {
     shown_of(cx, setting, image_row(5, None, ImageKind::Gif), None)
 }
@@ -175,12 +175,12 @@ fn shown_of<'a>(
     shown
 }
 
-/// Room 1's `timeline.animated_images` arrives as `setting`, for its panels
+/// Room 1's `messages.media.animated_images` arrives as `setting`, for its panels
 /// and those of its threads.
 pub(super) fn set(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, setting: &str) {
     let values = || {
         RoomSettingValues(vec![(
-            "timeline.animated_images".to_owned(),
+            "messages.media.animated_images".to_owned(),
             Some(setting.into()),
         )])
     };

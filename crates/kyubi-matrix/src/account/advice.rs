@@ -40,7 +40,7 @@ impl Offer {
 impl Manager {
     /// What an account of `profile` on `server`, the server name or address
     /// typed so far, may be offered. `default` is the resolved
-    /// `network.default_policy`. Text that names no server yet counts as a
+    /// `network.connections.default_policy`. Text that names no server yet counts as a
     /// server that is no onion service.
     #[must_use]
     pub fn offer(&self, profile: &str, server: &str, default: NetworkPolicy) -> Offer {

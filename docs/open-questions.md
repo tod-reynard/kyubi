@@ -111,11 +111,11 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered by the user, 2026-12-02:* neither a directional nor a
   symmetric opt-in. Keys are never copied: the signed-in accounts of a
   profile pool their keys locally, two-way, with no per-pair or per-room
-  opt-in, on by default and turned off by `key_pool.enabled`. The Tor
-  acknowledgement and the space-binding rule are moot, because pooled
-  decryption sends nothing. The one remaining link, replying to, quoting
-  or reacting to a pooled message, asks for confirmation each time.
-  Recorded as D46, superseding D12's local copy.
+  opt-in, on by default and turned off by `security.key_pool.enabled`.
+  The Tor acknowledgement and the space-binding rule are moot, because
+  pooled decryption sends nothing. The one remaining link, replying to,
+  quoting or reacting to a pooled message, asks for confirmation each
+  time. Recorded as D46, superseding D12's local copy.
 
 - **Q22. Identifiers at rest in plain text.** `accounts.json` names
   homeservers, account settings files key room and space tables by ID
@@ -167,10 +167,10 @@ document in brackets at the end of an entry is the one that raised it.
 
 - **Q27. Where the tracing filter comes from.** A setting, `RUST_LOG`,
   or both, given that no filter may disable the redactor? [rust skill]
-  *Answered by the user, 2026-11-30:* the `log.filter` setting, a
-  `--log-filter` launch flag over it in every build, and `RUST_LOG` only
-  in development builds; launch flags that override settings in general
-  follow with the settings work. Recorded as D34.
+  *Answered by the user, 2026-11-30:* the `advanced.logs.filter`
+  setting, a `--log-filter` launch flag over it in every build, and
+  `RUST_LOG` only in development builds; launch flags that override
+  settings in general follow with the settings work. Recorded as D34.
 
 - **Q28. Windows platform calls.** Which binding crate (`windows` or
   `windows-sys`) wraps `WerAddExcludedApplication`,
@@ -424,14 +424,14 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q118. YAML after Q8.** YAML is read-only in the UI (Q8, 2026-12-01),
   so two choices follow. Does `yaml-edit` leave the manifest, the crate
   map and dependencies.md, now that nothing calls it, or stay for a
-  later retry? And does `settings.new_file_format` keep its `yaml`
+  later retry? And does `advanced.files.new_file_format` keep its `yaml`
   value, when a scope file kyubi creates in YAML could then never be
   edited from the UI? The options for the second are dropping `yaml`,
   keeping it with a warning in the settings UI, or keeping it as it is.
   [configuration.md] *Answered by the user, 2026-12-01:* keep both. YAML
   is editable from the UI, documented as preserving meaning and comments
   but not always style as fully as JSONC and TOML. `yaml-edit` stays and
-  `settings.new_file_format` keeps `yaml`. Recorded as D40, which
+  `advanced.files.new_file_format` keeps `yaml`. Recorded as D40, which
   supersedes D9's read-only fallback for YAML.
 
 - **Q119. Redirect hops the rule leaves followed.** EG-16 to EG-20
@@ -506,20 +506,21 @@ document in brackets at the end of an entry is the one that raised it.
   ships it.
 
 - **Q128. Where a room-scope settings lookup runs.** `features.<id>` and
-  `timeline.unsupported_events` have max scope `room`, but `kyubi-ui`
-  resolves them at account scope: a room-scope lookup (`Place::Room`)
-  needs the room ID, its condition facts and the space graph, and no
-  room ID crosses to the UI, which holds rooms as `RoomKey`s. Should the
-  account actor, which holds the room ID, answer a room-scope lookup for
-  a `RoomKey`; should the settings store take a resolver from `RoomKey`
-  to the room's inputs; or something else? Until answered, a room's own
-  value of a module flag changes nothing. [features-and-mscs.md,
-  configuration.md] *Answered by the user, 2026-12-03:* the account
-  actor answers. The UI asks the room's account actor, which gathers the
-  room's inputs (its ID, condition facts and space graph) and has the
-  core's resolver decide; the UI caches the answer by `RoomKey` and
-  refreshes it when the room's facts change. No room ID crosses into
-  `kyubi-ui`. Recorded as D54.
+  `messages.timeline.unsupported_events` have max scope `room`, but
+  `kyubi-ui` resolves them at account scope: a room-scope lookup
+  (`Place::Room`) needs the room ID, its condition facts and the space
+  graph, and no room ID crosses to the UI, which holds rooms as
+  `RoomKey`s. Should the account actor, which holds the room ID, answer
+  a room-scope lookup for a `RoomKey`; should the settings store take a
+  resolver from `RoomKey` to the room's inputs; or something else? Until
+  answered, a room's own value of a module flag changes nothing.
+  [features-and-mscs.md, configuration.md]
+  *Answered by the user, 2026-12-03:* the account actor answers. The UI
+  asks the room's account actor, which gathers the room's inputs (its
+  ID, condition facts and space graph) and has the core's resolver
+  decide; the UI caches the answer by `RoomKey` and refreshes it when
+  the room's facts change. No room ID crosses into `kyubi-ui`. Recorded
+  as D54.
 
 - **Q129. View source on rows a module or the fallback draws.** The
   core's `selectable` (KS-35) takes messages and undecryptable rows
@@ -573,20 +574,20 @@ document in brackets at the end of an entry is the one that raised it.
   that. D59 is accepted.
 
 - **Q133. Does a thread opened as a tab replace the earlier thread
-  tab?** With `threads.open_in = "tab"` the thread is inserted as a tab
-  of its timeline's group, and nothing marks it as that timeline's
-  thread panel, so each thread opens another tab (checked 2026-12-04).
-  [ui-and-keyboard.md](ui-and-keyboard.md) ties replacement to the
-  thread place, which tab mode never uses. If yes, the core needs a new
-  layout edit that marks the inserted tab, for the verus-prover (inputs
-  and property in TODO.md, "Threads: the rest of the module"). If no,
-  tab mode keeps opening one tab per thread and the docs say so.
+  tab?** With `messages.threads.open_in = "tab"` the thread is inserted
+  as a tab of its timeline's group, and nothing marks it as that
+  timeline's thread panel, so each thread opens another tab (checked
+  2026-12-04). [ui-and-keyboard.md](ui-and-keyboard.md) ties replacement
+  to the thread place, which tab mode never uses. If yes, the core needs
+  a new layout edit that marks the inserted tab, for the verus-prover
+  (inputs and property in TODO.md, "Threads: the rest of the module").
+  If no, tab mode keeps opening one tab per thread and the docs say so.
   [features-and-mscs.md, ui-and-keyboard.md]
 
   *Answered by the user, 2026-12-04:* make it configurable. Recorded as
-  [D60](architecture.md#decision-records): `threads.tab_replaces`,
-  default `true`. The default mode stays a split beside the timeline
-  (D17).
+  [D60](architecture.md#decision-records):
+  `messages.threads.tab_replaces`, default `true`. The default mode
+  stays a split beside the timeline (D17).
 
 - **Q134. Does a read-receipt permit name the thread?** verification.md
   §9 sketches `ReceiptPermit` as (account, room, kind). Automatic
@@ -619,8 +620,8 @@ document in brackets at the end of an entry is the one that raised it.
   deliberate command, sends its receipt without one. No change.
 
 - **Q136. What may a notification show for an encrypted room at
-  `notifications.content = full`?** NT-2 leaves it to `content_allowed`,
-  which
+  `notifications.details.content = full`?** NT-2 leaves it to
+  `content_allowed`, which
   [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)
   is said to own and does not define, and
   [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts)
@@ -697,10 +698,10 @@ document in brackets at the end of an entry is the one that raised it.
   verus-specifier ([D80](architecture.md#decision-records)).
 
 - **Q139. Where does a thread tab open from a timeline in a dock?**
-  [D60](architecture.md#decision-records)'s `threads.tab_replaces` puts
-  a thread in its timeline's own tab group. LT-16 (D17) keeps opened
-  content out of a dock unless the opener's target link names it. The
-  core's `open_thread_tab`
+  [D60](architecture.md#decision-records)'s
+  `messages.threads.tab_replaces` puts a thread in its timeline's own
+  tab group. LT-16 (D17) keeps opened content out of a dock unless the
+  opener's target link names it. The core's `open_thread_tab`
   ([verification.md §1](verification.md#1-workspace-and-layout-tree),
   LT-43, verified 2026-12-04) keeps LT-16: from a timeline in a dock the
   thread lands where `split` mode puts it, in the timeline's thread
@@ -914,11 +915,12 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q148. What is an account's mute?** accounts-and-crypto.md gives each
   account "its own mute and do-not-disturb, set at account scope", and
   the badge total leaves muted accounts out (NT-5). configuration.md
-  defines do-not-disturb (the session toggle of `notifications.enabled`)
-  but names no setting or state for mute. Is it a new account-scope
-  setting (such as `notifications.muted`), `notifications.enabled` off
-  at account scope, or the push rules' `notifications.level` set to
-  `mute` as the account's default? Until it is decided, kyubi passes
+  defines do-not-disturb (the session toggle of
+  `notifications.messages.enabled`) but names no setting or state for
+  mute. Is it a new account-scope setting (such as
+  `notifications.muted`), `notifications.messages.enabled` off at
+  account scope, or the push rules' `notifications.messages.level` set
+  to `mute` as the account's default? Until it is decided, kyubi passes
   `muted: false` for every account. [accounts-and-crypto.md,
   configuration.md]
 
@@ -1009,15 +1011,16 @@ document in brackets at the end of an entry is the one that raised it.
   The two smaller readings stand.
 
 - **Q154. What becomes of a send that waits when another has to wait?**
-  A panel holds one send behind the confirmation `composer.confirm_send`
-  asks for. When a second send has to wait while the first is not
-  answered (a poll vote whose answer arrives while a reply waits), kyubi
-  put the second in the first's place and dropped the first unsent, and
-  a reply dropped so lost its target. The core's `hold_send` (SA-15,
-  2026-12-06) keeps the replacement and hands the replaced send back as
-  cancelled, for the panel to treat as `send_as::Cancel` does; no shell
-  code asks it yet. Should the second send be refused while one waits,
-  or should both wait in turn? [verification.md, ui-and-keyboard.md]
+  A panel holds one send behind the confirmation
+  `writing.composer.confirm_send` asks for. When a second send has to
+  wait while the first is not answered (a poll vote whose answer arrives
+  while a reply waits), kyubi put the second in the first's place and
+  dropped the first unsent, and a reply dropped so lost its target. The
+  core's `hold_send` (SA-15, 2026-12-06) keeps the replacement and hands
+  the replaced send back as cancelled, for the panel to treat as
+  `send_as::Cancel` does; no shell code asks it yet. Should the second
+  send be refused while one waits, or should both wait in turn?
+  [verification.md, ui-and-keyboard.md]
 
   *Answered by the user, 2026-12-06:* refuse the second send while one
   waits, with a reason in the status line; the confirmation the user is
@@ -1587,7 +1590,8 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q194. Are the readings of cross-verification right?**
   [Cross-verifying own accounts](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)
   gives the comparison of the two master keys and the pair's
-  `accounts.cross_verify` entry to the core, which now decides them
+  `security.encryption.cross_verify` entry to the core, which now
+  decides them
   ([verification.md §25](verification.md#25-verification-actions), KV-9
   to KV-12, specified 2026-12-07; the section lists every reading). (1)
   An entry is read as an unordered pair that allows both directions.
@@ -2022,14 +2026,15 @@ document in brackets at the end of an entry is the one that raised it.
   flow with user X confirmed on A, then X's account added to kyubi and
   the flow confirmed on X's other client, completes an interactive
   verification between two of the user's accounts and uploads the
-  signature KV-9 allows only for a pair in `accounts.cross_verify`. The
-  choices left: accept the timeout and the completion of what was
-  already confirmed, and say so; have the core answer "cancel now" for a
-  flow whose party has become `OwnAccount`, which reading 7 rules out
-  today; or keep such a request away from the SDK's machine, which kyubi
-  cannot do once the event is processed. verification.md §25's "Kyubi
-  cancels nothing by itself" and "the SDK answers no request and moves
-  no flow on without a command" do not hold of the SDK as pinned.
+  signature KV-9 allows only for a pair in
+  `security.encryption.cross_verify`. The choices left: accept the
+  timeout and the completion of what was already confirmed, and say so;
+  have the core answer "cancel now" for a flow whose party has become
+  `OwnAccount`, which reading 7 rules out today; or keep such a request
+  away from the SDK's machine, which kyubi cannot do once the event is
+  processed. verification.md §25's "Kyubi cancels nothing by itself" and
+  "the SDK answers no request and moves no flow on without a command" do
+  not hold of the SDK as pinned.
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): the request is shown, says
@@ -2047,12 +2052,12 @@ document in brackets at the end of an entry is the one that raised it.
   specified in the core since 2026-12-12
   ([verification.md §17](verification.md#17-attachment-decisions), AT-20
   to AT-23; the section lists every reading). (1) A scaled image's long
-  edge is `privacy.attachments.max_dimension` exactly, and its short
-  edge the nearest whole pixel, a half upwards and never less than 1.
-  Confirm. (2) A bound that cannot be read, and a bound of 0, refuse the
-  image, so it is not sent unless original quality is asked for. Neither
-  is taken as "no limit", and the default of 2048 is not put in its
-  place. Confirm, or say which is wanted. (3) "Has alpha" is read as the
+  edge is `writing.images.max_dimension` exactly, and its short edge the
+  nearest whole pixel, a half upwards and never less than 1. Confirm.
+  (2) A bound that cannot be read, and a bound of 0, refuse the image,
+  so it is not sent unless original quality is asked for. Neither is
+  taken as "no limit", and the default of 2048 is not put in its place.
+  Confirm, or say which is wanted. (3) "Has alpha" is read as the
   decoded image having an alpha channel, so an opaque image stored with
   one becomes PNG, which is larger than a JPEG. Should kyubi look at the
   pixels and write JPEG when none is transparent? That adds an input to
@@ -2070,9 +2075,9 @@ document in brackets at the end of an entry is the one that raised it.
   pixel is transparent. (4) An image with a transparent pixel is written
   as lossless WebP, not PNG (`image` 0.25.10 writes only lossless WebP;
   its documentation says it compresses better than PNG). (5) The JPEG
-  quality is a setting, `privacy.attachments.jpeg_quality`, default 85,
-  bounds 1 to 100; `privacy.attachments.max_dimension` keeps its default
-  of 2048, bounds 1 to 16384 (the decoder's limit). The owner asked for
+  quality is a setting, `writing.images.jpeg_quality`, default 85,
+  bounds 1 to 100; `writing.images.max_dimension` keeps its default of
+  2048, bounds 1 to 16384 (the decoder's limit). The owner asked for
   "configurable with sensible default"; the two defaults and the bounds
   were proposed by the orchestrator and accepted. AT-20 to AT-23 change
   for (3) and (4), through the verus-specifier and the verus-prover.
@@ -2232,12 +2237,12 @@ document in brackets at the end of an entry is the one that raised it.
   computed display name, which for a direct room without a name is the
   other member's display name and for a room with only an alias is the
   alias. If `room_name` is the computed name, a `generic` notification
-  with `notifications.show_room` on names the sender, which `generic`
-  exists to leave out, and a title can hold a room alias. Is `room_name`
-  the `m.room.name` alone, so that a direct room is never named, or the
-  name the room list shows? The window passes `""` today, so nothing
-  rests on either reading; NT-22 should settle it before the actor
-  reports a name.
+  with `notifications.details.show_room` on names the sender, which
+  `generic` exists to leave out, and a title can hold a room alias. Is
+  `room_name` the `m.room.name` alone, so that a direct room is never
+  named, or the name the room list shows? The window passes `""` today,
+  so nothing rests on either reading; NT-22 should settle it before the
+  actor reports a name.
 
   *Built 2026-12-23* ([D503](architecture.md#decision-records)): both
   settings are read, and (7) is read as the `m.room.name` alone, so a
@@ -2403,8 +2408,8 @@ document in brackets at the end of an entry is the one that raised it.
   panel when it chooses whether to show the dialog and again by the
   account actor when the command arrives; the actor's read decides. (4)
   `allow` takes the dialog away and nothing else: the send-as check, the
-  permits, `composer.confirm_send` and the pooled row's marker are as
-  before. [verification.md, accounts-and-crypto.md]
+  permits, `writing.composer.confirm_send` and the pooled row's marker
+  are as before. [verification.md, accounts-and-crypto.md]
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): the readings stand. A
@@ -2638,14 +2643,14 @@ document in brackets at the end of an entry is the one that raised it.
   alpha 0 is written as transparent black.
 
 - **Q306. The JPEG quality when its setting cannot be read: refuse the
-  image, or write at 85?** `privacy.attachments.jpeg_quality` (D85) is
-  passed to the encoder by the shell and no core function decides it
+  image, or write at 85?** `writing.images.jpeg_quality` (D85) is passed
+  to the encoder by the shell and no core function decides it
   ([verification.md §17](verification.md#17-attachment-decisions), the
-  readings of AT-32). A `privacy.attachments.max_dimension` that cannot
-  be read refuses the image (AT-23, confirmed under Q260 (2)), because
-  an image sent at full size shows the sensor's dimensions. A quality
-  has no such reason: the default would only change the file's size and
-  its quantization tables. But a refusal is what the bound does, and an
+  readings of AT-32). A `writing.images.max_dimension` that cannot be
+  read refuses the image (AT-23, confirmed under Q260 (2)), because an
+  image sent at full size shows the sensor's dimensions. A quality has
+  no such reason: the default would only change the file's size and its
+  quantization tables. But a refusal is what the bound does, and an
   image with original quality asked for needs no bound and still needs a
   quality. If the answer is a refusal, it becomes an argument and a
   refusal of `image_encoding`, a change to the frozen contract. Until
@@ -2687,7 +2692,8 @@ document in brackets at the end of an entry is the one that raised it.
   fall away; (4) to (7) stand where no preview is involved.
 
 - **Q308. When may an undecryptable row's key be fetched from the backup
-  again?** Under `encryption.backup_download = once-and-per-message` the
+  again?** Under
+  `security.encryption.backup_download = once-and-per-message` the
   design gives the account's own undecryptable rows one fetch each, at
   the moment the row is shown, and never a pooled attempt
   (accounts-and-crypto.md, "Backups and their download"; D46). It does
@@ -2901,8 +2907,8 @@ document in brackets at the end of an entry is the one that raised it.
   ([D840](architecture.md#decision-records)): both readings stand, as
   built.
 
-- **Q318. What `composer.send_key` changes.** configuration.md lists the
-  room-scoped setting with the values `enter` (default) and
+- **Q318. What `writing.composer.send_key` changes.** configuration.md
+  lists the room-scoped setting with the values `enter` (default) and
   `ctrl-enter`, but no document says what `ctrl-enter` does, and nothing
   reads the setting (2026-12-14, found by plan task 18D). The composer
   binds `enter` to send (accepting a completion while the menu is open),
@@ -3109,7 +3115,7 @@ document in brackets at the end of an entry is the one that raised it.
   an `info` record at each login whose `identifier` field holds what the
   user typed. The redactor replaces a whole user ID, but a localpart
   typed alone stays in clear, and D33 has no category for it
-  (2026-12-15, plan task 25B). The default `log.filter`
+  (2026-12-15, plan task 25B). The default `advanced.logs.filter`
   (`warn,kyubi=info`) does not keep the record; a filter raised for
   matrix-sdk does. Proposed: the logging layer drops the field
   `identifier`, as it drops the device ID and key fields (D78). Drop it,
@@ -3170,10 +3176,10 @@ document in brackets at the end of an entry is the one that raised it.
   invite's avatar, where the Matrix specification says the global one
   alone? (S-10) (e) May a policy file set a setting that is stored on
   the homeserver? (S-12) (f) On a server with thread subscriptions,
-  `threads.notify = all` does the same as `subscribed`. Go past the push
-  rules, hide the value there, or say so? (P-9) (g) Does "limited by"
-  name a layer whose looser value was not used, or only one that changed
-  the result? (S-5)
+  `messages.threads.notify = all` does the same as `subscribed`. Go past
+  the push rules, hide the value there, or say so? (P-9) (g) Does
+  "limited by" name a layer whose looser value was not used, or only one
+  that changed the result? (S-5)
 
   [TODO.md, specifications that say the wrong thing]
 
@@ -3197,9 +3203,9 @@ document in brackets at the end of an entry is the one that raised it.
   event, and to the unstable one as well where it exists. (d) The global
   event alone decides for an invitation. (e) Neither a policy file, a
   session layer nor `--set` may set what is stored on the homeserver;
-  the file gets a diagnostic. (f) `threads.notify` says beside the value
-  that the server decides here. (g) is answered under Q368. (h) The
-  sender must still be a member of the parent space.
+  the file gets a diagnostic. (f) `messages.threads.notify` says beside
+  the value that the server decides here. (g) is answered under Q368.
+  (h) The sender must still be a member of the parent space.
 
 - **Q333. Layout and navigator: cases the design does not settle.** From
   the audit of 2026-12-16 ([L1](audits/2026-12-16-core-specs/L1.md),
@@ -3855,13 +3861,13 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q356. Profile names and labels.** A profile's name is its file name
   under `<config>/profiles/` (`^[a-z0-9][a-z0-9_-]{0,31}$`), so names
   are unique and lower case. Should the switcher show that name only, or
-  a free display label (`profile.label`) beside it? And do creating,
-  renaming and deleting profiles belong in the switcher, with deletion
-  refused while accounts belong to the profile?
+  a free display label (`general.profile.label`) beside it? And do
+  creating, renaming and deleting profiles belong in the switcher, with
+  deletion refused while accounts belong to the profile?
   [plans/profile-switcher.md]
   *Proposed 2026-12-22 ([D241](architecture.md#decision-records)):* a
-  free label, `profile.label`, from which the core derives the name;
-  creating and renaming belong in the switcher.
+  free label, `general.profile.label`, from which the core derives the
+  name; creating and renaming belong in the switcher.
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): as proposed there: a free
@@ -3917,11 +3923,12 @@ document in brackets at the end of an entry is the one that raised it.
   redacted, as whole records (D155). [plans/log-viewer.md]
 
 - **Q361. Changing the log level from the viewer.** Should the viewer
-  set `log.filter` for the running session (a session-scope write and a
-  reloaded `tracing` filter), so `debug` records can be caught without a
-  restart, or stay a reader of what the filter already keeps?
-  *Answered by the user, 2026-12-18:* yes, at session scope, reloading
-  the filter, gone on restart (D108). [plans/log-viewer.md; D34]
+  set `advanced.logs.filter` for the running session (a session-scope
+  write and a reloaded `tracing` filter), so `debug` records can be
+  caught without a restart, or stay a reader of what the filter already
+  keeps? *Answered by the user, 2026-12-18:* yes, at session scope,
+  reloading the filter, gone on restart (D108). [plans/log-viewer.md;
+  D34]
 
 - **Q362. What the docks are called.** Where the user reads them, are
   the docks the "left dock", "right dock" and "bottom dock" (the
@@ -4126,11 +4133,12 @@ document in brackets at the end of an entry is the one that raised it.
 
   The core made two further choices (2026-12-19) for the owner to
   confirm. First, a limit that a later winner by a meet makes safer
-  still is overridden, not listed: with `encryption.receive_from` at
-  application `any-device`, profile `cross-signed-or-legacy` and account
-  `cross-signed`, the account is the winner and limiting and the profile
-  overridden, since without it the result is the same. Second, a limited
-  layer stays limited under every later winner (application
+  still is overridden, not listed: with
+  `security.encryption.receive_from` at application `any-device`,
+  profile `cross-signed-or-legacy` and account `cross-signed`, the
+  account is the winner and limiting and the profile overridden, since
+  without it the result is the same. Second, a limited layer stays
+  limited under every later winner (application
   `cross-signed-or-legacy`, profile `any-device`, account
   `cross-signed`: the profile is limited), a layer that was limiting and
   limited included (an allow-list with application `[a, b, c]`, profile
@@ -4624,7 +4632,7 @@ document in brackets at the end of an entry is the one that raised it.
   accounts' strings.** (Raised 2026-12-19 by Fable's second look,
   [HS-5](audits/2026-12-19-fable-second-look/HS-5.md), HS5-3 and HS5-4;
   [verification.md §5](verification.md#5-device-name-generator).) (a) A
-  login sends `privacy.device_name` through
+  login sends `accounts.names.device` through
   `.initial_device_display_name(name)` "only when the user typed a name,
   or picked one from the verified generator, after the spec's warning"
   (accounts-and-crypto.md, Login method), while §5 has only
@@ -4637,8 +4645,8 @@ document in brackets at the end of an entry is the one that raised it.
   (b) The avoid list holds one account's strings. A name typed for
   `@sam:a.example` that holds the localpart of the user's other account
   `@fox99:b.example` (`fox99-laptop`) is not flagged, and a
-  `privacy.device_name` set at application scope gives every account the
-  same uncommon name, which links accounts on one server. Should the
+  `accounts.names.device` set at application scope gives every account
+  the same uncommon name, which links accounts on one server. Should the
   list hold every own account's localpart and server name (the
   profile's, or every profile's), and should a name set above account
   scope be refused or warned about? [verification.md,
@@ -4733,11 +4741,11 @@ document in brackets at the end of an entry is the one that raised it.
   once its `m.room.encryption` was asked for and none came. A homeserver
   that leaves the state event out, or a member who sends an encrypted
   event into a room that is not encrypted, gives such an event. (a) With
-  `notifications.show_encrypted_text = false` its decrypted text still
-  reaches the OS at `full`, since `EventFacts.encrypted` is the room's
-  state (M-6's single-account form; not reached until the shell reads
-  the setting, M-8). (b) With URL previews on, a URL in its decrypted
-  text would go to the homeserver's `/preview_url`, where
+  `notifications.details.show_encrypted_text = false` its decrypted text
+  still reaches the OS at `full`, since `EventFacts.encrypted` is the
+  room's state (M-6's single-account form; not reached until the shell
+  reads the setting, M-8). (b) With URL previews on, a URL in its
+  decrypted text would go to the homeserver's `/preview_url`, where
   privacy-and-security.md says a preview in an encrypted room is "never
   requested, whatever the setting says"; nothing calls
   `preview_requested` yet. Do these rules hold back every event that
@@ -4754,7 +4762,7 @@ document in brackets at the end of an entry is the one that raised it.
   preview is requested for a link in an event that came encrypted,
   whatever the room's state.
 
-- **Q386. Does `network.direct.ipv4_only` reach what the operating
+- **Q386. Does `network.connections.ipv4_only` reach what the operating
   system and the browser fetch?** (Raised 2026-12-19 by Fable's second
   look, [HS-13](audits/2026-12-19-fable-second-look/HS-13.md), HS13-2;
   [verification.md §13](verification.md#13-network-decisions), EG-15.)
@@ -4863,7 +4871,7 @@ document in brackets at the end of an entry is the one that raised it.
   the application file and `true` in a profile file that does not parse,
   the window is open to capture and to Recall, and only a settings
   diagnostic says anything. Is a layer that could not be read a failed
-  read for this setting? The same holds of `network.require_tor` (found
+  read for this setting? The same holds of `network.tor.required` (found
   2026-12-21): a requirement in a file that does not parse at the start
   is not seen, and `direct` accounts of its profile connect. So is one
   in a profile directory with two settings files, of which neither is
@@ -5139,8 +5147,8 @@ document in brackets at the end of an entry is the one that raised it.
   [plans/multi-room-send.md](plans/multi-room-send.md).) *Answered by
   the user, 2026-12-21 ([D132](architecture.md#decision-records)):* a
   dialog that warns, explains the privacy risk and asks to confirm or
-  cancel, on by default (`broadcast.confirm_accounts`). A count of rooms
-  through one account does not ask.
+  cancel, on by default (`writing.several_rooms.confirm_accounts`). A
+  count of rooms through one account does not ask.
 
 - **Q406. May one room receive a broadcast through two accounts?**
   (Raised 2026-12-21,
@@ -5295,11 +5303,11 @@ document in brackets at the end of an entry is the one that raised it.
   space the pin could have brought, so nothing lost there can have been
   safer. That reason fails for a security-ordered setting whose max
   scope is `space`, which a room's table may not set; none is
-  registered, and a registry test keeps it so. (`navigator.sort`, whose
-  max scope is `space` since [D450](architecture.md#decision-records),
-  has no such order: a lost value of it makes nothing less safe.) Being
-  built as recommended since 2026-12-22. [configuration.md,
-  verification.md]
+  registered, and a registry test keeps it so.
+  (`interface.navigator.sort`, whose max scope is `space` since
+  [D450](architecture.md#decision-records), has no such order: a lost
+  value of it makes nothing less safe.) Being built as recommended since
+  2026-12-22. [configuration.md, verification.md]
 
   *Answered by the user, 2026-12-23:* the same holds for one room or
   space, as part of the answer to Q390
@@ -5491,7 +5499,7 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q740. Blocking one device of a person.** Other clients can keep a
   single device of a person from reading what one sends. matrix-sdk
   0.20.1 has a local block for it (`LocalTrust::BlackListed`), and
-  honours it under `encryption.send_to` = `all-devices` and
+  honours it under `security.encryption.send_to` = `all-devices` and
   `verified-devices`, but its `IdentityBasedStrategy`, which kyubi's
   default `cross-signed-devices` is, looks only at whether the owner
   signed the device, and shares the keys with a blocked one all the same
@@ -5566,8 +5574,7 @@ document in brackets at the end of an entry is the one that raised it.
   launch activates one profile. Always the one last shown, or also a
   setting naming a fixed profile or asking before anything connects?
   *Proposed 2026-12-22 ([D241](architecture.md#decision-records)):*
-  `kyubi --profile`, then `application.start_profile`, `last` by
-  default.
+  `kyubi --profile`, then `general.start.profile`, `last` by default.
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): as proposed there
@@ -5634,11 +5641,11 @@ document in brackets at the end of an entry is the one that raised it.
   asked for one level for every room, "Mentions and keywords" where
   nothing is set. Taken word for word, a direct message would then not
   notify unless it names the user. As built, direct rooms have a default
-  of their own, `notifications.direct_level`, set to "All messages"; set
-  to `same`, they follow the one level. The price: a space whose level
-  is "Mute" does not mute its direct messages. An account's does
-  ([D504](architecture.md#decision-records)). Recommended: keep it.
-  [configuration.md]
+  of their own, `notifications.messages.direct_level`, set to "All
+  messages"; set to `same`, they follow the one level. The price: a
+  space whose level is "Mute" does not mute its direct messages. An
+  account's does ([D504](architecture.md#decision-records)).
+  Recommended: keep it. [configuration.md]
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): keep it.
@@ -5696,8 +5703,8 @@ document in brackets at the end of an entry is the one that raised it.
   keys there, and find accounts and no keys at the next start: the
   registry is set aside and the user signs in again (ST-8). Should kyubi
   offer the passphrase there, and how would it know such a system: from
-  the user, who turns `privacy.at_rest.key_storage` to `passphrase`, or
-  by itself? **Recommended:** from the user, once that setting is built
+  the user, who turns `security.lock.key_storage` to `passphrase`, or by
+  itself? **Recommended:** from the user, once that setting is built
   ([the plan](plans/on-device-data-security.md)), with a line in the
   documentation; a guess about the system would be wrong on the next
   one. Someone with Tails should first try what happens.
@@ -5743,14 +5750,14 @@ document in brackets at the end of an entry is the one that raised it.
   otherwise: (a) the thread becomes a tab of the timeline's own group,
   in place of that timeline's earlier thread tab there, and no thread
   place is set, so the next `t` tries the split again. It is what tab
-  mode does with `threads.tab_replaces` at its default. Or: (b) as (a),
-  but each thread is another tab; (c) `t` is refused and the status line
-  says that the group is too small; (d) the thread follows
-  `threads.tab_replaces`, so (a) or (b) by the user's setting, which the
-  core's `open` would have to be handed; (e) the thread opens in the
-  most recently focused other group of the centre, as until now, over
-  what is shown there. Recommended: (a). [ui-and-keyboard.md, Threads
-  beside their timeline]
+  mode does with `messages.threads.tab_replaces` at its default. Or: (b)
+  as (a), but each thread is another tab; (c) `t` is refused and the
+  status line says that the group is too small; (d) the thread follows
+  `messages.threads.tab_replaces`, so (a) or (b) by the user's setting,
+  which the core's `open` would have to be handed; (e) the thread opens
+  in the most recently focused other group of the centre, as until now,
+  over what is shown there. Recommended: (a). [ui-and-keyboard.md,
+  Threads beside their timeline]
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): (a), as built.
@@ -5895,17 +5902,18 @@ document in brackets at the end of an entry is the one that raised it.
   `VerifiedUserChangedIdentity` for exactly these people *[source]*
   (`share_strategy.rs`). So the request cannot go out
   *[inferred from the source, not tried]*, nor can this account answer
-  one of theirs. Under the two other values of `encryption.send_to` it
-  goes out. The ways: (a) say so at the button, and have the user go on
-  without the verification first and verify then; (b) take the
-  verification back as the request is made, and let kyubi itself hold
-  the room back until the verification is through or the user goes on
-  without, which has to be stored; (c) take it back as the request is
-  made and hold nothing back meanwhile, which drops the protection of
-  D871 if the verification is never finished; (d) have matrix-sdk let
-  the events of a verification through. *Recommendation:* (a) now, since
-  it says what happens, and (b) if it proves a nuisance. A test against
-  the test homeserver settles first whether the request fails as read.
+  one of theirs. Under the two other values of
+  `security.encryption.send_to` it goes out. The ways: (a) say so at the
+  button, and have the user go on without the verification first and
+  verify then; (b) take the verification back as the request is made,
+  and let kyubi itself hold the room back until the verification is
+  through or the user goes on without, which has to be stored; (c) take
+  it back as the request is made and hold nothing back meanwhile, which
+  drops the protection of D871 if the verification is never finished;
+  (d) have matrix-sdk let the events of a verification through.
+  *Recommendation:* (a) now, since it says what happens, and (b) if it
+  proves a nuisance. A test against the test homeserver settles first
+  whether the request fails as read.
   *Decided by recommendation, 2026-12-25, open to change:* (b)
   ([D873](architecture.md#decision-records)). (a) would make the way
   that protects the user the one that first drops the protection.
@@ -5915,7 +5923,7 @@ document in brackets at the end of an entry is the one that raised it.
   component 158, [D900](architecture.md#decision-records).) "Don't ask
   again" can set a browser for one account. If that account connects
   directly then, the panel warns of nothing. When the account is moved
-  to Tor later (D541), or `network.require_tor` is turned on, D900 lets
+  to Tor later (D541), or `network.tor.required` is turned on, D900 lets
   the choice count, since it was made for that account: a click opens
   the site in that browser outside Tor, and the user was never told.
   Built so, and changed if answered otherwise: (a) the choice counts.
@@ -5928,8 +5936,8 @@ document in brackets at the end of an entry is the one that raised it.
   core needs no change for it: the shell says `own` only while it holds.
   [verification.md, Which browser a link opens in] *Settled as proposed,
   2026-12-25, by [D902](architecture.md#decision-records):* (b), with
-  the consent as a setting of its own, `links.leave_unasked`, which the
-  core is given in place of `own`.
+  the consent as a setting of its own, `general.links.leave_unasked`,
+  which the core is given in place of `own`.
 
 - **Q1191. Does a browser chosen for an account count while its
   connection is not known?** (Raised 2026-12-25 by the same work.) The
@@ -6408,7 +6416,7 @@ document in brackets at the end of an entry is the one that raised it.
   reader is serde-saphyr with YAML 1.2 Core booleans: bare `on`, `off`,
   `yes` and `no` are strings. Reader and editor agreement no longer
   matters and was not tested systematically. What follows for the
-  manifest and for `settings.new_file_format` is Q118.
+  manifest and for `advanced.files.new_file_format` is Q118.
   *Revised by the owner, 2026-12-01 (D40):* the failures change
   formatting, not meaning, so YAML is editable after all, under a weaker
   guarantee that its own property test checks.
@@ -6430,9 +6438,10 @@ document in brackets at the end of an entry is the one that raised it.
   still decrypt after sender-data recalculation? An integration test
   settles it. *Restated under D46, 2026-12-02:* no session is imported,
   so the question as asked does not arise. What remains is how pooled
-  results meet the requesting account's `encryption.receive_from`:
-  `Room::decrypt_event` applies the decrypting account's requirement, so
-  kyubi applies the requesting account's in the core (KS-22,
+  results meet the requesting account's
+  `security.encryption.receive_from`: `Room::decrypt_event` applies the
+  decrypting account's requirement, so kyubi applies the requesting
+  account's in the core (KS-22,
   [accounts-and-crypto.md](accounts-and-crypto.md#strict-trust-for-pooled-results-q10)).
   Still open: confirm against a server that a `cross-signed` account
   hides a pooled result from a legacy or unsigned sender that an
@@ -7859,9 +7868,9 @@ document in brackets at the end of an entry is the one that raised it.
   gpui-component 0.11 reads the OS high-contrast setting. Read it in
   kyubi per platform, get it added upstream, or keep high contrast as a
   user-chosen theme only? Since 2026-12-22 the user can choose it
-  (`appearance.contrast`, D400); a third value, `system`, would read the
-  OS setting. *Answered 2026-12-22:* kyubi reads it itself on each
-  platform and follows it by default
+  (`appearance.colours.contrast`, D400); a third value, `system`, would
+  read the OS setting. *Answered 2026-12-22:* kyubi reads it itself on
+  each platform and follows it by default
   ([D401](architecture.md#decision-records)). GPUI 0.3.0 and
   gpui-component 1.0.0 do not read it either. [ui-and-keyboard.md]
 
@@ -7900,11 +7909,11 @@ document in brackets at the end of an entry is the one that raised it.
   `livekit-client-fields`). [research/privacy-third-party-egress.md]
 
 - **Q123. MSC4268 bundles under exclude-insecure-devices.** With
-  `encryption.receive_from` at its default `cross-signed-or-legacy`, an
-  invitee drops an MSC4268 bundle from an inviter whose identity it has
-  not fetched. matrix-sdk-crypto 0.20.0 checks the bundle's sender
-  device against the trust requirement like any to-device event other
-  than room keys and verification
+  `security.encryption.receive_from` at its default
+  `cross-signed-or-legacy`, an invitee drops an MSC4268 bundle from an
+  inviter whose identity it has not fetched. matrix-sdk-crypto 0.20.0
+  checks the bundle's sender device against the trust requirement like
+  any to-device event other than room keys and verification
   (`is_from_verified_device_or_allowed_type`, `olm/account.rs`). The
   device in its `sender_device_keys` cannot be shown cross-signed
   without the inviter's identity, so the event fails with
@@ -7920,11 +7929,12 @@ document in brackets at the end of an entry is the one that raised it.
   fetched, as `m.room_key` already defers its check? Or should the
   invitee fetch an inviter's identity when an invite arrives and keep
   the event until it can check it? Until then the invite dialog cannot
-  promise history. *Since D135 (2026-12-21)* `encryption.receive_from`
-  defaults to `any-device`, under which the check above lets the bundle
-  in (read in `olm/account.rs`, not tested); the question stands for an
-  account set to `cross-signed-or-legacy` or `cross-signed` (upstream
-  wait `sdk-history-bundle`; matrix-sdk-crypto 0.21.0 is the same, and
+  promise history. *Since D135 (2026-12-21)*
+  `security.encryption.receive_from` defaults to `any-device`, under
+  which the check above lets the bundle in (read in `olm/account.rs`,
+  not tested); the question stands for an account set to
+  `cross-signed-or-legacy` or `cross-signed` (upstream wait
+  `sdk-history-bundle`; matrix-sdk-crypto 0.21.0 is the same, and
   matrix-rust-sdk's issue 5770 describes it, open since 2025-10-10, read
   2026-12-23). [accounts-and-crypto.md, Route 1]
 

@@ -81,16 +81,17 @@ checks (D25), are in
 - `just md-check` runs `rumdl check .` and enforces the 22,000-byte cap
   on [AGENTS.md](../AGENTS.md).
 - `just lint` (D83) runs what builds nothing: `md-check`,
-  `skills-check`, `agents-check`, `reuse`, `upstream-lint`,
-  `locks-check` (the `Cargo.lock` of each of the four workspaces, which
-  asks the index and downloads no crate), `fmt-check-changed` (the
-  format check narrowed to the Rust files changed since the merge base
-  with `origin/master`: `cargo fmt --check` on each changed crate
-  formatted as Rust, verusfmt on each changed file of `kyubi-core` and
-  `kyubi-socks`; the whole `fmt-check` when a formatter setting, the
-  toolchain, a workspace manifest or the justfile changed) and
-  `api-check` (`scripts/verus-api-check.py`, D75). Use it while
-  iterating.
+  `skills-check`, `agents-check`, `reuse`, `setting-keys-check` (no
+  former key of a setting is used, D1191; `just setting-keys` renames
+  them), `upstream-lint`, `locks-check` (the `Cargo.lock` of each of the
+  four workspaces, which asks the index and downloads no crate),
+  `fmt-check-changed` (the format check narrowed to the Rust files
+  changed since the merge base with `origin/master`: `cargo fmt --check`
+  on each changed crate formatted as Rust, verusfmt on each changed file
+  of `kyubi-core` and `kyubi-socks`; the whole `fmt-check` when a
+  formatter setting, the toolchain, a workspace manifest or the justfile
+  changed) and `api-check` (`scripts/verus-api-check.py`, D75). Use it
+  while iterating.
 - `just check` (D83; on CI since D93) runs `just lint`, then only the
   cargo stages that the branch's changes can affect, as
   `scripts/check-plan.py` chooses them against the merge base of `HEAD`

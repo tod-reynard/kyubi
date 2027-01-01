@@ -634,7 +634,7 @@ fn a_hidden_command_says_that_it_went(cx: &mut TestAppContext) {
     assert_eq!(w.text(), "");
 }
 
-/// `composer.confirm_send` asks before a command as before a message, and in
+/// `writing.composer.confirm_send` asks before a command as before a message, and in
 /// a thread whose root another account's keys decrypted that is asked first.
 #[gpui::test]
 fn a_command_waits_for_its_confirmations(cx: &mut TestAppContext) {
@@ -707,7 +707,12 @@ fn a_command_goes_where_a_message_may(cx: &mut TestAppContext) {
     );
     assert_eq!(w.text(), "/wipe");
 
-    let values = || RoomSettingValues(vec![("composer.read_only".to_owned(), Some(true.into()))]);
+    let values = || {
+        RoomSettingValues(vec![(
+            "writing.composer.read_only".to_owned(),
+            Some(true.into()),
+        )])
+    };
     w.event(AccountEvent::RoomSettings {
         room: ROOM,
         values: values(),

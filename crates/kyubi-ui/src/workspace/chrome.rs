@@ -93,7 +93,7 @@ fn bar_is_crowded(
 }
 /// The height of a tab bar.
 pub(super) const TAB_BAR: f32 = 32.;
-/// How much of a group `appearance.focus_mark` dims is its veil (D493).
+/// How much of a group `interface.panels.focus_mark` dims is its veil (D493).
 const VEIL: f32 = 0.35;
 /// How opaque the button of a jump that leads nowhere is (D494).
 const NOWHERE: f32 = 0.4;
@@ -1470,7 +1470,7 @@ impl Workspace {
     /// The colour of a group's frame, as the core decides it (UC-12, D117,
     /// D120): for the focused one of a split centre, the colour of the room
     /// its `active` panel shows, or the theme's accent where it shows none,
-    /// or the accent or the text as `appearance.focus_mark` says, mixed
+    /// or the accent or the text as `interface.panels.focus_mark` says, mixed
     /// into the theme's ordinary border ([`quiet_frame`], D141); nothing for
     /// a lone centre group or a group in a dock, which in a see-through
     /// window is the panel's own ground.
@@ -1499,7 +1499,7 @@ impl Workspace {
     }
 
     /// Whether the focused panel can have a frame: the centre is split, and
-    /// `appearance.focus_mark` draws one there.
+    /// `interface.panels.focus_mark` draws one there.
     pub(super) fn can_frame(&self) -> bool {
         use kyubi_settings::groups::FocusMark as Mark;
         let draws = match self.focus_mark {
@@ -1510,7 +1510,7 @@ impl Workspace {
     }
 
     /// How the core has tab group `id` drawn, whose active tab shows the
-    /// room of seed `room`, by `appearance.focus_mark` (D117, D493, D414).
+    /// room of seed `room`, by `interface.panels.focus_mark` (D117, D493, D414).
     fn group_look(&self, id: NodeId, room: Option<u64>) -> Frame {
         let mark = match self.focus_mark {
             kyubi_settings::groups::FocusMark::Room => FocusMark::Room,
@@ -1528,7 +1528,7 @@ impl Workspace {
         )
     }
 
-    /// The veil over tab group `id` where `appearance.focus_mark` dims it:
+    /// The veil over tab group `id` where `interface.panels.focus_mark` dims it:
     /// the panels' own background, so that what is under it loses strength
     /// evenly, in a high-contrast theme too (D414). It takes no press, and a
     /// screen reader does not meet it.

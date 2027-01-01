@@ -47,7 +47,7 @@ type Held = Arc<Mutex<Vec<oneshot::Sender<Result<(), SendError>>>>>;
 enum Answer {
     /// It is sent.
     Sent,
-    /// Its account is asked about first (`composer.confirm_send`).
+    /// Its account is asked about first (`writing.composer.confirm_send`).
     Asks,
     /// Not until the test does.
     Later,
@@ -372,7 +372,7 @@ fn the_keys_show_a_threads_emoji(cx: &mut TestAppContext) {
     assert_eq!(t.selected(), Some(2), "the selection stays");
 }
 
-/// Where `composer.confirm_send` asks which account sends, the panel does,
+/// Where `writing.composer.confirm_send` asks which account sends, the panel does,
 /// and the reaction goes out once the user says so. What comes meanwhile is
 /// refused, and what is cancelled is not sent.
 #[gpui::test]

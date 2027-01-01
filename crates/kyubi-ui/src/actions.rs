@@ -215,7 +215,7 @@ pub mod appearance {
     }
 
     /// Use the light theme, the dark one or the operating system's, by
-    /// saving `appearance.mode` in the settings file of the window's profile.
+    /// saving `appearance.colours.mode` in the settings file of the window's profile.
     #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = appearance)]
     pub struct SetMode {
@@ -237,7 +237,7 @@ pub mod appearance {
 
     /// Use the high-contrast themes, the ordinary ones, or those the
     /// operating system asks for, light or dark as
-    /// before, by saving `appearance.contrast` in the settings file of the
+    /// before, by saving `appearance.colours.contrast` in the settings file of the
     /// window's profile.
     #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = appearance)]
@@ -247,7 +247,7 @@ pub mod appearance {
     }
 
     /// Use a theme, one that comes with Kyubi or one of your own, by saving
-    /// `appearance.theme` in the settings file of the window's profile.
+    /// `appearance.colours.theme` in the settings file of the window's profile.
     #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = appearance)]
     pub struct SelectTheme {

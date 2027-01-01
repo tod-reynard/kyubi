@@ -14,9 +14,12 @@ fn shape(key: &str) -> Shape {
 
 #[test]
 fn a_setting_has_the_form_of_its_type() {
-    assert_eq!(shape("timeline.show_membership_events"), Shape::Toggle);
     assert_eq!(
-        shape("privacy.attachments.jpeg_quality"),
+        shape("messages.timeline.show_membership_events"),
+        Shape::Toggle
+    );
+    assert_eq!(
+        shape("writing.images.jpeg_quality"),
         Shape::Number {
             min: Some(1),
             max: Some(100),
@@ -31,15 +34,15 @@ fn a_setting_has_the_form_of_its_type() {
             auto: true,
         }
     );
-    assert_eq!(shape("log.filter"), Shape::Text);
-    assert_eq!(shape("accounts.marker_tag"), Shape::Text);
-    assert_eq!(shape("composer.spellcheck.languages"), Shape::Words);
-    let Shape::Table(looks) = shape("timeline.event_visibility") else {
+    assert_eq!(shape("advanced.logs.filter"), Shape::Text);
+    assert_eq!(shape("accounts.names.tag"), Shape::Text);
+    assert_eq!(shape("writing.spelling.languages"), Shape::Words);
+    let Shape::Table(looks) = shape("messages.timeline.event_visibility") else {
         panic!("a table");
     };
     let labels: Vec<_> = looks.iter().map(|c| c.label.as_str()).collect();
     assert_eq!(labels, ["Shown", "Collapsed", "Hidden"]);
-    let Shape::Set(days) = shape("notifications.quiet_days") else {
+    let Shape::Set(days) = shape("notifications.quiet.days") else {
         panic!("a set");
     };
     let labels: Vec<_> = days.iter().map(|c| c.label.as_str()).collect();
@@ -49,7 +52,7 @@ fn a_setting_has_the_form_of_its_type() {
 
 #[test]
 fn a_choice_lists_every_value_with_what_it_does() {
-    let Shape::Choice(choices) = shape("composer.send_key") else {
+    let Shape::Choice(choices) = shape("writing.composer.send_key") else {
         panic!("a choice");
     };
     let found: Vec<_> = choices
@@ -77,7 +80,7 @@ fn a_choice_lists_every_value_with_what_it_does() {
 /// back as it was. One that cannot be shown so is shown as JSON.
 #[test]
 fn a_table_reads_back() {
-    let table = shape("timeline.event_visibility");
+    let table = shape("messages.timeline.event_visibility");
     let value = serde_json::json!({"com.example.a": "hidden", "m.room.topic": "shown"});
     let text = table.edit_text(&value);
     assert_eq!(text, "com.example.a = hidden, m.room.topic = shown");
@@ -98,7 +101,7 @@ fn a_table_reads_back() {
 /// others. Choices with an order of their own, such as levels, keep it.
 #[test]
 fn named_sets_are_listed_by_name() {
-    for key in ["appearance.emoji", "keymap.preset"] {
+    for key in ["appearance.icons.emoji", "controls.keyboard.preset"] {
         let Shape::Choice(choices) = shape(key) else {
             panic!("{key}: a choice");
         };

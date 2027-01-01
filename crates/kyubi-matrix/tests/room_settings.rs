@@ -458,7 +458,7 @@ async fn next_report(
         loop {
             let event = events.recv().await.expect("the actor runs");
             if let AccountEvent::SpaceSettings { key, values } = event {
-                assert_eq!(key, "navigator.sort");
+                assert_eq!(key, "interface.navigator.sort");
                 return values;
             }
         }
@@ -530,7 +530,7 @@ async fn a_space_s_settings_are_reported_before_a_change_is_answered() {
         .await
         .expect("the actor starts");
     let watch = Command::WatchSpaceSetting {
-        key: "navigator.sort".to_owned(),
+        key: "interface.navigator.sort".to_owned(),
     };
     handle.command(watch).expect("the actor runs");
     let (space, before) = loop {

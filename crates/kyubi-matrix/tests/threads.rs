@@ -1526,7 +1526,7 @@ async fn reopen(between: Option<JoinedRoomBuilder>) {
 }
 
 /// What a thread's receipt is under a settings route that answers
-/// `privacy.receipts.send` as `public` says from the lookup's room and
+/// `privacy.activity.read_receipts` as `public` says from the lookup's room and
 /// whether it is for a thread: the receipt's type and the thread it names.
 async fn thread_receipt(
     public: impl Fn(Option<&RoomId>, bool) -> bool + Send + 'static,
@@ -1581,7 +1581,7 @@ async fn thread_receipt(
                 .iter()
                 .map(|k| match k.as_str() {
                     READ_ONLY => Some(json!(false)),
-                    "privacy.receipts.send" => {
+                    "privacy.activity.read_receipts" => {
                         Some(json!(if value { "public" } else { "private" }))
                     }
                     _ => None,
@@ -1622,7 +1622,7 @@ async fn thread_receipt(
     one
 }
 
-/// A thread marked read follows `privacy.receipts.send` as it resolves
+/// A thread marked read follows `privacy.activity.read_receipts` as it resolves
 /// for the thread's own room (D54; audit finding S-1, bug B260): a room set
 /// to private receipts gets a private one where the account's value is
 /// public, and the other way round.
@@ -1645,7 +1645,7 @@ async fn marking_a_thread_read_follows_a_thread_block() {
 }
 
 /// B98: a receipt for a thread is public, private or not sent as the room's
-/// own `privacy.receipts.send` says, and not sent when it cannot be read
+/// own `privacy.activity.read_receipts` says, and not sent when it cannot be read
 /// (D522). In a read-only room, or one that cannot be told, it is private
 /// at most (WA-2, WA-3).
 #[tokio::test(flavor = "multi_thread")]
@@ -1715,7 +1715,7 @@ async fn a_threads_receipt_follows_the_rooms_setting() {
                     assert!(lookup.room_id.is_some(), "asked for the room");
                     let answers = lookup.keys.iter().map(|key| match key.as_str() {
                         READ_ONLY => read_only.clone(),
-                        "privacy.receipts.send" => answer.clone(),
+                        "privacy.activity.read_receipts" => answer.clone(),
                         _ => None,
                     });
                     let _gone = lookup.reply.send(answers.collect());

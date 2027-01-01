@@ -23,13 +23,13 @@ use kyubi_settings::{MergeKind, Scope, SettingMeta, Tag};
 
 /// The setting that the dashboard lists as a finding of its own: that the
 /// key pool is on is its default (D46).
-pub(super) const POOL: &str = "key_pool.enabled";
+pub(super) const POOL: &str = "security.key_pool.enabled";
 
 /// The setting that says an account is only to be seen through a VPN (D982).
-pub(super) const EXPECTS_VPN: &str = "privacy.expect_vpn";
+pub(super) const EXPECTS_VPN: &str = "network.connections.expect_vpn";
 
 /// The setting beside which the passphrase is set and taken away (D985).
-pub(super) const KEY_STORAGE: &str = "privacy.at_rest.key_storage";
+pub(super) const KEY_STORAGE: &str = "security.lock.key_storage";
 
 /// One setting, as the accounts have it.
 pub(super) struct Posture {
@@ -296,8 +296,8 @@ mod tests {
     use super::super::stage_tests::Config;
     use super::{Posture, Postures, read, restore};
 
-    const KEY: &str = "privacy.typing.send";
-    const LOOSE: &str = r#"{ "privacy.typing.send": true }"#;
+    const KEY: &str = "privacy.activity.typing_notices";
+    const LOOSE: &str = r#"{ "privacy.activity.typing_notices": true }"#;
     const ACCTS: [&str; 2] = [
         "acct-00000000-0000-4000-8000-000000000001",
         "acct-00000000-0000-4000-8000-000000000002",
@@ -339,7 +339,7 @@ mod tests {
         assert_eq!(loose(&settings, &accts), [false, false]);
         assert_eq!(config.read("settings.jsonc"), LOOSE);
         let own = config.read("profiles/default/settings.jsonc");
-        assert!(own.contains("privacy.typing.send"), "{own}");
+        assert!(own.contains("privacy.activity.typing_notices"), "{own}");
     }
 
     #[test]
@@ -355,12 +355,13 @@ mod tests {
 
     #[test]
     fn a_room_that_keeps_another_value_is_not_reset() {
-        let plain = r#"{ "rooms": { "!b:example.org": { "privacy.typing.send": true } } }"#;
+        let plain =
+            r#"{ "rooms": { "!b:example.org": { "privacy.activity.typing_notices": true } } }"#;
         let own = format!("accounts/{}/settings.jsonc", ACCTS[0]);
         let (_config, mut settings, accts) = settings(&[(&own, plain)]);
         let sealed = r#"{ "rooms": {
-            "!a:example.org": { "privacy.typing.send": true },
-            "!b:example.org": { "privacy.typing.send": true }
+            "!a:example.org": { "privacy.activity.typing_notices": true },
+            "!b:example.org": { "privacy.activity.typing_notices": true }
         } }"#;
         let text = RoomsText::Text(sealed.to_owned());
         settings.set_rooms(&accts[0], text).expect("taken");

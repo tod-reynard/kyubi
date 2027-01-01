@@ -305,11 +305,13 @@ fn the_settings_choose_the_badge_and_the_profiles(cx: &mut TestAppContext) {
     two.rooms(&work, 0, &[three]);
     assert_eq!(two.total(), 3);
     for (style, badge) in [("dot", "dot"), ("off", "none"), ("number", "number")] {
-        two.settings(&format!(r#"{{ "notifications.badge": "{style}" }}"#));
+        two.settings(&format!(
+            r#"{{ "notifications.taskbar.badge": "{style}" }}"#
+        ));
         assert_eq!(two.icon().badge, badge);
         assert_eq!(two.total(), 3);
     }
-    two.settings(r#"{ "notifications.badge_profiles": "shown" }"#);
+    two.settings(r#"{ "notifications.taskbar.badge_profiles": "shown" }"#);
     assert_eq!(two.total(), 2);
     show(&two.stage, two.cx, "default");
     assert_eq!(two.total(), 1);
@@ -393,10 +395,10 @@ fn the_icon_flashes_for_a_notification_until_kyubi_is_opened(cx: &mut TestAppCon
     two.rooms(&work, 0, &[|_| {}]);
     assert_eq!(two.flash(), (false, 3), "read on another device");
 
-    two.settings(r#"{ "notifications.flash": "off" }"#);
+    two.settings(r#"{ "notifications.taskbar.flash": "off" }"#);
     two.arrives(&work, 0, 5);
     assert_eq!(two.flash(), (false, 3));
-    two.settings(r#"{ "notifications.flash": "until-opened" }"#);
+    two.settings(r#"{ "notifications.taskbar.flash": "until-opened" }"#);
     two.arrives(&work, 0, 6);
     assert_eq!(two.flash(), (true, 4));
 }
@@ -426,9 +428,9 @@ fn the_desktop_is_told_unless_the_session_withholds_it(cx: &mut TestAppContext) 
     assert_eq!(told.take(), [(2, false)]);
     two.arrives(&work, 0, 1);
     assert_eq!(told.take(), [(2, true)]);
-    two.settings(r#"{ "notifications.badge": "dot" }"#);
+    two.settings(r#"{ "notifications.taskbar.badge": "dot" }"#);
     assert_eq!(told.take(), [(2, true)]);
-    two.settings(r#"{ "notifications.badge": "off" }"#);
+    two.settings(r#"{ "notifications.taskbar.badge": "off" }"#);
     assert_eq!(told.take(), [(0, true)]);
     two.activate();
     assert_eq!(told.take(), [(0, false)]);

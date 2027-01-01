@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Appearance resolution: which theme mode kyubi shows, from the
-//! `appearance.mode` setting and the appearance the operating system reports;
-//! whether it uses the high-contrast themes, from the `appearance.contrast`
+//! `appearance.colours.mode` setting and the appearance the operating system reports;
+//! whether it uses the high-contrast themes, from the `appearance.colours.contrast`
 //! setting and what the operating system says of contrast; how the row the
 //! keys are on and a focused text field are marked; and the next interface
 //! zoom, from the zoom in force and a step.
@@ -17,7 +17,7 @@
 //! [`field_outlined`] for the text field that has the focus.
 //!
 //! Component 74, properties ZM-1 to ZM-6 (D170). The shell reads
-//! `appearance.zoom`, calls [`zoom_after`] for a zoom action and writes the
+//! `appearance.size.zoom`, calls [`zoom_after`] for a zoom action and writes the
 //! answer to the profile's settings file.
 use vstd::prelude::*;
 
@@ -36,7 +36,7 @@ pub closed spec fn spec_resolve(mode: AppearanceMode, os: OsAppearance) -> Theme
     }
 }
 
-/// The `appearance.mode` setting.
+/// The `appearance.colours.mode` setting.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum AppearanceMode {
     /// Follow the operating system's appearance.
@@ -121,7 +121,7 @@ pub closed spec fn spec_use_high_contrast(contrast: ContrastSetting, os: OsContr
     contrast is High || (contrast is System && os is High)
 }
 
-/// The `appearance.contrast` setting.
+/// The `appearance.colours.contrast` setting.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ContrastSetting {
     /// Follow the operating system's high-contrast setting.
@@ -269,11 +269,11 @@ pub closed spec fn spec_is_zoom_level(zoom: u32) -> bool {
 }
 
 /// The least interface zoom, in percent: the lower bound of the
-/// `appearance.zoom` setting and the lowest level.
+/// `appearance.size.zoom` setting and the lowest level.
 pub const ZOOM_MIN: u32 = 50;
 
 /// The greatest interface zoom, in percent: the upper bound of the
-/// `appearance.zoom` setting and the highest level.
+/// `appearance.size.zoom` setting and the highest level.
 pub const ZOOM_MAX: u32 = 300;
 
 /// The interface zoom where nothing sets one, in percent, and the answer of

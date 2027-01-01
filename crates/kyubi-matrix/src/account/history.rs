@@ -83,11 +83,11 @@ use crate::storage::book::AccountBook;
 use crate::storage::keys::random_seed;
 
 /// The setting of how far back a room is fetched.
-const HISTORY: &str = "search.history";
+const HISTORY: &str = "messages.search.history";
 /// The setting of how long messages are kept.
-const DELETE_AFTER: &str = "search.delete_after";
+const DELETE_AFTER: &str = "messages.search.delete_after";
 /// The setting of how much the indexes of a profile may take, in megabytes.
-const MAX_DISK: &str = "search.max_disk";
+const MAX_DISK: &str = "messages.search.max_disk";
 
 /// How long one request may take. A homeserver that has to ask others for
 /// what it lacks can need most of a minute.
@@ -282,7 +282,7 @@ pub enum HistoryCommand {
     Pause,
     /// Go on after a pause, or after a cancel whose setting was not saved.
     GoOn,
-    /// Give up all that is missing now. The account's own `search.history`
+    /// Give up all that is missing now. The account's own `messages.search.history`
     /// is set to `arriving` by whoever sends this, before or after. Until it
     /// is read as another than it was, or the user has it go on, nothing is
     /// fetched, over restarts too.
@@ -303,7 +303,7 @@ pub enum HistoryStands {
     Paused,
     /// The account has no connection.
     Offline,
-    /// The space that `search.max_disk` allows is used up.
+    /// The space that `messages.search.max_disk` allows is used up.
     Full,
     /// All that was wanted and has space is there. Older messages were deleted
     /// to make room, or would be.

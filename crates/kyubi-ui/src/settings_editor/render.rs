@@ -61,7 +61,7 @@ const TAB_LINE: f32 = 29.;
 const TAB_LINES: f32 = 4.;
 
 /// The section whose heading has what protects Kyubi on this computer.
-const SECURITY: &str = "privacy.at_rest";
+const SECURITY: &str = "security.lock";
 /// What that says without a passphrase. The privacy dashboard has the same
 /// words.
 const UNPROTECTED: &str = "Kyubi has no passphrase of its own. The keys of your accounts are in the system's keyring, where other programs you run may be able to read them.";
@@ -97,7 +97,7 @@ pub struct Drawing {
     /// Whether Kyubi has a passphrase, `None` where it can have none.
     passphrase: Option<bool>,
     t: Tokens,
-    /// What the row of `links.browsers` lists.
+    /// What the row of `general.links.browsers` lists.
     browsers: Vec<Arranged>,
 }
 
@@ -119,7 +119,7 @@ pub struct TabView {
 /// that is not in it.
 fn known_names(key: &str) -> (&'static [ChangeKind], Option<&'static str>) {
     match key {
-        "timeline.event_visibility" => (&CHANGE_KINDS, Some("collapsed")),
+        "messages.timeline.event_visibility" => (&CHANGE_KINDS, Some("collapsed")),
         _ => (&[], None),
     }
 }
@@ -185,7 +185,7 @@ pub struct Asked {
     pub gone: Option<&'static str>,
     /// What each account of the profile is called, by its name in a row.
     pub names: Vec<(String, Text)>,
-    /// The browsers that the row of `links.browsers` lists.
+    /// The browsers that the row of `general.links.browsers` lists.
     pub(crate) browsers: Vec<Arranged>,
 }
 
@@ -1047,7 +1047,7 @@ impl Drawing {
                 .child(icon(Icon::Reset, 13.).text_color(t.text_muted))
         });
         // The way in for the mouse (D889).
-        let editor = (row.key == "appearance.theme").then(|| {
+        let editor = (row.key == "appearance.colours.theme").then(|| {
             let id = format!("{id}.edit");
             div()
                 .id(SharedString::from(id.clone()))

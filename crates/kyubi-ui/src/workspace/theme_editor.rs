@@ -1316,7 +1316,7 @@ impl Workspace {
                 if wanted.takes_from_another(key) {
                     key
                 } else {
-                    "appearance.theme"
+                    "appearance.colours.theme"
                 }
             })
             .collect();
@@ -1357,7 +1357,7 @@ impl Workspace {
                 built_in.name
             )
         } else {
-            let mut look = vec![("appearance.theme", Some(KYUBI))];
+            let mut look = vec![("appearance.colours.theme", Some(KYUBI))];
             look.retain(|_| wanted.appearance.theme.as_str() == id);
             look.extend(wanted.taken_from(&id).map(|key| (key, None)));
             self.save_look(&look, "", window, cx);

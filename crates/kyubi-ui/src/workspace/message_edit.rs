@@ -15,7 +15,7 @@
 //!
 //! Deleting asks first, in a dialog that names the account the redaction
 //! goes out as. So the send-as check needs no second question
-//! (`composer.confirm_send`), and for a row another account's key
+//! (`writing.composer.confirm_send`), and for a row another account's key
 //! decrypted the dialog carries that warning (KS-24, D46).
 
 use std::collections::HashMap;
@@ -872,7 +872,7 @@ impl Workspace {
     }
 
     /// Carries out the actor's answer to edit `number`: ends the edit once
-    /// it is queued, keeps it for the confirmation `composer.confirm_send`
+    /// it is queued, keeps it for the confirmation `writing.composer.confirm_send`
     /// asks for, and otherwise says why it failed, with the edit still open.
     /// An edit cancelled meanwhile asks for nothing more.
     fn edit_answered(

@@ -1577,7 +1577,7 @@ fn attachment_settings(refuses: &Arc<Mutex<Refuses>>) -> RoomSettingsLookups {
             };
             let value = |key: &str| {
                 Some(match key {
-                    "composer.confirm_send" => json!("never"),
+                    "writing.composer.confirm_send" => json!("never"),
                     attachments::STRIP => json!(true),
                     READ_ONLY | KEEP_OUT | attachments::ORIGINAL_QUALITY => json!(false),
                     attachments::FILENAME_MODE => json!("neutral"),
@@ -1836,7 +1836,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
 }
 
 /// A started actor asks the gate of read-only rooms before it carries a
-/// command out (D350): while `composer.read_only` is on, a message and a
+/// command out (D350): while `writing.composer.read_only` is on, a message and a
 /// reaction are answered with the reason and no request writes in the room.
 /// Turned off, the same commands reach the homeserver.
 #[tokio::test(flavor = "multi_thread")]
@@ -1855,8 +1855,8 @@ async fn a_read_only_account_s_actor_sends_nothing() {
                 .iter()
                 .map(|k| match k.as_str() {
                     READ_ONLY => Some(json!(read_only)),
-                    "composer.confirm_send" => Some(json!("never")),
-                    "composer.markdown" => Some(json!(true)),
+                    "writing.composer.confirm_send" => Some(json!("never")),
+                    "writing.composer.markdown" => Some(json!(true)),
                     _ => None,
                 })
                 .collect();
@@ -2077,8 +2077,8 @@ async fn the_reactions_an_account_sends_are_counted() {
                 account
             };
             let answers = lookup.keys.iter().map(|key| match key.as_str() {
-                "timeline.most_used_reactions" => Some(json!(most)),
-                "composer.confirm_send" => Some(json!("never")),
+                "messages.reactions.most_used" => Some(json!(most)),
+                "writing.composer.confirm_send" => Some(json!("never")),
                 READ_ONLY => Some(json!(false)),
                 _ => None,
             });
@@ -2169,7 +2169,7 @@ async fn a_start_deletes_the_counts_that_are_off() {
                 };
                 let answers = lookup.keys.iter().map(|key| {
                     let most = most.map(|most: u64| json!(most));
-                    most.filter(|_| key == "timeline.most_used_reactions")
+                    most.filter(|_| key == "messages.reactions.most_used")
                 });
                 let _answered = lookup.reply.send(answers.collect());
             }
@@ -2194,7 +2194,7 @@ async fn a_start_deletes_the_counts_that_are_off() {
     }
 }
 
-/// A started actor reads `broadcast.keep_out` again before each message to
+/// A started actor reads `writing.several_rooms.keep_out` again before each message to
 /// several rooms (D237): one the picker was told is open refuses once the
 /// setting is on or cannot be read, in a thread as in the room, by the
 /// room's own value and not the thread's. A message to that room alone goes.
@@ -2217,8 +2217,8 @@ async fn a_room_kept_out_takes_only_messages_of_its_own() {
                     KEEP_OUT if lookup.facts.thread => Some(json!(room != Some(true))),
                     KEEP_OUT => room.map(|on| json!(on)),
                     READ_ONLY => Some(json!(false)),
-                    "composer.confirm_send" => Some(json!("never")),
-                    "composer.markdown" => Some(json!(true)),
+                    "writing.composer.confirm_send" => Some(json!("never")),
+                    "writing.composer.markdown" => Some(json!(true)),
                     _ => None,
                 })
                 .collect();

@@ -386,7 +386,7 @@ fn without_tor_browser_nothing_is_marked(cx: &mut TestAppContext) {
     assert_eq!(t.browsers.opened()[0], page(false));
 }
 
-/// `network.require_tor` counts as Tor, and a policy that is not known does
+/// `network.tor.required` counts as Tor, and a policy that is not known does
 /// too, in words of its own; a proxy has a warning of its own.
 #[gpui::test]
 fn each_connection_has_its_warning(cx: &mut TestAppContext) {

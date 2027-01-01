@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! View tests of the commands that put a face behind the message, which are
-//! offered only where `composer.silly_commands` is on (D469).
+//! offered only where `writing.composer.silly_commands` is on (D469).
 
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{AccountInfo, Options, Settings};
@@ -33,7 +33,7 @@ fn silly(w: &mut Window<'_>, on: bool) {
     };
     settings.set_account(&acct.to_string(), info);
     settings
-        .set_command_line("composer.silly_commands", serde_json::json!(on))
+        .set_command_line("writing.composer.silly_commands", serde_json::json!(on))
         .expect("a setting");
     w.cx.update(|_, cx| cx.set_global(SettingsGlobal(settings)));
 }

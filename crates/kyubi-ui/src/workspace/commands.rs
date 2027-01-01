@@ -42,9 +42,9 @@ use crate::theme::library::{self, KYUBI};
 use crate::views::ViewKind;
 
 /// The setting [`Workspace::set_theme_mode`] writes.
-const MODE_KEY: &str = "appearance.mode";
+const MODE_KEY: &str = "appearance.colours.mode";
 /// The setting [`Workspace::select_theme`] writes.
-const THEME_KEY: &str = "appearance.theme";
+const THEME_KEY: &str = "appearance.colours.theme";
 /// The settings that hold the user's own colours.
 const CUSTOM_KEYS: [&str; 4] = [
     "appearance.custom.light",
@@ -53,7 +53,7 @@ const CUSTOM_KEYS: [&str; 4] = [
     "appearance.custom.dark_high_contrast",
 ];
 /// The setting [`Workspace::set_contrast`] writes.
-const CONTRAST_KEY: &str = "appearance.contrast";
+const CONTRAST_KEY: &str = "appearance.colours.contrast";
 
 /// The directions a tab or a group is moved in, in the catalogue's order.
 const DIRECTIONS: [Towards; 4] = [Towards::Left, Towards::Down, Towards::Up, Towards::Right];

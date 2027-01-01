@@ -384,8 +384,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       user chose another meanwhile. While the navigator has the focus
       and new messages move the selected row out of sight, the list
       should scroll after it, as it does for the open room with
-      `navigator.follow_open_room` on. Done when the core says both and
-      a view test covers each.
+      `interface.navigator.follow_open_room` on. Done when the core says
+      both and a view test covers each.
 
 - [ ] The tests of the row a selection keeps and of the open room (NV-8
       to NV-13,
@@ -564,6 +564,14 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       only touch what is stored do not wait for the network. Done when a
       test with a slow homeserver sees a mute kept while a room opens.
 
+- [ ] Drop the former setting keys before the first release
+      ([D1191](docs/architecture.md#decision-records)). Kyubi still
+      reads the keys that settings had before 2027-01-01, for the files
+      of whoever ran it from source. Done when `RENAMED` is empty, the
+      files of that time are rewritten or their owner has been told, and
+      a test shows that a file which requires Tor by the former key
+      doesn't connect without Tor in silence.
+
 ## Design language
 
 - [ ] Draw the bundled emoji faces in colour on macOS and Linux
@@ -571,9 +579,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       gpui-pre 0.3.14, which took colour on macOS only from Apple Color
       Emoji and on Linux only from a face named `NotoColorEmoji`, so
       `kyubi_ui::emoji::platform` says bundled faces are drawn in colour
-      on Windows only, and `appearance.emoji`'s `twemoji` and `openmoji`
-      (and `noto` and `blobmoji`, D212) draw as `system` elsewhere. gpui
-      0.3.0 (D137) reads colour from the font's tables:
+      on Windows only, and `appearance.icons.emoji`'s `twemoji` and
+      `openmoji` (and `noto` and `blobmoji`, D212) draw as `system`
+      elsewhere. gpui 0.3.0 (D137) reads colour from the font's tables:
       `has_color_glyphs` in `gpui_renderer_wgpu` 0.3.0's
       `cosmic_text_system.rs` and `COLR`/`sbix` in `gpui_platform_apple`
       0.3.0's `text_system.rs` (read in the registry source, 2026-12-21;
@@ -601,8 +609,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] Decide on switchable icon themes
       ([D210](docs/architecture.md#decision-records)). The owner raised
       them on 2026-12-21 and chose Lucide as the default on 2026-12-22.
-      `appearance.emoji` switches the emoji face; icons have one set,
-      whose thickness `appearance.icon_stroke` sets
+      `appearance.icons.emoji` switches the emoji face; icons have one
+      set, whose thickness `appearance.icons.stroke` sets
       ([D600](docs/architecture.md#decision-records)). Since 2026-12-26
       a theme can bring icons of its own (D887), so a second set could
       be a bundled theme.
@@ -618,10 +626,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       [D133](docs/architecture.md#decision-records)). A view test that
       draws every sequence of Unicode's emoji test list, and every
       character a bundled text face has a glyph for, through each kind
-      of text site and each `appearance.emoji` value, and reads from the
-      shaped glyphs that a sequence with emoji presentation comes from a
-      colour face and one with text presentation from the text face.
-      Done when it runs in every `kyubi-ui` run on each OS.
+      of text site and each `appearance.icons.emoji` value, and reads
+      from the shaped glyphs that a sequence with emoji presentation
+      comes from a colour face and one with text presentation from the
+      text face. Done when it runs in every `kyubi-ui` run on each OS.
 
 - [ ] The second check of where threads open (LT-16, LT-20, LT-30 and
       LT-35 as amended for
@@ -1195,12 +1203,12 @@ What M6 built is under Done. What is left of the rules in
       `kyubi-core::wrong_account`'s specification functions (D77),
       written from
       [D350 and D351](docs/architecture.md#decision-records) and
-      exhaustive: every act under every read of `composer.read_only` in
-      `kyubi-matrix`, and every paste between three accounts of two
-      profiles under every read of `composer.paste_check` in `kyubi-ui`.
-      Done when it passes on the proved bodies, fails on the frozen
-      spec's stubs, and the row "Wrong-account guards" of that table
-      says so.
+      exhaustive: every act under every read of
+      `writing.composer.read_only` in `kyubi-matrix`, and every paste
+      between three accounts of two profiles under every read of
+      `writing.composer.paste_check` in `kyubi-ui`. Done when it passes
+      on the proved bodies, fails on the frozen spec's stubs, and the
+      row "Wrong-account guards" of that table says so.
 
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
@@ -1443,10 +1451,10 @@ What M6 built is under Done. What is left of the rules in
     shares none it only says that one is needed; it could offer to start
     it, as the profile does;
 
-  - under `encryption.send_to = verified-devices` nobody can be verified
-    in an encrypted room, since the SDK encrypts the request for
-    verified people alone. The way is to have matrix-sdk let the events
-    of a verification through (Q1160, way d);
+  - under `security.encryption.send_to = verified-devices` nobody can be
+    verified in an encrypted room, since the SDK encrypts the request
+    for verified people alone. The way is to have matrix-sdk let the
+    events of a verification through (Q1160, way d);
 
   - a message that waited in the send queue is not checked again
     ([Which strategy](docs/accounts-and-crypto.md#when-somebodys-identity-changes));
@@ -1897,12 +1905,12 @@ What M6 built is under Done. What is left of the rules in
       configuration.md's example 1 marks the profile as the winner that
       limits the value and the account as limited, and a looser value
       stays limited when a later layer tightens further
-      (`encryption.receive_from`: application `cross-signed-or-legacy`,
-      profile `any-device`, account `cross-signed`). The random
-      comparison against a reference resolver written from
-      configuration.md's prose runs since 2026-12-23
-      (`tests/random_stacks.rs`). Done when the examples pass against
-      the proved core and Q368's parts below follow its answer.
+      (`security.encryption.receive_from`: application
+      `cross-signed-or-legacy`, profile `any-device`, account
+      `cross-signed`). The random comparison against a reference
+      resolver written from configuration.md's prose runs since
+      2026-12-23 (`tests/random_stacks.rs`). Done when the examples pass
+      against the proved core and Q368's parts below follow its answer.
 
       Partly done on 2026-12-19: `fb51d0588` rewrote
       `crates/kyubi-settings/tests/resolve.rs` to configuration.md's
@@ -2313,7 +2321,7 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] Smaller findings of the one-time audit
       ([core specs, 2026-12-16](docs/audits/2026-12-16-core-specs.md)):
-  - S-4, fixed 2026-12-16: `appearance.mode` had no effect. S-8:
+  - S-4, fixed 2026-12-16: `appearance.colours.mode` had no effect. S-8:
     `pick_profile` cannot be told which window a new one was opened
     from.
   - R-4: nothing warns of a non-compliant user ID; `compliant()` has no
@@ -2322,7 +2330,7 @@ What M6 built is under Done. What is left of the rules in
     row goes. C-5: GPUI's scroll event gives the range before the
     scroll, so paging can come one event late.
   - KT-4: the palette does not rank recently run actions first. KT-10:
-    which-key ignores `keyboard.which_key_delay`.
+    which-key ignores `controls.keyboard.which_key_delay`.
   - P-5: on Windows, two equal announcements in a row are spoken once.
     P-8: a polite announcement can replace a failure before it is read.
   - G-3: `on_ready` can run before the first sync response. G-4 and
@@ -2378,20 +2386,20 @@ What M6 built is under Done. What is left of the rules in
   `hint::StartSplit`, `link::SetTarget` (`space l t`) and
   `link::ToggleFilter` (`space l f`) label the last frame's targets
   through `hint_labels`, and the overlay with the key context `HintMode`
-  hands every key-down event to `hint_narrow`. `keyboard.hint_alphabet`
-  is a registered setting, read as code points. The snapshot lists the
-  labels (`hints`), and the T1b test `hint_mode` in
-  `kyubi-e2e/tests/gui.rs` selects a row by its label.
+  hands every key-down event to `hint_narrow`.
+  `controls.keyboard.hint_alphabet` is a registered setting, read as
+  code points. The snapshot lists the labels (`hints`), and the T1b test
+  `hint_mode` in `kyubi-e2e/tests/gui.rs` selects a row by its label.
 
   *Built 2026-12-20 ([D122](docs/architecture.md#decision-records)):*
   `secondary-j` starts hint mode in every preset, text included; the
   bare `f` and `shift-f` are the vim-like preset's alone (the Vim keys'
-  since 2026-12-23, D560), and `keyboard.hint_alphabet` defaults to
-  `asdfghjklqwertyuiop`. Every element made pressable through
-  `a11y::Pressable` (`a11y.rs`) is a target: it sets the element's
-  `accessibility_id` and click handler and records its bounds and press
-  in `a11y::Pressables` during prepaint, so the space rail, the
-  navigator's accounts, space tabs, rooms, subspace folds and
+  since 2026-12-23, D560), and `controls.keyboard.hint_alphabet`
+  defaults to `asdfghjklqwertyuiop`. Every element made pressable
+  through `a11y::Pressable` (`a11y.rs`) is a target: it sets the
+  element's `accessibility_id` and click handler and records its bounds
+  and press in `a11y::Pressables` during prepaint, so the space rail,
+  the navigator's accounts, space tabs, rooms, subspace folds and
   *On screen* rows, tabs and their close buttons, the title bar's and
   panels' buttons, timeline and thread rows, reactions, links and
   spoilers (the bounds of their first run of text), members, the entries
@@ -2430,9 +2438,9 @@ What M6 built is under Done. What is left of the rules in
     only removes a link, until such a pair exists.
 
   *Built, 2026-12-13 (M6 task 14B), tested by a view test CI runs and
-  not yet run locally:* `keyboard.hint_alphabet` is read in the profile
-  of the account the focused panel is bound to (D37), or in the window's
-  for a panel bound to none (`view_tests/rebuild.rs`,
+  not yet run locally:* `controls.keyboard.hint_alphabet` is read in the
+  profile of the account the focused panel is bound to (D37), or in the
+  window's for a panel bound to none (`view_tests/rebuild.rs`,
   `hint_labels_use_the_focused_panel_s_profile`). The T1b test
   `hint_mode` ran green in CI on 2026-12-13: master b3b22853, run
   49169513615, jobs gui-linux and gui-windows, inside
@@ -2482,16 +2490,16 @@ What M6 built is under Done. What is left of the rules in
     by proof (2026-12-05)": an unread privacy setting gives the private
     receipt and no typing notice, also for an actor without settings; an
     actor without settings sends without a confirmation while a failed
-    read of `composer.confirm_send` refuses the send; the session counts
-    as confirmed when the permit is issued, before the send succeeds; a
-    command refused anyway keeps its reason over the unread setting; a
-    typing notice in the same room is turned on again without being
-    ended first; a read permit the actor did not take leaves nothing
-    noted; and whether the draft changed is one flag `kyubi-ui` reports.
-    With them, the readings made on 2026-12-07 with D70's change of
-    SA-15: the refused send is handed back and not dropped, who sent
-    which send is not read, and a send that arrives after the waiting
-    one was answered is held.
+    read of `writing.composer.confirm_send` refuses the send; the
+    session counts as confirmed when the permit is issued, before the
+    send succeeds; a command refused anyway keeps its reason over the
+    unread setting; a typing notice in the same room is turned on again
+    without being ended first; a read permit the actor did not take
+    leaves nothing noted; and whether the draft changed is one flag
+    `kyubi-ui` reports. With them, the readings made on 2026-12-07 with
+    D70's change of SA-15: the refused send is handed back and not
+    dropped, who sent which send is not read, and a send that arrives
+    after the waiting one was answered is held.
   - RL-17 and RL-18 of section 14: a banned room counts as left, and a
     space without a level for `m.space.child` is edited by its creators
     only.
@@ -2517,10 +2525,10 @@ What M6 built is under Done. What is left of the rules in
     read as `replace`, and a default that is no boolean as on.
   - the readings section 10 lists under "Where the design did not speak"
     (NT-10 to NT-15): a completed sync is read off the room list's
-    state; an absent `threads.notify` is `subscribed`; the account's
-    answer stands in for the room's where the threads module's activity
-    for a room is not known; an invite shows nothing; the title joins
-    labels with a comma and the body is "sender: text".
+    state; an absent `messages.threads.notify` is `subscribed`; the
+    account's answer stands in for the room's where the threads module's
+    activity for a room is not known; an invite shows nothing; the title
+    joins labels with a comma and the body is "sender: text".
   - [Q147](docs/open-questions.md#for-the-user): which events of an
     account's backlog may notify. Answered 2026-12-06: an event older
     than the session's start is held back too
@@ -2569,8 +2577,9 @@ What M6 built is under Done. What is left of the rules in
 - [ ] The device rename: what is left. The dialog, the permit (DN-9 to
   DN-21, asked by the dialog and the actor since 2026-12-26), the
   independent test and the live tests are built. Left:
-  - the chosen name is not kept as the account's `privacy.device_name`,
-    which nothing reads, and a login cannot take a name;
+  - the chosen name is not kept as the account's
+    `accounts.names.device`, which nothing reads, and a login cannot
+    take a name;
   - the device-names steps of an OAuth login
     ([Q12](docs/open-questions.md#settled-by-a-test-or-prototype)).
 
@@ -2581,7 +2590,7 @@ What M6 built is under Done. What is left of the rules in
   - what waits on GPUI (0.3.0 has none of it): an event when a
     notification is dismissed or expires, so that its record can be
     dropped; `ToastNotification.ExpiresOnReboot` (D62's recorded gap);
-    and an image for `notifications.images`;
+    and an image for `notifications.details.images`;
   - the total broken down by account: the counts exist (NT-18), the
     account manager does not show them;
   - an actor test that the room list sends a room again when only its
@@ -2824,11 +2833,11 @@ What M6 built is under Done. What is left of the rules in
       typed, formatted or not at all; `markdown::plain_text`, the `body`
       with `[Spoiler]` for each hidden stretch, whose property is that
       no text run under a spoiler node is named in it; and
-      `SendChecks::outgoing`'s reading of `composer.markdown`, as SA-11
-      reads `composer.confirm_send`. Found by the `shell-reviewer`
-      (2026-12-21). For the verus-specifier, then the auditor and the
-      prover. Done when the three are proved, the shell calls them, and
-      the ledger has their entry.
+      `SendChecks::outgoing`'s reading of `writing.composer.markdown`,
+      as SA-11 reads `writing.composer.confirm_send`. Found by the
+      `shell-reviewer` (2026-12-21). For the verus-specifier, then the
+      auditor and the prover. Done when the three are proved, the shell
+      calls them, and the ledger has their entry.
 
 - [ ] A quick switch for read-only rooms.
       [D350](docs/architecture.md#decision-records) is set in the
@@ -2836,8 +2845,8 @@ What M6 built is under Done. What is left of the rules in
       ([D146](docs/architecture.md#decision-records)), which the line in
       place of the composer opens. Left: turning it on and off in one
       step, and seeing it in the navigator. Done when a room's menu and
-      an action turn `composer.read_only` on and off for that room, and
-      the navigator marks a read-only room.
+      an action turn `writing.composer.read_only` on and off for that
+      room, and the navigator marks a read-only room.
 
 - [ ] A draft that names its own account. Text typed as one account may
       hold another own account's user ID, which links the two as a paste
@@ -2852,8 +2861,9 @@ What M6 built is under Done. What is left of the rules in
       `||text||` in a caption is not hidden. AT-4 says the caption is
       the event's `body`, which a caption with a spoiler could not keep.
       Done when AT-4 says what a formatted caption's `body` and
-      `formatted_body` are, `composer.markdown` governs captions, and
-      the review dialog's field is coloured as the composer is.
+      `formatted_body` are, `writing.composer.markdown` governs
+      captions, and the review dialog's field is coloured as the
+      composer is.
 
 - [ ] Spoilers that span paragraphs, and a spoiler's reason. A
       `||spoiler||` with an empty line inside is sent as typed, bars and
@@ -2864,8 +2874,8 @@ What M6 built is under Done. What is left of the rules in
       each, or its message is refused, and the owner has said whether a
       reason is wanted and how it is typed.
 
-- [ ] The composer's send key setting. `composer.send_key` (room scope,
-      `enter` or `ctrl-enter`,
+- [ ] The composer's send key setting. `writing.composer.send_key` (room
+      scope, `enter` or `ctrl-enter`,
       [configuration.md](docs/configuration.md)) is registered, has a
       schema and settings-editor row, and is read by nothing: the
       composer's keys are the keymap's whatever its value (found
@@ -3501,9 +3511,9 @@ What M6 built is under Done. What is left of the rules in
 - [ ] Take `keymap.modal` out of the settings reader
       ([D566](docs/architecture.md#decision-records)).
       `kyubi-settings`'s `old_keys.rs` turns the two keys of before
-      2026-12-26 into `keymap.preset` at each start. Done when it is
-      removed, once every version that wrote them is a year old
-      (2027-12).
+      2026-12-26 into `controls.keyboard.preset` at each start. Done
+      when it is removed, once every version that wrote them is a year
+      old (2027-12).
 
 - [ ] The property test of Vim keys, component 123
       ([verification.md](docs/verification.md#123-vim-keys), D560 to
@@ -3663,13 +3673,13 @@ What M6 built is under Done. What is left of the rules in
       pass has run with each survivor fixed or explained.
 
 - [ ] **Turning off what notifications show leaves what was shown.** On
-      Windows, with `notifications.content` at `full`, turning off
-      `notifications.show_encrypted_text`, choosing a lower content or
-      muting the account leaves earlier notifications with their text in
-      the system's history until kyubi quits; only turning notifications
-      off clears it (D62, D503). Wanted: the history is cleared when one
-      of these settings gets stricter, at any scope. Done when a view
-      test counts the clearing for each of them, and
+      Windows, with `notifications.details.content` at `full`, turning
+      off `notifications.details.show_encrypted_text`, choosing a lower
+      content or muting the account leaves earlier notifications with
+      their text in the system's history until kyubi quits; only turning
+      notifications off clears it (D62, D503). Wanted: the history is
+      cleared when one of these settings gets stricter, at any scope.
+      Done when a view test counts the clearing for each of them, and
       privacy-and-security.md (item 15 of the notification review) says
       so.
 
@@ -4400,8 +4410,8 @@ What M6 built is under Done. What is left of the rules in
       B52's unit tests asserted the gap the code gave. Intended outcome:
       a test over fixture accounts in two profiles, on a virtual clock,
       whose random user actions reach several accounts (settings changes
-      such as `key_pool.enabled`, undecryptable rows, paging keys,
-      window and divider drags that span frames) while the shell's
+      such as `security.key_pool.enabled`, undecryptable rows, paging
+      keys, window and divider drags that span frames) while the shell's
       askers are busy, and which records each account's request
       instants. It judges by "no two accounts' requests that one action
       caused are closer than the least gap" (D11; the gap's size waits
@@ -4785,13 +4795,14 @@ What is left:
 
 - [ ] The setting that turns on a finished module which reaches a third
       party. Such a module is off until the user turns it on (D16) and
-      is no experiment, so its key is `<id>.enabled` and not `labs.<id>`
-      ([D651](docs/architecture.md#decision-records)). The registry and
-      the startup check know only `labs.<id>` as a module's flag, and no
-      module needs the other yet; `kyubi-core` already pins
-      `calls.enabled`. Done when the first such module (calls, GIF
-      search) is linked, its key is what the gate reads as its flag, and
-      a test shows that it starts off.
+      is no experiment, so its key is `privacy.third_parties.<id>` and
+      not `labs.<id>`
+      ([D651, D1190](docs/architecture.md#decision-records)). The
+      registry and the startup check know only `labs.<id>` as a module's
+      flag, and no module needs the other yet; `kyubi-core` already pins
+      `privacy.third_parties.calls`. Done when the first such module
+      (calls, GIF search) is linked, its key is what the gate reads as
+      its flag, and a test shows that it starts off.
 
 - [ ] A capability at its spec default reads as not advertised.
       `kyubi_matrix::account::facts::server_facts` reads the keys a
@@ -5236,11 +5247,11 @@ What is left:
 
 - [ ] IPv4-only `direct` clients, what is left
       ([D43](docs/architecture.md#decision-records)): a change to
-      `network.direct.ipv4_only` applies only to accounts added after
-      the next start, because the binary reads it once for the account
-      manager; and the leak harness has no `direct` run with it on. Done
-      when a settings write rebuilds the `direct` accounts' clients and
-      `just leak-test` covers the IPv4 binding.
+      `network.connections.ipv4_only` applies only to accounts added
+      after the next start, because the binary reads it once for the
+      account manager; and the leak harness has no `direct` run with it
+      on. Done when a settings write rebuilds the `direct` accounts'
+      clients and `just leak-test` covers the IPv4 binding.
 
 - [ ] The screen-capture exclusion beyond its first form
       ([D42](docs/architecture.md#decision-records)). Built (M4,
@@ -5287,7 +5298,7 @@ What is left:
       one room or space, opened from its menu, and
       `room::ResetSettings`. A profile the account manager was not told
       of at the start refuses every login without Tor, saying that
-      `network.require_tor` is on. It is told of `default`, the
+      `network.tor.required` is on. It is told of `default`, the
       registry's profiles and those with a settings directory, so a
       profile made while kyubi runs, or an empty one without a
       directory, needs its settings resolved when the login asks, before
@@ -5373,20 +5384,21 @@ What is left:
       waiting once the account's own client decrypts it.
 
 - [ ] Decrypt from any device with the shield before the row's time, and
-      `encryption.send_to` as a setting
+      `security.encryption.send_to` as a setting
       ([D135](docs/architecture.md#decision-records),
       [accounts-and-crypto.md, Shields](docs/accounts-and-crypto.md#shields)).
-      Built 2026-12-21: `encryption.receive_from` defaults to
-      `any-device`; `encryption.send_to` is registered (account,
-      `tighten-only`, `verified-devices` ⊑ `cross-signed-devices` ⊑
-      `all-devices`) and reaches `with_room_key_recipient_strategy`
-      through `ClientSpec::send_to`, `ClientSettings::send_to` and
-      `Manager::with_send_to`; a row head draws the SDK's red or grey
-      shield before the time (`kyubi-ui` `workspace/trust_mark.rs`),
-      with its words in a tooltip, a `Status` node and the row's label.
-      Tests, passed in on-ci runs 50784207447 and 50785379005
-      (2026-12-21): the registry and resolver tests and schema snapshots
-      of `kyubi-settings`, `send_to_maps_to_its_recipient_strategy`,
+      Built 2026-12-21: `security.encryption.receive_from` defaults to
+      `any-device`; `security.encryption.send_to` is registered
+      (account, `tighten-only`, `verified-devices` ⊑
+      `cross-signed-devices` ⊑ `all-devices`) and reaches
+      `with_room_key_recipient_strategy` through `ClientSpec::send_to`,
+      `ClientSettings::send_to` and `Manager::with_send_to`; a row head
+      draws the SDK's red or grey shield before the time (`kyubi-ui`
+      `workspace/trust_mark.rs`), with its words in a tooltip, a
+      `Status` node and the row's label. Tests, passed in on-ci runs
+      50784207447 and 50785379005 (2026-12-21): the registry and
+      resolver tests and schema snapshots of `kyubi-settings`,
+      `send_to_maps_to_its_recipient_strategy`,
       `the_restore_resolves_receive_from_in_each_accounts_own_context`
       (now with `send_to`), and the view test
       `a_shield_stands_before_the_time_of_a_row_that_has_one`. An
@@ -5394,41 +5406,41 @@ What is left:
       key pool's own read for a refusal), tested by
       `an_undecryptable_row_says_why`. Left: the shield in the
       automation snapshot's row (a protocol bump);
-      `encryption.strict_shields` registered and read with
+      `security.encryption.strict_shields` registered and read with
       `get_shield(true)`; a T1a test in which a peer without
       cross-signing sends to kyubi and the row arrives decrypted with
       the `unsigned device` shield, and one in which each
-      `encryption.send_to` value decides who gets the room key (the
-      built client's strategy cannot be read back, matrix-sdk 0.20.0
-      `base_client()` is `pub(crate)`), and a pooled pair on the default
-      `any-device` (every pool test attaches with
+      `security.encryption.send_to` value decides who gets the room key
+      (the built client's strategy cannot be read back, matrix-sdk
+      0.20.0 `base_client()` is `pub(crate)`), and a pooled pair on the
+      default `any-device` (every pool test attaches with
       `cross-signed-or-legacy`); an account added while kyubi runs is
-      built with `encryption.send_to` and `encryption.receive_from` as
-      resolved at start, not after a settings write since
-      (`Manager::with_send_to`, as `with_receive_from` since
-      2026-12-12); and the shield beside the text of a red-shielded
-      message where kyubi shows it without its row: a desktop
-      notification, a reply preview, the pinned-events list and a thread
-      summary (shell review of D135, 2026-12-21).
+      built with `security.encryption.send_to` and
+      `security.encryption.receive_from` as resolved at start, not after
+      a settings write since (`Manager::with_send_to`, as
+      `with_receive_from` since 2026-12-12); and the shield beside the
+      text of a red-shielded message where kyubi shows it without its
+      row: a desktop notification, a reply preview, the pinned-events
+      list and a thread summary (shell review of D135, 2026-12-21).
 
-- [ ] A changed `encryption.receive_from` or `encryption.send_to`
-      restarts the account's actor
+- [ ] A changed `security.encryption.receive_from` or
+      `security.encryption.send_to` restarts the account's actor
       ([matrix-sdk.md, Building a Client](docs/implementation/matrix-sdk.md#building-a-client)).
       The settings are registered and read when an account starts
-      (2026-12-12; `encryption.send_to` 2026-12-21), so a change made
-      while the account runs applies only at its next start, which the
-      settings editor says beside them and `encryption.backup_download`
-      since 2026-12-23. What made it more than a stop and a start is
-      built since 2026-12-23 for a changed connection (D541):
-      `Manager::restart` hands the key table on, and the window's
-      `take_over` has the account's open tabs ask again. Left: the
-      core's `may_restart` allows a restart for a connection or a new
-      circuit alone, so a changed setting needs a reason of its own
-      there, and `Manager` has to read both settings again at a restart.
-      Done when a settings write that changes an account's resolved
-      value restarts that account's actor with the new value (and no
-      other account's), and a test shows the pool's record of the value
-      change with it.
+      (2026-12-12; `security.encryption.send_to` 2026-12-21), so a
+      change made while the account runs applies only at its next start,
+      which the settings editor says beside them and
+      `security.encryption.backup_download` since 2026-12-23. What made
+      it more than a stop and a start is built since 2026-12-23 for a
+      changed connection (D541): `Manager::restart` hands the key table
+      on, and the window's `take_over` has the account's open tabs ask
+      again. Left: the core's `may_restart` allows a restart for a
+      connection or a new circuit alone, so a changed setting needs a
+      reason of its own there, and `Manager` has to read both settings
+      again at a restart. Done when a settings write that changes an
+      account's resolved value restarts that account's actor with the
+      new value (and no other account's), and a test shows the pool's
+      record of the value change with it.
 
 - [ ] Encryption in the UI
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#encryption-per-account)).
@@ -5536,9 +5548,9 @@ What is left:
   - before anything is built: the key query and the signature upload, in
     each direction, as rows of the egress inventory with what each
     homeserver learns, and their review (D16);
-  - for the shell: the setting `accounts.cross_verify`; the action and
-    its dialog, with the second confirmation for a pair with a Tor
-    account; the key query taking the `CrossQueryPermit` and
+  - for the shell: the setting `security.encryption.cross_verify`; the
+    action and its dialog, with the second confirmation for a pair with
+    a Tor account; the key query taking the `CrossQueryPermit` and
     `UserIdentity::verify` the `CrossSignPermit`, after comparing the
     identity's master key with `permit.key()` once more; the mutual
     direction after the core's delay; a test that neither request is
@@ -5864,11 +5876,12 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       instead of an X25519 one, which changes how the helper looks to
       relays and to whoever watches the line, so it moves with arti
       (upstream wait `arti-rustls`). (c) *Proposal:* a third value of
-      `network.key_exchange` that refuses a server without the hybrid.
-      Done when each has its decision, (a) with a matrix-sdk release
-      that has it, (b) with an arti release that takes a newer rustls,
-      and (c) only with a message that says why the server was refused:
-      today a failed handshake looks like a server out of reach.
+      `network.connections.key_exchange` that refuses a server without
+      the hybrid. Done when each has its decision, (a) with a matrix-sdk
+      release that has it, (b) with an arti release that takes a newer
+      rustls, and (c) only with a message that says why the server was
+      refused: today a failed handshake looks like a server out of
+      reach.
 
 - [ ] Move to matrix-sdk 0.21 ([plan](docs/plans/matrix-sdk-0.21.md)).
       *Problem:* 0.21.0 of 2026-12-17 has the login with a code that Q64
@@ -6056,15 +6069,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account room picker plus `o` + hint group targeting and
       drag-and-drop split zones, add explicit `navigator::RevealFocused`
       (`space n s`) with optional `navigator.sync = "follow_focus"`
-      (built 2026-12-25 as `navigator.follow_open_room`, D453), and keep
-      named layout perspectives keyboard/palette-driven by default
-      (titlebar pills opt-in). *Done when:* G2 mockup details (account
-      overflow, rail expand toggle, preview promotion on draft/receipt
-      focus) are confirmed (updating D38 and `ui-and-keyboard.md`),
-      `kyubi-core::layout` adds and verifies the new targeting,
-      empty-split, preview, reveal and presence helpers, and the updated
-      navigator passes view tests and live `kyubi-ctl` split workflows.
-      *Built (2026-12-16,
+      (built 2026-12-25 as `interface.navigator.follow_open_room`,
+      D453), and keep named layout perspectives keyboard/palette-driven
+      by default (titlebar pills opt-in). *Done when:* G2 mockup details
+      (account overflow, rail expand toggle, preview promotion on
+      draft/receipt focus) are confirmed (updating D38 and
+      `ui-and-keyboard.md`), `kyubi-core::layout` adds and verifies the
+      new targeting, empty-split, preview, reveal and presence helpers,
+      and the updated navigator passes view tests and live `kyubi-ctl`
+      split workflows. *Built (2026-12-16,
       [D91](docs/architecture.md#decision-records)):* the account strip
       over the space rail and the tree, the presence dots, "On screen",
       previews on a single click, no tab bar for a single panel, the
@@ -6141,29 +6154,29 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       see-through windows, accent colour, grain and images; the
       remaining themes and high-contrast schemes made from the others.
       *Built 2026-12-25:* the first step, colours: theme folders, the
-      schema, the user's own colours, `appearance.theme`, the palette's
-      entries, and Catppuccin, Gruvbox, Nord and Solarized. Left of it:
-      `kyubi config check` reads the user's themes too; and names in a
-      user's high-contrast scheme fall back to `text` where its identity
-      colours have less than 7:1. *Built 2026-12-26:* shape, icons and
-      fonts by name (D886 to D888). Left of the second step: font files
-      that a theme brings, once the locked-down process (D850) is there
-      to clean them. *Built 2026-12-26:* the theme editor (D889). Left
-      of the third step: `.shows(..)` on more of what is drawn, so that
-      pointing finds every colour (links in messages, names of buttons,
-      the focus ring). *Built 2026-12-26:* see-through bars and
-      navigator, the system's accent colour and grain (D1000 to D1002).
-      *Built 2026-12-26:* the other thirteen themes, and high-contrast
-      schemes made from ordinary ones (D1003); a theme's own pictures
-      and fonts (D1004 to D1006); and what was fixed as defaults, with
-      cards for panels and messages (D1008). *Built 2026-12-27:*
-      see-through menus and no outlines (D1133). Left over from the
-      mockup of Iron 98: the focused panel's header in the accent
-      colour, a second step in the raised edge, and a button that moves
-      by a pixel when pressed. Also left: the height of the inbox's
-      rows, which is a constant, and the dot on the first account's
-      picture, which a panel's corner covers in part when it is about as
-      round as it can be.
+      schema, the user's own colours, `appearance.colours.theme`, the
+      palette's entries, and Catppuccin, Gruvbox, Nord and Solarized.
+      Left of it: `kyubi config check` reads the user's themes too; and
+      names in a user's high-contrast scheme fall back to `text` where
+      its identity colours have less than 7:1. *Built 2026-12-26:*
+      shape, icons and fonts by name (D886 to D888). Left of the second
+      step: font files that a theme brings, once the locked-down process
+      (D850) is there to clean them. *Built 2026-12-26:* the theme
+      editor (D889). Left of the third step: `.shows(..)` on more of
+      what is drawn, so that pointing finds every colour (links in
+      messages, names of buttons, the focus ring). *Built 2026-12-26:*
+      see-through bars and navigator, the system's accent colour and
+      grain (D1000 to D1002). *Built 2026-12-26:* the other thirteen
+      themes, and high-contrast schemes made from ordinary ones (D1003);
+      a theme's own pictures and fonts (D1004 to D1006); and what was
+      fixed as defaults, with cards for panels and messages (D1008).
+      *Built 2026-12-27:* see-through menus and no outlines (D1133).
+      Left over from the mockup of Iron 98: the focused panel's header
+      in the accent colour, a second step in the raised edge, and a
+      button that moves by a pixel when pressed. Also left: the height
+      of the inbox's rows, which is a constant, and the dot on the first
+      account's picture, which a panel's corner covers in part when it
+      is about as round as it can be.
 
 - [ ] Exploratory: sandboxed plugin / extension system ("maybe")
       ([plan](docs/plans/plugin-system.md),
@@ -6454,7 +6467,8 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       passes Verus proofs and composer modal tests for Vim and Helix.
       *Built (2026-12-17,
       [D101](docs/architecture.md#decision-records)):* the default table
-      as the `kyubi` preset of `keymap.preset`, which is the default
+      as the `kyubi` preset of `controls.keyboard.preset`, which is the
+      default
       ([The kyubi preset](docs/ui-and-keyboard.md#the-kyubi-preset)),
       with the actions it needed: reopening a closed panel, back and
       forward, moving a panel, the n-th group, copying a message, the
@@ -6490,11 +6504,12 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       paragraph objects, a count before `i` or `o`, numbered and capital
       registers, `n` and `N` for a search, `z z`, `z t` and `z b`, and
       Visual over several messages. *Left of the modes:* Helix.
-      *Since 2026-12-26* (D565 to D569) Vim is `keymap.preset = "vim"`,
-      a preset of its own that counts at once, and the walk ends with a
-      way out in it. *Left of their tests:* input methods among the
-      steps of the workspace walk, and random keys pressed one by one
-      against the same given to `vim::Press` (B560 to B563).
+      *Since 2026-12-26* (D565 to D569) Vim is
+      `controls.keyboard.preset = "vim"`, a preset of its own that
+      counts at once, and the walk ends with a way out in it.
+      *Left of their tests:* input methods among the steps of the
+      workspace walk, and random keys pressed one by one against the
+      same given to `vim::Press` (B560 to B563).
 
 - [ ] The user's keymap file: what is left of it
       ([ui-and-keyboard.md](docs/ui-and-keyboard.md#user-keymap-files),
@@ -6655,11 +6670,10 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       open. *Intended outcome:* commands of bots in the composer's `/`
       menu (MSC4391), buttons with a form for values (MSC4604), a "Bot"
       tag from what Kyubi knows already, and a typing line that says a
-      bot prepares a reply, behind `features.bots`. *Done when:* the
-      four steps of the plan's order of work are built and tested, each
-      with its record; the last one waits for the owner to read the
-      drafts of a profile field for bots and of a mark for AI-generated
-      text.
+      bot prepares a reply, behind `labs.bots`. *Done when:* the four
+      steps of the plan's order of work are built and tested, each with
+      its record; the last one waits for the owner to read the drafts of
+      a profile field for bots and of a mark for AI-generated text.
 
 - [ ] Local machine translation with optional AI-agent LLM backend
       ([plan](docs/plans/machine-translation.md),
@@ -7145,9 +7159,10 @@ to a verified rule begins with the verus-specifier.
       sees the name; nothing says that an endpoint on another machine is
       reached unencrypted; and an account keeps its isolated slots when
       its network policy changes. *Outcome:* the answers to Q337, and
-      the question before a link saying that `network.direct.ipv4_only`
-      does not reach the browser (Q386). *Done when* the core's rule
-      reads the host, and tests hold the rest.
+      the question before a link saying that
+      `network.connections.ipv4_only` does not reach the browser (Q386).
+      *Done when* the core's rule reads the host, and tests hold the
+      rest.
 
 - [ ] Removing an account. *Problem:* after a sign-out that worked and a
       later step that failed, removing the account again fails; the last

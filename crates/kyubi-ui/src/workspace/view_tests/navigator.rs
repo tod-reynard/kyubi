@@ -6,7 +6,7 @@
 //! under every subspace that holds it (D38), the filter, and
 //! `navigator::RevealFocused`. With it, the avatars (`avatars.rs`), each
 //! asked for once and through the account that shows it, the member
-//! sidebar of a timeline (`members.rs`), and the theme `appearance.mode`
+//! sidebar of a timeline (`members.rs`), and the theme `appearance.colours.mode`
 //! chooses.
 
 use std::sync::{Arc, Mutex};
@@ -1201,7 +1201,7 @@ fn the_usual_order_is_kept_in_any_profile(cx: &mut TestAppContext) {
     std::fs::create_dir_all(file.parent().expect("a profile")).expect("a directory");
     std::fs::write(
         &file,
-        "{\n  // mine\n  \"appearance.mode\": \"dark\",\n  \"navigator\": { \"rows\": \"preview\", },\n}\n",
+        "{\n  // mine\n  \"appearance.colours.mode\": \"dark\",\n  \"interface.navigator\": { \"rows\": \"preview\", },\n}\n",
     )
     .expect("a file");
     let start = |cx: &mut VisualTestContext| {
@@ -1565,7 +1565,7 @@ fn on_screen_is_in_reading_order(cx: &mut TestAppContext) {
     assert!(top(newest) < top(right));
 }
 
-/// `appearance.mode` chooses the theme over the system's, when the window
+/// `appearance.colours.mode` chooses the theme over the system's, when the window
 /// opens and again after a settings write.
 #[gpui::test]
 fn the_appearance_setting_chooses_the_theme(cx: &mut TestAppContext) {

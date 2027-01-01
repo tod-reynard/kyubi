@@ -244,7 +244,7 @@ fn what_is_smooth_already_passes(cx: &mut TestAppContext) {
 fn the_setting_turns_it_off(cx: &mut TestAppContext) {
     let dir = std::env::temp_dir().join(format!("kyubi-smooth-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("the config directory");
-    let file = "{ \"appearance.smooth_scrolling\": false }";
+    let file = "{ \"controls.mouse.smooth_scrolling\": false }";
     std::fs::write(dir.join("settings.jsonc"), file).expect("the user file");
     let settings = Settings::load(Options {
         config: dir.clone(),

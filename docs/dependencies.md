@@ -438,7 +438,7 @@ licence as long as it is not sold by itself.
 | Source Sans 3 | regular, italic, semibold, semibold italic, bold | Adobe, with the Reserved Font Name "Source" |
 | Source Code Pro | regular, semibold (release `2.042R-u/1.062R-i/1.026R-vf`) | Adobe, with the Reserved Font Name "Source" |
 
-The four emoji faces `appearance.emoji` chooses from
+The four emoji faces `appearance.icons.emoji` chooses from
 ([D133, D212](architecture.md#decision-records)), the first two added
 2026-12-21 and the others 2026-12-22, are compiled in and registered the
 same way. Their licences ask that their authors be named, which

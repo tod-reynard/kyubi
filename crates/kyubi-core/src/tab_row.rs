@@ -5,7 +5,7 @@
 //!
 //! Component 169 of [verification.md](../../../docs/verification.md),
 //! properties TO-1 to TO-3. The tabs may stand in one row that scrolls or in
-//! several (`tabs.overflow`), so each is a rectangle. The shell gives them
+//! several (`interface.tabs.overflow`), so each is a rectangle. The shell gives them
 //! and what shows them in whole pixels, from the last frame.
 use vstd::prelude::*;
 

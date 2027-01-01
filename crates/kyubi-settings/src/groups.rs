@@ -19,11 +19,10 @@ use crate::shape::AUTO;
 use crate::theme::Scheme;
 use crate::{SafeOrder, Setting};
 
-/// # Logging
 /// What Kyubi writes to its log. Logs never hold message content or Matrix
 /// identifiers, whatever the filter says.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "log", order = 900)]
+#[setting(group = "advanced.logs")]
 pub struct Log {
     /// # Log filter
     /// Which log records are kept, in `EnvFilter` directive syntax: `info`
@@ -34,12 +33,21 @@ pub struct Log {
     /// the records it keeps.
     #[setting(max_scope = "application", session, keywords = ["log", "debug", "trace"])]
     pub filter: String,
+
+    /// # Write log files
+    /// Keep Kyubi's log in encrypted files too, the newest ten of up to
+    /// 8 MB each. They hold what the log view shows with names and
+    /// addresses replaced. `kyubi logs` reads them. Off, the log is only in
+    /// memory and gone when Kyubi quits.
+    #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["log", "debug", "file", "disk"])]
+    pub to_file: bool,
 }
 
 impl Default for Log {
     fn default() -> Self {
         Self {
             filter: "warn,kyubi=info".to_owned(),
+            to_file: false,
         }
     }
 }
@@ -457,10 +465,9 @@ impl JsonSchema for PartFrom {
     }
 }
 
-/// # Mix themes
 /// Parts of the look taken from another theme than the chosen one (D880).
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "appearance.from", order = 103)]
+#[setting(group = "appearance.from")]
 pub struct AppearanceFrom {
     /// # Light colours from
     /// The theme whose light colours are used, those of high contrast among
@@ -549,12 +556,11 @@ impl JsonSchema for FontName {
     }
 }
 
-/// # Fonts
 /// The fonts Kyubi is drawn in, by the names your system lists them under,
 /// or by the name of a folder in a theme that brings them. What you don't
 /// set comes from the theme (D888, D1006, D1009).
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "appearance.fonts", order = 101)]
+#[setting(group = "appearance.fonts")]
 pub struct AppearanceFonts {
     /// # Interface font
     /// The font of everything but code and Matrix IDs.
@@ -587,11 +593,10 @@ impl Default for AppearanceFonts {
     }
 }
 
-/// # Shape
 /// The corners, spacing, lines and shadows of everything Kyubi draws. What
 /// you don't set comes from the theme (D886, D1008).
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "appearance.shape", order = 101)]
+#[setting(group = "appearance.shape")]
 pub struct AppearanceShape {
     /// # Rounded corners
     /// How round the corners of buttons and fields are, from 0 for square
@@ -715,11 +720,10 @@ pub enum PictureFit {
     Tile,
 }
 
-/// # Window
 /// What the window is made of. What you don't set comes from the theme
 /// (D884, D1000 to D1002, D1008).
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "appearance.window", order = 102)]
+#[setting(group = "appearance.window")]
 pub struct AppearanceWindow {
     /// # See-through window
     /// What shows through the parts of the window that are not solid. Your
@@ -820,11 +824,10 @@ impl Default for AppearanceWindow {
     }
 }
 
-/// # Your own colours
 /// Colours that win over every theme's, by the names a theme file has
 /// (D880).
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "appearance.custom", order = 104)]
+#[setting(group = "appearance.custom")]
 pub struct AppearanceCustom {
     /// # Light
     /// Colours of the light look, such as `"accent": "#0d6a6d"`.
@@ -859,9 +862,9 @@ pub enum UnreadCounts {
     Mention,
 }
 
-/// # Appearance
+/// The theme, and what of it follows the system.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "appearance", order = 100)]
+#[setting(group = "appearance.colours")]
 pub struct Appearance {
     /// # Colour mode
     /// Whether Kyubi is light, dark, or follows the system.
@@ -881,42 +884,6 @@ pub struct Appearance {
     #[setting(max_scope = "profile", keywords = ["high contrast", "accessibility", "theme", "vision", "legible"])]
     pub contrast: Contrast,
 
-    /// How large everything in the window is drawn, in percent of its usual
-    /// size: text, icons, pictures and the space between them.
-    #[setting(max_scope = "profile", keywords = ["zoom", "scale", "size", "font", "text", "larger", "smaller"])]
-    pub zoom: Zoom,
-
-    /// # How the focused panel stands out
-    /// What tells the panel your keys go to from the others beside it: a
-    /// border while the window is split, or the others dimmed.
-    #[setting(max_scope = "profile", keywords = ["focus", "border", "frame", "colour"])]
-    pub focus_mark: FocusMark,
-
-    /// # More identity colours
-    /// Whether the theme's few identity colours grow to as many as it
-    /// allows, so that fewer people, rooms and spaces share one. Off, the
-    /// theme's anchors are the whole palette.
-    #[setting(max_scope = "profile", keywords = ["identity", "palette", "colour", "expand"])]
-    pub expand_palette: bool,
-
-    /// # Emoji style
-    /// The face emoji are drawn in: the system's own, or the bundled
-    /// Blobmoji, Noto, OpenMoji or Twemoji.
-    #[setting(max_scope = "profile", keywords = ["emoji", "twemoji", "openmoji", "noto", "blobmoji", "flags"])]
-    pub emoji: EmojiStyle,
-
-    /// # Icon line thickness
-    /// How thick the lines of the icons are, in percent of how the icon set
-    /// draws them: 100 is Lucide's own thickness.
-    #[setting(max_scope = "profile", keywords = ["icon", "stroke", "width", "weight", "thick", "thin", "bold", "lucide"])]
-    pub icon_stroke: IconStroke,
-
-    /// # Smooth scrolling
-    /// The mouse wheel and jumps to a message glide instead of being there
-    /// at once. Off by itself while the system asks for less motion.
-    #[setting(max_scope = "profile", keywords = ["scroll", "wheel", "mouse", "animation", "motion", "glide", "jump"])]
-    pub smooth_scrolling: bool,
-
     /// # Colour of unread counts
     /// The colour of a count of unread messages while none of them mentions
     /// you: the unread dot's, or the one that counts with a mention always
@@ -933,21 +900,77 @@ impl Default for Appearance {
             mode: AppearanceMode::default(),
             theme: ThemeId::default(),
             contrast: Contrast::default(),
-            zoom: Zoom::default(),
-            focus_mark: FocusMark::default(),
-            expand_palette: true,
-            emoji: EmojiStyle::default(),
-            icon_stroke: IconStroke::default(),
-            smooth_scrolling: true,
             unread_counts: UnreadCounts::default(),
         }
     }
 }
 
-/// # Status bar
+/// How large everything is drawn.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "appearance.size")]
+pub struct InterfaceSize {
+    /// How large everything in the window is drawn, in percent of its usual
+    /// size: text, icons, pictures and the space between them.
+    #[setting(max_scope = "profile", keywords = ["zoom", "scale", "size", "font", "text", "larger", "smaller"])]
+    pub zoom: Zoom,
+}
+
+impl Default for InterfaceSize {
+    fn default() -> Self {
+        Self {
+            zoom: Zoom::default(),
+        }
+    }
+}
+
+/// Emoji and the icons of buttons.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "appearance.icons")]
+pub struct Icons {
+    /// # Emoji style
+    /// The face emoji are drawn in: the system's own, or the bundled
+    /// Blobmoji, Noto, OpenMoji or Twemoji.
+    #[setting(max_scope = "profile", keywords = ["emoji", "twemoji", "openmoji", "noto", "blobmoji", "flags"])]
+    pub emoji: EmojiStyle,
+
+    /// # Icon line thickness
+    /// How thick the lines of the icons are, in percent of how the icon set
+    /// draws them: 100 is Lucide's own thickness.
+    #[setting(max_scope = "profile", keywords = ["icon", "stroke", "width", "weight", "thick", "thin", "bold", "lucide"])]
+    pub stroke: IconStroke,
+}
+
+impl Default for Icons {
+    fn default() -> Self {
+        Self {
+            emoji: EmojiStyle::default(),
+            stroke: IconStroke::default(),
+        }
+    }
+}
+
+/// The panels of the window.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "interface.panels")]
+pub struct Panels {
+    /// # How the focused panel stands out
+    /// What tells the panel your keys go to from the others beside it: a
+    /// border while the window is split, or the others dimmed.
+    #[setting(max_scope = "profile", keywords = ["focus", "border", "frame", "colour"])]
+    pub focus_mark: FocusMark,
+}
+
+impl Default for Panels {
+    fn default() -> Self {
+        Self {
+            focus_mark: FocusMark::default(),
+        }
+    }
+}
+
 /// The bar at the foot of the window (D420).
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "appearance.status_bar", order = 102)]
+#[setting(group = "interface.status_bar")]
 pub struct StatusBar {
     /// # Show the status bar
     /// Hidden, it still appears while it has a message, such as why
@@ -992,14 +1015,20 @@ impl Default for StatusBar {
     }
 }
 
-/// # Identity colours
 /// Which elements take the colour Kyubi gives the account, room or space
 /// they name, the same in every theme. Off, an element keeps the theme's
 /// colour, and a fallback avatar its initials on a plain tile; an account's
 /// element is never coloured by the account's place in the list (D140).
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "appearance.identity_colours", order = 105)]
+#[setting(group = "appearance.identity_colours")]
 pub struct IdentityColours {
+    /// # More identity colours
+    /// Whether the theme's few identity colours grow to as many as it
+    /// allows, so that fewer people, rooms and spaces share one. Off, the
+    /// theme's anchors are the whole palette.
+    #[setting(max_scope = "profile", keywords = ["identity", "palette", "colour", "expand"])]
+    pub expand_palette: bool,
+
     /// Every fallback avatar: what stands for a person, a room, a space or
     /// an account without a picture, wherever it is drawn.
     #[setting(max_scope = "profile", keywords = ["avatar", "initials", "person", "room", "space", "account", "colour"])]
@@ -1097,6 +1126,7 @@ impl Default for IdentityColours {
             timeline_names: true,
             timeline_mentions: true,
             account_marker: true,
+            expand_palette: true,
         }
     }
 }
@@ -1116,9 +1146,10 @@ pub enum KeymapPreset {
     Vim,
 }
 
-/// # Keymap
+/// Which keys there are. Apart from [`Keyboard`], because the keymap is read
+/// before any window has a profile.
 #[derive(Setting, Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[setting(group = "keymap", order = 110)]
+#[setting(group = "controls.keyboard", order = 1)]
 pub struct Keymap {
     /// # Keymap preset
     /// The keyboard shortcuts Kyubi starts from. Your own keymap file is
@@ -1155,9 +1186,9 @@ impl From<KeymapPreset> for Keymap {
     }
 }
 
-/// # Keyboard
+/// What helps with the keys.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "keyboard", order = 120)]
+#[setting(group = "controls.keyboard", order = 2)]
 pub struct Keyboard {
     /// # Hint letters
     /// The letters hint mode (`secondary-j`) labels targets with, in the
@@ -1187,10 +1218,16 @@ impl Default for Keyboard {
     }
 }
 
-/// # Mouse
+/// What the wheel does.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "mouse", order = 125)]
+#[setting(group = "controls.mouse")]
 pub struct Mouse {
+    /// # Smooth scrolling
+    /// The mouse wheel and jumps to a message glide instead of being there
+    /// at once. Off by itself while the system asks for less motion.
+    #[setting(max_scope = "profile", keywords = ["scroll", "wheel", "mouse", "animation", "motion", "glide", "jump"])]
+    pub smooth_scrolling: bool,
+
     /// # Fast scrolling
     /// How many times faster everything scrolls while `alt` is held, from
     /// 1 to 20.
@@ -1208,6 +1245,7 @@ impl Default for Mouse {
         Self {
             fast_scroll: ScrollFactor::default(),
             wheel_zoom: true,
+            smooth_scrolling: true,
         }
     }
 }
@@ -1372,21 +1410,10 @@ pub enum StartMode {
     Auto,
 }
 
-/// # Accounts
-/// How each account is marked on panels, tabs and composers, and when it
-/// connects. A marker's colour is the account's identity colour or neutral
-/// (`appearance.identity_colours.account_marker`), never its place in the
-/// list (D140), and never the only signal: the tag or the account's label is
-/// always shown too.
+/// When each account connects.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "accounts", order = 200)]
+#[setting(group = "accounts.connection")]
 pub struct Accounts {
-    /// # Account tag
-    /// A short tag of up to three characters shown beside the marker's
-    /// colour. Empty shows the account's label instead.
-    #[setting(max_scope = "account", identifies = true)]
-    pub marker_tag: MarkerTag,
-
     /// # When the account connects
     /// What the account does when its profile is connected. While it is
     /// paused, Kyubi has no connection to its homeserver: nothing is fetched
@@ -1403,6 +1430,30 @@ pub struct Accounts {
     /// notified until you turn to it again. 0 never pauses it.
     #[setting(max_scope = "account", tags = ["privacy", "network"], keywords = ["pause", "idle", "unused", "minutes", "linking", "on demand"])]
     pub idle_pause_minutes: u32,
+}
+
+/// What an account is called, here and by others. Its marker on panels, tabs
+/// and composers has its identity colour or none
+/// (`appearance.identity_colours.account_marker`), never one from its place in
+/// the list (D140), and never the colour alone: the tag or the account's label
+/// is always shown too.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "accounts.names")]
+pub struct AccountNames {
+    /// # Account tag
+    /// A short tag of up to three characters shown beside the marker's
+    /// colour. Empty shows the account's label instead.
+    #[setting(max_scope = "account", identifies = true)]
+    pub tag: MarkerTag,
+
+    /// # Device name
+    /// The display name of this account's device on this computer. Every
+    /// user who can see the account's keys can read it, and so can its
+    /// homeserver. Empty, the default, is no name: Kyubi sends none of its
+    /// own. Not applied yet: Kyubi does not send this value, and a name
+    /// set in the account manager's rename dialog is not kept here.
+    #[setting(max_scope = "account", identifies = true, tags = ["privacy"], keywords = ["device", "session", "display name"])]
+    pub device: String,
 }
 
 /// Which profile Kyubi connects when it starts: `last`, `ask`, or a
@@ -1431,9 +1482,9 @@ impl JsonSchema for StartProfile {
     }
 }
 
-/// # Starting Kyubi
+/// How Kyubi starts.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "application", order = 300)]
+#[setting(group = "general.start")]
 pub struct Application {
     /// # Profile to start with
     /// The profile whose accounts connect when Kyubi starts. `last` is the
@@ -1441,12 +1492,12 @@ pub struct Application {
     /// profiles. Anything else is the name of a profile.
     /// `kyubi --profile` overrides this for one run.
     #[setting(max_scope = "application", tags = ["privacy"], keywords = ["profile", "start", "launch", "last", "ask"])]
-    pub start_profile: StartProfile,
+    pub profile: StartProfile,
 }
 
-/// # Links from other programs
+/// Which links other programs may open in Kyubi.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "links.system", order = 485)]
+#[setting(group = "general.outside_links")]
 pub struct SystemLinks {
     /// # Open Matrix links with Kyubi
     /// Have the system open `matrix:` links with Kyubi, those on web pages and
@@ -1487,9 +1538,9 @@ impl JsonSchema for ProfileLabel {
     }
 }
 
-/// # This profile
+/// What the window's profile is called.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "profile", order = 90)]
+#[setting(group = "general.profile")]
 pub struct Profile {
     /// # Profile label
     /// What the profile is called in the window. Empty shows the name of
@@ -1550,10 +1601,9 @@ pub enum SpaceInRail {
     Hidden,
 }
 
-/// # Navigator
 /// The list of rooms and spaces.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "navigator", order = 150)]
+#[setting(group = "interface.navigator")]
 pub struct Navigator {
     /// # Room order
     /// The order rooms are listed in. Subspaces always come after the
@@ -1629,11 +1679,10 @@ pub enum TabOverflow {
     Wrap,
 }
 
-/// # Tabs
 /// What you open shows in one place, as a preview: the next thing you open
 /// takes that place, unless the preview has become a tab.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "tabs", order = 130)]
+#[setting(group = "interface.tabs")]
 pub struct Tabs {
     /// # When a preview becomes a tab
     /// Whether what you do in a preview makes it a tab, or only asking for
@@ -1702,11 +1751,10 @@ pub enum NetworkMapLabels {
     None,
 }
 
-/// # Network map
 /// Defaults for the 2D profile network map (D1070). Everything it shows is
 /// read from local synced state and asks no server for anything.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "network_map", order = 160)]
+#[setting(group = "interface.network_map")]
 pub struct NetworkMap {
     /// # Room sizing
     /// Whether rooms show memberships and message activity together
@@ -1807,9 +1855,9 @@ pub enum PasteCheck {
     Never,
 }
 
-/// # Composer
+/// The field that messages are written in.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "composer", order = 500)]
+#[setting(group = "writing.composer")]
 pub struct Composer {
     /// # Confirm before sending
     /// Ask before sending, naming the account the message goes out as. For
@@ -1890,9 +1938,9 @@ pub enum LongFileType {
     Text,
 }
 
-/// # Long messages
+/// When a long message is sent as a file instead.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "composer.long_messages", order = 505)]
+#[setting(group = "writing.long_messages")]
 pub struct LongMessages {
     /// # Send long messages as a file
     /// What happens to a message that is longer than the limits below. The
@@ -1974,9 +2022,9 @@ pub enum SearchDeleteAfter {
     Never,
 }
 
-/// # Search
+/// What old messages are kept for the search.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "search", order = 540)]
+#[setting(group = "messages.search")]
 pub struct Search {
     /// # Fetch old messages
     /// How far back Kyubi fetches old messages from the homeserver, so that
@@ -2010,9 +2058,9 @@ impl Default for Search {
     }
 }
 
-/// # Spell checking
+/// Which languages are checked.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "composer.spellcheck", order = 510)]
+#[setting(group = "writing.spelling")]
 pub struct Spellcheck {
     /// # Spelling languages
     /// Languages the composer checks spelling in, as language tags such as
@@ -2051,10 +2099,9 @@ pub enum BroadcastPreselect {
     Open,
 }
 
-/// # Sending to several rooms
 /// Sending one message to several rooms at once.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "broadcast", order = 520)]
+#[setting(group = "writing.several_rooms")]
 pub struct Broadcast {
     /// # Ask before sending through several accounts
     /// Ask before one message goes out through more than one of your
@@ -2131,9 +2178,9 @@ pub enum AnimatedImages {
     Never,
 }
 
-/// # Timeline
+/// What the timeline shows beside messages.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "timeline", order = 400)]
+#[setting(group = "messages.timeline")]
 pub struct Timeline {
     /// # Show joins, leaves and name changes
     /// Show when people join, leave, are invited, kicked or banned, and when
@@ -2166,32 +2213,6 @@ pub struct Timeline {
     /// are not among them, and an edit of an unknown event is never shown.
     #[setting(keywords = ["unknown", "custom", "fallback"])]
     pub unsupported_events: UnsupportedEvents,
-
-    /// # Play animated images
-    /// When animated images, stickers and custom emoji play. One that
-    /// stands still has a badge, which plays it. In the full-screen viewer
-    /// they always play. Playing one loads the whole file, so your
-    /// homeserver learns when you looked at it. If your system asks for
-    /// less motion, nothing plays until you press play.
-    #[setting(keywords = ["gif", "webp", "apng", "animation", "motion", "stickers", "autoplay"])]
-    pub animated_images: AnimatedImages,
-
-    /// # Quick reactions
-    /// The reactions offered in a message's menu and under an image, in
-    /// order; keys send the first three too. Each is an emoji or its name,
-    /// such as `:tada:`. A custom emoji goes by its name, and is offered in
-    /// the rooms that have it. The first eight count.
-    // A custom emoji may be named after a person or a room.
-    #[setting(identifies = true, keywords = ["emoji", "react", "default", "favourite"])]
-    pub quick_reactions: Vec<String>,
-
-    /// # Most used reactions
-    /// How many of the reactions you send most are offered behind the quick
-    /// ones, up to six. Kyubi counts what you send from this computer, for
-    /// each account apart, and keeps the counts encrypted on it. With 0
-    /// nothing is counted, and an account set to 0 has its counts deleted.
-    #[setting(tags = ["privacy"], keywords = ["emoji", "react", "frequent", "recent"])]
-    pub most_used_reactions: MostUsed,
 }
 
 /// How many of the most used reactions are offered: from none to six.
@@ -2264,11 +2285,61 @@ impl Default for Timeline {
             )]),
             show_deleted_messages: DeletedMessages::Own,
             unsupported_events: UnsupportedEvents::Show,
+        }
+    }
+}
+
+/// Pictures, videos and sound in messages.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "messages.media")]
+pub struct MessageMedia {
+    /// # Play animated images
+    /// When animated images, stickers and custom emoji play. One that
+    /// stands still has a badge, which plays it. In the full-screen viewer
+    /// they always play. Playing one loads the whole file, so your
+    /// homeserver learns when you looked at it. If your system asks for
+    /// less motion, nothing plays until you press play.
+    #[setting(keywords = ["gif", "webp", "apng", "animation", "motion", "stickers", "autoplay"])]
+    pub animated_images: AnimatedImages,
+}
+
+impl Default for MessageMedia {
+    fn default() -> Self {
+        Self {
             animated_images: AnimatedImages::Hover,
-            quick_reactions: ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f44e}"]
+        }
+    }
+}
+
+/// The reactions offered for a message.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "messages.reactions")]
+pub struct Reactions {
+    /// # Quick reactions
+    /// The reactions offered in a message's menu and under an image, in
+    /// order; keys send the first three too. Each is an emoji or its name,
+    /// such as `:tada:`. A custom emoji goes by its name, and is offered in
+    /// the rooms that have it. The first eight count.
+    // A custom emoji may be named after a person or a room.
+    #[setting(identifies = true, keywords = ["emoji", "react", "default", "favourite"])]
+    pub quick: Vec<String>,
+
+    /// # Most used reactions
+    /// How many of the reactions you send most are offered behind the quick
+    /// ones, up to six. Kyubi counts what you send from this computer, for
+    /// each account apart, and keeps the counts encrypted on it. With 0
+    /// nothing is counted, and an account set to 0 has its counts deleted.
+    #[setting(tags = ["privacy"], keywords = ["emoji", "react", "frequent", "recent"])]
+    pub most_used: MostUsed,
+}
+
+impl Default for Reactions {
+    fn default() -> Self {
+        Self {
+            quick: ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f44e}"]
                 .map(str::to_owned)
                 .to_vec(),
-            most_used_reactions: MostUsed::default(),
+            most_used: MostUsed::default(),
         }
     }
 }
@@ -2325,7 +2396,7 @@ pub enum LeaveUnasked {
     Tor,
 }
 
-/// One browser of `links.browsers`.
+/// One browser of `general.links.browsers`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(inline)]
 pub struct LinkBrowser {
@@ -2345,10 +2416,9 @@ fn shown() -> bool {
     true
 }
 
-/// # Links
 /// Which browser opens a link in a message.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "links", order = 480)]
+#[setting(group = "general.links")]
 pub struct Links {
     /// # Open links with
     /// Which browser a link in a message opens in: `ask` shows yours beside
@@ -2370,30 +2440,6 @@ pub struct Links {
     pub browsers: Vec<LinkBrowser>,
 }
 
-/// # Privacy
-/// What Kyubi tells servers and other users about you and this computer.
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "privacy", order = 605)]
-pub struct Privacy {
-    /// # Device name
-    /// The display name of this account's device on this computer. Every
-    /// user who can see the account's keys can read it, and so can its
-    /// homeserver. Empty, the default, is no name: Kyubi sends none of its
-    /// own. Not applied yet: Kyubi does not send this value, and a name
-    /// set in the account manager's rename dialog is not kept here.
-    #[setting(max_scope = "account", identifies = true, tags = ["privacy"], keywords = ["device", "session", "display name"])]
-    pub device_name: String,
-
-    /// # Expect a VPN
-    /// This account should only be seen through a VPN on this computer, or
-    /// through a proxy. When its homeserver last saw it from a network that
-    /// is not known to sell a VPN or hosting, the privacy dashboard warns
-    /// you. It means nothing for an account over Tor, and changes how
-    /// nothing connects.
-    #[setting(max_scope = "account", tags = ["privacy", "network"], keywords = ["vpn", "home", "address", "ip", "leak", "provider"])]
-    pub expect_vpn: bool,
-}
-
 /// Where Kyubi keeps the keys of what it stores on this computer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -2406,11 +2452,10 @@ pub enum KeyStorage {
     Passphrase,
 }
 
-/// # Security
 /// How Kyubi keeps what it stores here from others who use or find this
 /// computer.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "privacy.at_rest", order = 645)]
+#[setting(group = "security.lock")]
 pub struct AtRest {
     /// # Keys of a new installation
     /// Where Kyubi keeps its keys when it starts without any accounts: in
@@ -2448,19 +2493,6 @@ impl Default for AtRest {
     }
 }
 
-/// # Log files
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "privacy.logs", order = 650)]
-pub struct Logs {
-    /// # Write log files
-    /// Keep Kyubi's log in encrypted files too, the newest ten of up to
-    /// 8 MB each. They hold what the log view shows with names and
-    /// addresses replaced. `kyubi logs` reads them. Off, the log is only in
-    /// memory and gone when Kyubi quits.
-    #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["log", "debug", "file", "disk"])]
-    pub to_file: bool,
-}
-
 /// When media and avatars load without a click. Variants are listed from the
 /// safest to the least safe.
 #[derive(
@@ -2496,9 +2528,9 @@ pub enum CheckOwnMedia {
     Fetch,
 }
 
-/// # Media and avatars
+/// Which media loads by itself, and what is said about its metadata.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "privacy.media", order = 605)]
+#[setting(group = "privacy.media")]
 pub struct Media {
     /// # Load media automatically
     /// When images, other media and avatars load without a click. They load
@@ -2583,9 +2615,9 @@ pub enum LinkLookUp {
     Always,
 }
 
-/// # Tooltips of links
+/// What the tooltip of a link asks a server for.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "privacy.tooltips", order = 606)]
+#[setting(group = "privacy.tooltips")]
 pub struct Tooltips {
     /// # Load what a link names
     /// While the pointer rests on a link to a message, Kyubi shows the
@@ -2597,29 +2629,24 @@ pub struct Tooltips {
     pub look_up: LinkLookUp,
 }
 
-/// # Read receipts
+/// What others see of what you do in a room.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "privacy.receipts", order = 610)]
-pub struct Receipts {
+#[setting(group = "privacy.activity")]
+pub struct Activity {
     /// # Send read receipts
     /// Who learns how far you have read. With `none`, nothing is sent and
     /// rooms still become read in Kyubi on this computer. `private` tells
     /// your homeserver, so that your other apps show the messages as read,
     /// and `public` tells everyone in the room too.
     #[setting(safe = "variants", sync = "default", tags = ["privacy"], keywords = ["read", "seen", "unread", "public"])]
-    pub send: SendReceipts,
-}
+    pub read_receipts: SendReceipts,
 
-/// # Typing notices
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "privacy.typing", order = 615)]
-pub struct Typing {
     /// # Send typing notices
     /// Tell the room while you type a message. Off, Kyubi sends no typing
     /// notices. On, they still go only from the account of the panel you
     /// type in.
     #[setting(safe = false, sync = "default", tags = ["privacy"], keywords = ["typing", "writing"])]
-    pub send: bool,
+    pub typing_notices: bool,
 }
 
 /// What happens to an attachment whose metadata Kyubi cannot remove. Variants
@@ -2809,9 +2836,9 @@ impl JsonSchema for JpegQuality {
     }
 }
 
-/// # Attachments
+/// What is taken out of a file before it is sent.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "privacy.attachments", order = 620)]
+#[setting(group = "privacy.attachments")]
 pub struct Attachments {
     /// # Remove metadata
     /// Remove what a file says about where, when and on what it was made
@@ -2846,7 +2873,28 @@ pub struct Attachments {
     /// yet: the panel appears for every file, whatever this says.
     #[setting(max_scope = "room", safe = "variants", tags = ["privacy"], keywords = ["review", "confirm", "preview"])]
     pub review: AttachmentReview,
+}
 
+impl Default for Attachments {
+    /// Metadata removed, images re-encoded, neutral names, `ask` for what
+    /// cannot be removed, the review for every file, a long edge of 2048
+    /// pixels at JPEG quality 85 (D85)
+    /// ([privacy-and-security.md, Defaults](../../../docs/privacy-and-security.md#defaults)).
+    fn default() -> Self {
+        Self {
+            strip: true,
+            original_quality: false,
+            filename_mode: FilenameMode::Neutral,
+            unstrippable: Unstrippable::Ask,
+            review: AttachmentReview::Always,
+        }
+    }
+}
+
+/// How images you send are made smaller.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "writing.images")]
+pub struct SentImages {
     /// # Largest image size
     /// The longest edge, in pixels, of an image Kyubi encodes again to
     /// remove its metadata; a larger image is scaled down to it. Original
@@ -2863,27 +2911,18 @@ pub struct Attachments {
     pub jpeg_quality: JpegQuality,
 }
 
-impl Default for Attachments {
-    /// Metadata removed, images re-encoded, neutral names, `ask` for what
-    /// cannot be removed, the review for every file, a long edge of 2048
-    /// pixels at JPEG quality 85 (D85)
-    /// ([privacy-and-security.md, Defaults](../../../docs/privacy-and-security.md#defaults)).
+impl Default for SentImages {
     fn default() -> Self {
         Self {
-            strip: true,
-            original_quality: false,
-            filename_mode: FilenameMode::Neutral,
-            unstrippable: Unstrippable::Ask,
-            review: AttachmentReview::Always,
             max_dimension: MaxDimension::default(),
             jpeg_quality: JpegQuality::default(),
         }
     }
 }
 
-/// # Screen capture
+/// Whether other programs can record the window.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "privacy.screen_capture", order = 630)]
+#[setting(group = "privacy.screen_capture")]
 pub struct ScreenCapture {
     /// # Hide windows from screen capture
     /// Hide Kyubi's windows from screenshots, screen recording, screen
@@ -2904,12 +2943,11 @@ impl Default for ScreenCapture {
     }
 }
 
-/// # Clipboard
 /// How Kyubi treats what it puts on the clipboard. Secrets, such as a
 /// recovery key, are always marked as sensitive, which keeps them out of
 /// clipboard history and cloud clipboards where the system supports it.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "privacy.clipboard", order = 635)]
+#[setting(group = "privacy.clipboard")]
 pub struct Clipboard {
     /// # Clear secrets after
     /// How many seconds a secret you copy stays on the clipboard. Kyubi then
@@ -2937,12 +2975,11 @@ impl Default for Clipboard {
     }
 }
 
-/// # Connection timing
 /// Accounts that nobody may link belong in different profiles: only the
 /// profiles you connect are online. These delays also keep the accounts
 /// inside one profile from starting and stopping at the same moment.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "privacy.timing", order = 640)]
+#[setting(group = "privacy.timing")]
 pub struct Timing {
     /// # Delay each account in a profile
     /// Whether an account waits its own random time before it connects when
@@ -3041,7 +3078,7 @@ pub enum ReceiveFrom {
 #[serde(rename_all = "kebab-case")]
 #[expect(
     clippy::enum_variant_names,
-    reason = "each variant is the value `encryption.send_to` names, ending in devices"
+    reason = "each variant is the value `security.encryption.send_to` names, ending in devices"
 )]
 pub enum SendTo {
     /// Only devices you have verified, or whose owner you have verified and
@@ -3076,9 +3113,9 @@ pub enum ShareAfterJoin {
     WhenTheyJoin,
 }
 
-/// # Encryption
+/// Whose keys are trusted, and with whom keys are shared.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "encryption", order = 690)]
+#[setting(group = "security.encryption")]
 pub struct Encryption {
     /// # Download keys from the backup
     /// When this account downloads room keys from its key backup. Read when
@@ -3116,9 +3153,9 @@ pub struct Encryption {
     pub share_after_join: ShareAfterJoin,
 }
 
-/// # Labs
+/// The core's own experiments; a module's are registered by `feature_flag!`.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "labs", order = 950)]
+#[setting(group = "labs")]
 pub struct Labs {
     /// # Encrypt room names and topics
     /// Offer to encrypt a room's name, topic and pinned messages as its
@@ -3131,11 +3168,10 @@ pub struct Labs {
     pub encrypted_state: bool,
 }
 
-/// # Key pool
 /// Reading, with the keys of your other accounts in this profile, messages
 /// an account cannot decrypt itself. Keys never move between accounts.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "key_pool", order = 700)]
+#[setting(group = "security.key_pool")]
 pub struct KeyPool {
     /// # Decrypt with other accounts
     /// Let another signed-in account of this profile decrypt, on this
@@ -3183,17 +3219,10 @@ pub enum KeyExchange {
     Classical,
 }
 
-/// # Network
+/// How accounts connect, where that isn't about Tor.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "network", order = 800)]
+#[setting(group = "network.connections")]
 pub struct Network {
-    /// # Require Tor
-    /// Require Tor for every account, or for a profile's accounts when set
-    /// on the profile. Accounts that do not use Tor do not start while this
-    /// is on. A profile can add the requirement, never remove it.
-    #[setting(max_scope = "profile", merge = "tighten-only", safe = true, tags = ["network", "security", "privacy"], keywords = ["tor", "anonymity"])]
-    pub require_tor: bool,
-
     /// # Connection of new accounts
     /// The connection that the form for a new account starts with. You can
     /// choose another one there, and an account keeps the one it was added
@@ -3211,12 +3240,16 @@ pub struct Network {
     /// messages stays as it is.
     #[setting(max_scope = "account", safe = "variants", tags = ["network", "privacy", "security"], keywords = ["post-quantum", "quantum", "tls", "ml-kem", "kyber", "fingerprint", "https", "encryption"])]
     pub key_exchange: KeyExchange,
-}
 
-/// # Direct connections
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "network.direct", order = 805)]
-pub struct NetworkDirect {
+    /// # Expect a VPN
+    /// This account should only be seen through a VPN on this computer, or
+    /// through a proxy. When its homeserver last saw it from a network that
+    /// is not known to sell a VPN or hosting, the privacy dashboard warns
+    /// you. It means nothing for an account over Tor, and changes how
+    /// nothing connects.
+    #[setting(max_scope = "account", tags = ["privacy", "network"], keywords = ["vpn", "home", "address", "ip", "leak", "provider"])]
+    pub expect_vpn: bool,
+
     /// # Connect over IPv4 only
     /// Connect "Direct" accounts over IPv4 only. Turn this on if your VPN
     /// tunnels only IPv4: otherwise a direct account can leave over IPv6
@@ -3226,10 +3259,17 @@ pub struct NetworkDirect {
     pub ipv4_only: bool,
 }
 
-/// # Tor
+/// Who must use Tor, and how it connects.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "network.tor", order = 810)]
+#[setting(group = "network.tor")]
 pub struct Tor {
+    /// # Require Tor
+    /// Require Tor for every account, or for a profile's accounts when set
+    /// on the profile. Accounts that do not use Tor do not start while this
+    /// is on. A profile can add the requirement, never remove it.
+    #[setting(max_scope = "profile", merge = "tighten-only", safe = true, tags = ["network", "security", "privacy"], keywords = ["tor", "anonymity"])]
+    pub required: bool,
+
     /// # Use the system's Tor on Tails and Whonix
     /// On Tails and Whonix, accounts connect through the Tor that the system
     /// already runs. Kyubi never starts a second one there, and an account
@@ -3251,6 +3291,7 @@ impl Default for Tor {
         Self {
             detect_environment: true,
             bridges: Vec::new(),
+            required: false,
         }
     }
 }
@@ -3268,7 +3309,7 @@ pub enum NotifyContent {
     /// The sender's name as well.
     Sender,
     /// The message text as well. For an encrypted room,
-    /// `notifications.show_encrypted_text` decides.
+    /// `notifications.details.show_encrypted_text` decides.
     Full,
 }
 
@@ -3407,15 +3448,16 @@ pub enum IconFlash {
     Off,
 }
 
-/// # Notifications
+/// Which messages notify.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "notifications", order = 450)]
+#[setting(group = "notifications.messages")]
 pub struct Notifications {
     /// # Desktop notifications
     /// Show desktop notifications. "Do not disturb" turns this off until
     /// Kyubi exits or the time you chose.
     #[setting(session, effect = "account", keywords = ["do not disturb", "dnd"])]
     pub enabled: bool,
+
     /// # Which messages notify
     /// Which messages notify, and what marks a room shows. A room without a
     /// level of its own takes that of its space, then the account's, the
@@ -3425,12 +3467,14 @@ pub struct Notifications {
     /// messages too.
     #[setting(max_scope = "room", keywords = ["level", "mentions", "keywords", "all messages", "mute", "dot", "badge", "unread"])]
     pub level: NotifyLevel,
+
     /// # Which direct messages notify
     /// The same for direct messages, where the chat has no level of its
     /// own. With `same` they follow the level of other rooms. In an account
     /// whose level is `mute` they are silent.
     #[setting(max_scope = "account", keywords = ["level", "direct", "dm", "mentions", "all messages", "mute"])]
     pub direct_level: DirectLevel,
+
     /// # What `@room` counts as
     /// What a message with `@room`, which addresses everyone in the room,
     /// counts as: a `mention`, or a `message` like any other, which notifies
@@ -3438,89 +3482,18 @@ pub struct Notifications {
     /// has one of your keywords, counts as a mention either way.
     #[setting(max_scope = "room", keywords = ["@room", "everyone", "here", "mentions", "level", "badge"])]
     pub room_mentions: RoomMentions,
-    /// # Notification content
-    /// What a notification shows: `generic` ("New message" and the
-    /// account), `sender` (the sender's name as well) or `full` (the message
-    /// text as well, of encrypted messages too unless you turn that off
-    /// below). Your operating system can read and keep what a notification
-    /// shows, and may pass it on, for example to a linked phone.
-    #[setting(effect = "account", safe = "variants", tags = ["privacy"], keywords = ["preview", "sender", "message", "text"])]
-    pub content: NotifyContent,
-    /// # Show the text of encrypted messages
-    /// With the notification content `full`, show the text of messages from
-    /// encrypted rooms as well. Your operating system then gets that text
-    /// decrypted and can keep it. When this is off, such a notification
-    /// shows the sender and "New message".
-    #[setting(safe = false, tags = ["privacy"], keywords = ["encrypted", "encryption", "content", "preview", "message", "text"])]
-    pub show_encrypted_text: bool,
-    /// # Name the room
-    /// Name the room a message is in, whatever else the notification shows.
-    /// Your operating system can read and keep the name. A room without a
-    /// name of its own, as most direct chats are, is not named.
-    #[setting(safe = false, tags = ["privacy"], keywords = ["room", "name", "title", "content"])]
-    pub show_room: bool,
-    /// # Show the sender's picture
-    /// Show the sender's picture in a notification. It would mean writing a
-    /// decrypted image file for the operating system to read.
-    #[setting(safe = false, tags = ["privacy"], keywords = ["avatar", "picture", "image"])]
-    pub images: bool,
-    /// # Name the account
-    /// Name the account a notification is for.
-    #[setting(max_scope = "account", keywords = ["account", "label"])]
-    pub show_account: bool,
+
     /// # Notify for my own accounts
     /// Notify for messages that another of your accounts here sent.
     #[setting(keywords = ["own", "accounts", "self"])]
     pub from_own_accounts: bool,
+
     /// # Notify for messages on screen
     /// Notify also for a message that you can see already: its room or thread
     /// is open at the newest message in the window you are in, and you used
     /// Kyubi in the last five minutes.
     #[setting(max_scope = "account", keywords = ["visible", "open", "focused", "reading", "active", "screen"])]
     pub when_on_screen: bool,
-    /// # Quiet hours
-    /// Show no desktop notification during the hours and days set below, by
-    /// this computer's clock. Unread marks stay as they are.
-    #[setting(keywords = ["quiet", "hours", "schedule", "night", "do not disturb"])]
-    pub quiet_hours: bool,
-    /// # Quiet from
-    /// When the quiet hours begin, as a time of day such as `22:00`.
-    #[setting(identifies = false, keywords = ["quiet", "hours", "begin", "start", "night"])]
-    pub quiet_from: QuietTime,
-    /// # Quiet until
-    /// When the quiet hours end, as a time of day such as `08:00`. A time
-    /// before the start is on the next day. The same time as the start means
-    /// that there are none.
-    #[setting(identifies = false, keywords = ["quiet", "hours", "end", "morning"])]
-    pub quiet_to: QuietTime,
-    /// # Days quiet hours begin on
-    /// The days on which the quiet hours begin. The night before Monday
-    /// morning begins on Sunday.
-    #[setting(keywords = ["quiet", "hours", "days", "week", "workdays"])]
-    pub quiet_days: BTreeSet<QuietDay>,
-    /// # Days that are quiet throughout
-    /// Days that are quiet from midnight to midnight, such as a weekend.
-    #[setting(keywords = ["quiet", "days", "weekend", "whole day"])]
-    pub quiet_whole_days: BTreeSet<QuietDay>,
-    /// # Badge on the taskbar icon
-    /// What Kyubi's icon in the taskbar or the dock shows while unread
-    /// messages that notify wait: their `number`, a `dot`, or nothing. Quiet
-    /// hours and "Do not disturb" leave it as it is. Not every desktop can
-    /// show one; the window's title always has the number.
-    #[setting(max_scope = "application", keywords = ["badge", "taskbar", "dock", "icon", "count", "counter", "unread", "number"])]
-    pub badge: IconBadge,
-    /// # Profiles the badge counts
-    /// Which profiles the badge and the window's title count: every
-    /// connected one (`active`), or only the one the window shows
-    /// (`shown`).
-    #[setting(max_scope = "application", keywords = ["badge", "taskbar", "dock", "icon", "total", "profiles", "accounts"])]
-    pub badge_profiles: IconBadgeProfiles,
-    /// # Flash the taskbar icon
-    /// Flash Kyubi's icon when a notification is shown while you are in
-    /// another program: a few times, or until you open Kyubi. Linux desktops
-    /// mark the icon in their own way, the same for both.
-    #[setting(max_scope = "application", keywords = ["flash", "blink", "bounce", "attention", "urgent", "taskbar", "dock", "icon"])]
-    pub flash: IconFlash,
 }
 
 impl Default for Notifications {
@@ -3530,18 +3503,141 @@ impl Default for Notifications {
             level: NotifyLevel::Mentions,
             direct_level: DirectLevel::All,
             room_mentions: RoomMentions::Mention,
+            from_own_accounts: false,
+            when_on_screen: false,
+        }
+    }
+}
+
+/// What a desktop notification shows, which the operating system can read and
+/// keep.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "notifications.details")]
+pub struct NotificationDetails {
+    /// # Notification content
+    /// What a notification shows: `generic` ("New message" and the
+    /// account), `sender` (the sender's name as well) or `full` (the message
+    /// text as well, of encrypted messages too unless you turn that off
+    /// below). Your operating system can read and keep what a notification
+    /// shows, and may pass it on, for example to a linked phone.
+    #[setting(effect = "account", safe = "variants", tags = ["privacy"], keywords = ["preview", "sender", "message", "text"])]
+    pub content: NotifyContent,
+
+    /// # Show the text of encrypted messages
+    /// With the notification content `full`, show the text of messages from
+    /// encrypted rooms as well. Your operating system then gets that text
+    /// decrypted and can keep it. When this is off, such a notification
+    /// shows the sender and "New message".
+    #[setting(safe = false, tags = ["privacy"], keywords = ["encrypted", "encryption", "content", "preview", "message", "text"])]
+    pub show_encrypted_text: bool,
+
+    /// # Name the room
+    /// Name the room a message is in, whatever else the notification shows.
+    /// Your operating system can read and keep the name. A room without a
+    /// name of its own, as most direct chats are, is not named.
+    #[setting(safe = false, tags = ["privacy"], keywords = ["room", "name", "title", "content"])]
+    pub show_room: bool,
+
+    /// # Show the sender's picture
+    /// Show the sender's picture in a notification. It would mean writing a
+    /// decrypted image file for the operating system to read.
+    #[setting(safe = false, tags = ["privacy"], keywords = ["avatar", "picture", "image"])]
+    pub images: bool,
+
+    /// # Name the account
+    /// Name the account a notification is for.
+    #[setting(max_scope = "account", keywords = ["account", "label"])]
+    pub show_account: bool,
+}
+
+impl Default for NotificationDetails {
+    fn default() -> Self {
+        Self {
             content: NotifyContent::Generic,
             show_encrypted_text: true,
             show_room: false,
             images: false,
             show_account: true,
-            from_own_accounts: false,
-            when_on_screen: false,
-            quiet_hours: false,
-            quiet_from: QuietTime("22:00".to_owned()),
-            quiet_to: QuietTime("08:00".to_owned()),
-            quiet_days: BTreeSet::from(QuietDay::ALL),
-            quiet_whole_days: BTreeSet::new(),
+        }
+    }
+}
+
+/// When no desktop notification is shown.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "notifications.quiet")]
+pub struct QuietHours {
+    /// # Quiet hours
+    /// Show no desktop notification during the hours and days set below, by
+    /// this computer's clock. Unread marks stay as they are.
+    #[setting(keywords = ["quiet", "hours", "schedule", "night", "do not disturb"])]
+    pub hours: bool,
+
+    /// # Quiet from
+    /// When the quiet hours begin, as a time of day such as `22:00`.
+    #[setting(identifies = false, keywords = ["quiet", "hours", "begin", "start", "night"])]
+    pub from: QuietTime,
+
+    /// # Quiet until
+    /// When the quiet hours end, as a time of day such as `08:00`. A time
+    /// before the start is on the next day. The same time as the start means
+    /// that there are none.
+    #[setting(identifies = false, keywords = ["quiet", "hours", "end", "morning"])]
+    pub to: QuietTime,
+
+    /// # Days quiet hours begin on
+    /// The days on which the quiet hours begin. The night before Monday
+    /// morning begins on Sunday.
+    #[setting(keywords = ["quiet", "hours", "days", "week", "workdays"])]
+    pub days: BTreeSet<QuietDay>,
+
+    /// # Days that are quiet throughout
+    /// Days that are quiet from midnight to midnight, such as a weekend.
+    #[setting(keywords = ["quiet", "days", "weekend", "whole day"])]
+    pub whole_days: BTreeSet<QuietDay>,
+}
+
+impl Default for QuietHours {
+    fn default() -> Self {
+        Self {
+            hours: false,
+            from: QuietTime("22:00".to_owned()),
+            to: QuietTime("08:00".to_owned()),
+            days: BTreeSet::from(QuietDay::ALL),
+            whole_days: BTreeSet::new(),
+        }
+    }
+}
+
+/// Kyubi's icon in the taskbar or the dock.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "notifications.taskbar")]
+pub struct TaskbarIcon {
+    /// # Badge on the taskbar icon
+    /// What Kyubi's icon in the taskbar or the dock shows while unread
+    /// messages that notify wait: their `number`, a `dot`, or nothing. Quiet
+    /// hours and "Do not disturb" leave it as it is. Not every desktop can
+    /// show one; the window's title always has the number.
+    #[setting(max_scope = "application", keywords = ["badge", "taskbar", "dock", "icon", "count", "counter", "unread", "number"])]
+    pub badge: IconBadge,
+
+    /// # Profiles the badge counts
+    /// Which profiles the badge and the window's title count: every
+    /// connected one (`active`), or only the one the window shows
+    /// (`shown`).
+    #[setting(max_scope = "application", keywords = ["badge", "taskbar", "dock", "icon", "total", "profiles", "accounts"])]
+    pub badge_profiles: IconBadgeProfiles,
+
+    /// # Flash the taskbar icon
+    /// Flash Kyubi's icon when a notification is shown while you are in
+    /// another program: a few times, or until you open Kyubi. Linux desktops
+    /// mark the icon in their own way, the same for both.
+    #[setting(max_scope = "application", keywords = ["flash", "blink", "bounce", "attention", "urgent", "taskbar", "dock", "icon"])]
+    pub flash: IconFlash,
+}
+
+impl Default for TaskbarIcon {
+    fn default() -> Self {
+        Self {
             badge: IconBadge::Number,
             badge_profiles: IconBadgeProfiles::Active,
             flash: IconFlash::Brief,

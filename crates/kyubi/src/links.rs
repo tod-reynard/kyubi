@@ -264,9 +264,9 @@ impl WayIn {
 /// What the settings ask for, and who would register.
 #[derive(Clone, Copy)]
 struct Wants {
-    /// `links.system.matrix`.
+    /// `general.outside_links.matrix`.
     matrix: bool,
-    /// `links.system.kyubi`.
+    /// `general.outside_links.kyubi`.
     kyubi: bool,
     /// Who asks.
     who: Registrar,

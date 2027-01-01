@@ -33,7 +33,7 @@ use crate::assets::{Icon, icon};
 use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The setting that says how the bell of a new reply stands.
-pub(crate) const NOTIFY_ON_REPLY: &str = "composer.notify_on_reply";
+pub(crate) const NOTIFY_ON_REPLY: &str = "writing.composer.notify_on_reply";
 
 /// What the status line says of a bell or a reply that is not there.
 const NO_REPLY: &str = "Refused: you are not replying to a message";

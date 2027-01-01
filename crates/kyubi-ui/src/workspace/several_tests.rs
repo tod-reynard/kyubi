@@ -22,8 +22,8 @@ use crate::settings::RoomReports;
 use crate::snapshot::{ModelSnap, SeveralLineSnap, SeveralRowSnap};
 
 const AUTOLOAD: &str = "privacy.media.autoload";
-const TYPING: &str = "privacy.typing.send";
-const QUALITY: &str = "privacy.attachments.jpeg_quality";
+const TYPING: &str = "privacy.activity.typing_notices";
+const QUALITY: &str = "writing.images.jpeg_quality";
 
 /// What the focused page shows.
 struct Shown {

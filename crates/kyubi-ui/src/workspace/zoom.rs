@@ -3,7 +3,7 @@
 
 //! The interface zoom (D170): `app::ZoomIn`, `app::ZoomOut` and
 //! `app::ResetZoom` ask the core for the next zoom (`zoom_after`, ZM-1 to
-//! ZM-6) and write it to the window's profile as `appearance.zoom`.
+//! ZM-6) and write it to the window's profile as `appearance.size.zoom`.
 //! `apply_appearance` reads it back and draws everything at it. It is not
 //! the zoom of a tab group (`tab_group::ToggleZoom`).
 
@@ -18,7 +18,7 @@ use super::status::StatusLine;
 use crate::settings::SettingsGlobal;
 
 /// The setting's key.
-const ZOOM: &str = "appearance.zoom";
+const ZOOM: &str = "appearance.size.zoom";
 
 impl Workspace {
     /// Carries out one zoom action and says the zoom in the status line. A

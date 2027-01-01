@@ -23,8 +23,8 @@ use serde_json::{Value, json};
 const ACCT: &str = "acct-a";
 /// Its default is `joined`, its safest value `never`.
 const MEDIA: &str = "privacy.media.autoload";
-const TYPING: &str = "privacy.typing.send";
-const TAG: &str = "accounts.marker_tag";
+const TYPING: &str = "privacy.activity.typing_notices";
+const TAG: &str = "accounts.names.tag";
 const ROOM: &str = "!one:example.org";
 const SPACE: &str = "!space:example.org";
 
@@ -201,9 +201,9 @@ fn a_linked_plain_file_is_taken_over_and_said() {
 /// every other setting in it still counts.
 #[test]
 fn a_file_that_cannot_be_split_is_sealed_whole() {
-    let twice = "{ \"accounts.marker_tag\": \"A\", \"accounts.marker_tag\": \"B\", \
+    let twice = "{ \"accounts.names.tag\": \"A\", \"accounts.names.tag\": \"B\", \
                  \"privacy.media.autoload\": \"all\" }";
-    let alias = "accounts.marker_tag: &tag ME\nprivacy.device_name: *tag\n\
+    let alias = "accounts.names.tag: &tag ME\naccounts.names.device: *tag\n\
                  privacy.media.autoload: all\n";
     for (test, name, format, typed) in [
         ("twice", "settings.jsonc", FileFormat::Jsonc, twice),
@@ -231,7 +231,7 @@ fn a_file_that_cannot_be_split_is_sealed_whole() {
 fn a_change_takes_an_identifying_value_out_of_the_text() {
     let dir = config("in-text", &[]);
     let vault = Arc::new(MemoryVault::default());
-    let whole = text(FileFormat::Jsonc, r#"{ "accounts.marker_tag": "OLD" }"#);
+    let whole = text(FileFormat::Jsonc, r#"{ "accounts.names.tag": "OLD" }"#);
     vault.put(ACCT, Held::Text(whole));
     let mut settings = open(&dir, &vault);
     assert_eq!(value(&settings, TAG), Some(json!("OLD")));
@@ -251,11 +251,11 @@ fn entry() -> impl Strategy<Value = (&'static str, &'static str, bool)> {
     let line = prop_oneof![
         Just((TAG, "\"ME\"")),
         Just((TAG, "7")),
-        Just(("privacy.device_name", "\"den\"")),
-        Just(("privacy.device_name", "null")),
+        Just(("accounts.names.device", "\"den\"")),
+        Just(("accounts.names.device", "null")),
         Just((MEDIA, "\"never\"")),
         Just((MEDIA, "\"nonsense\"")),
-        Just(("composer.markdown", "false")),
+        Just(("writing.composer.markdown", "false")),
         Just(("no.such", "[1, 2]")),
     ];
     (line, any::<bool>()).prop_map(|((key, value), block)| (key, value, block))
@@ -341,7 +341,7 @@ proptest! {
         };
         let mut identifying: Vec<_> = entries
             .iter()
-            .filter(|(key, ..)| [TAG, "privacy.device_name"].contains(key))
+            .filter(|(key, ..)| [TAG, "accounts.names.device"].contains(key))
             .map(|(key, _, block)| (key, block))
             .collect();
         let all = identifying.len();
@@ -455,14 +455,14 @@ fn a_change_starts_from_what_is_sealed_now() {
     );
     assert_eq!(after.kept[&None][TAG], json!("W"));
     settings
-        .write(&set("composer.markdown", json!(false)))
+        .write(&set("writing.composer.markdown", json!(false)))
         .expect("written");
     let Held::Text(after) = vault.read(ACCT) else {
         panic!("nothing is held");
     };
     assert_eq!(
         after.text,
-        "{\n  // theirs\n  \"privacy.media.autoload\": \"never\",\n  \"composer.markdown\": false\n}\n"
+        "{\n  // theirs\n  \"privacy.media.autoload\": \"never\",\n  \"writing.composer.markdown\": false\n}\n"
     );
     assert!(SealedText::from_document(&after.document()) == Some(after));
     assert_eq!(value(&settings, MEDIA), Some(json!("never")));
@@ -606,7 +606,7 @@ fn old_room_tables_move_to_the_room_settings() {
 /// value where it may have been in force (D147).
 #[test]
 fn an_unusable_identifying_value_is_kept_and_still_refused() {
-    let text = r#"{ "privacy.device_name": 5, "[dm]": { "accounts.marker_tag": "ME" } }"#;
+    let text = r#"{ "accounts.names.device": 5, "[dm]": { "accounts.names.tag": "ME" } }"#;
     let dir = config("unusable", &[("settings.jsonc", text)]);
     let vault = Arc::new(MemoryVault::default());
     let settings = open(&dir, &vault);

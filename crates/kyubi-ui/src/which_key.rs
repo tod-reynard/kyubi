@@ -25,7 +25,7 @@ use crate::workspace::Workspace;
 use crate::workspace::buttons_actions::PressButton;
 use crate::workspace::key_tip::key_cap;
 
-/// The overlay's show delay, `keyboard.which_key_delay`'s proposed default.
+/// The overlay's show delay, `controls.keyboard.which_key_delay`'s proposed default.
 const DELAY_MS: u32 = 300;
 
 /// The core's part of the key-group registry: which-key's names for

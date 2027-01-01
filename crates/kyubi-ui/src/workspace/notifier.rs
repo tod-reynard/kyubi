@@ -30,7 +30,7 @@
 //! desktop notifications).
 //!
 //! "Do not disturb" (`notifications::DoNotDisturb`, `space n d`) is the
-//! session toggle of `notifications.enabled` that configuration.md
+//! session toggle of `notifications.messages.enabled` that configuration.md
 //! describes: while it is set the setting reads off for every context, so
 //! the core answers `Silent(Disabled)`. One with `minutes` is timed:
 //! whether it still holds is the core's `dnd_holds` (NT-17), asked by the
@@ -104,7 +104,7 @@ pub(super) struct Notifier {
     latest: Option<u64>,
     /// The latest posted notification's title and body, for the snapshot.
     latest_text: Option<(String, String)>,
-    /// Whether `notifications.enabled` read off for an account here the last
+    /// Whether `notifications.messages.enabled` read off for an account here the last
     /// time the settings were looked at.
     pub(super) muted: bool,
 }
@@ -304,7 +304,7 @@ impl Notifier {
 }
 
 /// The setting "do not disturb" toggles for the session.
-const ENABLED: &str = "notifications.enabled";
+const ENABLED: &str = "notifications.messages.enabled";
 
 /// How often the process asks the core whether a timed "do not disturb"
 /// still holds, so it ends at most this long after its last minute.
@@ -518,7 +518,7 @@ impl Workspace {
     }
 
     /// `notifications::DoNotDisturb`: without `minutes`, sets the session
-    /// toggle that turns `notifications.enabled` off until kyubi exits, or
+    /// toggle that turns `notifications.messages.enabled` off until kyubi exits, or
     /// ends it; with them, sets it for that many minutes from now, ended
     /// by the process's timer once the core's `dnd_holds` says it no
     /// longer holds (NT-17). It says which in the status line.
@@ -593,7 +593,7 @@ impl Workspace {
         badge_total(&counts)
     }
 
-    /// After a settings write: where `notifications.enabled` now reads off
+    /// After a settings write: where `notifications.messages.enabled` now reads off
     /// for the profile of an account here and did not before, kyubi's toast
     /// history is cleared (D62). The history is the whole application's, so
     /// a profile that has them off already clears nothing of the others'.
@@ -605,7 +605,7 @@ impl Workspace {
         self.notifier.muted = off;
     }
 
-    /// Whether `notifications.enabled` reads off for the profile of an
+    /// Whether `notifications.messages.enabled` reads off for the profile of an
     /// account here.
     pub(super) fn notifications_off(&self, cx: &Context<'_, Self>) -> bool {
         let Some(settings) = cx.try_global::<SettingsGlobal>() else {
@@ -792,7 +792,7 @@ mod tests {
     }
 
     /// An own-account sender, a thread reply the room's
-    /// `threads.notify` does not let through, and notifications turned off
+    /// `messages.threads.notify` does not let through, and notifications turned off
     /// post nothing; an ordinary message posts once.
     #[gpui::test]
     fn nothing_is_posted_without_a_show(cx: &mut TestAppContext) {
@@ -893,7 +893,7 @@ mod tests {
         );
     }
 
-    /// With `notifications.show_encrypted_text` off, an encrypted room's
+    /// With `notifications.details.show_encrypted_text` off, an encrypted room's
     /// notification carries no message text at any level, and `generic`
     /// names no sender.
     #[gpui::test]
@@ -953,7 +953,7 @@ mod tests {
         }
     }
 
-    /// The title names the room where `notifications.show_room` is on and the
+    /// The title names the room where `notifications.details.show_room` is on and the
     /// room has a name, on one line and in one direction whatever the name
     /// holds, and says nothing of it otherwise.
     #[gpui::test]

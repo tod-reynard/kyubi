@@ -23,7 +23,7 @@ use gpui::{
 };
 use kyubi_core::appearance::ZoomStep;
 use kyubi_core::glide::{Glide, Turn, UNIT, Way, step, turned};
-use kyubi_settings::groups::{Appearance, Mouse};
+use kyubi_settings::groups::Mouse;
 
 use super::Workspace;
 
@@ -234,11 +234,11 @@ impl Workspace {
         .size_0()
     }
 
-    /// `appearance.smooth_scrolling` in this window, and whether the system
+    /// `controls.mouse.smooth_scrolling` in this window, and whether the system
     /// asks for less motion.
     pub(super) fn smooth_scrolling(&self, cx: &App) -> (bool, bool) {
         let asked = self
-            .window_settings::<Appearance>(cx)
+            .window_settings::<Mouse>(cx)
             .unwrap_or_default()
             .smooth_scrolling;
         (asked, cx.reduce_motion())

@@ -115,14 +115,14 @@ fn take_room(settings: &mut Settings, target: &Target, typed: &str) {
 #[test]
 fn an_accounts_text_names_nobody_and_keeps_its_form() {
     let jsonc = "{\n  \"$schema\": \"../../schemas/account.schema.json\",\n  // Quiet, please.\n  \
-                 \"composer.markdown\":   true, // always\n  \"accounts.marker_tag\": \"ME\",\n  \
-                 \"privacy.device_name\": \"den\"\n}\n";
-    let toml = "#:schema ../../schemas/account.schema.json\n# Quiet, please.\ncomposer.markdown   \
-                = true # always\n\n[accounts]\nmarker_tag = \"ME\"\n\n[privacy]\ndevice_name = \
+                 \"writing.composer.markdown\":   true, // always\n  \"accounts.names.tag\": \"ME\",\n  \
+                 \"accounts.names.device\": \"den\"\n}\n";
+    let toml = "#:schema ../../schemas/account.schema.json\n# Quiet, please.\nwriting.composer.markdown   \
+                = true # always\n\n[accounts.names]\ntag = \"ME\"\ndevice = \
                 \"den\"\n";
     let yaml = "# yaml-language-server: $schema=../../schemas/account.schema.json\n# Quiet, \
-                please.\ncomposer.markdown: true # always\naccounts.marker_tag: \
-                ME\nprivacy.device_name: den\n";
+                please.\nwriting.composer.markdown: true # always\naccounts.names.tag: \
+                ME\naccounts.names.device: den\n";
     for (format, sealed) in [
         (FileFormat::Jsonc, jsonc),
         (FileFormat::Toml, toml),
@@ -137,7 +137,7 @@ fn an_accounts_text_names_nobody_and_keeps_its_form() {
         for kept in [
             "# Quiet, please.",
             "# always",
-            "accounts.marker_tag (",
+            "accounts.names.tag (",
             "./account.schema.json",
         ] {
             let kept = if format == FileFormat::Jsonc {
@@ -162,9 +162,9 @@ fn an_accounts_text_names_nobody_and_keeps_its_form() {
             settings.account_values(
                 ACCT,
                 &[
-                    "composer.markdown".to_owned(),
-                    "accounts.marker_tag".to_owned(),
-                    "privacy.device_name".to_owned(),
+                    "writing.composer.markdown".to_owned(),
+                    "accounts.names.tag".to_owned(),
+                    "accounts.names.device".to_owned(),
                 ]
             ),
             [Some(json!(false)), Some(json!("ME")), Some(json!("den"))]
@@ -194,11 +194,11 @@ fn an_empty_text_can_be_filled() {
         .accept_account_text(ACCT, draft.format, &draft.text, None)
         .expect("nothing to take");
     assert!(vault.read(ACCT) == Held::Missing, "nothing is sealed");
-    let text = format!("{}composer.markdown = true\n", draft.text);
+    let text = format!("{}writing.composer.markdown = true\n", draft.text);
     settings
         .accept_account_text(ACCT, draft.format, &text, None)
         .expect("taken");
-    assert_eq!(held(&vault), "composer.markdown = true\n");
+    assert_eq!(held(&vault), "writing.composer.markdown = true\n");
     assert_eq!(settings.draft(&account()).expect("a text").text, text);
 }
 
@@ -210,9 +210,9 @@ fn a_mistake_is_said_with_its_line() {
     let top = settings.draft(&account()).expect("a text").text;
     let line = top.lines().count() + 1;
     for wrong in [
-        "composer.markdown = maybe\n",
-        "composer.markdown = 3\n",
-        "accounts.marker_tag = \"ME\"\n",
+        "writing.composer.markdown = maybe\n",
+        "writing.composer.markdown = 3\n",
+        "accounts.names.tag = \"ME\"\n",
         "rooms = {}\n",
         "extends = \"home\"\n",
     ] {
@@ -228,7 +228,7 @@ fn a_mistake_is_said_with_its_line() {
         );
     }
     assert!(vault.read(ACCT) == Held::Missing);
-    let text = format!("{top}composer.markdown = true\nno.such = 1\n");
+    let text = format!("{top}writing.composer.markdown = true\nno.such = 1\n");
     let check = settings
         .check_text(TextOf::Account, FileFormat::Toml, &text)
         .expect("checked");
@@ -238,10 +238,10 @@ fn a_mistake_is_said_with_its_line() {
     let top = settings.draft(&room(ROOM)).expect("a text");
     let line = top.text.lines().count();
     for wrong in [
-        "\"composer.markdown\": 3",
+        "\"writing.composer.markdown\": 3",
         "\"settings_parent\": \"!x:example.org\"",
         "\"rooms\": {}",
-        "\"composer.send_key\": 1",
+        "\"writing.composer.send_key\": 1",
     ] {
         let text = top.text.replacen("\n}", &format!(",\n{wrong}\n}}"), 1);
         let check = settings
@@ -271,8 +271,8 @@ fn a_rooms_text_is_its_own() {
     let (mut settings, _) = store(None);
     let old = format!(
         "{{\n  \"rooms\": {{\n    \"{ROOM}\": {{\n      // from the app\n      \
-         \"composer.markdown\": false,\n      \"settings_parent\": \"{SPACE}\"\n    }},\n    \
-         \"{OTHER}\": {{ \"composer.markdown\": true }}\n  }}\n}}\n"
+         \"writing.composer.markdown\": false,\n      \"settings_parent\": \"{SPACE}\"\n    }},\n    \
+         \"{OTHER}\": {{ \"writing.composer.markdown\": true }}\n  }}\n}}\n"
     );
     settings
         .set_rooms(ACCT, RoomsText::Text(old))
@@ -282,14 +282,14 @@ fn a_rooms_text_is_its_own() {
     assert!(
         draft.text.ends_with(
             "{\n  \"$schema\": \"./room.schema.json\",\n  // from the app\n  \
-             \"composer.markdown\": false\n}\n"
+             \"writing.composer.markdown\": false\n}\n"
         ),
         "{}",
         draft.text
     );
     let text = typed(&draft, "{\n", "/* why */ {\n").replace(
         "false\n}\n",
-        "true, // since May\n    \"privacy.typing.send\" : true\n\n}\n// the end",
+        "true, // since May\n    \"privacy.activity.typing_notices\" : true\n\n}\n// the end",
     );
     take_room(&mut settings, &room(ROOM), &text);
     let again = settings.draft(&room(ROOM)).expect("a text").text;
@@ -302,16 +302,20 @@ fn a_rooms_text_is_its_own() {
             .draft(&room(OTHER))
             .expect("a text")
             .text
-            .contains("\"composer.markdown\": true")
+            .contains("\"writing.composer.markdown\": true")
     );
-    take_room(&mut settings, &space(), "{ \"composer.markdown\": false }");
+    take_room(
+        &mut settings,
+        &space(),
+        "{ \"writing.composer.markdown\": false }",
+    );
     assert_eq!(settings.draft(&room(ROOM)).expect("a text").text, again);
 
     // The app's own change moves nothing else in it.
     let edit = Edit {
         target: room(ROOM),
         condition: None,
-        key: "privacy.typing.send".to_owned(),
+        key: "privacy.activity.typing_notices".to_owned(),
         op: EditOp::Set(json!(false)),
     };
     let changed = settings.edit_rooms(ACCT, &[edit]).expect("edited");
@@ -320,7 +324,7 @@ fn a_rooms_text_is_its_own() {
         .expect("given");
     assert_eq!(
         settings.draft(&room(ROOM)).expect("a text").text,
-        again.replace("send\" : true", "send\" : false")
+        again.replace("typing_notices\" : true", "typing_notices\" : false")
     );
 
     // A text with nothing in it takes the room away, but for its pin.
@@ -336,7 +340,7 @@ fn a_rooms_text_is_its_own() {
 /// another program changed meanwhile is not written over.
 #[test]
 fn a_marked_text_is_taken_and_a_late_one_is_not() {
-    let marked = "\u{feff}{ \"composer.markdown\": false }";
+    let marked = "\u{feff}{ \"writing.composer.markdown\": false }";
     let (mut settings, vault) = store(Some((FileFormat::Jsonc, "{}")));
     settings
         .set_rooms(ACCT, RoomsText::Missing)
@@ -363,7 +367,7 @@ fn the_schema_beside_a_text_offers_only_what_it_may_hold() {
     let registry = Registry::collect().expect("a registry");
     for of in [TextOf::Account, TextOf::Room, TextOf::Space] {
         let schema = schema_beside(&registry, of).expect("a schema");
-        assert!(schema.contains("composer.markdown"));
+        assert!(schema.contains("writing.composer.markdown"));
         for out in ["marker_tag", "device_name", "settings_parent", "\"rooms\""] {
             assert!(!schema.contains(out), "{out}");
         }
@@ -376,8 +380,8 @@ fn line() -> impl Strategy<Value = String> {
         Just(String::new()),
         "[ \t]{0,6}// ?[a-z{}\",:! ]{0,12}",
         "[ \t]{0,6}/\\* ?[a-z{}\",:/ \n]{0,12}\\*/ ?",
-        Just("  \"composer.markdown\" :  false,".to_owned()),
-        Just("\t\"[dm]\": { \"privacy.typing.send\": true /* } */, },".to_owned()),
+        Just("  \"writing.composer.markdown\" :  false,".to_owned()),
+        Just("\t\"[dm]\": { \"privacy.activity.typing_notices\": true /* } */, },".to_owned()),
         Just("      \"no.such\": [1, 2,\n 3],".to_owned()),
     ]
 }
@@ -414,7 +418,7 @@ proptest! {
         prop_assume!(check.mistakes.is_empty());
         take_room(&mut settings, &room(ROOM), &text);
         let once = settings.draft(&room(ROOM)).expect("a text").text;
-        take_room(&mut settings, &room(OTHER), "{ \"composer.markdown\": true }");
+        take_room(&mut settings, &room(OTHER), "{ \"writing.composer.markdown\": true }");
         take_room(&mut settings, &room(ROOM), &once);
         let twice = settings.draft(&room(ROOM)).expect("a text").text;
         prop_assert_eq!(&once, &twice);

@@ -15,7 +15,7 @@ Inspected `crates/kyubi/src/main.rs`, `crates/kyubi/src/config.rs`,
 |---|---|---|
 | **XDG Base Directory standard** | Uses `directories` 6.0.0 (`ProjectDirs::from("", "", "kyubi")` at `crates/kyubi/src/main.rs:200`). Follows XDG on Linux (`$XDG_CONFIG_HOME/kyubi`, etc.), **ignores** `XDG_*` on macOS (`~/Library/Application Support`) and Windows (`%APPDATA%`). | Support XDG across platforms: honor explicit `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` (and `XDG_STATE_HOME` if used) on *all* OSes, and decide whether macOS defaults to XDG (`~/.config/kyubi`, like `etcetera`'s `choose_base_strategy`) vs native. |
 | **CLI path override flags** | Only `--data-root <dir>` exists (`main.rs:133`), placing `config/`, `data/` and `cache/` under one root (plus dev-only `KYUBI_DATA_ROOT`, D26/DR-2). | Add granular CLI overrides: `--config-dir <dir>`, `--data-dir <dir>`, `--cache-dir <dir>`, and `--config <file>` (override application settings file directly). |
-| **TOML as default format** | `toml_edit` 0.25.21 reader + lossless editor are built and pass 256 lossless property tests, **but** `settings.new_file_format` defaults to **`jsonc`** (`main.rs:240`, `configuration.md:1122`), and `kyubi config defaults` outputs JSON only. | Switch default `settings.new_file_format` to **`toml`** (keeping JSONC and YAML equal citizens per D9/D40), and add `--format toml\|json\|yaml` (defaulting to `toml`) on `kyubi config defaults`. |
+| **TOML as default format** | `toml_edit` 0.25.21 reader + lossless editor are built and pass 256 lossless property tests, **but** `advanced.files.new_file_format` defaults to **`jsonc`** (`main.rs:240`, `configuration.md:1122`), and `kyubi config defaults` outputs JSON only. | Switch default `advanced.files.new_file_format` to **`toml`** (keeping JSONC and YAML equal citizens per D9/D40), and add `--format toml\|json\|yaml` (defaulting to `toml`) on `kyubi config defaults`. |
 | **JSON Schema for every format** | `kyubi config schema` (`schemars` 1.2.3, draft 2020-12) writes `application`, `profile`, `account` and `policy` schemas to `<config>/schemas/`; `new_file` writes `#:schema` (TOML), `"$schema"` (JSONC) and `# yaml-language-server` (YAML) relative headers. | Auto-write/refresh schemas on startup when the registry hash changes; generate missing `keymap.schema.json`, `theme.schema.json` and `layout.schema.json`; add `kyubi config schema --print <kind>` and `--out <dir>`. |
 | **CLI validation for editors (`:make`)** | `kyubi config check [--format text\|json] [--scope <scope>]` runs parse + normalize + `kyubi-core` scope checks + `jsonschema` 0.63.2 + per-key deserialize and prints `file:line:column: severity[code]: message` (exit 0/1/2). | Currently validates **only the installed store** under `<config>` with paths relative to `<config>`. Add standalone file paths (`kyubi config check path/to/file.toml`), `--stdin`, `--kind`, `--strict`, cwd/caller-relative paths, `--format compact\|pretty\|json`, and documented Vim `:make` / `errorformat` integration. |
 
@@ -66,8 +66,8 @@ Checked `directories` 6.0.0 and `etcetera` 0.11.0 (crates.io
 
 ## 2. TOML as the preferred / default format
 
-- Change `settings.new_file_format` default from `jsonc` to **`toml`**
-  in `docs/configuration.md`, `kyubi-settings` and
+- Change `advanced.files.new_file_format` default from `jsonc` to
+  **`toml`** in `docs/configuration.md`, `kyubi-settings` and
   `crates/kyubi/src/main.rs:240`.
 - Why TOML works best as Kyubi's default:
   - Native `#` comments, no quoting boilerplate, no trailing-comma
@@ -84,7 +84,7 @@ Checked `directories` 6.0.0 and `etcetera` 0.11.0 (crates.io
 - **JSONC and YAML remain equal citizens (D9, D40):** existing
   `settings.jsonc` or `settings.yaml` files keep loading and editing
   unchanged; only newly created files default to `.toml` unless
-  `settings.new_file_format` says otherwise.
+  `advanced.files.new_file_format` says otherwise.
 - Update `kyubi config defaults` to accept `--format toml|json|yaml`
   (default `toml`), and finish
   `kyubi config convert <scope> --to toml|jsonc|yaml`.
@@ -221,8 +221,9 @@ Not yet assigned `Q`-numbers in
 2. On **Windows**, when `XDG_CONFIG_HOME` is unset, keep
    `%APPDATA%\kyubi` while honouring explicit `XDG_*` env vars if the
    user sets them?
-3. Confirm switching `settings.new_file_format` default from `jsonc` to
-   `toml` (updates `configuration.md` and `crates/kyubi/src/main.rs`).
+3. Confirm switching `advanced.files.new_file_format` default from
+   `jsonc` to `toml` (updates `configuration.md` and
+   `crates/kyubi/src/main.rs`).
 4. Should `kyubi config check` default to `compact` everywhere (so piped
    and interactive output stay identical unless `--format pretty` is
    passed), or auto-switch to `pretty` on a TTY?

@@ -44,11 +44,9 @@ the glossary's terms with the glossary's meanings ("panel", not "pane";
 
 Before implementing, check the milestone in
 [docs/milestones.md](docs/milestones.md) and confirm its prerequisite
-questions are answered. Before planning work that may already exist,
-search [TODO.md](TODO.md) and
-[docs/open-questions.md](docs/open-questions.md) and read linked docs.
-The user's current request takes precedence over a recorded plan; say so
-when it overrides one.
+questions are answered. Before planning work, search [TODO.md](TODO.md)
+and [docs/open-questions.md](docs/open-questions.md) and read linked
+docs. The user's request wins over a recorded plan; say so when it does.
 
 ## Changing the design
 
@@ -67,6 +65,8 @@ when it overrides one.
   *Proposed* = recommendation not yet depended on. *Open* = has a
   Q-number. *Verified* = proved by Verus (passing tests are *tested*,
   never *verified*).
+- **A new or moved setting** follows
+  [these steps](docs/configuration.md#where-a-setting-goes).
 - **Glossary or crate-map renames** update `docs/architecture.md` first,
   then every doc and skill using the name, in the same commit.
 - **Research records are frozen.** Never edit files in
@@ -83,10 +83,10 @@ weekly, arti monthly). Treat recall as stale:
   locking).
 - Check spec/MSC claims against spec.matrix.org and
   `matrix-spec-proposals`; a merged MSC is not in a released spec.
-- Date every version/status claim in design docs and link its source.
-  Mark claims resting on inference or search snippets.
-- Kyubi uses crates.io `gpui` 0.3 (D137), not 0.2.2 or `gpui-pre`; read
-  the pinned release's source, not older docs.rs pages.
+- Date every version/status claim in design docs; link its source. Mark
+  claims from inference or search snippets.
+- Kyubi uses crates.io `gpui` 0.3 (D137); read the pinned release's
+  source, not older docs.rs pages.
 
 ## Rules that bind from the first line of code
 
@@ -244,11 +244,11 @@ weekly, arti monthly). Treat recall as stale:
 ## TODOs
 
 [TODO.md](TODO.md) holds planned work as `- [ ]` items stating problem,
-intended outcome and done condition, linking design docs/Q-numbers.
-Distinguish proposals, implemented behaviour, tests and live checks, and
-date measurements. When done and verified against code and checks, move
-the whole item to `## Done` marked `- [x]` with evidence. Partial work
-stays open stating what remains. Waits on other projects go in
+intended outcome and done condition, linking design docs/Q-numbers. Keep
+proposals, built behaviour, tests and live checks apart, and date
+measurements. When done and verified against code and checks, move the
+whole item to `## Done` marked `- [x]` with evidence. Partial work stays
+open stating what remains. Waits on other projects go in
 `docs/upstream.toml` (D760).
 
 Never leave `todo!()`, `unimplemented!()` or placeholder `panic!`:

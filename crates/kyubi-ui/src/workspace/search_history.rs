@@ -6,7 +6,7 @@
 //! [ui-and-keyboard.md, Search](../../../../docs/ui-and-keyboard.md#search)).
 //!
 //! An account's actor fetches old messages in the background, as far back as
-//! `search.history` says (`account/history.rs`). While that is `ask`, nothing
+//! `messages.search.history` says (`account/history.rs`). While that is `ask`, nothing
 //! is fetched, and the search view asks, once for the whole profile: the
 //! answer goes to the profile's settings (`search::StartFetching`). It asks
 //! beside the search and holds none up.
@@ -39,7 +39,7 @@ use crate::settings::SettingsGlobal;
 use crate::theme::{scaled, spaced};
 
 /// The setting the question's answer goes to.
-const HISTORY: &str = "search.history";
+const HISTORY: &str = "messages.search.history";
 
 /// The answers, from the most to the least.
 const DEPTHS: [Depth; 5] = [
