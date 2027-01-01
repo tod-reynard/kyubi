@@ -21743,6 +21743,45 @@ nobody has looked at yet got the key to it. Under the other values
 matrix-sdk refused or left the person out, and the user was told only
 that it could not be encrypted.
 
+### D1098. An encrypted change of a room says what it changed (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. D1030 words a room's changes, and D1090 reads the state that
+comes encrypted. The timeline did not join the two: a new encrypted name
+was "changed m.room.encrypted", with the mark of an event that was sent
+in the clear.
+
+- **The line is the one a plain change has**, from the type and the
+  content inside: "Mei changed the name from “Garden” to “Garden club”".
+  The settings of D1030 go by that type too, and "What changed" and
+  "View source" show the event decrypted.
+- **The rules for what counts are those of the room's state** (ST-2):
+  the packed state key and the event inside name one state, the key is
+  the sender's, and the type is one that Kyubi sends encrypted itself.
+  Any other has no line, whether matrix-sdk decrypted it, as it does
+  with a room's history, or left it as it came, as it does with a sync.
+- **What was before is encrypted as well** (`unsigned.prev_content`),
+  and matrix-sdk never opens it. Kyubi does, as the event the homeserver
+  says it was: with its sender (`prev_sender`) and its ID
+  (`replaces_state`), by the same rules. Where that gives nothing, the
+  line leaves the old value out and never says that there was none, also
+  where the homeserver names one in the clear, which an encrypted change
+  can't have replaced. A homeserver can still name an older value than
+  the last one, as it can with a plain change, but it has to be one that
+  was encrypted for this state of this room, by its sender as far as the
+  account knows whose the key is.
+- **What can't be read** says so, mostly for want of the key. It is read
+  when a key comes: from its sender, the key backup, or a history that
+  somebody shared (D1103). What was read already is read again then,
+  since a key can also tell whose an older one was.
+- **The shield is that of a decrypted message**, and one that is still
+  encrypted has none. A line draws no shield; the source panel does.
+- **Each open timeline reads for itself**, in `kyubi-matrix`'s
+  `account/sealed_changes.rs`, and forgets it when it closes. Nothing of
+  it becomes the room's state.
+- **Proposed:** the words, "it is encrypted, and can’t be read here".
+
+Repeats that change nothing (D1094) still have a line each.
+
 ### D1100. A member shares a room's older messages with somebody already in it (accepted; the choices listed as proposed are proposed)
 
 Somebody who joins an encrypted room without an invitation, such as a

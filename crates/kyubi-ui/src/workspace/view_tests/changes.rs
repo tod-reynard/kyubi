@@ -282,6 +282,23 @@ fn a_long_difference_is_cut_until_asked(cx: &mut TestAppContext) {
     );
 }
 
+/// D1098: of an encrypted change without its key, what opens says so and
+/// lists none of the ciphertext.
+#[gpui::test]
+fn a_locked_change_lists_no_ciphertext(cx: &mut TestAppContext) {
+    let json = json!({"content": {"algorithm": "a", "ciphertext": "b", "session_id": "c"}});
+    let (workspace, cx, panel) = shown(cx, vec![done(6, 1, "m.room.name", What::Locked, &json)]);
+    draw(cx);
+    keys(cx, "escape shift-g g d");
+    assert!(drawn(cx, format!("change-{panel}-6-difference")));
+    assert!(!drawn(cx, format!("change-{panel}-6-line-0")));
+    let line = "P1 changed the name; it is encrypted, and can\u{2019}t be read here";
+    assert_eq!(
+        changes(&workspace, cx),
+        [(6, Some(line.to_owned()), vec!["open"])]
+    );
+}
+
 /// A way to a change that is folded away opens its run and selects it.
 #[gpui::test]
 fn a_way_to_a_folded_change_opens_its_run(cx: &mut TestAppContext) {

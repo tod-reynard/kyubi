@@ -64,9 +64,9 @@ found is answered under I or V, which would have come before it.
 | W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 281: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B247, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B385, B391, B394, B396, B401, B402, B406, B408, B420, B421, B422, B423, B424, B425, B426, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B497, B498, B499, B504, B513, B530, B541, B542, B544, B545, B560, B561, B563, B565, B567, B568, B584, B587, B589, B590, B591, B593, B594, B596, B598, B599, B610, B615, B616, B622, B625, B626, B650, B652, B654, B672, B698, B699, B710, B711, B715, B720, B721, B722, B723, B726, B742, B746, B748, B757, B761, B762, B763, B764, B780, B782, B801, B820, B821, B868, B920, B924, B930, B931, B934, B935, B936, B958, B961, B962, B963, B964, B965, B990, B991, B992, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1024, B1025, B1027, B1028, B1029, B1040, B1060, B1061, B1062, B1063, B1064, B1065, B1067, B1071, B1073, B1100, B1116, B1134, B1135, B1152, B1161, B1162, B1164, B1165, B1166, B1167, B1169, B1181, B1205, B1208, B1209, B1210, B1211, B1212, B1215, B1216, B1218, B1246, B1251, B1269, B1272, B1299, B1345, B1412, B1413, B1420, B1421, B1500, B1630 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 78: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B388, B403, B404, B409, B430, B502, B505, B512, B713, B724, B727, B740, B747, B951, B1011, B1017, B1068, B1091, B1092, B1156, B1270, B1271, B1273, B1274, B1275, B1276, B1278, B1279, B1305, B1306, B1308, B1309, B1310, B1311 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 41: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B694, B741, B744, B954, B1066, B1112, B1117, B1151, B1185, B1260, B1261, B1262, B1263, B1264, B1267, B1268, B1290, B1294, B1295, B1317, B1337, B1339, B1340 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 16: B1, B91, B251, B457, B759, B1000, B1113, B1118, B1231, B1232, B1235, B1236, B1237, B1280, B1291, B1292 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 17: B1, B91, B251, B457, B759, B1000, B1113, B1118, B1231, B1232, B1235, B1236, B1237, B1280, B1291, B1292, B1490 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 46: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B623, B692, B712, B714, B729, B745, B863, B901, B903, B927, B952, B1023, B1026, B1072, B1131, B1133, B1153, B1157, B1244, B1245, B1249, B1265, B1266, B1319, B1320, B1322, B1323, B1342 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
-| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 25: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B783, B923, B925, B928, B1012, B1080, B1217, B1230, B1233, B1234, B1281, B1296, B1313 | no |
+| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 32: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B783, B923, B925, B928, B1012, B1080, B1217, B1230, B1233, B1234, B1281, B1296, B1313, B1491, B1492, B1493, B1494, B1495, B1496, B1497 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 8: B11, B725, B781, B784, B788, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 8: B810, B811, B812, B813, B814, B932, B966, B1300 | yes for the packages, but for an update under a running app, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 14: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B865, B1015, B1314, B1336 | no; `TODO.md`, "Account timing under D11's budget" |
@@ -18831,6 +18831,157 @@ found is answered under I or V, which would have come before it.
   `view_tests::search_history::a_choice_keeps_its_ring_without_outlines`.
   Boxes are drawn by `tick_box` alone now, also in the dialog of mutes.
 - **Fixed by**: this entry's commit.
+
+### B1490. 2027-01-01, a room's encrypted name stays locked after its keys came with a shared history
+
+- **Found by**: an agent, reading the code for the test that was missing
+  (`TODO.md`, encrypted room state and `/sharehistory`).
+- **Where**: `kyubi-matrix::account::encrypted_state`, unverified shell.
+- **What goes wrong**: somebody joins a room with an encrypted name by
+  themself and takes the older messages that a member offers (D1101).
+  The messages open, and the room keeps its plain name or none, until
+  another key of the room comes, its state changes, or Kyubi starts
+  again. Keys from a shared history are imported beside matrix-sdk's own
+  machine (D1103) and told on a channel of Kyubi's own. The reader of
+  encrypted state listened only to matrix-sdk's.
+- **Since**: whichever of D1090 and D1103 landed second.
+- **Would have caught it first**: randomised peer scenarios
+  ([P](#checks-the-entries-call-for)) in which peers name rooms, join by
+  themselves and share history in any order, judged by "everything a
+  peer sends kyubi is shown". It does not exist. A lint that lets only
+  `history_share::keys_received` ask matrix-sdk for the keys that come
+  would have found it too, and finds the same in the message index today
+  (`TODO.md`, "The message index hears of shared keys").
+- **Regression test**:
+  `an_encrypted_room_name_is_read_with_the_shared_keys`, which fails
+  without the connection.
+- **Fixed by**: this entry's commit (D1098).
+
+### B1491. 2027-01-01, a page of history says that an encrypted name was set where it was changed
+
+- **Found by**: an agent, reading the code before D1098.
+- **Where**: `kyubi-matrix::account::changes`, unverified shell.
+- **What goes wrong**: matrix-sdk decrypts an encrypted change of a room
+  in a page of history, and leaves what was there before
+  (`unsigned.prev_content`) encrypted. Kyubi looked for the old name in
+  that, found none, and said that there had been no name. "What changed"
+  listed the ciphertext as what was taken away.
+- **Since**: whichever of D1030 and D1090 landed second.
+- **Would have caught it first**: random sequences of a room's changes,
+  encrypted or not, with and without their keys, through the real
+  timeline ([R](#checks-the-entries-call-for)), judged by "the old value
+  a line names is the one the change before it set". It does not exist.
+- **Regression test**: `a_page_of_history_says_what_changed`.
+- **Fixed by**: this entry's commit (D1098).
+
+### B1492. 2027-01-01, an encrypted state that somebody else's key wrote passes for one without a key
+
+- **Found by**: the test written after the `shell-reviewer` asked for
+  one with another sender.
+- **Where**: `kyubi-matrix::account::encrypted_state`, unverified shell.
+- **What goes wrong**: a homeserver gives a new encrypted name a sender
+  whose key it was not encrypted with. matrix-sdk refuses to open it
+  where the account reads only what signed devices wrote, which is the
+  default, and the reader took that refusal for a missing key. The room
+  then said that a newer name waits for its key. Such an event is to
+  count for nothing (ST-2), as it did where the account reads
+  everything.
+- **Since**: D1090.
+- **Would have caught it first**: random sequences of a room's changes
+  through the real timeline, from a sync, a page of history and around
+  one event ([R](#checks-the-entries-call-for)), judged by "an event
+  counts the same under every value of the setting for whom to read". It
+  does not exist.
+- **Regression test**:
+  `a_change_under_another_name_than_its_keys_has_no_line`, for the
+  timeline, which asks the same function.
+- **Fixed by**: this entry's commit (D1098).
+
+### B1493. 2027-01-01, a homeserver can write the old value of an encrypted change
+
+- **Found by**: the `shell-reviewer`, reading D1098 before it landed.
+- **Where**: `kyubi-matrix::account::sealed_changes`, unverified shell.
+- **What goes wrong**: where what was there before came in the clear, it
+  was taken as it was, beside a new value with a sound shield. An empty
+  one read as "there was none".
+- **Since**: D1098, never landed.
+- **Would have caught it first**: random sequences of a room's changes
+  through the real timeline, from a sync, a page of history and around
+  one event ([R](#checks-the-entries-call-for)), judged by "no value
+  that was not encrypted stands in a line of an encrypted change". It
+  does not exist.
+- **Regression test**: `an_encrypted_change_says_what_it_changed` and
+  `a_page_of_history_says_what_changed`.
+- **Fixed by**: this entry's commit (D1098).
+
+### B1494. 2027-01-01, an encrypted main address from a page of history has a line
+
+- **Found by**: the `shell-reviewer`, reading D1098 before it landed.
+- **Where**: `kyubi-matrix::account::sealed_changes`, unverified shell.
+- **What goes wrong**: the check for what matrix-sdk had decrypted left
+  out the types that Kyubi sends in the clear though a homeserver does
+  not act on them, such as the main address and the rooms of a space.
+  The same event from a sync had no line.
+- **Since**: D1098, never landed.
+- **Would have caught it first**: random sequences of a room's changes
+  through the real timeline, from a sync, a page of history and around
+  one event ([R](#checks-the-entries-call-for)), judged by "an event has
+  the same line wherever it was read from". It does not exist.
+- **Regression test**: `a_page_of_history_says_what_changed`.
+- **Fixed by**: this entry's commit (D1098).
+
+### B1495. 2027-01-01, a line stays after the account learns that the key was somebody else's
+
+- **Found by**: the `shell-reviewer`, reading D1098 before it landed.
+- **Where**: `kyubi-matrix::account::sealed_changes`, unverified shell.
+- **What goes wrong**: an event read once was not read again unless a
+  key was missing, so a key whose owner became known later changed
+  nothing until the timeline was opened again.
+- **Since**: D1098, never landed.
+- **Would have caught it first**: random sequences of a room's changes
+  through the real timeline, from a sync, a page of history and around
+  one event ([R](#checks-the-entries-call-for)), judged by "a timeline
+  that stayed open shows what one opened now shows". It does not exist.
+- **Regression test**: none: no test reaches a key whose owner becomes
+  known later without writing into matrix-sdk's store. What a timeline
+  knows is now compared with the whole of what matrix-sdk says, and read
+  again with each key.
+- **Fixed by**: this entry's commit (D1098).
+
+### B1496. 2027-01-01, an encrypted change deleted long ago has no line
+
+- **Found by**: the `shell-reviewer`, reading D1098 before it landed.
+- **Where**: `kyubi-matrix::account::sealed_changes`, unverified shell.
+- **What goes wrong**: where the deletion itself is not loaded, as
+  around one event, the change came with its empty content, and that
+  counted as refused.
+- **Since**: D1098, never landed.
+- **Would have caught it first**: random sequences of a room's changes
+  through the real timeline, from a sync, a page of history and around
+  one event ([R](#checks-the-entries-call-for)), judged by "a deleted
+  change has the line a plain one has". It does not exist.
+- **Regression test**: `a_timeline_around_an_event_says_what_changed`
+  and `a_page_of_history_says_what_changed`.
+- **Fixed by**: this entry's commit (D1098).
+
+### B1497. 2027-01-01, a refused encrypted change gets a line once it is deleted or can't be parsed
+
+- **Found by**: the `shell-reviewer`, reading D1098 before it landed.
+- **Where**: `kyubi-matrix::account::sealed_changes` and
+  `account::changes`, unverified shell.
+- **What goes wrong**: a change that counts for nothing had no line
+  until it was deleted, and then one that named its supposed sender. One
+  whose content nobody can parse had a line from the start.
+- **Since**: the part about parsing, whichever of D1030 and D1090 landed
+  second; the other, D1098, never landed.
+- **Would have caught it first**: random sequences of a room's changes
+  through the real timeline, from a sync, a page of history and around
+  one event ([R](#checks-the-entries-call-for)), judged by "an event
+  that counts for nothing never has a line". It does not exist.
+- **Regression test**: `an_encrypted_change_says_what_it_changed`
+  (deleted) and `a_change_under_another_name_than_its_keys_has_no_line`
+  (not parsed).
+- **Fixed by**: this entry's commit (D1098).
 
 ### B1500. 2027-01-01, two failures in the log don't say why, and one of them is not shown
 

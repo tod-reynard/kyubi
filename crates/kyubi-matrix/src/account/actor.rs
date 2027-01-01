@@ -156,6 +156,7 @@ use super::rows::{
     self, Keys, Person, RoomActivity, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey,
 };
 use super::runtime::spawn_owner;
+use super::sealed_changes::{NewKeys, SealedChanges};
 use super::search::{self, SearchCommand, SearchEvent, Searches};
 use super::send_as::{Asked, Confirms, SendAs, SendChecks, SendRefusal, Target, read_as};
 use super::services::ServiceStart;
@@ -2720,6 +2721,7 @@ pub async fn start_prepared(
         keys: keys.clone(),
         key: Arc::clone(&thread_key),
         busy: busy.clone(),
+        imported: imported.clone(),
     })
     .await;
     tasks.push(tokio::spawn(
@@ -5995,6 +5997,7 @@ impl Actor {
             polls: self.polls.watch(),
             read_by: ReadBy::new(self.keys.clone(), Some(roots.clone())),
             mention_marks: MentionMarks::default(),
+            sealed_changes: SealedChanges::new(self.keys.clone()),
             roots,
             typists: Arc::clone(&typists),
             pinned: std::sync::Mutex::new(sdk_room.pinned_event_ids().unwrap_or_default()),
@@ -7637,6 +7640,8 @@ struct Forward {
     read_by: ReadBy,
     /// Which rows are to everyone in the room (D506).
     mention_marks: MentionMarks,
+    /// What the encrypted changes of the room say (D1098).
+    sealed_changes: SealedChanges,
     /// Says who types in the room (D186).
     typists: Arc<Typists>,
     /// The room's pinned events, which mark their rows; kept up to date
@@ -7789,6 +7794,7 @@ impl Forward {
             .as_ref()
             .and_then(|seat| seat.entry(item.as_event()?.event_id()?));
         let mut row = rows::row(&self.keys, self.room, self.generation, item, pool);
+        self.sealed_changes.attach(item, &mut row);
         self.polls.attach(&self.room_id, item, &mut row);
         self.roots.attach(&self.room_id, item, &mut row);
         self.read_by.attach(item, &mut row);
@@ -7911,6 +7917,8 @@ impl Forward {
         // So is a change to the members, before any reader's profile is
         // read.
         let mut members = Some(MemberChanges::of(&self.sdk_room));
+        // And the keys, before any encrypted change is opened.
+        let mut new_keys = NewKeys::of(&self.keys);
         // Who types, which the server says anew at each change; the handler
         // goes with the guard when this task ends.
         let (_typing_guard, typing) = self.sdk_room.subscribe_to_typing_notifications();
@@ -7919,6 +7927,9 @@ impl Forward {
         let mut rights = RightsWatch::new(self.sdk_room.clone(), self.room, self.events.clone());
         let mut mirror = items;
         self.mention_marks
+            .learn(&self.sdk_room, mirror.iter())
+            .await;
+        self.sealed_changes
             .learn(&self.sdk_room, mirror.iter())
             .await;
         let mut shown: eyeball_im::Vector<TimelineRow> =
@@ -7961,8 +7972,9 @@ impl Forward {
                 diffs = stream.next() => {
                     let Some(diffs) = diffs else { break };
                     let reset = resets_list(&diffs);
-                    let items = diffs.iter().flat_map(|diff| diff_values(diff));
-                    self.mention_marks.learn(&self.sdk_room, items).await;
+                    let items = || diffs.iter().flat_map(|diff| diff_values(diff));
+                    self.mention_marks.learn(&self.sdk_room, items()).await;
+                    self.sealed_changes.learn(&self.sdk_room, items()).await;
                     let mut out = Vec::with_capacity(diffs.len());
                     for diff in diffs {
                         for item in diff_values(&diff) {
@@ -7991,6 +8003,13 @@ impl Forward {
                         continue;
                     };
                     if self.read_by.relearn(&self.sdk_room, &mirror, &changed).await
+                        && !self.send(self.reconvert(&mirror, &mut shown))
+                    {
+                        break;
+                    }
+                }
+                () = new_keys.came(&self.room_id) => {
+                    if self.sealed_changes.learn_again(&self.sdk_room, mirror.iter()).await
                         && !self.send(self.reconvert(&mirror, &mut shown))
                     {
                         break;

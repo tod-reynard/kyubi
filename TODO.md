@@ -3736,20 +3736,14 @@ What M6 built is under Done. What is left of the rules in
       stays, and that an invitation's failed sending is tried with the
       next message. Done when each is built with a test.
 
-- [ ] **An encrypted change of the room in the timeline says what it
-      changed** (D1090, D1030). Seen in the running app 2026-12-26: the
-      line reads "changed m.room.encrypted", and has the red mark of a
-      message that wasn't encrypted, since matrix-sdk-ui gives it to
-      every state event of an encrypted room. The packed state key names
-      the type. Done when, once D1030 is on master, the line says what
-      was changed (the name, the topic, the pins), an encrypted one has
-      no such mark, and both have a test.
-
-- [ ] **A test that a change of the room which came encrypted, though
-      its type belongs in the clear, has no line of its own** (D1095,
-      `encrypted_state::counts`). Rows don't say what a change of the
-      room is yet, so nothing can tell. Done when a page of history with
-      an encrypted `m.room.member` is tested, once D1030 is on master.
+- [ ] **The message index hears of shared keys** (D893, D1103). Keys
+      that come with a history somebody shared are told on a channel of
+      Kyubi's own, and `account/message_index.rs` listens only to
+      matrix-sdk's (read in the code 2027-01-01, not tried). Messages
+      that such keys open would then be searchable only after the index
+      tries its locked events again. `history_share::keys_received`
+      joins both. Done when the index uses it, with a test that takes an
+      offered history and finds one of its messages.
 
 - [ ] **matrix-sdk-base from crates.io again** (D1095). Kyubi builds
       with a copy, `crates/matrix-sdk-base`, because the feature that
@@ -7288,6 +7282,27 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] An encrypted change of the room in the timeline says what it
+      changed ([D1098](docs/architecture.md#decision-records)), done
+      2027-01-01. The line, the difference and the source are those of
+      the event inside, also of what was there before, and it has no
+      mark of a message that wasn't encrypted. Evidence, in
+      `tests/sealed_changes.rs` of `kyubi-matrix`:
+      `an_encrypted_change_says_what_it_changed` (a name, a topic and
+      pins from a sync), `a_change_whose_key_comes_late_is_read_then`
+      and `a_page_of_history_says_what_changed`. The last one also shows
+      that an encrypted `m.room.member` has no line of its own (D1095),
+      which was an item here.
+      `a_timeline_around_an_event_says_what_changed` has the event
+      panel, and `a_change_under_another_name_than_its_keys_has_no_line`
+      what somebody else's key wrote.
+
+- [x] A shared history opens a room's encrypted name too
+      ([B1490](docs/bug-ledger.md#b1490-2027-01-01-a-rooms-encrypted-name-stays-locked-after-its-keys-came-with-a-shared-history),
+      D1103), done 2027-01-01. Evidence:
+      `an_encrypted_room_name_is_read_with_the_shared_keys`, with two
+      accounts and the bundle one of them sends.
 
 - [x] The shared CI runs stay
       ([D1175](docs/architecture.md#decision-records)), decided
