@@ -97,7 +97,8 @@ of component 49) is `broadcast_spaces`'s. What a file gives away
 The account's own name and picture in one room (component 182) are
 `own_member`'s. The profile network map (component 183) is
 `network_map`'s. The redacted source (component 188) is `source_copy`'s.
-One run at a time (component 211) is `reruns`'s. The message index
+One run at a time (component 211) is `reruns`'s. The network map's
+member lists (component 212) are `member_lists`'s. The message index
 (component 157) is `message_index`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
@@ -370,6 +371,8 @@ From
 - **`RC-`** is the prefix of the redacted source (component 188).
 - **`RU-`** is the prefix of one run at a time (component 211, module
   `reruns`).
+- **`ML-`** is the prefix of the network map's member lists (component
+  212, module `member_lists`).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before

@@ -2957,9 +2957,6 @@ impl Workspace {
                 if !nm_was_open && self.network_map_is_open() {
                     self.on_network_map_opened(cx);
                 } else {
-                    if nm_was_open && !self.network_map_is_open() {
-                        self.cancel_network_member_sync();
-                    }
                     self.sync_network_pulse_watch(cx);
                 }
                 Some(made)
@@ -7604,15 +7601,6 @@ impl Workspace {
                 this.account_synced(index, cx);
                 this.privacy_account_changed(index, cx);
                 this.network_map_changed(index, cx);
-            }
-            if let Some(s) = state
-                && matches!(
-                    kyubi_core::account_state::sync_phase(s),
-                    kyubi_core::gate::SyncPhase::TokenRejected
-                        | kyubi_core::gate::SyncPhase::Stopped
-                )
-            {
-                this.cancel_network_member_sync_for(index);
             }
             if let Some(batch) = spaces_batch {
                 this.spaces_changed(index, &batch);

@@ -4185,6 +4185,15 @@ What M6 built is under Done. What is left of the rules in
       prose of RU-1 to RU-6. Done when it fails on a state that starts a
       second run or loses a change, and passes on the core's.
 
+- [ ] The property test of the network map's member lists, component 212
+      ([verification.md §212](docs/verification.md#212-member-lists-of-the-network-map)),
+      by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), from D1270, D1271
+      and the prose of ML-1 to ML-7. Done when it fetches random lists
+      in the order given until nothing is left, fails on a body that
+      fetches a room twice or forgets a fetched list, and passes on the
+      core's.
+
 - [ ] The independent mutation pass of the profile network map,
       component 183 (NM-1 to NM-13;
       [verification.md §183](docs/verification.md#183-the-profile-network-map),

@@ -136,7 +136,6 @@ impl Workspace {
             let acct = model.acct;
             let (done, _answer) = tokio::sync::oneshot::channel();
             let _sent = model.handle.command(Command::Stop { done });
-            self.cancel_network_member_sync_for(index);
             // Once an account: a later settings write finds it stopping.
             if let Some(status) = said
                 && self.tor_told.insert(acct)

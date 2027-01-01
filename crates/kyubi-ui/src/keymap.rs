@@ -2453,6 +2453,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("u", network_map::ToggleHulls, IN_PLAIN),
             bare("m", network_map::NextSizeMode, IN_PLAIN),
             bare("shift-m", network_map::SyncMembers, IN_PLAIN),
+            bare("shift-f", network_map::FetchSelectedMembers, IN_PLAIN),
             bare("l", network_map::CycleLabels, IN_PLAIN),
             bare("s", network_map::ToggleSignals, IN_PLAIN),
             bare("shift-s", network_map::BurstSignals, IN_PLAIN),

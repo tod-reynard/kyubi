@@ -11745,3 +11745,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the attribute.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, three new tests of fetching member lists, slip
+
+- **Check**: `cargo nextest` of `kyubi-ui` and `kyubi-matrix`.
+- **Change under test**: fetching member lists as a task (D1270).
+- **What failed**: `a_cancel_ends_the_fetch`,
+  `what_failed_is_fetched_again_from_tasks` and
+  `a_failure_ends_one_room_and_a_cancel_the_run`.
+- **Cause**: the first two named no task, which means the row selected
+  in Tasks, and Tasks was not open. The third took a 500 for a refusal,
+  and matrix-sdk asks again after one.
+- **Bug**: none.
+- **Follow-up**: they name the task, and the homeserver answers 403.
+- **Model**: Claude Opus 5.6 in Claude Code.

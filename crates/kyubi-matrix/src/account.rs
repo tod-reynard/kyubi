@@ -76,6 +76,7 @@ pub mod message_index;
 mod missed;
 pub mod moderation;
 pub mod network_map;
+pub mod network_members;
 pub mod new_room;
 pub mod notify;
 pub mod one_line;

@@ -21461,6 +21461,60 @@ person's edges outside each room's top `max_people_per_room`.
   fresh OS randomness (D11, D134). Once fetched, `matrix-sdk` persists
   members in SQLite so later opens stay zero-egress.
 
+### D1270. Fetching member lists is a task of its own, and the network map only starts it (accepted)
+
+2027-01-01. Supersedes what [D1071](#decision-records) says of the
+fetch: that it belongs to the map. The owner asked that it goes on when
+the map is closed, as other background work does, and that each room has
+its name while it is fetched (B1632, B1633).
+
+- **It is a task** (D680): it stands in Tasks with a line for each room,
+  by name, can be paused and cancelled there, and what failed can be
+  fetched again from there, through the same account. It goes on when
+  the map is closed, when another profile is shown and when another
+  layout is opened. The user ends it, or the removal of one of its
+  accounts, or the end of its profile's connections. It is not taken up
+  again after a restart.
+- **One at a time.** While one runs, no second starts, so that no two
+  accounts ask at once.
+- **Each list through one account**, the first in the room that is
+  connected, or where none is the first that will be again by itself:
+  the map draws the members of all accounts together, so a second copy
+  would tell it nothing. D1071 had every account in a room ask. The
+  accounts still follow one another with the gaps of D11.
+- **Small rooms first** in each account's turn, and one room alone from
+  its entry in the inspector (`network_map::FetchSelectedMembers`).
+- **It ends at once** for an account that stops or takes another way to
+  its homeserver, for one because Tor is required from now on: no
+  request goes out on the old way. Where the homeserver can't be
+  reached, or two rooms in a row get no answer, that account's other
+  rooms are not asked for.
+- **A room has 90 s**, where it had 20: a homeserver can take more than
+  half a minute for a large room's list
+  ([synapse#16872](https://github.com/element-hq/synapse/issues/16872)).
+- Opening, filtering and watching the map still ask nothing of a
+  homeserver.
+- The core says which lists, in which order and through whom (component
+  212).
+
+### D1271. Kyubi remembers which rooms' member lists were fetched whole (accepted)
+
+2027-01-01. The map forgot which lists it had (B1634). It asked
+`Room::are_members_synced`, and matrix-sdk takes that mark back whenever
+a sync left something out of a room, which the first sync after a pause
+or a profile switch often does, though the members it had stay in its
+store.
+
+- **Three answers** in place of two: a list is *full*, *outdated* (it
+  was fetched whole once, and some changes since may be missing) or
+  *partial*. It is also full where the store holds exactly as many
+  joined members as the homeserver counted, whatever the mark says.
+- **The button** fetches what is partial. Only when nothing is does it
+  offer to fetch the outdated ones again.
+- **What is kept** is the IDs of those rooms, sealed in the account's
+  store like its drafts. A room the account left is dropped from it, and
+  all of it goes with the account.
+
 ### D1274. What the network map reads is read one run at a time (accepted; the length of the pause is proposed)
 
 2027-01-01. The owner found the map out of date (B1631). It was read
