@@ -191,6 +191,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [189. Sharing a space's history ahead](#189-sharing-a-spaces-history-ahead)
   - [191. Letting go of old messages](#191-letting-go-of-old-messages)
   - [192. Which account keeps a shared room](#192-which-account-keeps-a-shared-room)
+  - [209. Cleaning up after a wave of spam](#209-cleaning-up-after-a-wave-of-spam)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -367,6 +368,7 @@ attempt, successful or not, is recorded in
 | 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
+| 209 | Cleaning up after a wave of spam | `kyubi-core::cleanup` | CU-1 to CU-10 | After people were removed or banned, a message is deleted only if the user chose so and the act on its sender in its own room was done or had nothing left to do, never for what came of it in another room and never where one of its outcomes is a failure; somebody came into a room only where an event in the span has them in it and says that they were not before, a removal takes those who are still there and a ban also who left again, who is spared is never taken, and of whom the homeserver does not say is counted and not taken; and the reading ends where a deletion's does, after 200 events in a row older than the span ([D1261, D1262](architecture.md#decision-records)); specified 2027-01-01, not audited, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -38369,8 +38371,10 @@ the same day.
   nobody else, someone never there included; its lifting for everyone
   who is not banned (`NotBanned`); and a level for someone whose
   effective level it is (`Unchanged`), whatever their membership. Second
-  statements: the six literal clauses, and
-  `lemma_mo5_the_authorization_rules`.
+  statements: the six literal clauses,
+  `lemma_mo5_the_authorization_rules`, and
+  `lemma_mo3_who_is_out_already`, for a removal and a ban, on which CU-1
+  of [component 209](#209-cleaning-up-after-a-wave-of-spam) rests.
 - MO-4. The level asked for. The account's power reaches what the room
   asks for: its invite, kick or ban level, for lifting a ban both the
   ban and the kick level, and for a level that of `m.room.power_levels`.
@@ -57186,6 +57190,226 @@ pub fn together(own: Cover, keeper: Cover, until_ms: u64, cut_ms: u64) -> Cover;
 
 **Effort.** The ledger entry gives it.
 
+### 209. Cleaning up after a wave of spam
+
+**Purpose.** Whoever removes or bans people can have their recent
+messages deleted with the same answer
+([D1261](architecture.md#decision-records)), and `/kick` and `/ban` take
+everybody who came into a room in the last minutes
+([D1262](architecture.md#decision-records)). Whose messages are deleted
+once the requests about the people are over, who counts as having come
+in, and when enough of a room's member events was read are choices over
+plain data, so under D15 the core makes them: `kyubi-core::cleanup`.
+Which messages are looked for and whether one is deleted stays with
+[component 176](#176-deleting-many-messages), and whether a person is
+removed or banned with [component 115](#115-moderation), which is asked
+about a newcomer as about anybody else.
+
+**Status.** Specified and frozen on 2027-01-01 by the verus-specifier
+(ledger entry "Cleaning up after a wave of spam, not verified"). The
+bodies are stubs. Not audited ([D89](architecture.md#decision-records)),
+not proved, and no mutation pass
+([D84](architecture.md#decision-records)). It decides what is deleted
+for good and who is banned in a wave, so it is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
+
+*Sketch (as frozen; each function also has the clauses below):*
+
+```rust
+pub enum Came { Done, Refused(moderation::Refusal), Not }
+pub struct Acted { pub room: u64, pub user: u64, pub came: Came }
+pub struct Wrote { pub room: u64, pub user: u64 }
+pub fn follow(act: moderation::Act, delete: bool, pairs: &[Acted], found: &[Wrote]) -> Vec<usize>;
+
+pub struct Change { pub user: u64, pub at_ms: u64, pub in_now: bool,
+                    pub was_in: Option<bool>, pub spared: bool }
+pub struct Newcomers { pub entered: Vec<u64>, pub unclear: Vec<u64> }
+pub struct Arrivals { /* private */ }
+impl Arrivals {
+    pub fn begin(since_ms: u64) -> Arrivals;
+    pub fn read(&mut self, change: Change);
+    pub fn over(&self) -> bool;
+    pub fn newcomers(&self, act: moderation::Act) -> Newcomers;
+}
+```
+
+Rooms and people are numbers of the shell's, `u64` as in component 115
+(`RoomKey` and `UserKey` of `kyubi-matrix`), and a message is its place
+in the list that was handed over, as in component 176's `listed`.
+
+**What the shell supplies.** The callers are planned in the same feature
+and are not written yet: the task behind the question about a removal or
+a ban, and `/kick` and `/ban` with `--joined`. The core assumes, and
+does not prove:
+
+- **`pairs` is the whole batch**, each (room, person) pair that the act
+  was asked for with what came of it, those that were never reached
+  included, and it is complete: `follow` is asked only once the requests
+  about the people are over. `Came::Done` is
+  `kyubi_matrix::account::moderation`'s `Answer::Done` and nothing else;
+  `Refused` holds the reason of its `Answer::Refused`; every other
+  answer is `Not`: each `Failure`, `Stopped` and `Unclear` among them, a
+  question that was never agreed to, and a dry run.
+- `delete` is whether a span was chosen in this very question, or given
+  with `--delete`. Where a request to join is turned down the question
+  has no such choice, and it is `false`.
+- **`found` is what component 176 found** for the people of the batch in
+  the rooms of the batch: each message and each edit with the room it is
+  in and who sent it. Only what `follow` names goes on to `delete_step`.
+  To look only where somebody was reached, the shell may ask `follow`
+  first with the pairs themselves as `found`.
+- **One `Arrivals` for each room.** It is shown every member event of
+  the room that the homeserver gives, each once, the newest first, over
+  all pages, and the reading starts at the newest event there is. The
+  order is the homeserver's, as `Room::messages` of matrix-sdk 0.20.1
+  gives it, and not that of the times.
+- `since_ms` is `Range::since` of component 176's `range`, for the text
+  behind `--joined` and no other flag, so that a span is read and
+  refused in one way (DL-1, DL-3).
+- `in_now` is that the event's `membership` is `join`.
+- `was_in` is what the event's `unsigned` says: with a `prev_content`
+  that can be read, whether its `membership` is `join`; without one,
+  `None` where there is a `replaces_state`, since then something was
+  there before that the homeserver does not show; and `Some(false)`
+  where there is neither. The specification (v1.19, read 2027-01-01) has
+  a membership without `prev_content` counted as `leave`, and says that
+  `replaces_state` is there whatever the history visibility, since
+  v1.19. Somebody who joins for the first time has neither, and nearly
+  everybody in a wave of spam does: read as `None`, they would all be
+  unclear. What a homeserver does that leaves out both is
+  [Q1450](open-questions.md#settled-by-a-test-or-prototype).
+- `at_ms` is `origin_server_ts`, which the server that sent the event
+  writes.
+- `spared` is that the person is the account itself, or that their
+  effective power in the room is above its `users_default` or they are a
+  creator, by the power levels as they are now.
+- **What `newcomers` names is a list for the question** (D466), and each
+  person on it is judged by `act_step` right before their request.
+
+**Properties.**
+
+- CU-1. Who was reached. The act reached a person in a room where it was
+  done, or where nothing was left to do: a removal found them gone,
+  never there or banned (`NotThere`, `IsBanned`), and a ban found them
+  banned (`AlreadyBanned`). Any other reason, and whatever failed, was
+  cancelled, was held back or is not known, did not reach them. Where a
+  pair is in the list more than once, each time has to have reached
+  them: one failure keeps their messages. Second statements: the literal
+  clause of `follow`, by the pairs themselves;
+  `lemma_cu1_who_was_out_already`, which ties the three reasons to what
+  component 115 refuses somebody else for, by their membership; and
+  `lemma_cu1_reasons_in_values`.
+- CU-2. Which messages. A message is deleted exactly where its sender
+  was reached in its own room. What came of the act in another room, or
+  on somebody else, has no say, and a person or a room that is not in
+  the list loses nothing. Second statements: the literal clause;
+  `lemma_cu2_each_pair_speaks_for_itself`, what one more pair changes;
+  and `lemma_cu2_messages_in_values`.
+- CU-3. Only what was agreed to. Without the user's choice, and after an
+  invitation, the lifting of a ban or a power level, nothing is deleted.
+  Second statements: the literal clause, and
+  `lemma_cu2_messages_in_values`.
+- CU-4. Coming in. Somebody came in where an event from the first
+  millisecond of the span on has them in the room and says that they
+  were not in it before. Being in the room, a change of name and an
+  earlier time are not that. Second statements: the literal clauses of
+  `newcomers`, and `lemma_cu4_a_wave_in_values`.
+- CU-5. Whom an act takes. A removal takes those of them who are in the
+  room by their newest event, and a ban also those who left again. Any
+  other act takes nobody, and leaves nobody unclear. Second statements:
+  the literal clauses; `lemma_cu5_a_ban_also_takes_who_left`, the one
+  act against the other; and `lemma_cu4_a_wave_in_values`.
+- CU-6. Who is unclear. Whom the act would take if an event in the span
+  that has them in the room were their coming in, where the homeserver
+  does not say what was before it and no other event says that they came
+  in. They are not taken. Second statements: the literal clauses, and
+  the two lemmas in values, `lemma_cu4_a_wave_in_values` and
+  `lemma_cu9_who_comes_twice_in_values`.
+- CU-7. Who is spared. Of whom any event that was read says that they
+  are spared is neither taken nor unclear. Second statements: the
+  literal clauses, and `lemma_cu9_who_comes_twice_in_values`.
+- CU-8. The end. A reading is over when 200 events in a row were older
+  than the span, whomever they are about and whatever they say. One in
+  the span starts the count anew, and pages make no difference. After
+  the end `read` takes nothing more, so an event behind it is not
+  judged. It is DL-6's end, with DL-6's constant
+  (`sweep::OLD_IN_A_ROW`). Second statements: the literal clause of
+  `over`, by the events themselves;
+  `lemma_cu8_it_ends_as_a_deletion_does`, that it ends exactly where a
+  `Sweep` over the same span does; and
+  `lemma_cu8_two_hundred_in_values`.
+- CU-9. Order. The messages keep the order they were found in, each
+  once. Each person is in one of the two lists at most and once, at the
+  place of the newest event that puts them there: who came last is
+  first. Second statements: the literal clauses on order and on each
+  once, and the three lemmas in values.
+- CU-10. Totality. No function has a precondition, and none panics or
+  overflows, whatever the numbers, the times and how many events there
+  are.
+
+Each contract determines its answer. Each stub of the frozen spec fails
+its own: nothing is ever deleted, nothing that is read is kept, no
+reading is over, and nobody came.
+
+**Readings chosen**, where D1261 and D1262 are silent:
+
+1. **A pair that is listed twice** with two outcomes errs to leaving the
+   messages (the brief of this component). Done once and banned already
+   the second time is no failure, and the messages go.
+2. **A removal of somebody who is banned** counts as done already: D1261
+   names "banned already" without saying for which act, and they are out
+   of the room.
+3. **Done already counts as agreed to now**, also where they left or
+   were banned long before: what they wrote in the span goes.
+4. **Who outranks the account, is a creator or is the account itself was
+   not reached**, also where they had left. Component 115 gives those
+   reasons before the one that they are gone.
+5. **An answer that never came** (`Failure::Unclear`) is a failure here,
+   though the homeserver may have done it: messages that stay can be
+   deleted with `/delete`, and deleted ones do not come back.
+6. **In the room means joined.** An invitation, a request to join and a
+   ban are not in, so taking up an invitation is coming in, and being
+   invited is not. Somebody who was there for years, left and came back
+   in the span came in then.
+7. **Left again is by the newest event**, in the homeserver's order and
+   not by the times, which may lie, and it covers who was removed or
+   banned since: a ban lists them, and `act_step` then answers
+   `AlreadyBanned`, which D1261 counts as reached.
+8. **Unclear is asked for the act as well.** Who left again is not
+   counted for a removal, which would not take them whatever was before.
+9. **Unclear goes by the event alone.** Where the homeserver does not
+   say what was before, an older event of the same person in the list
+   does not stand in for it: between the two there may be one that was
+   not given. So somebody who only changed their name may be counted
+   among the unclear, and is never taken for it.
+10. **The first millisecond of the span is in it**, and so is a time
+    after now, as in component 176.
+11. **What stands behind the end is not judged**, though it may be on
+    the same page and bear a time in the span. Otherwise the answer
+    would depend on the size of the homeserver's pages.
+12. **The count of 200 is over what is read**, which here are member
+    events alone.
+13. **The DL-6 function itself is not called.** A `Sweep` takes facts
+    about messages and a `Range` that only typed text makes. The
+    constant is shared, and the lemma under CU-8 says that the two end
+    at the same event.
+
+**Not proved.** Everything under *What the shell supplies*: above all
+that an outcome is handed over as what it was, that the messages bear
+their own room and sender, that the member events come in order and each
+once, and what a homeserver says of the time before an event. That the
+question names how many are unclear. Who is offered the choice "Delete
+their messages" (D1261: only who may delete others' messages in one of
+the rooms) is not decided here.
+
+**Cost.** `over` and `read` take the same few steps for each event. A
+reading keeps what it read, some 40 bytes for each event. The bodies of
+`follow` and `newcomers` are still to be written: a batch may hold
+thousands of pairs and messages, and a busy room tens of thousands of
+events, so neither should take time in the product of two of these.
+
+**Effort.** The ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -57479,6 +57703,7 @@ island lands.
 | The profile network map | `kyubi-matrix`, `kyubi-ui` | Built 2026-12-29 (`crates/kyubi-matrix/tests/network_map_properties.rs` for NM-1 to NM-13, `crates/kyubi-matrix/tests/network_map.rs` for zero-HTTP local collection against `MatrixMockServer`, `crates/kyubi-ui/src/workspace/view_tests/network_map.rs` for view actions and D11 multi-account chooser, and `#[cfg(kani)]` harnesses in `crates/kyubi-ui/src/workspace/network_map/sim.rs` for quadtree termination, finite Bezier evaluation and camera clamping). Written by the shell's implementer from D1070, `plans/network-map.md` and the prose of NM-1 to NM-13 (not independent of the session that drove the feature; an independent D77/D84 mutation pass remains open): random multi-account profiles with inactive-account noise, own-account `PersonObs`, SR-6 space-parent/child graphs with 2-cycles, 3-cycles and self-loops, shared rooms, single-account filters, two-stage people caps, monotone integer scores across edge ceilings, multi-account open decisions, canonical hulls, keyboard wrap-around steps, and exhaustive toolbar mode cycles |
 | Several rooms at once | `kyubi-ui` for the page and the list, `kyubi-matrix` for the requests | Not built: an open item of [TODO.md](../TODO.md) ("The property test of several rooms at once"), by neither Verus role ([D77](architecture.md#decision-records)), from D1020, D1021, the plan and the prose of MR-1 to MR-15 and not from the specification functions: random pages of up to six rooms, spaces among them, and every kind of setting, with few values, some not read, some unknown and some fields missing, against a model with the standard library's maps, for the agreement, the groups, the list, its order and both counts; the design's picture, with "Make 7 changes in 4 rooms", and "7 changes in 3 rooms and 1 space" where one is a space; spaces whose facts hold a value for what only rooms have; the changes of a room run to their end against a room the test keeps itself, whose values and spaces somebody else changes at random between the requests: after every reading what is done, what goes and what stops the room, each room left alone whole, no line lost or told twice, power levels in one request after everything else, and requests that are tried again; both rules for the members of its spaces in rooms in one, in none, and in others by the time of the request, with the old rule still and with the new one already; each pair of a change and a permit that differ in the room, the setting or the value alone, and permits for power levels with one entry too few, too many or out of place, and with another old level, the default level without an entry among them, after each of which the room's changes are all there still; two permissions of one room that open something to everyone only together, with the warning gone once either is left out and back once it is ticked again; and the actor against the mock homeserver: a value changed between the list and the first request sends nothing to that room, one changed between two requests stops the later ones and keeps the first, a power lost meanwhile, a room left meanwhile and a line left out each send nothing, an encryption state that is not known is not "off", the rooms a new join rule names are those that were shown, and the rest is sent |
 | A message on one line (OL-1 to OL-8) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a message on one line"), by neither Verus role and by somebody who has not read `rich_line`'s specification functions ([D77](architecture.md#decision-records)), from D696 and the prose of OL-1 to OL-8: random trees of every kind of element, spoilers in and around everything, through the real parser and `sanitize`, against a reference that walks the tree and not the tokens, hands each child what is around it and knows no stack; every text inside a spoiler element covered; `details` with no, one and several `summary`s, as children and further in; mentions side by side and with elements in them; messages with nothing to draw and with nothing left, told apart; code blocks with line feeds and `br`s in every place; and texts of characters of one to four bytes around 512 bytes, and parts around 128 |
+| Cleaning up after a wave of spam (CU-1 to CU-10) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of cleaning up after a wave of spam"), by neither Verus role and by somebody who has not read `cleanup`'s specification functions ([D77](architecture.md#decision-records)), from D1261, D1262 and the prose of section 209: random batches over a few rooms and people, with every reason of `moderation::Refusal`, pairs listed twice and every act, with and without the choice, against a plain filter; random histories of one room made by a small model of it, in which people come, are invited, change their names, leave, are banned and come back while it knows who is in, with times dated back and forth and with what was before left out at random, against what the model knows; runs of 199, 200 and 201 older events, broken by one in the span, over pages of every size; and beside the callers, that each `Answer` of a batch is handed over as what it was, and what `prev_content`, `replaces_state` and neither are read as |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

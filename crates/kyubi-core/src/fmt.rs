@@ -12621,6 +12621,66 @@ impl fmt::Debug for crate::sweep::DeleteStep {
     }
 }
 
+// Cleaning up (CU-1 to CU-10): the shell's own numbers, times and flags. A
+// reading prints how much it holds, and not who came.
+impl fmt::Debug for crate::cleanup::Came {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Done => f.write_str("Done"),
+            Self::Refused(why) => f.debug_tuple("Refused").field(why).finish(),
+            Self::Not => f.write_str("Not"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::cleanup::Acted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Acted")
+            .field("room", &self.room)
+            .field("user", &self.user)
+            .field("came", &self.came)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::cleanup::Wrote {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Wrote")
+            .field("room", &self.room)
+            .field("user", &self.user)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::cleanup::Change {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Change")
+            .field("user", &self.user)
+            .field("at_ms", &self.at_ms)
+            .field("in_now", &self.in_now)
+            .field("was_in", &self.was_in)
+            .field("spared", &self.spared)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::cleanup::Newcomers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Newcomers")
+            .field("entered", &self.entered)
+            .field("unclear", &self.unclear)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::cleanup::Arrivals {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Arrivals")
+            .field("over", &self.over())
+            .finish_non_exhaustive()
+    }
+}
+
 // Asking to join (KN-1 to KN-14). A reason is what somebody wrote, so only its
 // length is printed; a watch holds who asked, which nobody needs in a log.
 debug_variants!(crate::knocking::WayIn {

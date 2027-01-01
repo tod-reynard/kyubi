@@ -89277,3 +89277,114 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   number to `room_badge`.
 
 - **Notes**: none.
+
+### 2027-01-01, Cleaning up after a wave of spam, not verified
+
+- **Component and properties**:
+  [209. Cleaning up after a wave of spam](verification.md#209-cleaning-up-after-a-wave-of-spam),
+  CU-1 to CU-10, new properties for
+  [D1261 and D1262](architecture.md#decision-records), in
+  `kyubi-core::cleanup`: `follow`, `Arrivals` with its four functions,
+  and nine lemmas. Attempted: none. This is the frozen specification,
+  with stubs. In `moderation` one lemma is new,
+  `lemma_mo3_who_is_out_already`, and is proved; no contract there
+  changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that plans D1261 and D1262
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No proof yet.
+
+- **Size**: the module has some 760 lines, comments included, about 30
+  of them exec, all of them types, stubs and `begin`.
+
+- **Effort**: one session. Verus ran on the cloud machine (D1147), on
+  the modules `cleanup` and `moderation`: the ghost code type-checks,
+  and what fails are the contracts of `follow`, `read`, `over` and
+  `newcomers` and the lemmas without a proof, and nothing else. `begin`,
+  `lemma_cu1_who_was_out_already`, `lemma_cu1_reasons_in_values` and
+  `lemma_mo3_who_is_out_already` verify. To see that the specification
+  can be met, trial bodies and proofs were written outside the tree and
+  not kept: with them `read`, `over`, the type invariant and every lemma
+  but `lemma_cu5_a_ban_also_takes_who_left` verified, and of that one
+  the second clause. `follow` and `newcomers` were not tried.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as listed in the component's section, one or
+  more for each property.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification function and the body
+  together, with what is to refuse each beside the literal clauses: (1)
+  CU-1, what failed counts as reached; (2) CU-1, who is banned already
+  was not reached by a removal: `lemma_cu1_who_was_out_already` and
+  `lemma_cu1_reasons_in_values`; (3) CU-1, of a pair listed twice one
+  success is enough; (4) CU-2, the room is not compared; (5) CU-3, the
+  choice has no say; (6) CU-3, every act that was done deletes: (1) and
+  (3) to (6) `lemma_cu2_messages_in_values`; (7) CU-4, the first
+  millisecond is not in the span; (8) CU-4, an unknown before counts as
+  out; (9) CU-4, whoever is in the room came in; (10) CU-5, a ban takes
+  only who is there; (11) CU-5, a removal takes who left again; (12)
+  CU-5, the oldest event says whether somebody is there; (13) CU-6, who
+  is known to have come in is unclear as well: (7) to (13)
+  `lemma_cu4_a_wave_in_values`; (14) CU-7, only the event of the coming
+  in says who is spared: `lemma_cu9_who_comes_twice_in_values`; (15)
+  CU-8, an event in the first millisecond counts as older; (16) CU-8,
+  201 events; (17) CU-8, 200 older events that are not in a row: (15) to
+  (17) `over`'s literal clause and `lemma_cu8_two_hundred_in_values`,
+  and (15) and (17) `lemma_cu8_it_ends_as_a_deletion_does`; (18) CU-9,
+  each person at their oldest coming in:
+  `lemma_cu9_who_comes_twice_in_values`. (1) to (17) were applied to the
+  specification functions of the trial, and Verus refused each: (1) to
+  (14) in the lemma named, (15) to (17) in the proofs of `over`'s
+  literal clause. (18) was not tried. Slips, the body alone: (19)
+  `follow` stops at the first pair of a person and a room; (20) `follow`
+  gives the place among the messages that go, and not among those found;
+  (21) `read` takes an event behind the end; (22) `read` does not start
+  the count anew; (23) `over` asks for more than 200; (24) `newcomers`
+  overwrites whether somebody is there with each older event; (25)
+  `newcomers` lists somebody once for each event; (26) `newcomers`
+  judges who is unclear before it has seen all events.
+
+- **Second check**: missing; the `TODO.md` item "The property test of
+  cleaning up after a wave of spam".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none in the specification. The trial met
+  two: `core::mem::replace` has no specification, and a `&mut` to a
+  field of a struct with a type invariant is refused for a function that
+  is not `no_unwind`. `core::mem::swap` with a fresh value does for
+  both, as `broadcast` and `exposure` have it.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1261, D1262, D466
+  to D468, D470, sections 115 and 176, `Answer` and `Failure` in
+  `kyubi_matrix::account::moderation`, and the specification's v1.19 on
+  `unsigned` and on `m.room.member`. The callers are not written yet.
+  The walks were compared with the literal clauses on 60,000 random
+  batches and 60,000 random histories by a small Python model that is
+  not committed, without a difference; it is the specifier's own and no
+  second check. Not audited yet (D89). The owner has not read the
+  top-level statements, which this component needs, being on the
+  high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: all of CU-1 to CU-10, until the proof; and what
+  section 209 lists under *Not proved*.
+
+- **Notes**: for the prover. The lemmas in values went through by
+  `assert({ let events = seq![..]; .. }) by (compute)`, one assert for
+  each line, with the `let` inside the assert. CU-8 rests on one helper,
+  that `spec_read_enough` is `over`'s literal clause, by induction, and
+  `lemma_cu8_it_ends_as_a_deletion_does` on that and
+  `lemma_dl6_when_a_run_is_over`. `vstd` knows maps with `u64` keys, so
+  neither `follow` nor `newcomers` needs a search for each entry.
