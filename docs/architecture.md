@@ -20300,13 +20300,17 @@ second, and supersedes *Kept in the window's profile* and
   nothing else. So does a zoom that the profile has from one it extends:
   it is changed there.
 - **Resetting lets a profile follow again** (**proposed**). Where a
-  profile's own zoom can go and leave 100 %, it goes, and from then on
-  the profile follows the application's. Where that would leave another
-  zoom, the profile's own becomes 100 %, for the key always gives 100 %.
-  Until now each press wrote a zoom to the profile, so those who used
-  the keys have one in each, and one reset in each ends that.
-- **The status line says which it was**: "Zoom: 125 %", and "Zoom: 125
-  %, in this profile only".
+  profile sets the zoom, a reset takes that zoom away, and the profile
+  has the one it would have without it: that of a profile it extends, or
+  the application's. Where no profile sets one, a reset makes the
+  application's 100 %. So the key may take two presses to reach 100 %,
+  and it always ends there. Until now each press of a zoom key wrote a
+  zoom to the profile, so those who used the keys have one in each, and
+  one reset in each ends that, whatever the application's zoom is by
+  then.
+- **The status line says which it was**: "Zoom: 125 %" for the
+  application's, "Zoom: 125 %, this profile's own", and "Zoom: 125 %,
+  from a profile this one extends".
 - A profile gets a zoom of its own in the settings, at its level
   (**proposed**): no key does it.
 

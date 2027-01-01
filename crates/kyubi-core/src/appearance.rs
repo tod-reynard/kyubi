@@ -17,7 +17,7 @@
 //! [`field_outlined`] for the text field that has the focus.
 //!
 //! Component 74, properties ZM-1 to ZM-6 (D170): the next zoom,
-//! [`zoom_after`]. Component 220, properties ZW-1 to ZW-5 (D1311): where it is
+//! [`zoom_after`]. Component 220, properties ZW-1 to ZW-6 (D1311): where it is
 //! saved. The shell reads `appearance.zoom`, finds out which file sets it,
 //! calls [`zoom_write`] for a zoom action and carries out the answer.
 use vstd::prelude::*;
@@ -498,9 +498,9 @@ pub closed spec fn spec_zoom_next(now: u32, step: ZoomStep) -> u32 {
 }
 
 /// ZW-2 to ZW-4. What a zoom action writes.
-pub closed spec fn spec_zoom_write(step: ZoomStep, now: u32, own: bool, beneath: u32) -> ZoomWrite {
+pub closed spec fn spec_zoom_write(step: ZoomStep, now: u32, own: bool) -> ZoomWrite {
     let next = spec_zoom_next(now, step);
-    if step is Reset && own && beneath == 100 {
+    if step is Reset && own {
         ZoomWrite::TakeAway
     } else if next == now {
         ZoomWrite::Nothing
@@ -511,61 +511,73 @@ pub closed spec fn spec_zoom_write(step: ZoomStep, now: u32, own: bool, beneath:
     }
 }
 
-/// ZW-1. The zoom in force once `write` is carried out, where `now` was. A
-/// value in the application's file shows only where no profile sets one.
-pub open spec fn spec_zoom_then(write: ZoomWrite, now: u32, own: bool, beneath: u32) -> u32 {
+/// ZW-1. The zoom that `write` leaves where `now` was, of a write that takes
+/// none away.
+pub open spec fn spec_zoom_then(write: ZoomWrite, now: u32) -> u32 {
     match write {
-        ZoomWrite::Nothing => now,
         ZoomWrite::InProfile(zoom) => zoom,
-        ZoomWrite::InApplication(zoom) => if own {
-            now
-        } else {
-            zoom
-        },
-        ZoomWrite::TakeAway => if own {
-            beneath
-        } else {
-            now
-        },
+        ZoomWrite::InApplication(zoom) => zoom,
+        ZoomWrite::Nothing => now,
+        ZoomWrite::TakeAway => now,
+    }
+}
+
+/// ZW-6. The zoom in force after so many resets in a row. `profiles` are the
+/// zooms that the window's profile and those it extends set, the last one in
+/// force, and `application` is the one where no profile sets any.
+pub open spec fn spec_resets(profiles: Seq<u32>, application: u32, presses: nat) -> u32
+    decreases presses,
+{
+    let own = profiles.len() > 0;
+    let now = if own {
+        profiles.last()
+    } else {
+        application
+    };
+    if presses == 0 {
+        now
+    } else {
+        let left = (presses - 1) as nat;
+        match spec_zoom_write(ZoomStep::Reset, now, own) {
+            ZoomWrite::Nothing => spec_resets(profiles, application, left),
+            ZoomWrite::InProfile(zoom) => spec_resets(
+                profiles.drop_last().push(zoom),
+                application,
+                left,
+            ),
+            ZoomWrite::InApplication(zoom) => spec_resets(profiles, zoom, left),
+            ZoomWrite::TakeAway => spec_resets(profiles.drop_last(), application, left),
+        }
     }
 }
 
 /// Decides what a zoom action writes into the settings, and into which file.
-/// `now` is the zoom in force, `own` whether a profile sets it (the window's or
-/// one that it extends), and `beneath` the zoom that would be in force without
-/// that profile's value, which counts only where `own` holds.
+/// `now` is the zoom in force, and `own` whether a profile sets it: the
+/// window's, or one that it extends.
 ///
-/// ZW-1: once it is written, the zoom in force is the next level, or 100 after
-/// a reset. ZW-2: a zoom goes into the profile's file exactly where a profile
-/// sets the one in force, and else into the application's. ZW-3: nothing is
-/// written exactly where the zoom in force stays and no reset has something to
-/// take away. ZW-4: a reset takes the profile's zoom away exactly where that
-/// leaves 100, also when it is 100 itself. ZW-5: the function has no
-/// precondition and never panics.
-pub fn zoom_write(step: ZoomStep, now: u32, own: bool, beneath: u32) -> (r: ZoomWrite)
+/// ZW-1: a step leads to the next level, and a reset to 100 where no profile
+/// sets the zoom. ZW-2: a zoom goes into the profile's file exactly where a
+/// profile sets the one in force, and else into the application's. ZW-3:
+/// nothing is written exactly where the zoom is at the end of the levels, or
+/// at 100 for a reset where no profile sets it. ZW-4: a reset takes the
+/// profile's zoom away exactly where a profile sets it, whatever it is. ZW-5:
+/// the function has no precondition and never panics.
+pub fn zoom_write(step: ZoomStep, now: u32, own: bool) -> (r: ZoomWrite)
     ensures
-        r == spec_zoom_write(step, now, own, beneath),
-        // ZW-1, by the neighbouring level, of the zoom that is then in force.
-        spec_is_zoom_level(spec_zoom_then(r, now, own, beneath)),
-        step is In && now < 300 ==> spec_zoom_then(r, now, own, beneath) > now,
+        r == spec_zoom_write(step, now, own),
+        // ZW-1, by the neighbouring level.
+        !(step is Reset) ==> spec_is_zoom_level(spec_zoom_then(r, now)),
+        step is In && now < 300 ==> spec_zoom_then(r, now) > now,
         step is In ==> forall|level: u32|
-            (#[trigger] spec_is_zoom_level(level)) && level > now ==> spec_zoom_then(
-                r,
-                now,
-                own,
-                beneath,
-            ) <= level,
-        step is In && now >= 300 ==> spec_zoom_then(r, now, own, beneath) == 300,
-        step is Out && now > 50 ==> spec_zoom_then(r, now, own, beneath) < now,
+            (#[trigger] spec_is_zoom_level(level)) && level > now ==> spec_zoom_then(r, now)
+                <= level,
+        step is In && now >= 300 ==> spec_zoom_then(r, now) == 300,
+        step is Out && now > 50 ==> spec_zoom_then(r, now) < now,
         step is Out ==> forall|level: u32|
-            (#[trigger] spec_is_zoom_level(level)) && level < now ==> spec_zoom_then(
-                r,
-                now,
-                own,
-                beneath,
-            ) >= level,
-        step is Out && now <= 50 ==> spec_zoom_then(r, now, own, beneath) == 50,
-        step is Reset ==> spec_zoom_then(r, now, own, beneath) == 100,
+            (#[trigger] spec_is_zoom_level(level)) && level < now ==> spec_zoom_then(r, now)
+                >= level,
+        step is Out && now <= 50 ==> spec_zoom_then(r, now) == 50,
+        step is Reset && !own ==> spec_zoom_then(r, now) == 100,
         // ZW-2.
         r is InProfile ==> own,
         r is InApplication ==> !own,
@@ -574,37 +586,44 @@ pub fn zoom_write(step: ZoomStep, now: u32, own: bool, beneath: u32) -> (r: Zoom
             ||| step is In && now == 300
             ||| step is Out && now == 50
             ||| step is Reset && now == 100 && !own
-            ||| step is Reset && now == 100 && beneath != 100
         },
         // ZW-4.
-        r is TakeAway <==> step is Reset && own && beneath == 100,
+        r is TakeAway <==> step is Reset && own,
 {
-    let _ = (step, now, own, beneath);
+    let _ = (step, now, own);
     ZoomWrite::Nothing
 }
 
-/// ZW-1 to ZW-4 in values. No profile sets a zoom: 110 to 125 and back in the
-/// application's file, whatever is given as beneath. A profile sets 110 over an
-/// application's 125 or 100: 125 into the profile, and a reset makes it 100
-/// there or takes it away.
+/// ZW-6. Each reset takes one profile's zoom away, so that the one beneath it
+/// shows; the one after the last of them leaves 100, and so does any further.
+pub proof fn lemma_zw6_resets_end_at_100(profiles: Seq<u32>, application: u32, presses: nat)
+    ensures
+        presses < profiles.len() ==> spec_resets(profiles, application, presses)
+            == profiles[profiles.len() - 1 - presses],
+        presses == profiles.len() ==> spec_resets(profiles, application, presses) == application,
+        presses > profiles.len() ==> spec_resets(profiles, application, presses) == 100,
+    decreases presses,
+{
+}
+
+/// ZW-1 to ZW-4 in values. Where no profile sets a zoom, 110 to 125 and back
+/// is written into the application's file, and a reset writes 100 there. Where
+/// one sets it, 125 is written into the profile, and a reset takes it away, a
+/// zoom of 100 too.
 pub proof fn lemma_zw_writes_in_values()
     ensures
-        spec_zoom_write(ZoomStep::In, 110, false, 0) == ZoomWrite::InApplication(125),
-        spec_zoom_write(ZoomStep::In, 110, false, 100) == ZoomWrite::InApplication(125),
-        spec_zoom_write(ZoomStep::Out, 125, false, 0) == ZoomWrite::InApplication(110),
-        spec_zoom_write(ZoomStep::Out, 105, false, 0) == ZoomWrite::InApplication(100),
-        spec_zoom_write(ZoomStep::Reset, 110, false, 0) == ZoomWrite::InApplication(100),
-        spec_zoom_write(ZoomStep::Reset, 110, false, 100) == ZoomWrite::InApplication(100),
-        spec_zoom_write(ZoomStep::Reset, 100, false, 100) == ZoomWrite::Nothing,
-        spec_zoom_write(ZoomStep::In, 110, true, 125) == ZoomWrite::InProfile(125),
-        spec_zoom_write(ZoomStep::Out, 110, true, 100) == ZoomWrite::InProfile(100),
-        spec_zoom_write(ZoomStep::Reset, 110, true, 125) == ZoomWrite::InProfile(100),
-        spec_zoom_write(ZoomStep::Reset, 100, true, 125) == ZoomWrite::Nothing,
-        spec_zoom_write(ZoomStep::Reset, 110, true, 100) == ZoomWrite::TakeAway,
-        spec_zoom_write(ZoomStep::Reset, 100, true, 100) == ZoomWrite::TakeAway,
-        spec_zoom_write(ZoomStep::In, 300, true, 100) == ZoomWrite::Nothing,
-        spec_zoom_write(ZoomStep::Out, 50, false, 0) == ZoomWrite::Nothing,
-        spec_zoom_write(ZoomStep::In, 400, false, 0) == ZoomWrite::InApplication(300),
+        spec_zoom_write(ZoomStep::In, 110, false) == ZoomWrite::InApplication(125),
+        spec_zoom_write(ZoomStep::Out, 125, false) == ZoomWrite::InApplication(110),
+        spec_zoom_write(ZoomStep::Out, 105, false) == ZoomWrite::InApplication(100),
+        spec_zoom_write(ZoomStep::In, 400, false) == ZoomWrite::InApplication(300),
+        spec_zoom_write(ZoomStep::Out, 50, false) == ZoomWrite::Nothing,
+        spec_zoom_write(ZoomStep::Reset, 110, false) == ZoomWrite::InApplication(100),
+        spec_zoom_write(ZoomStep::Reset, 100, false) == ZoomWrite::Nothing,
+        spec_zoom_write(ZoomStep::In, 110, true) == ZoomWrite::InProfile(125),
+        spec_zoom_write(ZoomStep::Out, 110, true) == ZoomWrite::InProfile(100),
+        spec_zoom_write(ZoomStep::In, 300, true) == ZoomWrite::Nothing,
+        spec_zoom_write(ZoomStep::Reset, 110, true) == ZoomWrite::TakeAway,
+        spec_zoom_write(ZoomStep::Reset, 100, true) == ZoomWrite::TakeAway,
 {
 }
 

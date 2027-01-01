@@ -490,7 +490,7 @@ debug_variants!(crate::appearance::RowMark {
 });
 debug_variants!(crate::appearance::ZoomStep { In, Out, Reset });
 
-// Where a zoom is saved (ZW-1 to ZW-5): a percentage.
+// Where a zoom is saved (ZW-1 to ZW-6): a percentage.
 impl fmt::Debug for crate::appearance::ZoomWrite {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

@@ -3792,16 +3792,16 @@ What M6 built is under Done. What is left of the rules in
       the whole; the row in the property-test table says so, and the
       test fails on the frozen stubs.
 
-- [ ] **The property test of where a zoom is saved** (ZW-1 to ZW-5,
+- [ ] **The property test of where a zoom is saved** (ZW-1 to ZW-6,
       [verification.md §220](docs/verification.md#220-where-a-zoom-is-saved)),
       in `kyubi-ui`, by neither Verus role (D77), from D1311 and the
       prose of section 220 without reading `appearance`'s specification
       functions. Done when every step, listed through a `match` with no
-      wildcard, is tried from every zoom of 0 to 400, with and without a
-      profile's own, over every level and some other zooms beneath,
-      against a model that keeps the two files and carries the answer
-      out; the row in the property-test table says so, and the test
-      fails on the frozen stubs.
+      wildcard, is tried from every zoom of 0 to 400, with up to three
+      profiles in a chain that set one or none, against a model that
+      keeps the files and carries the answers out, and resets in a row
+      are seen to end at 100; the row in the property-test table says
+      so, and the test fails on the frozen stubs.
 
 - [ ] **The property test of the log button's badge** (LU-1 to LU-5,
       [verification.md §151](docs/verification.md#151-the-badge-of-the-logs-button)),

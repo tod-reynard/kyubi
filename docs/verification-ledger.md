@@ -89286,7 +89286,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (`in_lines`, `in_pixels` and five constants), for
   [D1310](architecture.md#decision-records); and
   [220. Where a zoom is saved](verification.md#220-where-a-zoom-is-saved),
-  a new component, ZW-1 to ZW-5, in `kyubi-core::appearance`
+  a new component, ZW-1 to ZW-6, in `kyubi-core::appearance`
   (`zoom_write`, `ZoomWrite`), for D1311. Specified and frozen with stub
   bodies; not audited; not proved. Components 74 and 179 are unchanged.
 
@@ -89301,17 +89301,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   of 8. No switch of model; no subagent was started.
 
 - **Size**: 219: nine specification functions, seven lemmas with empty
-  bodies and two exec functions, both stubs. 220: three specification
-  functions, one lemma with an empty body, an enum and one exec
+  bodies and two exec functions, both stubs. 220: four specification
+  functions, two lemmas with empty bodies, an enum and one exec
   function, a stub.
 
 - **Effort**: one session, with Verus in its own container. The two
-  modules alone, in the crate: well formed, 28 verified and 9 errors,
-  all postconditions: the three stubs, and six of the eight lemmas,
+  modules alone, in the crate: well formed, 29 verified and 10 errors,
+  all postconditions: the three stubs, and seven of the nine lemmas,
   whose proofs are the prover's. `lemma_wd3_lines_in_values` and
   `lemma_zw_writes_in_values` verify with empty bodies. One run before
   it refused products of two literals as arguments of type `int`. Clippy
-  passes. Whether every clause can be proved was not tried.
+  passes. Whether every clause can be proved was not tried. Component
+  220 was frozen twice: see *Spec review*.
 
 - **Exec bugs a failed proof exposed**: none. No body is written.
 
@@ -89339,15 +89340,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - WD-6. Misreadings: a zoom of 0 counts as 1; a view below 0 turns a
     page round. Slip: a cast that wraps in place of the longest way.
   - WD-7. Slip: a `SPEED_MAX` of 100.
-  - ZW-1. Misreadings: a reset goes to the zoom beneath; a step counts
-    from the zoom beneath. Slip: `In` from 110 to 120.
+  - ZW-1. Misreadings: a zoom that is a level already stays; a step
+    between two levels goes to the nearer one. Slip: `In` from 110 to
+    120.
   - ZW-2. Misreadings: always the application's file; always the
     profile's. Slip: `own` turned round for `Out`.
-  - ZW-3. Misreadings: a reset at 100 writes nothing though the profile
-    has a zoom of its own to take away; an end writes its value again.
-  - ZW-4. Misreadings: a reset always takes the profile's zoom away; any
-    step that comes to the zoom beneath takes it away. Slip: `beneath`
-    read where `own` does not hold.
+  - ZW-3. Misreadings: a reset at 100 writes nothing though a profile
+    sets the zoom; an end writes its value again.
+  - ZW-4. Misreadings: a reset writes 100 into the profile; it takes the
+    profile's zoom away only where that is not 100. Slip: a zoom is
+    taken away where no profile sets one.
+  - ZW-6. Misreading: a reset without a profile's zoom writes nothing,
+    for there is nothing to take away.
 
   None was run. The independent pass (D84) is still to come.
 
@@ -89368,12 +89372,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   400,000 random inputs for each clause and lemma of `wheel`, over the
   whole range of each type, and no neighbour of the right answer that
   the literal clauses of `in_pixels` also admit; and for `zoom_write`,
-  over every step, 21 zooms in force, 21 beneath and both values of
-  `own`, exactly one answer that the clauses admit without the
-  specification function, and it is that function's. The literal clauses
-  of `in_lines` alone do not fix a page's length; the lemmas of WD-2 do.
-  Not yet audited (D89). Not on the high-stakes list: both decide how
-  something looks. Not reviewed by a person.
+  over every step, 21 zooms in force and both values of `own`, exactly
+  one answer that the clauses admit without the specification function,
+  and it is that function's; and ZW-6 held in 50,000 random chains. The
+  literal clauses of `in_lines` alone do not fix a page's length; the
+  lemmas of WD-2 do. Not yet audited (D89). Not on the high-stakes list:
+  both decide how something looks. Not reviewed by a person.
+  **Changed the same day, before the audit**: in the first freeze
+  `zoom_write` also took the zoom beneath the profile's, and a reset
+  took the profile's away only where that left 100. Of two profiles with
+  a zoom of their own, the second would then never have followed the
+  application's again once that was no longer 100, which D1311 promised.
+  D1311 was changed: a reset always takes the profile's away. `beneath`
+  went, ZW-1 to ZW-4 were changed for it, and ZW-6 is new, for D1311's
+  "it always ends there".
 
 - **Upgrade breakage**: none yet.
 

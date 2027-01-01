@@ -370,7 +370,7 @@ attempt, successful or not, is recorded in
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
 | 219 | How far the wheel scrolls | `kyubi-core::wheel` | WD-1 to WD-7 | A line is 100/3 pixels times the zoom times the speed, to a 1024th of a pixel, as far up as down; the parts of a glide scroll never more than the whole, and less by at most a unit for each; a turn of a million lines or more is pages, three quarters of the view for each notch, whatever the zoom and the speed, never longer and less than a pixel shorter ([D1310](architecture.md#decision-records)); specified 2027-01-01, not proved |
-| 220 | Where a zoom is saved | `kyubi-core::appearance` | ZW-1 to ZW-5 | After a step the zoom in force is the next level, or 100 after a reset; it is written into the file of the profile that sets the zoom, and else into the application's; nothing is written exactly at an end and for a reset that has nothing to do; a reset takes the profile's zoom away exactly where that leaves 100 ([D1311](architecture.md#decision-records)); specified 2027-01-01, not proved |
+| 220 | Where a zoom is saved | `kyubi-core::appearance` | ZW-1 to ZW-6 | A step leads to the next level, which is written into the file of the profile that sets the zoom, and else into the application's; a reset takes the profile's zoom away wherever a profile sets it, and else writes 100 for the application; nothing is written exactly at an end and for a reset that has nothing to do; resets in a row end at 100 ([D1311](architecture.md#decision-records)); specified 2027-01-01, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -57323,7 +57323,7 @@ scrolls, and where a zoom is saved, not verified"). Not proved yet.
 
 ```rust
 pub enum ZoomWrite { Nothing, InProfile(u32), InApplication(u32), TakeAway }
-pub fn zoom_write(step: ZoomStep, now: u32, own: bool, beneath: u32) -> (r: ZoomWrite);
+pub fn zoom_write(step: ZoomStep, now: u32, own: bool) -> (r: ZoomWrite);
 ```
 
 **The caller**, in the same change, is `kyubi-ui`'s `workspace/zoom.rs`.
@@ -57336,35 +57336,36 @@ and carries out the answer.
 - `now` is the zoom in force, and `own` says whether a profile's file
   sets it: the window's profile, or one that it extends. `InProfile` and
   `TakeAway` are about that same file.
-- `beneath` is the zoom that is in force once the value that `TakeAway`
-  removes is gone, whoever sets it then: the application's file, another
-  profile that this one extends, the same file where it sets the zoom
-  for all systems and for this one (D530), or the default.
 - Nothing stands between the profiles and the application's file, so
   that a value written there shows wherever `own` does not hold.
 
 **Properties.**
 
-- ZW-1. The zoom that follows. Once the answer is carried out, the zoom
-  in force is the nearest level above for `In`, 300 where there is none,
-  the nearest level below for `Out`, 50 where there is none, and 100 for
-  `Reset`, as ZM-2 to ZM-4 have it. So no press writes a value that does
-  not show. Stated by `spec_zoom_next`, a table. Second statement: the
-  clauses on `spec_zoom_then`, by the neighbouring level and not by the
-  table.
+- ZW-1. The zoom that follows. `In` leads to the nearest level above,
+  300 where there is none, `Out` to the nearest level below, 50 where
+  there is none, and `Reset` to 100 where no profile sets the zoom.
+  Stated by `spec_zoom_next`, a table. Second statement: the clauses on
+  `spec_zoom_then`, by the neighbouring level and not by the table.
 - ZW-2. Where. A zoom is written into the profile's file only where a
   profile sets the one in force, and into the application's only where
-  none does. With ZW-3 and ZW-4 that makes it "exactly where". Second
-  statements: the two literal clauses, and `lemma_zw_writes_in_values`.
+  none does, so that no press writes a value that does not show. With
+  ZW-3 and ZW-4 that makes it "exactly where". Second statements: the
+  two literal clauses, and `lemma_zw_writes_in_values`.
 - ZW-3. Nothing is written exactly for `In` at 300, `Out` at 50, and
-  `Reset` at 100 where there is no profile's zoom to take away. Second
-  statements: the literal clause, and `lemma_zw_writes_in_values`.
+  `Reset` at 100 where no profile sets the zoom. Second statements: the
+  literal clause, and `lemma_zw_writes_in_values`.
 - ZW-4. A profile's zoom is taken away exactly for a `Reset` where a
-  profile sets the zoom and 100 is beneath it, also where the zoom in
-  force is 100. Second statements: the literal clause, and
-  `lemma_zw_writes_in_values`.
+  profile sets the one in force, whatever that is. Second statements:
+  the literal clause, and `lemma_zw_writes_in_values`.
 - ZW-5. Totality. `zoom_write` has no precondition and never panics. The
   signature carries it.
+- ZW-6. Resets end at 100. Each one takes one profile's zoom away and
+  leaves the one beneath it in force, the last of them leaves the
+  application's, and the next one and all after it leave 100. So it
+  takes at most one press more than there are profiles in the chain that
+  set a zoom. Stated by `lemma_zw6_resets_end_at_100` over any number of
+  profiles and presses, which is a relation between answers; for one
+  press the clauses of ZW-1 and ZW-4 say it a second time.
 
 **Readings chosen**, where D1311 is silent:
 
@@ -57373,16 +57374,15 @@ and carries out the answer.
 2. **A reset without a profile's zoom writes 100** into the
    application's file and takes nothing away there. Both come to the
    same as long as 100 is the default.
-3. **Where no profile sets the zoom, `beneath` has no say**, whatever is
-   given.
-4. **What is beneath counts, not who sets it.** Where a profile that
-   this one extends has 100, the reset takes this one's away, and it
-   follows that profile and not the application's file.
-5. **A zoom outside the bounds** is moved as `zoom_after` moves it: `In`
+3. **A zoom outside the bounds** is moved as `zoom_after` moves it: `In`
    from 400 writes 300.
+4. **Each place that sets a zoom costs a reset.** Where a profile
+   extends others that set one too, or its file sets one for all systems
+   and another for this one (D530), 100 may take more than the two
+   presses that D1311 names.
 
 **Not proved.** That the shell finds the right file, and that the
-settings then give what `spec_zoom_then` says.
+settings then give the zoom that was written, or the one beneath.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -57580,7 +57580,7 @@ island lands.
 | The log table's selection | `kyubi-ui` | Planned, by neither Verus role ([D77](architecture.md#decision-records)): from D157 without reading the specification functions, random runs of clicks, keys and listings against sets of record numbers kept with the standard library. An open item of [TODO.md](../TODO.md) ("The second check of the log table's selection") |
 | Docks and the centre's edits | `kyubi-ui` | Built 2026-12-21 in `workspace/sidebar_tests.rs`, by neither Verus role (D77), from D160's text: over 1,000 random runs of the shell's edits, each group's answer against the region whose tree it is found in, through a `match` with no wildcard, and a split and an ID that names nothing any more run; `workspace/context_menu_tests.rs` holds what the shell does with the answer, each action D160 lists in the bottom dock and in the navigator's, and what still works in a dock |
 | Interface zoom | `kyubi-ui` | Built 2026-12-21 in `tests/core/interface_zoom.rs`, by neither Verus role ([D77](architecture.md#decision-records)): every step, built through a `match` with no wildcard, from every zoom of 0 to 400 and from `u32::MAX`, against a sorted list of D170's levels searched with the standard library; the levels visited in turn from the smallest; and the setting's bounds and default against D170's numbers. It fails on the frozen spec's stub and passes on the proved body |
-| Where a zoom is saved | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a zoom is saved"), by neither Verus role ([D77](architecture.md#decision-records)), from D1311 and the prose of ZW-1 to ZW-5 without reading the specification functions |
+| Where a zoom is saved | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a zoom is saved"), by neither Verus role ([D77](architecture.md#decision-records)), from D1311 and the prose of ZW-1 to ZW-6 without reading the specification functions |
 | Image previews | `kyubi-matrix` | `tests/preview_rules.rs`: built 2026-12-22 by the verus-prover, who had read the specification functions, and since 2026-12-23 with the independent check ([D77](architecture.md#decision-records)) by neither Verus role: a reference written from plans/media.md alone, asked for every image, and the other expected values read against the plan and the prose of section 82 as it is now. It holds every combination of a pending upload or not, an encrypted image or not, each kind of thumbnail, a click or not, and each size of image and thumbnail (undeclared, 0, 1, each limit, one byte either side of it, the largest `u64`), built through a `match` with no wildcard, to the sentences, of which exactly one must fit; the click as a relation (PI-5); the limit of every answer; and what each length of body over its limit leaves (PI-9) |
 | Received files | `kyubi-ui` | Built 2026-12-22 by the shell's author, not by a Verus role ([D77](architecture.md#decision-records)), in `tests/core/received.rs`, from D301's sentences, but having read the specification, so only partly independent: `image_fetch` over both values of `pending` and sizes absent, 0, on either side of 64 MiB and the largest, and `image_kept` over the same lengths, so that a refused body's length gives no second request; the six cases of `message_opens`; the walk of `zoom_stepped` both ways through the thirteen steps, written out apart, under fits below, at and between them; one step from any scale at or over the fit, which goes the way asked and skips no step; and `zoom_clicked` there and back. `file_permit` and `FilePermit::allows` (RF-12 to RF-17) since 2026-12-25, by an agent that read no specification function, from the sentences of [Received media](privacy-and-security.md#received-media): every file (two values each of `pending`, `encrypted` and `whole`, three of `hash`) under every use, listed through a `match` with no wildcard, and each permit asked for each purpose and for another file |
 | Text files | `kyubi-ui` | Built 2026-12-23 in `tests/core/text_file.rs`, by neither Verus role ([D77](architecture.md#decision-records)), by the session that built D570, in the same change as the functions' first callers, from D570, D571 and the prose of TF-1 to TF-21 without reading the specification functions: `text_claim` over every entry of the lists, written out apart, bare, in capitals, behind one and several full stops and with a space or a letter more, crossed with declared types in either case with parameters and spaces, against the standard library's `rsplit_once`, `split`, `trim_matches` and `eq_ignore_ascii_case`; `text_fetch` over every flag, `refused` among them, and sizes absent, 0, at and one byte beside both limits and the largest, and `text_kept` over the same lengths, so that a refused body gives no second request; `text_code` over every beginning of up to four of the bytes `EF BB BF FE FF 00 61`; `reads_as_text` against `contains`; `char_shown` over every `char`, at the beginning of a line and after a letter, a digit, U+FE0F, a joiner and a character of Persian, Chinese and emoji, against Unicode's own tables of `Default_Ignorable_Code_Point`, `Bidi_Control` and `Variation_Selector`, from a library that has them, with Persian, family emoji, keycaps and a hidden run written out; `char_name` over every `char` against `format!("[U+{:04X}]")`; `text_rows` over every text of up to six characters of a letter, a space, a tab, both line ends, a wide and a named character, a joiner and a selector, in windows of 0 to 10 cells and of the largest, and random longer ones, against a reference that wraps one line at a time; `text_card` against the lines of a reference cut to 200 characters, with 9 to 11 lines and lines of 199 to 201; `markdown_view` and `line_highlighted` at and beside each bound and at the largest numbers; `Limits::document()` as numbers, with a text of 4 MiB for each worst case (one line without a space, line ends alone, a space before each long word) that must end within a fixed time. All 15 tests fail on the frozen spec's stub bodies (`0bf1eddc`) and pass on the proved ones. The texts of six characters go through windows of 1, 3 and 5 cells, the shorter ones through all of them; the tables are those of the `regex` crate, by way of syntect |
