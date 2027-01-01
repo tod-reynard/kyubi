@@ -36,7 +36,7 @@ use super::Workspace;
 use super::identity::Element;
 use crate::picture::{Cut, Picture, pictured};
 use crate::theme::shape::{self, Corner};
-use crate::theme::{Tokens, scaled};
+use crate::theme::{OUTLINE, Tokens, scaled};
 
 /// The size of an account's avatar as a badge on another (D496).
 const BADGE: f32 = 11.;
@@ -226,7 +226,9 @@ impl Tile {
 fn lettered(frame: Div, letters: String, size: f32, tile: &Tile) -> Div {
     frame
         .bg(tile.back)
-        .when_some(tile.edge, |frame, edge| frame.border_1().border_color(edge))
+        .when_some(tile.edge, |frame, edge| {
+            frame.border(OUTLINE).border_color(edge)
+        })
         .text_color(tile.ink)
         .font_weight(FontWeight::BOLD)
         .text_size(scaled((size * 0.42).max(7.5)))

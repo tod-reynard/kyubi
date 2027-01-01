@@ -74,7 +74,7 @@ found is answered under I or V, which would have come before it.
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 6: B16, B93, B126, B269, B350, B1051 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 12: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 74: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B867, B900, B902, B904, B905, B921, B922, B926, B929, B953, B959, B1070, B1081, B1090, B1111, B1114, B1182, B1184, B1200, B1201, B1202, B1203, B1204, B1206, B1241, B1315, B1316, B1318, B1321, B1335, B1338, B1346, B1400 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 76: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B867, B900, B902, B904, B905, B921, B922, B926, B929, B953, B959, B1070, B1081, B1090, B1111, B1114, B1182, B1184, B1200, B1201, B1202, B1203, B1204, B1206, B1241, B1315, B1316, B1318, B1321, B1335, B1338, B1346, B1400, B1480, B1481 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 16: B58, B81, B211, B407, B474, B475, B532, B582, B787, B938, B955, B1130, B1150, B1154, B1155, B1324 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 6: B65, B533, B800, B1041, B1050, B1132 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 9: B56, B71, B111, B116, B120, B216, B217, B671, B939 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
@@ -18740,3 +18740,44 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none in kyubi; fixed upstream in `zbus` 5.19.3
   and 6.12.0 and in `zgvariant` 2.1.0.
 - **Fixed by**: this entry's commit: the releases above.
+
+### B1480. 2027-01-01, outlines stay in a theme that takes them away
+
+- **Found by**: an agent reading code, which compared D1133 with every
+  border of a fixed thickness.
+- **Where**: `kyubi-ui`, unverified shell: the plain tile of an avatar
+  without a picture, a drawing that loads and its foot, the notices of
+  an outage, of a text file's edit and of a room's settings, the head of
+  a room's preview, the row of the log that has the keys, and the
+  question before a link from outside is opened.
+- **What goes wrong**: each has an outline of one pixel where
+  `appearance.shape.lines` is 0 or more than 1. The row of the log keeps
+  its own where `focus_line` is 0.
+- **Since**: D1133, which left these out or landed beside them; which of
+  the two holds for each was not looked up.
+- **Would have caught it first**: a lint that no view gives a border a
+  thickness of its own. It exists since this entry's commit:
+  `clippy.toml` refuses `border_1` and its six sides. The view test of
+  D1133 looked at a window without an account, so at no avatar.
+- **Regression test**: `window_tests::outlines_can_go`, which now has an
+  account; the lint for the others.
+- **Fixed by**: this entry's commit.
+
+### B1481. 2027-01-01, an empty choice or box is nothing at all without outlines
+
+- **Found by**: an agent reading code, in the search for B1480.
+- **Where**: `kyubi-ui`, unverified shell: `Workspace::choice`, which
+  draws how far back to fetch old messages, and the box that lists a
+  browser in the settings.
+- **What goes wrong**: with `appearance.shape.lines` at 0 the ring of a
+  choice that isn't chosen is not drawn, nor the square of a box that
+  isn't ticked, which has the ground's colour. D1133 has both keep a
+  line of at least one pixel.
+- **Since**: D1133.
+- **Would have caught it first**: a check of a drawn frame, run by every
+  view test without outlines, that a control with a toggled state has
+  something painted for it in either state. It does not exist.
+- **Regression test**:
+  `view_tests::search_history::a_choice_keeps_its_ring_without_outlines`.
+  Boxes are drawn by `tick_box` alone now, also in the dialog of mutes.
+- **Fixed by**: this entry's commit.
