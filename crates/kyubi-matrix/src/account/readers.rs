@@ -98,9 +98,8 @@ impl ReadBy {
             // The row's reactions were made from the same event.
             let reacted = Reacted::to(event, None);
             for (reaction, (_, one)) in row.reactions.iter_mut().zip(reacted.shown()) {
-                reaction.others = reacted
+                reaction.people = reacted
                     .people(&one)
-                    .filter(|user| !self.keys.is_own(user))
                     .filter_map(|user| people.get(user).cloned())
                     .collect();
             }

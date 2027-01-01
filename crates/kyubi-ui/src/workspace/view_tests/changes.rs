@@ -553,7 +553,7 @@ fn said(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(u64, 
         .collect()
 }
 
-const MODERATED: &str = "P3 deleted your message: \u{201c}off topic\u{201d}";
+const MODERATED: &str = "P3 deleted this message: \u{201c}off topic\u{201d}";
 
 /// D1033: by default only one's own message that somebody else deleted
 /// leaves a line; with `all` every one does, and that one does not fold
@@ -749,7 +749,7 @@ fn a_deleted_message_is_not_answered(cx: &mut TestAppContext) {
     }
     let tree = cx.update(|window, _| window.debug_a11y_tree_json());
     let tree = tree.expect("a tree");
-    assert!(tree.contains("P3 deleted your message"), "{tree}");
+    assert!(tree.contains("P3 deleted this message"), "{tree}");
     assert!(!tree.contains(HOST), "{tree}");
 }
 

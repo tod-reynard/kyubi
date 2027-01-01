@@ -560,7 +560,7 @@ fn a_custom_reaction_is_called_by_its_name(cx: &mut TestAppContext) {
         key: WAVE.to_owned(),
         count: 2,
         own: true,
-        others: Vec::new(),
+        people: Vec::new(),
         image: Some(PreviewKey(1)),
     }];
     let reaction = row.reactions[0].clone();
@@ -599,7 +599,7 @@ fn packs_are_asked_for_again_after_a_sync(cx: &mut TestAppContext) {
         key: WAVE.to_owned(),
         count: 1,
         own: false,
-        others: Vec::new(),
+        people: Vec::new(),
         image: Some(PreviewKey(1)),
     }];
     w.rows(vec![row]);
@@ -997,7 +997,7 @@ fn a_message_s_menu_starts_with_the_quick_reactions(cx: &mut TestAppContext) {
         key: PARTY.to_owned(),
         count: 1,
         own: true,
-        others: Vec::new(),
+        people: Vec::new(),
         image: None,
     }];
     w.rows(vec![row]);
