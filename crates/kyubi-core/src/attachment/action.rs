@@ -283,7 +283,10 @@ pub fn attachment_action(facts: ActionFacts, inventory: &Inventory) -> (action: 
         None => if !parse_ok {
             Action::Refuse
         } else if inventory.findings.is_empty() {
-            Action::AsIs
+            match facts.mime {
+                Some(MimeKey::Mp4 | MimeKey::Webm | MimeKey::QuickTime) => Action::Refuse,
+                _ => Action::AsIs,
+            }
         } else {
             match facts.unstrippable {
                 Unstrippable::Ask => Action::Ask,

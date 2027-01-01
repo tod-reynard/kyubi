@@ -11829,3 +11829,17 @@ Backfilled on 2026-12-19 (issue 2).
   `walk_tests::a_theme_with_gaps_is_arranged_too` replays the steps, and
   failed with the same numbers before.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, `is_ok` in an `assert!` of a new test, slip
+
+- **Check**: the `clippy` job of `check.yml`, run 53208747770.
+- **Change under test**: a video always needs a confirmation (AT-30 and
+  AT-31), with its tests in `kyubi-media`.
+- **What failed**: `clippy::assertions_on_result_states`, on the last
+  line of `a_video_is_never_permitted_without_a_confirmation`. The same
+  test passed in run 53208750386.
+- **Cause**: the lint is on for tests too, and nothing compiles before
+  CI.
+- **Bug**: none.
+- **Follow-up**: the test compares the answer with `Ok(())`.
+- **Model**: Claude Opus 5.6 in Claude Code.

@@ -1276,6 +1276,15 @@ fn is_confirmed(confirmed: &[u64], id: u64) -> (found: bool)
     false
 }
 
+/// AT-30. Whether an item is a video: sent as one, or of a video's type.
+fn is_video(sniffed: Sniffed) -> (video: bool)
+    ensures
+        video == spec_video(sniffed),
+{
+    let typed = matches!(sniffed.mime, Some(MimeKey::Mp4 | MimeKey::Webm | MimeKey::QuickTime));
+    matches!(sniffed.stem, Stem::Video) || typed
+}
+
 /// Decides whether a processed item may be uploaded, and under which name.
 ///
 /// - AT-6: the answer is a permit exactly when the independent re-parse
@@ -1375,6 +1384,9 @@ pub fn attachment_permit(
         return Err(NotClean::ParseFailed);
     }
     let count = inventory.findings.len();
+    if count == 0 && is_video(upload.sniffed) {
+        return Err(NotClean::ParseFailed);
+    }
     if count > 0 {
         match policy {
             Unstrippable::Refuse => {
@@ -1403,6 +1415,12 @@ pub fn attachment_permit(
                     at += 1;
                 }
             },
+        }
+    }
+    proof {
+        // Under `Ask`, the first finding is confirmed, so something is.
+        if count > 0 {
+            assert(spec_confirmed(confirmed@, inventory.findings@[0].id));
         }
     }
     let (body, filename) = body_and_filename(upload.caption, upload.naming, upload.sniffed);
@@ -2254,6 +2272,46 @@ pub proof fn lemma_at6_a_refused_item_is_not_clean(
         !spec_permitted(sniffed, inventory, confirmed, policy) ==> exists|why: NotClean| #[trigger]
             spec_refusal(sniffed, inventory, confirmed, policy, why),
 {
+    if !spec_permitted(sniffed, inventory, confirmed, policy) {
+        if !inventory.parse_ok || (spec_video(sniffed) && inventory.findings.len() == 0) {
+            assert(spec_refusal(sniffed, inventory, confirmed, policy, NotClean::ParseFailed));
+        } else if policy is Refuse {
+            assert(spec_refusal(sniffed, inventory, confirmed, policy, NotClean::Refused));
+        } else {
+            let i = lemma_first_unconfirmed(
+                inventory.findings,
+                confirmed,
+                inventory.findings.len() as int,
+            );
+            let finding = inventory.findings[i].id;
+            assert(spec_refusal(
+                sniffed,
+                inventory,
+                confirmed,
+                policy,
+                NotClean::Unconfirmed { finding },
+            ));
+        }
+    }
+}
+
+/// The first of the first `n` findings that is not confirmed, when one of
+/// them is not.
+proof fn lemma_first_unconfirmed(findings: Seq<Finding>, confirmed: Seq<u64>, n: int) -> (i: int)
+    requires
+        0 <= n <= findings.len(),
+        exists|i: int| 0 <= i < n && !spec_confirmed(confirmed, (#[trigger] findings[i]).id),
+    ensures
+        0 <= i < n,
+        !spec_confirmed(confirmed, findings[i].id),
+        forall|j: int| 0 <= j < i ==> spec_confirmed(confirmed, (#[trigger] findings[j]).id),
+    decreases n,
+{
+    if exists|i: int| 0 <= i < n - 1 && !spec_confirmed(confirmed, (#[trigger] findings[i]).id) {
+        lemma_first_unconfirmed(findings, confirmed, n - 1)
+    } else {
+        n - 1
+    }
 }
 
 /// AT-30. No video without a confirmation. Which items are videos is a
@@ -2299,6 +2357,14 @@ pub proof fn lemma_at30_no_video_without_a_confirmation(
             policy,
         ) && spec_refusal(sniffed, inventory, confirmed, policy, NotClean::ParseFailed),
 {
+    if inventory.findings.len() > 0 {
+        // No empty list confirms the first finding, and a list that
+        // confirms it is not empty.
+        assert(!spec_confirmed(Seq::<u64>::empty(), inventory.findings[0].id));
+        if spec_all_confirmed(inventory.findings, confirmed) {
+            assert(spec_confirmed(confirmed, inventory.findings[0].id));
+        }
+    }
 }
 
 /// AT-30 in values. An MP4 video whose parse found nothing gets no permit,
@@ -2341,6 +2407,12 @@ pub proof fn lemma_at30_videos_in_values()
             &&& !spec_refusal(jpeg, clean, none, Unstrippable::Ask, NotClean::ParseFailed)
         }),
 {
+    let findings = seq![Finding { id: 7, kind: FindingKind::Unknown }];
+    // The list [7] confirms the one finding; the empty list does not.
+    assert(seq![7u64][0] == 7u64);
+    assert(spec_confirmed(seq![7u64], findings[0].id));
+    assert(spec_all_confirmed(findings, seq![7u64]));
+    assert(!spec_confirmed(Seq::<u64>::empty(), findings[0].id));
 }
 
 /// AT-5. The texts without a place for the user's own: each is its
