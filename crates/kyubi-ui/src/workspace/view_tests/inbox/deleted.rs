@@ -6,9 +6,12 @@
 //! and that no receipt is sent for them.
 
 use kyubi_core::inbox::deletions::Deletion;
+use kyubi_feature_api::registry::Modules;
+use kyubi_matrix::account::changes::Deleter;
 use kyubi_matrix::account::own_deleted::DeletedByOther;
 use kyubi_matrix::account::person::CutText;
 
+use super::super::{changes, message_row, source};
 use super::*;
 use crate::workspace::people::UNNAMED_PERSON;
 use crate::workspace::people::tests::person;
@@ -178,6 +181,48 @@ fn opening_it_goes_to_the_message_and_reads_it(cx: &mut TestAppContext) {
     );
     // The account's list was written before it heard what was seen.
     assert_eq!(asked(&hand).seen.len(), 2);
+}
+
+/// Opens an entry whose message stood at row 7 of a room with `value` for
+/// `messages.timeline.show_deleted_messages`, before the room's rows are here. Gives
+/// the row it selects, and what the status bar says.
+fn opened_where(cx: &mut TestAppContext, value: &str) -> (Option<u64>, Option<String>) {
+    cx.update(|cx| crate::features::install(Modules::collect(), cx));
+    let (workspace, _, cx) = window(cx);
+    deleted(&workspace, cx, vec![gone(1, 21, 1_021, Some("Spam"))]);
+    act(cx, SelectLast);
+    act(cx, OpenSelected);
+    assert_eq!(shown(&workspace, cx), Some((0, 1)));
+    let value = serde_json::json!(value);
+    changes::set(&workspace, cx, vec![("show_deleted_messages", value)]);
+    // The newest message is not beside the place: a room that merely opens
+    // does not select the row looked for.
+    let rows = vec![
+        message_row(1, false),
+        changes::deleted(7, changes::ME, &Deleter::Other(3), Some("Spam")),
+        message_row(8, false),
+        message_row(9, false),
+    ];
+    source::reset(&workspace, cx, rows);
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    (
+        changes::selected(&workspace, panel, cx),
+        source::status(&workspace, cx),
+    )
+}
+
+/// It opens at the line the message left in its room (D1033).
+#[gpui::test]
+fn opening_it_selects_where_the_message_stood(cx: &mut TestAppContext) {
+    assert_eq!(opened_where(cx, "own"), (Some(7), None));
+}
+
+/// Where the timeline leaves such lines out, it opens at the message after
+/// that place.
+#[gpui::test]
+fn opening_it_without_its_line_selects_the_message_after(cx: &mut TestAppContext) {
+    assert_eq!(opened_where(cx, "none"), (Some(8), None));
 }
 
 /// Marking its room read, or everything, reads it with no receipt and no

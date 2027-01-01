@@ -2247,14 +2247,15 @@ it there and puts it away again.
   one reason, then the reason in quotes or that none was given. It is
   under "All" and "Direct", in a muted room too, and raises no desktop
   notification. Opening it goes to where the newest of the messages
-  stood and marks the line read; a look at it (`p`) does not. "Mark
-  read" on its room in the inbox and "Mark all read" cover it, send
-  nothing for it, and ask nothing first where nothing else is unread;
-  marking the room read from its timeline leaves it. "Next unread"
-  passes it by. It shows no deletion in a room where
-  `messages.timeline.show_deleted_messages` is `none`, none of a message
-  this computer had no copy of, and one from while kyubi was closed only
-  as far back as kyubi looks through the room after a start.
+  stood, or where the room draws no line for it to the message after
+  that place (before it where none is after), and marks the line read; a
+  look at it (`p`) does not. "Mark read" on its room in the inbox and
+  "Mark all read" cover it, send nothing for it, and ask nothing first
+  where nothing else is unread; marking the room read from its timeline
+  leaves it. "Next unread" passes it by. It shows no deletion in a room
+  where `messages.timeline.show_deleted_messages` is `none`, none of a
+  message this computer had no copy of, and one from while kyubi was
+  closed only as far back as kyubi looks through the room after a start.
 - **Order.** Rooms with an unread mention, then the other rooms with
   unread messages, then those listed only for read messages; the latest
   first in each, by the newest message listed, and in a room the newest
