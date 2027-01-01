@@ -4078,6 +4078,27 @@ What M6 built is under Done. What is left of the rules in
       stubs of `d484f439`, `a92921d7` and `dea3ac06` and passes on the
       proved bodies, and each surviving mutant is fixed or explained.
 
+- [ ] The property test of what the system says of looks, component 201
+      (OW-1 to OW-9;
+      [verification.md §201](docs/verification.md#201-what-the-system-says-of-looks),
+      [D1220, D1221](docs/architecture.md#decision-records)), and its
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Verified and
+      audited since 2027-01-01. Left: the test, by neither Verus role
+      and by somebody who has not read the specification functions
+      (D77), and the mutants. Done when the test passes on the proved
+      bodies and fails on bodies that answer a constant, and each
+      surviving mutant is fixed or explained.
+
+- [ ] See the system's wishes followed on real desktops
+      ([D1220](docs/architecture.md#decision-records)). Tests hold what
+      Kyubi does with each answer, and nobody has yet changed the
+      settings of Windows 11, macOS, GNOME or KDE Plasma and watched an
+      open window (2027-01-01). Done when less motion, less
+      transparency, the text size, scroll bars and the font `system`
+      were each seen to change on Windows 11, and on the others as
+      machines can be had, with what was wrong fixed.
+
 - [ ] The property test of the fonts a theme brings, component 173 (FT-1
       to FT-6;
       [verification.md §173](docs/verification.md#173-fonts-a-theme-brings),

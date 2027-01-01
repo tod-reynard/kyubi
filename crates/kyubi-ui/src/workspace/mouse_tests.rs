@@ -45,7 +45,7 @@ fn room(
     super::rich_rows::forget_prepared();
     cx.update(|cx| {
         gpui_component::init(cx);
-        cx.set_reduce_motion(true);
+        crate::os_window::pretend_less_motion(true, cx);
         crate::keymap::bind_preset(cx, KeymapPreset::Kyubi);
     });
     let mut made = None;

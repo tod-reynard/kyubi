@@ -243,8 +243,9 @@ pub(crate) fn high_contrast() -> Option<bool> {
     Some(answer.dwFlags.contains(HCF_HIGHCONTRASTON))
 }
 
-/// The transparency setting, the effects this build can draw and the accent
-/// colour. A setting that cannot be read counts as off.
+/// The transparency setting, the effects this build can draw, the accent
+/// colour, the animation effects and the text size. A transparency setting
+/// that cannot be read counts as off.
 pub(crate) fn window_looks() -> crate::WindowLooks {
     use windows::UI::ViewManagement::{UIColorType, UISettings};
 
@@ -253,11 +254,16 @@ pub(crate) fn window_looks() -> crate::WindowLooks {
     let settings = settings.as_ref().ok();
     let transparency = settings.and_then(|s| s.AdvancedEffectsEnabled().ok());
     let accent = settings.and_then(|s| s.GetColorValue(UIColorType::Accent).ok());
+    let animations = settings.and_then(|s| s.AnimationsEnabled().ok());
+    let text = settings.and_then(|s| s.TextScaleFactor().ok());
     crate::WindowLooks {
         transparency: Some(transparency.unwrap_or(false)),
         wallpaper: build >= 22621,
         blur: build >= 17763,
         accent: accent.map(|c| [c.R, c.G, c.B]),
+        less_motion: animations.map(|on| !on),
+        without_colour: None,
+        text_size: text,
     }
 }
 

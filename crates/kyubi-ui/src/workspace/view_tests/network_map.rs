@@ -282,7 +282,7 @@ fn map_snap(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> NetworkMapSna
 #[gpui::test]
 fn open_toggle_collects_and_watches_pulses(cx: &mut TestAppContext) {
     let (ws, logs, cx) = setup_two_accounts(cx);
-    cx.update(|_, cx| cx.set_reduce_motion(false));
+    cx.update(|_, cx| crate::os_window::pretend_less_motion(false, cx));
 
     cx.dispatch_action(Open);
     cx.run_until_parked();
@@ -409,7 +409,7 @@ fn shared_room_asks_which_account_to_open_and_opens_explicit_choice(cx: &mut Tes
 #[gpui::test]
 fn keyboard_stepping_pinning_and_reduced_motion(cx: &mut TestAppContext) {
     let (ws, logs, cx) = setup_two_accounts(cx);
-    cx.update(|_, cx| cx.set_reduce_motion(true));
+    cx.update(|_, cx| crate::os_window::pretend_less_motion(true, cx));
 
     cx.dispatch_action(Open);
     cx.run_until_parked();
@@ -514,7 +514,7 @@ fn open_selected_as_respects_account_filter_and_d11(cx: &mut TestAppContext) {
 #[gpui::test]
 fn pulses_do_not_misattribute_hidden_third_party_senders(cx: &mut TestAppContext) {
     let (ws, _logs, cx) = setup_two_accounts(cx);
-    cx.update(|_, cx| cx.set_reduce_motion(false));
+    cx.update(|_, cx| crate::os_window::pretend_less_motion(false, cx));
     cx.dispatch_action(Open);
     cx.dispatch_action(TogglePeople); // hide all Person nodes
     cx.run_until_parked();
@@ -642,7 +642,7 @@ fn window_change_isolates_stale_counts_and_fallback_skips_invited(cx: &mut TestA
 #[gpui::test]
 fn profile_step_back_and_account_removal_keep_map_clean(cx: &mut TestAppContext) {
     let (ws, logs, cx) = setup_two_accounts(cx);
-    cx.update(|_, cx| cx.set_reduce_motion(false));
+    cx.update(|_, cx| crate::os_window::pretend_less_motion(false, cx));
     cx.dispatch_action(Open);
     cx.dispatch_action(SetAccountFilter { account: Some(2) });
     cx.run_until_parked();

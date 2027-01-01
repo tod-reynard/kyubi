@@ -89571,3 +89571,70 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what section 180 lists under *Not proved*.
 
 - **Notes**: hints were not trimmed one by one.
+
+## 2027-01-01: component 201, what the system says of looks (D1220, D1221)
+
+- **Component and properties**: 201, OW-1 to OW-9, and one lemma in
+  component 171 (`lemma_tw1_and_tw16_off_is_solid`) that restates TW-1
+  and TW-16 for the crate.
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies and proofs by
+  `claude-opus-5-6`, one session. The roles of D71 were not split: every
+  function is a table or one line of arithmetic.
+
+- **Size**: about 800 lines in `system_looks.rs`, comments included.
+
+- **Effort**: the first specification verified on its first full run (24
+  verified, 0 errors). The amended one failed to compile once: a name
+  bound by `matches` in an `&&` chain with a part in parentheses is not
+  in scope behind `==>`. Written as nested implications it verified (175
+  with component 171, 0 errors, `--verify-only-module`).
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses of every function,
+  `lemma_ow2_less_is_nothing`, `lemma_ow3_in_values`,
+  `lemma_ow3_more_is_never_less`, `lemma_ow9_in_values`.
+
+- **Mutants**: none run.
+
+- **Second check**: none by somebody else yet; `TODO.md` says so.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a parameter named `has` read as `!has`,
+  which is the operator `hasnt`. Renamed.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `claude-fable-5-2`, as the verus-auditor, the same
+  day, on the first specification. No wrong rule, five weak ones and
+  five doubts:
+  1. `accent` was the same as `theme` to `takes`, and nothing said that
+     an accent of the user's own wins. `gives_accent` says both.
+  2. High contrast was no input, so D1008's `in_high_contrast` was left
+     to the shell. It is now.
+  3. Asked-for less transparency left a picture behind the window.
+     `Seen` has the picture now, and OW-2 says there is none.
+  4. Joining the user's own choice with the answer was left to the
+     shell. `transparency` takes it, and a lemma goes through to what
+     `see_through` draws.
+  5. The fallback of `system(..)` and the mix had no contract. They have
+     (`takes`, OW-9).
+  6. A system without a text size had to be told as 100. It is `None`.
+  7. Scroll bars that go came back with scrolling on Windows too, where
+     the system's come back under the pointer. Changed.
+  8. Colours of a contrast theme counted outside high contrast. They
+     don't.
+  9. A zoom press can change nothing that is seen, and a failed question
+     counts as no. Both kept and written down as readings.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the system was asked, and that the shell
+  asks again when the answer changes.
+
+- **Notes**: none.

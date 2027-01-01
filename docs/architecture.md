@@ -20955,6 +20955,80 @@ Reason: both were limits of taste. A theme may mark its focus by colour,
 and may want menus like glass, and whoever wants neither gets what there
 was.
 
+### D1220. What the system says of motion, transparency, text size, scroll bars and fonts counts, and each can be refused (accepted; the choices listed as proposed are proposed)
+
+The user asked on 2027-01-01 to have
+[the plan for native looks](plans/native-platform-looks.md) built. This
+is its first phase.
+
+- **One group of settings**, `appearance.accessibility`, holds what the
+  system can wish for: `reduce_motion`, `reduce_transparency`,
+  `follow_text_scale`, `scrollbars` and `differentiate_without_colour`.
+  Each follows the system by default and can be set either way.
+  `appearance.contrast` stays where it is (D400, D401).
+- **Less motion reaches everything that moves.** GPUI asks no system for
+  it, so Kyubi tells it (`App::set_reduce_motion`): smooth scrolling,
+  animated pictures and the network map then hold still.
+- **Less transparency goes further when it is asked for here.** The
+  system's own setting gives way to an effect that the user chose in
+  Kyubi (D1008). `reduce_transparency = on` does not: nothing shows
+  through then, and there is no picture behind the window either. `off`
+  draws what a theme asks for although the system says no.
+- **The system's text size multiplies the zoom** of Kyubi (D170), and
+  the result stays from 50 to 300 percent. Everything grows, not the
+  text alone, since Kyubi sizes everything by its text.
+- **Cues without colour** (**proposed**): a count of unread messages
+  with a mention among them has an `@` in front of it. Its colour alone
+  tells it from another count otherwise.
+- **`system` is a font.** As `appearance.fonts.interface` or `.code` it
+  is the system's own: what the desktop's settings name, or the first
+  that is installed of a short list for each system. Where none is,
+  Kyubi's own stands in, and nothing is said.
+- **None of it leaves the computer** (D23): no log line and no report
+  has any of these answers.
+
+Reason: somebody who set their system up so that they can use it should
+not have to do it again in Kyubi, and somebody who wants Kyubi otherwise
+should not have to change their system.
+
+### D1221. A theme can ask for the system's colours and can differ from desktop to desktop (accepted; the choices listed as proposed are proposed)
+
+The second phase of
+[the plan for native looks](plans/native-platform-looks.md). It
+supersedes the setting of D1001, `appearance.window.system_accent`, and
+keeps what D1001 says of readability.
+
+- **`system(<role>)` is a colour**, with a colour to fall back on as
+  `system(<role>, <colour>)`. The roles are the same on every system,
+  and one that a system lacks falls back. Without a fallback the next
+  theme's colour is taken (D881).
+- **`mix(<colour>, <colour>, <n>%)`** is the second colour with `n`
+  percent of the first laid over it.
+- **No colour is see-through** (**proposed**), unlike in the plan. How
+  much shows through is said for each part of the window (D1008), and
+  that is what keeps text readable. A faint line is a `mix`.
+- **`appearance.system_colours`** is the user's: `theme` takes them
+  where the theme asks, `accent` also gives every theme the system's
+  accent colour, and `off` takes none.
+- **The colours of a Windows contrast theme are taken as they are.** The
+  user picked them one by one to be able to read. Every other colour of
+  the system's is made readable where it is drawn (D883).
+  `appearance.accessibility.contrast_theme_colours = off` leaves them
+  out. Security marks stay Kyubi's (D885).
+- **The user's own colour wins** over the system's, in
+  `appearance.custom` and in the editor.
+- **`[platform.<name>]`** in a theme file holds what is different on one
+  system: `windows`, `macos`, `gnome`, `kde`, or `linux` for every
+  desktop of Linux and FreeBSD. It can have another `extends`, schemes
+  and parts. On GNOME and KDE the narrower table comes before `linux`,
+  and both before the rest of the theme. So one theme, `system`, can be
+  a different one on each system.
+
+Reason: the accent was one switch for one colour. A contrast theme has
+eight, and a desktop such as KDE a whole scheme, and they differ between
+light, dark and high contrast, which a theme's tables already tell
+apart.
+
 ### D1009. Matrix IDs follow the code font (accepted)
 
 Supersedes the third point of D888, and what D123 asks of a face that is
