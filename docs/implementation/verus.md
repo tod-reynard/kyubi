@@ -360,6 +360,8 @@ From
   which account keeps a shared room (component 192).
 - **`TF-`** is the prefix of text files (component 124).
 - **`RA-`** is the prefix of how the rails are arranged (component 162).
+- **`VS-`** is the prefix of the servers that a link names (component
+  221, module `link_servers`).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).
 - **`DL-`** is the prefix of deleting many messages (component 176).
 - **`OM-`** is the prefix of the account's own name and picture in one
@@ -367,8 +369,6 @@ From
 - **`NM-`** is the prefix of the profile network map (component 183,
   module `network_map`).
 - **`RC-`** is the prefix of the redacted source (component 188).
-- **`VS-`** is the prefix of the servers that a link names (component
-  221, module `link_servers`).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
