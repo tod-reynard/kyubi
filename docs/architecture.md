@@ -20234,6 +20234,29 @@ such threads alone.
 - **What it can't do**: the machine is Linux with about 4 cores, 16 GB
   of memory and 30 GB of disk, and may be deleted when idle.
 
+### D1250. A thread's latest reply is one line, shown as a quote shows a message (accepted; the choice listed as proposed is proposed)
+
+2027-01-01. The owner saw that the lines under a message with a thread
+go wrong where the latest reply has several lines. That line and the
+thread list's drew the plain body as it came, line ends and all.
+
+- **It is the line of a quote** ([D691, D696](#decision-records)): one
+  line, with what of the formatting fits on it, and a spoiler covers its
+  own words alone. This holds under a message and in the thread list.
+- **It says no more than a quote does** (**proposed**). A reply by
+  somebody the account ignores, a deleted one and one that could not be
+  decrypted are worded as quotes word them, and one that another
+  account's keys read is marked so (D46).
+- **Who wrote it** is named in a label and in a snapshot as a quote
+  names them: somebody without a display name is not named there, and
+  their user ID is only drawn ([D92](#decision-records)).
+- **The thread's first message**, where it is the name of a thread's
+  panel or of an entry in the list, is one line too.
+
+Reason: two places that show one message on a line differ only by
+mistake. The quote's rules had been thought through, and the thread's
+line had none.
+
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
 2026-12-25, for the third part of the privacy dashboard

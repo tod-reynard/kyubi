@@ -645,8 +645,7 @@ fn a_deleted_root_still_leads_to_its_thread(cx: &mut TestAppContext) {
     root.thread = Some(RowThread::Root(Arc::new(RootSummary {
         thread: ThreadKey(7),
         replies: 3,
-        latest_sender: None,
-        latest_body: None,
+        latest: None,
         info: None,
     })));
     let rows = vec![

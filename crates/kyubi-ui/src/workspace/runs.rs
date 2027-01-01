@@ -290,8 +290,7 @@ mod tests {
         RowThread::Root(Arc::new(RootSummary {
             thread: ThreadKey(7),
             replies: 1,
-            latest_sender: None,
-            latest_body: None,
+            latest: None,
             info: None,
         }))
     }

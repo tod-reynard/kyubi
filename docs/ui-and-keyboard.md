@@ -4383,7 +4383,9 @@ active, the core's badge; under a thread reply shown inline (the module
 off) a `Link` with the same ID, labelled "in thread", runs
 `timeline::SelectThreadRoot`, bound to `g r` in `Timeline && !Input`,
 which selects the thread's root when it is loaded. The row's label ends
-with the same text.
+with the same text. Since 2027-01-01 the latest reply is one line with
+its formatting, here and in the thread list, as a quote shows a message
+([D1250](architecture.md#decision-records)).
 
 *Built (2026-12-16):* the member sidebar. `timeline::ToggleMembers` (`m`
 in `Timeline && !Input`, and a button in the timeline's header) shows

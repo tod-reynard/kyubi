@@ -626,7 +626,9 @@ async fn the_latest_to_reply_in_a_thread_is_named_by_the_member_list() {
     let mut account = Account::start("late-replier", &messages, true).await;
     let latest = |a: &Account| {
         a.rows.iter().find_map(|row| match &row.thread {
-            Some(RowThread::Root(summary)) => summary.latest_sender.clone(),
+            Some(RowThread::Root(summary)) => {
+                summary.latest.as_ref().map(|l| l.sender_name.clone())
+            }
             _ => None,
         })
     };
