@@ -70,6 +70,8 @@
 //! cut, which rooms and names it takes from the profile's other accounts, and
 //! which device can be blocked, by which accounts and in which steps
 //! ([`person`]).
+//! For the mark of a device: who vouches for it, which marks are green, and
+//! whether the device the account runs on is verified ([`device_trust`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
 //! identity reset: which call comes next, and that the old key backup is
@@ -377,6 +379,8 @@ pub mod database;
 pub mod decoding;
 
 pub mod device_name;
+
+pub mod device_trust;
 
 pub mod dirs;
 

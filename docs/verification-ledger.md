@@ -89999,3 +89999,85 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   lists get the same events.
 
 - **Notes**: none.
+
+### 2027-01-01, Device trust, not verified
+
+- **Component and properties**:
+  [217. Device trust](verification.md#217-device-trust), a new
+  component, DV-1 to DV-8, in a new module, `kyubi-core::device_trust`
+  (`device_trust`, `vouched_for`, `this_device`), for
+  [D1300](architecture.md#decision-records). The frozen specification,
+  with stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds D1300 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8.
+
+- **Size**: `device_trust.rs`, about 300 lines: 3 specification
+  functions, 4 lemmas with empty bodies and 3 exec functions, all stubs.
+
+- **Effort**: one session, two runs of Verus in the container
+  (`cargo verus focus`, the module alone, 4.5 min cold), each with 6
+  verified and 3 errors, which are the three stubs, as expected. The
+  lemmas need no hint. In a scratch file with the types copied, the
+  plain bodies verify against the same text.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: DV-1 to DV-5: the clauses of `device_trust`.
+  DV-6: the last clause of `vouched_for`, and
+  `lemma_dv6_green_by_the_facts`. DV-7:
+  `lemma_dv7_trust_by_hand_counts_for_nothing`. DV-8: the clauses of
+  `this_device`, and `lemma_dv8_the_panel_agrees_with_the_mark`. DV-1 to
+  DV-4, DV-7 and DV-8 also in `lemma_dv_by_example`.
+
+- **Mutants**: tried by the specifier on the scratch file; Verus refused
+  each. The independent pass (D84) is still owed. Misreadings, applied
+  to the specification function and the body together: (1) DV-4, the
+  account's own devices by their signature alone: the clauses,
+  `lemma_dv6_green_by_the_facts`, the examples; (2) DV-5, *verified*
+  without a look at the own identity: the clauses; (3) DV-7, a device
+  marked as verified by hand is *verified*: the clauses and the four
+  lemmas; (4) DV-1, *not signed* before *blocked*: the clauses; (5)
+  DV-3, *own identity not verified* before *owner changed*: the clauses,
+  the examples; (6) DV-4, for every person's devices: the clauses,
+  `lemma_dv6_green_by_the_facts`; (7) DV-2, a missing identity passed
+  over: the same; (8) DV-6, only *verified* is green: the same; (9)
+  DV-8, the SDK's word is enough: the clauses,
+  `lemma_dv8_the_panel_agrees_with_the_mark`, the examples; (10) DV-8, a
+  missing own identity makes it unknown: the clauses. Slips, the body
+  alone: (11) DV-4 looks for a missing identity only; (12) DV-6,
+  *owner changed* is green; (13) DV-8, an unsigned device that verified
+  the identity is *verified*.
+
+- **Second check**: missing. The row "Device trust" of verification.md's
+  *Property tests in the shell* says what it compares; an open item of
+  [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1300, D440, D444
+  and D870, against kyubi's copy of matrix-sdk-crypto (`device.rs`,
+  `user.rs`) and matrix-sdk 0.20.1 (`update_verification_state`), and
+  against the three callers as they are before the change: `trust` in
+  `person.rs`, `list` in `devices.rs` and `send_device` in `crypto.rs`.
+  An answer that is always the same one fails each contract. Not audited
+  yet (D89), and not reviewed by a person. Not on the high-stakes list:
+  it decides nothing that leaves the machine, is shown in clear or is
+  kept secret.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the three bodies, the prover's; what section 217
+  lists under *Not proved*.
+
+- **Notes**: none.

@@ -140,7 +140,8 @@ to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
 
 Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
-found (component 193) are `emoji_search`'s.
+found (component 193) are `emoji_search`'s. Device trust (component 217)
+is `device_trust`'s.
 
 Received drawings (component 161) are `decoding`'s modules `drawing` and
 `code_block`.
@@ -370,6 +371,7 @@ From
 - **`VS-`** is the prefix of the servers that a link names (component
   221, module `link_servers`).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).
+- **`DV-`** is the prefix of device trust (component 217).
 - **`DL-`** is the prefix of deleting many messages (component 176).
 - **`WD-`** is the prefix of how far the wheel scrolls (component 219),
   and **`ZW-`** of where a zoom is saved (component 220, in

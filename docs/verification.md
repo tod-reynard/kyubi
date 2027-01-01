@@ -194,6 +194,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [191. Letting go of old messages](#191-letting-go-of-old-messages)
   - [192. Which account keeps a shared room](#192-which-account-keeps-a-shared-room)
   - [201. What the system says of looks](#201-what-the-system-says-of-looks)
+  - [217. Device trust](#217-device-trust)
   - [219. How far the wheel scrolls](#219-how-far-the-wheel-scrolls)
   - [220. Where a zoom is saved](#220-where-a-zoom-is-saved)
   - [221. Which servers a link names](#221-which-servers-a-link-names)
@@ -377,6 +378,7 @@ attempt, successful or not, is recorded in
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
 | 201 | What the system says of looks | `kyubi-core::system_looks` | OW-1 to OW-9 | A setting that follows the system holds exactly where the system says yes, and one that is on or off decides alone; less transparency that was asked for in Kyubi is not got round by an effect of the user's own, and nor by a picture, and refused it is as if the system allowed it; the zoom times the system's text size stays from 50 to 300 percent; the first font of a list that is installed is taken; of a theme's `[platform.*]` tables exactly those for this desktop count, the narrower one first; a colour of the system's is taken as it is, only where there is one, the setting allows it and it fits high contrast, and else the theme's fallback; and a mix lies between its two colours ([D1220, D1221](architecture.md#decision-records)); specified and proved 2027-01-01 |
 | 205 | A room's number | `kyubi-core::inbox::number` | HN-1 to HN-4 | What an account has heard in a room and not read is counted once each, outside of threads and in them, as a mention, another loud message or an ordinary one; a room's number is what its account counts at the level, never less than what was heard there, with the replies in threads and the messages that only a rule of the user's own names on top; so a room with an unread message in the inbox has a number, and a muted one has none; and one message more or less heard changes it by one at most, the right way ([D1240](architecture.md#decision-records)); specified and proved 2027-01-01, not audited |
+| 217 | Device trust | `kyubi-core::device_trust` | DV-1 to DV-8 | The mark of a device says who vouches for it, whatever it is sent: blocked, not signed, owner changed, own identity not verified, signed or verified, the first that holds; only the last two are green, and no trust set by hand but a block counts; this device is verified only when the account's identity signed it and it has verified that identity ([D1300](architecture.md#decision-records)); specified 2027-01-01, not proved |
 | 219 | How far the wheel scrolls | `kyubi-core::wheel` | WD-1 to WD-7 | A line is 100/3 pixels times the zoom times the speed, to a 1024th of a pixel, as far up as down; the parts of a glide scroll never more than the whole, and less by at most a unit for each; a turn of a million lines or more is pages, three quarters of the view for each notch, whatever the zoom and the speed, never longer and less than a pixel shorter ([D1310](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 220 | Where a zoom is saved | `kyubi-core::appearance` | ZW-1 to ZW-6 | A step leads to the next level, which is written into the file of the profile that sets the zoom, and else into the application's; a reset takes the profile's zoom away wherever a profile sets it, and else writes 100 for the application; nothing is written exactly at an end and for a reset that has nothing to do; resets in a row end at 100 ([D1311](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 221 | Which servers a link names | `kyubi-core::link_servers` | VS-1 to VS-10 | A link names at most three servers that can let somebody in: those of the room's addresses first, then that of its most powerful member and those with the most; one of the user's own only where the room's address is on it, where the user allows it, or alone and after a question; and where it names another, nothing about the user's own changes it ([D1320](architecture.md#decision-records)) |
@@ -57705,6 +57707,103 @@ the inbox's get the same events. The shell's property test checks it.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 217. Device trust
+
+**Purpose.** What the mark of a device says of it, which marks are
+green, and when "This device is verified" is said
+([D1300](architecture.md#decision-records)). All three are choices over
+a few plain facts, so the core makes them (D15):
+`kyubi-core::device_trust`. Whether a device reads what the account
+sends is [component 111](#111-person-panel)'s.
+
+**Status.** Specified with stub bodies on 2027-01-01 (ledger entry
+"Device trust, not verified"). Not audited and not proved.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum DeviceTrust { Blocked, NotSigned, OwnerChanged, OwnUnverified, Signed, Verified }
+pub enum ThisDevice { Unknown, Verified, NotVerified }
+pub fn device_trust(own: OwnIdentity, owner: OwnerIdentity, device: PersonDevice) -> DeviceTrust;
+pub fn vouched_for(trust: DeviceTrust) -> bool;
+pub fn this_device(signed: OwnDevice, own: OwnIdentity) -> ThisDevice;
+```
+
+`OwnIdentity`, `OwnerIdentity` and `PersonDevice` are `person`'s, and
+`OwnDevice` is `identity_reset`'s.
+
+**What the shell supplies.**
+
+- The facts of `device_trust` as for `device_reads`, by the same calls
+  (section 111). For a device of the account's own user, `own` and
+  `owner` come from the same read of the identity. A device whose keys
+  the client does not know has no facts and no answer.
+- `signed` of `this_device` is `Encryption::verification_state`. Its
+  `Verified` is `Device::is_cross_signed_by_owner` alone, and its
+  `Unknown` is no own device, no identity, or a device that could not be
+  read (matrix-sdk 0.20.1, `update_verification_state`, read
+  2027-01-01). `own` is read when the answer is given.
+- `verification_state` tells of a change only after an answer to a key
+  query that names the account's own user. This device can verify the
+  identity without one, so `this_device` is asked again when
+  `Encryption::user_identities_stream` tells of a change, too.
+
+**Properties.** Each of DV-1 to DV-5 holds where none before it does.
+
+- DV-1. A device is *blocked* exactly when this account blocks it.
+- DV-2. It is *not signed* exactly when its owner's identity did not
+  sign it, or the account knows of no such identity.
+- DV-3. It is *owner changed* exactly when its owner is no longer
+  verified as they were.
+- DV-4. It is *own identity not verified* exactly when its user is the
+  account's own and the account's identity is not verified on this
+  device, or is not there.
+- DV-5. It is *verified* when it is verified by cross-signing and the
+  account's own identity is verified on this device, and *signed*
+  otherwise.
+- DV-6. Exactly *signed* and *verified* are green. So a green device is
+  signed, by an identity that is known and in good order, and not
+  blocked; and if it is the account's own, this device has verified that
+  identity.
+- DV-7. No trust set by hand but a block counts. Neither does whether
+  the device is this one or a dehydrated one.
+- DV-8. This device is *unknown* exactly while the SDK does not know
+  whether it is signed; else *verified* exactly when it is signed and
+  has verified the account's identity; else *not verified*.
+
+No function has a precondition or panics; the signatures carry that.
+
+Second statements (D77): the clauses of the three functions that say
+"exactly when" for each answer, in the facts alone (DV-1 to DV-6, DV-8);
+`lemma_dv6_green_by_the_facts`, when a mark is green without naming an
+answer; `lemma_dv7_trust_by_hand_counts_for_nothing`, over two devices;
+`lemma_dv8_the_panel_agrees_with_the_mark`, that the verification panel
+and the list of the account's devices say the same; and
+`lemma_dv_by_example`, D1300's cases.
+
+**Readings chosen.**
+
+- *Facts that disagree say the lesser thing.* A device that is called
+  verified but not signed is *not signed*. One that is signed and called
+  verified while the account's own identity is not verified is *signed*,
+  or *own identity not verified* if it is the account's own. One of the
+  account's own that is signed, by an identity that is verified, but not
+  called verified is *signed*.
+- *The account's own identity counts for its own devices only.* Without
+  it nobody else is verified, so another person's device is *signed*,
+  and green.
+- *An own identity that was replaced after this device had verified it
+  is "owner changed"* for the account's own devices, as it comes first
+  in D1300's list. The words for it have to fit the account's own user.
+- *A block is said of this device too*, though it reads all the same
+  (PV-12). Kyubi sets none there.
+- *Signed, with no identity there, is "not verified"* and not unknown:
+  only the SDK's own word makes this device unknown.
+
+**Not proved.** That the shell reads the facts as said above and asks
+again when they change, and that a view draws the mark by `vouched_for`
+and words that fit the answer.
+
 ### 219. How far the wheel scrolls
 
 **Purpose.** A line of the wheel is 100/3 pixels in every view
@@ -58305,6 +58404,7 @@ island lands.
 | One run at a time | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of one run at a time"), by neither Verus role ([D77](architecture.md#decision-records)), from D1274 and the prose of RU-1 to RU-6 without reading the specification functions: random runs of changes, wishes, pauses and ends against a model that keeps the time of each change and of each start |
 | Several rooms at once | `kyubi-ui` for the page and the list, `kyubi-matrix` for the requests | Not built: an open item of [TODO.md](../TODO.md) ("The property test of several rooms at once"), by neither Verus role ([D77](architecture.md#decision-records)), from D1020, D1021, the plan and the prose of MR-1 to MR-15 and not from the specification functions: random pages of up to six rooms, spaces among them, and every kind of setting, with few values, some not read, some unknown and some fields missing, against a model with the standard library's maps, for the agreement, the groups, the list, its order and both counts; the design's picture, with "Make 7 changes in 4 rooms", and "7 changes in 3 rooms and 1 space" where one is a space; spaces whose facts hold a value for what only rooms have; the changes of a room run to their end against a room the test keeps itself, whose values and spaces somebody else changes at random between the requests: after every reading what is done, what goes and what stops the room, each room left alone whole, no line lost or told twice, power levels in one request after everything else, and requests that are tried again; both rules for the members of its spaces in rooms in one, in none, and in others by the time of the request, with the old rule still and with the new one already; each pair of a change and a permit that differ in the room, the setting or the value alone, and permits for power levels with one entry too few, too many or out of place, and with another old level, the default level without an entry among them, after each of which the room's changes are all there still; two permissions of one room that open something to everyone only together, with the warning gone once either is left out and back once it is ticked again; and the actor against the mock homeserver: a value changed between the list and the first request sends nothing to that room, one changed between two requests stops the later ones and keeps the first, a power lost meanwhile, a room left meanwhile and a line left out each send nothing, an encryption state that is not known is not "off", the rooms a new join rule names are those that were shown, and the rest is sent |
 | A message on one line (OL-1 to OL-8) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a message on one line"), by neither Verus role and by somebody who has not read `rich_line`'s specification functions ([D77](architecture.md#decision-records)), from D696 and the prose of OL-1 to OL-8: random trees of every kind of element, spoilers in and around everything, through the real parser and `sanitize`, against a reference that walks the tree and not the tokens, hands each child what is around it and knows no stack; every text inside a spoiler element covered; `details` with no, one and several `summary`s, as children and further in; mentions side by side and with elements in them; messages with nothing to draw and with nothing left, told apart; code blocks with line feeds and `br`s in every place; and texts of characters of one to four bytes around 512 bytes, and parts around 128 |
+| Device trust | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("Device trust, component 217"). From D1300's list and the prose of section 217, not from the specification functions ([D77](architecture.md#decision-records)), and exhaustive, with each list built through a `match` with no wildcard: `device_trust` over all 1,152 inputs (3 own identities, 3 owners', 2^5 flags, 4 trust states) against D1300's six conditions, each written as a test of its own, and the first that holds taken; `vouched_for` over the six answers; `this_device` over its 9 inputs against a table written by hand; and for this device with facts that agree, *verified* in one exactly when in the other |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
