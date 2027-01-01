@@ -15,10 +15,9 @@
 //! The sender's server sets the time, so a value outside what a calendar
 //! holds leaves the time out of the label instead of failing the row.
 //!
-//! The marks are the core's room badge (TH-6, TH-7) over the room list's
-//! counts, as the room's level shows it (NL-4, D501), without threads: the room list does not count threads
-//! in the first release (the owner's decision of 2026-12-06,
-//! features-and-mscs.md, Threads).
+//! The marks are the core's room number (HN-2, D1240): of the room list's
+//! counts, which hold no replies in threads, and of what the account has heard
+//! and not read, threads included, as the room's level shows it (NL-4, D501).
 
 use jiff::civil::{Date, Weekday};
 use jiff::{Timestamp, tz::TimeZone};

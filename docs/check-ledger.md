@@ -11751,15 +11751,18 @@ Backfilled on 2026-12-19 (issue 2).
   holds comes on top (HN-2). The values of `lemma_hn2` have such a room.
 - **Model**: Claude Opus 5.6.
 
-### 2027-01-01, five tests held the old numbers, slip
+### 2027-01-01, six tests held the old numbers, slip
 
-- **Check**: the tests of `kyubi-ui` that touch the inbox, the marks,
-  quiet hours and the taskbar, 338 of them, in a cloud thread.
+- **Check**: the tests of `kyubi-ui`, in a cloud thread: five failed
+  among those of the inbox, the marks, quiet hours and the taskbar, and
+  one in the run of all.
 - **Change under test**: the same.
 - **What failed**: `a_mute_ends_by_itself`, three tests of the taskbar's
   icon and `what_waited_before_the_start_is_looked_for`. Each had
   messages arrive that no count held, and expected the count alone; one
-  took a room for read whose count fell to 0 without a receipt.
+  took a room for read whose count fell to 0 without a receipt. The
+  sixth, `the_default_layout_is_pinned`, pins the snapshot, in which the
+  account rail has two new fields.
 - **Cause**: the change itself.
 - **Bug**: none.
 - **Follow-up**: the tests expect the messages that arrived too, and

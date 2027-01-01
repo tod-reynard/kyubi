@@ -89302,6 +89302,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Size**: `inbox/number.rs` is about 440 lines, comments included;
   about 150 changed lines in `levels.rs` and `taskbar.rs`.
 
+- **Gate**: the whole crate, unfocused and with `--no-cheating`, 14,755
+  verified, 0 errors.
+
 - **Effort**: one session. While iterating, each module was verified
   alone in a copy of the few modules it needs, which takes seconds to a
   minute where the crate takes five. `other_unread` failed once, since
