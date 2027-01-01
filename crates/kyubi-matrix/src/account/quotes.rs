@@ -501,6 +501,7 @@ fn stage_of(content: &TimelineItemContent) -> Stage {
 }
 
 /// The latest reply of a thread, as the account has it.
+#[derive(Clone, Copy)]
 pub(super) enum LatestReply<'a> {
     /// As matrix-sdk-ui tells of it.
     Item {
