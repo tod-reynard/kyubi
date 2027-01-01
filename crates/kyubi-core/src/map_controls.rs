@@ -15,7 +15,9 @@
 //! - [`number_at`]: the number at a place of the slider;
 //! - [`place_of`]: where on the slider a number is.
 #[cfg(verus_only)]
-use vstd::arithmetic::div_mod::lemma_mod_multiples_basic;
+use vstd::arithmetic::div_mod::{lemma_div_is_ordered, lemma_mod_multiples_basic};
+#[cfg(verus_only)]
+use vstd::arithmetic::mul::lemma_mul_inequality;
 use vstd::prelude::*;
 
 verus! {
@@ -133,6 +135,10 @@ pub fn step_at(n: u32) -> (step: u32)
 /// MC-3. The number after one press of + (`up`) or −. It moves unless it is at
 /// that end already, goes no further than the step at where it was, and stops
 /// at a mark or at the end.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the next mark is no more than `most` there"
+)]
 pub fn stepped(now: u32, least: u32, most: u32, up: bool) -> (next: u32)
     ensures
         next == spec_stepped(now, least, most, up),
@@ -150,8 +156,8 @@ pub fn stepped(now: u32, least: u32, most: u32, up: bool) -> (next: u32)
         proof {
             lemma_next_mark(n as int);
         }
-        let next = (n as u64 / step as u64 + 1) * step as u64;
-        if next > most as u64 {
+        let next = (u64::from(n) / u64::from(step) + 1) * u64::from(step);
+        if next > u64::from(most) {
             if most < least {
                 least
             } else {
@@ -173,6 +179,10 @@ pub fn stepped(now: u32, least: u32, most: u32, up: bool) -> (next: u32)
 
 /// MC-4. The number at `place` of a slider, in thousandths of its length. A
 /// `curved` slider gives its first half to the lowest quarter of the way.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a share of a `u32` is no more than it (`lemma_part_of_the_way`)"
+)]
 pub fn number_at(place: u32, least: u32, most: u32, curved: bool) -> (number: u32)
     ensures
         number == spec_number_at(place, least, most, curved),
@@ -190,11 +200,11 @@ pub fn number_at(place: u32, least: u32, most: u32, curved: bool) -> (number: u3
             lemma_part_of_the_way(place as int, (most - least) as int, curved);
         }
         let share: u64 = if curved {
-            place as u64 * place as u64
+            u64::from(place) * u64::from(place)
         } else {
-            place as u64 * 1000
+            u64::from(place) * 1000
         };
-        let raw = least + ((most - least) as u64 * share / 1_000_000) as u32;
+        let raw = least + (u64::from(most - least) * share / 1_000_000) as u32;
         let step = step_at(raw);
         proof {
             lemma_last_mark(raw as int);
@@ -373,11 +383,8 @@ pub proof fn lemma_mc4_further_is_no_less(a: u32, b: u32, least: u32, most: u32,
         lemma_last_mark(high);
         let (s, t) = (spec_step_at(low), spec_step_at(high));
         if s == t {
-            assert((low / s) * s <= (high / s) * s) by (nonlinear_arith)
-                requires
-                    low <= high,
-                    s > 0,
-            ;
+            lemma_div_is_ordered(low, high, s);
+            lemma_mul_inequality(low / s, high / s, s);
         }
     } else if most > least && a < WHOLE {
         let span = (most - least) as int;

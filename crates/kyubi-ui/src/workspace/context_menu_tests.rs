@@ -406,6 +406,7 @@ fn a_rooms_menu_opens_it(cx: &mut TestAppContext) {
                 "manage",
                 "search",
                 "info",
+                "map",
                 "levels",
                 "mute",
                 "why",
@@ -616,6 +617,7 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
             "mark_read",
             "search",
             "info",
+            "map",
             "close",
             "close_others",
             "close_group",
@@ -821,6 +823,7 @@ fn a_member_has_a_menu(cx: &mut TestAppContext) {
         [
             "profile",
             "profile_right",
+            "map",
             "chat",
             "verify",
             "share_history",

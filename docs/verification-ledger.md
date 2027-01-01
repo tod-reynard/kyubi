@@ -89300,9 +89300,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   limit, at `mark % step == 0` after nonlinear arithmetic, which
   `lemma_mod_multiples_basic` settles; the second proved all 24
   functions. After the review one more run failed, at the lemma of (3),
-  for a fact about the end; then 27 went through. The file needs nothing
-  of the crate but `vstd`, so `verus` checks it by itself in seconds,
-  against five and a half minutes in the crate.
+  for a fact about the end, and one at the rule that further is no less,
+  a resource limit that `lemma_mul_inequality` settles; then it went
+  through under three seeds. The file needs nothing of the crate but
+  `vstd`, so `verus` checks it by itself in seconds, against five and a
+  half minutes in the crate.
 
 - **Exec bugs a failed proof exposed**: none.
 
