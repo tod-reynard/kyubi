@@ -65,6 +65,7 @@ jobs:
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
       - run: |
+          cargo nextest run -p kyubi-platform --locked
           status=0
           INSTA_UPDATE=no cargo nextest run --workspace --locked --no-fail-fast || status=1
           cargo nextest run --workspace --locked --no-fail-fast --manifest-path tor/Cargo.toml || status=1
