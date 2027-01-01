@@ -408,7 +408,7 @@ impl Workspace {
             .occlude()
             .map(|d| {
                 if crowded {
-                    d.flex_1().min_w_0().mx(scaled(8.))
+                    d
                 } else {
                     // The field gives way before the bar's ends do, down to
                     // its words, and never past its edge.
@@ -488,7 +488,14 @@ impl Workspace {
             );
         let (between, over) = match (resting, crowded) {
             (true, _) => (None, None),
-            (false, true) => (Some(search), None),
+            // The bar's row is never narrower than what stands in it, so the
+            // field lies over the space that the ends leave: its words would
+            // push the buttons beside it out of a narrow window.
+            (false, true) => {
+                let space = div().relative().flex_1().min_w_0().h_full();
+                let field = search.absolute().inset_0();
+                (Some(space.mx(scaled(8.)).child(field)), None)
+            }
             (false, false) => (None, Some(search)),
         };
         let bar = TitleBar::new()

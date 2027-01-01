@@ -1576,7 +1576,7 @@ fn a_reviewed_file_goes_to_rooms_of_two_accounts(cx: &mut TestAppContext) {
 
     home.keys("secondary-shift-enter");
     home.cx.simulate_input("attic");
-    home.keys("tab ctrl-enter");
+    home.keys("tab secondary-enter");
     assert_eq!(home.stage(), Some("asking"));
     assert_eq!(home.accounts(), [(1, 1), (2, 1)]);
     assert_eq!(home.dialog(), (true, false), "nothing went yet");
@@ -1648,7 +1648,7 @@ fn a_file_that_a_room_refuses_is_said_so(cx: &mut TestAppContext) {
 
     home.keys("alt-c secondary-shift-enter");
     home.cx.simulate_input("garden");
-    home.keys("tab ctrl-enter");
+    home.keys("tab secondary-enter");
     let confirmed = |home: &Home<'_>| {
         let sends = home.one.sends.lock().expect("the sends");
         let file = sends.first().and_then(|s| s.file.as_ref());
@@ -1698,7 +1698,7 @@ fn a_file_goes_to_several_rooms_under_the_name_chosen(cx: &mut TestAppContext) {
         });
         assert_eq!(said, shown);
         home.cx.simulate_input("garden");
-        home.keys("tab ctrl-enter");
+        home.keys("tab secondary-enter");
         let chosen = {
             let sends = home.one.sends.lock().expect("the sends");
             let file = sends.first().and_then(|s| s.file.as_ref());
