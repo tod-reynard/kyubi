@@ -20282,9 +20282,10 @@ So:
 - **A line is 100/3 pixels** at an interface zoom of 100 %, in every
   view and on every system. Where the wheel is heard first (D862, D1041)
   the lines become pixels, so that no element measures them itself.
-- **It follows the interface zoom** (**proposed**), so that three lines
-  stay about as much text at 200 % as at 100 %. A browser does not do
-  this.
+- **It follows the size of what is drawn** (**proposed**), by the
+  interface zoom and by whatever else makes the text larger, such as the
+  system's text size, so that three lines stay about as much text at 200
+  % as at 100 %. A browser does not do this.
 - **`mouse.wheel_speed`** (**proposed**) makes it longer or shorter, in
   percent from 10 to 1000, 100 by default, per profile. A touchpad gives
   pixels and keeps its own way.

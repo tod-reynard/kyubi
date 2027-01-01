@@ -6095,13 +6095,14 @@ built.
 - **The wheel.** A line is 100/3 pixels at a zoom of 100 %, so that
   three are 100, as in a browser, in every view
   ([D1310](architecture.md#decision-records), 2027-01-01). It grows with
-  the zoom, and `mouse.wheel_speed` changes it. How many lines a notch
-  is, or that it is a screen, is the system's. A notch takes 150 ms, in
-  everything that scrolls. The network map and the image viewer count
-  notches and get them whole. Notches add up, and turning back answers
-  at once. A key, a mouse button and leaving the panel end it. Buttons
-  that lie over the messages do not stop it. What a touchpad and a wheel
-  of high resolution send is smooth already and passes as it comes.
+  the zoom and the rest of what makes text larger, and
+  `mouse.wheel_speed` changes it. How many lines a notch is, or that it
+  is a screen, is the system's. A notch takes 150 ms, in everything that
+  scrolls. The network map and the image viewer count notches and get
+  them whole. Notches add up, and turning back answers at once. A key, a
+  mouse button and leaving the panel end it. Buttons that lie over the
+  messages do not stop it. What a touchpad and a wheel of high
+  resolution send is smooth already and passes as it comes.
 - **Jumps.** The keys and buttons that lead to a message of a room, a
   thread or an event panel slide there: the last screenful of the way at
   most. A key that repeats does not wait for the slide. Where messages

@@ -11749,6 +11749,19 @@ Backfilled on 2026-12-19 (issue 2).
   own.
 - **Model**: Claude Opus 5.6 in a Claude cloud thread.
 
+### 2027-01-01, `a_notch_goes_as_far_as_in_a_browser` with the wheel's way taken from the window's text size, wrong change
+
+- **Check**: a view test of `kyubi-ui`, on a cloud thread's machine.
+- **Change under test**: the wheel scrolls further with everything that
+  makes the text larger and not with the zoom alone (D1310).
+- **What failed**: 100 pixels at a zoom of 150 %, not 150.
+- **Cause**: the change read `Window::rem_size`, which gpui-component's
+  `Root` sets in the app. A view test draws without a `Root`.
+- **Bug**: none; the change had not been committed.
+- **Follow-up**: this entry's commit reads the theme's text size, which
+  `Root` takes too.
+- **Model**: Claude Opus 5.6 in a Claude cloud thread.
+
 ### 2027-01-01, opening an inbox entry whose message has no line, bug
 
 - **Check**: the view test

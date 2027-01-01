@@ -25,12 +25,14 @@ use gpui::{
     App, Context, DispatchPhase, IntoElement, MouseDownEvent, Pixels, PlatformInput, Point,
     ScrollDelta, ScrollEvent, ScrollSource, Styled, TouchPhase, WeakEntity, Window, canvas, point,
 };
-use kyubi_core::appearance::ZoomStep;
+use gpui_component::Theme;
+use kyubi_core::appearance::{ZOOM_DEFAULT, ZoomStep};
 use kyubi_core::glide::{Glide, Turn, UNIT, Way, step, turned};
 use kyubi_core::wheel::{in_lines, in_pixels};
 use kyubi_settings::groups::{Appearance, Mouse};
 
 use super::{PanelKind, Workspace};
+use crate::theme::scaled;
 use crate::views::ViewKind;
 
 /// How far a touchpad scrolls, in pixels, for one step of the zoom. A notch
@@ -249,10 +251,15 @@ impl Workspace {
         (asked, cx.reduce_motion())
     }
 
-    /// The interface zoom and `mouse.wheel_speed`, both in percent.
+    /// How large everything is drawn, by the zoom and whatever else
+    /// makes the text larger, and `mouse.wheel_speed`, both in percent.
     fn pace(&self, cx: &App) -> (u32, u32) {
         let mouse = self.window_settings::<Mouse>(cx).unwrap_or_default();
-        (self.zoom.get(), mouse.wheel_speed.get())
+        // Pixels for 100 of the design's, which is the percentage.
+        let text = Theme::global(cx).font_size;
+        let size = to_units(scaled(100.).to_pixels(text).into()) / UNIT;
+        let size = u32::try_from(size).unwrap_or(ZOOM_DEFAULT);
+        (size, mouse.wheel_speed.get())
     }
 
     /// Whether what is at `at` counts the wheel's notches: the image viewer
