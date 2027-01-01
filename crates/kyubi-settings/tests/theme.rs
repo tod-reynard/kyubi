@@ -307,7 +307,7 @@ fn the_schema_has_what_the_reader_reads() {
         let mut expected: Vec<&str> = Token::ALL.iter().map(|t| t.name()).collect();
         expected.push("identity");
         expected.sort_unstable();
-        let mut found = keys(&format!("/properties/{}/properties", kind.name()));
+        let mut found = keys(&format!("/$defs/{}/properties", kind.name()));
         found.sort_unstable();
         assert_eq!(found, expected);
         for key in found {
@@ -332,7 +332,7 @@ gap = 0.04
     for part in Part::ALL {
         let mut expected: Vec<&str> = Given::of(part).map(|g| g.name).collect();
         expected.sort_unstable();
-        let mut found = keys(&format!("/properties/{}/properties", part.name()));
+        let mut found = keys(&format!("/$defs/{}/properties", part.name()));
         found.sort_unstable();
         assert_eq!(found, expected);
     }
@@ -578,14 +578,14 @@ fn a_saved_change_keeps_the_rest_of_the_file() {
         Change::Setting("appearance.focus_mark", Some(json!("dim"))),
     ];
     assert_eq!(
-        changed(toml, FileFormat::Toml, &changes).expect("changed"),
+        changed(toml, FileFormat::Toml, &changes, &[]).expect("changed"),
         "# Mine\nname = \"Mine\"\n\n[palette]\nsea = \"#003366\"\n\n[light]\n# the sea\nlink = \"sea\"\naccent = \"#00aa00\" # red\n\n[dark]\ntext = \"#ffffff\"\n\n[shape]\ncorners = 9\nfocus_mark = \"dim\"\n"
     );
     let jsonc = "{\n  // Mine\n  \"name\": \"Mine\",\n  \"light\": {\n    \"accent\": \"#aa0000\" // red\n  }\n}\n";
-    let new = changed(jsonc, FileFormat::Jsonc, &changes).expect("changed");
+    let new = changed(jsonc, FileFormat::Jsonc, &changes, &[]).expect("changed");
     assert!(new.starts_with("{\n  // Mine\n  \"name\": \"Mine\",\n  \"light\": {\n    \"accent\": \"#00aa00\" // red\n  }"), "{new}");
     let yaml = "# Mine\nname: Mine\nlight:\n  accent: '#aa0000' # red\n";
-    let new = changed(yaml, FileFormat::Yaml, &changes).expect("changed");
+    let new = changed(yaml, FileFormat::Yaml, &changes, &[]).expect("changed");
     assert!(
         new.contains("# Mine\nname: Mine\nlight:\n  accent: '#00aa00' # red\n"),
         "{new}"
@@ -596,7 +596,7 @@ fn a_saved_change_keeps_the_rest_of_the_file() {
         Change::Colour(SchemeKind::Light, Token::Accent, None),
         Change::Colour(SchemeKind::Dark, Token::Text, None),
     ];
-    let new = changed(toml, FileFormat::Toml, &without).expect("changed");
+    let new = changed(toml, FileFormat::Toml, &without, &[]).expect("changed");
     assert!(!new.contains("accent") && new.contains("link") && !new.contains("dark"));
 }
 
@@ -607,7 +607,7 @@ fn a_change_that_cannot_be_kept_is_refused() {
     let change = |key, value| [Change::Setting(key, Some(value))];
     let text = "name = \"Mine\"\n";
     let refused =
-        |text: &str, changes: &[Change]| changed(text, FileFormat::Toml, changes).is_err();
+        |text: &str, changes: &[Change]| changed(text, FileFormat::Toml, changes, &[]).is_err();
     assert!(refused(text, &change("appearance.zoom", json!(200))));
     assert!(refused(
         text,
@@ -644,16 +644,16 @@ fn a_theme_is_saved_in_its_directory() {
             format,
         };
         let corners = |n: u8| [Change::Setting("appearance.shape.corners", Some(json!(n)))];
-        save_theme(&config, "nord", new, &corners(3)).expect("saved");
+        save_theme(&config, "nord", new, &corners(3), &[]).expect("saved");
         let accent = Colour([1, 2, 3]);
         let change = Change::Colour(SchemeKind::Dark, Token::Accent, Some(accent));
-        let read = save_theme(&config, "nord", new, &[change]).expect("saved");
+        let read = save_theme(&config, "nord", new, &[change], &[]).expect("saved");
         let themes = own_themes(&config).expect("read");
         // Set aside it is no theme any more, and its file is still there.
         let aside = set_aside(&config, "nord").expect("moved");
         assert!(aside.join(format!("theme.{}", format.name())).is_file());
         assert!(own_themes(&config).expect("read").is_empty());
-        save_theme(&config, "nord", new, &corners(4)).expect("saved");
+        save_theme(&config, "nord", new, &corners(4), &[]).expect("saved");
         assert_ne!(set_aside(&config, "nord").expect("moved"), aside);
         std::fs::remove_dir_all(&config).expect("removed");
         let theme = themes.first().and_then(|t| t.read.theme.clone());
@@ -677,7 +677,7 @@ fn a_theme_is_saved_in_its_directory() {
     };
     let nowhere = std::path::Path::new("/nowhere");
     assert!(matches!(
-        save_theme(nowhere, "../x", new, &[]),
+        save_theme(nowhere, "../x", new, &[], &[]),
         Err(SaveError::Id)
     ));
 }

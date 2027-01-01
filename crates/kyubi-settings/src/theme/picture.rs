@@ -6,6 +6,7 @@
 //! here decodes a picture: it may come from a stranger, and only the
 //! locked-down process looks into it (D841).
 
+use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
@@ -34,10 +35,20 @@ const KINDS: [(&str, usize, &[u8]); 4] = [
     ("webp", 8, b"WEBP"),
 ];
 
-/// Gives the picture that `theme`, read from `dir`, names its whole path, or
+/// Gives each picture that `theme`, read from `dir`, names its whole path, or
 /// takes it out of the theme and says what is wrong with it.
 pub(super) fn place(theme: &mut Theme, dir: &Path) -> Result<(), String> {
-    let Some(name) = theme.settings.get(PICTURE).and_then(Value::as_str) else {
+    let platforms = theme.platforms.values_mut().map(|own| &mut own.settings);
+    // All of them, whether or not one before was wrong.
+    let placed: Vec<Result<(), String>> = std::iter::once(&mut theme.settings)
+        .chain(platforms)
+        .map(|settings| place_one(settings, dir))
+        .collect();
+    placed.into_iter().collect()
+}
+
+fn place_one(settings: &mut BTreeMap<&'static str, Value>, dir: &Path) -> Result<(), String> {
+    let Some(name) = settings.get(PICTURE).and_then(Value::as_str) else {
         return Ok(());
     };
     if name.is_empty() || name == NO_PICTURE {
@@ -46,13 +57,13 @@ pub(super) fn place(theme: &mut Theme, dir: &Path) -> Result<(), String> {
     let found = find(dir, name).map(|path| path.to_str().map(Value::from));
     let why = match found {
         Ok(Some(path)) => {
-            theme.settings.insert(PICTURE, path);
+            settings.insert(PICTURE, path);
             return Ok(());
         }
         Ok(None) => "it lies in a folder whose name is not Unicode",
         Err(why) => why,
     };
-    theme.settings.remove(PICTURE);
+    settings.remove(PICTURE);
     Err(format!("window.picture: {why}"))
 }
 

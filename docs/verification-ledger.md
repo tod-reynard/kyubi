@@ -89278,6 +89278,62 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+## 2027-01-01: component 171, effects by their makers' names (D1222)
+
+- **Component and properties**: 171, TW-1 respecified and TW-17 new.
+  TW-2 to TW-16 unchanged in meaning.
+
+- **Versions**: as in the entry below.
+
+- **Model and effort**: specification, bodies and proofs by
+  `claude-opus-5-6`, one session. The roles of D71 were not split: both
+  functions are tables.
+
+- **Size**: `see_through.rs` gained a type (`Why`), a specification
+  function and a public function, and its two lemmas in values a row for
+  each new effect.
+
+- **Effort**: verified on the first full run (177 verified with
+  component 201, 0 errors, `--verify-only-module`).
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the clauses of `window_effect` for Mica, Mica
+  Alt, a blur and clear, those of `why_drawn` for its first three
+  reasons, and `lemma_tw1_the_plans_table` with every effect.
+
+- **Mutants**: none run.
+
+- **Second check**: none by somebody else yet; the row of "Property
+  tests in the shell" in [verification.md](verification.md) has the
+  inputs.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `claude-fable-5-2`, as the verus-auditor, the same
+  day. Nothing wrong in TW-1's table, and the contracts fix both
+  functions. Four findings:
+  1. `TransparencyOff` also stands for transparency that is off in Kyubi
+     or can't be read, and the editor blamed the system. Its words name
+     both now.
+  2. `AsAsked` where Windows itself draws one colour for Mica. The
+     answer is what the window asks of the system; the shell says the
+     rest.
+  3. Reading 5 still said that glass is a blur everywhere, and D1222
+     didn't name what it replaces in D1000. Both corrected.
+  4. A blur counts as what was asked for under another system's name.
+     Kept, and written down as a reading.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the system draws what it was asked for.
+
+- **Notes**: none.
+
 ## 2027-01-01: component 201, what the system says of looks (D1220, D1221)
 
 - **Component and properties**: 201, OW-1 to OW-9, and one lemma in

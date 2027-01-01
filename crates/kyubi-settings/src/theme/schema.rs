@@ -11,17 +11,44 @@ use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde_json::{Map, Value, json};
 
 use super::{
-    Given, IDENTITY, MAX_DESCRIPTION, MAX_IDENTITY, MAX_NAME, Part, Scheme, SchemeKind, Token,
+    Given, IDENTITY, MAX_DESCRIPTION, MAX_IDENTITY, MAX_NAME, Part, Platform, Role, Scheme,
+    SchemeKind, Token, platform,
 };
 use crate::schema::{enum_descriptions, plain_text};
 
 /// What is a colour by itself.
 const COLOUR: &str = r"^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\([^()]*\))$";
+/// How a colour is made from others (D1221). What stands in the brackets may
+/// be another, so only the start is held to a form.
+const MADE: &str = r"^\s*(system\(\s*[a-z0-9-]+\s*(,.+)?\)|mix\(.+,.+,\s*[0-9]{1,3}\s*%\s*\))$";
 /// What names a theme's directory.
 pub(crate) const THEME_ID: &str = "^[a-z0-9][a-z0-9_-]{0,31}$";
 
-/// A scheme's properties, with `colour` as the schema of one colour.
-fn scheme(colour: &Value, markdown: bool) -> Value {
+/// A colour that is made from others, with the roles to complete.
+fn made() -> Value {
+    let roles: Vec<String> = Role::ALL
+        .iter()
+        .map(|role| format!("`{}`: {}", role.name(), role.about()))
+        .collect();
+    let examples: Vec<String> = Role::ALL
+        .iter()
+        .map(|role| format!("system({}, #808080)", role.name()))
+        .collect();
+    json!({
+        "type": "string",
+        "pattern": MADE,
+        "description": format!(
+            "A colour of your system's, with one for systems without it, or two colours \
+             mixed: `mix(#000000, #ffffff, 6%)`. {}",
+            roles.join(" ")
+        ),
+        "examples": examples,
+    })
+}
+
+/// A scheme's properties, with `colour` as the schema of one colour, and
+/// `plain` as that of one which is the same everywhere.
+fn scheme(colour: &Value, plain: &Value, markdown: bool) -> Value {
     let mut properties: Map<String, Value> = Token::ALL
         .iter()
         .map(|token| {
@@ -39,7 +66,7 @@ fn scheme(colour: &Value, markdown: bool) -> Value {
         IDENTITY.to_owned(),
         json!({
             "type": "array",
-            "items": colour,
+            "items": plain,
             "minItems": 1,
             "maxItems": MAX_IDENTITY,
             "description": "The colours of people, rooms and spaces, spread over the hues. \
@@ -88,6 +115,13 @@ pub fn theme_schema() -> Value {
             { "type": "string", "pattern": "^[^#(]+$", "description": "A colour of the palette." },
         ],
     });
+    let token = json!({
+        "anyOf": [
+            { "type": "string", "pattern": COLOUR },
+            { "$ref": "#/$defs/made" },
+            { "type": "string", "pattern": "^[^#(]+$", "description": "A colour of the palette." },
+        ],
+    });
     let share = |description: &str| json!({ "type": "number", "minimum": 0, "maximum": 1, "description": description });
     let line = |most: usize, description: &str| json!({ "type": "string", "maxLength": most, "description": description });
     let mut properties = json!({
@@ -104,7 +138,9 @@ pub fn theme_schema() -> Value {
         },
         "palette": {
             "type": "object",
-            "additionalProperties": { "type": "string", "pattern": COLOUR },
+            "additionalProperties": {
+                "anyOf": [{ "type": "string", "pattern": COLOUR }, { "$ref": "#/$defs/made" }],
+            },
             "description": "Colours by a name of your own, for use in the schemes below.",
         },
         "identity": {
@@ -119,6 +155,11 @@ pub fn theme_schema() -> Value {
             "additionalProperties": false,
         },
     });
+    // What a theme can have for one system alone too.
+    let mut shared = Map::new();
+    if let Some(extends) = properties.get("extends") {
+        shared.insert("extends".to_owned(), extends.clone());
+    }
     if let Some(properties) = properties.as_object_mut() {
         for (kind, about) in SchemeKind::ALL.into_iter().zip([
             "The light colours.",
@@ -126,16 +167,44 @@ pub fn theme_schema() -> Value {
             "The light colours in high contrast, where text needs 7:1.",
             "The dark colours in high contrast, where text needs 7:1.",
         ]) {
-            let mut schema = scheme(&colour, true);
+            let mut schema = scheme(&token, &colour, true);
             if let Some(schema) = schema.as_object_mut() {
                 schema.insert("description".to_owned(), json!(about));
             }
-            properties.insert(kind.name().to_owned(), schema);
+            shared.insert(kind.name().to_owned(), schema);
         }
         for each in Part::ALL {
-            properties.insert(each.name().to_owned(), part(each));
+            shared.insert(each.name().to_owned(), part(each));
         }
+        // Each once: the tables of the systems point at it.
+        let mut own = Map::new();
+        for key in shared.keys() {
+            let place = json!({ "$ref": format!("#/$defs/{key}") });
+            own.insert(key.clone(), place.clone());
+            properties.insert(key.clone(), place);
+        }
+        let own = json!({
+            "type": "object",
+            "properties": own,
+            "additionalProperties": false,
+        });
+        let systems: Map<String, Value> = Platform::ALL
+            .iter()
+            .map(|platform| (platform.name().to_owned(), own.clone()))
+            .collect();
+        properties.insert(
+            platform::TABLE.to_owned(),
+            json!({
+                "type": "object",
+                "description": "What the theme has of its own on some systems. It goes before \
+                    what the theme says for all of them. On GNOME and KDE their own table goes \
+                    before that of linux.",
+                "properties": systems,
+                "additionalProperties": false,
+            }),
+        );
     }
+    shared.insert("made".to_owned(), made());
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Kyubi theme",
@@ -143,6 +212,7 @@ pub fn theme_schema() -> Value {
         "properties": properties,
         "required": ["name"],
         "additionalProperties": false,
+        "$defs": shared,
     })
 }
 
@@ -152,7 +222,9 @@ impl JsonSchema for Scheme {
     }
 
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        let schema = scheme(&json!({ "type": "string", "pattern": COLOUR }), false);
+        let plain = json!({ "type": "string", "pattern": COLOUR });
+        let colour = json!({ "anyOf": [plain, { "type": "string", "pattern": MADE }] });
+        let schema = scheme(&colour, &plain, false);
         // `scheme` makes an object, so the conversion holds.
         Schema::try_from(schema).unwrap_or_default()
     }

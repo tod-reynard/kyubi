@@ -8881,13 +8881,42 @@ bundled theme is used in its place. The file has:
 | `[shape]` | `corners`, `panel_corners`, `round_people`, `spacing`, `gaps`, `message_cards`, `message_gaps`, `lines`, `focus_line`, `shadows`, `panel_shadows`, `raised`, `focus_mark`, as the settings `appearance.shape.*` and `appearance.focus_mark` have them |
 | `[fonts]` | `interface` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system |
 | `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
-| `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `overlays_opacity`, `keep_readable`, `in_high_contrast`, `system_accent`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
+| `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `overlays_opacity`, `keep_readable`, `in_high_contrast`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
+| `[platform.windows]`, `.macos`, `.gnome`, `.kde`, `.linux` | What is different on one system: another `extends`, and any of the schemes and parts above, as `[platform.kde.dark]` or `[platform.macos.window]` |
 | `icons/<name>.svg`, beside the file | Icons in the place of Kyubi's own, by the names of the files in `crates/kyubi-ui/assets/icons` |
 | `fonts/<name>/`, beside the file | One font: a file for each weight and slant, each `.ttf`, `.otf`, `.woff` or `.woff2` |
 | `images/`, beside the file | The picture that `window.picture` names: PNG, JPEG, WebP or GIF, up to 32 MiB |
 
 A colour is `"#rrggbb"`, `"#rgb"`, `"oklch(L C H)"` or a name from the
 palette. An OKLCH colour a screen cannot show loses chroma until it can.
+Since 2027-01-01 it can also be made from others when it is drawn
+([D1221](architecture.md#decision-records)):
+
+- `"system(accent, #0a64bd)"` is a colour of the system's, and the one
+  after the comma where the system has none. Without that one the next
+  theme's colour is taken.
+- `"mix(accent, #ffffff, 16%)"` is the second colour with 16% of the
+  first laid over it.
+- Each can stand in the other and in the palette, up to eight deep.
+
+| Of the system's | Windows | macOS | GNOME | KDE |
+|---|---|---|---|---|
+| `accent` | yes | yes | yes | yes |
+| `accent-light-1` to `-3`, `accent-dark-1` to `-3` | yes | `accent` | `accent` | `accent` |
+| `text`, `text-muted`, `text-disabled`, `link`, `window`, `surface`, `border`, `divider`, `highlight`, `on-highlight`, `button`, `on-button`, `danger`, `warning`, `success`, `sidebar`, `header`, `header-inactive` | with a contrast theme, as far as Windows has them | as far as macOS has them | no | as far as the colour scheme has them |
+
+A `no` in the table, and a colour that one system lacks, is the theme's
+own after the comma. All of them are made readable where they are drawn,
+but for those of a Windows contrast theme, which the user chose to be
+able to read. `appearance.system_colours` turns them off, or gives every
+theme the accent colour. In high contrast only a contrast theme's count,
+unless `in_high_contrast` is on.
+
+**What differs between systems (D1221).** A table under `[platform]`
+comes before the rest of the theme on its system. `linux` is for every
+desktop of Linux and FreeBSD, and `gnome` and `kde` come before it. The
+theme editor writes a colour where the theme has it, which can be such a
+table.
 
 | Token group | Tokens |
 |---|---|
@@ -8907,9 +8936,15 @@ icons takes the place of a setting's default, so the user's own setting
 wins over it, and `appearance.from.shape`, `.fonts`, `.icons` and
 `.window` take each from another theme (D886).
 
-**A see-through window (D884, D1000, D1008).** `effect` is `solid`,
-`wallpaper` (Mica on Windows 11), `blur`, `glass` (a blur until Kyubi
-draws Liquid Glass) or `clear`, which leaves what is behind as it is.
+**A see-through window (D884, D1000, D1008, D1222).** `effect` is
+`solid`, a material by its maker's name, `blur`, or `clear`, which
+leaves what is behind as it is. The materials are `mica`, `mica-alt`
+(the wallpaper's colours, more strongly tinted in the second) and
+`acrylic` (a blur) of Windows 11, and `vibrancy` and `liquid-glass` of
+macOS. Each is drawn as the nearest thing the system has: a blur stands
+in for Mica outside Windows 11, and Mica for Apple's two on it. Liquid
+Glass is what vibrancy is until Kyubi can draw it. The settings editor
+says so beside the setting, as it says what else keeps an effect away.
 Each part has an opacity in percent: `opacity` is that of the window bar
 and the status bar, and `navigator_opacity`, `messages_opacity` (every
 other panel) and `cards_opacity` (fields, cards, code and marked rows)
@@ -8927,7 +8962,7 @@ What decides whether anything shows through:
 
 - Where the system's own transparency is off, a theme's effect gives way
   and one the user chose stays. Windows itself then draws one colour for
-  `wallpaper` and `blur`; `clear` is drawn.
+  Mica and Acrylic; `clear` is drawn.
 
 - `blur` needs a system that can: not X11, nor a Wayland compositor
   without `ext-background-effect-v1` or KDE's older protocol. `clear`

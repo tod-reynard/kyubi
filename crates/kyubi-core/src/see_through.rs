@@ -52,12 +52,18 @@ verus! {
 pub enum Effect {
     /// One solid colour.
     Solid,
-    /// The desktop's wallpaper, tinted (Mica).
-    Wallpaper,
-    /// What lies behind the window, blurred.
+    /// The desktop's wallpaper, tinted: Windows 11's Mica (D1222).
+    Mica,
+    /// The same with a stronger tint: Mica Alt.
+    MicaAlt,
+    /// What lies behind the window, blurred, as Windows does it: Acrylic.
+    Acrylic,
+    /// What lies behind the window, blurred, as macOS does it: vibrancy.
+    Vibrancy,
+    /// Liquid Glass of macOS 26, which is drawn as vibrancy for now.
+    LiquidGlass,
+    /// What lies behind the window, blurred, however the system does it.
     Blur,
-    /// Liquid Glass, which is drawn as a blur for now.
-    Glass,
     /// What lies behind the window, as it is (D1008).
     Clear,
 }
@@ -90,8 +96,8 @@ pub enum Transparency {
 /// What this system's windows can be drawn with, besides a solid colour.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Can {
-    /// Whether it can draw the wallpaper.
-    pub wallpaper: bool,
+    /// Whether it can draw the wallpaper, with either tint.
+    pub mica: bool,
     /// Whether it can blur what lies behind.
     pub blur: bool,
     /// Whether it can show what lies behind as it is.
@@ -104,7 +110,9 @@ pub enum Drawn {
     /// One solid colour.
     Solid,
     /// The desktop's wallpaper, tinted.
-    Wallpaper,
+    Mica,
+    /// The same with a stronger tint.
+    MicaAlt,
     /// What lies behind the window, blurred.
     Blur,
     /// What lies behind the window, as it is.
@@ -194,9 +202,11 @@ pub struct Ground {
 /// forbids another, and otherwise the nearest effect that the system can
 /// draw. A picture behind everything in the window forbids it always, high
 /// contrast unless the effect is wanted there too, and the system's setting
-/// unless the effect is the user's own. A wallpaper may become a blur, and
-/// neither a blur nor glass a wallpaper. Clear is clear or nothing, and
-/// nothing else becomes it.
+/// unless the effect is the user's own. What macOS calls its own, vibrancy
+/// and glass, becomes the wallpaper where a system has that, as its windows
+/// have it there, and else a blur. A wallpaper may become a blur, and neither
+/// a blur nor acrylic a wallpaper. Clear is clear or nothing, and nothing
+/// else becomes it.
 pub closed spec fn spec_drawn(
     wanted: Wanted,
     high_contrast: bool,
@@ -210,14 +220,16 @@ pub closed spec fn spec_drawn(
     } else {
         match wanted.effect {
             Effect::Solid => Drawn::Solid,
-            Effect::Wallpaper => if can.wallpaper {
-                Drawn::Wallpaper
-            } else if can.blur {
-                Drawn::Blur
-            } else {
-                Drawn::Solid
-            },
-            Effect::Blur | Effect::Glass => if can.blur {
+            Effect::Mica if can.mica => Drawn::Mica,
+            Effect::Vibrancy if can.mica => Drawn::Mica,
+            Effect::LiquidGlass if can.mica => Drawn::Mica,
+            Effect::MicaAlt if can.mica => Drawn::MicaAlt,
+            Effect::Mica
+            | Effect::MicaAlt
+            | Effect::Acrylic
+            | Effect::Vibrancy
+            | Effect::LiquidGlass
+            | Effect::Blur => if can.blur {
                 Drawn::Blur
             } else {
                 Drawn::Solid
@@ -228,6 +240,34 @@ pub closed spec fn spec_drawn(
                 Drawn::Solid
             },
         }
+    }
+}
+
+/// Why a window is not drawn with the effect that is asked for (TW-17).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// It is.
+    AsAsked,
+    /// A picture lies behind everything in it.
+    Picture,
+    /// The look is one of high contrast.
+    HighContrast,
+    /// The system's own transparency is off.
+    TransparencyOff,
+    /// The system can't draw it. What is drawn is the nearest it can.
+    NotHere,
+}
+
+/// TW-17. Whether what is drawn is the very effect asked for. What blurs is
+/// the system's own way to blur, so each name for it is met by it, but glass,
+/// which nothing draws yet.
+pub open spec fn spec_is_asked(effect: Effect, drawn: Drawn) -> bool {
+    match drawn {
+        Drawn::Solid => effect is Solid,
+        Drawn::Mica => effect is Mica,
+        Drawn::MicaAlt => effect is MicaAlt,
+        Drawn::Blur => effect is Acrylic || effect is Vibrancy || effect is Blur,
+        Drawn::Clear => effect is Clear,
     }
 }
 
@@ -943,9 +983,9 @@ fn reads_through(ink: Rgb, grounds: &[Ground], need: Contrast) -> (r: bool)
 /// - TW-1: solid where solid is wanted, with a picture, which hides what is
 ///   behind the window, in high contrast unless the effect is wanted there
 ///   too, and where the system's transparency is off unless the effect is the
-///   user's own. Otherwise a wallpaper where the system has it, else a blur
-///   where it has that, else solid; for a blur or glass a blur where it has
-///   that, else solid; and for clear what is behind as it is where it can
+///   user's own. Otherwise a wallpaper where the system has it, for vibrancy
+///   and glass too, else a blur where it has that, else solid; for acrylic
+///   or a blur a blur where it has that, else solid; and for clear what is behind as it is where it can
 ///   show that, else solid.
 /// - TW-2: so what is drawn is always something the system can draw, a
 ///   setting that is unknown forbids nothing, and nothing but clear is drawn
@@ -961,11 +1001,15 @@ pub fn window_effect(
     ensures
         r == spec_drawn(wanted, high_contrast, picture, transparency, can),
         // TW-1 and TW-2, a second time, by what is drawn.
-        r is Wallpaper <==> wanted.effect is Wallpaper && can.wallpaper && !picture && (
-        !high_contrast || wanted.in_high_contrast) && (!(transparency is Off) || wanted.own),
+        r is Mica <==> (wanted.effect is Mica || wanted.effect is Vibrancy
+            || wanted.effect is LiquidGlass) && can.mica && !picture && (!high_contrast
+            || wanted.in_high_contrast) && (!(transparency is Off) || wanted.own),
+        r is MicaAlt <==> wanted.effect is MicaAlt && can.mica && !picture && (!high_contrast
+            || wanted.in_high_contrast) && (!(transparency is Off) || wanted.own),
         r is Blur <==> can.blur && !picture && (!high_contrast || wanted.in_high_contrast) && (!(
-        transparency is Off) || wanted.own) && (wanted.effect is Blur || wanted.effect is Glass || (
-        wanted.effect is Wallpaper && !can.wallpaper)),
+        transparency is Off) || wanted.own) && (wanted.effect is Blur || wanted.effect is Acrylic
+            || (!can.mica && (wanted.effect is Mica || wanted.effect is MicaAlt
+            || wanted.effect is Vibrancy || wanted.effect is LiquidGlass))),
         r is Clear <==> wanted.effect is Clear && can.clear && !picture && (!high_contrast
             || wanted.in_high_contrast) && (!(transparency is Off) || wanted.own),
         // TW-2. What forbids it.
@@ -974,7 +1018,7 @@ pub fn window_effect(
         high_contrast && !wanted.in_high_contrast ==> r is Solid,
         transparency is Off && !wanted.own ==> r is Solid,
         // TW-2. Only what the system can draw.
-        !can.wallpaper && !can.blur && !can.clear ==> r is Solid,
+        !can.mica && !can.blur && !can.clear ==> r is Solid,
 {
     let hidden = high_contrast && !wanted.in_high_contrast;
     let off = matches!(transparency, Transparency::Off) && !wanted.own;
@@ -990,14 +1034,76 @@ pub fn window_effect(
                 Drawn::Solid
             }
         },
-        Effect::Wallpaper if can.wallpaper => Drawn::Wallpaper,
-        Effect::Wallpaper | Effect::Blur | Effect::Glass => {
+        Effect::Mica if can.mica => Drawn::Mica,
+        Effect::Vibrancy if can.mica => Drawn::Mica,
+        Effect::LiquidGlass if can.mica => Drawn::Mica,
+        Effect::MicaAlt if can.mica => Drawn::MicaAlt,
+        Effect::Mica
+        | Effect::MicaAlt
+        | Effect::Acrylic
+        | Effect::Vibrancy
+        | Effect::LiquidGlass
+        | Effect::Blur => {
             if can.blur {
                 Drawn::Blur
             } else {
                 Drawn::Solid
             }
         },
+    }
+}
+
+/// Says why `window_effect` doesn't answer the effect that is asked for. Of
+/// several reasons it is the first here: a picture, high contrast, the
+/// system's setting, and what the system can draw.
+///
+/// - TW-17: it is as asked exactly where what is drawn is what was asked for
+///   ([`spec_is_asked`]). A reason that forbids every effect is named only
+///   where it holds, and that the system can't draw one only where nothing
+///   forbids it.
+pub fn why_drawn(
+    wanted: Wanted,
+    high_contrast: bool,
+    picture: bool,
+    transparency: Transparency,
+    can: Can,
+) -> (r: Why)
+    ensures
+        r is AsAsked <==> spec_is_asked(
+            wanted.effect,
+            spec_drawn(wanted, high_contrast, picture, transparency, can),
+        ),
+        r is Picture <==> !(wanted.effect is Solid) && picture,
+        r is HighContrast <==> !(wanted.effect is Solid) && !picture && high_contrast
+            && !wanted.in_high_contrast,
+        r is TransparencyOff <==> !(wanted.effect is Solid) && !picture && (!high_contrast
+            || wanted.in_high_contrast) && transparency is Off && !wanted.own,
+{
+    if matches!(wanted.effect, Effect::Solid) {
+        return Why::AsAsked;
+    }
+    if picture {
+        return Why::Picture;
+    }
+    if high_contrast && !wanted.in_high_contrast {
+        return Why::HighContrast;
+    }
+    if matches!(transparency, Transparency::Off) && !wanted.own {
+        return Why::TransparencyOff;
+    }
+    let there = match wanted.effect {
+        Effect::Solid => true,
+        Effect::Mica | Effect::MicaAlt => can.mica,
+        Effect::Acrylic | Effect::Blur => can.blur,
+        // A system with the wallpaper draws that for it.
+        Effect::Vibrancy => can.blur && !can.mica,
+        Effect::LiquidGlass => false,
+        Effect::Clear => can.clear,
+    };
+    if there {
+        Why::AsAsked
+    } else {
+        Why::NotHere
     }
 }
 
@@ -3362,19 +3468,19 @@ proof fn lemma_a_grey_reads(grey: int, ground: Ground, need: Contrast, darkest: 
     }
 }
 
-/// TW-1, in values: the plan's table, with D1008's clear. Windows from build
-/// 22621 has the wallpaper and the blur, from build 17763 the blur, as macOS
-/// and a Wayland desktop with the protocol have, and another desktop has
-/// neither. The last can still show what is behind as it is, or not even
-/// that.
+/// TW-1, in values: the table of the plan for native looks (D1222), with
+/// D1008's clear. Windows from build 22621 has the wallpaper and the blur,
+/// from build 17763 the blur, as macOS and a Wayland desktop with the
+/// protocol have, and another desktop has neither. The last can still show
+/// what is behind as it is, or not even that.
 pub proof fn lemma_tw1_the_plans_table()
     ensures
         ({
-            let new_windows = Can { wallpaper: true, blur: true, clear: true };
-            let no_wallpaper = Can { wallpaper: false, blur: true, clear: true };
-            let clear_alone = Can { wallpaper: false, blur: false, clear: true };
-            let blur_alone = Can { wallpaper: false, blur: true, clear: false };
-            let nothing = Can { wallpaper: false, blur: false, clear: false };
+            let new_windows = Can { mica: true, blur: true, clear: true };
+            let no_mica = Can { mica: false, blur: true, clear: true };
+            let clear_alone = Can { mica: false, blur: false, clear: true };
+            let blur_alone = Can { mica: false, blur: true, clear: false };
+            let nothing = Can { mica: false, blur: false, clear: false };
             let drawn = |effect: Effect, can: Can|
                 spec_drawn(
                     Wanted { effect, own: false, in_high_contrast: false },
@@ -3384,22 +3490,27 @@ pub proof fn lemma_tw1_the_plans_table()
                     can,
                 );
             &&& drawn(Effect::Solid, new_windows) is Solid
-            &&& drawn(Effect::Wallpaper, new_windows) is Wallpaper
+            &&& drawn(Effect::Mica, new_windows) is Mica
+            &&& drawn(Effect::MicaAlt, new_windows) is MicaAlt
+            &&& drawn(Effect::Acrylic, new_windows) is Blur
+            &&& drawn(Effect::Vibrancy, new_windows) is Mica
+            &&& drawn(Effect::LiquidGlass, new_windows) is Mica
             &&& drawn(Effect::Blur, new_windows) is Blur
-            &&& drawn(Effect::Glass, new_windows) is Blur
             &&& drawn(Effect::Clear, new_windows) is Clear
-            &&& drawn(Effect::Solid, no_wallpaper) is Solid
-            &&& drawn(Effect::Wallpaper, no_wallpaper) is Blur
-            &&& drawn(Effect::Blur, no_wallpaper) is Blur
-            &&& drawn(Effect::Glass, no_wallpaper) is Blur
-            &&& drawn(
-                Effect::Clear,
-                no_wallpaper,
-            ) is Clear
-            // Nothing becomes clear by itself, and clear nothing else.
-            &&& drawn(Effect::Wallpaper, clear_alone) is Solid
+            &&& drawn(Effect::Solid, no_mica) is Solid
+            &&& drawn(Effect::Mica, no_mica) is Blur
+            &&& drawn(Effect::MicaAlt, no_mica) is Blur
+            &&& drawn(Effect::Acrylic, no_mica) is Blur
+            &&& drawn(Effect::Vibrancy, no_mica) is Blur
+            &&& drawn(Effect::LiquidGlass, no_mica) is Blur
+            &&& drawn(Effect::Blur, no_mica) is Blur
+            &&& drawn(Effect::Clear, no_mica) is Clear
+            &&& drawn(Effect::Mica, clear_alone) is Solid
+            &&& drawn(Effect::MicaAlt, clear_alone) is Solid
+            &&& drawn(Effect::Acrylic, clear_alone) is Solid
+            &&& drawn(Effect::Vibrancy, clear_alone) is Solid
+            &&& drawn(Effect::LiquidGlass, clear_alone) is Solid
             &&& drawn(Effect::Blur, clear_alone) is Solid
-            &&& drawn(Effect::Glass, clear_alone) is Solid
             &&& drawn(Effect::Clear, clear_alone) is Clear
             &&& drawn(Effect::Clear, blur_alone) is Solid
             &&& drawn(Effect::Clear, nothing) is Solid
@@ -3416,26 +3527,26 @@ pub proof fn lemma_tw1_the_plans_table()
 pub proof fn lemma_tw2_who_gives_way()
     ensures
         ({
-            let all = Can { wallpaper: true, blur: true, clear: true };
+            let all = Can { mica: true, blur: true, clear: true };
             let on = Transparency::On;
             let off = Transparency::Off;
             let unknown = Transparency::Unknown;
             let themes = Wanted { effect: Effect::Blur, own: false, in_high_contrast: false };
-            let own = Wanted { effect: Effect::Wallpaper, own: true, in_high_contrast: false };
+            let own = Wanted { effect: Effect::Mica, own: true, in_high_contrast: false };
             let themes_there = Wanted { effect: Effect::Blur, own: false, in_high_contrast: true };
             let own_there = Wanted { effect: Effect::Clear, own: true, in_high_contrast: true };
             // The system's setting.
             &&& spec_drawn(themes, false, false, on, all) is Blur
             &&& spec_drawn(themes, false, false, unknown, all) is Blur
             &&& spec_drawn(themes, false, false, off, all) is Solid
-            &&& spec_drawn(own, false, false, unknown, all) is Wallpaper
+            &&& spec_drawn(own, false, false, unknown, all) is Mica
             &&& spec_drawn(
                 own,
                 false,
                 false,
                 off,
                 all,
-            ) is Wallpaper
+            ) is Mica
             // High contrast.
             &&& spec_drawn(themes, true, false, on, all) is Solid
             &&& spec_drawn(own, true, false, on, all) is Solid
@@ -4527,7 +4638,7 @@ pub proof fn lemma_tw16_menus_give_way_as_an_effect_does(
                 own: wanted.own,
                 in_high_contrast: wanted.in_high_contrast,
             };
-            let can = Can { wallpaper: false, blur: false, clear: true };
+            let can = Can { mica: false, blur: false, clear: true };
             let drawn = spec_drawn(effect, high_contrast, false, transparency, can);
             let answer = spec_overlays(wanted, high_contrast, transparency);
             &&& drawn is Solid ==> answer == 100

@@ -14,13 +14,18 @@
 //! transparency, and X11 has no blur that GPUI asks for, but see-through
 //! windows where a compositing manager runs.
 
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+use std::collections::BTreeMap;
+
 use gpui::App;
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 use kyubi_core::rich_text::Rgb;
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 use kyubi_core::see_through::{Can, Transparency};
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-use kyubi_core::system_looks::Says;
+use kyubi_core::system_looks::{Says, SystemColour, mixed};
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+use kyubi_settings::theme::Role;
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 use kyubi_ui::os_window::SystemWindow;
 
@@ -42,19 +47,52 @@ fn ask() -> SystemWindow {
             None => Transparency::Unknown,
         },
         can: Can {
-            wallpaper: looks.wallpaper,
+            mica: looks.mica,
             blur: looks.blur,
             // Windows and macOS compose every window.
             clear: true,
         },
-        accent: looks
-            .accent
-            .map(|[red, green, blue]| Rgb { red, green, blue }),
+        accent: looks.accent.map(rgb),
+        colours: looks
+            .colours
+            .each_ref()
+            .map(|colours| palette(colours, looks.contrast_theme)),
         less_motion: says(looks.less_motion),
         without_colour: says(looks.without_colour),
         text_size: looks.text_size.and_then(percent),
         ..SystemWindow::default()
     }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+const fn rgb([red, green, blue]: [u8; 3]) -> Rgb {
+    Rgb { red, green, blue }
+}
+
+/// The system's colours by their roles. One that is see-through is laid on
+/// what the system has behind text.
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+fn palette(
+    colours: &[kyubi_platform::SystemColour],
+    of_contrast_theme: bool,
+) -> BTreeMap<Role, SystemColour> {
+    let surface = colours.iter().find(|c| c.role == Role::Surface.name());
+    let whole = colours.iter().filter_map(|given| {
+        let role = Role::from_name(given.role)?;
+        let colour = match surface {
+            Some(surface) => mixed(rgb(given.colour), rgb(surface.colour), given.percent),
+            None if given.percent < 100 => return None,
+            None => rgb(given.colour),
+        };
+        Some((
+            role,
+            SystemColour {
+                colour,
+                of_contrast_theme,
+            },
+        ))
+    });
+    whole.collect()
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
@@ -78,12 +116,15 @@ fn percent(factor: f64) -> Option<u32> {
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod desktop {
+    use std::collections::BTreeMap;
+
     use ashpd::desktop::{Color, settings::Settings};
     use futures_util::StreamExt as _;
     use gpui::{App, AsyncApp};
     use kyubi_core::rich_text::Rgb;
     use kyubi_core::see_through::{Can, Transparency};
-    use kyubi_core::system_looks::{Desktop, Says};
+    use kyubi_core::system_looks::{Desktop, Says, SystemColour};
+    use kyubi_settings::theme::{Colour, Role};
     use kyubi_ui::os_window::{self, SystemWindow};
     use tokio::sync::mpsc;
     use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
@@ -140,11 +181,10 @@ mod desktop {
         let mut now = SystemWindow {
             transparency: Transparency::Unknown,
             can: Can {
-                wallpaper: false,
+                mica: false,
                 blur,
                 clear,
             },
-            desktop: desktop(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default()),
             ..SystemWindow::default()
         };
         if answers.send(now.clone()).is_err() {
@@ -189,7 +229,11 @@ mod desktop {
             .read::<bool>(GNOME_A11Y, "show-status-shapes")
             .await;
         now.without_colour = any(&[shapes.ok()]);
-        let keys = match now.desktop {
+        let desktop = os_window::desktop();
+        if desktop == Desktop::Kde {
+            now.colours = kde_colours(settings).await;
+        }
+        let keys = match desktop {
             Desktop::Kde => [
                 ("org.kde.kdeglobals.General", "font"),
                 ("org.kde.kdeglobals.General", "fixed"),
@@ -218,16 +262,61 @@ mod desktop {
         factor.trim().parse::<f64>().ok().map(|factor| factor <= 0.)
     }
 
-    /// The desktop that `XDG_CURRENT_DESKTOP` names, which is a list of names
-    /// with colons between them, such as `ubuntu:GNOME`.
-    fn desktop(names: &str) -> Desktop {
-        let named = |name: &str| names.split(':').any(|n| n.eq_ignore_ascii_case(name));
-        if named("KDE") {
-            Desktop::Kde
-        } else if named("GNOME") {
-            Desktop::Gnome
-        } else {
-            Desktop::Linux
+    /// The colours of KDE's own scheme, each with its group and its key in
+    /// `kdeglobals` (`KColorScheme`).
+    const KDE_COLOURS: [(Role, &str, &str); 17] = [
+        (Role::Window, "Window", "BackgroundNormal"),
+        (Role::Sidebar, "Window", "BackgroundNormal"),
+        (Role::Surface, "View", "BackgroundNormal"),
+        (Role::Header, "Header", "BackgroundNormal"),
+        (Role::Button, "Button", "BackgroundNormal"),
+        (Role::OnButton, "Button", "ForegroundNormal"),
+        (Role::Highlight, "Selection", "BackgroundNormal"),
+        (Role::OnHighlight, "Selection", "ForegroundNormal"),
+        (Role::Text, "View", "ForegroundNormal"),
+        (Role::TextMuted, "View", "ForegroundInactive"),
+        (Role::TextDisabled, "View", "ForegroundInactive"),
+        (Role::Link, "View", "ForegroundLink"),
+        (Role::Border, "Window", "ForegroundInactive"),
+        (Role::Accent, "Selection", "BackgroundNormal"),
+        (Role::Danger, "View", "ForegroundNegative"),
+        (Role::Warning, "View", "ForegroundNeutral"),
+        (Role::Success, "View", "ForegroundPositive"),
+    ];
+
+    /// KDE has one scheme at a time, which is a light or a dark one, and the
+    /// other form of its look is not known then.
+    async fn kde_colours(settings: &Settings) -> [BTreeMap<Role, SystemColour>; 2] {
+        let mut found = BTreeMap::new();
+        for (role, group, key) in KDE_COLOURS {
+            let group = format!("{KDE}Colors:{group}");
+            let said = settings.read::<String>(&group, key).await.ok();
+            if let Some(colour) = said.and_then(|said| kde_colour(&said)) {
+                let of_system = SystemColour {
+                    colour,
+                    of_contrast_theme: false,
+                };
+                found.insert(role, of_system);
+            }
+        }
+        let ground = found.get(&Role::Window).or(found.get(&Role::Surface));
+        match ground.map(|ground| Colour::from(ground.colour).oklch()[0]) {
+            Some(lightness) if lightness < 0.5 => [BTreeMap::new(), found],
+            Some(_) => [found, BTreeMap::new()],
+            None => Default::default(),
+        }
+    }
+
+    /// KDE writes a colour as `35,38,41`, and one that is see-through with a
+    /// fourth number.
+    fn kde_colour(said: &str) -> Option<Rgb> {
+        let numbers: Vec<u8> = said
+            .split(',')
+            .map(|n| n.trim().parse().ok())
+            .collect::<Option<_>>()?;
+        match *numbers.as_slice() {
+            [red, green, blue] | [red, green, blue, 255] => Some(Rgb { red, green, blue }),
+            _ => None,
         }
     }
 
@@ -298,13 +387,15 @@ mod desktop {
     mod tests {
         use super::*;
 
-        /// Each of a distribution's names for its desktop counts.
+        /// KDE's colours are numbers, and anything else is none.
         #[test]
-        fn a_desktop_is_known_by_its_name() {
-            assert!(desktop("ubuntu:GNOME") == Desktop::Gnome);
-            assert!(desktop("KDE") == Desktop::Kde);
-            assert!(desktop("sway") == Desktop::Linux);
-            assert!(desktop("") == Desktop::Linux);
+        fn a_colour_of_kde_is_three_numbers() {
+            let rgb = |red, green, blue| Some(Rgb { red, green, blue });
+            assert!(kde_colour("35,38,41") == rgb(35, 38, 41));
+            assert!(kde_colour("61, 174, 233, 255") == rgb(61, 174, 233));
+            for none in ["", "1,2", "1,2,3,4", "256,0,0", "#232629"] {
+                assert!(kde_colour(none).is_none(), "{none}");
+            }
         }
 
         /// One setting that asks for less motion is enough, and a desktop
