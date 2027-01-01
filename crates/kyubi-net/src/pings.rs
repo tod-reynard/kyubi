@@ -72,6 +72,7 @@ mod tests {
     use tokio::time::Instant;
 
     use super::{ANSWER_WITHIN, ANSWER_WITHIN_OVER_TOR, EVERY, answer_within, pinging, with_pings};
+    use crate::cleartext_http2;
 
     const DATA: u8 = 0;
     const HEADERS: u8 = 1;
@@ -144,10 +145,9 @@ mod tests {
     async fn seen(route: Route) -> (Vec<Duration>, Duration) {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let url = format!("http://{}/", listener.local_addr().expect("an address"));
-        let builder = reqwest::Client::builder()
-            .no_proxy()
-            .http2_prior_knowledge();
-        let client = with_pings(builder, route).build().expect("a client");
+        let client = with_pings(cleartext_http2(), route)
+            .build()
+            .expect("a client");
         let server = tokio::spawn(serve(listener, 2));
         let answer = client.get(url).send().await.expect("an answer");
         assert!(answer.bytes().await.expect("a body").is_empty());
@@ -237,10 +237,7 @@ mod tests {
     async fn uploads(rate: u32, within: Duration) -> bool {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let url = format!("http://{}/", listener.local_addr().expect("an address"));
-        let builder = reqwest::Client::builder()
-            .no_proxy()
-            .http2_prior_knowledge();
-        let client = pinging(builder, EVERY / 10, within / 10)
+        let client = pinging(cleartext_http2(), EVERY / 10, within / 10)
             .build()
             .expect("a client");
         let server = tokio::spawn(read_slowly(listener, rate * 10));

@@ -370,6 +370,20 @@ pub fn make_http_client(
     })
 }
 
+/// What the tests of the pings start from: a client that speaks HTTP/2
+/// without TLS, which no client of an account does. It stands here so that
+/// this file alone names the constructor.
+#[cfg(test)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test's client, for a server of the test on this machine"
+)]
+fn cleartext_http2() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .no_proxy()
+        .http2_prior_knowledge()
+}
+
 #[cfg(test)]
 mod tests {
     use super::socks_from_variables;
