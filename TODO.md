@@ -3953,6 +3953,21 @@ What M6 built is under Done. What is left of the rules in
       role. The specifier tried its planned mutants itself (2026-12-26).
       Done when an independent run has killed or explained each.
 
+- [ ] The test of the avatars' queue (AV-1 to AV-9, component 180).
+      *Problem:* the specification of which avatars load and are kept
+      was written by the author of the shell, and nothing checks it
+      apart from that author
+      ([D77](docs/architecture.md#decision-records)).
+      *Intended outcome:* random runs of batches, ready loads, ends and
+      late answers, against a model of the test's own that keeps every
+      want with the time it was last drawn, and random sets of images
+      for `lets_go`, written from
+      [D1155](docs/architecture.md#decision-records) alone. *Done when:*
+      the test is in `kyubi-matrix`, by an agent that has not read the
+      specification functions, and the row in
+      [verification.md](docs/verification.md#property-tests-in-the-shell)
+      says so.
+
 - [ ] The test of a press on a dock's button (LT-59,
       [D491](docs/architecture.md#decision-records)), by neither Verus
       role and by an agent that has not read LT-59's specification

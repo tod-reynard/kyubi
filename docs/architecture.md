@@ -20864,6 +20864,48 @@ Reason: which look somebody can read and likes is theirs to say. A
 default that is safe serves whoever doesn't care, and a limit only takes
 something from whoever does.
 
+### D1155. An account loads the avatars on the screen first, and a window keeps at most 1,024 images (accepted as a feature; the choices listed as proposed are proposed)
+
+2027-01-01, the owner's approval of limits on loading avatars. An
+account loaded every avatar that was ever drawn, in the order they were
+drawn. After a quick scroll through a long list, the faces on the screen
+came after all that had passed by, and behind a slow homeserver that
+could take minutes. Nothing limited how many waited, and a window kept
+every image for as long as Kyubi ran.
+
+- **What is on the screen first** (**proposed**). Each frame names all
+  the avatars that it draws and has no image of, those it named before
+  too. That is a batch, and the newest batch goes before all others. So
+  what has stayed on the screen, and what came back to it, goes before
+  what was scrolled past. The window says nothing while this does not
+  change.
+- **Random within a batch.** Each request still waits a time of its own,
+  up to a second, and of a batch the first whose time is over goes
+  first. So two accounts that show one room don't ask for the avatars on
+  the screen together or in one order ([D11](#decision-records)). What
+  was scrolled past follows in the order of the scroll, as it did
+  before. Four are fetched at a time, as before.
+- **Nothing waits twice.** A want is an avatar for one room. One that
+  waits or is being fetched and is asked for again begins no second
+  load. Where a setting changed or the account came back in between, and
+  the image did not come, it is tried once more.
+- **At most 256 wait for each account** (**proposed**). Beyond that, the
+  ones that were drawn longest ago are put off, and the window is told
+  which, so that it asks for them when it draws them again.
+- **A window keeps at most 1,024 images** (**proposed**). Beyond that it
+  drops the one drawn longest ago, and never one that is on the screen,
+  so a window that shows more keeps more. An image is 96 by 96 pixels
+  (37 kB) and a few smaller copies, so 1,024 take some 60 MB, by
+  calculation. A dropped one comes back from the account's own encrypted
+  store, without a request.
+- **No setting.** Neither limit changes what is shown, only when.
+
+Which one is next, which are put off and which image goes are the
+verified core's answers
+([component 180](verification.md#180-which-avatars-load-and-which-are-kept)).
+An avatar that is wanted in two rooms at once can still be fetched
+twice, as before: each room has rules of its own.
+
 ### D1133. Menus can be see-through and outlines can go, where a theme or the user says so (accepted; the choices listed as proposed are proposed)
 
 Supersedes two points of "What stays fixed" in D1008: that menus,
