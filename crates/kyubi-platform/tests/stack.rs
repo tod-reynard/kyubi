@@ -83,10 +83,12 @@ fn a_waiting_thread_says_what_it_waits_in() {
             .any(|function| function.ends_with("stack::waits_for_an_answer")),
         "{functions:#?}"
     );
-    // Neither the handler nor what walks the stack is the thread's.
+    // Neither the handler nor what walks the stack is the thread's. Further
+    // out Windows may name any function whose code is the same.
     assert!(
         !functions
             .iter()
+            .take_while(|function| !function.ends_with("stack::waits_for_an_answer"))
             .any(|function| function.contains("kyubi_platform")
                 || function.starts_with("backtrace::")),
         "{functions:#?}"

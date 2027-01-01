@@ -437,7 +437,7 @@ The skill's `errors-and-api.md` holds the rules; kyubi's placement
   refusal into a default value is a defect.
 - **Reporting from `main`.** `kyubi`'s `main` returns `ExitCode`, calls
   `fn run() -> anyhow::Result<()>`, logs the chain through the redactor
-  and writes the startup or crash report itself: a release build under
+  and says itself why it ended: a release build under
   `windows_subsystem = "windows"` has no console ([Windows](#windows)).
   `kyubi-tor`, a console program, may return `anyhow::Result<()>` from
   `main` and report on stderr.
@@ -869,6 +869,7 @@ commit with its reason:
 | `kyubi-sqlite` | `sqlite3_auto_extension`, `sqlite3_db_filename` and `sqlite3_key_v2`, which `rusqlite` has no safe form of, and the function SQLite calls for each new connection (2026-12-23) | [the SDK's databases](../privacy-and-security.md#the-sdks-databases), [D631](../architecture.md#decision-records) |
 | `kyubi-player` | the five functions of `c/player.c`, which with `c/still.c` alone calls FFmpeg, and the function through which that asks for bytes, in the module `ffmpeg`, and the two of `c/still.c`, in the module `still` (2026-12-26). They run only in the confined program, never in kyubi | [D851](../architecture.md#decision-records) |
 | `kyubi-platform`, `confined.rs` | starting the decoding process with nothing but its two pipes, confining it (a restricted token, an integrity level, a job and mitigations on Windows, `seccomp` and `setrlimit` on Linux, a sandbox profile on macOS) and its attempts at what must fail (`confined.rs`, D850) | [received media](../privacy-and-security.md#received-media) |
+| `kyubi-platform`, `stack.rs` | reading which functions another thread is in: on Windows `SuspendThread`, `GetThreadContext`, a copy of its stack, `ResumeThread` and the walk over the copy (`RtlLookupFunctionEntry`, `RtlVirtualUnwind`); on Unix a handler of `SIGURG` in which the thread walks its own stack (`sigaction`, `tgkill`); and which program file an address is in (`GetModuleHandleExW`, `dladdr`; 2027-01-01) | [D1160](../architecture.md#decision-records), [reports](../privacy-and-security.md#reports-of-freezes-and-crashes) |
 | `kyubi-platform`, for the window's look | What Windows 11 draws behind a see-through window (`DwmSetWindowAttribute`, `DwmExtendFrameIntoClientArea`; 2026-12-26) | [D1001](../architecture.md#decision-records) |
 | `kyubi-tor` | `prctl(PR_SET_DUMPABLE, 0)` on Linux | [crash dumps](../privacy-and-security.md#crash-dumps) |
 | `kyubi-ui` | `SetWindowDisplayAffinity` on Windows, in the `cfg(windows)` module `kyubi_ui::capture::platform` (built, M4, 2026-12-01; D42); platform clipboard calls that mark secret copies, and that make a plain copy whose outcome is known (`kyubi_ui::clipboard`, 2026-12-15), in the `cfg(windows)` module `kyubi_ui::secret_clipboard::platform` (built, M6, 2026-12-07; Q40) | [screen capture](../privacy-and-security.md#screen-capture), [clipboard](../privacy-and-security.md#clipboard) |
@@ -1239,9 +1240,11 @@ implementer needs:
   redactor. `env-filter` is the tracing-subscriber feature it needs.
 - **The helper.** arti in `kyubi-tor` already uses `safelog`; kyubi
   redacts the helper's stderr anyway.
-- **Panics** go through the hook to the local, redacted crash report
-  ([crash dumps](../privacy-and-security.md#crash-dumps)); panic
-  messages are static.
+- **Panics** go through the hook of `kyubi`'s `reports` to a local,
+  encrypted report
+  ([reports of freezes and crashes](../privacy-and-security.md#reports-of-freezes-and-crashes)),
+  which keeps a message only where it is a fixed text; panic messages
+  are static.
 - **Tests.** The sentinel-body test and the redactor-corpus test are
   required for any change to the log pipeline (proposed).
 

@@ -89277,3 +89277,31 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   number to `room_badge`.
 
 - **Notes**: none.
+
+### 2027-01-01, When the window is frozen, not verified
+
+- **Component and properties**:
+  [194. When the window is frozen](verification.md#194-when-the-window-is-frozen),
+  a new component, FZ-1 to FZ-5, in a new module, `kyubi-core::freeze`
+  (`asked`, `tick`, `panic_is_written`), for
+  [D1160](architecture.md#decision-records). Frozen with stub bodies;
+  not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6` (Claude
+  Code harness, cloud container, at a reasoning-effort setting of 8), in
+  the session that wrote D1160 and the shell. The audit (D89), the
+  verus-auditor.
+- **Size**: seven specification functions, five lemmas and three exec
+  functions, all stubs.
+- **Effort**: one session. The stubs and the four lemmas with empty
+  bodies that need one fail on purpose. Bodies and proofs were tried
+  before the freeze and are in the entry of the proof.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**, **mutants** and **spec review**: in the entry
+  of the proof, "When the window is frozen, verified".
+- **Second check**: missing.
+- **Human help**: none with the specification.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
