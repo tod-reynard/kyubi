@@ -21,18 +21,9 @@ const NOT_CONNECTED: &str = "Refused: the account is not connected yet";
 
 /// Whom or what the map is to show, by its number in the profile.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Sought {
+pub(super) enum Sought {
     Room(u64),
     Person(u64),
-}
-
-/// What the map is asked to show, and not showing yet.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Wanted {
-    sought: Sought,
-    /// The reading of the accounts that has to be in before the map may say
-    /// that it isn't there.
-    reading: u64,
 }
 
 /// Registers the handlers of both actions.
@@ -101,11 +92,8 @@ impl Workspace {
             Err(why) => return self.say(why, cx),
         };
         self.open_network_map(window, cx);
-        // Opening it began a reading; the one before may lack what is new.
-        self.network_map.wanted = Some(Wanted {
-            sought,
-            reading: self.network_map.generation,
-        });
+        // Opening it began a reading; what is known already may do.
+        self.network_map.wanted = Some(sought);
         self.find_wanted_node(cx);
     }
 
@@ -136,12 +124,12 @@ impl Workspace {
     }
 
     /// Selects what the map was asked to show once it is there. Each time the
-    /// graph was made again this asks anew.
+    /// graph was made again, or an account read, this asks anew.
     pub(super) fn find_wanted_node(&mut self, cx: &mut Context<'_, Self>) {
         let Some(wanted) = self.network_map.wanted else {
             return;
         };
-        if let Some(node) = self.node_sought(wanted.sought) {
+        if let Some(node) = self.node_sought(wanted) {
             self.network_map.wanted = None;
             self.select_network_node(Some(node), true, cx);
             self.network_map.followed = Some(node);
@@ -149,18 +137,18 @@ impl Workspace {
             self.network_map_acted(cx);
             return;
         }
-        let person = matches!(wanted.sought, Sought::Person(_));
+        let person = matches!(wanted, Sought::Person(_));
         if self.network_map.account_filter.take().is_some()
             || (person && !std::mem::replace(&mut self.network_map.show_people, true))
         {
             self.rebuild_network_map_graph(cx);
             return;
         }
-        if self.network_map.collected < wanted.reading {
+        if self.network_map_is_reading() {
             return;
         }
         self.network_map.wanted = None;
-        let why = match wanted.sought {
+        let why = match wanted {
             Sought::Room(_) => "The map has only rooms and spaces that an account has joined",
             Sought::Person(user) => {
                 let snaps = &self.network_map.snapshots;

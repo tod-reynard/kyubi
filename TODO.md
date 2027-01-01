@@ -4191,6 +4191,13 @@ What M6 built is under Done. What is left of the rules in
       use it; the theme editor draws its own. *Done when* there is one
       slider in `kyubi-ui`.
 
+- [ ] The property test of one run at a time, component 211
+      ([verification.md §211](docs/verification.md#211-one-run-at-a-time)),
+      by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), from D1274 and the
+      prose of RU-1 to RU-6. Done when it fails on a state that starts a
+      second run or loses a change, and passes on the core's.
+
 - [ ] The independent mutation pass of the profile network map,
       component 183 (NM-1 to NM-13;
       [verification.md §183](docs/verification.md#183-the-profile-network-map),

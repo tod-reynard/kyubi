@@ -50,6 +50,8 @@
 //! ([`log_repeat`]). For
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
+//! For a view that reads what keeps changing: when it is read again
+//! ([`reruns`]).
 //! For every text the window draws through its own text elements: which
 //! clusters are drawn as emoji, and in which face ([`emoji`]), and which of
 //! them a short code finds, also a mistyped one ([`emoji_search`]). For the
@@ -517,6 +519,8 @@ pub mod registry;
 pub mod renderer;
 
 pub mod replied;
+
+pub mod reruns;
 
 pub mod rich_line;
 
