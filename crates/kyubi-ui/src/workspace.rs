@@ -7578,10 +7578,10 @@ impl Workspace {
             if rooms {
                 this.inbox.rooms_changed();
                 this.privacy_rooms_changed(index, cx);
-                this.network_map_changed(cx);
+                this.network_map_changed(index, cx);
             }
             if space_children {
-                this.network_map_changed(cx);
+                this.network_map_changed(index, cx);
             }
             // Two accounts may have one name now.
             if named {
@@ -7603,7 +7603,7 @@ impl Workspace {
                 // asked about again (D110).
                 this.account_synced(index, cx);
                 this.privacy_account_changed(index, cx);
-                this.network_map_changed(cx);
+                this.network_map_changed(index, cx);
             }
             if let Some(s) = state
                 && matches!(
@@ -7617,7 +7617,7 @@ impl Workspace {
             if let Some(batch) = spaces_batch {
                 this.spaces_changed(index, &batch);
                 this.browse_found(index, &batch, cx);
-                this.network_map_changed(cx);
+                this.network_map_changed(index, cx);
             }
             if let Some((room, batch)) = timeline {
                 this.timeline_batch(index, room, &batch, cx);

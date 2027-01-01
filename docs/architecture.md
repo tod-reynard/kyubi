@@ -21440,6 +21440,29 @@ person's edges outside each room's top `max_people_per_room`.
   fresh OS randomness (D11, D134). Once fetched, `matrix-sdk` persists
   members in SQLite so later opens stay zero-egress.
 
+### D1274. What the network map reads is read one run at a time (accepted; the length of the pause is proposed)
+
+2027-01-01. The owner found the map out of date (B1631). It was read
+anew 450 ms after each change, and each reading threw the one before it
+away, so an account whose reading took longer never got an answer to the
+map while changes kept coming, and worked on several readings at once.
+
+- **One reading of an account at a time.** What changes meanwhile leads
+  to one more, 450 ms after the first has ended. What the user waits for
+  (the map opens, another activity window) comes right after it.
+- **Each account by itself.** An account that answers late, because its
+  Tor is not up for one, holds back no other, and a change in one
+  account has no other read.
+- **A map that closes**, or whose profile is not the one shown, has
+  nothing read or built. The reading that is on its way ends by itself,
+  and a map that is still closed then doesn't take its answer. One that
+  opens again meanwhile starts none beside it, shows its answer and
+  reads anew.
+- The same rule says when the graph is built again. One that was built
+  for a filter or accounts that no longer hold is not shown.
+- The rule is `kyubi-core::reruns` (component 211), for other views to
+  use as well.
+
 ### D1090. Kyubi reads encrypted room state itself, in every room that says it has it (accepted; the choices listed as proposed are proposed)
 
 2026-12-26. The owner asked for encrypted state (MSC4362, an open draft)
