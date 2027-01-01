@@ -55,9 +55,6 @@ app = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(app)
 
 failures: list[str] = []
-# Whether the landings of a test share a CI run (D220) or have one each. What
-# holds for both ways is tested in both.
-together = True
 
 
 def expect(label: str, got: object, want: object) -> None:
@@ -179,14 +176,10 @@ class Sandbox:
         attention.show = lambda _env: print("attention shown")
         land.time.sleep = lambda _seconds: self.on_wait()
         origin_repo.environment = lambda: {"GH_REPO": "owner/name"}
-        args = argparse.Namespace(message=str(self.tmp / "message"),
-                                  first=[first, str(self.tmp / "spec")] if first else None)
+        sys.argv = ["land", "-F", str(self.tmp / "message"), *(("--first", first, str(self.tmp / "spec")) if first else ())]
         text = io.StringIO()
-        with contextlib.redirect_stdout(text), self.second():
-            try:
-                return (land_together if together else land).land_feature(args), text.getvalue()
-            except land.Stop as stop:
-                return stop.status, f"{text.getvalue()}{stop}"
+        with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text), self.second():
+            return land.main(), text.getvalue()
 
 
 @contextlib.contextmanager
@@ -868,34 +861,6 @@ def test_leases() -> None:
             box.remote(old.ref), box.remote(land.LOCK)), (master, master))
 
 
-def test_last_day() -> None:
-    """From TOGETHER_UNTIL on, a feature lands alone (D220)."""
-    global together
-    now = land.dt.datetime.now(land.dt.timezone.utc)
-    ran = []
-    land.land_feature = lambda _args: ran.append("alone") or 0
-    land_together.land_feature = lambda _args: ran.append("together") or 0
-    sys.argv = ["land", "-F", "message"]
-    for until in (now + land.dt.timedelta(hours=1), now):
-        land.TOGETHER_UNTIL = until
-        land.main()
-    expect("features share a run until the day the owner set, and not after it", ran, ["together", "alone"])
-    importlib.reload(land)
-    importlib.reload(land_together)
-    expect("which is 4 January", str(land.TOGETHER_UNTIL), "2027-01-04 00:00:00+00:00")
-    for together in (True, False):
-        with sandbox() as box:
-            box.commit("mine", b="b\n")
-            box.ask("two", c="c\n")
-            land.TOGETHER_UNTIL = now
-            before = box.remote("refs/heads/master")
-            status, _ = box.land()
-            box.git("fetch", "-q", "origin")
-            expect(f"a script started {'before' if together else 'after'} it takes no other feature along", (
-                status, box.git("log", "--format=%s", f"{before}..origin/master"), box.waiting()),
-                (0, "Land the feature", ["t3/two"]))
-
-
 def test_records() -> None:
     """Additions both sides made to a record merge by themselves (D221)."""
     table = "| Family | Entries |\n|---|---|\n| W. Walk | {} | no |\n| O. Every OS | {} | no |\n"
@@ -1397,24 +1362,20 @@ def test_local_master() -> None:
             (0, landed, "b2\n", "theirs\n", False))
 
 
-BOTH = (test_landing, test_a_session_link_stays_out, test_local_master, test_failure, test_unanswered, test_lock, test_free, test_refusals, test_two_commits,
-        test_records)
-TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_unblocks, test_prepared,
-                                   test_lock_deleted, test_hurry, test_batch_of_others, test_forgotten_failure,
-                                   test_leases, test_last_day, test_shared_entry,
-                                   test_additions, test_protocol, test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
+TESTS = (test_attention, test_landing, test_a_session_link_stays_out, test_local_master, test_failure, test_unanswered,
+         test_lock, test_free, test_refusals, test_two_commits, test_records, test_batch, test_place, test_unblocks,
+         test_prepared, test_lock_deleted, test_hurry, test_batch_of_others, test_forgotten_failure, test_leases,
+         test_shared_entry, test_additions, test_protocol, test_removals, test_install, test_urls)
 
 
 def run(number: int) -> tuple[str, list[str]]:
     """One test's report and failures, in a process of its own: a test puts
     made-up functions into the modules it tests."""
-    global together
-    test, together = TESTS[number]
-    land.TOGETHER_UNTIL = land.dt.datetime.max.replace(tzinfo=land.dt.timezone.utc)
+    test = TESTS[number]
     failures.clear()
     text = io.StringIO()
     with contextlib.redirect_stdout(text):
-        print(f"land-test: {test.__name__}{'' if together else ', one feature a run'}")
+        print(f"land-test: {test.__name__}")
         test()
     return text.getvalue(), list(failures)
 
