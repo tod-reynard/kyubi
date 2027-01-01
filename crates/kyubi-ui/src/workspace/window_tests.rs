@@ -42,6 +42,7 @@ fn system() -> SystemWindow {
             green: 0xb9,
             blue: 0,
         }),
+        ..SystemWindow::default()
     }
 }
 
@@ -262,7 +263,7 @@ fn menus_let_through_what_is_asked(cx: &mut TestAppContext) {
         let (_config, ws, cx) = themed(theme, more, system(), cx);
         assert_eq!(tokens(&ws, cx).made.window(), Drawn::Opaque);
         assert!(near(opacity(&ws, cx), on), "{more}");
-        cx.update(|_, cx| report(off, cx));
+        cx.update(|_, cx| report(off.clone(), cx));
         cx.run_until_parked();
         assert!(near(opacity(&ws, cx), without), "{more}, off");
     }

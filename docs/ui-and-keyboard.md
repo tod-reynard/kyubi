@@ -6128,8 +6128,8 @@ built.
   most. A key that repeats does not wait for the slide. Where messages
   on the way were never drawn, their heights are not known and the list
   jumps as before.
-- **Off** with `appearance.smooth_scrolling`, and by itself while the
-  system asks for less motion.
+- **Off** with `appearance.smooth_scrolling`, and by itself while
+  [less motion is asked for](#what-the-system-asks-for).
 
 ## Quiet
 
@@ -8840,7 +8840,8 @@ window under a light native title bar.
 is 16 logical pixels times it, and text, icons, avatars, spacing, rows,
 docks, the frame and the window's own buttons in it are measured in that
 text size, so they grow and shrink together. One-pixel lines stay one
-pixel. The display's own scale factor applies on top.
+pixel. The display's own scale factor applies on top, and so does the
+[system's text size](#what-the-system-asks-for).
 
 - `secondary-+` (or `secondary-=`) goes to the next larger of 50, 60,
   70, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300, `secondary--`
@@ -8858,6 +8859,37 @@ pixel. The display's own scale factor applies on top.
   zoom, window size and display scale (D143), so they stay smooth.
 - The timeline keeps its place: its rows are measured again at the new
   size.
+
+### What the system asks for
+
+*Built 2027-01-01* ([D1220](architecture.md#decision-records)). A
+system's settings have wishes that hold for every program. Kyubi follows
+each of them, and `appearance.accessibility` can refuse or force each
+([configuration.md](configuration.md#initial-registry-outline)). An open
+window changes at once on Linux, and on Windows and macOS when it comes
+forward again, which it does after a visit to the settings.
+
+| Wish | Windows | macOS | GNOME, KDE and others |
+|---|---|---|---|
+| Less motion | Animation effects | Reduce motion | the portal's `reduced-motion`, GNOME's `enable-animations`, KDE's `AnimationDurationFactor` |
+| Less transparency | Transparency effects | Reduce transparency | no such setting |
+| Text size | Text size, 100 to 225 percent | none for every program | GNOME's `text-scaling-factor`; KDE scales the display |
+| Scroll bars | Always show scrollbars | Show scroll bars | as GPUI reads it |
+| More than colour | none for every program | Differentiate without colour | GNOME's `show-status-shapes` |
+| Contrast | Contrast themes | Increase contrast | the portal's `contrast`; see [High contrast](#high-contrast) |
+
+- **Less motion**: the wheel and jumps don't glide, the network map
+  stands still, and animated pictures wait for a press.
+- **Less transparency**: a theme's effect, see-through menus and grain
+  give way. An effect or an opacity of the user's own still counts, but
+  not against `reduce_transparency = on`, which leaves nothing that
+  shows through and no picture.
+- **Text size** multiplies the [zoom](#interface-zoom), so everything
+  grows and not the text alone. The zoom keys still change the zoom.
+- **`system` as a font** (`appearance.fonts.interface`, `.code`) is the
+  one the desktop uses itself: what GNOME's or KDE's settings name, or
+  Segoe UI and Cascadia Mono on Windows, San Francisco and SF Mono or
+  Menlo on macOS. Where none is installed, Kyubi's own is drawn.
 
 ### Theme files and tokens
 
