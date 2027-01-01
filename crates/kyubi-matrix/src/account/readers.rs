@@ -110,7 +110,13 @@ impl ReadBy {
         if let Some(RowThread::Root(summary)) = &mut row.thread
             && let Some(person) = self.replier(item).and_then(|user| people.get(&user))
         {
-            Arc::make_mut(summary).latest_sender = Some(person.name.clone());
+            // Nobody is named where the line names nobody.
+            let latest = Arc::make_mut(summary).latest.as_mut();
+            if let Some(latest) = latest.filter(|latest| latest.sender.is_some()) {
+                latest.sender_name.clone_from(&person.name);
+                latest.named_by_id = person.id.is_none();
+                latest.face = person.face;
+            }
         }
     }
 

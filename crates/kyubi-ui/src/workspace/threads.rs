@@ -3512,7 +3512,6 @@ mod tests {
             root: sender(),
             root_body: format!("root {thread}"),
             latest: None,
-            latest_body: None,
             replies: 1,
             last_activity: 0,
             info,

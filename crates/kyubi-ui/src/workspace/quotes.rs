@@ -42,6 +42,8 @@ use super::Workspace;
 use super::id_draw;
 use super::identity::Element;
 use super::messages_at::MessagesAt;
+use super::navigator_view::id_text;
+use super::people::plain_name;
 use super::rich_rows::line_words;
 use super::row_actions::badge_text;
 use super::timeline_list::Ask;
@@ -63,6 +65,8 @@ pub(super) const QUOTE_APART: f32 = QUOTE_LINE + ROW_GAP;
 const QUOTE_TEXT: f32 = 12.;
 /// The gap between what stands on a quote's line.
 const QUOTE_GAP: f32 = 5.;
+/// The widest a name is before a thread's latest reply.
+const LATEST_NAME: f32 = 120.;
 /// The width of the curve from the avatar to the quote.
 const CURVE: f32 = 1.5;
 
@@ -265,7 +269,62 @@ impl Whose {
     }
 }
 
+/// Who sent the message of `reply` as labels and snapshots name them, where
+/// it says who: without a user ID (D92).
+pub(super) fn sender_said(reply: &ReplyPreview) -> Option<String> {
+    if reply.named_by_id {
+        return Some(UNNAMED_SENDER.to_owned());
+    }
+    Some(plain_name(&reply.sender_name)).filter(|name| !name.is_empty())
+}
+
 impl Workspace {
+    /// What the message of `reply` says, on one line that ends where its room
+    /// does: with its formatting (D696), or in words.
+    fn draw_said(&self, account: usize, room: RoomKey, reply: &ReplyPreview) -> Div {
+        match line_of(reply) {
+            Some(runs) => self.draw_quote_line(account, room, runs),
+            None => div().truncate().child(crate::emoji::text(words(reply))),
+        }
+    }
+
+    /// The latest reply of a thread on one line (D1250): who sent it, where
+    /// that may be said, and what it says. `id` is the element's that shows
+    /// it.
+    pub(super) fn latest_line(
+        &self,
+        (account, room): (usize, RoomKey),
+        reply: &ReplyPreview,
+        id: &str,
+    ) -> Div {
+        let name = if reply.named_by_id {
+            let name = &reply.sender_name;
+            Some(id_text(format!("{name}:"), &[name.as_str()]))
+        } else {
+            sender_said(reply).map(|name| crate::emoji::text(format!("{name}:")))
+        };
+        div()
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(4.))
+            .children(name.map(|name| {
+                div()
+                    .flex_none()
+                    .max_w(scaled(LATEST_NAME))
+                    .truncate()
+                    .child(name)
+            }))
+            .children(self.pool_mark(reply, format!("{id}-keys"), id))
+            .child(
+                self.draw_said(account, room, reply)
+                    .flex_initial()
+                    .min_w_0()
+                    .debug_selector(|| format!("{id}-latest")),
+            )
+    }
+
     /// The message a row replies to, on one line, over row `row` of panel
     /// `p`, which shows `room` of `account`.
     pub(super) fn render_quote(
@@ -285,10 +344,7 @@ impl Workspace {
             .debug_selector(|| format!("quote-{p}-{row}-words"))
             .flex_1()
             .min_w_0()
-            .child(match line_of(reply) {
-                Some(runs) => self.draw_quote_line(account, room, runs),
-                None => div().truncate().child(crate::emoji::text(words(reply))),
-            });
+            .child(self.draw_said(account, room, reply));
         // What the device holds comes in a moment, and is not announced as
         // loading first.
         let text = if reply.shown == QuoteShown::Loading && reply.quoted.is_some() {
