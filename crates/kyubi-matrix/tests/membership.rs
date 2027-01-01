@@ -503,8 +503,9 @@ async fn declining_follows_no_predecessor() {
 }
 
 /// Nothing depends on the homeserver forgetting a declined room: the
-/// invitation is declined whatever it answers, and the answer does not wait
-/// for the many minutes in which the SDK goes on asking.
+/// invitation is declined whatever it answers, the room is no direct chat
+/// any more, and the answer does not wait for the many minutes in which the
+/// SDK goes on asking.
 #[tokio::test]
 async fn a_homeserver_that_does_not_forget_holds_nothing_up() {
     let (server, client) = account().await;
@@ -512,6 +513,20 @@ async fn a_homeserver_that_does_not_forget_holds_nothing_up() {
         .and(matchers::path_regex("/forget$"))
         .respond_with(ResponseTemplate::new(500));
     forget.expect(1..).mount(server.server()).await;
+    let marked = Mock::given(matchers::method("PUT"))
+        .and(matchers::path_regex("/account_data/m.direct$"))
+        .and(matchers::body_json(json!({})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})));
+    marked.expect(1).mount(server.server()).await;
+    let direct = EventFactory::new()
+        .direct()
+        .add_user(ada().to_owned(), id(ROOM));
+    server
+        .mock_sync()
+        .ok_and_run(&client, |sync| {
+            sync.add_global_account_data(direct);
+        })
+        .await;
     let keys = Keys::default();
     invited(&server, &client, ROOM, &[create_alone()]).await;
     let declined = ask(&client, &keys, ROOM, MembershipAsk::Decline, false);

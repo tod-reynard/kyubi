@@ -44,7 +44,9 @@ was found changed; what differs is:
 - A room that was forgotten can be joined again without an error of the
   event cache, which in 0.20 stopped the sync.
 - New databases shrink when data is deleted; older ones only after
-  `SqliteStoreConfig::convert_to_incremental_auto_vacuum(true)`.
+  `SqliteStoreConfig::convert_to_incremental_auto_vacuum(true)`, which
+  takes no lock and goes on when the build is dropped: two builds of one
+  directory at once can lose the database (read, not seen).
 
 ## First move
 

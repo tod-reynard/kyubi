@@ -2635,12 +2635,14 @@ its own.
 **HTTP/2 pings** ([D1170](architecture.md#decision-records),
 **decided**, 2027-01-01). Since 0.21.0 matrix-sdk's own client pings a
 connection on which nothing was read for 10 s, in use or not, so kyubi
-does on every route. Without an answer it drops the connection: after 5
-s as the SDK, over Tor after 30 s, which no one else sees. The pings are
-not part of the fingerprint above, which is made of a connection's first
-frames. They tell the homeserver nothing but that the connection is
-still open, and a connection nobody uses is closed after 90 s to 180 s
-with or without them.
+does on every route. Without an answer the SDK drops the connection
+after 5 s, and kyubi after 30 s or, over Tor, 60 s, since a slow upload
+would be cut otherwise. Only a homeserver that leaves a ping unanswered
+on purpose can see that difference. The pings are not part of the
+fingerprint above, which is made of a connection's first frames. They
+tell the homeserver nothing but that the connection is still open, and a
+connection nobody uses is closed after 90 s to 180 s with or without
+them.
 
 **TLS.** kyubi locks rustls 0.23.49 (since 2026-12-23; matrix-sdk
 0.20.1's own lockfile has 0.23.46), with the aws-lc-rs provider. Its

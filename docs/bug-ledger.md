@@ -18741,3 +18741,49 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none in kyubi; fixed upstream in `zbus` 5.19.3
   and 6.12.0 and in `zgvariant` 2.1.0.
 - **Fixed by**: this entry's commit: the releases above.
+
+### B1520. 2027-01-01, a slow upload is cut by the pings of matrix-sdk 0.21
+
+- **Found by**: the `shell-reviewer`, from hyper's source; then shown by
+  a test.
+- **Where**: `kyubi-net` `pings.rs`, and matrix-sdk 0.21.0's
+  `http_client/native.rs`, whose wait it had taken over.
+- **What goes wrong**: the answer to a ping waits behind what an upload
+  sent before it. At 100 kB a second that is ten seconds, and the
+  connection was ended after five, with the upload and the sync on it.
+  Each new try would end the same way.
+- **Since**: D1170's first commit; never on master.
+- **Would have caught it first**: a test of every client over a slow
+  line, with one large request each way.
+- **Regression test**: `a_slow_upload_is_not_cut`.
+- **Fixed by**: this entry's commit.
+
+### B1521. 2027-01-01, two conversions of a database at once can leave an empty one
+
+- **Found by**: the `shell-reviewer`, from matrix-sdk-sqlite's source.
+  Not seen.
+- **Where**: matrix-sdk-sqlite 0.21.0's `vacuum.rs`, turned on by
+  `kyubi-matrix` `account.rs`.
+- **What goes wrong**: the conversion goes on when the account is
+  stopped, without a lock. After a new start a second one uses the same
+  file name; the first deletes the second's copy, which then opens an
+  empty file in its place and puts that where the database was.
+- **Since**: D1171's first commit; never on master.
+- **Would have caught it first**: a test that stops and starts an
+  account at each step of its start, and reads its keys after.
+- **Regression test**: `an_older_database_is_not_replaced_by_the_sdk`.
+- **Fixed by**: this entry's commit, which leaves the conversion off.
+
+### B1522. 2027-01-01, a declined direct chat stays marked as one
+
+- **Found by**: the `shell-reviewer`.
+- **Where**: `kyubi-matrix` `account/membership.rs`.
+- **What goes wrong**: matrix-sdk takes a declined room off `m.direct`
+  only once the homeserver has forgotten it. Where it refuses or takes
+  long, the room stays in the list of direct chats.
+- **Since**: the decline through the SDK (B753); never on master.
+- **Would have caught it first**: a test of every step after a decline
+  with the step before it failing.
+- **Regression test**:
+  `a_homeserver_that_does_not_forget_holds_nothing_up`.
+- **Fixed by**: this entry's commit.

@@ -74,8 +74,10 @@ Why each line, from source:
   `http2_keep_alive_while_idle(true)` (`src/http_client/native.rs`
   L199–269, read 2027-01-01). A client passed to `http_client` sends
   none until you set the same three, and then a connection that died
-  with a network change hangs until a request times out. Over Tor or a
-  slow proxy the answer can take longer than 5 s.
+  with a network change hangs until a request times out. 5 s is too
+  short for an upload on a slow line: the ping waits behind up to a
+  whole flow-control window, and nothing else counts as read meanwhile
+  (seen in a test at 100 kB a second).
 - To blend in with other matrix-sdk clients, leave the rustls
   configuration, TLS provider and every other `http2_*` option at what
   matrix-sdk's default features produce, and never call

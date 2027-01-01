@@ -14,12 +14,13 @@ The bump is made ([D1172](../architecture.md#decision-records)). The
 rest of this page is the plan as it was written. Where the work came out
 otherwise:
 
-- **Pings** go out on every route, Tor too, and over Tor the answer may
-  take 30 s ([D1170](../architecture.md#decision-records)). They keep no
-  circuit in use: the client's pool closes an unused connection all the
-  same.
-- **Old databases are converted**, after a test showed that the copy is
-  encrypted ([D1171](../architecture.md#decision-records)).
+- **Pings** go out on every route, Tor too. The answer may take 30 s,
+  and 60 s over Tor, since the SDK's 5 s cut a slow upload
+  ([D1170](../architecture.md#decision-records)). They keep no circuit
+  in use: the client's pool closes an unused connection all the same.
+- **Old databases are not converted.** The copy is encrypted, as a test
+  showed, but the SDK's way of putting it in place can lose the database
+  ([D1171](../architecture.md#decision-records)).
 - **The identity reset** needed no change in the core. Its
   `check_answer` takes from the store whether the server took the keys,
   so neither answer of `auth` counts as done by itself.

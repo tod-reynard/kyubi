@@ -498,10 +498,16 @@ async fn leave(
         // The SDK has the homeserver forget a declined room before it
         // answers, and tries that for many minutes. By then the account is
         // out of the room, so that is the answer.
-        return tokio::select! {
-            left = leaving => left,
-            () = forgotten_late(&sdk_room) => Ok(()),
-        };
+        tokio::select! {
+            left = leaving => left?,
+            () = forgotten_late(&sdk_room) => {}
+        }
+        // The SDK takes the room off the direct chats only once the
+        // homeserver has forgotten it, and then drops the room.
+        if client.get_room(sdk_room.room_id()).is_some() && sdk_room.direct_targets_length() != 0 {
+            let _marked = tokio::time::timeout(FORGET_WAITS, sdk_room.set_is_direct(false)).await;
+        }
+        return Ok(());
     }
     send_leave(client, &sdk_room, reason).await?;
     // The account is out of the room by now, whatever fails below. The next

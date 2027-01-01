@@ -17,6 +17,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use kyubi_core::egress::Stage;
 use kyubi_core::network::{Environment, UrlParts};
@@ -162,14 +163,15 @@ fn pinned_user_agent_equals_the_sdk_source_literal() {
     assert_eq!(sdk_user_agent_literal(), SDK_DEFAULT_USER_AGENT);
 }
 
-/// D1170: the pings are the SDK's own, by its constants and the three
-/// options it sets, so a bump that changes them fails here.
+/// D1170: the pings go out when the SDK's own do, by its constant and the
+/// three options it sets. Kyubi waits longer than the SDK for the answer. A
+/// bump that changes either fails here.
 #[test]
 fn pinned_pings_equal_the_sdk_source_constants() {
     let source = sdk_http_client_source();
     for (name, pinned) in [
         ("INTERVAL", kyubi_net::pings::EVERY),
-        ("TIMEOUT", kyubi_net::pings::ANSWER_WITHIN),
+        ("TIMEOUT", Duration::from_secs(5)),
     ] {
         let constant = format!(
             "const HTTP2_KEEP_ALIVE_{name}: Duration = Duration::from_secs({});",

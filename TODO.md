@@ -5876,6 +5876,29 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       it. *Done* when step 5 of the plan is, or when Q1320 is answered
       with no.
 
+- [ ] Let databases from before matrix-sdk 0.21 shrink
+      ([D1171](docs/architecture.md#decision-records)). *Problem:* such
+      a file keeps its largest size for good, and the SDK's own
+      conversion can lose it. *Intended outcome:* `kyubi-sqlite` writes
+      it once more with `auto_vacuum = INCREMENTAL` through the same
+      steps as the move into encrypted databases (D630): the directory
+      locked, the copy read whole and compared, and the original
+      replaced with the core's `ReplacePermit`. The caches of events and
+      media first, since they grow and can be fetched again. *Done* when
+      a database 0.20.1 wrote shrinks after a deletion and keeps its
+      rows, and a stop at each step leaves one that opens.
+
+- [ ] Tell matrix-rust-sdk of two faults in 0.21.0 (both found
+      2027-01-01; the owner sends reports). (a) Its HTTP/2 pings wait 5
+      s for an answer, which cuts an upload on a line slower than about
+      200 kB a second, and the sync with it
+      ([D1170](docs/architecture.md#decision-records); `kyubi-net`'s
+      `a_slow_upload_is_not_cut` shows it). (b) Two conversions of one
+      database at once can put an empty file in its place
+      ([D1171](docs/architecture.md#decision-records); read in
+      `src/vacuum.rs`, not seen). *Done* when both are reported, or the
+      owner has said no.
+
 - [ ] Log in with a code on another device (Q64,
       [D1172](docs/architecture.md#decision-records)). *Problem:* a
       login through the browser happens on this computer, or its address
@@ -7296,10 +7319,10 @@ to a verified rule begins with the verus-specifier.
 - [x] Move to matrix-sdk 0.21 ([plan](docs/plans/matrix-sdk-0.21.md),
       [D1170 to D1172](docs/architecture.md#decision-records)), done
       2027-01-01. Kyubi sends the HTTP/2 pings a plain SDK client sends,
-      old databases are converted so that they can shrink, and the
-      workarounds the plan lists are gone, but for the empty page of a
-      thread, which 0.21 still gives. Q64 is answered; its login is an
-      item of its own. Evidence: the tests the records name.
+      new databases give deleted space back, and the workarounds the
+      plan lists are gone, but for the empty page of a thread, which
+      0.21 still gives. Q64 is answered; its login is an item of its
+      own. Evidence: the tests the records name.
 
 - [x] Decline an invitation through the SDK again (B753), done
       2027-01-01 with matrix-sdk 0.21. `account/membership.rs` calls

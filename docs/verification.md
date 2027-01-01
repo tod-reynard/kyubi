@@ -31903,11 +31903,12 @@ matrix-sdk-base, read in their source at 0.20.1 on 2026-12-22:
   `/forget`, and, when the client counts the room as a direct chat,
   writes `m.direct` without it (`Room::forget`). The actor waits for
   that `/forget` no longer than ten seconds after the store has the
-  account out of the room: by then it has left. (With 0.20.1 a fault in
-  the event cache followed the `/forget`, B753, and the actor sent these
-  requests itself.) A request the actor sends for `ThisRoomOnly`, or
-  with a reason (D463), is no `/forget`, and the room stays in
-  `m.direct`.
+  account out of the room: by then it has left. Where the homeserver did
+  not forget the room, the actor writes `m.direct` itself. (With 0.20.1
+  a fault in the event cache followed the `/forget`, B753, and the actor
+  sent these requests itself.) A request the actor sends for
+  `ThisRoomOnly`, or with a reason (D463), is no `/forget`, and the room
+  stays in `m.direct`.
 - After a request of its own the actor sets the room's state to left in
   the client's store, as the SDK does (`note_state`). Where that fails,
   the room stays as it is until the next sync, and that the sync brings

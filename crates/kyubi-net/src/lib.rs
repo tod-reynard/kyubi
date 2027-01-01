@@ -10,12 +10,12 @@
 //! client exists that the core did not allow. Its recipe mirrors the client
 //! matrix-sdk 0.21.0 builds for itself (`HttpSettings::make_client` in
 //! `src/http_client/native.rs`): the same User-Agent, TLS 1.2 at least, the
-//! same pings on a quiet HTTP/2 connection ([`pings`], D1170) and reqwest's
-//! defaults otherwise, so a homeserver sees a plain matrix-rust-sdk client
-//! (D23), but for the key exchange its TLS handshakes offer first
-//! ([`KeyExchange`], D720). Kyubi adds what D20 and the privacy design
-//! require: exactly one `.no_proxy()` for a direct route, so reqwest never
-//! reads a proxy from the environment or the OS, no `Referer`, and a
+//! pings of a quiet HTTP/2 connection at the same times ([`pings`], D1170)
+//! and reqwest's defaults otherwise, so a homeserver sees a plain
+//! matrix-rust-sdk client (D23), but for the key exchange its TLS handshakes
+//! offer first ([`KeyExchange`], D720). Kyubi adds what D20 and the privacy
+//! design require: exactly one `.no_proxy()` for a direct route, so reqwest
+//! never reads a proxy from the environment or the OS, no `Referer`, and a
 //! redirect policy that asks the core on every hop (EG-16 to EG-20).
 //!
 //! A Tor permit is carried out through the SOCKS server and slot
@@ -277,9 +277,10 @@ pub enum ClientError {
 /// (as matrix-sdk's own client does), sends no `Referer`, and uses rustls,
 /// the only TLS backend the workspace enables, with the key exchange order
 /// of [`ClientInputs::key_exchange`] (D720). On HTTP/2 it pings a quiet
-/// connection as matrix-sdk's own client does, and over Tor waits longer for
-/// the answer ([`pings`], D1170). No client-wide timeout is set: matrix-sdk applies each request's `RequestConfig::timeout` to a
-/// custom client itself (Q41).
+/// connection when matrix-sdk's own client does, and waits longer for the
+/// answer ([`pings`], D1170). No client-wide timeout is set: matrix-sdk
+/// applies each request's `RequestConfig::timeout` to a custom client itself
+/// (Q41).
 ///
 /// # Errors
 ///

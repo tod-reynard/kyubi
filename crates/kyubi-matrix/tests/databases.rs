@@ -260,23 +260,20 @@ fn vacuum_modes(files: &[PathBuf], key: &StoreKey, sql: &str) -> Vec<u8> {
     files.iter().map(mode).collect()
 }
 
-/// D1171: matrix-sdk 0.21 writes a database that an older one made once more,
-/// so that it can shrink. That copy takes the database's place, so it has to
-/// be encrypted and to hold everything.
+/// D1171: a database that an older matrix-sdk made stays the file it is, since
+/// the SDK's own way of writing it once more can lose it. New ones give back
+/// the space of what is deleted.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_older_database_learns_to_shrink_and_stays_encrypted() {
+async fn an_older_database_is_not_replaced_by_the_sdk() {
     let fixture = Fixture::new().await;
     let Fixture { key, dirs, .. } = &fixture;
     let mut before = None;
-    for start in ["first", "again", "once more"] {
+    for (start, mode) in [("new", 2), ("older", 0), ("older again", 0)] {
         let client = build_client(&fixture.spec())
             .await
             .expect("the client is built");
         restore(&client).await;
         if before.is_none() {
-            let value = b"a value".to_vec();
-            let set = client.state_store().set_custom_value(b"synthetic", value);
-            set.await.expect("the state store is written");
             make_room_keys(&client, 20).await;
             before = Some(held(&client).await);
         }
@@ -289,16 +286,8 @@ async fn an_older_database_learns_to_shrink_and_stays_encrypted() {
             .filter(|file| !file.ends_with("messages.sqlite3"))
             .collect();
         assert_eq!(files.len(), 4, "{start}");
-        assert_eq!(vacuum_modes(&files, key, ""), [2; 4], "{start}");
+        assert_eq!(vacuum_modes(&files, key, ""), [mode; 4], "{start}");
         assert!(!files.iter().any(|file| is_plain(file)), "{start}");
-        let copies = [&dirs.sdk, &dirs.cache]
-            .into_iter()
-            .flat_map(|dir| std::fs::read_dir(dir).expect("the directory is read"))
-            .filter(|entry| {
-                let name = entry.as_ref().expect("an entry").file_name();
-                name.to_string_lossy().contains("-vacuum")
-            });
-        assert_eq!(copies.count(), 0, "{start}");
         // As an older matrix-sdk made them.
         let older = "PRAGMA auto_vacuum = NONE; VACUUM";
         assert_eq!(vacuum_modes(&files, key, older), [0; 4], "{start}");
