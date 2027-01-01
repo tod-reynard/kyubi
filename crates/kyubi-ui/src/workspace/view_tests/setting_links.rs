@@ -84,7 +84,7 @@ fn a_link_to_nothing_known_does_nothing(cx: &mut TestAppContext) {
         cx.run_until_parked();
         let said = status(&workspace, cx).expect("the reason");
         assert!(said.starts_with("Refused: this version"), "{said}");
-        for word in ["no.such_setting", "garden", "require_tor"] {
+        for word in ["no.such_setting", "garden", "tor.required"] {
             assert!(!said.contains(word), "{said}");
         }
         let focused = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());

@@ -717,7 +717,7 @@ fn edit_settings(ctl: &Ctl) {
     assert_eq!(sealed.len(), 1, "only account 1's settings were written");
     let bytes = std::fs::read(&sealed[0]).expect("account 1's settings");
     let shown = String::from_utf8_lossy(&bytes);
-    assert!(!shown.contains("marker_tag") && !shown.contains("composer"));
+    assert!(!shown.contains("accounts.names") && !shown.contains("composer"));
 
     // A value its type accepts but the schema refuses reaches
     // `Settings::write` and comes back as its `WriteError`: the file is

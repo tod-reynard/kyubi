@@ -227,7 +227,7 @@ fn nothing_but_a_key_names_a_setting() {
         "kyubi://settings/network.tor.required?value=false",
         "kyubi://settings/network.tor.required/false",
         "kyubi://settings/../accounts",
-        "kyubi://settings/network%2erequire_tor",
+        "kyubi://settings/network%2etor.required",
         "kyubi://action/quit",
     ] {
         assert_eq!(read(text), Some(Opens::Unknown), "{text}");

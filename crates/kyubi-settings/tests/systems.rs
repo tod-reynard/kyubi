@@ -395,7 +395,7 @@ fn an_edit_goes_to_the_block_beside_an_accounts_text() {
         let file = settings
             .file(&FileId::Account(ACCT.to_owned()))
             .expect("known");
-        assert!(!file.text.contains("marker_tag"), "{}", file.text);
+        assert!(!file.text.contains("accounts.names"), "{}", file.text);
         SYSTEMS.map(|system| {
             let name = match system {
                 System::Linux => "os=linux",

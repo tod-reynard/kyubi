@@ -1784,7 +1784,7 @@ All three formats accept both styles, and they may be mixed in one file:
 ```jsonc
 {
   "privacy.activity.read_receipts": "private",
-  "privacy": { "typing": { "send": false } }
+  "privacy": { "activity": { "typing_notices": false } }
 }
 ```
 

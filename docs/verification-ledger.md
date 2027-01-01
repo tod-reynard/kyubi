@@ -89277,3 +89277,47 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   number to `room_badge`.
 
 - **Notes**: none.
+
+### 2027-01-01, App links with the settings' new names, verified
+
+- **Component and properties**: the links that open Kyubi (`app_link`),
+  its worked examples only. No contract changed: the setting in two
+  examples is called `appearance.colours.theme` now (D1191). The rest of
+  `kyubi-core` changed in comments and in the names of settings it hands
+  to the shell.
+
+- **Kind**: core.
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, its `vstd`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, in Claude Code, for both the
+  examples and their proofs.
+
+- **Size**: 8 more code points in `spec_key_codes`; no exec line.
+
+- **Effort**: one run of all of `kyubi-core`, without errors at the
+  first try, 16 min 24 s on 4 cores.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: unchanged.
+
+- **Mutants**: none planned, as no contract changed.
+
+- **Second check**: unchanged
+  (`crates/kyubi-matrix/tests/app_links.rs`).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. A `seq!` of 24 elements was split
+  in two before the run, as the module does elsewhere.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none, as no contract changed.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing new.
+
+- **Notes**: none.

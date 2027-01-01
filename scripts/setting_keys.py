@@ -37,6 +37,7 @@ LEFT_ALONE = (
     LIST,
     "scripts/setting_keys.py",
     "crates/kyubi-feature-api/tests/it/renamed.rs",
+    "crates/kyubi-settings/tests/former_keys.rs",
     # `key_pool.enabled` is a log event there.
     "crates/kyubi-matrix/src/log_events.rs",
     "docs/audits/",

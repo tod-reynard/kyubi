@@ -349,7 +349,7 @@ proptest! {
         identifying.dedup();
         if identifying.len() == all {
             prop_assert!(
-                !held.text.contains("marker_tag") && !held.text.contains("device_name"),
+                !held.text.contains("accounts.names") && !held.text.contains("\"names\""),
                 "{}", held.text
             );
         }
@@ -613,7 +613,7 @@ fn an_unusable_identifying_value_is_kept_and_still_refused() {
     let Held::Text(held) = vault.read(ACCT) else {
         panic!("the file moved");
     };
-    assert!(!held.text.contains("device_name") && !held.text.contains("ME"));
+    assert!(!held.text.contains("names.device") && !held.text.contains("ME"));
     let kept: Vec<_> = held.kept.values().flat_map(|v| v.values()).collect();
     assert_eq!(kept, [&json!(5), &json!("ME")]);
     let file = settings

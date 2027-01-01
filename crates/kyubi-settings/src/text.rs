@@ -553,7 +553,8 @@ impl Settings {
                 return Ok(out);
             }
         };
-        for found in &read.diagnostics {
+        // A value under a former key counts.
+        for found in read.diagnostics.iter().filter(|d| d.code != "renamed") {
             let list = if found.severity == Severity::Error {
                 &mut out.mistakes
             } else {

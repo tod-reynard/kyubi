@@ -368,7 +368,12 @@ fn the_schema_beside_a_text_offers_only_what_it_may_hold() {
     for of in [TextOf::Account, TextOf::Room, TextOf::Space] {
         let schema = schema_beside(&registry, of).expect("a schema");
         assert!(schema.contains("writing.composer.markdown"));
-        for out in ["marker_tag", "device_name", "settings_parent", "\"rooms\""] {
+        for out in [
+            "accounts.names",
+            "\"names\"",
+            "settings_parent",
+            "\"rooms\"",
+        ] {
             assert!(!schema.contains(out), "{out}");
         }
     }

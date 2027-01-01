@@ -18740,3 +18740,37 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none in kyubi; fixed upstream in `zbus` 5.19.3
   and 6.12.0 and in `zgvariant` 2.1.0.
 - **Fixed by**: this entry's commit: the releases above.
+
+### B1550. 2027-01-01, an account's tag or device name saved under its old key cannot be changed or reset
+
+- **Found by**: the `shell-reviewer`, before the keys of D1191 landed.
+- **Where**: `kyubi_settings::accounts::SealedText::keep`, unverified
+  shell.
+- **What goes wrong**: the values kept beside an account's text are
+  changed by the setting's key as it is now. One sealed earlier is there
+  under its former key, so a change gives the setting twice, which
+  counts as unread, and a reset leaves the old value in force.
+- **Since**: never on `master`; the first version of D1191.
+- **Would have caught it first**: a property test over every row of
+  `RENAMED` and every place a value can be (file, sealed text, beside
+  it, a condition block), that a change gives the new value and a reset
+  the default.
+- **Regression test**:
+  `a_former_key_beside_an_accounts_text_is_changed_and_reset`.
+- **Fixed by**: this entry's commit.
+
+### B1551. 2027-01-01, five tests that a secret stays out of a file look for a word that is never there
+
+- **Found by**: the `shell-reviewer`, before the keys of D1191 landed.
+- **Where**: `crates/kyubi-settings/tests/` (`text.rs`, `accounts.rs`,
+  `systems.rs`) and `crates/kyubi-e2e/tests/gui.rs`.
+- **What goes wrong**: they assert that a text does not hold
+  `marker_tag` or `device_name`. The settings are called
+  `accounts.names.tag` and `accounts.names.device` now, so the
+  assertions hold whatever the text says.
+- **Since**: never on `master`; the first version of D1191.
+- **Would have caught it first**: a mutation run over the code that
+  keeps such values apart, or taking the words these tests look for from
+  the registry (`identifies`) in place of writing them out.
+- **Regression test**: the same tests, with the names as they are now.
+- **Fixed by**: this entry's commit.

@@ -23,6 +23,8 @@ mod convert;
 mod derive;
 #[path = "../examples.rs"]
 mod examples;
+#[path = "../former_keys.rs"]
+mod former_keys;
 #[path = "../keymap.rs"]
 mod keymap;
 #[path = "../look.rs"]
