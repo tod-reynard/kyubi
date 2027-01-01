@@ -54600,29 +54600,34 @@ slider, and a typed text read as a whole number.
 **Properties.**
 
 - MC-1. A typed number stays as it is within its range, and becomes the
-  end it is beyond. Second statement: the last clause of `kept_within`.
+  end it is beyond. Second statement: the literal clauses of
+  `kept_within`.
 - MC-2. The scale has a mark at every number below 20, every 5 up to
   100, every 25 up to 500, every 100 up to 2,000 and every 500 from
   there. Second statement: the values of MC-3.
 - MC-3. One press goes to the next mark above or below, or to the end if
   that comes first. It moves unless the number is at that end, by no
-  more than one step. From a mark, − takes back what + did. Second
-  statements: the literal clauses of `stepped`,
+  more than one step. From a mark, − takes back what + did. A number
+  outside its range counts as the end it is beyond. Second statements:
+  the literal clauses of `stepped`,
   `lemma_mc3_a_press_can_be_taken_back` and
   `lemma_mc3_presses_in_values`.
 - MC-4. The ends of a slider are the least and the greatest number, also
   where they are no marks; every other place is a mark or the least
   number. Further along is never less. Half of a curved slider is a
-  quarter of the way, so that small limits have room. Second statements:
-  the literal clauses of `number_at`, `lemma_mc4_further_is_no_less` and
+  quarter of the way, so that small limits have room. A number's own
+  place is the first one that stands for it, or for one beyond it where
+  none does. Second statements: the literal clauses of `number_at` and
+  `place_of`, `lemma_mc4_further_is_no_less`,
+  `lemma_mc4_the_knob_is_at_its_number` and
   `lemma_mc4_places_in_values`.
 
 No function has a precondition. Where the least number is above the
 greatest one, each answers the least.
 
-**Not proved.** Where the knob of a slider is drawn for a number: the
-shell inverts MC-4 for that, and the test of the slider checks that a
-press on a place gives the number of that place.
+**Not proved.** From pixels to thousandths and back (EX-1). A slider
+says fewer numbers than a field takes: with 20,000 people at its end no
+place stands for 17.
 
 ### 184. A message on one line
 

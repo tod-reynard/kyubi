@@ -89299,22 +89299,23 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Effort**: one session. Two runs: the first ended with one resource
   limit, at `mark % step == 0` after nonlinear arithmetic, which
   `lemma_mod_multiples_basic` settles; the second proved all 24
-  functions. The file needs nothing of the crate but `vstd`, so `verus`
-  checks it by itself in seconds, against five and a half minutes in the
-  crate.
+  functions. After the review one more run failed, at the lemma of (3),
+  for a fact about the end; then 27 went through. The file needs nothing
+  of the crate but `vstd`, so `verus` checks it by itself in seconds,
+  against five and a half minutes in the crate.
 
 - **Exec bugs a failed proof exposed**: none.
 
 - **Second statements**: as section 215 lists them.
 
-- **Mutants**: eleven run, all rejected. Slips: a number at the greatest
-  value becomes the least; the step at 20; + goes to the mark it is at;
-  − takes the step at the number and not at the one below; a slider
-  forgets the least number; curved and straight are swapped. Misreadings
-  in body and specification: − takes the step at the number; + adds a
-  step without going to a mark; curved and straight are swapped; 2,000
-  has the lower step; the slider's end is a mark and not the greatest
-  number.
+- **Mutants**: thirteen run, all rejected. Slips: the knob one place too
+  far on either side; a number at the greatest value becomes the least;
+  the step at 20; + goes to the mark it is at; − takes the step at the
+  number and not at the one below; a slider forgets the least number;
+  curved and straight are swapped. Misreadings in body and
+  specification: − takes the step at the number; + adds a step without
+  going to a mark; curved and straight are swapped; 2,000 has the lower
+  step; the slider's end is a mark and not the greatest number.
 
 - **Second check**: partial; the view tests of the controls. An
   independent property test is in [TODO.md](../TODO.md).
@@ -89325,10 +89326,22 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none.
 
-- **Spec review**: AUDITPLACEHOLDER
+- **Spec review**: the verus-auditor, the same day, after the first
+  proof. It found no wrong rule for the ranges in use, and:
+  1. The shell worked out where a slider's knob is, by a rule that did
+     not fit MC-4: a press on the knob lowered the number at about half
+     of all marks. `place_of` and its lemma do it now, and a press on
+     the knob places nothing.
+  2. With the least number above the greatest, `kept_within` answered
+     the greatest at times, against the text. It answers the least.
+  3. That − takes back what + did was proved only for whole steps. It
+     holds up to the end, and is proved so.
+  4. The shell read "1,5" as 15 and took any unit. It refuses both now.
+  5. Nothing said what a number outside its range becomes. MC-3 does.
 
 - **Upgrade breakage**: none yet.
 
-- **Left unverified**: where the knob is drawn for a number (EX-1).
+- **Left unverified**: pixels to thousandths of a slider and back
+  (EX-1).
 
 - **Notes**: none.

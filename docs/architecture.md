@@ -21480,8 +21480,9 @@ node.
   the end of the slider is the most. Each group has a button that puts
   its numbers back: the limits to the settings, the forces to Kyubi's
   own.
-- **The map follows while a slider is dragged**, but is made again only
-  150 ms after the last change, since that reads every room.
+- **The map follows while a slider is dragged.** For a limit it is made
+  again at most every 150 ms then, since that goes through every room
+  and person. Taking hold of the knob changes nothing.
 - **Panning**: the middle mouse button, or `shift` with the left one,
   drags the map also where a node is. `shift` with an arrow does it from
   the keyboard.
@@ -21494,9 +21495,12 @@ node.
   bar says why.
 
 Proposed: the ranges (people per room 0 to 5,000, in all 0 to 20,000,
-forces 20% to 300%, pull to the middle 0% to 600%), a press that waits
-400 ms and then goes on every 60 ms, and the keys `space g r` and
-`space g p`.
+forces 20% to 300%, pull to the middle 0% to 600%, length of links 40%
+to 240%, space between nodes 0 to 20 px), the scale and the curve of the
+limits' sliders
+([component 215](verification.md#215-the-numbers-of-the-maps-controls)),
+a press that waits 400 ms and then goes on every 60 ms, and the keys
+`space g r` and `space g p`.
 
 Considered and not taken: a switch that turns dragging of nodes off. It
 is one more state to forget; a modifier says what it does while it is

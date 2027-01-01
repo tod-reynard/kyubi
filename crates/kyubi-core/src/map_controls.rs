@@ -12,7 +12,8 @@
 //! - [`kept_within`]: a typed number, between the two;
 //! - [`step_at`]: how far apart the marks of the scale are at a number;
 //! - [`stepped`]: the number after one press of − or +;
-//! - [`number_at`]: the number at a place of the slider.
+//! - [`number_at`]: the number at a place of the slider;
+//! - [`place_of`]: where on the slider a number is.
 #[cfg(verus_only)]
 use vstd::arithmetic::div_mod::lemma_mod_multiples_basic;
 use vstd::prelude::*;
@@ -25,7 +26,7 @@ pub const WHOLE: u32 = 1000;
 /// MC-1. `n`, or the end it is beyond. `least` counts first, where the two are
 /// the wrong way round.
 pub open spec fn spec_kept_within(n: int, least: u32, most: u32) -> u32 {
-    if n < least {
+    if n < least || most < least {
         least
     } else if n > most {
         most
@@ -99,8 +100,9 @@ pub fn kept_within(n: u32, least: u32, most: u32) -> (kept: u32)
         kept == spec_kept_within(n as int, least, most),
         least <= most ==> least <= kept <= most,
         least <= n <= most ==> kept == n,
+        most < least ==> kept == least,
 {
-    if n < least {
+    if n < least || most < least {
         least
     } else if n > most {
         most
@@ -150,7 +152,7 @@ pub fn stepped(now: u32, least: u32, most: u32, up: bool) -> (next: u32)
         }
         let next = (n as u64 / step as u64 + 1) * step as u64;
         if next > most as u64 {
-            if next < least as u64 {
+            if most < least {
                 least
             } else {
                 most
@@ -202,6 +204,36 @@ pub fn number_at(place: u32, least: u32, most: u32, curved: bool) -> (number: u3
         }
         kept_within((raw / step) * step, least, most)
     }
+}
+
+/// MC-4. Where on a slider `n` is: the first place that stands for it. A number
+/// that no place stands for is at the first place beyond it.
+pub fn place_of(n: u32, least: u32, most: u32, curved: bool) -> (place: u32)
+    ensures
+        place <= WHOLE,
+        n <= least || most <= least ==> place == 0,
+        least < most <= n ==> spec_number_at(place, least, most, curved) == most,
+        least <= n <= most ==> n <= spec_number_at(place, least, most, curved),
+        forall|p: u32|
+            p < place ==> (#[trigger] spec_number_at(p, least, most, curved)) < spec_kept_within(
+                n as int,
+                least,
+                most,
+            ),
+{
+    let n = kept_within(n, least, most);
+    let mut place: u32 = 0;
+    while place < WHOLE && number_at(place, least, most, curved) < n
+        invariant
+            place <= WHOLE,
+            n == spec_kept_within(n as int, least, most),
+            n == least ==> place == 0,
+            forall|p: u32| p < place ==> (#[trigger] spec_number_at(p, least, most, curved)) < n,
+        decreases WHOLE - place,
+    {
+        place += 1;
+    }
+    place
 }
 
 /// The mark at or below `n`: it is one, and less than a step away.
@@ -290,8 +322,8 @@ pub proof fn lemma_mc3_presses_in_values()
 pub proof fn lemma_mc3_a_press_can_be_taken_back(now: u32, least: u32, most: u32)
     requires
         least <= now,
+        now < most,
         spec_marked(now as int),
-        now + spec_step_at(now as int) <= most,
     ensures
         spec_stepped(spec_stepped(now, least, most, true), least, most, false) == now,
 {
@@ -303,11 +335,12 @@ pub proof fn lemma_mc3_a_press_can_be_taken_back(now: u32, least: u32, most: u32
             step > 0,
     ;
     assert((n / step + 1) * step == (n / step) * step + step) by (nonlinear_arith);
-    let next = n + step;
-    assert(spec_step_at(next - 1) == step);
+    let next = spec_stepped(now, least, most, true) as int;
+    assert(n < next <= n + step);
+    lemma_last_mark(next - 1);
     assert((next - 1) / step == n / step) by (nonlinear_arith)
         requires
-            next == n + step,
+            n < next <= n + step,
             n % step == 0,
             step > 0,
     ;
@@ -350,6 +383,31 @@ pub proof fn lemma_mc4_further_is_no_less(a: u32, b: u32, least: u32, most: u32,
         let span = (most - least) as int;
         lemma_part_of_the_way(a as int, span, curved);
         lemma_last_mark(least + span * spec_share(a as int, curved) / 1_000_000);
+    }
+}
+
+/// MC-4. A press on the knob of a number that a place stands for leaves the
+/// number as it is.
+pub proof fn lemma_mc4_the_knob_is_at_its_number(
+    n: u32,
+    place: u32,
+    some: u32,
+    least: u32,
+    most: u32,
+    curved: bool,
+)
+    requires
+        least <= most,
+        // `place` is what `place_of` gives.
+        place <= WHOLE,
+        n <= spec_number_at(place, least, most, curved),
+        forall|p: u32| p < place ==> (#[trigger] spec_number_at(p, least, most, curved)) < n,
+        spec_number_at(some, least, most, curved) == n,
+    ensures
+        spec_number_at(place, least, most, curved) == n,
+{
+    if some >= place {
+        lemma_mc4_further_is_no_less(place, some, least, most, curved);
     }
 }
 

@@ -24,8 +24,9 @@ use crate::theme::{FOCUS, RADIUS_CONTROL, Tokens, scaled};
 /// How wide the thumb is, in design pixels.
 const THUMB: f32 = 8.;
 
-/// Which slider of a view the mouse holds, by its accessibility ID.
-pub(super) type Held = Rc<RefCell<Option<String>>>;
+/// Which slider of a view the mouse holds, by its accessibility ID, and how far
+/// from the thumb's middle.
+pub(super) type Held = Rc<RefCell<Option<(String, Pixels)>>>;
 
 /// What is done with a place, in thousandths of the track.
 type Placed = Rc<dyn Fn(u32, &mut Window, &mut App)>;
@@ -42,8 +43,8 @@ pub(super) struct Slider {
     pub(super) label: SharedString,
     /// The number it stands at, its least and its greatest.
     pub(super) numbers: [u32; 3],
-    /// How far along its track the thumb is, from 0 to 1.
-    pub(super) share: f32,
+    /// Where the thumb is, in thousandths of the track.
+    pub(super) place: u32,
     /// The number in words, with its unit.
     pub(super) value: SharedString,
     /// Whether the keys move it.
@@ -70,15 +71,26 @@ fn place_at(x: Pixels, bounds: Bounds<Pixels>, thumb: Pixels) -> u32 {
     place
 }
 
+/// The place of the thumb's middle for `place`: the other way round.
+fn middle_of(place: u32, bounds: Bounds<Pixels>, thumb: Pixels) -> Pixels {
+    let way = (bounds.size.width - thumb).max(px(1.));
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "at most a thousand, and only where a thumb is drawn"
+    )]
+    let share = place.min(WHOLE) as f32 / WHOLE as f32;
+    bounds.left() + thumb * 0.5 + way * share
+}
+
 /// Paints the track, full up to the thumb, and the thumb.
-fn paint(bounds: Bounds<Pixels>, share: f32, t: [Hsla; 4], window: &mut Window) {
+fn paint(bounds: Bounds<Pixels>, place: u32, t: [Hsla; 4], window: &mut Window) {
     let [full, rest, ink, edge] = t;
     let rem = window.rem_size();
     let (thumb, thick) = (
         scaled(THUMB).to_pixels(rem),
         scaled(5.).to_pixels(rem).max(px(2.)),
     );
-    let left = bounds.left() + (bounds.size.width - thumb) * share;
+    let left = middle_of(place, bounds, thumb) - thumb * 0.5;
     let top = bounds.center().y - thick * 0.5;
     let bar = |from: Pixels, to: Pixels| {
         Bounds::new(point(from, top), size((to - from).max(px(0.)), thick))
@@ -101,7 +113,7 @@ pub(super) fn slider(slider: Slider, t: &Tokens) -> Stateful<gpui::Div> {
         id,
         label,
         numbers: [now, least, most],
-        share,
+        place,
         value,
         keyed,
         held,
@@ -114,9 +126,10 @@ pub(super) fn slider(slider: Slider, t: &Tokens) -> Stateful<gpui::Div> {
     let painted = canvas(
         |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
         move |bounds, hitbox, window, _| {
-            paint(bounds, share, colours, window);
+            paint(bounds, place, colours, window);
             let thumb = scaled(THUMB).to_pixels(window.rem_size());
-            let (down, name, place) = (Rc::clone(&held), own.clone(), Rc::clone(&placed));
+            let (down, name, press) = (Rc::clone(&held), own.clone(), Rc::clone(&placed));
+            let middle = middle_of(place, bounds, thumb);
             let up = Rc::clone(&held);
             window.on_mouse_event(move |_: &MouseUpEvent, phase, _, _| {
                 if phase.capture() {
@@ -126,16 +139,23 @@ pub(super) fn slider(slider: Slider, t: &Tokens) -> Stateful<gpui::Div> {
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                 if phase.bubble() && event.button == MouseButton::Left && hitbox.is_hovered(window)
                 {
-                    *down.borrow_mut() = Some(name.clone());
-                    place(place_at(event.position.x, bounds, thumb), window, cx);
+                    // Taking hold of the thumb moves nothing.
+                    let off = event.position.x - middle;
+                    let on_thumb = off.abs() <= thumb * 0.5;
+                    let off = if on_thumb { off } else { px(0.) };
+                    *down.borrow_mut() = Some((name.clone(), off));
+                    if !on_thumb {
+                        press(place_at(event.position.x, bounds, thumb), window, cx);
+                    }
                 }
             });
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                if !phase.capture() || held.borrow().as_ref() != Some(&own) {
-                    return;
-                }
+                let off = match held.borrow().as_ref() {
+                    Some((id, off)) if *id == own && phase.capture() => *off,
+                    _ => return,
+                };
                 if event.pressed_button == Some(MouseButton::Left) {
-                    placed(place_at(event.position.x, bounds, thumb), window, cx);
+                    placed(place_at(event.position.x - off, bounds, thumb), window, cx);
                 } else {
                     // Let go where no window heard of it.
                     *held.borrow_mut() = None;

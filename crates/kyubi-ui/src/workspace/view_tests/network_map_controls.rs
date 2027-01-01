@@ -190,6 +190,47 @@ fn a_slider_is_dragged_from_end_to_end(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn taking_hold_of_a_slider_changes_nothing(cx: &mut TestAppContext) {
+    let (ws, cx) = controls(cx);
+    for (what, end) in [
+        (NumberArg::RepelForce, "force.repel"),
+        (NumberArg::PeopleTotal, "cap.total"),
+    ] {
+        for to in [150, 75, 40] {
+            cx.dispatch_action(SetNumber { number: what, to });
+            cx.run_until_parked();
+            let track = place(&format!("{end}.slider"), cx);
+            // The thumb is where its number is: find it by its effect.
+            let (least, most) = match what {
+                NumberArg::RepelForce => (20, 300),
+                _ => (0, 20_000),
+            };
+            let curved = what == NumberArg::PeopleTotal;
+            let at = kyubi_core::map_controls::place_of(to, least, most, curved);
+            let share = f32::from(u16::try_from(at).expect("small")) / 1000.;
+            let thumb = px(8.);
+            let inner = track.size.width - px(4.) - thumb;
+            let x = track.left() + px(2.) + thumb * 0.5 + inner * share;
+            press(point(x, track.center().y), cx);
+            assert_eq!(number(&ws, what, cx), to, "{what:?}");
+        }
+    }
+}
+
+#[gpui::test]
+fn what_is_typed_gives_way_to_a_press(cx: &mut TestAppContext) {
+    let (ws, cx) = controls(cx);
+    cx.dispatch_action(EditNumber {
+        number: Some(NumberArg::PeopleTotal),
+    });
+    cx.run_until_parked();
+    cx.simulate_input("200");
+    let more = place("cap.total.inc", cx);
+    press(more.center(), cx);
+    assert_eq!(number(&ws, NumberArg::PeopleTotal, cx), 225);
+}
+
+#[gpui::test]
 fn nothing_moves_when_a_limit_is_at_its_end(cx: &mut TestAppContext) {
     let (_ws, cx) = controls(cx);
     let ends = [

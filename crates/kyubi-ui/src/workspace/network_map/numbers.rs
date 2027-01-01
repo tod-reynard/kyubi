@@ -23,7 +23,7 @@ use gpui::{
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::PanelId;
-use kyubi_core::map_controls::{kept_within, number_at, stepped};
+use kyubi_core::map_controls::{kept_within, number_at, place_of, stepped};
 use kyubi_core::navigator::Step;
 
 use super::actions::{
@@ -127,18 +127,28 @@ impl NumberArg {
     }
 }
 
-/// The number that `text` is, with its unit or without.
-fn read(text: &str) -> Option<u32> {
-    let text = text.trim().trim_end_matches('%').trim_end_matches("px");
-    let digits: String = text
-        .chars()
-        .filter(|c| !c.is_whitespace() && *c != ',')
-        .collect();
-    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
+/// The number that `text` is, with its unit or without. Its thousands may be
+/// apart, by a comma or a space.
+fn read(text: &str, unit: Unit) -> Option<u32> {
+    let text = text.trim();
+    let text = match unit {
+        Unit::People => Some(text),
+        Unit::Percent => text.strip_suffix('%'),
+        Unit::Pixels => text.strip_suffix("px"),
+    }
+    .unwrap_or(text)
+    .trim_end();
+    let groups: Vec<&str> = text.split([',', ' ']).collect();
+    let all_digits = groups
+        .iter()
+        .all(|group| !group.is_empty() && group.chars().all(|c| c.is_ascii_digit()));
+    let thousands = groups.first().is_some_and(|first| first.len() <= 3)
+        && groups.iter().skip(1).all(|group| group.len() == 3);
+    if !all_digits || (groups.len() > 1 && !thousands) {
         return None;
     }
     // More digits than fit are more than any number here may be.
-    Some(digits.parse().unwrap_or(u32::MAX))
+    Some(groups.concat().parse().unwrap_or(u32::MAX))
 }
 
 /// `to` percent of `usual`.
@@ -198,10 +208,12 @@ impl NumbersUi {
 
 /// Registers the handlers of the numbers' actions.
 pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Workspace>) -> E {
-    root.on_action(cx.listener(|this, a: &SetNumber, _, cx| {
+    root.on_action(cx.listener(|this, a: &SetNumber, window, cx| {
+        this.apply_map_number(false, window, cx);
         this.set_map_number(a.number, a.to, cx);
     }))
-    .on_action(cx.listener(|this, a: &StepNumber, _, cx| {
+    .on_action(cx.listener(|this, a: &StepNumber, window, cx| {
+        this.apply_map_number(false, window, cx);
         if let Some(number) = a.number.or(this.network_map.numbers.at) {
             this.step_map_number(number, a.by, cx);
         }
@@ -232,10 +244,12 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
             this.reset_map_numbers(&[number], cx);
         }
     }))
-    .on_action(cx.listener(|this, _: &ResetLimits, _, cx| {
+    .on_action(cx.listener(|this, _: &ResetLimits, window, cx| {
+        this.apply_map_number(false, window, cx);
         this.reset_map_numbers(&NumberArg::LIMITS, cx);
     }))
-    .on_action(cx.listener(|this, _: &ResetForces, _, cx| {
+    .on_action(cx.listener(|this, _: &ResetForces, window, cx| {
+        this.apply_map_number(false, window, cx);
         this.reset_map_numbers(&NumberArg::FORCES, cx);
     }))
 }
@@ -428,7 +442,7 @@ impl Workspace {
         else {
             return;
         };
-        let typed = read(&typing.input.read(cx).value());
+        let typed = read(&typing.input.read(cx).value(), number.facts().unit);
         if let Some(to) = typed {
             self.set_map_number(number, to, cx);
         } else if asked {
@@ -469,9 +483,10 @@ impl Workspace {
         &mut self,
         number: NumberArg,
         by: i32,
-        window: &Window,
-        cx: &Context<'_, Self>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
     ) {
+        self.apply_map_number(false, window, cx);
         self.network_map.numbers.went_on.set(false);
         let steps = cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(HOLD_WAIT).await;
@@ -590,11 +605,6 @@ impl Workspace {
             curved,
             ..
         } = facts;
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "at most 20,000, and only where a thumb is drawn"
-        )]
-        let straight = (now.saturating_sub(least) as f32 / (most - least) as f32).clamp(0., 1.);
         let act = move |action: Box<dyn Action>, window: &mut Window, cx: &mut App| {
             window.dispatch_action(Box::new(ActivatePanel { panel: p }), cx);
             window.dispatch_action(action, cx);
@@ -604,7 +614,7 @@ impl Workspace {
                 id: format!("{id}.slider"),
                 label: facts.title.into(),
                 numbers: [now, least, most],
-                share: if curved { straight.sqrt() } else { straight },
+                place: place_of(now, least, most, curved),
                 value: number.text(now).into(),
                 keyed,
                 held: Rc::clone(&self.network_map.numbers.held),
@@ -741,8 +751,9 @@ impl Workspace {
                 }),
             )
             // Before the click, which has the last word on the event.
-            .capture_any_mouse_up(cx.listener(|this, _, _, _| {
-                this.network_map.numbers.holding = None;
+            .capture_any_mouse_up(cx.listener(move |this, _, _, _| {
+                let own = |held: &mut (_, _)| held.0 == (number, by);
+                let _stopped = this.network_map.numbers.holding.take_if(own);
             }))
             .on_mouse_up_out(
                 MouseButton::Left,
@@ -771,26 +782,32 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{NumberArg, read};
+    use super::{NumberArg, Unit, read};
 
     #[test]
     fn a_typed_number_may_have_its_unit_and_separators() {
-        for (text, number) in [
-            ("50", Some(50)),
-            (" 1,500 ", Some(1500)),
-            ("120%", Some(120)),
-            ("120 %", Some(120)),
-            ("8 px", Some(8)),
-            ("99999999999", Some(u32::MAX)),
-            ("", None),
-            ("-5", None),
-            ("1.5", None),
-            ("many", None),
+        for (text, unit, number) in [
+            ("50", Unit::People, Some(50)),
+            (" 1,500 ", Unit::People, Some(1500)),
+            ("12 000", Unit::People, Some(12_000)),
+            ("120%", Unit::Percent, Some(120)),
+            ("120 %", Unit::Percent, Some(120)),
+            ("8 px", Unit::Pixels, Some(8)),
+            ("99999999999", Unit::People, Some(u32::MAX)),
+            ("", Unit::People, None),
+            ("-5", Unit::People, None),
+            ("1.5", Unit::People, None),
+            ("1,5", Unit::People, None),
+            ("1 5", Unit::People, None),
+            ("1000,000", Unit::People, None),
+            ("50%", Unit::People, None),
+            ("8 px", Unit::Percent, None),
+            ("many", Unit::People, None),
         ] {
-            assert_eq!(read(text), number, "{text}");
+            assert_eq!(read(text, unit), number, "{text}");
         }
         for number in NumberArg::ALL {
-            assert_eq!(read(&number.text(40)), Some(40));
+            assert_eq!(read(&number.text(40), number.facts().unit), Some(40));
         }
     }
 }
