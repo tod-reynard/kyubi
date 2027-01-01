@@ -569,6 +569,8 @@ pub mod switcher;
 
 pub mod sync_restart;
 
+pub mod system_looks;
+
 pub mod tasks;
 
 pub mod tab_row;

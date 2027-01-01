@@ -191,6 +191,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [189. Sharing a space's history ahead](#189-sharing-a-spaces-history-ahead)
   - [191. Letting go of old messages](#191-letting-go-of-old-messages)
   - [192. Which account keeps a shared room](#192-which-account-keeps-a-shared-room)
+  - [201. What the system says of looks](#201-what-the-system-says-of-looks)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -367,6 +368,7 @@ attempt, successful or not, is recorded in
 | 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
+| 201 | What the system says of looks | `kyubi-core::system_looks` | OW-1 to OW-8 | A setting that follows the system holds exactly where the system says yes, and one that is on or off decides alone; less transparency that was asked for in Kyubi is not got round by an effect of the user's own, and refused it is as if the system allowed it; the zoom times the system's text size stays from 50 to 300 percent; the first font of a list that is installed is taken; of a theme's `[platform.*]` tables exactly those for this desktop count, the narrower one first; and a colour of the system's is taken as it is, only where there is one, the setting allows it and it is of no contrast theme that was left out ([D1220, D1221](architecture.md#decision-records)); specified and proved 2027-01-01 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -57185,6 +57187,76 @@ pub fn together(own: Cover, keeper: Cover, until_ms: u64, cut_ms: u64) -> Cover;
   account that fetches for itself.
 
 **Effort.** The ledger entry gives it.
+
+### 201. What the system says of looks
+
+([D1220, D1221](architecture.md#decision-records),
+[the plan](plans/native-platform-looks.md)). The system has wishes of
+the user's that Kyubi follows unless it is told otherwise, and colours
+that a theme may ask for. It is `kyubi-core::system_looks`.
+
+**Status.** Specified and proved 2027-01-01.
+
+*Sketch:*
+
+```rust
+pub fn follows(setting: Follow, says: Says) -> (r: bool);
+pub fn transparency(less: Follow, os: Transparency) -> (r: Seen);
+pub fn drawn_size(zoom: u32, text: u32, follow: bool) -> (r: u32);
+pub fn bars_show(setting: ScrollBars, system: BarsShow) -> (r: BarsShow);
+pub fn first_there(there: &[bool]) -> (r: Option<usize>);
+pub fn tables_for(desktop: Desktop) -> (r: Vec<PlatformTable>);
+pub fn takes(setting: SystemColours, contrast_theme: bool, given: Option<SystemColour>) -> (r: Option<Rgb>);
+```
+
+**The caller** is `kyubi-ui` (`os_window.rs` and `theme/`), which the
+application hands the system's answers.
+
+- It asks `follows` for less motion and for cues without colour, and
+  tells GPUI the first.
+- It hands `transparency`'s answer to `see_through::window_effect` and
+  `see_through::overlays` (TW-1, TW-16). Where `own_counts` is false it
+  says there that neither the effect nor the opacity is the user's own.
+- It draws the window's text at `drawn_size`. The zoom actions still
+  change `appearance.zoom` alone (ZM-1 to ZM-6).
+- It reads a theme with `tables_for`'s tables laid over it in their
+  order, each value from the first that has it (TV-5), before the chain
+  of themes is followed (TV-2).
+- It asks `takes` for each `system(<role>)` that a theme names. What a
+  theme then shows is made readable by TV-8, but for the colours of a
+  contrast theme.
+
+**Properties.**
+
+- OW-1. Following. On is yes and off is no whatever the system says.
+  Following it, the answer is yes exactly where the system says yes, and
+  so no where it can't say. Second statement: the literal clauses of
+  `follows`.
+- OW-2. Transparency. Following the system passes its word on and lets
+  the user's own choice count (D1008). On is the system's own off, and
+  the user's own choice doesn't count. Off is the system's own on.
+  Second statement: the literal clauses of `transparency`.
+- OW-3. Size. The zoom times the text size over 100, rounded with halves
+  up, from 50 to 300; without following, the zoom alone, in the same
+  bounds. Second statements: `lemma_ow3_in_values`,
+  `lemma_ow3_more_is_never_less`, and the clause that text of the usual
+  size changes nothing.
+- OW-4. Scroll bars. As the system has them, or as the setting says.
+  Second statement: the literal clauses of `bars_show`.
+- OW-5. The system's font. The first of the list that is installed, and
+  none exactly where none is. Second statement: the clauses of
+  `first_there` on what lies before the answer.
+- OW-6. Tables of a theme. Exactly those for this desktop, at most two,
+  and `linux` last where there are two. Second statements: the sequence
+  for each desktop, and `spec_is_for` for each table.
+- OW-7. Colours. A colour of the system's is taken unchanged, exactly
+  where it has one, the setting isn't off, and it is of no contrast
+  theme unless those count. Second statement: the clauses of `takes`.
+- OW-8. Totality. No function has a precondition and none panics or
+  overflows.
+
+**Not proved**: what the system was asked, and that the shell asks again
+when the answer changes.
 
 ## Order of work
 
