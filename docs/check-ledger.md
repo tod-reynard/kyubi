@@ -11762,3 +11762,21 @@ Backfilled on 2026-12-19 (issue 2).
   the first repair forgot that, and
   `every_lint_exception_is_a_sanctioned_site` failed.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, opening an inbox entry whose message has no line, bug
+
+- **Check**: the view test
+  `opening_it_without_its_line_selects_the_message_after`, in a cloud
+  container.
+- **Change under test**: tests alone, for what the inbox's entries of
+  deleted messages (D1081) open at.
+- **What failed**: with `timeline.show_deleted_messages` at `none`
+  nothing was selected, and the status bar said "That message could not
+  be shown".
+- **Cause**: the way to a message ends without one where the selection
+  may not rest on its row. An earlier draft of the test passed: it
+  opened the entry while the line was still drawn, and the change of the
+  setting moved the selection.
+- **Bug**: B1510.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
