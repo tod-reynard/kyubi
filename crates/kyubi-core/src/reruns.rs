@@ -179,6 +179,7 @@ impl Reruns {
     ///
     /// - RU-6: nothing is owed, and a run on its way is still known, so that
     ///   a view that opens again starts none beside it.
+    #[must_use]
     pub fn closed(self) -> (r: Reruns)
         ensures
             !r.spec_owes(),
