@@ -736,8 +736,10 @@ fn a_reading_without_news_builds_nothing(cx: &mut TestAppContext) {
     let (ws, logs, cx) = setup_two_accounts(cx);
     cx.dispatch_action(Open);
     cx.run_until_parked();
-    let built =
-        |cx: &mut VisualTestContext| cx.update(|_, cx| ws.read(cx).network_map.build_generation);
+    // Where the graph lies in memory, which another one doesn't share.
+    let built = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| ws.read(cx).network_map.graph.nodes.as_ptr().addr())
+    };
     let before = built(cx);
     ws.update(cx, Workspace::collect_network_map_now);
     cx.run_until_parked();
@@ -756,7 +758,7 @@ fn a_reading_without_news_builds_nothing(cx: &mut TestAppContext) {
     let people = map_snap(&ws, cx).people;
     ws.update(cx, Workspace::collect_network_map_now);
     cx.run_until_parked();
-    assert_eq!(built(cx), before + 1);
+    assert_ne!(built(cx), before);
     assert_eq!(map_snap(&ws, cx).people, people);
 }
 

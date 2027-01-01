@@ -300,7 +300,7 @@ pub(super) struct NetworkMapUi {
     build_task: Option<Task<()>>,
     anim_task: Option<Task<()>>,
     generation: u64,
-    pub(super) build_generation: u64,
+    build_generation: u64,
 }
 
 impl NetworkMapUi {
