@@ -2850,7 +2850,8 @@ pub async fn start_prepared(
         events.clone(),
         busy.clone(),
         options.send_to,
-    );
+    )
+    .with_identities(identities.clone());
     let reader = options.sharing.clone().map(|parts| history_share::Reader {
         read_only: Some(read_only.clone()),
         client: client.clone(),

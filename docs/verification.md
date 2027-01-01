@@ -368,7 +368,7 @@ attempt, successful or not, is recorded in
 | 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
-| 217 | Device trust | `kyubi-core::device_trust` | DV-1 to DV-8 | The mark of a device says who vouches for it, whatever it is sent: blocked, not signed, owner changed, own identity not verified, signed or verified, the first that holds; only the last two are green, and no trust set by hand but a block counts; this device is verified only when the account's identity signed it and it has verified that identity ([D1300](architecture.md#decision-records)); specified 2027-01-01, not proved |
+| 217 | Device trust | `kyubi-core::device_trust` | DV-1 to DV-8 | The mark of a device says who vouches for it, whatever it is sent: blocked, not signed, owner changed, own identity not verified, signed or verified, the first that holds; only the last two are green, and no trust set by hand but a block counts; this device is verified only when the account's identity signed it and it has verified that identity ([D1300](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -57197,8 +57197,13 @@ a few plain facts, so the core makes them (D15):
 `kyubi-core::device_trust`. Whether a device reads what the account
 sends is [component 111](#111-person-panel)'s.
 
-**Status.** Specified with stub bodies on 2027-01-01 (ledger entry
-"Device trust, not verified"). Not audited and not proved.
+**Status.** Specified on 2027-01-01 (ledger entry "Device trust, not
+verified"), audited the same day (D89) and proved as frozen, with no
+assumption (ledger entry "Device trust, verified"). The audit found
+nothing wrong in the clauses; what it found in the facts the shell
+supplies and in the wording is settled below, but for
+[Q1490](open-questions.md#for-the-user). The independent mutation pass
+(D84) is owed.
 
 *Sketch (as frozen):*
 
@@ -57216,9 +57221,14 @@ pub fn this_device(signed: OwnDevice, own: OwnIdentity) -> ThisDevice;
 **What the shell supplies.**
 
 - The facts of `device_trust` as for `device_reads`, by the same calls
-  (section 111). For a device of the account's own user, `own` and
-  `owner` come from the same read of the identity. A device whose keys
-  the client does not know has no facts and no answer.
+  (section 111), but for one: `owner` is `Changed` too while a
+  verification of the person is owed
+  ([D873](architecture.md#decision-records), `Identities::owes`, by
+  component 155's `still_owed`), which matrix-sdk no longer says once
+  the verification was asked for. The audit found it missing. For a
+  device of the account's own user, `own` and `owner` come from the same
+  read of the identity. A device whose keys the client does not know has
+  no facts and no answer.
 - `signed` of `this_device` is `Encryption::verification_state`. Its
   `Verified` is `Device::is_cross_signed_by_owner` alone, and its
   `Unknown` is no own device, no identity, or a device that could not be
@@ -57273,6 +57283,12 @@ and the list of the account's devices say the same; and
 - *The account's own identity counts for its own devices only.* Without
   it nobody else is verified, so another person's device is *signed*,
   and green.
+- *Owner changed is also said where the account's own identity was
+  reset*, since that ends the verifications it had made (D870,
+  *lapsed*). Nothing changed on the person's side, so the words say that
+  they have to be verified again, and not why.
+- *A new identity of somebody never verified changes nothing*: their
+  devices are *signed* ([Q1490](open-questions.md#for-the-user)).
 - *An own identity that was replaced after this device had verified it
   is "owner changed"* for the account's own devices, as it comes first
   in D1300's list. The words for it have to fit the account's own user.
@@ -57578,7 +57594,7 @@ island lands.
 | The profile network map | `kyubi-matrix`, `kyubi-ui` | Built 2026-12-29 (`crates/kyubi-matrix/tests/network_map_properties.rs` for NM-1 to NM-13, `crates/kyubi-matrix/tests/network_map.rs` for zero-HTTP local collection against `MatrixMockServer`, `crates/kyubi-ui/src/workspace/view_tests/network_map.rs` for view actions and D11 multi-account chooser, and `#[cfg(kani)]` harnesses in `crates/kyubi-ui/src/workspace/network_map/sim.rs` for quadtree termination, finite Bezier evaluation and camera clamping). Written by the shell's implementer from D1070, `plans/network-map.md` and the prose of NM-1 to NM-13 (not independent of the session that drove the feature; an independent D77/D84 mutation pass remains open): random multi-account profiles with inactive-account noise, own-account `PersonObs`, SR-6 space-parent/child graphs with 2-cycles, 3-cycles and self-loops, shared rooms, single-account filters, two-stage people caps, monotone integer scores across edge ceilings, multi-account open decisions, canonical hulls, keyboard wrap-around steps, and exhaustive toolbar mode cycles |
 | Several rooms at once | `kyubi-ui` for the page and the list, `kyubi-matrix` for the requests | Not built: an open item of [TODO.md](../TODO.md) ("The property test of several rooms at once"), by neither Verus role ([D77](architecture.md#decision-records)), from D1020, D1021, the plan and the prose of MR-1 to MR-15 and not from the specification functions: random pages of up to six rooms, spaces among them, and every kind of setting, with few values, some not read, some unknown and some fields missing, against a model with the standard library's maps, for the agreement, the groups, the list, its order and both counts; the design's picture, with "Make 7 changes in 4 rooms", and "7 changes in 3 rooms and 1 space" where one is a space; spaces whose facts hold a value for what only rooms have; the changes of a room run to their end against a room the test keeps itself, whose values and spaces somebody else changes at random between the requests: after every reading what is done, what goes and what stops the room, each room left alone whole, no line lost or told twice, power levels in one request after everything else, and requests that are tried again; both rules for the members of its spaces in rooms in one, in none, and in others by the time of the request, with the old rule still and with the new one already; each pair of a change and a permit that differ in the room, the setting or the value alone, and permits for power levels with one entry too few, too many or out of place, and with another old level, the default level without an entry among them, after each of which the room's changes are all there still; two permissions of one room that open something to everyone only together, with the warning gone once either is left out and back once it is ticked again; and the actor against the mock homeserver: a value changed between the list and the first request sends nothing to that room, one changed between two requests stops the later ones and keeps the first, a power lost meanwhile, a room left meanwhile and a line left out each send nothing, an encryption state that is not known is not "off", the rooms a new join rule names are those that were shown, and the rest is sent |
 | A message on one line (OL-1 to OL-8) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a message on one line"), by neither Verus role and by somebody who has not read `rich_line`'s specification functions ([D77](architecture.md#decision-records)), from D696 and the prose of OL-1 to OL-8: random trees of every kind of element, spoilers in and around everything, through the real parser and `sanitize`, against a reference that walks the tree and not the tokens, hands each child what is around it and knows no stack; every text inside a spoiler element covered; `details` with no, one and several `summary`s, as children and further in; mentions side by side and with elements in them; messages with nothing to draw and with nothing left, told apart; code blocks with line feeds and `br`s in every place; and texts of characters of one to four bytes around 512 bytes, and parts around 128 |
-| Device trust | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("Device trust, component 217"). From D1300's list and the prose of section 217, not from the specification functions ([D77](architecture.md#decision-records)), and exhaustive, with each list built through a `match` with no wildcard: `device_trust` over all 1,152 inputs (3 own identities, 3 owners', 2^5 flags, 4 trust states) against D1300's six conditions, each written as a test of its own, and the first that holds taken; `vouched_for` over the six answers; `this_device` over its 9 inputs against a table written by hand; and for this device with facts that agree, *verified* in one exactly when in the other |
+| Device trust | `kyubi-matrix` | Built 2027-01-01, `tests/device_trust_props.rs`, by the author of D1300, who had read the specification: it failed on the stubs and passes on the proved bodies. From D1300's list and the prose of section 217, not from the specification functions ([D77](architecture.md#decision-records)), and exhaustive, with each list built through a `match` with no wildcard: `device_trust` over all 1,152 inputs (3 own identities, 3 owners', 2^5 flags, 4 trust states) against D1300's six conditions, each written as a test of its own, and the first that holds taken; `vouched_for` over the six answers; `this_device` over its 9 inputs against a table written by hand; and for this device with facts that agree, *verified* in one exactly when in the other |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

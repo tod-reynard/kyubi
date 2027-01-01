@@ -9,8 +9,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kyubi_core::attachment::NameMode;
+use kyubi_core::device_trust::DeviceTrust;
 use kyubi_core::identity_change::{Answer, Outgoing, Seen};
 use kyubi_core::moderation::{History, Warning};
+use kyubi_core::person::Cause;
 use matrix_sdk::ruma::events::room::member::RoomMemberEvent;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType};
 use matrix_sdk::ruma::serde::Raw;
@@ -27,7 +29,7 @@ use tokio::task::JoinHandle;
 
 use super::{Identities, IdentityChange, IdentityNotice, MEMBERS_WAIT, OWED_KEY};
 use crate::account::SendTo;
-use crate::account::actor::{AccountEvent, Command, StickerSend};
+use crate::account::actor::{AccountEvent, Busy, Command, StickerSend};
 use crate::account::attachments::AttachmentSend;
 use crate::account::broadcast::{BroadcastCommand, BroadcastSend};
 use crate::account::crypto::{CryptoError, CryptoOutcome};
@@ -35,6 +37,7 @@ use crate::account::edits::{Change, ChangeMessage, Place};
 use crate::account::image_packs::{PackImage, Stated};
 use crate::account::mentions::DraftText;
 use crate::account::moderation::{Failure, stopper};
+use crate::account::person::{People, PersonCommand, PersonEvent, PersonIn, Verified};
 use crate::account::pins::PinCommand;
 use crate::account::poll_start::AnswerRef;
 use crate::account::polls::{NewPollKind, PollCommand, PollNames};
@@ -425,6 +428,60 @@ async fn a_verification_is_owed_until_it_is_through() {
     assert_eq!(rig.says().await, None);
     assert_eq!(rig.check(Outgoing::Message).await, Ok(()));
     assert_eq!(owed().await.expect("the store is open"), None);
+}
+
+/// While a verification of Bob is owed his profile says that he has to be
+/// verified again, though the SDK does not any more, and his new device is
+/// not vouched for (D1300). Going on without ends that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_whose_verification_is_owed_is_not_trusted_again() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    pair.bob_resets().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    let seen = rig.about_bob(IdentityChange::Broken, true).await;
+    let (events, mut received) = mpsc::unbounded_channel();
+    let mut people = People::new(
+        pair.alice.clone(),
+        rig.keys.clone(),
+        events,
+        Busy::default(),
+        SendTo::AllDevices,
+    )
+    .with_identities(rig.identities.clone());
+    let person = PersonIn {
+        room: rig.keys.room(tea()),
+        user: rig.keys.user(pair.bob()),
+    };
+    let cause = Cause::Restored;
+    people.command(PersonCommand::Open { person, cause });
+    let mut read = async |wanted: Verified| {
+        let read = async {
+            loop {
+                let event = received.recv().await.expect("he is followed");
+                if let AccountEvent::Person(PersonEvent::Read {
+                    details: Some(read),
+                    ..
+                }) = event
+                    && read.verified == wanted
+                {
+                    return read.devices[0].trust;
+                }
+            }
+        };
+        let read = tokio::time::timeout(Duration::from_secs(20), read).await;
+        read.expect("a reading in time")
+    };
+    assert_eq!(read(Verified::Changed).await, DeviceTrust::OwnerChanged);
+    let asked = rig.identities.before_verifying(pair.bob(), None);
+    asked.await.expect("the store takes it");
+    // Opened anew, so that it is read after the SDK took it back.
+    people.command(PersonCommand::Open { person, cause });
+    let first = read(Verified::Changed).await;
+    assert_eq!(first, DeviceTrust::OwnerChanged);
+    rig.answer(Answer::GoOn, pair.bob(), seen).await;
+    assert_eq!(read(Verified::No).await, DeviceTrust::Signed);
+    people.stop().await;
 }
 
 /// Going on without ends what is owed.

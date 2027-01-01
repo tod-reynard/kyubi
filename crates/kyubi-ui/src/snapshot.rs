@@ -1583,6 +1583,8 @@ pub struct PersonDeviceSnap {
     pub device: u64,
     /// The name its owner gave it.
     pub name: Option<String>,
+    /// Who vouches for it, by the answer's name (D1300).
+    pub trust: &'static str,
     /// Whether it can read what the account sends, by the reason's name.
     pub reads: &'static str,
     /// Whether it is the device kyubi runs as.

@@ -2415,6 +2415,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     .map(|device| PersonDeviceSnapshot {
                         reference: format!("device:{}", device.device),
                         name: text(&device.name),
+                        trust: device.trust.to_owned(),
                         reads: device.reads.to_owned(),
                         this: device.this,
                         button: device.button.map(str::to_owned),
@@ -3876,6 +3877,7 @@ mod reveal {
             devices: vec![kyubi_ui::snapshot::PersonDeviceSnap {
                 device: 1,
                 name: some("Kitchen tablet"),
+                trust: "signed",
                 reads: "reads",
                 this: false,
                 button: Some("block"),

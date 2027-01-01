@@ -89359,3 +89359,79 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   lists under *Not proved*.
 
 - **Notes**: none.
+
+### 2027-01-01, Device trust, verified
+
+- **Component and properties**:
+  [217. Device trust](verification.md#217-device-trust), DV-1 to DV-8,
+  in `kyubi-core::device_trust`: the three bodies, against the
+  specification frozen in `5cda422d1` (entry "Device trust, not
+  verified"). All eight proved. No clause, specification function or
+  lemma changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as its
+  entry says. The proof, `claude-opus-5-6`, as the verus-prover, a
+  subagent of the same session (Claude Code harness, cloud container),
+  at a reasoning-effort setting of 8. Nothing went back to the specifier
+  and no other model took over.
+
+- **Size**: 64 exec lines, types and imports included, and 173 proof
+  lines (35 spec, 138 proof), ratio 2.7; non-blank lines without
+  comments, counted by a script.
+
+- **Effort**: one session, three runs of Verus in the container:
+  - `cargo verus focus`, the module alone, 2 min 15 s: refused before
+    the solver, for a match arm with an or-pattern and a guard.
+  - The same with that arm written as an `if`, 4 min 32 s: 9 verified, 0
+    errors. The bodies and lemmas needed no hint.
+  - `just verus kyubi-core` (`--no-cheating`), 14 min 33 s with the
+    build: 14,749 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the specifier's entry.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  specifier's entry, and the independent pass is still owed.
+
+- **Second check**: exists, in
+  `crates/kyubi-matrix/tests/device_trust_props.rs`, exhaustive over the
+  inputs, by the author of D1300, who had read the specification. Its
+  three tests failed on the stubs and passed on these bodies, both on
+  2027-01-01.
+
+- **Human help**: none.
+
+- **Unsupported features met**: an or-pattern together with a guard in
+  one match arm ([gotcha 11](implementation/verus.md#kyubi-gotchas)),
+  written as an `if` inside the arm.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited after the freeze, before the proof (D89), by
+  the verus-auditor (`claude-fable-5-2`, `high`). It found nothing wrong
+  in the clauses, which stayed as they were. Its three findings are
+  about what the shell supplies and the wording:
+  1. matrix-sdk no longer says that an owner changed once their
+     verification was asked for, so a verification still owed was
+     missed. The shell reads it from `Identities::owes` now, and section
+     217 says so.
+  2. The devices of somebody never verified stay green when their
+     identity is replaced. Left to the user:
+     [Q1490](open-questions.md#for-the-user).
+  3. *Owner changed* is also said after a reset of the account's own
+     identity, where nothing changed on the person's side. Section 217
+     records the reading, and the words shown were changed to fit it.
+
+  Not reviewed by a person. Not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 217 lists under *Not proved*.
+
+- **Notes**: none.

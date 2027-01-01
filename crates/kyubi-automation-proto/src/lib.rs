@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 90;
+pub const PROTOCOL_VERSION: u32 = 91;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -3218,6 +3218,9 @@ pub struct PersonDeviceSnapshot {
     pub reference: String,
     /// The name its owner gave it, or a length marker.
     pub name: Option<String>,
+    /// Who vouches for it: `verified`, `signed`, `own_unverified`,
+    /// `owner_changed`, `not_signed` or `blocked` (protocol 91).
+    pub trust: String,
     /// Whether it can read what the account sends: `reads`, `on_request`,
     /// or why not, as `not_signed`, `not_verified`, `blocked`,
     /// `identity_changed`, `no_own_identity`, `own_unverified` or

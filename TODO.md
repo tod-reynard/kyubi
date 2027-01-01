@@ -4190,15 +4190,12 @@ What M6 built is under Done. What is left of the rules in
       surviving mutant. Done when each planned mutant is killed by Verus
       or explained.
 
-- [ ] Device trust, component 217 (DV-1 to DV-8;
+- [ ] The mutation pass (D84) of device trust, component 217 (DV-1 to
+      DV-8;
       [verification.md §217](docs/verification.md#217-device-trust),
-      [D1300](docs/architecture.md#decision-records)). Specified on
-      2027-01-01 with stub bodies. Left: the audit (D89), the bodies and
-      their proof, the exhaustive test in `kyubi-matrix` that the row
-      "Device trust" of *Property tests in the shell* describes, and the
-      mutation pass (D84). Done when `kyubi-core` verifies with it, the
-      test fails on the frozen stubs and passes on the proved bodies,
-      and no mutant is left unexplained.
+      [D1300](docs/architecture.md#decision-records)). Specified,
+      audited, proved and given its exhaustive test on 2027-01-01. Done
+      when no mutant is left unexplained.
 
 ## Testing and automation
 

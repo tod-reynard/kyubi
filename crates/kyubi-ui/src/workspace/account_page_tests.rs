@@ -15,6 +15,7 @@ use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
 use gpui_base::input::InputState;
 use kyubi_core::account_edit::{DeedOutcome, DeedStage, SignOutWarnings};
 use kyubi_core::account_state::AccountState;
+use kyubi_core::device_trust::DeviceTrust;
 use kyubi_core::egress::{NetworkPolicy, PanelPolicy};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
@@ -143,7 +144,11 @@ fn device(key: u64, name: &str, this: bool) -> ListedDevice {
         seen: Some(1_700_000_000_000),
         address: Some("192.0.2.7".to_owned()),
         this,
-        signed: Some(this),
+        trust: Some(if this {
+            DeviceTrust::Verified
+        } else {
+            DeviceTrust::NotSigned
+        }),
     }
 }
 

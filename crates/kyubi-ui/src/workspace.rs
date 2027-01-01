@@ -135,6 +135,7 @@ mod custom_emoji;
 pub use attachment_review::ReviewSnap;
 mod deed_dialog;
 mod device_blocks;
+mod device_mark;
 mod devices_sheet;
 mod dividers;
 mod draft_text;

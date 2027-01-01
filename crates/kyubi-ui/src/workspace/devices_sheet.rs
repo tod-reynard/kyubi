@@ -20,6 +20,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _,
 };
+use kyubi_core::device_trust::DeviceTrust;
 use kyubi_core::navigator::Step;
 use kyubi_core::person::{FIELD_CHARS, text_cut};
 use kyubi_matrix::account::actor::Command;
@@ -33,7 +34,7 @@ use super::people::plain_name;
 use super::questions::Answer;
 use super::server_page::{PagePlace, ServerPage};
 use super::staged::InPlace as _;
-use super::{Workspace, move_in};
+use super::{Workspace, device_mark, move_in};
 use crate::a11y::Pressable as _;
 use crate::accounts::Text;
 use crate::assets::Icon;
@@ -201,7 +202,7 @@ pub struct DeviceSnap {
     pub device: u64,
     /// Whether it is the one kyubi runs as.
     pub this: bool,
-    /// Whether the account's identity signed it, where that is known.
+    /// Whether it is verified, where the client knows keys of it (D1300).
     pub verified: Option<bool>,
     /// Whether it is the selected one.
     pub selected: bool,
@@ -232,10 +233,9 @@ pub(super) fn device_name(device: &ListedDevice) -> String {
 }
 
 /// What a device's line says of its keys.
-const fn signed_words(signed: Option<bool>) -> &'static str {
-    match signed {
-        Some(true) => "Verified",
-        Some(false) => "Not verified",
+const fn trust_words(trust: Option<DeviceTrust>) -> &'static str {
+    match trust {
+        Some(trust) => device_mark::words(trust, true),
         None => "No encryption keys",
     }
 }
@@ -573,7 +573,7 @@ impl Workspace {
         let chosen = sheet.selected == Some(device.key);
         let keyed = chosen && self.listing_devices(p);
         let name = device_name(device);
-        let words = signed_words(device.signed);
+        let words = trust_words(device.trust);
         let seen = device.seen.and_then(|at| time_text(at, &system_zone()));
         let seen = seen.map(|at| format!("Last seen {at}"));
         let address = device.address.clone().filter(|_| sheet.addresses);
@@ -581,11 +581,9 @@ impl Workspace {
             Some(seen) => format!("{name}: {words}. {seen}"),
             None => format!("{name}: {words}"),
         };
-        let (mark, ink) = if device.signed == Some(true) {
-            (Icon::Lock, Mark::Safe)
-        } else {
-            (Icon::ShieldWarning, Mark::Careful)
-        };
+        let (mark, ink) = device
+            .trust
+            .map_or((Icon::ShieldWarning, Mark::Careful), device_mark::mark);
         let ground = if chosen {
             &[t.selection][..]
         } else {
@@ -657,7 +655,7 @@ impl Workspace {
                 .map(|device| DeviceSnap {
                     device: device.key.0,
                     this: device.this,
-                    verified: device.signed,
+                    verified: device.trust.map(|trust| trust == DeviceTrust::Verified),
                     selected: sheet.selected == Some(device.key),
                 })
                 .collect(),

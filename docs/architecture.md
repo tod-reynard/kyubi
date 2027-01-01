@@ -22011,7 +22011,8 @@ device is read as trust. So the mark and the words beside it part:
   - *not signed*: the person's identity did not sign it, or the account
     knows of no such identity;
   - *owner changed*: signed, but the person is no longer verified as
-    they were (D870);
+    they were (D870), until they are verified again or the user goes on
+    without (D873);
   - *own identity not verified*: signed by the account's own identity,
     which this device has not verified. Whoever can replace that
     identity at the homeserver can sign devices with theirs;
@@ -22054,4 +22055,6 @@ user to pass over it, and hides the one device that somebody else added.
 Not chosen: a neutral mark for a device that is signed by a person the
 account never verified. Nearly every device of nearly every person is
 one, and what the user has to see among them is the one that is not
-signed.
+signed. Whether one whose owner was never verified and has a new
+identity is to be green before the user took note of that is
+[Q1490](open-questions.md#for-the-user).

@@ -15,8 +15,10 @@ use std::time::Duration;
 
 use kyubi_core::account_edit::{SignOutWarnings, sign_out_warnings};
 use kyubi_core::add_account::{PageStep, login_page};
+use kyubi_core::device_trust::{DeviceTrust, device_trust};
 use kyubi_core::egress::NetworkPolicy;
 use matrix_sdk::Client;
+use matrix_sdk::encryption::identities::Device;
 use matrix_sdk::encryption::recovery::RecoveryState;
 use matrix_sdk::ruma::api::client::discovery::get_authorization_server_metadata::v1::{
     AccountManagementActionData, AuthorizationServerMetadata,
@@ -25,6 +27,7 @@ use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 use super::linked::{Of, number};
+use super::person::{device_facts, own_identity, owner_identity};
 use super::rows::Keys;
 use super::url_parts;
 use crate::fault;
@@ -53,9 +56,9 @@ pub struct ListedDevice {
     pub address: Option<String>,
     /// Whether it is the device kyubi runs as.
     pub this: bool,
-    /// Whether the account's identity signed it; none where the client knows
-    /// no keys of it, as of a device that never set up encryption.
-    pub signed: Option<bool>,
+    /// Who vouches for it (D1300); none where the client knows no keys of it,
+    /// as of a device that never set up encryption.
+    pub trust: Option<DeviceTrust>,
 }
 
 impl std::fmt::Debug for ListedDevice {
@@ -64,7 +67,7 @@ impl std::fmt::Debug for ListedDevice {
             .field("key", &self.key)
             .field("named", &self.name.is_some())
             .field("this", &self.this)
-            .field("signed", &self.signed)
+            .field("trust", &self.trust)
             .finish_non_exhaustive()
     }
 }
@@ -162,7 +165,11 @@ pub(super) async fn command(client: Client, keys: Keys, resetting: bool, command
     }
 }
 
-async fn list(client: &Client, keys: &Keys, resetting: bool) -> Result<DeviceList, NoAnswer> {
+pub(super) async fn list(
+    client: &Client,
+    keys: &Keys,
+    resetting: bool,
+) -> Result<DeviceList, NoAnswer> {
     let answer = client.devices().await.map_err(|error| {
         fault::failed("devices_list", &error);
         NoAnswer
@@ -176,9 +183,18 @@ async fn list(client: &Client, keys: &Keys, resetting: bool) -> Result<DeviceLis
     } else {
         super::removal::recovery_keeps_messages(encryption.recovery().state(), backed_up)
     };
-    let known = match client.user_id() {
-        Some(user) => encryption.get_user_devices(user).await.ok(),
-        None => None,
+    let (identity, known) = match client.user_id() {
+        Some(user) => (
+            encryption.get_user_identity(user).await.ok().flatten(),
+            encryption.get_user_devices(user).await.ok(),
+        ),
+        None => (None, None),
+    };
+    let own = own_identity(identity.as_ref());
+    let owner = owner_identity(identity.as_ref());
+    let trust = |device: &Device| {
+        let this = client.device_id() == Some(device.device_id());
+        device_trust(own, owner, device_facts(device, this, true))
     };
     let mut devices: Vec<ListedDevice> = answer
         .devices
@@ -187,10 +203,10 @@ async fn list(client: &Client, keys: &Keys, resetting: bool) -> Result<DeviceLis
             key: keys.device(&device.device_id),
             number: number(Of::Device, device.device_id.as_str()),
             this: client.device_id() == Some(&*device.device_id),
-            signed: known
+            trust: known
                 .as_ref()
                 .and_then(|known| known.get(&device.device_id))
-                .map(|device| device.is_cross_signed_by_owner()),
+                .map(|device| trust(&device)),
             name: device.display_name,
             seen: device.last_seen_ts.map(|at| at.get().into()),
             address: device.last_seen_ip.filter(|at| !at.is_empty()),
@@ -198,7 +214,7 @@ async fn list(client: &Client, keys: &Keys, resetting: bool) -> Result<DeviceLis
         .collect();
     devices.sort_by_key(|device| (!device.this, std::cmp::Reverse(device.seen)));
     let verified = match encryption.get_own_device().await {
-        Ok(Some(device)) => Some(device.is_cross_signed_by_owner()),
+        Ok(Some(device)) => Some(trust(&device) == DeviceTrust::Verified),
         Ok(None) => Some(false),
         Err(_) => None,
     };
