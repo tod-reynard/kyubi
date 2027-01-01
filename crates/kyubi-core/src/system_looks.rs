@@ -176,6 +176,7 @@ pub closed spec fn spec_drawn_size(zoom: u32, text: Option<u32>, follow: bool) -
 ///
 /// OW-3: the two are multiplied and kept from 50 to 300. OW-8: no number is
 /// too large for it.
+#[expect(clippy::cast_possible_truncation, reason = "at most SIZE_MAX here")]
 pub fn drawn_size(zoom: u32, text: Option<u32>, follow: bool) -> (r: u32)
     ensures
         r == spec_drawn_size(zoom, text, follow),
@@ -190,13 +191,13 @@ pub fn drawn_size(zoom: u32, text: Option<u32>, follow: bool) -> (r: u32)
                     zoom <= 0xffff_ffff,
                     text <= 0xffff_ffff,
             ;
-            (zoom as u64 * text as u64 + 50) / 100
+            (u64::from(zoom) * u64::from(text) + 50) / 100
         },
-        _ => zoom as u64,
+        _ => u64::from(zoom),
     };
-    if size < SIZE_MIN as u64 {
+    if size < u64::from(SIZE_MIN) {
         SIZE_MIN
-    } else if size > SIZE_MAX as u64 {
+    } else if size > u64::from(SIZE_MAX) {
         SIZE_MAX
     } else {
         size as u32
@@ -556,6 +557,7 @@ pub closed spec fn spec_mixed(over: Rgb, under: Rgb, percent: int, r: Rgb) -> bo
 }
 
 /// One channel of [`mixed`].
+#[expect(clippy::cast_possible_truncation, reason = "a mean of two bytes is one")]
 fn mixed_channel(over: u8, under: u8, percent: u8) -> (r: u8)
     requires
         percent <= 100,
@@ -595,7 +597,8 @@ fn mixed_channel(over: u8, under: u8, percent: u8) -> (r: u8)
             ;
         }
     }
-    let sum: u32 = percent as u32 * over as u32 + (100 - percent as u32) * under as u32;
+    let part = u32::from(percent);
+    let sum: u32 = part * u32::from(over) + (100 - part) * u32::from(under);
     ((sum + 50) / 100) as u8
 }
 

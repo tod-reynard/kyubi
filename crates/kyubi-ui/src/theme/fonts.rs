@@ -370,7 +370,7 @@ mod tests {
             ["Noto Sans", "Noto"]
         );
         assert_eq!(names_in("Cantarell 11"), ["Cantarell 11", "Cantarell"]);
-        assert!(names_in(" ").is_empty());
+        assert_eq!(names_in(" "), Vec::<String>::new());
     }
 
     /// The settings' own defaults are the faces Kyubi brings.
