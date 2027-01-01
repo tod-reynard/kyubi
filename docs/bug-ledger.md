@@ -18704,6 +18704,29 @@ found is answered under I or V, which would have come before it.
   `a_room_that_may_have_older_messages_is_not_listed_for_that`.
 - **Fixed by**: this entry's commit (D1145).
 
+### B1581. 2027-01-01, Linux desktops put their own title bar above Kyubi's
+
+- **Found by**: the owner, in a screenshot of a cloud machine; cause
+  read in `gpui` 0.3.0's source.
+- **Where**: `kyubi_ui::open_main_window` and
+  `kyubi_ui::unlock::open_window`, unverified shell.
+- **What goes wrong**: the window has two title bars: the desktop's,
+  with the window's buttons, and kyubi's own below it, without any. KDE
+  on Wayland and most X11 desktops with a compositor show it. GNOME on
+  Wayland does not, since it has no bar to offer.
+- **Since**: kyubi draws its own bar. Neither window named its
+  decorations, and GPUI then asks for the system's, while the design
+  says that kyubi asks for its own.
+- **Would have caught it first**: the app in a live window under each
+  kind of Linux window manager (X11 with and without a compositor,
+  Wayland with `xdg-decoration`), judged by "the system adds a frame
+  only where it can't leave it out" ([O](#checks-the-entries-call-for)).
+  The end-to-end runs have no window manager at all.
+- **Regression test**: `a_window_asks_for_no_second_title_bar`, of the
+  options alone.
+- **Fixed by**: this entry's commit: both windows take their frame from
+  one place, which asks for none.
+
 ### B1432. 2026-12-31, a message that two accounts receive pops up twice
 
 - **Found by**: the owner, in the installed build on Windows.
@@ -18761,26 +18784,3 @@ found is answered under I or V, which would have come before it.
   `opening_it_without_its_line_selects_the_message_after`.
 - **Fixed by**: this entry's commit: the way to such a message ends at
   the row the core's `selection_after` names (TL-9).
-
-### B1581. 2027-01-01, Linux desktops put their own title bar above Kyubi's
-
-- **Found by**: the owner, in a screenshot of a cloud machine; cause
-  read in `gpui` 0.3.0's source.
-- **Where**: `kyubi_ui::open_main_window` and
-  `kyubi_ui::unlock::open_window`, unverified shell.
-- **What goes wrong**: the window has two title bars: the desktop's,
-  with the window's buttons, and kyubi's own below it, without any. KDE
-  on Wayland and most X11 desktops with a compositor show it. GNOME on
-  Wayland does not, since it has no bar to offer.
-- **Since**: kyubi draws its own bar. Neither window named its
-  decorations, and GPUI then asks for the system's, while the design
-  says that kyubi asks for its own.
-- **Would have caught it first**: the app in a live window under each
-  kind of Linux window manager (X11 with and without a compositor,
-  Wayland with `xdg-decoration`), judged by "the system adds a frame
-  only where it can't leave it out" ([O](#checks-the-entries-call-for)).
-  The end-to-end runs have no window manager at all.
-- **Regression test**: `a_window_asks_for_no_second_title_bar`, of the
-  options alone.
-- **Fixed by**: this entry's commit: both windows take their frame from
-  one place, which asks for none.
