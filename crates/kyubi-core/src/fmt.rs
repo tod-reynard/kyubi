@@ -7615,6 +7615,20 @@ impl fmt::Debug for crate::person::Field {
     }
 }
 
+debug_variants!(crate::device_trust::DeviceTrust {
+    Blocked,
+    NotSigned,
+    OwnerChanged,
+    OwnUnverified,
+    Signed,
+    Verified
+});
+debug_variants!(crate::device_trust::ThisDevice {
+    Unknown,
+    Verified,
+    NotVerified
+});
+
 debug_variants!(crate::inbox::Tab {
     Notifications,
     Invites,

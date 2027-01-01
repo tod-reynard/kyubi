@@ -22018,3 +22018,61 @@ with the next start.
 Reason: on 2026-12-26 the owner saw "Image could not be loaded. Try
 again" for a picture that nothing was wrong with (B1300). Only the log
 could have said why.
+
+### D1300. The mark of a device says who vouches for it, and only a device that somebody vouches for has a green one (accepted; the choices listed as proposed are proposed)
+
+The owner found on 2027-01-01 that the person panel draws a green lock
+on every device, whether or not its owner signed it. The lock said that
+the device reads what the account sends (D440), and under
+`encryption.send_to = all-devices` that is every device. A lock on a
+device is read as trust. So the mark and the words beside it part:
+
+- **The mark is about the device**, whatever `encryption.send_to` says:
+  - *blocked*, by this account (D444);
+  - *not signed*: the person's identity did not sign it, or the account
+    knows of no such identity;
+  - *owner changed*: signed, but the person is no longer verified as
+    they were (D870);
+  - *own identity not verified*: signed by the account's own identity,
+    which this device has not verified. Whoever can replace that
+    identity at the homeserver can sign devices with theirs;
+  - *signed*: the person's identity signed it, and the account has not
+    verified the person. The identity is then what the homeserver says
+    it is;
+  - *verified*: signed, and the account has verified the identity.
+
+  Where several hold, the first of this list is said.
+
+- **Only the last two are green** (**proposed**): a lock for *signed*, a
+  shield with a tick for *verified*, so that the two differ without
+  their colour. The words say which it is. Everything else has the
+  warning shield.
+
+- **Whether it reads what is sent stays, in words**, beside that. A
+  device that is not signed and reads all the same says both.
+
+- **Trust set by hand counts for nothing here.** matrix-sdk sets it on a
+  device whose keys were compared, and keeps it when the owner's
+  identity stops signing that device. Only a block counts.
+
+- **The account's own devices follow the same rule** in the list of the
+  account manager (D543), which called a device verified for the
+  signature alone.
+
+- **"This device is verified" needs both halves**: the account's
+  identity signed this device, and this device has verified that
+  identity. matrix-sdk's `verification_state` looks at the signature
+  alone. Without the second half the account can send nothing encrypted
+  under the default value, and the panel said that it could. It reads as
+  *not verified*, which offers the ways to mend it. While the SDK does
+  not know whether the device is signed, neither does Kyubi.
+
+- **The core decides** all of it (`kyubi-core::device_trust`,
+  verification.md section 217).
+
+Reason: a mark of trust that is there for another reason teaches the
+user to pass over it, and hides the one device that somebody else added.
+Not chosen: a neutral mark for a device that is signed by a person the
+account never verified. Nearly every device of nearly every person is
+one, and what the user has to see among them is the one that is not
+signed.

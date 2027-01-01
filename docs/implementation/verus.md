@@ -137,7 +137,8 @@ to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
 
 Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
-found (component 193) are `emoji_search`'s.
+found (component 193) are `emoji_search`'s. Device trust (component 217)
+is `device_trust`'s.
 
 Received drawings (component 161) are `decoding`'s modules `drawing` and
 `code_block`.
@@ -361,6 +362,7 @@ From
 - **`TF-`** is the prefix of text files (component 124).
 - **`RA-`** is the prefix of how the rails are arranged (component 162).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).
+- **`DV-`** is the prefix of device trust (component 217).
 - **`DL-`** is the prefix of deleting many messages (component 176).
 - **`OM-`** is the prefix of the account's own name and picture in one
   room (component 182).
