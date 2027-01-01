@@ -623,6 +623,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         standard("secondary-f", search::InRoom, "Workspace"),
         standard("secondary-f", search::InRoom, "Composer > Input"),
         standard("secondary-shift-f", search::InAccount, "Workspace"),
+        standard("secondary-shift-f", search::InAccount, "Composer > Input"),
         standard(
             "secondary-n",
             crate::workspace::create_join::actions::OpenCreateJoin,
@@ -2917,6 +2918,13 @@ fn app_rows() -> Vec<Row> {
             "secondary-shift-f",
             crate::workspace::search_actions::InAccount,
             WS,
+        ),
+        // Over the input's own replacing on macOS, which a composer does not
+        // have either.
+        kyubi(
+            "secondary-shift-f",
+            crate::workspace::search_actions::InAccount,
+            "Composer > Input",
         ),
         kyubi(
             "alt-shift-f",

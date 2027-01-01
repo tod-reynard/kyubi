@@ -18,7 +18,7 @@ use kyubi_settings::groups::KeymapPreset;
 
 use super::super::status_bar::Lead;
 use super::super::{Workspace, vim_actions};
-use super::{Bodies, Queuing, feed, message_row, workspace_in};
+use super::{Bodies, MAC, MESSAGES, Queuing, feed, message_row, workspace_in};
 use crate::snapshot::{ModelSnap, VimSnap};
 
 const VIM: KeymapPreset = KeymapPreset::Vim;
@@ -673,7 +673,7 @@ fn the_status_bar_names_the_mode(cx: &mut TestAppContext) {
         "{on_normal:?}"
     );
     assert!(
-        on_normal.contains(&("ctrl-up".into(), Lead::Messages)),
+        on_normal.contains(&(MESSAGES.into(), Lead::Messages)),
         "{on_normal:?}"
     );
     press(cx, "2 d");
@@ -818,7 +818,7 @@ fn ctrl_c_is_escape(cx: &mut TestAppContext) {
     );
     press(cx, "d ctrl-c l");
     assert_eq!(draft(&workspace, cx), "one", "the command was dropped");
-    press(cx, "ctrl-shift-p");
+    press(cx, "secondary-shift-p");
     cx.simulate_input("quit");
     press(cx, "ctrl-c");
     assert!(cx.update(|_, cx| workspace.read(cx).palette.is_none()));
@@ -828,20 +828,21 @@ fn ctrl_c_is_escape(cx: &mut TestAppContext) {
 }
 
 /// D569. In the `kyubi` preset `ctrl-c` copies what is selected and is
-/// `escape` where nothing is; in `standard` it copies alone.
+/// `escape` where nothing is; in `standard` it copies alone. On macOS
+/// `cmd-c` copies, and `ctrl-c` is `escape` or nothing.
 #[gpui::test]
 fn ctrl_c_copies_or_is_escape(cx: &mut TestAppContext) {
     for preset in [KeymapPreset::Kyubi, KeymapPreset::Standard] {
         let (workspace, cx) = room(cx, preset);
         cx.simulate_input("one");
-        press(cx, "shift-left ctrl-c");
+        press(cx, "shift-left secondary-c");
         let copied = cx.read_from_clipboard().and_then(|item| item.text());
         assert_eq!(copied.as_deref(), Some("e"), "{preset:?}");
         assert!(writing(&workspace, cx), "{preset:?}");
         press(cx, "right ctrl-c");
         let left = preset == KeymapPreset::Kyubi;
         assert_eq!(writing(&workspace, cx), !left, "{preset:?}");
-        press(cx, "ctrl-shift-p ctrl-c");
+        press(cx, "secondary-shift-p ctrl-c");
         let open = cx.update(|_, cx| workspace.read(cx).palette.is_some());
         assert_eq!(open, !left, "{preset:?}");
         cx.update(|_, cx| cx.clear_key_bindings());

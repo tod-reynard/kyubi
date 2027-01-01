@@ -1576,7 +1576,7 @@ fn an_invitation_is_declined_with_a_reason(cx: &mut TestAppContext) {
 
     press(cx, "shift-d");
     cx.simulate_input("not now");
-    press(cx, "ctrl-enter");
+    press(cx, "secondary-enter");
     let ask = change(&inbox);
     assert_eq!((ask.room, ask.ask), (INVITED, MembershipAsk::Decline));
     assert_eq!(ask.reason.as_ref().map(Reason::text), Some("not now"));

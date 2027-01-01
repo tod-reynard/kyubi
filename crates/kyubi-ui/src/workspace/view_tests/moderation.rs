@@ -570,7 +570,7 @@ fn a_look_nobody_waits_for_is_stopped(cx: &mut TestAppContext) {
     open_manage(&workspace, cx, 100);
     let at = managed(&workspace, cx).at("encrypt");
     select(cx, at);
-    press(cx, "enter ctrl-s");
+    press(cx, "enter secondary-s");
     assert_eq!(managed(&workspace, cx).saving, Some("checking"));
     assert_eq!(stopped(&heard), [true, true, false]);
     press(cx, "escape");
@@ -606,14 +606,14 @@ fn a_text_that_is_no_level_gives_none(cx: &mut TestAppContext) {
     cx.dispatch_action(members::Select { member: 3 });
     cx.run_until_parked();
     press(cx, "shift-r tab");
-    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("5o");
     cx.run_until_parked();
     let asked = question(&workspace, cx).expect("a role is chosen in it");
     assert_eq!(asked.going, 0);
-    press(cx, "ctrl-enter");
+    press(cx, "secondary-enter");
     assert!(hear(&heard, |h| h.acted.is_empty()));
-    press(cx, "ctrl-a");
+    press(cx, "secondary-a");
     cx.simulate_input("50");
     cx.run_until_parked();
     let asked = question(&workspace, cx).expect("it still stands there");
@@ -899,7 +899,7 @@ fn changes_are_saved_together_after_one_question(cx: &mut TestAppContext) {
         "nothing is asked yet"
     );
 
-    press(cx, "ctrl-s");
+    press(cx, "secondary-s");
     let view = managed(&workspace, cx);
     assert_eq!(view.saving, Some("asked"));
     assert_eq!(view.questions.len(), 1);
@@ -916,7 +916,7 @@ fn changes_are_saved_together_after_one_question(cx: &mut TestAppContext) {
     let view = managed(&workspace, cx);
     assert_eq!((view.saving, view.changes), (None, 2), "the changes stay");
 
-    press(cx, "ctrl-s");
+    press(cx, "secondary-s");
     press(cx, "y");
     hear(&heard, |h| {
         let sent = h.edited.first().expect("the user agreed");
@@ -958,7 +958,7 @@ fn an_edit_elsewhere_keeps_the_changes_made_here(cx: &mut TestAppContext) {
     assert!(!view.line("name").changed);
     assert!(view.line("topic").changed);
     assert_eq!(view.changes, 1);
-    press(cx, "ctrl-s");
+    press(cx, "secondary-s");
     assert_eq!(hear(&heard, |h| h.edited.len()), 1, "nothing to ask about");
     let view = managed(&workspace, cx);
     assert_eq!((view.changes, view.problems), (1, 1));
@@ -993,7 +993,7 @@ fn the_name_of_a_room_is_encrypted_after_a_question(cx: &mut TestAppContext) {
     assert_eq!(view.changes, 0);
 
     select(cx, at);
-    press(cx, "enter ctrl-s");
+    press(cx, "enter secondary-s");
     let view = managed(&workspace, cx);
     assert_eq!((view.saving, view.questions.len()), (Some("asked"), 1));
     press(cx, "y");
@@ -1027,7 +1027,7 @@ fn encrypting_the_name_waits_for_a_changed_identity(cx: &mut TestAppContext) {
         if !encrypted {
             press(cx, "enter");
         }
-        press(cx, "ctrl-s");
+        press(cx, "secondary-s");
         let view = managed(&workspace, cx);
         assert_eq!((view.saving, view.changes, view.problems), (None, 1, 1));
         let said = workspace.read_with(cx, |ws, _| ws.manage.said());
@@ -1080,7 +1080,7 @@ fn a_member_without_the_power_only_reads(cx: &mut TestAppContext) {
     press(cx, "l enter x");
     let view = managed(&workspace, cx);
     assert_eq!((view.selected, view.changes), (at, 0));
-    press(cx, "ctrl-s");
+    press(cx, "secondary-s");
     assert!(hear(&heard, |h| h.checked.is_empty()));
 }
 
@@ -1143,7 +1143,7 @@ fn servers_are_shut_out_and_let_in(cx: &mut TestAppContext) {
     press(cx, "x");
     assert_eq!(value(cx, old), Some(("deny".to_owned(), false)));
 
-    press(cx, "ctrl-s");
+    press(cx, "secondary-s");
     assert_eq!(managed(&workspace, cx).questions.len(), 1);
     press(cx, "y");
     hear(&heard, |h| {
@@ -1316,7 +1316,7 @@ fn a_save_ends_in_the_next_manage_view(cx: &mut TestAppContext) {
         assert_eq!(managed(&workspace, cx).changes, 2);
         // The look goes through, and the save itself waits.
         heard.lock().expect("nobody panicked").hold = true;
-        press(cx, "ctrl-s");
+        press(cx, "secondary-s");
         answer_held(&heard, cx, &[EditAnswer::Ready, EditAnswer::Ready]);
         assert_eq!(managed(&workspace, cx).saving, Some("saving"));
 
@@ -1414,7 +1414,7 @@ fn nothing_moves_as_a_name_is_typed_or_a_save_asks(cx: &mut TestAppContext) {
     let at = managed(&workspace, cx).at("new_entry");
     select(cx, at);
     let before = line(cx);
-    press(cx, "ctrl-s");
+    press(cx, "secondary-s");
     assert_eq!(managed(&workspace, cx).questions.len(), 1);
     assert_eq!(line(cx), before);
 }
@@ -1431,7 +1431,7 @@ fn a_permission_takes_any_number(cx: &mut TestAppContext) {
     cx.run_until_parked();
     press(cx, "enter");
     assert_eq!(managed(&workspace, cx).line("level.delete").value, "60");
-    press(cx, "ctrl-s");
+    press(cx, "secondary-s");
     hear(&heard, |h| {
         let sent = h.edited.first().and_then(|e| e.first());
         match sent.map(|c| &c.edit) {
@@ -1512,7 +1512,7 @@ fn a_join_rule_names_the_rooms_it_lets_in(cx: &mut TestAppContext) {
     );
     let at = managed(&workspace, cx).at("join");
     select(cx, at);
-    press(cx, "l ctrl-s");
+    press(cx, "l secondary-s");
     hear(&heard, |h| {
         let sent = h.edited.first().and_then(|e| e.first());
         let rooms = vec![RoomKey(2), RoomKey(9)];

@@ -73,17 +73,17 @@ const BAR_PROFILE_ROOMY: f32 = 480.;
 /// Whether the window bar is too narrow to centre its field: `room` wide,
 /// with a `profile` to switch and `jumps`, the buttons that go back and
 /// forward, at its left, `buttons` icon buttons at its right, and the
-/// window's own buttons at its `left` or its `right`. The field then stands
+/// window's own buttons at its `left` or its `right`, or the `system`'s, so
+/// wide, at its left. The field then stands
 /// between the ends, which it would cover, and the name gives way to it.
 fn bar_is_crowded(
     room: f32,
     (profile, jumps): (bool, bool),
     buttons: usize,
     (left, right): (bool, bool),
+    system: f32,
 ) -> bool {
     let own = |there: bool| if there { BAR_WINDOW_BUTTONS } else { 0. };
-    // The system's own buttons stand at the left on macOS.
-    let system = if cfg!(target_os = "macos") { 80. } else { 0. };
     let buttons = u8::try_from(buttons).unwrap_or(u8::MAX);
     let profile = if profile { BAR_PROFILE } else { 0. };
     let jumps = if jumps { BAR_JUMPS } else { 0. };
@@ -309,6 +309,13 @@ impl Workspace {
         let shadow = gpui_component::window_paddings(window);
         let room = window.viewport_size().width - shadow.left - shadow.right;
         let room = room / window.rem_size() * 16.;
+        // The system's own buttons stand at the left on macOS, in a space that
+        // the zoom leaves as it is.
+        let system = if cfg!(target_os = "macos") {
+            gpui::px(80.) / window.rem_size() * 16.
+        } else {
+            0.
+        };
         let roomy = room >= BAR_ENDS * 2. + BAR_FIELD * 0.9;
         let settings = (!resting).then(|| {
             self.bar_button(
@@ -346,6 +353,7 @@ impl Workspace {
                 (chip.is_some(), !resting),
                 buttons.len().max(2) + 1,
                 (own_left.is_some(), own_right.is_some()),
+                system,
             )
         {
             buttons.insert(0, self.render_network_map_button());
@@ -356,6 +364,7 @@ impl Workspace {
             // The settings', and the dashboard's, which may hold a number.
             buttons.len().max(2),
             (own_left.is_some(), own_right.is_some()),
+            system,
         );
         // At the window's own corner the last button is what a pointer thrown
         // there means, so the space beside it is the button's too.

@@ -407,7 +407,7 @@ fn only_a_room_that_takes_requests_is_asked(cx: &mut TestAppContext) {
         assert_eq!(w.said(), said);
         assert_eq!(w.page().0, Some(HOME));
         // The command stays, to be changed.
-        w.keys("ctrl-a backspace");
+        w.keys("secondary-a backspace");
     }
     w.rooms(&[(HOME, Membership::Joined), (DOOR, Membership::Knocked)]);
     w.command("/knock #garden:example.org");

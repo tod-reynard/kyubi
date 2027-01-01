@@ -157,14 +157,21 @@ fn start_with(next: &mut Command, link: &OutsideLink) -> io::Result<()> {
 }
 
 /// Where the Kyubi of the data directory `data` is met, by whatever path it
-/// is named.
+/// is named. macOS has no runtime directory, and takes no socket's path of
+/// more than 103 bytes, which a data directory may pass; the user's own
+/// temporary directory there never does.
 fn place(data: &Path) -> MeetingPlace {
     let whole = std::fs::canonicalize(data).unwrap_or_else(|_not_there| data.to_path_buf());
     let hash = blake3::hash(whole.as_os_str().as_encoded_bytes()).to_hex();
     let runtime =
         directories::BaseDirs::new().and_then(|base| base.runtime_dir().map(Path::to_path_buf));
+    let last = cfg!(target_os = "macos").then(std::env::temp_dir);
     MeetingPlace {
-        folders: runtime.into_iter().chain([data.to_path_buf()]).collect(),
+        folders: runtime
+            .into_iter()
+            .chain([data.to_path_buf()])
+            .chain(last)
+            .collect(),
         name: hash.chars().take(32).collect(),
     }
 }

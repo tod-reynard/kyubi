@@ -714,7 +714,12 @@ fn a_room_that_would_now_be_notified_is_asked_about(cx: &mut TestAppContext) {
         assert_eq!(home.note(), None);
 
         home.one.change("garden", |r| r.may_notify = true);
-        home.keys("ctrl-enter");
+        // The list and the question have a chord each, on macOS two.
+        home.keys(if to.is_none() {
+            "secondary-enter"
+        } else {
+            "ctrl-enter"
+        });
         assert_eq!(home.stage(), Some("asking"));
         assert_eq!(home.calls(), [two]);
         assert_eq!(home.note().as_deref(), more);
@@ -737,7 +742,7 @@ fn what_the_picker_said_is_not_asked_again(cx: &mut TestAppContext) {
     let mut home = Home::new(cx);
     home.hold(0, &mentioning());
     home.ask(None, None);
-    home.keys("ctrl-enter");
+    home.keys("secondary-enter");
     assert_eq!(home.stage(), None);
     assert_eq!(home.one.out(), ["kitchen"]);
 }
@@ -1549,7 +1554,7 @@ fn a_reviewed_file_goes_to_rooms_of_two_accounts(cx: &mut TestAppContext) {
     home.attach("the menu");
     assert_eq!(home.dialog(), (true, true));
 
-    home.keys("ctrl-shift-enter");
+    home.keys("secondary-shift-enter");
     let flow = home.snap().and_then(|s| s.flow).expect("the picker");
     assert_eq!((flow.stage, flow.file), ("picking", true));
     let said = format!("{flow:?}");
@@ -1561,7 +1566,7 @@ fn a_reviewed_file_goes_to_rooms_of_two_accounts(cx: &mut TestAppContext) {
     assert_eq!(home.snap(), None);
 
     home.two.change("attic", keep_out);
-    home.keys("ctrl-shift-enter");
+    home.keys("secondary-shift-enter");
     home.cx.simulate_input("attic");
     home.keys("tab");
     assert_eq!(home.accounts(), [(1, 1)], "kept out for a file too");
@@ -1569,7 +1574,7 @@ fn a_reviewed_file_goes_to_rooms_of_two_accounts(cx: &mut TestAppContext) {
     home.two
         .change("attic", |r| r.keep_out = PrivacyRead::Value(false));
 
-    home.keys("ctrl-shift-enter");
+    home.keys("secondary-shift-enter");
     home.cx.simulate_input("attic");
     home.keys("tab ctrl-enter");
     assert_eq!(home.stage(), Some("asking"));
@@ -1614,7 +1619,7 @@ fn a_file_for_several_rooms_is_no_reply(cx: &mut TestAppContext) {
             ws.timeline_ui.entry(panel.raw()).or_default().reply_to = reply;
         });
         home.attach("");
-        home.keys("ctrl-shift-enter");
+        home.keys("secondary-shift-enter");
         let told = home.workspace.read_with(home.cx, |ws, _| {
             ws.broadcasts.flow.as_ref().map(|f| f.was_reply)
         });
@@ -1632,16 +1637,16 @@ fn a_file_that_a_room_refuses_is_said_so(cx: &mut TestAppContext) {
     let mut home = Home::new(cx);
     home.one.finds.store(true, Ordering::SeqCst);
     home.attach("");
-    home.keys("ctrl-shift-enter");
+    home.keys("secondary-shift-enter");
     let off = "Refused: sending to several rooms is off here";
     assert_eq!(home.status().as_deref(), Some(off));
     home.module(true);
-    home.keys("ctrl-shift-enter");
+    home.keys("secondary-shift-enter");
     let first = "Refused: confirm what was found in the file first";
     assert_eq!(home.status().as_deref(), Some(first));
     assert_eq!(home.snap(), None);
 
-    home.keys("alt-c ctrl-shift-enter");
+    home.keys("alt-c secondary-shift-enter");
     home.cx.simulate_input("garden");
     home.keys("tab ctrl-enter");
     let confirmed = |home: &Home<'_>| {
@@ -1686,7 +1691,7 @@ fn a_file_goes_to_several_rooms_under_the_name_chosen(cx: &mut TestAppContext) {
     ] {
         home.attach("");
         home.keys(key);
-        home.keys("ctrl-shift-enter");
+        home.keys("secondary-shift-enter");
         let said = home.workspace.read_with(home.cx, |ws, _| {
             let flow = ws.broadcasts.flow.as_ref().expect("the picker");
             flow.file().expect("its file").name.clone()
