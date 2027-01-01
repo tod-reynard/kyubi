@@ -21997,3 +21997,20 @@ with the next start.
 Reason: on 2026-12-26 the owner saw "Image could not be loaded. Try
 again" for a picture that nothing was wrong with (B1300). Only the log
 could have said why.
+
+### D1180. On macOS the running Kyubi is also met in the user's temporary directory (proposed)
+
+Adds to D711. macOS has no `$XDG_RUNTIME_DIR`, and a socket's path holds
+at most 103 bytes there, so a data directory with a long path left no
+place to hand a link over (B1541).
+
+- **Where**: after the data directory, the folder that
+  `std::env::temp_dir()` names, which macOS makes for each user. D711's
+  rules hold for it as for the others: a folder is passed over unless it
+  is the user's and nobody else can enter it, and both ends check whose
+  the other is.
+- **Only on macOS.** On Linux the temporary directory is everybody's,
+  and the runtime directory's path is short.
+
+Considered and not taken: a shorter name for the socket, which only
+moves the limit.

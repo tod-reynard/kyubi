@@ -1035,6 +1035,15 @@ fn ctrl_w_v_splits_and_moves_focus(cx: &mut TestAppContext) {
 }
 ```
 
+A test presses a chord as its binding is written. Where the row says
+`secondary-`, so does the test: `simulate_keystrokes("secondary-enter")`
+is Command on macOS, and `ctrl-enter` there reaches nothing. Only a row
+that says `ctrl-` itself, as the answers to questions do, is pressed
+with `ctrl-`. Where macOS has another chord or another layout (rooms by
+number, the bell, the corner of the system's buttons), the test asks
+`cfg!(target_os = "macos")`. Nothing but the nightly run tells when this
+goes wrong: 90 tests and more had by 2027-01-01.
+
 ## Bumping GPUI
 
 Follow the skill's
