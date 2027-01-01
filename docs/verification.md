@@ -53995,36 +53995,44 @@ pub struct Run { pub want: Want, pub number: u64 }
 pub struct Asked { pub begin: Vec<Run>, pub put_off: Vec<Want> }
 impl Queue {                                // private fields, AV-1 to AV-3
     pub fn ask(&mut self, asks: &[Ask]) -> Asked;
-    pub fn ready(&mut self, run: Run);
+    pub fn ready(&mut self, run: Run) -> bool;
     pub fn next(&mut self) -> Option<Run>;
     pub fn ended(&mut self, run: Run, came: bool) -> bool;
 }
 pub fn lets_go(drawn: &[u64], now: u64) -> Option<usize>;
-pub fn tell(last: Option<u64>, now: u64) -> Tell;   // Ask, Back, Nothing
+pub fn tell(last: Option<u64>, now: u64) -> Tell;   // Ask, Still, Nothing
 ```
 
 **The callers.** `kyubi-matrix`'s `account/avatars.rs` has one `Queue`
 for each account.
 
-1. `Command::LoadAvatars` carries what one frame drew, and is one call
-   of `ask`. Each run in `begin` becomes a load. It reads the rules,
-   looks into the account's own store, and ends there if it may not go
-   on or found the image. What is in `put_off` is told to the interface.
-2. A load that is to ask the homeserver waits its random time, calls
-   `ready`, and waits until `next` names it. `next` is called after
-   every `ready` and `ended`, until it answers `None`. The load then
-   reads the rules anew before it asks.
-3. `ended` is called once for each run: when the request has an answer,
-   before the image is decoded, or wherever the load ends before. Where
-   it says so, the want is asked for once more.
+1. `Command::LoadAvatars` carries what one frame drew and lacks, and is
+   one call of `ask`. Each run in `begin` becomes a load. It reads the
+   rules, looks into the account's own store, and ends there if it may
+   not go on or found the image. What is in `put_off` is told to the
+   interface.
+2. A load that is to ask the homeserver waits its random time and calls
+   `ready`. It ends if that says that it was put off. Else it waits
+   until `next` names it, and ends if it is put off meanwhile. `next` is
+   called after every `ready` and `ended`, until it answers `None`. The
+   load then reads the rules anew before it asks.
+3. `ended` is called once for each run that `begin` held: when the
+   request has an answer, before the image is decoded, or wherever the
+   load ends before. Where it says so, the want is asked for once more.
 
 `kyubi-ui`'s `workspace/avatars.rs` calls `tell` for each avatar that it
-draws and has no image of, and `lets_go` after each image that came,
-until it answers `None`.
+draws and has no image of. What a frame has to say is sent together, and
+left out where it is exactly what the frame before said. `lets_go` is
+called after each image that came, until it answers `None`. The window
+forgets that it asked for an avatar when it is put off and when its
+image is dropped. It is not drawn again for that: a window that shows
+more than may wait would never come to rest.
 
 **What the specification assumes**, and does not check: that equal
 numbers mean the same avatar and the same room; that one call of `ask`
-is what was drawn together; that the frames a window counts only grow.
+is what one frame drew; that the frames a window counts only grow; and
+that an image no frame has drawn yet is given the number of the frame on
+the screen, or it could be dropped as soon as it came.
 
 **Properties.**
 
@@ -54056,24 +54064,25 @@ is what was drawn together; that the frames a window counts only grow.
   was drawn longer ago, and of several such it is the first. Its clauses
   are in values, with no specification function.
 - AV-9. What is said. An avatar that was not asked for is asked for; one
-  that was is said to be back exactly when a frame between the last one
-  that drew it and this one did not. Second statement: the two clauses
-  in values.
+  that was is named again by each later frame that draws it, once. So
+  the newest batch is what is on the screen. Second statement: the two
+  clauses in values.
 - AV-10. Totality. No function has a precondition, and none panics. Of
   2^64 - 1 steps on, batches are no longer told apart; the limits hold
   all the same.
 
 **Readings chosen**, where D1155 is silent:
 
-1. **A want that is back but no longer waits** is left alone: its load
-   ended without an image, and only a change of a setting or of the
+1. **A want that is drawn still but no longer waits** is left alone: its
+   load ended without an image, and only a change of a setting or of the
    account's state asks for it again. A scroll must not repeat requests
    that fail.
 2. **A want that is ready and asked for anew** is not tried once more:
    its rules are read after that.
-3. **The batch's order** decides only who is put off. Who is fetched
-   first is decided by who was ready first.
-4. **A batch of more than 256** is cut from its own end.
+3. **The order within a batch** decides only who is put off. Who is
+   fetched first is decided by who was ready first.
+4. **A batch of more than 256** is cut from its own end, so the same are
+   put off while the screen stays as it is, and no load begins for them.
 5. **A want that is tried once more** is a batch of its own, the newest.
 
 **Not proved.** That the shell calls `ended` for every run, also for one

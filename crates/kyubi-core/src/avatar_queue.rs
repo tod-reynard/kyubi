@@ -43,7 +43,7 @@ pub struct Ask {
     /// The want.
     pub want: Want,
     /// Whether it is asked for: for the first time, or again since something
-    /// changed. Otherwise it was asked for before and is back on the screen.
+    /// changed. Otherwise it was asked for before and is still drawn, or again.
     pub anew: bool,
 }
 
@@ -167,8 +167,8 @@ pub open spec fn spec_named(line: Line, ask: Ask, now: u64) -> Line {
     } else if spec_waits(line, ask.want) {
         let at = spec_place(line.waiting, ask.want);
         let was = line.waiting[at];
-        // One that this very batch named already is not asked for again by it.
-        let again = was.again || (ask.anew && was.ready is None && was.batch != now);
+        // A load that this very batch began is not asked for again by it.
+        let again = was.again || (ask.anew && was.ready is None && was.run.number != now);
         Line {
             waiting: seq![Waiting { batch: now, again, ..was }] + line.waiting.remove(at),
             ..line
@@ -324,9 +324,9 @@ impl View for Queue {
 pub enum Tell {
     /// It asks for it.
     Ask,
-    /// It says that it is back on the screen.
-    Back,
-    /// Nothing: it did so before.
+    /// It says that it draws it still, or again.
+    Still,
+    /// Nothing: this frame said so already.
     Nothing,
 }
 
@@ -383,10 +383,13 @@ impl Queue {
     }
 
     /// The load `run` found nothing in the account's store and has waited its
-    /// time: it may ask the homeserver, by rules that are read anew then. One
-    /// that no longer waits changes nothing (AV-7).
-    pub fn ready(&mut self, run: Run)
+    /// time: it may ask the homeserver, by rules that are read anew then. Says
+    /// whether it still waits: one that was put off is over, and changes
+    /// nothing but the clock (AV-7).
+    pub fn ready(&mut self, run: Run) -> (waits: bool)
         ensures
+            waits <==> exists|i: int|
+                0 <= i < old(self)@.waiting.len() && (#[trigger] old(self)@.waiting[i]).run == run,
             ({
                 let was = old(self)@;
                 let now = spec_tick(was.clock);
@@ -404,14 +407,15 @@ impl Queue {
                 )
             }),
     {
+        false
     }
 
     /// Which load asks the homeserver now, if one may.
     ///
     /// - AV-2: one may while fewer than four are being fetched.
     /// - AV-3: of those that are ready it is one of the newest batch, and of
-    ///   that batch the one that became ready first. So two accounts that show
-    ///   one room ask in orders that have nothing to do with each other (D11).
+    ///   that batch the one that became ready first, which a random time decided
+    ///   (D11).
     pub fn next(&mut self) -> (run: Option<Run>)
         ensures
             ({
@@ -462,6 +466,9 @@ impl Queue {
 /// Which image a window drops, by the frame that last drew each; `now` is the
 /// frame on the screen.
 ///
+/// An image that came for an avatar no frame has drawn with it yet counts as
+/// drawn by the frame on the screen.
+///
 /// - AV-8: one goes exactly when there are more than may be kept and not all
 ///   are on the screen. It is not on the screen, none was drawn longer ago, and
 ///   of several it is the first.
@@ -479,23 +486,17 @@ pub fn lets_go(drawn: &[u64], now: u64) -> (at: Option<usize>)
     None
 }
 
-/// Whether `frame` is a frame between two others.
-pub open spec fn spec_between(one: u64, frame: u64, other: u64) -> bool {
-    one < frame < other
-}
-
 /// AV-9. What a window says of an avatar that it draws in the frame `now` and
 /// has no image of. `last` is the frame that drew it last since it was asked
-/// for, `None` if it is not asked for. It is back on the screen when a frame
-/// between the two did not draw it.
+/// for, `None` if it is not asked for. So every frame names all that it draws
+/// and lacks, each once, and the newest batch is what is on the screen.
 pub fn tell(last: Option<u64>, now: u64) -> (tell: Tell)
     ensures
         tell == Tell::Ask <==> last is None,
-        tell == Tell::Back <==> (last matches Some(last) && exists|frame: u64| #[trigger]
-            spec_between(last, frame, now)),
+        tell == Tell::Nothing <==> last is Some && last->0 >= now,
         // In values.
-        last matches Some(last) && last as int + 2 <= now ==> tell == Tell::Back,
-        last matches Some(last) && last as int + 1 >= now ==> tell == Tell::Nothing,
+        last == Some(now) ==> tell == Tell::Nothing,
+        now > 0 && last == Some((now - 1) as u64) ==> tell == Tell::Still,
 {
     Tell::Nothing
 }
@@ -546,8 +547,18 @@ pub proof fn lemma_av3_a_batch_in_values(a: Want, b: Want, c: Want)
                 going: seq![],
                 clock: 4,
             })
-            // And one that is back but no longer waits is left alone.
-            &&& spec_asked(line, seq![Ask { want: c, anew: false }]) == (Line { clock: 4, ..line })
+            // And one that is drawn still but no longer waits is left alone.
+            &&& spec_asked(line, seq![Ask { want: c, anew: false }]) == (Line {
+                clock: 4,
+                ..line
+            })
+            // A batch that names one twice, once anew, asks for it anew.
+            &&& spec_asked(line, seq![Ask { want: a, anew: true }, Ask { want: a, anew: false }])
+                == (Line {
+                waiting: seq![Waiting { batch: 4, again: true, ..one }, two],
+                going: seq![],
+                clock: 4,
+            })
         }),
 {
 }

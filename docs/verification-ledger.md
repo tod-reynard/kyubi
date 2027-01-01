@@ -89324,8 +89324,23 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none.
 
-- **Spec review**: due, by the `verus-auditor`, before the proof. The
-  component is not on the high-stakes list.
+- **Spec review**: the `verus-auditor` (`claude-fable-5-2`) on the
+  frozen text, seven findings. (1) An avatar that stayed on the screen
+  ranked behind ones that were scrolled past, since a frame named only
+  what was new or came back: changed, so each frame now names all that
+  it draws and lacks, and `tell` has lost its case for a gap. (2) Two
+  accounts scrolled alike ask for what was scrolled past in one order:
+  so it was before, and the design no longer claims otherwise. (3)
+  `ready` did not say that a load was put off: it does. (4) A batch that
+  names a want twice, anew first, forgot that it was anew: changed from
+  the batch's number to the load's, with a case in values. (5) More than
+  256 on the screen were replaced in turns in each frame: with (1) the
+  same ones are put off each time, and no load begins for them. (6) With
+  which frame an image counts that none drew yet was not said: it is, in
+  the contract's text and in the assumptions. (7) An avatar with and
+  without `asks` is two wants: kept, as the shell had it. Specified
+  again and frozen with these changes. The component is not on the
+  high-stakes list.
 
 - **Upgrade breakage**: none yet.
 

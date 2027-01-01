@@ -20794,16 +20794,18 @@ came after all that had passed by, and behind a slow homeserver that
 could take minutes. Nothing limited how many waited, and a window kept
 every image for as long as Kyubi ran.
 
-- **The newest batch first** (**proposed**). What a frame asks for is a
-  batch, and the last batch goes before all others. Within a batch the
-  order stays random: each request still waits a time of its own, up to
-  a second, and the first whose time is over goes first. So two accounts
-  that show one room still don't ask for its avatars in one order
-  ([D11](#decision-records)). As before, four are fetched at a time.
-- **Back on the screen counts as new.** An avatar that still waits, and
-  that a frame draws again after one that did not, goes to the front.
-  Without this, whoever scrolls down and back again would wait longest
-  for what they look at.
+- **What is on the screen first** (**proposed**). Each frame names all
+  the avatars that it draws and has no image of, those it named before
+  too. That is a batch, and the newest batch goes before all others. So
+  what has stayed on the screen, and what came back to it, goes before
+  what was scrolled past. The window says nothing while this does not
+  change.
+- **Random within a batch.** Each request still waits a time of its own,
+  up to a second, and of a batch the first whose time is over goes
+  first. So two accounts that show one room don't ask for the avatars on
+  the screen together or in one order ([D11](#decision-records)). What
+  was scrolled past follows in the order of the scroll, as it did
+  before. Four are fetched at a time, as before.
 - **Nothing waits twice.** A want is an avatar for one room. One that
   waits or is being fetched and is asked for again begins no second
   load. Where a setting changed or the account came back in between, and
