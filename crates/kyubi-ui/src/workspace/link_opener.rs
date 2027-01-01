@@ -66,8 +66,9 @@ use kyubi_core::egress::{LinkAction, LinkFacts, PanelPolicy, link_action_for};
 use kyubi_core::ids::{MatrixUri, UriKind};
 use kyubi_core::link_browser::{Leaves, Running, Start, Target, may_open, start};
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::links::{LinkCommand, permalink_reply};
+use kyubi_matrix::account::links::{LinkCommand, Permalink, Through, permalink_reply};
 use kyubi_matrix::account::reach::OwnAsked;
+use kyubi_matrix::account::rows::RoomKey;
 
 use super::link_address::Address;
 use super::link_browsers::{LinkBrowsers, Listed, Program, for_core};
@@ -149,8 +150,9 @@ pub mod actions {
         timeline,
         [
             /// Copy the selected row's permalink, a `matrix.to` link to its
-            /// event through the room's servers, written by the panel's
-            /// account. Nothing is fetched.
+            /// event, written by the panel's account. It names servers of the
+            /// room to join through, and asks first where there are none but
+            /// your own.
             CopyPermalink,
         ]
     );
@@ -190,6 +192,14 @@ pub(crate) const UNKNOWN_LINK: &str =
 /// in its panel.
 pub(super) const LINK_WAITS: &str = "Refused: a question waits for an answer in this panel";
 
+/// What the status line says of a link that names no server but the user's
+/// own, where the panel that would ask about it is gone.
+const NAMES_OWN: &str =
+    "Not copied: the link names your own homeserver. Copy it again from the room to agree";
+
+/// What a link without a server is good for, after it was copied.
+const NO_SERVER: &str = "It names no server, so it opens only for those in the room";
+
 /// What the status line says of a join or a chat the user agreed to, done
 /// when they were elsewhere.
 pub(super) const LINK_DONE: &str = "What the link asked for is done: it is in the room list";
@@ -201,13 +211,16 @@ pub(super) enum Copied {
     Link(String),
     /// The text that a bot's button copies (D921).
     Text(String),
+    /// Links that Kyubi wrote to messages, one a line, which name no server
+    /// but the user's own (D1320).
+    Own(String),
 }
 
 impl Copied {
     /// The link or the text.
     pub(super) fn as_str(&self) -> &str {
         match self {
-            Self::Link(said) | Self::Text(said) => said,
+            Self::Link(said) | Self::Text(said) | Self::Own(said) => said,
         }
     }
 }
@@ -270,6 +283,14 @@ impl LinkAsk {
         }
     }
 
+    /// Asks before `links` to messages are copied, one a line, which name no
+    /// server but the user's own (D1320).
+    pub(super) const fn names_own(links: String) -> Self {
+        Self::Copy {
+            href: Copied::Own(links),
+        }
+    }
+
     /// What the question offers to copy.
     fn copied(self) -> Copied {
         match self {
@@ -301,6 +322,9 @@ impl LinkAsk {
     pub(super) fn name(&self) -> &'static str {
         match self {
             Self::Copy { .. } if self.shown_text().is_some() => "text",
+            Self::Copy {
+                href: Copied::Own(_),
+            } => "own-server",
             Self::Copy { .. } => "copy",
             Self::Join { .. } => "join",
             Self::Chat { .. } => "chat",
@@ -324,6 +348,11 @@ impl LinkAsk {
                  terminal."
                     .to_owned()
             }
+            Self::Copy {
+                href: Copied::Own(_),
+            } => "No server but yours is known in this room, so this names the homeserver you use \
+                  to everybody who gets it. Copy it?"
+                .to_owned(),
             Self::Copy { .. } => {
                 "Kyubi hands links of this kind to no other program. Copy the link?".to_owned()
             }
@@ -724,18 +753,54 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
-                this.status = Some(match outcome {
+                match outcome {
                     Ok(Ok(link)) => {
-                        let from = this.origin(account);
-                        StatusLine::copied("Permalink", clipboard::copy(&link, from.as_ref(), cx))
+                        this.copy_permalink_text("Permalink", panel, (account, room), link, cx);
                     }
-                    Ok(Err(e)) => format!("Refused: {e}").into(),
-                    Err(_gone) => "Refused: the account is not connected".into(),
-                });
+                    Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
+                    Err(_gone) => {
+                        this.status = Some("Refused: the account is not connected".into());
+                    }
+                }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// Puts `links` to messages of `room`, one a line, on the clipboard, and
+    /// says so of `what`. Where they name no server but the user's own, panel
+    /// `panel` asks first (D1320).
+    pub(super) fn copy_permalink_text(
+        &mut self,
+        what: &str,
+        panel: u64,
+        (account, room): (usize, RoomKey),
+        links: Permalink,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if links.through == Through::OwnOnly {
+            // The homeserver may have been asked meanwhile, and the panel may
+            // show something else by now.
+            let there = self
+                .panel_numbered(panel)
+                .map(|panel| self.panel_kind(panel));
+            if matches!(there, Some(PanelKind::Timeline(a, r)) if (a, r) == (account, room)) {
+                self.ask_link(panel, LinkAsk::names_own(links.link), cx);
+            } else {
+                self.status = Some(NAMES_OWN.into());
+            }
+            return;
+        }
+        let from = self.origin(account);
+        let copied = clipboard::copy(&links.link, from.as_ref(), cx);
+        let made = copied.is_ok();
+        let said = StatusLine::copied(what, copied);
+        self.status = Some(if made && links.through == Through::Nobody {
+            said.with_text(format!("{}. {NO_SERVER}", said.text()))
+        } else {
+            said
+        });
     }
 
     /// Whether copies are withheld from who asks now (D156), which the
@@ -756,6 +821,8 @@ impl Workspace {
         let what = match href {
             Copied::Link(_) => "Link",
             Copied::Text(_) => "Text",
+            Copied::Own(links) if links.contains('\n') => "Links",
+            Copied::Own(_) => "Permalink",
         };
         let copied = clipboard::copy(href.as_str(), from.as_ref(), cx);
         self.status = Some(StatusLine::copied(what, copied));

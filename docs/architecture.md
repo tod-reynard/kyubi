@@ -22018,15 +22018,18 @@ addresses (`m.room.canonical_alias`), each on a server that knows it.
   are the same whoever copies the link, so they say nothing about the
   user, also where one is on a server of the user's. To leave that one
   out would say more: the link would lack the one server everybody
-  expects.
+  expects. Since an address can be one that nobody checked, the whole
+  member list is read where no member on its server is known, and a
+  server without one is not named.
 - **Then the members' servers**, as the specification recommends,
   without those of the user's own accounts, of every profile of this
   Kyubi. At most three servers in all, none that the room shuts out or
   that is an IP address.
 - **Where the user's own servers are all there is**, Kyubi says so
-  before it copies, and then names only that of the account whose panel
-  it is. Before it says so, it reads the whole member list, from the
-  account's own homeserver, if it does not have it.
+  before it copies. The link then names what the room's addresses name,
+  or else only the server of the account whose panel it is. Before it
+  says so, it reads the whole member list, from the account's own
+  homeserver, if it does not have it.
 - **The user can choose** (`links.own_server`, for a room, a space, an
   account, a profile or all): `ask` is the above and the default,
   `never` names no own server at all, so that some links open only for
@@ -22034,8 +22037,9 @@ addresses (`m.room.canonical_alias`), each on a server that knows it.
   other (**proposed**).
 - **Links that Kyubi writes into a message**, to a room that is
   mentioned and in what a bot is told, name servers by the same rule.
-  They ask nothing where only the account's own is left: who sends the
-  message names it already. Under `never` they name none (**proposed**).
+  They ask nothing where only the user's own are left: who sends the
+  message names their server already, and the room's address the others.
+  Under `never` they name none (**proposed**).
 - **Not changed**: the `via` of a room that the user lists in a space,
   which everybody in the space joins through for years and which carries
   its sender's name; and the servers a request to the account's own

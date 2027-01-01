@@ -22,6 +22,7 @@ use matrix_sdk::ruma::events::room::message::MessageType;
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 use matrix_sdk::{Client, Room};
 
+use super::link_servers::Reading;
 use super::long_messages::Goes;
 use super::rows::{Keys, RoomKey, UserKey};
 use crate::markdown::Named;
@@ -320,7 +321,7 @@ pub(crate) async fn carried(client: &Client, keys: &Keys, mut draft: DraftText) 
 /// The link to the room `key` names, if the account has it.
 async fn joined_link(client: &Client, keys: &Keys, key: RoomKey) -> Option<String> {
     let room = client.get_room(&keys.room_id(key)?)?;
-    room_link(&room).await
+    room_link(keys, &room).await
 }
 
 /// The `matrix.to` link to a person, or `None` where the core's parser does
@@ -331,8 +332,9 @@ fn user_link(user: &UserId) -> Option<String> {
 }
 
 /// The `matrix.to` link to a room: by its main address, or by its ID through
-/// the servers the SDK reads from the store.
-async fn room_link(room: &Room) -> Option<String> {
+/// the servers that `link_servers.rs` finds in the store. It asks nothing where
+/// they are the user's own: who sends the link names their server already.
+async fn room_link(keys: &Keys, room: &Room) -> Option<String> {
     let alias = room
         .canonical_alias()
         .and_then(|alias| core_ids::RoomAlias::parse(alias.as_str()).ok());
@@ -340,10 +342,10 @@ async fn room_link(room: &Room) -> Option<String> {
         return Some(MatrixUri::of_alias(&alias).format_matrix_to());
     }
     let id = core_ids::RoomId::parse(room.room_id().as_str()).ok()?;
-    let via: Vec<_> = room
-        .route()
-        .await
+    let named = keys.link_servers().of_room(room, Reading::Stored).await;
+    let via: Vec<_> = named
         .unwrap_or_default()
+        .servers
         .iter()
         .filter_map(|server| core_ids::ServerName::parse(server.as_str()).ok())
         .collect();

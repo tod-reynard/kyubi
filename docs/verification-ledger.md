@@ -89332,7 +89332,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none.
 
-- **Spec review**: the verus-auditor's (D89) is under way.
+- **Spec review**: the verus-auditor (D89), the same day, in a context
+  of its own. It found no wrong rule, and:
+  1. An address that nobody checked could push out servers that are
+     known to be in the room, and the member list was not read for it.
+     VS-7 now wants the list then, and VS-2 drops the server if nobody
+     is on it.
+  2. The most powerful member was looked for only on servers without an
+     address, so that a moderator alone on a server came before one with
+     500 members, which the specification does not recommend. Changed.
+  3. D1320 said that only the asked account's server is named where the
+     user's own are all there is; where an address is on another one of
+     theirs, that is. D1320 says so now.
+  4. The comment of `lemma_vs3_own_servers_change_nothing` claimed more
+     than the lemma. Changed.
 
 - **Upgrade breakage**: none yet.
 

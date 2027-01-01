@@ -72,7 +72,8 @@ pub struct Choice {
     /// Whether the user has to agree first: all of them are the user's own.
     pub asks: bool,
     /// Whether the whole member list should be read and the question asked
-    /// again: nothing but the user's own servers is known so far.
+    /// again: so far nothing but the user's own servers is known, or nobody on
+    /// one that an address of the room names.
     pub unsure: bool,
 }
 
@@ -100,14 +101,13 @@ pub open spec fn spec_leads(servers: Seq<Server>, a: int, b: int) -> bool {
     ||| servers[a].power == servers[b].power && servers[a].people == servers[b].people && a < b
 }
 
-/// VS-4. Whether a server without an address of the room can be the one of the
-/// most powerful member.
+/// VS-4. Whether a server can be the one of the most powerful member.
 pub closed spec fn spec_could_lead(server: Server, complete: bool, own: OwnServer) -> bool {
-    spec_may(server, complete, own) && server.address is None && server.power >= LEADS_FROM
+    spec_may(server, complete, own) && server.power >= LEADS_FROM
 }
 
-/// VS-4. Whether `k` is the server of the most powerful member, of those
-/// servers that have no address of the room.
+/// VS-4. Whether `k` is the server of the most powerful member, of all that a
+/// link may name.
 pub closed spec fn spec_leader(
     servers: Seq<Server>,
     complete: bool,
@@ -214,6 +214,11 @@ pub open spec fn spec_only_own(servers: Seq<Server>, chosen: Seq<usize>) -> bool
     forall|i: int| 0 <= i < chosen.len() ==> !(servers[#[trigger] chosen[i] as int].whose is Others)
 }
 
+/// VS-7. Whether nobody is known to be on one of `chosen`.
+pub open spec fn spec_unmet(servers: Seq<Server>, chosen: Seq<usize>) -> bool {
+    exists|i: int| 0 <= i < chosen.len() && servers[#[trigger] chosen[i] as int].people == 0
+}
+
 /// Whether a server can let somebody in (VS-2).
 fn there(server: &Server, complete: bool) -> (there: bool)
     ensures
@@ -234,7 +239,7 @@ fn may(server: &Server, complete: bool, own: OwnServer) -> (may: bool)
     }
 }
 
-/// The server of the most powerful member, of those without an address (VS-4).
+/// The server of the most powerful member (VS-4).
 fn leader(servers: &[Server], complete: bool, own: OwnServer) -> (leader: Option<usize>)
     ensures
         match leader {
@@ -262,7 +267,7 @@ fn leader(servers: &[Server], complete: bool, own: OwnServer) -> (leader: Option
             },
     {
         let server = &servers[k];
-        if may(server, complete, own) && server.address.is_none() && server.power >= LEADS_FROM {
+        if may(server, complete, own) && server.power >= LEADS_FROM {
             let better = match best {
                 None => true,
                 Some(b) => server.power > servers[b].power || (server.power == servers[b].power
@@ -434,14 +439,15 @@ fn asked(servers: &[Server], complete: bool) -> (asked: Option<usize>)
 /// - VS-3: a server of the user's own is named only where the setting allows
 ///   it, or an address of the room is on it, or after a question.
 /// - VS-4: the servers of the room's addresses come first, in their order;
-///   then that of the most powerful other member, from level 50; then those
-///   with the most people. None that is left out is better than one named.
+///   then that of the most powerful member, from level 50; then those with
+///   the most people. None that is left out is better than one named.
 /// - VS-5: where a link may name none, and the setting is `ask`, it names that
 ///   of the account that is asked.
 /// - VS-6: the user is asked exactly where the setting is `ask` and the link
 ///   names servers of the user's own alone.
 /// - VS-7: the member list should be read exactly where it is not known and
-///   the link names no server but the user's own, unless the setting lets it.
+///   the link names a server on which nobody is known, or none but the user's
+///   own, unless the setting lets it.
 /// - VS-8: the function has no precondition and never panics.
 pub fn choose(servers: &[Server], complete: bool, own: OwnServer) -> (choice: Choice)
     ensures
@@ -472,8 +478,11 @@ pub fn choose(servers: &[Server], complete: bool, own: OwnServer) -> (choice: Ch
             choice.servers@,
         ),
         // VS-7.
-        choice.unsure <==> !complete && spec_only_own(servers@, choice.servers@) && (own is Allow
-            ==> choice.servers.len() == 0),
+        choice.unsure <==> !complete && {
+            ||| spec_unmet(servers@, choice.servers@)
+            ||| spec_only_own(servers@, choice.servers@) && (own is Allow ==> choice.servers.len()
+                == 0)
+        },
 {
     let leader = leader(servers, complete, own);
     let mut chosen: Vec<usize> = Vec::new();
@@ -558,20 +567,26 @@ pub fn choose(servers: &[Server], complete: bool, own: OwnServer) -> (choice: Ch
     }
     assert(spec_servers(servers@, complete, own, chosen@));
     let mut only_own = true;
+    let mut unmet = false;
     for i in 0..chosen.len()
         invariant
             forall|i: int| 0 <= i < chosen.len() ==> (#[trigger] chosen[i]) < servers.len(),
             only_own <==> forall|j: int|
                 0 <= j < i ==> !(servers[#[trigger] chosen[j] as int].whose is Others),
+            unmet <==> exists|j: int|
+                0 <= j < i && servers[#[trigger] chosen[j] as int].people == 0,
     {
         if matches!(servers[chosen[i]].whose, Whose::Others) {
             only_own = false;
+        }
+        if servers[chosen[i]].people == 0 {
+            unmet = true;
         }
     }
     let none = chosen.is_empty();
     Choice {
         asks: matches!(own, OwnServer::Ask) && !none && only_own,
-        unsure: !complete && only_own && (none || !matches!(own, OwnServer::Allow)),
+        unsure: !complete && (unmet || (only_own && (none || !matches!(own, OwnServer::Allow)))),
         servers: chosen,
     }
 }
@@ -715,7 +730,8 @@ proof fn lemma_same_leader(
 /// VS-3. A link says nothing of the user's own servers. Where it names another
 /// server, and the setting is not `allow`, it stays the same whatever becomes
 /// of the members on servers of the user's own that no address of the room is
-/// on: how many they are, how powerful, and whether there are any.
+/// on: how many they are and how powerful. Nobody at all is as if the server were
+/// not listed.
 pub proof fn lemma_vs3_own_servers_change_nothing(
     servers: Seq<Server>,
     others: Seq<Server>,
@@ -823,6 +839,13 @@ proof fn lemma_example(
 pub proof fn lemma_vs3_examples(chosen: Seq<usize>)
     ensures
         ({
+            let high = Server {
+                address: Some(0),
+                power: 100,
+                people: 1,
+                whose: Whose::Others,
+                open: true,
+            };
             let own = Server {
                 address: None,
                 power: 100,
@@ -908,7 +931,14 @@ pub proof fn lemma_vs3_examples(chosen: Seq<usize>)
                 == seq![2usize]
             // Whether anybody is on it is not known.
             &&& spec_servers(seq![shut, gone, small], false, OwnServer::Ask, chosen) ==> chosen
-                == seq![1usize, 2]
+                == seq![
+                1usize,
+                2,
+            ]
+            // The most powerful member is on the address's server, which is
+            // named already, so the others go by people alone.
+            &&& spec_servers(seq![high, led, big, small], true, OwnServer::Ask, chosen) ==> chosen
+                == seq![0usize, 2, 3]
             // Nobody else is there.
             &&& spec_servers(seq![own], true, OwnServer::Ask, chosen) ==> chosen == seq![0usize]
             &&& spec_servers(seq![own], true, OwnServer::Never, chosen) ==> chosen == Seq::<
@@ -916,6 +946,7 @@ pub proof fn lemma_vs3_examples(chosen: Seq<usize>)
             >::empty()
         }),
 {
+    let high = Server { address: Some(0), power: 100, people: 1, whose: Whose::Others, open: true };
     let own = Server { address: None, power: 100, people: 9, whose: Whose::Asked, open: true };
     let big = Server { address: None, power: 0, people: 7, whose: Whose::Others, open: true };
     let led = Server { address: None, power: 50, people: 1, whose: Whose::Others, open: true };
@@ -960,6 +991,18 @@ pub proof fn lemma_vs3_examples(chosen: Seq<usize>)
     assert(spec_may(past[2], true, OwnServer::Ask));
     lemma_example(past, true, OwnServer::Ask, chosen, seq![2]);
     lemma_example(seq![shut, gone, small], false, OwnServer::Ask, chosen, seq![1, 2]);
+    let met = seq![high, led, big, small];
+    assert(spec_leader(met, true, OwnServer::Ask, 0));
+    assert(!spec_leader(met, true, OwnServer::Ask, 1)) by {
+        assert(spec_could_lead(met[0], true, OwnServer::Ask));
+    }
+    assert(spec_best(met, true, OwnServer::Ask, seq![0, 2, 3])) by {
+        assert(seq![0usize, 2, 3][0] == 0);
+        assert(seq![0usize, 2, 3][1] == 2);
+        assert(seq![0usize, 2, 3][2] == 3);
+    }
+    assert(spec_may(met[0], true, OwnServer::Ask));
+    lemma_example(met, true, OwnServer::Ask, chosen, seq![0, 2, 3]);
     lemma_example(seq![own], true, OwnServer::Ask, chosen, seq![0]);
     lemma_example(seq![own], true, OwnServer::Never, chosen, seq![]);
 }

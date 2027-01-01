@@ -65,6 +65,7 @@ use super::edits::{Replaces, Unsent};
 use super::encrypted_state::{SealedState, counts, room_avatar, room_name, room_topic};
 use super::everyone::{self, NotOwn};
 use super::latest::{Latest, latest};
+use super::link_servers::LinkServers;
 pub use super::mentions::SentAs;
 use super::one_line;
 use super::own_reads::{room_counts, sdk_counts};
@@ -1166,6 +1167,8 @@ pub struct Keys {
     /// The messages that replies answer and their timelines have not
     /// loaded.
     quotes: Quotes,
+    /// Which servers its links name.
+    link_servers: LinkServers,
     /// Told of each row that shows an event, for the time it came in.
     arrivals: arrivals::Rows,
 }
@@ -1220,6 +1223,11 @@ impl KeysInner {
 }
 
 impl Keys {
+    /// Which servers the account's links name.
+    pub(super) fn link_servers(&self) -> &LinkServers {
+        &self.link_servers
+    }
+
     /// The account's replied-to messages that no timeline has loaded.
     pub(super) fn quotes(&self) -> &Quotes {
         &self.quotes

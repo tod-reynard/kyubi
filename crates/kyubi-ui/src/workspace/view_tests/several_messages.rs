@@ -17,7 +17,7 @@ use gpui::{Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
 use kyubi_feature_api::host::HostRequest;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
 use kyubi_matrix::account::downloads::{FileKey, NotFetched, ReceivedFile};
-use kyubi_matrix::account::links::LinkCommand;
+use kyubi_matrix::account::links::{LinkCommand, Permalink, Through};
 use kyubi_matrix::account::message_acts::MessagesAct;
 use kyubi_matrix::account::moderation::{Failure, ModerationCommand, Stop};
 use kyubi_matrix::account::pins::{PinChange, PinCommand};
@@ -535,7 +535,10 @@ fn several_are_pinned_linked_and_forwarded(cx: &mut TestAppContext) {
             panic!("only links are asked for");
         };
         asked.push(row.0);
-        let _sent = done.send(Ok(format!("https://example.org/{}", row.0)));
+        let _sent = done.send(Ok(Permalink {
+            link: format!("https://example.org/{}", row.0),
+            through: Through::Servers,
+        }));
     }
     assert_eq!(asked, [3, 2, 1]);
     w.settle();

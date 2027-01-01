@@ -57250,8 +57250,10 @@ pub fn choose(servers: &[Server], complete: bool, own: OwnServer) -> Choice;
   `lemma_vs3_own_servers_change_nothing`.
 - VS-4. The best come first, and none that is left out is better: the
   servers of the room's addresses in their order, then that of the most
-  powerful other member from level 50, then by the number of members.
-  There is one answer (`lemma_vs4_one_answer`). Second statement:
+  powerful member from level 50, then by the number of members. The most
+  powerful is looked for among all servers the link may name; where an
+  address names theirs, the others go by their members alone. There is
+  one answer (`lemma_vs4_one_answer`). Second statement:
   `lemma_vs3_examples`.
 - VS-5. Where nothing else is left, and the setting is `ask`, the link
   names the server of the account that is asked, and no other of the
@@ -57259,9 +57261,10 @@ pub fn choose(servers: &[Server], complete: bool, own: OwnServer) -> Choice;
 - VS-6. The user is asked exactly where the setting is `ask` and the
   link names nothing but servers of the user's own. Second statement:
   the literal clause.
-- VS-7. The member list is wanted exactly where it is not known and
-  nothing but the user's own servers was found; under `allow`, where
-  nothing was. Second statement: the literal clause.
+- VS-7. The member list is wanted exactly where it is not known and the
+  link names a server on which nobody is known, or nothing but the
+  user's own servers was found; under `allow`, where nothing was. Second
+  statement: the literal clause.
 - VS-8. Totality. The function has no precondition and never panics.
 
 **Readings chosen**, where D1320 is silent:
@@ -57270,8 +57273,8 @@ pub fn choose(servers: &[Server], complete: bool, own: OwnServer) -> Choice;
    and no other server is there. The link is then the one that everybody
    would make, but the user is to see that it names theirs.
 2. **Under `never` an address on the user's server is left out** too.
-3. **The most powerful of the members** is looked for among the servers
-   that no address names, so three addresses leave no place for it.
+3. **Three addresses on three servers** leave no place for the server of
+   the most powerful member.
 
 **Not proved.** Everything under *What the shell supplies*. And what
 somebody can conclude who knows both the rule and the room: a server
