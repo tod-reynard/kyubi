@@ -1147,6 +1147,25 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.page_width": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 320,
+          "maximum": 4000
+        },
+        {
+          "const": "auto"
+        }
+      ],
+      "title": "Width of pages",
+      "description": "How wide settings, lists and facts run in a panel, such as where you\nmanage a room or look at a person, from 320 to 4000. auto fills the\npanel. Messages always do.",
+      "markdownDescription": "How wide settings, lists and facts run in a panel, such as where you\nmanage a room or look at a person, from 320 to 4000. `auto` fills the\npanel. Messages always do.",
+      "default": "auto",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.shape.corners": {
       "type": "integer",
       "minimum": 0,
@@ -5237,6 +5256,25 @@ expression: s
           "title": "Colour mode",
           "markdownDescription": "Whether Kyubi is light, dark, or follows the system.",
           "default": "system",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "page_width": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 320,
+              "maximum": 4000
+            },
+            {
+              "const": "auto"
+            }
+          ],
+          "title": "Width of pages",
+          "description": "How wide settings, lists and facts run in a panel, such as where you\nmanage a room or look at a person, from 320 to 4000. auto fills the\npanel. Messages always do.",
+          "markdownDescription": "How wide settings, lists and facts run in a panel, such as where you\nmanage a room or look at a person, from 320 to 4000. `auto` fills the\npanel. Messages always do.",
+          "default": "auto",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"

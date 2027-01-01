@@ -20,7 +20,7 @@ use gpui::{
 use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 
 use super::FeatureLine;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, Tokens, scaled, spaced};
+use crate::theme::{OUTLINE, OnPage as _, PageWidth, RADIUS_CONTROL, Tokens, scaled, spaced};
 
 /// What a resolution says, as a code for snapshots: `unresolved` before
 /// the account's server facts arrived, the failed check (`flag`,
@@ -81,9 +81,6 @@ pub struct AccountLines<'a> {
     pub lines: Vec<FeatureLine>,
 }
 
-/// The widest the view's text runs, in design pixels.
-const WIDTH: f32 = 720.;
-
 /// How wide the modules' names stand, so that what follows them lines up.
 const NAMES: f32 = 150.;
 
@@ -97,7 +94,12 @@ const NO_EXPERIMENTS: &str = "This version of Kyubi has no experiments.";
 /// Draws the view: a heading, then for each account a list of its
 /// experiments and a list of its other modules, each module with whether it
 /// is on, why, and its services' statuses.
-pub fn render(accounts: &[AccountLines<'_>], panel: u64, t: &Tokens) -> AnyElement {
+pub fn render(
+    accounts: &[AccountLines<'_>],
+    panel: u64,
+    page: PageWidth,
+    t: &Tokens,
+) -> AnyElement {
     let p = panel;
     let groups = accounts.iter().map(|a| {
         let n = a.account;
@@ -162,7 +164,7 @@ pub fn render(accounts: &[AccountLines<'_>], panel: u64, t: &Tokens) -> AnyEleme
     div()
         .flex()
         .flex_col()
-        .max_w(scaled(WIDTH))
+        .on_page(page)
         .gap(scaled(16.))
         .p(scaled(14.))
         .child(
