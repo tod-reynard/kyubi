@@ -94,7 +94,9 @@
 //! the notification decision would show, what the account's push rules mean,
 //! and why a message or a room does or does not notify ([`quiet`]). For
 //! received files: what opening a message does, whether the media viewer
-//! fetches an image whole, which body is accepted, and its zoom ([`received`]).
+//! fetches an image whole, which body is accepted, and its zoom ([`received`]);
+//! and how large a picture, a drawing and a text may be, as the settings have it
+//! ([`media_limits`]).
 //! For a text file: whether a file claims to be one, when it is fetched and
 //! which body is accepted, how its bytes are read, which characters are named
 //! because they cannot be seen, the rows it is drawn in, and how much of it is
@@ -461,6 +463,8 @@ pub mod log_select;
 pub mod logs;
 
 pub mod long_message;
+
+pub mod media_limits;
 
 pub mod members;
 
