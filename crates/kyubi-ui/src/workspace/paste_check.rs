@@ -21,6 +21,7 @@
 use gpui::{AnyElement, App, Context, FocusHandle, Focusable as _, Window};
 use gpui_base::input;
 use kyubi_core::layout::PanelId;
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::vim;
 use kyubi_matrix::account::room_settings::LookupFor;
 
@@ -50,6 +51,28 @@ struct Ask {
     /// What puts the text, where Vim's keys do and not the field.
     command: Option<vim::Command>,
     sidebar: bool,
+}
+
+/// Whether the field a question came from can take the keys again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Back {
+    Drawn,
+    /// It is there, and drawn again with the next frame.
+    NextFrame,
+    Gone,
+}
+
+/// Pastes in `field` once a frame has drawn it again, since an action goes
+/// only to what the last frame drew: at the start of the frame after. Does
+/// nothing if the keys have gone elsewhere by then.
+fn paste_once_drawn(field: Option<FocusHandle>, window: &Window) {
+    window.on_next_frame(move |window, _| {
+        window.on_next_frame(move |window, cx| {
+            if field.is_some_and(|field| field.is_focused(window)) {
+                window.dispatch_action(Box::new(input::Paste), cx);
+            }
+        });
+    });
 }
 
 /// The window's one question.
@@ -110,7 +133,8 @@ impl Workspace {
     /// Whether the field of `panel` that has the focus gives `text` to a copy
     /// or a `cut`: it is what is selected there, and neither masked nor, for a
     /// cut, only to be read. It knows the fields whose text is written to be
-    /// sent and the one a message's text is read in, and not the filters.
+    /// sent, those of the Manage view among them, and the one a message's text
+    /// is read in, and not the filters.
     fn field_gives(
         &self,
         panel: PanelId,
@@ -134,6 +158,7 @@ impl Workspace {
         let knock = self.knocking.question(p);
         let (report, invite) = (self.reason_input(p), self.invite_input(p));
         let why = self.invite_reason(p);
+        let manage = self.manage.panel(p);
         let lines = [
             acting.map(|asked| &asked.reason),
             acting.map(|asked| &asked.level),
@@ -142,6 +167,9 @@ impl Workspace {
             report.as_ref(),
             invite.as_ref(),
             why.as_ref(),
+            manage.map(|state| &state.name),
+            manage.map(|state| &state.entry),
+            manage.map(|state| &state.number),
         ];
         let review = self.review_dialogs.dialogs.get(&p);
         let thread = self.thread_composer(panel);
@@ -149,6 +177,7 @@ impl Workspace {
             self.composers.get(&p),
             thread.as_ref(),
             review.map(|review| &review.caption),
+            manage.map(|state| &state.topic),
             self.text_dialogs.field(p).filter(|_| !cut),
         ];
         let rows = poll.into_iter().flat_map(PollDraft::inputs);
@@ -245,23 +274,31 @@ impl Workspace {
         self.pastes.0.take()
     }
 
-    /// Gives the field `ask` came from its focus back. `false` when it has
-    /// gone meanwhile, such as with the dialog it was in: the keys then go
-    /// where the panel's rule puts them.
+    /// Gives the field `ask` came from its focus back. [`Back::Gone`] when it
+    /// went meanwhile, such as with the dialog it was in: the keys then go
+    /// where the panel's rule puts them. A member sidebar without the keys is
+    /// not drawn in a narrow panel (RB-1), so its field counts as there while
+    /// the panel holds the list.
     fn back_to_field(
         &mut self,
         ask: &Ask,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
-    ) -> bool {
+    ) -> Back {
         self.activate_sidebar(ask.panel, ask.sidebar);
-        let field = ask.field.as_ref().filter(|field| field.is_rendered(window));
-        if let Some(field) = field {
-            window.focus(field, cx);
-        } else {
-            self.sync_focus(window, cx);
+        let members = ask.sidebar && self.active_list(ask.panel) == Some(SidebarList::Members);
+        let filter = self.member_filter(ask.panel).filter(|_| members);
+        let filter = filter.map(|filter| filter.read(cx).focus_handle(cx));
+        let back = match &ask.field {
+            Some(field) if field.is_rendered(window) => Back::Drawn,
+            Some(field) if filter.as_ref() == Some(field) => Back::NextFrame,
+            _ => Back::Gone,
+        };
+        match &ask.field {
+            Some(field) if back != Back::Gone => window.focus(field, cx),
+            _ => self.sync_focus(window, cx),
         }
-        field.is_some()
+        back
     }
 
     /// `paste::Confirm`: pastes in the field the question came from, and the
@@ -270,7 +307,8 @@ impl Workspace {
         let Some(ask) = self.take_paste(cx) else {
             return;
         };
-        if !self.back_to_field(&ask, window, cx) {
+        let back = self.back_to_field(&ask, window, cx);
+        if back == Back::Gone {
             return self.refuse(GONE, cx);
         }
         let into = match ask.kind {
@@ -285,7 +323,8 @@ impl Workspace {
         if allowed {
             match ask.command {
                 Some(command) => self.vim_put(ask.panel, command, window, cx),
-                None => window.dispatch_action(Box::new(input::Paste), cx),
+                None if back == Back::Drawn => window.dispatch_action(Box::new(input::Paste), cx),
+                None => paste_once_drawn(ask.field, window),
             }
         } else {
             self.refuse(CHANGED, cx);

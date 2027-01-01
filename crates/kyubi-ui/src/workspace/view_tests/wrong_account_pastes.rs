@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{
     Entity, FocusHandle, Focusable as _, Modifiers, MouseButton, TestAppContext, VisualTestContext,
+    px, size,
 };
 use gpui_base::input;
 use kyubi_core::gate::{GateReason, Resolution, ServerTier};
@@ -40,7 +41,7 @@ use kyubi_matrix::account::polls::PollCommand;
 use kyubi_matrix::account::reporting::Subject;
 use kyubi_matrix::account::room_info::RoomInfoEvent;
 use kyubi_matrix::account::room_settings::RoomSettingValues;
-use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow, UserKey};
+use kyubi_matrix::account::rows::{Membership, RoomKey, RowKey, TimelineRow, UserKey};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
 use kyubi_matrix::storage::AcctId;
 use serde_json::{Value, json};
@@ -50,12 +51,13 @@ use super::super::context_menu_tests::right_click;
 use super::super::members::actions as members;
 use super::super::membership::actions as room;
 use super::super::room_info::actions as info;
+use super::super::server_page::{PagePlace, ServerPage};
 use super::super::{Workspace, message_edit_actions};
 use super::attaching::picture;
-use super::bot_buttons;
 use super::search::details;
 use super::source::{message, reset};
 use super::workspace_of;
+use super::{bot_buttons, moderation, room_preview};
 use crate::a11y::Pressables;
 use crate::accounts;
 use crate::paste_check::{self, Origin, PASTE_CHECK};
@@ -356,6 +358,19 @@ fn question(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option
     })
 }
 
+/// Whether the focused panel draws the question's two answers.
+fn question_drawn(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
+    let ends = [".paste.confirm", ".paste.cancel"].map(|end| {
+        let p = panel(workspace, cx);
+        format!(".{p}{end}")
+    });
+    cx.update(|window, cx| {
+        let drawn = Pressables::drawn(window, cx);
+        ends.iter()
+            .all(|end| drawn.iter().any(|p| p.id.ends_with(end.as_str())))
+    })
+}
+
 /// Has `account` copy `text` from its composer.
 fn copy_as(
     workspace: &Entity<Workspace>,
@@ -396,6 +411,9 @@ enum Field {
     InviteReason,
     /// The reason in the question before the room is left.
     LeaveReason,
+    /// The reason in the question before an invitation is declined, on the
+    /// page that stands for the room until it is joined.
+    DeclineReason,
     /// The reason in the question before several messages are deleted.
     DeletionsReason,
     /// The reason in the question before a room is asked to let one in.
@@ -404,6 +422,9 @@ enum Field {
     ButtonValue,
     /// The filter of the member list beside the messages.
     MemberFilter,
+    /// The same in a panel too narrow for both, which draws the list over
+    /// the messages and only while it has the keys.
+    NarrowMemberFilter,
     EmojiFilter,
 }
 
@@ -422,11 +443,13 @@ impl Field {
             Self::PowerLevel => Self::InvitedUser,
             Self::InvitedUser => Self::InviteReason,
             Self::InviteReason => Self::LeaveReason,
-            Self::LeaveReason => Self::DeletionsReason,
+            Self::LeaveReason => Self::DeclineReason,
+            Self::DeclineReason => Self::DeletionsReason,
             Self::DeletionsReason => Self::KnockReason,
             Self::KnockReason => Self::ButtonValue,
             Self::ButtonValue => Self::MemberFilter,
-            Self::MemberFilter => Self::EmojiFilter,
+            Self::MemberFilter => Self::NarrowMemberFilter,
+            Self::NarrowMemberFilter => Self::EmojiFilter,
             Self::EmojiFilter => return None,
         })
     }
@@ -464,7 +487,7 @@ impl Field {
                 }
                 Self::InvitedUser => State::Line(ws.invite_input(p).expect("an invite")),
                 Self::InviteReason => State::Line(ws.invite_reason(p).expect("an invite")),
-                Self::LeaveReason | Self::DeletionsReason => {
+                Self::LeaveReason | Self::DeclineReason | Self::DeletionsReason => {
                     State::Line(ws.shown_reason(at).expect("a question").clone())
                 }
                 Self::KnockReason => {
@@ -474,7 +497,9 @@ impl Field {
                     let mut fields = ws.buttons.forms[&p].inputs();
                     State::Line(fields.next().expect("a form").clone())
                 }
-                Self::MemberFilter => State::Line(ws.member_filter(p).expect("a member list")),
+                Self::MemberFilter | Self::NarrowMemberFilter => {
+                    State::Line(ws.member_filter(p).expect("a member list"))
+                }
                 Self::EmojiFilter => State::Line(ws.emoji_filter(cx).expect("an emoji picker")),
             }
         })
@@ -527,6 +552,14 @@ impl Field {
                 workspace.update_in(cx, Workspace::open_invite);
             }
             Self::LeaveReason => act(cx, room::Leave),
+            Self::DeclineReason => {
+                room_preview::list(
+                    workspace,
+                    cx,
+                    vec![room_preview::entry(RoomKey(1), Membership::Invited)],
+                );
+                act(cx, room::DeclineWithReason);
+            }
             Self::DeletionsReason => {
                 workspace.update_in(cx, |ws, window, cx| {
                     let own = ws.handle_for(ws.layout.focused_panel(), cx);
@@ -542,7 +575,11 @@ impl Field {
                 press(cx, "enter");
             }
             Self::ButtonValue => open_form(workspace, cx),
-            Self::MemberFilter => {
+            Self::MemberFilter | Self::NarrowMemberFilter => {
+                if self == Self::NarrowMemberFilter {
+                    cx.simulate_resize(size(px(480.), px(900.)));
+                    cx.run_until_parked();
+                }
                 act(cx, members::FocusMembers);
                 act(cx, members::FocusFilter);
             }
@@ -695,8 +732,17 @@ fn pastes_into(
         state.clear(cx);
         paste(cx);
         check("it asks", question(workspace, cx).is_some());
+        check("the question is drawn", question_drawn(workspace, cx));
         check("nothing is pasted yet", state.chars(cx) == 0);
         press(cx, if yes { "enter" } else { "escape" });
+        // A field that was not drawn meanwhile gets the paste once it is.
+        for _ in 0..2 {
+            cx.update(|window, cx| {
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+            });
+            cx.run_until_parked();
+        }
         check(
             "the answer ends the question",
             question(workspace, cx).is_none(),
@@ -712,7 +758,11 @@ fn pastes_into(
             "only a no is asked again",
             question(workspace, cx).is_none() == yes,
         );
-        if yes && !matches!(field, Field::MemberFilter | Field::EmojiFilter) {
+        let filters = matches!(
+            field,
+            Field::MemberFilter | Field::NarrowMemberFilter | Field::EmojiFilter
+        );
+        if yes && !filters {
             // The clipboard holds these words already, as another's copy.
             let noted = cx.update(|_, cx| paste_check::noted(cx));
             act(cx, input::SelectAll);
@@ -769,10 +819,12 @@ each_field_asks! {
     an_invited_user_asks: InvitedUser;
     an_invitations_reason_asks: InviteReason;
     a_leavings_reason_asks: LeaveReason;
+    a_declines_reason_asks: DeclineReason;
     a_deletion_of_severals_reason_asks: DeletionsReason;
     a_knocks_reason_asks: KnockReason;
     a_buttons_value_asks: ButtonValue;
     a_member_filter_asks: MemberFilter;
+    a_narrow_panels_member_filter_asks: NarrowMemberFilter;
     an_emoji_filter_asks: EmojiFilter;
 }
 
@@ -925,6 +977,52 @@ fn a_copied_room_address_is_its_accounts(cx: &mut TestAppContext) {
         }
     }
     assert!(unasked.is_empty(), "pasted unasked: {unasked:?}");
+}
+
+/// The address of a homeserver's own account page names the server of the
+/// account it was asked for.
+#[gpui::test]
+fn a_copied_account_page_is_its_accounts(cx: &mut TestAppContext) {
+    let (workspace, cx, _) = window(cx);
+    open(&workspace, cx, PASTES);
+    workspace.update_in(cx, |ws, window, cx| {
+        let p = ws.open_devices(Some(COPIES + 1), None, window, cx);
+        let p = p.expect("the account's page opens");
+        let sheet = ws.account_page.devices.get_mut(&p).expect("its devices");
+        sheet.page = ServerPage::At {
+            address: "https://account.example.org/devices".to_owned(),
+        };
+        ws.copy_server_page(p, PagePlace::Devices, cx);
+    });
+    cx.run_until_parked();
+    let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+    assert!(copied.is_some_and(|text| text.contains("account.example.org")));
+    assert!(asks_as(&workspace, cx, PASTES));
+    assert!(!asks_as(&workspace, cx, COPIES), "its own account");
+}
+
+/// The same words copied again from a field of the Manage view are that
+/// account's from then on.
+#[gpui::test]
+fn the_same_text_copied_in_the_manage_view_is_its_accounts(cx: &mut TestAppContext) {
+    let (workspace, cx, _) = window(cx);
+    copy_as(&workspace, cx, COPIES, "a plan", input::Copy);
+    open(&workspace, cx, PASTES);
+    moderation::open_manage(&workspace, cx, 100);
+    let p = panel(&workspace, cx);
+    let fields = cx.update(|_, cx| {
+        let manage = workspace.read(cx).manage.panel(p).expect("a Manage view");
+        (manage.name.clone(), manage.topic.clone())
+    });
+    for field in [State::Line(fields.0), State::Area(fields.1)] {
+        let noted = cx.update(|_, cx| paste_check::noted(cx));
+        field.clear(cx);
+        cx.simulate_input("a plan");
+        act(cx, input::SelectAll);
+        act(cx, input::Copy);
+        assert_ne!(cx.update(|_, cx| paste_check::noted(cx)), noted);
+    }
+    assert!(asks_as(&workspace, cx, COPIES), "the last copy was not its");
 }
 
 /// A copy or a cut that takes nothing, since nothing is selected or since the
