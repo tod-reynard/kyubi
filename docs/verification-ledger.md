@@ -89425,3 +89425,88 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `tasks::put_off`'s contract and nothing of its closed spec function.
   `Rank`, `May` and `Line` have no `Debug` yet, which goes into `fmt.rs`
   (D30).
+
+### 2027-01-01, An account's line, verified
+
+- **Component and properties**:
+  [229. An account's line](verification.md#229-an-accounts-line),
+  `kyubi-core::task_line`, against the specification frozen in the entry
+  above and audited there. Proved: TQ-1 to TQ-10, the whole contract of
+  all seven exec functions (`new`, `stand`, `may_begin`, `begin`,
+  `leave`, `put_off`, `until_ms`). Not proved: what the section lists
+  under *Not proved*.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**:
+  - Specification and audit: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model
+    and no escalation to the specifier.
+
+- **Size**: 201 lines added and 11 removed (the stubs) in
+  `task_line.rs`, blank lines and comments left out: 122 exec and 79 of
+  specification and proof, ratio 0.6, told apart by hand. They are the
+  seven bodies, five private exec functions (`find`, `stands`, `opens`,
+  `take_places`, `holds_up`), one private specification function
+  (`spec_holds_up`) and one private lemma (`lemma_held_up_by_a_place`).
+  No specification function, contract or lemma of the frozen file
+  changed. `fmt.rs` has `Debug` for `Rank`, `May` and `Line` (D30), 25
+  lines; of a line it shows `until_ms` alone, since its other fields are
+  private and have no reader.
+
+- **Effort**: one session, all runs on the cloud machine (D1147). Two
+  attempts:
+  1. In the crate, with the build of `vstd` 5 min 26 s: refused before
+     the solver ran, since `self.places.push(..)` takes a mutable
+     reference to a field of a type with an invariant, and `push` is not
+     `no_unwind`. `take_places` swaps the places out instead, and each
+     function puts them back.
+  2. In a harness of this module and `tasks` outside the repository: 61
+     verified, 0 errors. No hint was missing.
+
+  Then nine hints and two lemmas that it verified without were taken
+  out: 59 verified, 0 errors, in 12 s, also with three seeds of the
+  solver. No function has an `rlimit` of its own. Of the new bodies
+  `leave` is the dearest, with 0.4 million units of the solver. Of the
+  frozen lemmas `lemma_files_told` takes 20.6 million of the 30 million
+  that a function may, where the entry above measured 13 million for the
+  dearest; `lemma_what_holds_goes_on` takes 10.5 million. The gate on
+  the whole crate
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`):
+  14,799 verified, 0 errors, in 13 min 58 s with the build. An earlier
+  run of it was cut off by a time limit of 10 minutes, with no result.
+  `scripts/verus-api-check.py`: 0 findings. Plain
+  `cargo clippy -p kyubi-core -- -D warnings`, which builds it without
+  Verus: no finding. verusfmt 0.7.4 passes.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above.
+
+- **Mutants**: planned in the entry above, not run by the prover (D84).
+
+- **Second check**: missing, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a mutable reference to a field of a type
+  with an invariant, for a function that is not `no_unwind`; worked
+  around by a swap, as `exposure` does.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The proof showed no gap in it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies, listed in the section,
+  which no code does yet: `account/steer.rs` still has its lock.
+
+- **Notes**: `may_begin` and `begin` each look for the ticket with one
+  loop over the places (`find`), and `may_begin` looks at each place
+  once more (`stands`); `begin` asks `may_begin`, so the two cannot come
+  apart. `Place` has no `Debug`: no function gives one out.

@@ -14077,3 +14077,28 @@ impl fmt::Debug for crate::several_rooms::OwnWrite {
         f.debug_tuple("OwnWrite").field(&self.line()).finish()
     }
 }
+
+debug_variants!(crate::task_line::Rank {
+    Awaited,
+    Asked,
+    Behind
+});
+
+impl fmt::Debug for crate::task_line::May {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Go => f.write_str("Go"),
+            Self::Wait(ms) => f.debug_tuple("Wait").field(ms).finish(),
+            Self::Stand => f.write_str("Stand"),
+            Self::Gone => f.write_str("Gone"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::task_line::Line {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Line")
+            .field("until_ms", &self.until_ms())
+            .finish_non_exhaustive()
+    }
+}

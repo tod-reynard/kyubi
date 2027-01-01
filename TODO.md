@@ -3255,12 +3255,13 @@ What M6 built is under Done. What is left of the rules in
 - [ ] Prove an account's line
       ([verification.md §229](docs/verification.md#229-an-accounts-line),
       TQ-1 to TQ-10; [D1361](docs/architecture.md#decision-records)).
-      `kyubi-core::task_line` is specified, and its seven functions have
-      stub bodies that fail their contracts. First the audit (D89), then
-      the bodies. Done when the gate passes on the whole crate with
-      `--no-cheating`, the planned mutants of the ledger entry "An
-      account's line, not verified" are rejected or answered by an agent
-      of neither role (D84), and `account/steer.rs` asks the line.
+      `kyubi-core::task_line` is specified, audited and proved since
+      2027-01-01: the gate passes on the whole crate with
+      `--no-cheating` (ledger entry "An account's line, verified"). What
+      remains: the mutation pass and the caller. Done when the planned
+      mutants of the ledger entry "An account's line, not verified" are
+      rejected or answered by an agent of neither role (D84), and
+      `account/steer.rs` asks the line.
 
 - [ ] The property test of an account's line
       ([verification.md §229](docs/verification.md#229-an-accounts-line)),
