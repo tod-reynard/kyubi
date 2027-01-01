@@ -352,7 +352,7 @@ attempt, successful or not, is recorded in
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
 | 193 | Emoji that are found | `kyubi-core::emoji_search` | ES-1 to ES-8 | An emoji whose short code or name holds what is typed in one piece is found as every list finds it (KT-23, KT-27), and before all others; behind these stand those that have its letters in their order from the start of a word, and those one slip away (a wrong letter, a letter too many, two switched), in the order of eight more steps; no letter is left out of fewer than three letters or of one repeated letter, and no slip is forgiven in fewer than four; letters further apart than twice their number are listed only where there is nothing else; each match says whether it is near, so that `enter` takes no far one ([D517](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
-| 168 | The playing process | `kyubi-core::playing` | VP-1 to VP-28 | A process that plays a received video or sound is asked something only under a permit of DC-1, first to open its file and then one question at a time; only an answer that fits the open question is believed, with a picture no larger than asked for and at most 256 MiB, or at most ten seconds of sound; it gets only bytes of its file that have arrived, from where it asked, at most 1 MiB at once, and is told of the end only where that is known; anything else ends it for good, and so do ten seconds of work without an answer; of a file that is still being fetched it gets what is there, and nothing more once the whole was found altered, and only one that is whole and has its hash counts as such for anything else; the file is where its sound is, never past what is there ([D841, D851](architecture.md#decision-records)); specified and proved 2026-12-26; VP-1 to VP-18 audited the same day |
+| 168 | The playing process | `kyubi-core::playing` | VP-1 to VP-29 | A process that plays a received video or sound is asked something only under a permit of DC-1, first to open its file and then one question at a time; only an answer that fits the open question is believed, with a picture no larger than asked for and at most 256 MiB, or at most ten seconds of sound; it gets only bytes of its file that have arrived, from where it asked, at most 1 MiB at once, and is told of the end only where that is known; anything else ends it for good, and so do ten seconds of work without an answer; of a file that is still being fetched it gets what is there, and nothing more once the whole was found altered, and only one that is whole and has its hash counts as such for anything else; the file is where its sound is, never past what is there ([D841, D851](architecture.md#decision-records)); specified and proved 2026-12-26; VP-1 to VP-18 audited the same day |
 | 170 | Bot buttons | `kyubi-core::bot_button` | BB-1 to BB-12 | Of the buttons under a bot's message the first 50 that have an ID of their own and something to show are drawn, in the bot's rows if those hold and else in one; a press on one does nothing for exactly the first of eleven reasons that holds, and else opens an address that is `https`, `http` or a Matrix link, asks before it copies, shows a form or sends a command; no command is sent without a value for each required parameter, or while the send queue still has the last one, a link and a copy ask nothing of the room, and a form is sent only with every field in order, or names the first that is not ([D921](architecture.md#decision-records)); specified 2026-12-26 and changed after its audit; proved the same day |
 | 171 | See-through surfaces | `kyubi-core::see_through` | TW-1 to TW-16 | A window is see-through only where that is asked for and the system can draw it, no picture is drawn behind everything in it, high contrast is off or the effect is wanted there too, and the system's transparency is not off or the effect is the user's own; each part of it is wanted as opaque as is said for it, and else as `auto` has it, which no gap between panels changes; menus, dialogs, tooltips and a panel that lies over the centre are solid, unless less is asked for and neither high contrast nor the system's setting forbids it, as they do an effect; where a colour lies over something Kyubi does not control, it covers as little as it may while every ink still has its contrast on whatever can be seen there, for every shade that can be behind, which is every colour behind a window and every one between the darkest and the lightest of a picture, and either rounding, and it is solid where nothing less will do; and a colour is made readable on such grounds by the fewest steps towards white or black, or the answer says that none will do; and a grain on such a ground is as strong as is wanted, or the strongest with which every ink still has its contrast; and the shades that are answered for a ground with a grain, for what lies on it, are exactly what can be seen there ([D883, D884, D885, D1002, D1004, D1008, D1133](architecture.md#decision-records)); specified and proved 2026-12-26, and TW-15 as D1133 changed it and TW-16 on 2026-12-27 |
 | 172 | Strengthened colour schemes | `kyubi-core::strong_scheme` | HC-1 to HC-7 | A high-contrast scheme is made from an ordinary one, whatever its colours: every ground goes two thirds of the way to white in a light scheme and to black in a dark one, then texts and what is filled with a colour by the fewest steps to 7:1 on every ground, the lines of controls to 4.5:1, and the text on a filled colour to 7:1 on it; with one ground there is always an answer ([D1003](architecture.md#decision-records)); specified and proved 2026-12-26 |
@@ -51299,7 +51299,7 @@ VP-11 and VP-12 are the ones for the owner to read: they are rule 4 of
   literal clauses of `new` and `came`, and the values above.
 
 - VP-14. Totality, of all functions of `arriving` and `clock`, and of
-  those that VP-24, VP-25 and VP-28 name.
+  those that VP-24, VP-25, VP-28 and VP-29 name.
 
 - VP-15. Where the file is. As far on as the time that went by while it
   ran, never past what there is to see or hear, so that it stands while
@@ -51397,6 +51397,17 @@ VP-11 and VP-12 are the ones for the owner to read: they are rule 4 of
   there either. Second statements: the literal clauses of `way_back`,
   and the test of `kyubi-player` with a process that refuses.
 
+- VP-29. How far a file goes on in silence once its sound is over
+  (`silent_until`). While more may come, to the last picture that waits,
+  rounded down. Once the file is over, for so long that what is heard,
+  and not only what the card was given, reaches that picture's moment:
+  for the time the card is behind longer, and both rounded up, less than
+  42 microseconds past it. So the last picture is seen, nothing waits
+  any more, and the file is done (VP-17). Second statements: the literal
+  clause, `lemma_vp29_the_last_picture_is_seen` of the clock,
+  `lemma_vp29_a_film_in_values`, and the tests of `kyubi-player`. New on
+  2027-01-01, for B1681.
+
 **Readings chosen**, where D851 is silent or leaves room:
 
 - **Both sides have the same limit**, 8192. A video is asked for with
@@ -51436,6 +51447,9 @@ VP-11 and VP-12 are the ones for the owner to read: they are rule 4 of
 - **A file that ended its player is not tried again by itself.** D850
   asks for a picture once more, since nobody sees that it failed. Here
   the user does, and presses play again if they want to.
+- **A picture that is a little early is not late.** The silence of a
+  file that is over ends up to 42 microseconds after its last picture's
+  moment, less than two moments of sound.
 
 **Not proved.**
 

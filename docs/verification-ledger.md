@@ -89880,3 +89880,57 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the product in a page needs a `u128`: for the longest turn
   and the highest view it is over what an `i128` holds.
+
+### 2027-01-01, Silence up to the last picture (VP-29), verified
+
+- **Component and properties**: 168, the playing process, in
+  `kyubi-core::playing::clock`: `silent_until`, VP-29, new. Specified
+  and proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, a cloud
+  container), at a reasoning-effort setting of 8, in the session that
+  found the bug. The roles of D71 were not split.
+
+- **Size**: two exec functions, one specification function and two
+  lemmas, about 70 lines.
+
+- **Effort**: `playing::clock` alone in a file, 53 verified, 0 errors,
+  at the first run, in 2 s.
+
+- **Exec bugs a failed proof exposed**: none; the other way round. B1681
+  lay between two proved functions: `plays` ends the silence at the
+  moment the shell names, and `Clock::heard` takes off what the card is
+  behind. Nothing said that the two together reach the last picture.
+
+- **Second statements**: the literal clause of `silent_until`,
+  `lemma_vp29_the_last_picture_is_seen` and
+  `lemma_vp29_a_film_in_values`.
+
+- **Mutants**: three slips in the bodies (the delay left out, rounded
+  down, the end of the file taken the wrong way round) and two
+  misreadings, in the body and the specification function together (the
+  delay left out, rounded down). Verus rejected all five.
+
+- **Second check**: `kyubi-player`'s
+  `a_file_ends_whose_sound_ends_before_its_pictures`, over five rates
+  and four delays, and `a_finished_video_starts_again`, through the real
+  program.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `verus-auditor` (Claude Opus 5.6), 2027-01-01, with a
+  model of the shell's `fill` and five statements of its own. The rule
+  for a file that is over is right. It asked that the lemma hold for a
+  card that is less far behind later, which it now does. It found that
+  the older clause for a file of which more may come can let a video of
+  very large pictures stand still (B1683, open in `TODO.md`).
+
+- **Left unverified**: that the shell passes the delay it then gives
+  `Clock::heard`, and the last picture that waits.

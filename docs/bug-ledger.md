@@ -70,10 +70,10 @@ found is answered under I or V, which would have come before it.
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 8: B11, B725, B781, B784, B788, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 8: B810, B811, B812, B813, B814, B932, B966, B1300 | yes for the packages, but for an update under a running app, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 14: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B865, B1015, B1314, B1336 | no; `TODO.md`, "Account timing under D11's budget" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 27: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1307, B1312, B1410 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 29: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1307, B1312, B1410, B1681, B1682 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 6: B16, B93, B126, B269, B350, B1051 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
-| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 12: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
+| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 13: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411, B1683 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 80: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B867, B900, B902, B904, B905, B921, B922, B926, B929, B953, B959, B1070, B1081, B1090, B1111, B1114, B1182, B1184, B1200, B1201, B1202, B1203, B1204, B1206, B1241, B1315, B1316, B1318, B1321, B1335, B1338, B1346, B1400, B1480, B1481, B1510, B1670, B1671, B1672 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 17: B58, B81, B211, B407, B474, B475, B532, B582, B787, B938, B955, B1130, B1150, B1154, B1155, B1324, B1680 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 6: B65, B533, B800, B1041, B1050, B1132 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
@@ -19392,3 +19392,69 @@ found is answered under I or V, which would have come before it.
   `a_permalink_names_the_rooms_addresses_first` and
   `a_permalink_asks_who_is_there_before_it_names_the_own_server`.
 - **Fixed by**: this entry's commit (D1320).
+
+### B1681. 2027-01-01, a video whose sound ends before its last picture never ends
+
+- **Found by**: the owner, in the installed build: play did not start a
+  finished video again. Then a run of the real player over videos made
+  for it, with tracks of different lengths.
+- **Where**: `kyubi-player`'s `playback.rs` (`State::fill`), unverified
+  shell, between two functions of the core.
+- **What goes wrong**: once the sound is over, the card got silence up
+  to the last picture's moment, and the file stood at what is heard,
+  which is as much earlier as the card is behind. That picture was never
+  due, so the file was never over. It looked finished, and play paused
+  it and went on by turns. It also did so without a delay where the
+  moment of the picture is no whole moment of sound, as with 24 or 30
+  pictures a second.
+- **Since**: the first version of the player (D851).
+- **Would have caught it first**: random files
+  ([F](#checks-the-entries-call-for)): tracks of random lengths and
+  rates against a card with a random delay, judged by "every file is
+  over within its length and the delay". The fixed files of the tests
+  all had sound to their end, and ten pictures a second. It exists in
+  part since the fix, over five rates and four delays.
+- **Regression test**:
+  `a_file_ends_whose_sound_ends_before_its_pictures` and
+  `a_finished_video_starts_again`.
+- **Fixed by**: this entry's commit (VP-29).
+
+### B1682. 2027-01-01, an MPEG-TS video that is played again stays at its end
+
+- **Found by**: the same run, over an MPEG-TS file.
+- **Where**: `kyubi-player`'s `c/player.c` (`ky_seek`), unverified.
+- **What goes wrong**: such a file has no index, and FFmpeg's search for
+  the moment at its start ends behind its first picture. All pictures up
+  to the next one that stands for itself need that one, so a short file
+  shows none and is over again at once, and a longer one starts late.
+- **Since**: the first version of the player (D851).
+- **Would have caught it first**: the run that B1681 names, with files
+  of every container, judged by "a file that is played again gives what
+  it gave the first time".
+- **Regression test**: none yet. The repair was run by hand on
+  2027-01-01 with a file made for it (48 pictures each time, 24 on the
+  second time before it). `a_file_gives_the_same_from_its_start_again`
+  judges this for the files the repository holds, and the privacy guard
+  takes no `.ts` file (`TODO.md`).
+- **Fixed by**: this entry's commit, for the start: it goes to the
+  file's first byte then. A jump to elsewhere in such a file can still
+  show nothing up to the next picture that stands for itself (`TODO.md`,
+  "Jumps in a video without an index").
+
+### B1683. 2027-01-01, a 4K video can stand still with a slow sound card
+
+- **Found by**: the audit of VP-29, in a model of `State::fill`; not
+  seen in the running player.
+- **Where**: `kyubi-core`'s `playing::clock` (VP-17's limit on waiting
+  pictures together with VP-29's clause for a file of which more may
+  come), verified.
+- **What goes wrong**: pictures wait up to 128 MiB, which is five of
+  3840 by 2160. At 60 a second they span 67 milliseconds. Where the
+  sound ends before them and the card is 90 milliseconds behind, the
+  silence up to the last of them leaves the clock before the first. So
+  none is shown, no more are asked for, and the video stands.
+- **Since**: the first version of the player (D851).
+- **Would have caught it first**: the audit of VP-17 and VP-19 (D89),
+  had it asked what a card's delay does to them.
+- **Regression test**: none yet.
+- **Fixed by**: open (`TODO.md`, "A 4K video with a slow sound card").
