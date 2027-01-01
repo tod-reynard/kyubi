@@ -89277,3 +89277,56 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   number to `room_badge`.
 
 - **Notes**: none.
+
+### 2027-01-01, Which avatars load and are kept, not verified
+
+- **Component and properties**:
+  [180. Which avatars load, and which are kept](verification.md#180-which-avatars-load-and-which-are-kept),
+  AV-1 to AV-10, in `kyubi-core::avatar_queue`. Specified and frozen
+  with stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, by the
+  session that writes the shell (Claude Code harness, cloud container),
+  at a reasoning-effort setting of 8.
+
+- **Size**: some 450 lines, all specification and its documentation.
+
+- **Effort**: one session, the wall-clock time not measured. Verus
+  accepts the text; the stubs fail their contracts, as they should.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: in section 180, beside each property.
+
+- **Mutants**: planned. Misreadings, in the body and the specification
+  function together: (1) a batch goes behind the line:
+  `spec_named_stand_first`; (2) a want that waits and is named keeps its
+  place: the same; (3) what is put off is taken from the front:
+  `lemma_av3_a_batch_in_values` does not reach it,
+  `spec_named_stand_first` does where the batch is smaller than the
+  line; (4) a want that is back begins a load: `spec_none_is_lost`.
+  Slips, the body alone: (5) `next` with five under way; (6) `next`
+  takes the last that was ready; (7) `ended` forgets `came`; (8)
+  `lets_go` with `<=`; (9) `tell` with a gap of one.
+
+- **Second check**: missing; a `TODO.md` item, "The test of the avatars'
+  queue".
+
+- **Human help**: none.
+
+- **Unsupported features met**: `final(self,)` with a trailing comma
+  does not parse, so long clauses bind `final(self)@` first.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: due, by the `verus-auditor`, before the proof. The
+  component is not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 180 lists under *Not proved*.

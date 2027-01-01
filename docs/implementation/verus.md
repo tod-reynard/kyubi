@@ -359,6 +359,8 @@ From
   **`HL-`** of letting go of them (component 191), and **`KR-`** of
   which account keeps a shared room (component 192).
 - **`TF-`** is the prefix of text files (component 124).
+- **`AV-`** is the prefix of which avatars load and are kept (component
+  180, module `avatar_queue`).
 - **`RA-`** is the prefix of how the rails are arranged (component 162).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).
 - **`DL-`** is the prefix of deleting many messages (component 176).
