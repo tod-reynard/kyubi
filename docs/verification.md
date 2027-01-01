@@ -57233,15 +57233,20 @@ command that takes a `Stop`. The core assumes, and does not prove:
 - **One `Line` for each account and each lane**, one of width 1 for
   requests and one of width 3 for files. No line is shared by two
   accounts, and nothing that one line answers is used for another
-  (D134). What the homeserver asks of one lane, the shell tells the
-  other if it means both.
+  (D134). What the homeserver asks for holds for both lanes of the
+  account, so the shell tells it to both.
 - **A place is given back exactly once**, also when the code that held
   it is dropped or fails: a guard calls `leave`. A place that is never
   given back holds up what stands behind it for ever, and one of an
   awaited request all that goes on behind.
-- **What is awaited is told to the line** as it begins and as it ends.
-  The sync's own long request is not: it is always under way, and
-  nothing would ever go on behind.
+- **What is awaited is told to the line** as it begins and as it ends,
+  and is one request that the shell wraps, with a time limit of its own.
+  A message in a send queue is not told: it can lie there for days, and
+  nothing would go on behind. Nor is the sync's own long request, which
+  is always under way. What matrix-sdk asks for by itself is not seen.
+- **A job that is paused gives its place back**, whether its request is
+  under way or it only waits. One that waited on while paused would hold
+  up every command behind it.
 - **All who wait ask again** whenever the line changed, and after the
   time a `Wait` named. The line wakes nobody.
 - **The time is read while the line is held**, in whole milliseconds of

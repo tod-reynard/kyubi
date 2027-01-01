@@ -15187,18 +15187,29 @@ what D681 and D683 say of taking turns where they differ.
   another, and a homeserver could tell from it that they belong together
   (D134).
 - **Three ranks.** What is *awaited* on screen, such as opening a room
-  or sending a message, goes at once and never stands in the line. What
-  was *asked* for, a command on many, goes one request at a time, and
-  two such commands take turns step by step. What Kyubi does *behind*
-  the user's back, such as fetching old messages, goes only while
-  neither of the two is under way, stands in the line, or was so within
-  the last half second (**proposed**: the half second, and that a fetch
-  waits for a whole command and not for one step of it).
+  or older messages, goes at once and never stands in the line. What was
+  *asked* for, a command on many, goes one request at a time, and two
+  such commands take turns step by step. What Kyubi does *behind* the
+  user's back, such as fetching old messages, goes only while neither of
+  the two is under way, stands in the line, or was so within the last
+  half second (**proposed**: the half second, and that a fetch waits for
+  a whole command and not for one step of it).
 - **A pause the homeserver asks for** holds for what was asked and what
   goes on behind, as D681 has it, and not for what is awaited.
-- **A paused job is not in the line** and holds up nobody.
-- **Files have a line of their own**, three at once (**proposed**), so
-  that a large one neither holds up a command nor waits for it.
+- **A paused job is not in the line** and holds up nobody, also where it
+  was waiting for its turn when it was paused.
+- **Files that are fetched to be saved have a line of their own**, three
+  at once (**proposed**), so that a large one neither holds up a command
+  nor waits for it. A pause that the homeserver asks for holds for both
+  lines, since its answer does not say what it is for (**proposed**).
+- **Sending never stands in a line.** A message and its file keep the
+  order of their room's send queue, and how long one waits there, for a
+  network or because it was refused, holds up nothing else. Neither do
+  read receipts, typing notices and the pictures on screen.
+- **What counts as awaited** is a request that Kyubi itself wraps, from
+  its start to its answer, which its own time limit bounds: older
+  messages, a place in a room, a thread, a search. What matrix-sdk asks
+  for by itself is not seen.
 
 Reason: a single line for everything would have the user wait behind
 their own bulk work, and none at all has each fetch slow down the

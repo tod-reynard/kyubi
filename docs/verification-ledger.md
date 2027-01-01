@@ -89399,8 +89399,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   D683, D134 and part 1 of the [plan](plans/tasks-system.md), and, after
   the properties were written, against `account/steer.rs`. That showed
   that a step may keep its turn for several requests, for which
-  `until_ms` was added. Not audited yet (D89). The component is not on
-  the high-stakes list, so the owner's reading is not asked for.
+  `until_ms` was added. Audited the same day by the verus-auditor
+  (`claude-opus-5-6`, D89), on values and with each body refusing: no
+  wrong rule, and the contracts determine their results. Five findings,
+  all on what surrounds the rule, answered without a change to a
+  contract: an awaited place that never ends would stop all that goes on
+  behind, so a message in a send queue is not told to the line, and what
+  is told is one request with a time limit; a job that is paused while
+  it waits gives its place back, now a duty of the shell with a test;
+  what the SDK asks for by itself is not seen, and the section says so;
+  a pause holds for both lanes; and D1361 says what stands in neither.
+  The component is not on the high-stakes list, so the owner's reading
+  is not asked for.
 
 - **Upgrade breakage**: none yet.
 

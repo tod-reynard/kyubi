@@ -308,7 +308,7 @@ pub const QUIET_MS: u64 = 500;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Rank {
     /// The user waits for it on screen: opening a room, older messages, a
-    /// search, sending. It never stands in the line.
+    /// search. It never stands in the line.
     Awaited,
     /// A step of a command on many people, rooms, settings or messages.
     Asked,

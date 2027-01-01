@@ -3269,10 +3269,10 @@ What M6 built is under Done. What is left of the rules in
       verification.md, *Property tests in the shell*, "An account's
       line". Beside it, tests against a mock server of what no proof
       says: that two accounts have two lines, that a dropped or failed
-      step gives its place back, and that what is awaited goes out while
-      a command is paused by the homeserver. Done when they stand in
-      `kyubi-matrix`, fail on the frozen spec's stubs and pass on the
-      proved bodies.
+      step gives its place back, that a job paused while it waits does
+      so too, and that what is awaited goes out while a command is
+      paused by the homeserver. Done when they stand in `kyubi-matrix`,
+      fail on the frozen spec's stubs and pass on the proved bodies.
 
 - [ ] The property test of image packs
       ([verification.md](docs/verification.md#118-image-packs)), by

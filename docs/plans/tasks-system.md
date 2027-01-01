@@ -42,7 +42,7 @@ wait for another's, and no timing of one says anything about the other
 
 | Rank | What | Rule |
 |---|---|---|
-| **awaited** | what the user waits for on screen: opening a room, older messages, a search, sending | never stands in the line: it goes at once, whatever else is under way |
+| **awaited** | what the user waits for on screen: opening a room, older messages, a search | never stands in the line: it goes at once, whatever else is under way |
 | **asked** | commands on many people, rooms, settings or messages | one at a time, in the order they asked, two commands step by step in turns |
 | **behind** | what Kyubi does by itself: old messages, member lists, sharing history ahead | only while nothing awaited and nothing asked is under way or stands in the line, nor was half a second ago |
 
@@ -51,8 +51,12 @@ wait for another's, and no timing of one says anything about the other
 - A pause that the homeserver asks for holds for *asked* and *behind*.
   It does not hold up what is awaited, which the SDK paces by itself.
 - A paused job leaves the line, so it holds up nobody.
-- Files go in a second line of the same account, several at once: a
-  large upload neither holds up a ban nor waits for one.
+- Files that are fetched to be saved go in a second line of the same
+  account, several at once: a large one neither holds up a ban nor waits
+  for one.
+- Messages and the files in them stay in their room's send queue and out
+  of the line: one that waits there for a network would otherwise stop
+  all that goes on behind.
 
 ### 2. Jobs
 
