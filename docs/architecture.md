@@ -22628,6 +22628,84 @@ signed. Whether one whose owner was never verified and has a new
 identity is to be green before the user took note of that is
 [Q1490](open-questions.md#for-the-user).
 
+### D1301. All devices of a person can be blocked, those they add later too, also from the warning about a changed identity (proposed; the owner may change it)
+
+The owner asked on 2027-01-01 for a way to block somebody's devices from
+the warning that their identity was reset (D870), whatever
+`encryption.send_to` and `encryption.receive_from` say. Until now that
+warning left two ways on: to verify the person, or to go on and give
+keys to an identity that nobody compared. In a room with others there
+was no way to go on without that one person.
+
+- **The block is the person's, not their devices'.** Blocking the
+  devices that are there (D444) helps nobody here: whoever put the new
+  identity there, the homeserver included, adds another device a moment
+  later, and that one is not blocked. So the account remembers that the
+  person is blocked, blocks every device of theirs it knows, and every
+  device of theirs it learns of from then on starts blocked.
+- **What it promises is D444's**, for each of them: no key from the next
+  message on, in any room, whatever `send_to` says; a new room key
+  first; they keep what they could already read; others can pass things
+  on; and each device is told that it was blocked. The question says so.
+- **What they send is shown as before.** A block is about what goes out.
+  `encryption.receive_from` decides alone which messages are shown, and
+  ignoring somebody is the way not to see them.
+- **In the warning** it is the third answer, for a *reset* and for a
+  *broken* identity, for everybody the warning is about. Not for a
+  *lapsed* one, where nothing changed on their side. It asks first. Then
+  the block is stored, and only when it is, the change is settled as
+  "OK" or "Go on without verifying" does (D870). A broken identity holds
+  the room back until then, so the new one gets no key in between. A
+  reset holds nothing back (D870): what was sent between the change and
+  the answer went to the new identity too, and the block is from the
+  next message on. If the block could not be stored the warning stays.
+  As with the other answers, nothing is done where the identity is no
+  longer the one that was shown, and that is looked at again between the
+  block and the settling.
+- **Not for the user's own accounts.** A warning can be about another
+  account of the profile, which is never blocked (D444): it is left out
+  of this answer, its warning stays, and where nobody else is left the
+  answer is not offered.
+- **In the profile view** the devices have one button for all of them,
+  which sets the block or lifts it, and the view says that the person is
+  blocked. Lifting it lifts the block of every device, also of those
+  that were blocked one by one before, and says so. A device whose own
+  block is lifted while the person is blocked gets keys, and is the one
+  exception until it is blocked again: so somebody can be let in with
+  the one device whose keys were compared. Blocking the person again,
+  from a later warning, blocks that one too.
+- **Verifying the person does not lift it** (D444). Nor can somebody be
+  verified in an encrypted room while every device of theirs is blocked:
+  none of them can read the request. The device whose keys are to be
+  compared is let in first, and the question says so.
+- **One account's**, in its crypto store, as D444's is. Blocking a
+  person for all accounts of the profile at once is left out for now.
+- **No setting.** Nothing blocks anybody without the user's answer. A
+  verified person's changed identity holds encrypted messages back until
+  there is one (D871), which is the private default already.
+- **The patch** (D444) gets a sixth change. The crypto store keeps the
+  blocked people under one custom value, which it encrypts as it does
+  the others. Its wrapper sets and lifts the block of a person, and
+  blocks a device that it did not have when it saves one of a blocked
+  person, all under the lock that D444 put there, so that no device
+  comes in between. To block, the devices are written first, in one
+  write, and the person last; to lift, the person first. Stopped half
+  way, either leaves devices blocked and the person not, which the
+  button still offers to block. Where the list of people cannot be read,
+  no device is saved, nothing is written over it, and the view has no
+  button.
+- **The core decides** (D15) where the button is and what it does, for
+  which changes the warning offers the block, and what settles the
+  change after it (`kyubi-core::person_block`, verification.md section
+  218).
+
+Reason: the warning says that somebody else may be reading along, and
+the answer that fits is to stop giving them keys and to go on with
+everybody else. Not chosen: to leave the person's devices out by
+`encryption.send_to`. It knows signed and verified devices, and the new
+identity signs its own; the strictest value leaves out everybody who was
+never verified.
+
 ### D1320. A copied link names the servers of the room, never the user's own unasked (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-01 that a copied link to a message stop
