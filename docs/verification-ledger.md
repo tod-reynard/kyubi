@@ -72907,6 +72907,103 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `spec_chain` is closed outside `theme_lookup`, whose own lemmas say
   what a chain is.
 
+### 2027-01-01, Parts a theme takes from others, amended after its audit, not verified
+
+- **Component and properties**:
+  [199. Parts a theme takes from others](verification.md#199-parts-a-theme-takes-from-others),
+  in `kyubi-core::theme_parts`. The specification frozen in `bd48bc3fc`
+  was changed before any proof of it began. TX-3, TX-5 and TX-7 changed,
+  TX-6 says one thing more, and TX-1, TX-2, TX-4 and TX-8 stand as they
+  were. Not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-specifier, a subagent
+  (Claude Code harness, in a cloud container). The auditor and the
+  prover are separate agents.
+- **Size**: `theme_parts.rs` only, `theme_lookup.rs` is unchanged. New:
+  two types, five specification functions and three lemmas with empty
+  bodies. Four lemmas and the functions that follow takes changed.
+- **Effort**: one session. The first run refused an `if` in a trigger.
+  After that the module type-checked: 8 verified and 9 errors, the stub
+  and the eight lemmas, all expected; about five minutes a run. Clippy
+  with warnings denied passed.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **What changed and why** ([D1210](architecture.md#decision-records),
+  changed after the audit):
+  - `Givers` has `stop`, the take that was not followed: why (`Missing`,
+    `Circle`, `TooMany`), which theme says it and which ID. It is `None`
+    exactly where the chain reached takes the part from nobody. A take
+    from a theme that is not there was among `takes` before, with an
+    empty chain, and is now the end.
+  - A take from an ID that the part was already asked of is not
+    followed. `spec_gives`, `spec_takes` and the new `spec_stop` carry
+    the IDs asked so far in the place of a count.
+- **Second statements**: TX-3 and TX-5 `spec_is_givers`, by way of
+  `spec_is_take`, `spec_asked` and `spec_is_stop`; TX-3 also
+  `lemma_tx3_eight_takes_and_no_more`, with the end, and
+  `lemma_tx3_a_parent_was_not_asked`; TX-5 also
+  `lemma_tx5_a_take_from_a_theme_that_is_not_there`; TX-6 its clause,
+  with no end; TX-7 `lemma_tx7_two_that_take_from_each_other`, with the
+  new order, `lemma_tx7_a_ring_of_any_length` and
+  `lemma_tx7_a_theme_that_takes_from_itself`, now without
+  `spec_first_times`. The rest as in the entry before.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Those of the entry before stand, but for two: TX-5's "a take that
+  leads to no theme is not told" now means that `stop` is `None` there,
+  and TX-7's "a take to a theme that came up already is not followed" is
+  the first one below. New, misreadings (M) applied to the specification
+  functions and the body together, and slips in the body (S):
+  - TX-3. M: a theme that came up as a parent counts as asked
+    (`spec_take_fault` looks for the theme in the chains so far):
+    `spec_is_givers`, and `lemma_tx3_a_parent_was_not_asked`. M: only
+    the ID that the givers start with closes a circle: `spec_is_givers`,
+    and the theme `x` of `lemma_tx7_two_..`. M: only the targets of
+    takes do, not that first ID: `spec_is_givers`, and all three lemmas
+    `lemma_tx7_..`. M: the number is asked before the other two:
+    `spec_is_stop`, `lemma_tx3_eight_..` with `m`, and the ring of nine.
+    M: what the setting's theme asked counts for the chosen one too:
+    `spec_is_givers` for `chosen`. S: an ID is compared with those of
+    the themes that say the takes, not with what they say. S: the last
+    take is left out of the comparison.
+  - TX-5. M: a circle is told as nobody, since it does no harm:
+    `spec_is_stop`, and the lemmas `lemma_tx7_..`. M: a take from a
+    theme that is not there is passed over for what the next theme says:
+    `spec_is_stop`, and `lemma_tx5_..`. S: `stop.by` is the last theme
+    of the chain. S: `stop.id` is the ID that the chain reached was
+    asked by. S: `Missing` and `Circle` change places. S: the ends of
+    `from` and `chosen` do.
+- **Second check**: none yet; the open item of [TODO.md](../TODO.md)
+  ("The property test of the parts a theme takes from others") now
+  covers where and why the takes end, for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the `verus-auditor`, a subagent, on 2027-01-01, on
+  `bd48bc3fc`. Its findings reached the specifier through the agent that
+  ran it, without the auditor's model. (1) The answer did not say why
+  the takes ended. Answer: `stop`. (2) In a ring, the order of what the
+  themes extend depended on 8 modulo the ring's length. Answer: a theme
+  is asked once, and `lemma_tx7_a_ring_of_any_length`. D1210 was changed
+  for both. (3) Section 199 told the caller to move no row, but
+  `Library::colours` moves Kyubi's own. Answer: the section says what
+  the caller does and where that differs from D885 and TV-4, which have
+  Kyubi's theme count where it stands; the code is the shell's to
+  change. The amended specification was not audited again when this was
+  written. The specifier held it against D1210, D881 and D885. The stub
+  fails the contract, and so does an answer that always ends with
+  nobody. A scratch model in Python, not committed, with 80,000 random
+  lists of up to 14 themes, found the two statements of the takes, the
+  end and the order to agree, and in a sample of 2,000 of them that
+  `spec_is_givers` refuses every other end and a list of takes that is
+  one shorter; and it gave every order and end in the lemmas, from lists
+  of themes that meet their premises. Not reviewed by a person.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body and the lemmas, the prover's; and what
+  section 199 lists under "Not proved".
+- **Notes**: none.
+
 ### 2026-12-23, Background tasks, not verified
 
 - **Component and properties**:

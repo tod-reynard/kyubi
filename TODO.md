@@ -4059,17 +4059,18 @@ What M6 built is under Done. What is left of the rules in
       [D1210](docs/architecture.md#decision-records)), its proof and its
       independent mutation pass
       ([D84](docs/architecture.md#decision-records)). The specification
-      is frozen since 2027-01-01; `part_givers` is a stub that answers
-      no theme, so nothing may call it yet. Left: the audit of the
-      specification (D89); the code and the proof; the test that the row
+      is frozen since 2027-01-01, and was audited and amended the same
+      day; `part_givers` is a stub that answers no theme, so nothing may
+      call it yet. Left: the code and the proof; the test that the row
       "Parts a theme takes from others" of
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       describes, in `kyubi-ui`, by neither Verus role and by somebody
       who has not read the specification functions (D77); and the
-      mutants that the ledger entry "Parts a theme takes from others,
-      not verified" plans. Done when the component is verified, the test
-      fails on the stub and passes on the proved code, and each
-      surviving mutant is fixed or explained.
+      mutants that the ledger entries "Parts a theme takes from others,
+      not verified" and "Parts a theme takes from others, amended after
+      its audit, not verified" plan. Done when the component is
+      verified, the test fails on the stub and passes on the proved
+      code, and each surviving mutant is fixed or explained.
 
 - [ ] The property test of see-through surfaces, component 171 (TW-1 to
       TW-16;
