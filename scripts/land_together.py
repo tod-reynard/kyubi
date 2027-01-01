@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: 2026 The Kyubi contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Land the features that wait in one CI run, until land.TOGETHER_UNTIL (D220; `just land`).
+"""Land the features that wait in one CI run (D220, D1175; `just land`).
 
-scripts/land.py calls this and holds what the two ways to land share. After
-that day it lands features one at a time again, and this file can go.
+scripts/land.py calls this and holds what it needs of git, GitHub and local
+master.
 
 One CI run at a time checks landings, and here it checks every feature that
 waits. A landing starts by pushing a request, `land/<branch>`: a commit on HEAD
@@ -392,7 +392,7 @@ def acquire(own: Request, env: dict[str, str], head: str, branch: str, known: di
                     land.say(f"another thread is landing {holder[:9]}; waiting for it")
                     foresee(own, base, holder)
                     waiting_for = holder
-                there = (holder, requests() if land.together() else [])
+                there = (holder, requests())
                 if there != prepared:
                     begun = time.monotonic()
                     foresee_batch(own, holder, there[1], failures(env, [own, *there[1]], known))
@@ -406,8 +406,7 @@ def acquire(own: Request, env: dict[str, str], head: str, branch: str, known: di
                 else f"the thread landing {holder[:9]} is gone; taking its place")
         elif holder is not None:
             land.say(f"{holder[:9]} has landed and left its lock; taking it")
-        # Past the day, a script started before it lands its own feature alone.
-        waiting = requests() if land.together() else []
+        waiting = requests()
         sha, batch = build(base, own, waiting, failures(env, [own, *waiting], known), seconds=HURRY_SECONDS)
         # `--force-with-lease=<ref>:` (an empty expected value) lets the push
         # through only if the branch does not exist. A lock left behind is
