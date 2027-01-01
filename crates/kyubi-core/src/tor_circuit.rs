@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: 2027 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What the picture of an account's Tor circuits says (D1350): which stops are
-//! drawn for a circuit, what stands there when none is drawn, and whether the
-//! helper is asked again.
+//! drawn for a circuit, what stands there when none is drawn, and when the helper
+//! is asked.
 //!
 //! Component 227 of [verification.md](../../../docs/verification.md),
-//! properties TR-1 to TR-8. No address, country or name comes in here: a relay
+//! properties TR-1 to TR-10. No address, country or name comes in here: a relay
 //! is its place in the list that the helper sent (D1351).
 //!
 //! - [`stops`]: the stops of one circuit, from this computer to the homeserver;
 //! - [`said`]: what an account's page says of its circuits;
-//! - [`asks_again`]: whether the page asks the helper again.
+//! - [`asks_now`]: whether the page asks the helper at this moment.
 use crate::account_state::AccountState;
 use crate::egress::NetworkPolicy;
 use vstd::prelude::*;
@@ -20,6 +20,14 @@ verus! {
 /// The most hops of a circuit that is drawn. The longest that arti 0.49.0
 /// makes for a stream has five, with the onion service's side as one.
 pub const HOPS_MAX: usize = 8;
+
+/// How long the page waits after a question that was answered before it asks
+/// again, in milliseconds.
+pub const ASK_EVERY_MS: u64 = 3_000;
+
+/// How old an answer may be and still be shown, in milliseconds, and how long the
+/// page waits for one before it asks again.
+pub const STALE_MS: u64 = 10_000;
 
 /// One hop of a circuit, as the helper names it (D1351).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -75,6 +83,8 @@ pub struct Answer {
     pub run: u64,
     /// How many circuits it has in use.
     pub circuits: usize,
+    /// How many milliseconds ago the helper gave it, or more, never less.
+    pub age_ms: u64,
 }
 
 /// What an account's page says of its Tor circuits.
@@ -152,26 +162,32 @@ pub closed spec fn spec_stops(hops: Seq<Hop>) -> Seq<Stop> {
     )
 }
 
-/// TR-6. Whether an account in this state can have a connection: one that is
-/// starting or syncing, and one whose sync ended on an error and is tried again
-/// by the same client.
+/// TR-6. Whether an account in this state can have a connection: every one whose
+/// client exists. A rejected token or a server that kyubi can't use ends neither
+/// the actor nor the client.
 pub closed spec fn spec_may_connect(state: AccountState) -> bool {
     match state {
         AccountState::Starting
         | AccountState::Syncing
         | AccountState::Offline
-        | AccountState::Error => true,
+        | AccountState::Error
+        | AccountState::Unsupported
+        | AccountState::SoftLoggedOut
+        | AccountState::SignedOut => true,
         AccountState::Locked
         | AccountState::WaitingForTor
         | AccountState::Paused
-        | AccountState::Unsupported
-        | AccountState::SoftLoggedOut
-        | AccountState::SignedOut
         | AccountState::Stopped => false,
     }
 }
 
-/// TR-5 to TR-7. What an account's page says of its circuits.
+/// TR-7, TR-9. Whether an answer says what is in use now: it is about this very
+/// run, and not too old.
+pub closed spec fn spec_counts(answer: Answer, run: u64) -> bool {
+    answer.run == run && answer.age_ms <= STALE_MS
+}
+
+/// TR-5 to TR-7, TR-9. What an account's page says of its circuits.
 pub closed spec fn spec_said(
     policy: NetworkPolicy,
     state: AccountState,
@@ -186,7 +202,7 @@ pub closed spec fn spec_said(
             Said::NotConnected
         } else {
             match answer {
-                Some(last) => if last.run != run {
+                Some(last) => if !spec_counts(last, run) {
                     Said::Asking
                 } else if last.circuits == 0 {
                     Said::NoneInUse
@@ -199,12 +215,35 @@ pub closed spec fn spec_said(
     }
 }
 
-/// TR-8. Whether the helper is asked again while the page says this.
-pub closed spec fn spec_asks_again(said: Said) -> bool {
+/// TR-8. Whether what the page says comes from the helper.
+pub closed spec fn spec_from_helper(said: Said) -> bool {
     match said {
         Said::Asking | Said::NoneInUse | Said::Circuits => true,
         Said::Nothing | Said::Unseen | Said::NotConnected => false,
     }
+}
+
+/// TR-10. Whether the next question is due: there was none, or the time after the
+/// last one is over, which is longer while that one has no answer.
+pub closed spec fn spec_due(since_ms: Option<u64>, out: bool) -> bool {
+    match since_ms {
+        Some(since) => since >= if out {
+            STALE_MS
+        } else {
+            ASK_EVERY_MS
+        },
+        None => true,
+    }
+}
+
+/// TR-8, TR-10. Whether the helper is asked now.
+pub closed spec fn spec_asks_now(
+    says: Said,
+    watched: bool,
+    since_ms: Option<u64>,
+    out: bool,
+) -> bool {
+    watched && spec_from_helper(says) && spec_due(since_ms, out)
 }
 
 /// Decides the stops that are drawn for one circuit, one under the other, from
@@ -260,10 +299,11 @@ pub fn stops(hops: &[Hop]) -> (shown: Option<Vec<Stop>>)
 /// - TR-5: nothing for an account that is not under a Tor policy, and under
 ///   `tor-external` that kyubi cannot see the circuits, whatever else holds.
 /// - TR-6: under `tor`, that the account is not connected exactly while it is
-///   unsettled or in a state in which nothing of it connects.
+///   unsettled or in a state in which it has no client, or no Tor.
 /// - TR-7: else, that the helper is asked while there is no answer about this
 ///   very run, and that none is in use, or the circuits, only by such an answer.
 ///   So after "New Tor circuit" an old circuit is never shown.
+/// - TR-9: an answer older than [`STALE_MS`] is as none.
 ///
 /// The function has no precondition and never panics.
 pub fn said(
@@ -280,30 +320,47 @@ pub fn said(
         says is Unseen <==> policy is TorExternal,
         // TR-6.
         says is NotConnected <==> policy is Tor && (unsettled || state is Locked
-            || state is WaitingForTor || state is Paused || state is Unsupported
-            || state is SoftLoggedOut || state is SignedOut || state is Stopped),
-        // TR-7.
-        says is NoneInUse ==> answer == Some(Answer { run, circuits: 0 }),
+            || state is WaitingForTor || state is Paused || state is Stopped),
+        // TR-7, TR-9.
+        says is NoneInUse ==> answer is Some && answer->0.run == run && answer->0.circuits == 0
+            && answer->0.age_ms <= 10_000,
         says is Circuits ==> policy is Tor && answer is Some && answer->0.run == run
-            && answer->0.circuits > 0,
-        says is Asking ==> answer is None || answer->0.run != run,
+            && answer->0.circuits > 0 && answer->0.age_ms <= 10_000,
+        says is Asking ==> answer is None || answer->0.run != run || answer->0.age_ms > 10_000,
 {
     let _ = (policy, state, unsettled, run, answer);
     Said::Nothing
 }
 
-/// Decides whether the page, on screen in the window in front and with no
-/// question of the account out, asks the helper again, from what it says.
+/// Decides whether the page asks the helper at this moment: from what it says,
+/// whether it is on screen in the window in front (`watched`), how many
+/// milliseconds ago the last question about this run left, if one did, and
+/// whether that question has no answer yet (`out`).
 ///
-/// TR-8: exactly where that comes from the helper: while it is asked, where no
-/// circuit is in use and where there are some. The function has no precondition
-/// and never panics.
-pub fn asks_again(says: Said) -> (asks: bool)
+/// - TR-8: never for a page that is not watched, or that says what does not come
+///   from the helper.
+/// - TR-10: else exactly when there was no question yet, [`ASK_EVERY_MS`] passed
+///   since one that was answered, or [`STALE_MS`] since one that was not. So an
+///   answer that is lost does not end the asking.
+///
+/// The function has no precondition and never panics.
+pub fn asks_now(says: Said, watched: bool, since_ms: Option<u64>, out: bool) -> (asks: bool)
     ensures
-        asks == spec_asks_again(says),
-        !asks <==> says is Nothing || says is Unseen || says is NotConnected,
+        asks == spec_asks_now(says, watched, since_ms, out),
+        // TR-8.
+        !watched ==> !asks,
+        says is Nothing || says is Unseen || says is NotConnected ==> !asks,
+        // TR-10.
+        asks && since_ms is Some && !out ==> since_ms->0 >= 3_000,
+        asks && since_ms is Some && out ==> since_ms->0 >= 10_000,
+        watched && (says is Asking || says is NoneInUse || says is Circuits) && !asks
+            ==> since_ms is Some && since_ms->0 < if out {
+            10_000u64
+        } else {
+            3_000
+        },
 {
-    let _ = says;
+    let _ = (says, watched, since_ms, out);
     false
 }
 
@@ -457,20 +514,43 @@ pub proof fn lemma_tr7_a_new_circuit_in_values()
         ({
             let tor = NetworkPolicy::Tor;
             let sync = AccountState::Syncing;
-            let old = Some(Answer { run: 4, circuits: 2 });
+            let old = Some(Answer { run: 4, circuits: 2, age_ms: 900 });
+            let none = Some(Answer { run: 5, circuits: 0, age_ms: 0 });
+            let new = Some(Answer { run: 5, circuits: 1, age_ms: 0 });
             &&& spec_said(tor, sync, false, 4, old) is Circuits
             &&& spec_said(tor, sync, true, 4, old) is NotConnected
             &&& spec_said(tor, AccountState::Starting, false, 5, old) is Asking
             &&& spec_said(tor, sync, false, 5, old) is Asking
-            &&& spec_said(tor, sync, false, 5, Some(Answer { run: 5, circuits: 0 })) is NoneInUse
-            &&& spec_said(tor, sync, false, 5, Some(Answer { run: 5, circuits: 1 })) is Circuits
+            &&& spec_said(tor, sync, false, 5, none) is NoneInUse
+            &&& spec_said(tor, sync, false, 5, new) is Circuits
         }),
 {
 }
 
-/// TR-8. In the account's own terms: the helper is asked exactly about a settled
-/// account over kyubi's own Tor that is starting, syncing, offline or in an
-/// error. No answer ends the asking or starts it.
+/// TR-6. Connected or not, in values, for an account with a fresh answer that
+/// has one circuit: a signed-out one still shows it, since its client lives on
+/// and may hold a connection, and one that is paused does not.
+pub proof fn lemma_tr6_states_in_values()
+    ensures
+        ({
+            let tor = NetworkPolicy::Tor;
+            let last = Some(Answer { run: 1, circuits: 1, age_ms: 0 });
+            &&& spec_said(tor, AccountState::Starting, false, 1, last) is Circuits
+            &&& spec_said(tor, AccountState::Offline, false, 1, last) is Circuits
+            &&& spec_said(tor, AccountState::Error, false, 1, last) is Circuits
+            &&& spec_said(tor, AccountState::Unsupported, false, 1, last) is Circuits
+            &&& spec_said(tor, AccountState::SoftLoggedOut, false, 1, last) is Circuits
+            &&& spec_said(tor, AccountState::SignedOut, false, 1, last) is Circuits
+            &&& spec_said(tor, AccountState::Paused, false, 1, last) is NotConnected
+            &&& spec_said(tor, AccountState::WaitingForTor, false, 1, last) is NotConnected
+        }),
+{
+}
+
+/// TR-8. In the account's own terms: a watched page that has not asked yet asks
+/// exactly about a settled account over kyubi's own Tor that is not locked,
+/// waiting for Tor, paused or stopped. No answer, whatever it holds, has a say in
+/// whom the helper is asked about.
 pub proof fn lemma_tr8_whom_the_helper_is_asked_about(
     policy: NetworkPolicy,
     state: AccountState,
@@ -479,9 +559,78 @@ pub proof fn lemma_tr8_whom_the_helper_is_asked_about(
     answer: Option<Answer>,
 )
     ensures
-        spec_asks_again(spec_said(policy, state, unsettled, run, answer)) <==> policy is Tor
-            && !unsettled && (state is Starting || state is Syncing || state is Offline
-            || state is Error),
+        spec_asks_now(spec_said(policy, state, unsettled, run, answer), true, None, false)
+            <==> policy is Tor && !unsettled && !(state is Locked || state is WaitingForTor
+            || state is Paused || state is Stopped),
+{
+}
+
+/// TR-9. An answer grows old: shown at ten seconds and not a moment later, when
+/// the page says that it asks, as with no answer. An answer that is not shown for
+/// its age is not shown when it is older still.
+pub proof fn lemma_tr9_an_answer_grows_old(
+    policy: NetworkPolicy,
+    state: AccountState,
+    unsettled: bool,
+    run: u64,
+    young: Answer,
+    old: Answer,
+)
+    ensures
+        ({
+            let tor = NetworkPolicy::Tor;
+            let sync = AccountState::Syncing;
+            let at = |age_ms: u64| Some(Answer { run: 1, circuits: 1, age_ms });
+            &&& spec_said(tor, sync, false, 1, at(10_000)) is Circuits
+            &&& spec_said(tor, sync, false, 1, at(10_001)) is Asking
+        }),
+        young.run == old.run && young.circuits == old.circuits && young.age_ms <= old.age_ms ==> {
+            let before = spec_said(policy, state, unsettled, run, Some(young));
+            let after = spec_said(policy, state, unsettled, run, Some(old));
+            after == before || after == spec_said(policy, state, unsettled, run, None)
+        },
+{
+}
+
+/// TR-10. When the next question leaves, in values: at once where there was none;
+/// three seconds after one that was answered; and ten after one that was not.
+pub proof fn lemma_tr10_questions_in_values()
+    ensures
+        spec_asks_now(Said::Asking, true, None, false),
+        !spec_asks_now(Said::Circuits, true, Some(2_999), false),
+        spec_asks_now(Said::Circuits, true, Some(3_000), false),
+        spec_asks_now(Said::NoneInUse, true, Some(3_000), false),
+        !spec_asks_now(Said::Asking, true, Some(9_999), true),
+        spec_asks_now(Said::Asking, true, Some(10_000), true),
+        !spec_asks_now(Said::Asking, false, None, false),
+        !spec_asks_now(Said::NotConnected, true, Some(60_000), false),
+{
+}
+
+/// TR-9, TR-10. The asking never ends by itself: where a watched page lets go of
+/// an answer for its age, the question after it is due or has left already, for
+/// the answer is no older than its question.
+pub proof fn lemma_tr10_an_old_answer_has_its_question_due(
+    state: AccountState,
+    run: u64,
+    last: Answer,
+    since_ms: u64,
+    out: bool,
+)
+    requires
+        last.run == run,
+        last.age_ms > STALE_MS,
+        since_ms >= last.age_ms,
+    ensures
+        ({
+            let says = spec_said(NetworkPolicy::Tor, state, false, run, Some(last));
+            says is NotConnected || (says is Asking && spec_asks_now(
+                says,
+                true,
+                Some(since_ms),
+                out,
+            ))
+        }),
 {
 }
 

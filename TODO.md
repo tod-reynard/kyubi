@@ -3781,13 +3781,13 @@ What M6 built is under Done. What is left of the rules in
       the tests fail on the frozen stubs.
 
 - [ ] **The property test of the picture of a Tor circuit** (TR-1 to
-      TR-8,
+      TR-10,
       [verification.md §227](docs/verification.md#227-what-the-picture-of-a-tor-circuit-says)),
       in `kyubi-ui`, by neither Verus role and by somebody who has not
       read `tor_circuit`'s specification functions (D77), from
       [D1350 and D1351](docs/architecture.md#decision-records) and the
       prose of the section. Done when every list of up to nine hops and
-      every input of `said` and `asks_again` that the component's row in
+      every input of `said` and `asks_now` that the component's row in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       names is checked against the test's own tables, the lists are
       built through a `match` with no wildcard, the row says so, and the

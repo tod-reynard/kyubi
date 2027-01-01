@@ -22016,7 +22016,18 @@ Browser shows the one of a site.
   every few seconds (**proposed**: 3), since Tor changes circuits by
   itself. None in use is said as that. What an earlier actor of the
   account used is never shown as its circuit, so that after "New Tor
-  circuit" (D542) the old one cannot be taken for the new.
+  circuit" (D542) the old one cannot be taken for the new. An answer
+  older than ten seconds (**proposed**) is not shown either, and a
+  question without an answer is asked again after as long.
+- **An account that cannot be connected** says so instead: one that is
+  locked, paused, stopped, waiting for Tor or just being restarted. One
+  that is offline, that the server signed out or whose server kyubi
+  can't use still has its client and maybe an open connection, so it is
+  asked about.
+- **The last stop** is called the homeserver, or another server it
+  names, such as the one for its pictures: the helper does not tell
+  where a circuit's connections go (D1351). A circuit that makes no
+  sense gets a line that says that it can't be drawn.
 - **Who is asked.** The helper alone, which asks arti in its own memory
   (D1351). No relay, homeserver or anybody else learns that the user
   looked. The country and the network of a relay come from the tables

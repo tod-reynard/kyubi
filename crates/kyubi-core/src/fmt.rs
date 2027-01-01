@@ -12240,7 +12240,7 @@ impl fmt::Debug for crate::topic::TopicShown {
     }
 }
 
-// The picture of a Tor circuit (TR-1 to TR-8): kinds, places and counts, never
+// The picture of a Tor circuit (TR-1 to TR-10): kinds, places and counts, never
 // a relay, its address or its country (D1350).
 debug_variants!(crate::tor_circuit::Hop {
     Relay,
@@ -12287,6 +12287,7 @@ impl fmt::Debug for crate::tor_circuit::Answer {
         f.debug_struct("Answer")
             .field("run", &self.run)
             .field("circuits", &self.circuits)
+            .field("age_ms", &self.age_ms)
             .finish()
     }
 }

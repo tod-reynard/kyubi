@@ -89282,10 +89282,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [227. What the picture of a Tor circuit says](verification.md#227-what-the-picture-of-a-tor-circuit-says),
-  a new component, TR-1 to TR-8, in a new module,
-  `kyubi-core::tor_circuit` (`stops`, `said`, `asks_again`), for
+  a new component, TR-1 to TR-10, in a new module,
+  `kyubi-core::tor_circuit` (`stops`, `said`, `asks_now`), for
   [D1350 and D1351](architecture.md#decision-records). Specified and
-  frozen with stub bodies; not proved.
+  frozen with stub bodies, audited, amended and frozen again; not
+  proved.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -89295,21 +89296,24 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
   verus-specifier, a subagent of the session that builds the page
   (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8. No switch of model.
+  of 8. No switch of model. The audit (D89), the verus-auditor, another
+  subagent of that session. The amendment after it, `claude-opus-5-6`,
+  as the verus-specifier, at the same setting.
 
-- **Size**: eight specification functions, one of them only for a lemma,
-  six lemmas and three exec functions, all stubs.
+- **Size**: eleven specification functions, one of them only for a
+  lemma, ten lemmas and three exec functions, all stubs. Before the
+  audit eight, six and three.
 
 - **Effort**: one session, with Verus in its own container. The module
-  in the crate (`cargo verus focus`, `--verify-only-module`): 12
-  verified, 3 errors, all postconditions, one for each stub. Each stub
-  fails the clause on its specification function, and `said` and
-  `asks_again` a literal one too, so a function that never draws, never
-  says anything or never asks does not pass. The six lemmas verify with
-  empty bodies. Before the freeze the statements were tried against a
-  throwaway implementation outside the repository, with the standalone
-  `verus`: 18 verified, 0 errors. The throwaway text is not in the
-  repository.
+  in the crate (`cargo verus focus`, `--verify-only-module`), before the
+  audit: 12 verified, 3 errors; as amended: 18 verified, 3 errors. The
+  errors are failed postconditions of the three stubs. Each stub fails
+  the clause on its specification function, and `said` and `asks_now` a
+  literal one too, so a function that never draws, never says anything
+  or never asks does not pass. All lemmas verify with empty bodies. Both
+  times the statements were tried against a throwaway implementation
+  outside the repository, with the standalone `verus`: 18 and then 24
+  verified, 0 errors. The throwaway text is not in the repository.
 
 - **Exec bugs a failed proof exposed**: none. No body is written.
 
@@ -89319,11 +89323,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and `lemma_tr3_pictures_in_values`. TR-4: the clauses on the meeting
   relay and the homeserver and
   `lemma_tr4_an_onion_service_takes_the_exit_away`. TR-5: the first two
-  literal clauses of `said`. TR-6: its third one and
+  literal clauses of `said`. TR-6: its third one,
+  `lemma_tr6_states_in_values` and
   `lemma_tr8_whom_the_helper_is_asked_about`. TR-7: its last three,
   `lemma_tr7_no_circuit_of_another_run` and
-  `lemma_tr7_a_new_circuit_in_values`. TR-8: the literal clause of
-  `asks_again` and `lemma_tr8_whom_the_helper_is_asked_about`.
+  `lemma_tr7_a_new_circuit_in_values`. TR-8: the first two literal
+  clauses of `asks_now` and `lemma_tr8_whom_the_helper_is_asked_about`.
+  TR-9: the last three of `said` and `lemma_tr9_an_answer_grows_old`.
+  TR-10: the last three of `asks_now`, `lemma_tr10_questions_in_values`
+  and `lemma_tr10_an_old_answer_has_its_question_due`.
 
 - **Mutants** (planned; a misreading goes into the body and the
   specification function together):
@@ -89337,17 +89345,24 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     exit. Slip: the homeserver is never an onion one.
   - TR-5. Misreadings: `tor-external` is treated as `tor`; `proxy` as
     `tor-external`.
-  - TR-6. Misreadings: `Offline` is not connected; `WaitingForTor` is
-    asked about; an unsettled account shows its last answer. Slip: "and"
-    for "or".
+  - TR-6. Misreadings: `SignedOut`, `Unsupported` or `Offline` is not
+    connected; `WaitingForTor` is asked about; an unsettled account
+    shows its last answer. Slip: "and" for "or".
   - TR-7. Misreadings: any answer counts, whatever its run; one about a
     later run counts; an answer without a circuit is as none. Slip: one
     circuit is none in use.
   - TR-8. Misreadings: nothing is asked once circuits are shown; an
-    account that is not connected is asked about. Slip: nothing is asked
-    where none is in use.
+    account that is not connected is asked about; a page that nobody
+    watches asks. Slip: nothing is asked where none is in use.
+  - TR-9. Misreadings: an answer has no age; one of exactly ten seconds
+    is too old; one is too old as soon as the next question is due;
+    `STALE_MS` is 30 seconds. Slip: `>=` for `>`.
+  - TR-10. Misreadings: nothing is asked while a question is out; one
+    that is out is waited for no longer than one that was answered; the
+    first question waits; `ASK_EVERY_MS` is 5 seconds. Slips: `>` for
+    `>=`; the two times exchanged.
 
-  All 25 were tried on the throwaway text, to see whether the statements
+  All 39 were tried on the throwaway text, to see whether the statements
   suffice. Verus rejected each slip in its function, and each misreading
   by a literal clause or a lemma. The independent pass (D84) is still to
   come.
@@ -89369,7 +89384,38 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   The caller was being written at the same time and was not there to
   read. The readings are in section 227. The component is not on the
   high-stakes list: it lets nothing leave the machine and is given no
-  address. The audit (D89) is still to come.
+  address. The caller of the amendment was half written: the command and
+  the supervisor's question in `kyubi-matrix` and `kyubi-net` were read
+  as they stood in the working tree.
+
+  *Audited* on 2027-01-01 before its proof (D89), by the verus-auditor,
+  on `acdb9cee3`. The session that started it passed the findings on
+  with its decisions; this entry's author has not seen the report
+  itself. The findings, and the answers:
+
+  1. TR-6 called `SignedOut`, `SoftLoggedOut` and `Unsupported` not
+     connected, though the actor and its client live on there and a
+     connection may be open. *Changed*: they are asked about, like
+     `Offline`; reading 2 is the opposite of what it was.
+  2. An old answer could be shown within one run: after a restart of the
+     helper, or on a page in a window that was not in front. That the
+     caller forgets it was only assumed. *Changed*: `Answer::age_ms`,
+     `STALE_MS` and TR-9.
+  3. `asks_again` had none of what D1350 names: the page on screen, the
+     window in front, the seconds and the question that is out.
+     *Changed*: `asks_now` and TR-10 take its place. A question without
+     an answer is asked again after ten seconds.
+  4. A list that is no circuit gives no picture, and nothing said what
+     the page does. *Kept*: the shell says that it can't be drawn.
+  5. Nothing in the core says when addresses are shown. *Kept*: a state
+     of the view, as in the dashboard (D983), and a bridge's address
+     never comes.
+  6. The last stop may be another server than the homeserver. *Kept*:
+     the helper tells no destination (D1351), and the page's words cover
+     both.
+
+  Section 227 says why for the last three. The amendment was not audited
+  again.
 
 - **Upgrade breakage**: none yet.
 

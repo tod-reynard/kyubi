@@ -368,7 +368,7 @@ attempt, successful or not, is recorded in
 | 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
-| 227 | What the picture of a Tor circuit says | `kyubi-core::tor_circuit` | TR-1 to TR-8 | A circuit is drawn from this computer to the homeserver with each of its hops once and in order, an onion homeserver has a meeting relay and no exit, and a list of hops that no circuit has gives no picture; an account's page shows circuits only under kyubi's own Tor, while the account can be connected, and only from an answer about the very actor it has now, so that after "New Tor circuit" the old one is never shown as the new; the helper is asked again exactly where the page shows what it answers ([D1350](architecture.md#decision-records)); specified 2027-01-01, not proved yet |
+| 227 | What the picture of a Tor circuit says | `kyubi-core::tor_circuit` | TR-1 to TR-10 | A circuit is drawn from this computer to the homeserver with each of its hops once and in order, an onion homeserver has a meeting relay and no exit, and a list of hops that no circuit has gives no picture; an account's page shows circuits only under kyubi's own Tor, while the account can be connected, and only from an answer about the very actor it has now that is at most ten seconds old, so that after "New Tor circuit" the old one is never shown as the new; the helper is asked only for a page that is watched and shows what it answers, three seconds after the last question or ten after one without an answer, so that a lost answer does not end the asking ([D1350](architecture.md#decision-records)); specified and audited 2027-01-01, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -57193,33 +57193,34 @@ pub fn together(own: Cover, keeper: Cover, until_ms: u64, cut_ms: u64) -> Cover;
 **Purpose.** An account's page in the account manager draws the Tor
 circuits the account uses ([D1350](architecture.md#decision-records)).
 Which stop stands for which relay, what the page says where there is no
-circuit to draw, and when it asks the helper again are choices over
-plain data, so under D15 the core makes them: `kyubi-core::tor_circuit`,
-specified on 2027-01-01 and not proved yet.
+circuit to draw, and when it asks the helper are choices over plain
+data, so under D15 the core makes them: `kyubi-core::tor_circuit`,
+specified, audited and amended on 2027-01-01, and not proved yet.
 
 *Sketch (as frozen):*
 
 ```rust
 pub const HOPS_MAX: usize = 8;
+pub const ASK_EVERY_MS: u64 = 3_000;
+pub const STALE_MS: u64 = 10_000;
 pub enum Hop { Relay, Bridge, Onion }
 pub enum StopKind {
     Computer, Entry, Bridge, Middle, Meeting, Exit, OnionRelays, Homeserver { onion: bool },
 }
 pub struct Stop { pub kind: StopKind, pub hop: Option<usize> }
-pub struct Answer { pub run: u64, pub circuits: usize }
+pub struct Answer { pub run: u64, pub circuits: usize, pub age_ms: u64 }
 pub enum Said { Nothing, Unseen, NotConnected, Asking, NoneInUse, Circuits }
 pub fn stops(hops: &[Hop]) -> (shown: Option<Vec<Stop>>);
 pub fn said(policy: NetworkPolicy, state: AccountState, unsettled: bool, run: u64,
             answer: Option<Answer>) -> (says: Said);
-pub fn asks_again(says: Said) -> (asks: bool);
+pub fn asks_now(says: Said, watched: bool, since_ms: Option<u64>, out: bool) -> (asks: bool);
 ```
 
 **The caller**, written with D1350, is `kyubi-ui`'s
 `workspace/tor_circuit.rs`. It draws the stops of each circuit from top
 to bottom, looks up a relay's country by `Stop::hop`, says what `said`
-gives, and every 3 seconds, while the page is on screen, its window is
-in front and no question about the account is out, asks the helper if
-`asks_again` of it is true.
+gives, and asks the helper when `asks_now` says so, which it is to call
+again when what it is given changes and when the time comes.
 
 **What the specification assumes**, and does not check:
 
@@ -57233,12 +57234,20 @@ in front and no question about the account is out, asks the helper if
   the run that the account had when the question *left*, not when the
   answer came. `unsettled` is true from before the old actor stops until
   the new run is counted.
+- `age_ms` is never less than the time since the helper gave the answer.
+  The caller does not know that moment, so it counts from when the
+  question left, which is earlier. `since_ms` counts from there too, for
+  the last question about this run. A clock that stands still while the
+  computer sleeps makes both too small after a resume, for the few
+  seconds until the next answer.
+- `watched` is that the page is on screen in the window in front, and
+  `out` that the last question about this run has no answer yet.
 - The circuits that are drawn are those of the `Answer` given to `said`.
-- **How old an answer of this run is, is the caller's.** An answer from
-  before the helper went away (`WaitingForTor`), or from before the page
-  was last left, is one of this run too. So the caller forgets the
-  answer when `asks_again` turns false and when the page leaves the
-  screen.
+- **An `Answer` with no circuit may be the caller's own,** in two cases,
+  and is true in both: for an account that has no slot yet, such as one
+  that waits for its random start delay (D11), and where the question
+  was dropped because neither the helper nor the actor is there any
+  more. Without it the page would say that it asks until there is one.
 
 **Properties.**
 
@@ -57268,10 +57277,10 @@ in front and no question about the account is out, asks the helper if
   kyubi cannot see the circuits, whatever else holds. Second statements:
   the two literal clauses of `said`.
 - TR-6. Under `tor` the account is called not connected exactly while it
-  is unsettled, `Locked`, `WaitingForTor`, `Paused`, `Unsupported`,
-  `SoftLoggedOut`, `SignedOut` or `Stopped`. Second statements: the
-  literal clause of `said`, which lists these seven, where the
-  specification function lists the other four, and
+  is unsettled, `Locked`, `WaitingForTor`, `Paused` or `Stopped`. Second
+  statements: the literal clause of `said`, which lists these four where
+  the specification function lists the other seven;
+  `lemma_tr6_states_in_values`; and
   `lemma_tr8_whom_the_helper_is_asked_about`.
 - TR-7. Else the helper is being asked while there is no answer about
   this very run, and only such an answer is shown, as none in use where
@@ -57280,41 +57289,72 @@ in front and no question about the account is out, asks the helper if
   about another run is as none at all; and
   `lemma_tr7_a_new_circuit_in_values`, which goes through "New Tor
   circuit".
-- TR-8. The helper is asked again exactly where the page says that it is
-  asked, that no circuit is in use, or the circuits. `asks_again` takes
-  what `said` gave, so the two cannot disagree. Second statements: the
-  literal clause of `asks_again`, which lists the other three, and
-  `lemma_tr8_whom_the_helper_is_asked_about`, which says it of the
-  account: settled, over kyubi's own Tor, and starting, syncing, offline
-  or in an error.
+- TR-8. Whom the helper is asked about. Never for a page that is not
+  watched, and only where the page says that it asks, that no circuit is
+  in use, or the circuits. `asks_now` takes what `said` gave, so the two
+  cannot disagree. Second statements: the first two literal clauses of
+  `asks_now`, and `lemma_tr8_whom_the_helper_is_asked_about`, which says
+  it of the account: settled, over kyubi's own Tor and in none of the
+  four states of TR-6, whatever was answered before.
+- TR-9. An answer older than `STALE_MS`, ten seconds, is as none: the
+  page says that it asks. Second statements: the literal clauses of
+  `said`, which hold the number, and `lemma_tr9_an_answer_grows_old`: at
+  10,000 ms it is shown and at 10,001 not, and growing older never
+  brings anything back.
+- TR-10. When. A watched page that TR-8 lets ask does so exactly where
+  there was no question about this run yet, where at least
+  `ASK_EVERY_MS`, three seconds, passed since one that was answered, or
+  at least `STALE_MS` since one that was not. So one lost answer does
+  not end the asking. Second statements: the last three literal clauses
+  of `asks_now`, which bound the time from both sides;
+  `lemma_tr10_questions_in_values`; and
+  `lemma_tr10_an_old_answer_has_its_question_due`, by which a page that
+  lets go of an answer for its age has its question due.
 
 All three functions are total: none has a precondition or panics.
 
 **Readings chosen**, where D1350 is silent:
 
-1. **`Starting`, `Offline` and `Error` are asked about.** A starting
-   account's client already makes requests, and one in `Offline` or
-   `Error` keeps its client, which tries again and can send (States in
+1. **Every state in which the account has a client is asked about.** A
+   starting account's client already makes requests. One in `Offline` or
+   `Error` tries again and can send (States in
    [accounts-and-crypto.md](accounts-and-crypto.md#states)). A
    connection may be open in all three, and somebody whose sync fails
    has most reason to look. Where there is none, the helper's answer
-   says so. An account that waits for its random start delay (D11) is
-   `Starting` too: it has no slot yet, and the caller takes that for an
-   answer with no circuit.
-2. **A signed-out account is not connected,** though its last connection
-   may stay open for a moment. It neither syncs nor sends.
+   says so.
+2. **So are `SignedOut`, `SoftLoggedOut` and `Unsupported`.** They
+   neither sync nor send, but the actor and its client live on and a
+   connection may still be open, and D1350 lists a circuit while one is.
+   "Not connected" might be untrue there.
 3. **A bridge counts as a relay,** so a bridge and an exit are a circuit
    and a bridge and an onion service are not.
 4. **An answer about a later run** than the account's, which should not
    come, is as none, like one about an earlier run.
 5. **Eight hops** is a limit of kyubi's, three above arti's longest. A
    longer list is taken for a mistake.
+6. **For up to ten seconds an answer may outlive what it tells of,** a
+   helper that was started anew included: the actor and its run stay
+   then. While Tor is away the account is `WaitingForTor`, and nothing
+   is shown.
+7. **With no question yet, `out` has no say.** The two do not go
+   together, and the page asks.
 
-**Not proved.** What is assumed, above; that the 3 seconds, the window
-and the question that is out are as D1350 says; what is drawn or said
-for a circuit without a picture, which the page should not pass over in
-silence; and everything about addresses, countries and what is hidden,
-none of which comes in here.
+**Left to the shell**, after the audit, and why:
+
+- **A circuit without a picture.** arti makes none that `stops` refuses.
+  If one comes all the same, the page has a line that says that this
+  circuit can't be drawn, so none is passed over in silence.
+- **Showing the addresses** is a state of the view, as in the dashboard
+  ([D983](architecture.md#decision-records)), and the helper never sends
+  a bridge's address. There is nothing left for the core to decide.
+- **Whose server the last stop is.** An account also talks to servers
+  its homeserver names, and the helper tells no destination (D1351). The
+  page's words cover both: "your homeserver, or another server it
+  names". `Homeserver` is the name of the stop, not a claim.
+
+**Not proved.** What is assumed, above; that the page looks again when
+the time comes; and everything about addresses, countries and what is
+hidden, none of which comes in here.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -57611,7 +57651,7 @@ island lands.
 | The profile network map | `kyubi-matrix`, `kyubi-ui` | Built 2026-12-29 (`crates/kyubi-matrix/tests/network_map_properties.rs` for NM-1 to NM-13, `crates/kyubi-matrix/tests/network_map.rs` for zero-HTTP local collection against `MatrixMockServer`, `crates/kyubi-ui/src/workspace/view_tests/network_map.rs` for view actions and D11 multi-account chooser, and `#[cfg(kani)]` harnesses in `crates/kyubi-ui/src/workspace/network_map/sim.rs` for quadtree termination, finite Bezier evaluation and camera clamping). Written by the shell's implementer from D1070, `plans/network-map.md` and the prose of NM-1 to NM-13 (not independent of the session that drove the feature; an independent D77/D84 mutation pass remains open): random multi-account profiles with inactive-account noise, own-account `PersonObs`, SR-6 space-parent/child graphs with 2-cycles, 3-cycles and self-loops, shared rooms, single-account filters, two-stage people caps, monotone integer scores across edge ceilings, multi-account open decisions, canonical hulls, keyboard wrap-around steps, and exhaustive toolbar mode cycles |
 | Several rooms at once | `kyubi-ui` for the page and the list, `kyubi-matrix` for the requests | Not built: an open item of [TODO.md](../TODO.md) ("The property test of several rooms at once"), by neither Verus role ([D77](architecture.md#decision-records)), from D1020, D1021, the plan and the prose of MR-1 to MR-15 and not from the specification functions: random pages of up to six rooms, spaces among them, and every kind of setting, with few values, some not read, some unknown and some fields missing, against a model with the standard library's maps, for the agreement, the groups, the list, its order and both counts; the design's picture, with "Make 7 changes in 4 rooms", and "7 changes in 3 rooms and 1 space" where one is a space; spaces whose facts hold a value for what only rooms have; the changes of a room run to their end against a room the test keeps itself, whose values and spaces somebody else changes at random between the requests: after every reading what is done, what goes and what stops the room, each room left alone whole, no line lost or told twice, power levels in one request after everything else, and requests that are tried again; both rules for the members of its spaces in rooms in one, in none, and in others by the time of the request, with the old rule still and with the new one already; each pair of a change and a permit that differ in the room, the setting or the value alone, and permits for power levels with one entry too few, too many or out of place, and with another old level, the default level without an entry among them, after each of which the room's changes are all there still; two permissions of one room that open something to everyone only together, with the warning gone once either is left out and back once it is ticked again; and the actor against the mock homeserver: a value changed between the list and the first request sends nothing to that room, one changed between two requests stops the later ones and keeps the first, a power lost meanwhile, a room left meanwhile and a line left out each send nothing, an encryption state that is not known is not "off", the rooms a new join rule names are those that were shown, and the rest is sent |
 | A message on one line (OL-1 to OL-8) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a message on one line"), by neither Verus role and by somebody who has not read `rich_line`'s specification functions ([D77](architecture.md#decision-records)), from D696 and the prose of OL-1 to OL-8: random trees of every kind of element, spoilers in and around everything, through the real parser and `sanitize`, against a reference that walks the tree and not the tokens, hands each child what is around it and knows no stack; every text inside a spoiler element covered; `details` with no, one and several `summary`s, as children and further in; mentions side by side and with elements in them; messages with nothing to draw and with nothing left, told apart; code blocks with line feeds and `br`s in every place; and texts of characters of one to four bytes around 512 bytes, and parts around 128 |
-| What the picture of a Tor circuit says | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the picture of a Tor circuit"), by neither Verus role and by somebody who has not read `tor_circuit`'s specification functions ([D77](architecture.md#decision-records)), from D1350, D1351 and the prose of section 227: `stops` over every list of up to nine hops (29,524), built through a `match` with no wildcard, against a reader that takes the list apart from its two ends; `said` and `asks_again` over every policy, every state, `unsettled`, and no answer or one about the same, an earlier and a later run with 0, 1 and the largest number of circuits, against a table of D1350's sentences |
+| What the picture of a Tor circuit says | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the picture of a Tor circuit"), by neither Verus role and by somebody who has not read `tor_circuit`'s specification functions ([D77](architecture.md#decision-records)), from D1350, D1351 and the prose of section 227: `stops` over every list of up to nine hops (29,524), built through a `match` with no wildcard, against a reader that takes the list apart from its two ends; `said` over every policy, every state, `unsettled`, and no answer or one about the same, an earlier and a later run with 0, 1 and the largest number of circuits, of age 0, 10,000, 10,001 and the largest, and `asks_now` over everything `said` can say, `watched`, `out`, and no question or one 0, 2,999, 3,000, 9,999, 10,000 and the largest number of milliseconds ago, against a table of D1350's sentences |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
