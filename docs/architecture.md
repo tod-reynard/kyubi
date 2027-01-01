@@ -15153,6 +15153,19 @@ tasks". Identifiers stay as they are, the key context `BackgroundTasks`
 and the name of component 138 among them. The palette still finds the
 view by "background" and "jobs".
 
+### D685. Fetching old messages keeps no account from resting (proposed)
+
+A task with something left to do keeps its account from being paused for
+want of use (D595), since a pause would cut the task off. The fetching
+of old messages (D683) is left out of that: an account that nobody uses
+rests while there is more to fetch, a pause by hand is not held back,
+and the fetching goes on by itself at the next connection.
+
+Reason: the fetching can take days. Whoever has unused accounts pause
+wants them to be seen online less, and nothing is lost by the wait. The
+price is that such an account fetches only while it is connected for
+another reason, so its old messages come slowly.
+
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that Kyubi try harder to avoid "A message

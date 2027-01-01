@@ -5970,15 +5970,10 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       saved files and slow images in it, with pause, go on, cancel and
       try again. Built 2026-12-25: a command that a quit cut off is
       offered again at the next start and sends nothing before the
-      answer (`kept_tasks_tests.rs`). *Left:*
+      answer (`kept_tasks_tests.rs`). Built 2026-12-26: the fetching of
+      old messages for the local search, one task for each account
+      (`view_tests/fetching.rs`). *Left:*
 
-      - the fetching of old messages for the local search, when that is
-        built: one task for each account that fetches, which goes on by
-        itself after a restart and leaves the list with its account. It
-        needs a new kind whose steps, the rooms, can be partly done with
-        a text of their own ("back to March 2025"), can come late and be
-        thousands, and whose own waiting shows as running; no "Try
-        again"; and a way to open the view at one task;
       - uploads, larger downloads, the upload of the key backup, key
         export and import, account removal and the start of Tor. An
         upload can tell how far it is; matrix-sdk 0.20.1 gives a

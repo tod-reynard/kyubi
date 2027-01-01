@@ -6,12 +6,14 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{BorrowAppContext as _, Entity, TestAppContext, VisualTestContext};
 use kyubi_core::account_state::AccountState;
 use kyubi_core::history::Cover;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle};
-use kyubi_matrix::account::history::{HistoryNow, HistoryStands};
+use kyubi_matrix::account::history::{HistoryNow, HistoryStands, RoomHistory};
+use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::search::{Older, Reaches, SearchEvent, SearchResults};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::edit::EditOp;
@@ -324,7 +326,7 @@ fn a_search_says_what_is_not_here(cx: &mut TestAppContext) {
 }
 
 /// While old messages are fetched for an account the search looks in, a
-/// button says so and leads to the tasks.
+/// button says so and leads to the tasks, and there to the account's own.
 #[gpui::test]
 fn the_fetching_is_said_and_leads_to_the_tasks(cx: &mut TestAppContext) {
     let (workspace, cx) = undecided(cx, "tasks", vec![fake().0, fake().0], None);
@@ -358,6 +360,38 @@ fn the_fetching_is_said_and_leads_to_the_tasks(cx: &mut TestAppContext) {
         ws.panel_kind(ws.layout.focused_panel())
     });
     assert_eq!(focused, PanelKind::View(ViewKind::Tasks));
+
+    // Once the tasks are listed, it is the row the keys are on.
+    let ids = [1, 0].map(|account| {
+        let now = HistoryNow {
+            stands: HistoryStands::Fetches,
+            rooms: vec![(RoomKey(1), RoomHistory::Since(1_741_953_600_000))],
+        };
+        workspace.update(cx, |ws, cx| {
+            ws.account_event(account, AccountEvent::History(now), cx);
+        });
+        cx.executor().advance_clock(Duration::from_secs(6));
+        cx.run_until_parked();
+        let task = workspace.read_with(cx, |ws, _| ws.fetching_task(account));
+        task.expect("a listed task")
+    });
+    for (account, id) in [(1, ids[0]), (0, ids[1])] {
+        let other = ids.iter().find(|other| **other != id).copied();
+        workspace.update(cx, |ws, cx| {
+            ws.select_task_row(other.expect("two tasks"), None, cx);
+        });
+        if account == 1 {
+            cx.dispatch_action(search::InAllAccounts);
+            stands(0, HistoryStands::Done, cx);
+        } else {
+            stands(0, HistoryStands::Fetches, cx);
+        }
+        let at = drawn(cx, "kyubi.panel.search.", ".here.tasks");
+        click(cx, at);
+        let row = workspace.read_with(cx, |ws, _| ws.tasks.selected_row());
+        assert_eq!(row.map(|row| row.task), Some(id), "account {account}");
+    }
+    stands(1, HistoryStands::Done, cx);
     workspace.update(cx, |ws, _| ws.searches_stopped(0));
     workspace.update(cx, |_, cx| cx.notify());
     assert_eq!(drawn_ids(cx, ".here.tasks"), 0, "a stopped account");
