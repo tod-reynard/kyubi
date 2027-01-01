@@ -1,18 +1,20 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The navigator that shows the open room by itself (D453), and the
+//! The navigator that shows the open room by itself (D453, D1321), and the
 //! selection that stays on its room when the list changes (D824).
 
 use eyeball_im::VectorDiff;
-use gpui::{Entity, ScrollStrategy, TestAppContext, VisualTestContext};
+use gpui::{Entity, ScrollStrategy, TestAppContext, VisualTestContext, point};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountEvent, Tab};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
+use kyubi_matrix::storage::AcctId;
 
-use super::super::Workspace;
-use super::navigator::{Said, browsing, entry, fill, hearing, take, tree};
+use super::super::{PanelKind, ViewKind, Workspace, node_name};
+use super::navigator::{Said, browsing, entry, fill, hearing, settings, take, tree};
 use crate::accounts::navigator as nav;
+use crate::settings::SettingsGlobal;
 
 const WORK: Tab = Tab::Space(RoomKey(10));
 
@@ -45,7 +47,8 @@ fn selected(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String
 }
 
 /// Off, the navigator stays where the user left it. On, it goes to each room
-/// that is opened, once, and unfolds what the room stands under.
+/// that is opened, and unfolds what the room stands under. Who looks elsewhere
+/// is left there until the focus comes back to the room.
 #[gpui::test]
 fn the_navigator_goes_to_the_room_that_is_opened(cx: &mut TestAppContext) {
     let (handle, heard) = hearing();
@@ -74,13 +77,132 @@ fn the_navigator_goes_to_the_room_that_is_opened(cx: &mut TestAppContext) {
     }
     cx.dispatch_action(crate::actions::OpenSettings);
     cx.run_until_parked();
-    cx.dispatch_action(crate::actions::Close);
-    cx.run_until_parked();
     assert_eq!(tab(&ws, cx), Tab::Outside);
     let browsed = take(&heard)
         .into_iter()
         .any(|said| matches!(said, Said::Browse(_)));
     assert!(!browsed);
+    cx.dispatch_action(crate::actions::Close);
+    cx.run_until_parked();
+    fill(&ws, cx);
+    assert_eq!(tab(&ws, cx), WORK, "the focus came back to the room");
+    assert_eq!(selected(&ws, cx).as_deref(), Some("    kernel"));
+}
+
+/// Presses the middle of the element with this debug selector.
+fn press(cx: &mut VisualTestContext, name: &'static str) {
+    let at = cx.debug_bounds(name).expect("it is drawn").center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    cx.run_until_parked();
+}
+
+/// D1321, with the mouse alone and with the keyboard alone: in the navigator
+/// the user looks at other tabs for as long as they like, and back in the
+/// room the navigator shows it again, unless the option is off.
+#[gpui::test]
+fn back_in_the_room_the_navigator_shows_it_again(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (ws, cx) = browsing(cx, handle);
+    open(&ws, cx, 23);
+    let (navigator, room) = cx.update(|_, cx| {
+        let ws = ws.read(cx);
+        let panels = ws.layout.panels();
+        let of = |kind| panels.iter().copied().find(|p| ws.panel_kind(*p) == kind);
+        let navigator = of(PanelKind::View(ViewKind::Navigator)).expect("a navigator");
+        (navigator.raw(), ws.layout.focused_panel().raw())
+    });
+    let go = |cx: &mut VisualTestContext, panel: u64, mouse: bool| {
+        if mouse {
+            let group = cx.update(|_, cx| {
+                let layout = &ws.read(cx).layout;
+                let of = layout.panels().into_iter().find(|p| p.raw() == panel);
+                of.and_then(|p| layout.group_of(p))
+                    .expect("it is in a group")
+            });
+            let name: &'static str = format!("group-{}", node_name(group)).leak();
+            let bounds = cx.debug_bounds(name).expect("it is drawn");
+            // Under the rows, where a press does nothing but take the focus.
+            let at = bounds.origin + point(bounds.size.width * 0.9, bounds.size.height * 0.8);
+            cx.simulate_click(at, gpui::Modifiers::none());
+            cx.run_until_parked();
+        } else {
+            ws.update_in(cx, |ws, window, cx| ws.activate_panel(panel, window, cx));
+            cx.run_until_parked();
+        }
+    };
+    for (on, mouse) in [(false, false), (true, false), (true, true)] {
+        ask(&ws, cx, on);
+        go(cx, room, mouse);
+        fill(&ws, cx);
+        go(cx, navigator, mouse);
+        ws.update(cx, |ws, cx| ws.browse_tab(Tab::Outside, cx));
+        fill(&ws, cx);
+        assert_eq!(tab(&ws, cx), Tab::Outside, "left alone: {on} {mouse}");
+        go(cx, room, mouse);
+        fill(&ws, cx);
+        let there = if on { WORK } else { Tab::Outside };
+        assert_eq!(tab(&ws, cx), there, "{on} {mouse}");
+        // A tab shown from within the room stays on the way into the
+        // navigator too.
+        ws.update(cx, |ws, cx| ws.browse_tab(Tab::Outside, cx));
+        fill(&ws, cx);
+        go(cx, navigator, mouse);
+        fill(&ws, cx);
+        assert_eq!(tab(&ws, cx), Tab::Outside, "left alone: {on} {mouse}");
+        go(cx, room, mouse);
+        fill(&ws, cx);
+    }
+    assert_eq!(selected(&ws, cx).as_deref(), Some("    kernel"));
+}
+
+/// D1321: the button is a switch. A press turns the option on and shows the
+/// open room, the next one turns it off, and so does the key.
+#[gpui::test]
+fn the_button_is_a_switch(cx: &mut TestAppContext) {
+    let name = format!("kyubi-follow-{}", AcctId::new_random());
+    let dir = std::env::temp_dir().join(name);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let (handle, _) = hearing();
+    let (ws, cx) = browsing(cx, handle);
+    cx.update(|_, cx| {
+        let mut store = settings(&dir);
+        for model in &ws.read(cx).accounts {
+            store.set_account(
+                &model.acct.to_string(),
+                kyubi_settings::store::AccountInfo {
+                    profile: model.profile.clone(),
+                    network: model.policy,
+                },
+            );
+        }
+        cx.set_global(SettingsGlobal(store));
+    });
+    open(&ws, cx, 23);
+    let p = cx.update(|_, cx| {
+        let ws = ws.read(cx);
+        let mut panels = ws.layout.panels().into_iter();
+        let navigator = panels.find(|p| ws.panel_kind(*p) == PanelKind::View(ViewKind::Navigator));
+        navigator.expect("a navigator").raw()
+    });
+    let button: &'static str = format!("kyubi.panel.navigator.{p}.follow").leak();
+    for by_key in [false, true] {
+        for on in [true, false] {
+            ws.update(cx, |ws, cx| ws.browse_tab(Tab::Outside, cx));
+            fill(&ws, cx);
+            if by_key {
+                cx.simulate_keystrokes("space n a");
+                cx.run_until_parked();
+            } else {
+                press(cx, button);
+            }
+            fill(&ws, cx);
+            let now = cx.update(|_, cx| ws.read(cx).nav_style().follow_open_room);
+            assert_eq!(now, on, "{by_key}");
+            let there = if on { WORK } else { Tab::Outside };
+            assert_eq!(tab(&ws, cx), there, "{by_key} {on}");
+        }
+    }
+    let _left_behind = std::fs::remove_dir_all(&dir);
 }
 
 /// A room listed under two subspaces keeps the row the user chose, and text
