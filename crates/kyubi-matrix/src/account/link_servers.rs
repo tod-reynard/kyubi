@@ -148,7 +148,7 @@ impl LinkServers {
             return Whose::Asked;
         }
         let users = self.told().users;
-        let users = users.map(|users| users.read_every()).unwrap_or_default();
+        let users = users.map_or_else(Vec::new, |users| users.read_every());
         if users.iter().any(|user| user.server_name() == name) {
             Whose::User
         } else {

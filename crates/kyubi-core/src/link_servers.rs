@@ -296,7 +296,7 @@ fn class(servers: &[Server], leader: Option<usize>, k: usize) -> (class: u64)
         },
 {
     match servers[k].address {
-        Some(place) => place as u64,
+        Some(place) => u64::from(place),
         None => match leader {
             Some(first) if first == k => 0x1_0000_0000,
             _ => 0x1_0000_0001,
@@ -305,17 +305,24 @@ fn class(servers: &[Server], leader: Option<usize>, k: usize) -> (class: u64)
 }
 
 /// Whether `k` is in `chosen`.
+#[expect(clippy::ptr_arg, reason = "the list is the `Vec` that `choose` is building")]
 fn holds(chosen: &Vec<usize>, k: usize) -> (holds: bool)
     ensures
         holds == chosen@.contains(k),
 {
-    for i in 0..chosen.len()
+    // `while` loops here and below: clippy's `needless_range_loop` refuses a
+    // `for` over the indices.
+    let mut i = 0;
+    while i < chosen.len()
         invariant
+            i <= chosen.len(),
             forall|j: int| 0 <= j < i ==> chosen[j] != k,
+        decreases chosen.len() - i,
     {
         if chosen[i] == k {
             return true;
         }
+        i += 1;
     }
     false
 }
@@ -414,17 +421,21 @@ fn asked(servers: &[Server], complete: bool) -> (asked: Option<usize>)
             None => forall|k: int| !spec_asked(servers@, complete, k),
         },
 {
-    for k in 0..servers.len()
+    let mut k = 0;
+    while k < servers.len()
         invariant
+            k <= servers.len(),
             forall|j: int|
                 0 <= j < k ==> !((#[trigger] servers[j]).whose is Asked && spec_there(
                     servers[j],
                     complete,
                 )),
+        decreases servers.len() - k,
     {
         if matches!(servers[k].whose, Whose::Asked) && there(&servers[k], complete) {
             return Some(k);
         }
+        k += 1;
     }
     None
 }
@@ -540,18 +551,18 @@ pub fn choose(servers: &[Server], complete: bool, own: OwnServer) -> (choice: Ch
         match next(servers, complete, own, leader, &chosen) {
             Some(best) => {
                 let ghost before = chosen@;
-                chosen.push(best);
                 proof {
-                    assert(forall|k: usize|
-                        chosen@.contains(k) <==> before.contains(k) || k == best) by {
-                        assert(chosen@ =~= before.push(best));
-                        assert(chosen@[before.len() as int] == best);
-                        assert forall|k: usize| before.contains(k) implies chosen@.contains(k) by {
+                    let after = before.push(best);
+                    assert(forall|k: usize| after.contains(k) <==> before.contains(k) || k == best)
+                        by {
+                        assert(after[before.len() as int] == best);
+                        assert forall|k: usize| before.contains(k) implies after.contains(k) by {
                             let i = before.index_of(k);
-                            assert(chosen@[i] == k);
+                            assert(after[i] == k);
                         }
                     }
                 }
+                chosen.push(best);
             },
             None => full = true,
         }
