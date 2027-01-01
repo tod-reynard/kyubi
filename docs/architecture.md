@@ -20863,9 +20863,12 @@ at once as a setting.
   one the part, then the rest of what the theme extends. The first theme
   of a chain that says anything for the part counts, so a theme can undo
   what the one it extends takes.
-- **A theme taken from brings its own `[from]` along**, at most eight
-  deep. Two themes that take a part from each other do no harm: a theme
-  that comes up twice counts where it comes first (D881).
+- **A theme taken from brings its own `[from]` along.** Following them
+  ends, as with `extends` (D881), at a theme that is not there, at a
+  circle, which is a theme that the part was already asked of, and after
+  eight. What was found up to there is used, and the user is told which
+  of the three it was. A theme that comes up twice, as what two others
+  extend, counts where it comes first.
 - **The user's setting still wins.** `appearance.from.<part>` names a
   theme whose part comes before the chosen theme's, as before.
 - **In the editor the choice is a draft** like any other value. Saving
