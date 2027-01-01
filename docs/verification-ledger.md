@@ -89392,6 +89392,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `the_newest_avatars_are_fetched_first`,
   `avatars_beyond_the_limit_are_put_off_and_named`,
   `an_avatar_asked_for_anew_is_tried_once_more`,
+  `stored_avatars_keep_to_the_order_and_the_limit`,
+  `avatars_that_fail_make_way_in_an_order_of_their_own`,
+  `a_dropped_load_lets_the_next_one_go`,
+  `what_enters_late_goes_behind_the_screen`,
   `a_frame_names_all_the_avatars_it_lacks` and
   `the_avatar_drawn_longest_ago_is_dropped`.
 

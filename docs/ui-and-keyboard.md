@@ -9201,8 +9201,8 @@ D106).
   account itself syncs again, and not before. An image that came stays,
   also when a setting would hold it back by then. A window keeps 1,024
   of them (D1155): beyond that the one drawn longest ago goes, never one
-  that is on the screen, and it comes back from the account's own store
-  when it is drawn.
+  that is on the screen. It comes back from the account's own store when
+  it is drawn, if the account runs and may still load it.
 - **Limits.** A thumbnail over 8 MiB is neither kept nor decoded, and
   decoding stops at 4096 pixels a side and 64 MiB. The SDK reads an
   answer's whole body into memory before kyubi can measure it, for media

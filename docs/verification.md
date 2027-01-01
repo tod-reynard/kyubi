@@ -54005,14 +54005,20 @@ pub fn lets_go(drawn: &[u64], now: u64) -> Option<usize>;
 pub fn tell(last: Option<u64>, now: u64) -> Tell;   // Ask, Still, Nothing
 ```
 
-**The callers.** `kyubi-matrix`'s `account/avatars.rs` has one `Queue`
-for each account.
+**The callers.** `kyubi-matrix`'s `account/avatars.rs` has two `Queue`s
+for each account: one of all loads, which says whose turn it is to ask
+the homeserver, and one of those whose image is in the account's own
+store, which says whose turn it is to be decoded.
 
 1. `Command::LoadAvatars` carries what one frame drew and lacks, and is
    one call of `ask`. Each run in `begin` becomes a load. It reads the
    rules, looks into the account's own store, and ends there if it may
-   not go on or found the image. What is in `put_off` is told to the
-   interface.
+   not go on. What is in `put_off` is told to the interface.
+   - If the store has the image, the load enters the second queue with
+     an `ask` of its own, after which the last frame's wants are named
+     there once more, and each new frame names its wants there too, none
+     anew. It is ready at once and decodes when `next` names it. It ends
+     there as well when it is put off in the first queue.
 2. A load that is to ask the homeserver waits its random time and calls
    `ready`. It ends if that says that it was put off. Else it waits
    until `next` names it, and ends if it is put off meanwhile. `next` is
@@ -54020,7 +54026,9 @@ for each account.
    load then reads the rules anew before it asks.
 3. `ended` is called once for each run that `begin` held: when the
    request has an answer, before the image is decoded, or wherever the
-   load ends before. Where it says so, the want is asked for once more.
+   load ends before. Before the decoding, `came` is false, since nobody
+   knows yet. Where it says so and the image did not come after all, the
+   want is asked for once more.
 
 `kyubi-ui`'s `workspace/avatars.rs` calls `tell` for each avatar that it
 draws and has no image of. What a frame has to say is sent together, and
@@ -54090,8 +54098,9 @@ the screen, or it could be dropped as soon as it came.
 **Not proved.** That the shell calls `ended` for every run, also for one
 that is stopped or panics, and `next` after it; that the random times
 are random; and that an image that is dropped is freed. Tests of the two
-shell crates check the first and that a dropped image is asked for
-again.
+shell crates check the first (`a_dropped_load_lets_the_next_one_go`),
+that requests do not go out in the order of the list, and that a dropped
+image is asked for again.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 

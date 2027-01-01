@@ -20818,7 +20818,16 @@ every image for as long as Kyubi ran.
   so a window that shows more keeps more. An image is 96 by 96 pixels
   (37 kB) and a few smaller copies, so 1,024 take some 60 MB, by
   calculation. A dropped one comes back from the account's own encrypted
-  store, without a request.
+  store, without a request, as long as the account runs and may still
+  load it. An account at rest shows initials in its place until it
+  connects.
+- **Stored images keep to the same order and limit**, in a line of their
+  own, so that they never wait for the homeserver.
+- **Within a profile, one account's news can set off another's loads.**
+  What was put off is asked for by the next frame that draws it, and any
+  account's event may be why that frame is drawn. Each request still
+  waits its own random time, and accounts of two profiles never share a
+  window's frames ([D134](#decision-records)).
 - **No setting.** Neither limit changes what is shown, only when.
 
 Which one is next, which are put off and which image goes are the

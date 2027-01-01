@@ -11734,3 +11734,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none yet. If it comes back, look at what the second
   room waits for.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2027-01-01, `stored_avatars_keep_to_the_order_and_the_limit`, wrong check
+
+- **Check**: integration test of `kyubi-matrix`, run in a cloud thread.
+- **Change under test**: stored avatars keep to the order and the limit
+  of D1155 (B1461). The test is new with it.
+- **What failed**: the homeserver was asked for 236 avatars that the
+  store was to have.
+- **Cause**: the test's client kept its media in the SDK's store in
+  memory, which did not have them all any more.
+- **Bug**: none.
+- **Follow-up**: the test uses the stores on disk that kyubi gives an
+  account.
+- **Model**: Claude Opus 5.6 in Claude Code.

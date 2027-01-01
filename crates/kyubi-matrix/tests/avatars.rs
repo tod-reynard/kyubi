@@ -22,6 +22,7 @@ use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::avatars::{
     AuthenticatedMedia, AvatarAsk, AvatarKey, AvatarWant, Avatars,
 };
+use kyubi_matrix::account::build_client;
 use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomKey};
@@ -38,6 +39,8 @@ use matrix_sdk_base::crypto::AttachmentEncryptor;
 use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder, LeftRoomBuilder};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
+
+use crate::databases::{Fixture, restore};
 
 /// A PNG of one pixel.
 const PIXEL: &[u8] = &[
@@ -378,7 +381,7 @@ async fn no_request_goes_out_after_a_stop() {
 
 /// A homeserver that answers every thumbnail with `answer`, an account in a
 /// room there, and the account's loads.
-async fn slow(answer: ResponseTemplate) -> Slow {
+async fn slow(answer: ResponseTemplate) -> Slow<MatrixMockServer> {
     let server = MatrixMockServer::new().await;
     Mock::given(matchers::path_regex("/media/"))
         .respond_with(answer)
@@ -389,6 +392,11 @@ async fn slow(answer: ResponseTemplate) -> Slow {
     server
         .sync_room(&client, JoinedRoomBuilder::new(room))
         .await;
+    loads(server, client)
+}
+
+/// The loads of an account whose client is `client`, of `server`.
+fn loads<S>(server: S, client: Client) -> Slow<S> {
     let keys = Keys::default();
     let (events, sent) = mpsc::unbounded_channel();
     let avatars = Avatars::new(
@@ -407,14 +415,14 @@ async fn slow(answer: ResponseTemplate) -> Slow {
     }
 }
 
-struct Slow {
-    server: MatrixMockServer,
+struct Slow<S> {
+    server: S,
     keys: Keys,
     sent: mpsc::UnboundedReceiver<AccountEvent>,
     avatars: Avatars,
 }
 
-impl Slow {
+impl<S> Slow<S> {
     /// Asks for the avatars `names` in the room.
     fn ask(&self, names: impl Iterator<Item = String>) -> Vec<AvatarAsk> {
         let room = self.keys.room(room_id!("!joined:example.org"));
@@ -473,9 +481,92 @@ async fn avatars_beyond_the_limit_are_put_off_and_named() {
     };
     // Up to four may have begun already, and then as many more may wait.
     assert!((40..=44).contains(&wants.len()), "{}", wants.len());
-    let oldest: Vec<AvatarWant> = first.iter().map(|ask| ask.want).collect();
-    assert!(oldest.ends_with(&wants), "the last of the older batch");
+    // And those may be among the last.
+    let last = first
+        .get(200 - wants.len() - 4..)
+        .expect("200 were asked for");
+    assert!(
+        wants
+            .iter()
+            .all(|want| last.iter().any(|ask| ask.want == *want)),
+        "the last of the older batch"
+    );
     slow.avatars.stop().await;
+}
+
+/// D1155: an account that has the images in its store shows what is on the
+/// screen first too, puts off what is too many, and asks for none.
+#[tokio::test(flavor = "multi_thread")]
+async fn stored_avatars_keep_to_the_order_and_the_limit() {
+    // The store in memory keeps too few.
+    let fixture = Fixture::new().await;
+    let client = build_client(&fixture.spec())
+        .await
+        .expect("the client is built");
+    restore(&client).await;
+    let room = JoinedRoomBuilder::new(room_id!("!joined:example.org"));
+    fixture.server.sync_room(&client, room).await;
+    media(&fixture.server).await;
+    let mut slow = loads(fixture, client);
+    let passed = slow.ask((0..250).map(|n| format!("passed{n}")));
+    let more = slow.ask((0..250).map(|n| format!("more{n}")));
+    let shown = slow.ask((0..4).map(|n| format!("shown{n}")));
+    for part in [&passed, &more, &shown] {
+        slow.avatars.load(part);
+        let mut came = 0;
+        while came < part.len() {
+            let event = tokio::time::timeout(Duration::from_secs(20), slow.sent.recv())
+                .await
+                .expect("the loads go on");
+            came += usize::from(matches!(event, Some(AccountEvent::Avatar { .. })));
+        }
+    }
+    let before = asked(&slow.server.server).await.len();
+    assert_eq!(before, 504);
+
+    for part in [&passed, &more, &shown] {
+        slow.avatars.load(part);
+    }
+    let mut came = Vec::new();
+    let mut put_off = 0;
+    while came.len() + put_off < 504 {
+        match tokio::time::timeout(Duration::from_secs(20), slow.sent.recv()).await {
+            Ok(Some(AccountEvent::Avatar { avatar, .. })) => came.push(avatar),
+            Ok(Some(AccountEvent::AvatarsPutOff { wants })) => put_off += wants.len(),
+            other => panic!("the loads go on: {}", other.is_ok()),
+        }
+    }
+    assert!(put_off > 200, "{put_off}");
+    let last = came
+        .iter()
+        .rposition(|avatar| shown.iter().any(|ask| ask.want.avatar == *avatar))
+        .expect("they came");
+    assert!(last * 2 < came.len(), "{last} of {}", came.len());
+    assert_eq!(asked(&slow.server.server).await.len(), before, "no request");
+}
+
+/// Loads that fail make way for others, and go out in an order of their own
+/// and not in that of the list: another account that shows the same room has
+/// the same list (D11).
+#[tokio::test(flavor = "multi_thread")]
+async fn avatars_that_fail_make_way_in_an_order_of_their_own() {
+    let answer = ResponseTemplate::new(404)
+        .set_body_json(json!({ "errcode": "M_NOT_FOUND", "error": "gone" }));
+    let mut slow = slow(answer).await;
+    let asks = slow.ask((0..24).map(|n| format!("n{n}-")));
+    slow.avatars.load(&asks);
+    tokio::time::sleep(A_WHILE).await;
+    let order = asked(&slow.server).await;
+    assert_eq!(order.len(), 24, "each was asked for");
+    // Four at a time could pass each other by a few places.
+    let moved = (0..24_usize)
+        .filter(|n| {
+            let name = format!("/n{n}-");
+            let at = order.iter().position(|path| path.contains(&name));
+            at.is_some_and(|at| at.abs_diff(*n) > 4)
+        })
+        .count();
+    assert!(moved > 0, "the order of the list");
 }
 
 /// D1155: one asked for anew while it is fetched begins no second request,

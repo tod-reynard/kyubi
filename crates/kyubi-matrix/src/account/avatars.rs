@@ -19,7 +19,9 @@
 //!
 //! Which one is fetched next, and which no longer wait where too many do, is
 //! `kyubi_core::avatar_queue`'s to say (D1155): what the last frame drew goes
-//! first. Each load holds a [`Place`] in the account's [`Line`].
+//! first. Each load holds a [`Place`] in the account's [`Line`]. One whose
+//! image is in the store takes a place in a second line to be decoded, so it
+//! goes in the same order and never waits for the homeserver.
 //!
 //! No `mxc://` URI, user ID or room ID crosses to the UI or into a log.
 
@@ -270,6 +272,52 @@ impl Line {
         (begin, put_off)
     }
 
+    /// Takes `want` in, behind what the last frame drew, which is `screen`.
+    /// None if it is here already. Names those that no longer wait.
+    fn enter(&self, want: AvatarWant, screen: &[AvatarAsk]) -> (Option<Place>, Vec<AvatarWant>) {
+        let (mut begin, put_off) = self.ask(&[AvatarAsk { want, anew: true }]);
+        self.follow(screen);
+        (begin.pop(), put_off)
+    }
+
+    /// Takes what one frame drew, and begins no load for it: what of it waits
+    /// here goes first.
+    fn follow(&self, screen: &[AvatarAsk]) {
+        let still: Vec<AvatarAsk> = screen
+            .iter()
+            .map(|ask| AvatarAsk {
+                anew: false,
+                ..*ask
+            })
+            .collect();
+        // One that is drawn still is never added, so none is put off.
+        let _none = self.ask(&still);
+    }
+
+    /// Ends those of `wants` that wait here.
+    fn give_up(&self, wants: &[AvatarWant]) {
+        if wants.is_empty() {
+            return;
+        }
+        let gone: HashSet<&AvatarWant> = wants.iter().collect();
+        let mut lined = self.lined();
+        let runs: Vec<(AvatarWant, u64)> = lined
+            .turns
+            .keys()
+            .filter(|(want, _)| gone.contains(want))
+            .copied()
+            .collect();
+        for (want, number) in runs {
+            lined.turns.remove(&(want, number));
+            let run = Run {
+                want: want.to_core(),
+                number,
+            };
+            lined.queue.ended(run, true);
+        }
+        lined.go_on();
+    }
+
     fn ended(&self, run: Run, came: bool) -> bool {
         let mut lined = self.lined();
         lined.turns.remove(&key(run));
@@ -306,8 +354,13 @@ impl Place {
         waits && (&mut self.turn).await.is_ok()
     }
 
+    /// Waits until this load was put off. Only for one that is not ready.
+    async fn put_off(&mut self) {
+        let _closed = (&mut self.turn).await;
+    }
+
     /// Gives the place up; `came` says whether the image did. Says whether to
-    /// ask for it once more. Only the first call counts.
+    /// ask for it once more if it does not come. Only the first call counts.
     fn end(&mut self, came: bool) -> bool {
         match self.ended {
             Some(once_more) => once_more,
@@ -524,6 +577,8 @@ impl Avatars {
                 keys,
                 events,
                 line: Line::default(),
+                stored: Line::default(),
+                screen: Arc::default(),
                 own: Arc::default(),
                 pictures,
             },
@@ -544,6 +599,9 @@ impl Avatars {
     pub fn load(&mut self, asks: &[AvatarAsk]) {
         while self.tasks.try_join_next().is_some() {}
         let (begin, put_off) = self.loader.line.ask(asks);
+        self.loader.stored.give_up(&put_off);
+        self.loader.stored.follow(asks);
+        *self.loader.screen() = asks.into();
         self.loader.tell_put_off(put_off);
         let mut rooms: HashMap<(Option<RoomKey>, bool), Vec<Place>> = HashMap::new();
         for place in begin {
@@ -579,7 +637,12 @@ struct Loader {
     keys: Keys,
     events: mpsc::UnboundedSender<AccountEvent>,
     gate: MediaGate,
+    /// Every load, and whose turn it is to ask the homeserver.
     line: Line,
+    /// Those whose image is in the store, and whose turn it is to be decoded.
+    stored: Line,
+    /// What the last frame drew and lacked.
+    screen: Arc<Mutex<Arc<[AvatarAsk]>>>,
     /// The account's own avatar, the one that may be asked for without a
     /// room.
     own: Arc<Mutex<Option<AvatarKey>>>,
@@ -609,10 +672,12 @@ impl Loader {
         let mut outcome = self.load_one(&mut place, rules).await;
         loop {
             tracing::debug!(name: log_events::ACCOUNT_AVATAR, outcome = outcome.name());
-            if !place.end(outcome == Outcome::Loaded) {
+            let came = outcome == Outcome::Loaded;
+            if !place.end(came) || came {
                 return;
             }
             let (mut begin, put_off) = self.line.ask(&[AvatarAsk { want, anew: true }]);
+            self.stored.give_up(&put_off);
             self.tell_put_off(put_off);
             let Some(next) = begin.pop() else {
                 return;
@@ -653,8 +718,25 @@ impl Loader {
             source: MediaSource::Plain(uri.clone()),
             format: MediaFormat::Thumbnail(MediaThumbnailSettings::new(uint!(96), uint!(96))),
         };
-        if let Some(bytes) = kept(&self.client, &request).await {
-            return self.show(avatar, Arc::new(bytes)).await;
+        if kept(&self.client, &request).await.is_some() {
+            let (stored, put_off) = self.stored.enter(place.want(), &self.screen().clone());
+            self.tell_put_off(put_off);
+            let Some(mut stored) = stored else {
+                // It is being decoded.
+                return Outcome::PutOff;
+            };
+            let may = tokio::select! {
+                biased;
+                () = place.put_off() => false,
+                may = stored.turn() => may,
+            };
+            if !may {
+                return Outcome::PutOff;
+            }
+            // Read only now, so that those that wait hold no images.
+            if let Some(bytes) = kept(&self.client, &request).await {
+                return self.show(avatar, Arc::new(bytes)).await;
+            }
         }
         if !asks {
             return Outcome::Held;
@@ -677,8 +759,8 @@ impl Loader {
             return Outcome::Failed;
         };
         // Decoding may wait for another account's pictures, and no request
-        // of this one may (D134).
-        place.end(true);
+        // of this one may (D134). Whether the image comes is not known yet.
+        place.end(false);
         let body = Body::fetched(self.acct, &request, Arc::new(bytes));
         keep(&self.client, &body).await;
         self.show(avatar, Arc::clone(body.bytes())).await
@@ -717,6 +799,10 @@ impl Loader {
         self.gate.allows(MediaKind::Avatar, uri, rules, false)
     }
 
+    fn screen(&self) -> MutexGuard<'_, Arc<[AvatarAsk]>> {
+        self.screen.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn own(&self) -> MutexGuard<'_, Option<AvatarKey>> {
         self.own.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -752,7 +838,114 @@ impl Loader {
 
 #[cfg(test)]
 mod tests {
-    use super::seed;
+    use futures_util::FutureExt as _;
+
+    use super::{AvatarAsk, AvatarKey, AvatarWant, Line, Place, seed};
+
+    fn asks(avatars: std::ops::Range<u64>) -> Vec<AvatarAsk> {
+        avatars
+            .map(|avatar| AvatarAsk {
+                want: AvatarWant {
+                    avatar: AvatarKey(avatar),
+                    room: None,
+                    asks: true,
+                },
+                anew: true,
+            })
+            .collect()
+    }
+
+    /// Whether it is this load's turn, for one that waits.
+    fn has_turn(place: &mut Place) -> bool {
+        (&mut place.turn).now_or_never().is_some_and(|t| t.is_ok())
+    }
+
+    /// Takes `places` to where each waits for its turn, and says how many
+    /// have it.
+    fn all_ready(places: &mut [Place]) -> usize {
+        for place in &mut *places {
+            let first = place.turn().now_or_never();
+            assert_ne!(first, Some(false), "none is put off");
+            if first == Some(true) {
+                // Asked again below, where an answered turn says no more.
+                place.turn = answered();
+            }
+        }
+        places
+            .iter_mut()
+            .filter_map(|p| has_turn(p).then_some(()))
+            .count()
+    }
+
+    fn answered() -> tokio::sync::oneshot::Receiver<()> {
+        let (tell, turn) = tokio::sync::oneshot::channel();
+        assert!(tell.send(()).is_ok());
+        turn
+    }
+
+    /// A load that is stopped or panics gives its place to the next.
+    #[test]
+    fn a_dropped_load_lets_the_next_one_go() {
+        let line = Line::default();
+        let (mut places, put_off) = line.ask(&asks(0..6));
+        assert_eq!(put_off, []);
+        assert_eq!(all_ready(&mut places), 4);
+        let mut waiting = places.split_off(4);
+        assert!(!waiting.iter_mut().any(has_turn));
+        let stopped = places.pop();
+        drop(stopped);
+        assert_eq!(
+            waiting
+                .iter_mut()
+                .filter_map(|p| has_turn(p).then_some(()))
+                .count(),
+            1
+        );
+        let panicking = places.pop();
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let _held = panicking;
+            std::panic::resume_unwind(Box::new(()));
+        }));
+        assert!(caught.is_err());
+        // The one that had its turn before says no more.
+        let second = waiting.pop();
+        assert!(second.is_some_and(|mut p| has_turn(&mut p)));
+    }
+
+    /// What is taken in late goes behind what the last frame drew, and what
+    /// gives up is never told to go.
+    #[test]
+    fn what_enters_late_goes_behind_the_screen() {
+        let line = Line::default();
+        let screen = asks(0..4);
+        let mut shown: Vec<Place> = Vec::new();
+        for ask in &screen {
+            shown.extend(line.enter(ask.want, &screen).0);
+        }
+        let mut passed: Vec<Place> = Vec::new();
+        for ask in asks(10..20) {
+            passed.extend(line.enter(ask.want, &screen).0);
+        }
+        assert_eq!((shown.len(), passed.len()), (4, 10));
+        {
+            let mut lined = line.lined();
+            for place in passed.iter().chain(&shown) {
+                lined.queue.ready(place.run);
+            }
+            lined.go_on();
+        }
+        assert!(shown.iter_mut().all(has_turn), "though ready last");
+        let gone: Vec<AvatarWant> = passed.iter().skip(1).map(Place::want).collect();
+        line.give_up(&gone);
+        drop(shown);
+        let turns: Vec<bool> = passed.iter_mut().map(has_turn).collect();
+        assert_eq!(turns.iter().filter(|turn| **turn).count(), 1);
+        assert_eq!(turns.first(), Some(&true));
+        let again = gone
+            .first()
+            .map(|want| line.enter(*want, &screen).0.is_some());
+        assert_eq!(again, Some(true), "it may come in again at once");
+    }
 
     #[test]
     fn a_seed_is_the_same_for_one_id_and_not_for_another() {
