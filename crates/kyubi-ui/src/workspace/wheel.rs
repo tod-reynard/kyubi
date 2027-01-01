@@ -12,6 +12,10 @@
 //! with a longer way, and a glide is the event sent again in parts, one
 //! before each frame, so that each element scrolls as it always does. What
 //! a frame scrolls is the core's to say (`kyubi_core::glide`).
+//!
+//! A wheel says lines, and elements differ in how high they take one to be.
+//! So they are made pixels here (D1310, `kyubi_core::wheel`) and no element
+//! gets any, but for those that count notches.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -23,9 +27,11 @@ use gpui::{
 };
 use kyubi_core::appearance::ZoomStep;
 use kyubi_core::glide::{Glide, Turn, UNIT, Way, step, turned};
+use kyubi_core::wheel::{in_lines, in_pixels};
 use kyubi_settings::groups::{Appearance, Mouse};
 
-use super::Workspace;
+use super::{PanelKind, Workspace};
+use crate::views::ViewKind;
 
 /// How far a touchpad scrolls, in pixels, for one step of the zoom. A notch
 /// of a wheel is a step.
@@ -94,15 +100,20 @@ pub(super) fn to_units(way: f32) -> i64 {
     (way * UNIT as f32).round() as i64
 }
 
-/// `delta` made `factor` times longer.
-fn longer(delta: ScrollDelta, factor: u32) -> ScrollDelta {
-    // The factor is at most 20, so the conversion keeps its value.
-    #[expect(clippy::cast_precision_loss, reason = "the factor is at most 20")]
-    let factor = factor as f32;
-    match delta {
-        ScrollDelta::Lines(by) => ScrollDelta::Lines(by * factor),
-        ScrollDelta::Pixels(by) => ScrollDelta::Pixels(by * factor),
-    }
+/// What becomes of a scroll that the workspace heard first.
+enum Heard {
+    /// It goes on as it came.
+    AsItCame,
+    /// It is in the glide.
+    Glides,
+    /// It goes on with this way in place of its own.
+    Goes(ScrollDelta),
+}
+
+/// A way in units of a pixel as what scrolls hears it.
+fn pixels(way: Way) -> ScrollDelta {
+    let px = |units| gpui::px(from_units(units));
+    ScrollDelta::Pixels(point(px(way.across), px(way.down)))
 }
 
 /// Sends `event` to what is under the pointer, past what hears the wheel
@@ -121,14 +132,14 @@ fn glide_on(this: &WeakEntity<Workspace>, due: &Cell<bool>, window: &Window) {
     let this = this.clone();
     window.on_next_frame(move |window, cx| {
         let part = this.update(cx, |this, cx| this.glide_step(window, cx));
-        let Ok(Some((Way { across, down }, again))) = part else {
+        let Ok(Some((way, again))) = part else {
             return;
         };
         // Where the pointer is and what is held now, which the window takes
         // from the event.
         let part = ScrollEvent {
             position: window.mouse_position(),
-            delta: ScrollDelta::Lines(point(from_units(across), from_units(down))),
+            delta: pixels(way),
             modifiers: window.modifiers(),
             touch_phase: TouchPhase::Moved,
             source: ScrollSource::Pointer,
@@ -139,8 +150,8 @@ fn glide_on(this: &WeakEntity<Workspace>, due: &Cell<bool>, window: &Window) {
 
 impl Workspace {
     /// One frame of what glides: the jump that is shown goes on, and the
-    /// way the wheel scrolls in this frame is given, if any. Asks for
-    /// another frame while anything is left.
+    /// way the wheel scrolls in this frame is given in pixels, if any. Asks
+    /// for another frame while anything is left.
     fn glide_step(
         &mut self,
         window: &Window,
@@ -158,8 +169,10 @@ impl Workspace {
         if answer.glide.moving() || self.slides.moving() {
             glide_on(&cx.weak_entity(), &self.wheel.due, window);
         }
-        let some = answer.way != Way { across: 0, down: 0 };
-        some.then(|| (answer.way, Rc::clone(&self.wheel.again)))
+        let (zoom, speed) = self.pace(cx);
+        let way = in_pixels(answer.way, zoom, speed);
+        let some = way != Way { across: 0, down: 0 };
+        some.then(|| (way, Rc::clone(&self.wheel.again)))
     }
 
     /// What hears the wheel before anything else does. Drawn in every
@@ -199,33 +212,25 @@ impl Workspace {
                         }
                         return;
                     }
-                    let Ok((factor, glides)) = this.update(cx, |this, cx| {
+                    let heard = this.update(cx, |this, cx| {
                         // The list is where the jump led before it scrolls.
                         this.end_slide(cx);
-                        // With `shift` the way is sideways, as without `alt`.
-                        let factor = if held.alt && !held.control && !held.platform {
-                            this.window_settings::<Mouse>(cx)
-                                .unwrap_or_default()
-                                .fast_scroll
-                                .get()
-                        } else {
-                            1
-                        };
-                        let delta = longer(event.delta, factor);
-                        (factor, this.glides(delta, event.position, window, cx))
-                    }) else {
-                        return;
-                    };
-                    if glides {
-                        cx.stop_propagation();
-                    } else if factor != 1 {
-                        cx.stop_propagation();
-                        let event = ScrollEvent {
-                            delta: longer(event.delta, factor),
-                            ..event.clone()
-                        };
-                        let again = Rc::clone(&again);
-                        window.defer(cx, move |window, cx| send_again(event, &again, window, cx));
+                        this.hear(event, window, cx)
+                    });
+                    match heard {
+                        Err(_) | Ok(Heard::AsItCame) => {}
+                        Ok(Heard::Glides) => cx.stop_propagation(),
+                        Ok(Heard::Goes(delta)) => {
+                            cx.stop_propagation();
+                            let event = ScrollEvent {
+                                delta,
+                                ..event.clone()
+                            };
+                            let again = Rc::clone(&again);
+                            window.defer(cx, move |window, cx| {
+                                send_again(event, &again, window, cx);
+                            });
+                        }
                     }
                 });
             },
@@ -244,43 +249,76 @@ impl Workspace {
         (asked, cx.reduce_motion())
     }
 
-    /// Takes a scroll by `delta` at `at` into the glide. Says whether it
-    /// did; otherwise the event scrolls as it came. A touchpad's pixels
-    /// always do, and so does all that the image viewer hears, which counts
-    /// notches to zoom.
-    fn glides(
-        &mut self,
-        delta: ScrollDelta,
-        at: Point<Pixels>,
-        window: &Window,
-        cx: &Context<'_, Self>,
-    ) -> bool {
-        let ScrollDelta::Lines(lines) = delta else {
-            return false;
+    /// The interface zoom and `mouse.wheel_speed`, both in percent.
+    fn pace(&self, cx: &App) -> (u32, u32) {
+        let mouse = self.window_settings::<Mouse>(cx).unwrap_or_default();
+        (self.zoom.get(), mouse.wheel_speed.get())
+    }
+
+    /// Whether what is at `at` counts the wheel's notches: the image viewer
+    /// and the network map, which zoom by a step for each event. A glide
+    /// would be many.
+    fn counts_notches(&self, at: Point<Pixels>, cx: &App) -> bool {
+        self.viewer.as_ref().is_some_and(|v| v.read(cx).zooms())
+            || (self.network_map.canvas_bounds.get().contains(&at)
+                && self.hints.panel_at(at).is_some_and(|panel| {
+                    self.panel_kind(panel) == PanelKind::View(ViewKind::NetworkMap)
+                }))
+    }
+
+    /// Decides with the core what becomes of a scroll without `secondary`.
+    /// With `alt` it is longer (D862), and with `shift` as well it goes
+    /// sideways, as without `alt`. A touchpad's pixels never glide.
+    fn hear(&mut self, event: &ScrollEvent, window: &Window, cx: &Context<'_, Self>) -> Heard {
+        let (at, held) = (event.position, event.modifiers);
+        let factor = if held.alt && !held.control && !held.platform {
+            let mouse = self.window_settings::<Mouse>(cx).unwrap_or_default();
+            mouse.fast_scroll.get()
+        } else {
+            1
         };
-        if self.viewer.as_ref().is_some_and(|v| v.read(cx).zooms()) {
+        #[expect(clippy::cast_precision_loss, reason = "the factor is at most 20")]
+        let times = factor as f32;
+        let said = match event.delta {
+            ScrollDelta::Lines(lines) => lines * times,
+            ScrollDelta::Pixels(_) if factor == 1 => return Heard::AsItCame,
+            ScrollDelta::Pixels(by) => return Heard::Goes(ScrollDelta::Pixels(by * times)),
+        };
+        if self.counts_notches(at, cx) {
             self.stop_glide();
-            return false;
+            return Heard::AsItCame;
         }
+        // What one screen is, where the system scrolls by the screen.
+        let panel = self.hints.panel_at(at);
+        let view = panel
+            .and_then(|panel| self.hints.panel_bounds(panel))
+            .map_or_else(
+                || window.viewport_size().height,
+                |bounds| bounds.size.height,
+            );
+        let (zoom, speed) = self.pace(cx);
+        let said = Way {
+            across: to_units(said.x),
+            down: to_units(said.y),
+        };
+        let by = in_lines(said, to_units(view.into()), zoom, speed);
         let (asked, less_motion) = self.smooth_scrolling(cx);
         let answer = turned(
             self.wheel.glide,
             Turn {
                 now: self.wheel.now(cx),
                 over: self.panel_under(at),
-                by: Way {
-                    across: to_units(lines.x),
-                    down: to_units(lines.y),
-                },
+                by,
                 asked,
                 less_motion,
             },
         );
         self.wheel.glide = answer.glide;
-        if !answer.passes {
-            glide_on(&cx.weak_entity(), &self.wheel.due, window);
+        if answer.passes {
+            return Heard::Goes(pixels(in_pixels(by, zoom, speed)));
         }
-        !answer.passes
+        glide_on(&cx.weak_entity(), &self.wheel.due, window);
+        Heard::Glides
     }
 
     /// Drops what is left of the wheel's notches: a key or a mouse button

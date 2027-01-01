@@ -6091,9 +6091,14 @@ built.
 **Decided** ([D1040, D1041](architecture.md#decision-records)), built on
 2026-12-26 (`kyubi-ui` `workspace/wheel.rs`, `workspace/slide.rs`).
 
-- **The wheel.** A notch scrolls as far as before, over 150 ms, in
-  everything that scrolls. Notches add up, and turning back answers at
-  once. A key, a mouse button and leaving the panel end it. What a
+- **The wheel.** A line is 100/3 pixels at a zoom of 100 %, so that
+  three are 100, as in a browser, in every view
+  ([D1310](architecture.md#decision-records), 2027-01-01). It grows with
+  the zoom, and `mouse.wheel_speed` changes it. How many lines a notch
+  is, or that it is a screen, is the system's. A notch takes 150 ms, in
+  everything that scrolls. The network map and the image viewer count
+  notches and get them whole. Notches add up, and turning back answers
+  at once. A key, a mouse button and leaving the panel end it. What a
   touchpad and a wheel of high resolution send is smooth already and
   passes as it comes.
 - **Jumps.** The keys and buttons that lead to a message of a room, a
@@ -8811,16 +8816,21 @@ pixel. The display's own scale factor applies on top.
 
 - `secondary-+` (or `secondary-=`) goes to the next larger of 50, 60,
   70, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300, `secondary--`
-  to the next smaller, and `secondary-0` to 100. The status line names
-  the new zoom, or says that it is the largest or smallest already.
+  to the next smaller. The status line names the new zoom, or says that
+  it is the largest or smallest already.
 - Scrolling with `secondary` held does the same, a step for each notch
   of the wheel, wherever the pointer is, over an open image too
   (*built 2026-12-23*, [D862](architecture.md#decision-records)).
   `mouse.wheel_zoom` turns that off.
-- A press is written to the window's profile, so it lasts, and holds
-  over a zoom in the application's settings. While a policy or a command
-  line flag holds the zoom, a press changes and writes nothing, and the
-  status line says what holds it.
+- A press changes the zoom where it is set (*built 2027-01-01*,
+  [D1311](architecture.md#decision-records)): in the application's
+  settings, so that every profile follows, or in the profile that has
+  its own, which the status line then says. `secondary-0` takes a
+  profile's own zoom away, so that it follows again, and where none has
+  one it makes the application's 100. A profile gets its own in the
+  settings. While a policy, a command line flag or the session holds the
+  zoom, a press changes and writes nothing, and the status line says
+  what holds it.
 - Pictures are resized for the exact device pixels they cover at each
   zoom, window size and display scale (D143), so they stay smooth.
 - The timeline keeps its place: its rows are measured again at the new

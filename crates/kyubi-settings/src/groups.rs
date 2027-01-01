@@ -12,6 +12,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use kyubi_core::appearance::{ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
+use kyubi_core::wheel::{SPEED_DEFAULT, SPEED_MAX, SPEED_MIN};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
@@ -1196,6 +1197,12 @@ pub struct Mouse {
     /// 1 to 20.
     #[setting(max_scope = "profile", keywords = ["wheel", "scroll", "speed", "alt"])]
     pub fast_scroll: ScrollFactor,
+    /// # Wheel speed
+    /// How far the wheel scrolls, in percent, from 10 to 1000. At 100 it
+    /// goes as far as in a browser. The number of lines is the system's. A
+    /// touchpad has its own way.
+    #[setting(max_scope = "profile", keywords = ["wheel", "scroll", "speed", "lines", "distance"])]
+    pub wheel_speed: WheelSpeed,
     /// # Zoom with the wheel
     /// Scrolling with `ctrl` held, or `cmd` on macOS, draws everything
     /// larger or smaller.
@@ -1207,6 +1214,7 @@ impl Default for Mouse {
     fn default() -> Self {
         Self {
             fast_scroll: ScrollFactor::default(),
+            wheel_speed: WheelSpeed::default(),
             wheel_zoom: true,
         }
     }
@@ -1323,6 +1331,66 @@ impl From<ScrollFactor> for u32 {
 impl JsonSchema for ScrollFactor {
     fn schema_name() -> Cow<'static, str> {
         "ScrollFactor".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
+    }
+}
+
+/// How far the wheel scrolls, in percent: from 10 to 1000 (D1310).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct WheelSpeed(u32);
+
+impl WheelSpeed {
+    /// The least value.
+    pub const MIN: u32 = SPEED_MIN;
+    /// The greatest value.
+    pub const MAX: u32 = SPEED_MAX;
+
+    /// The speed in percent.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for WheelSpeed {
+    /// A notch of three lines goes 100 pixels then, as in a browser.
+    fn default() -> Self {
+        Self(SPEED_DEFAULT)
+    }
+}
+
+impl TryFrom<u32> for WheelSpeed {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (Self::MIN..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds {
+                min: Self::MIN,
+                max: Self::MAX,
+            })
+        }
+    }
+}
+
+impl From<WheelSpeed> for u32 {
+    fn from(value: WheelSpeed) -> Self {
+        value.0
+    }
+}
+
+impl JsonSchema for WheelSpeed {
+    fn schema_name() -> Cow<'static, str> {
+        "WheelSpeed".into()
     }
 
     fn inline_schema() -> bool {

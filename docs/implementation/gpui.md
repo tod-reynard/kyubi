@@ -615,9 +615,14 @@ Do not use gpui-component's `MessageScroller` for the timeline: it fixes
 **A scroll glides without the element knowing** (`gpui` 0.3.0, D1041).
 `workspace/wheel.rs` keeps back a wheel's event (`ScrollDelta::Lines`)
 and sends it again in parts from `Window::on_next_frame`, so a new
-scroller needs nothing. A new place that jumps to a row of a `ListState`
-puts `jump_begins` and `jump_ends` (`workspace/slide.rs`) around the
-calls that jump, and one that moves a selection by key calls `end_slide`
+scroller needs nothing. The parts are `ScrollDelta::Pixels`, and so is a
+turn that does not glide (D1310): `gpui::list` takes a line for 20
+pixels whatever the zoom, and a `div` for the height of its text, so no
+element is given lines. What counts notches, as a zoom does, would take
+each part for one: name it in `counts_notches` there, and it gets the
+event as it came. A new place that jumps to a row of a `ListState` puts
+`jump_begins` and `jump_ends` (`workspace/slide.rs`) around the calls
+that jump, and one that moves a selection by key calls `end_slide`
 first. View tests ask for less motion; one that turns it off makes its
 own frames (`view_tests/smooth.rs`), since a test window has none.
 

@@ -2248,6 +2248,18 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "mouse.wheel_speed": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 1000,
+      "title": "Wheel speed",
+      "description": "How far the wheel scrolls, in percent, from 10 to 1000. At 100 it\ngoes as far as in a browser. The number of lines is the system's. A\ntouchpad has its own way.",
+      "markdownDescription": "How far the wheel scrolls, in percent, from 10 to 1000. At 100 it\ngoes as far as in a browser. The number of lines is the system's. A\ntouchpad has its own way.",
+      "default": 100,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "mouse.wheel_zoom": {
       "type": "boolean",
       "title": "Zoom with the wheel",
@@ -7551,6 +7563,18 @@ expression: s
           "description": "How many times faster everything scrolls while alt is held, from\n1 to 20.",
           "markdownDescription": "How many times faster everything scrolls while `alt` is held, from\n1 to 20.",
           "default": 5,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "wheel_speed": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 1000,
+          "title": "Wheel speed",
+          "description": "How far the wheel scrolls, in percent, from 10 to 1000. At 100 it\ngoes as far as in a browser. The number of lines is the system's. A\ntouchpad has its own way.",
+          "markdownDescription": "How far the wheel scrolls, in percent, from 10 to 1000. At 100 it\ngoes as far as in a browser. The number of lines is the system's. A\ntouchpad has its own way.",
+          "default": 100,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"

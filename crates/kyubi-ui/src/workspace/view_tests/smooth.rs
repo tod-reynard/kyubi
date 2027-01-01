@@ -240,12 +240,12 @@ fn what_is_smooth_already_passes(cx: &mut TestAppContext) {
     assert!(!room.frame(16));
 }
 
-#[gpui::test]
-fn the_setting_turns_it_off(cx: &mut TestAppContext) {
-    let dir = std::env::temp_dir().join(format!("kyubi-smooth-{}", std::process::id()));
+/// Settings of the application's file with `text` in it, in a directory of
+/// this test's own, `name`.
+fn settings(name: &str, text: &str) -> Settings {
+    let dir = std::env::temp_dir().join(format!("kyubi-smooth-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("the config directory");
-    let file = "{ \"appearance.smooth_scrolling\": false }";
-    std::fs::write(dir.join("settings.jsonc"), file).expect("the user file");
+    std::fs::write(dir.join("settings.jsonc"), text).expect("the user file");
     let settings = Settings::load(Options {
         config: dir.clone(),
         machine_policy: Some(dir.join("machine")),
@@ -259,10 +259,26 @@ fn the_setting_turns_it_off(cx: &mut TestAppContext) {
     })
     .expect("the settings load")
     .with_memory_accounts();
+    let _clean = std::fs::remove_dir_all(&dir);
+    settings
+}
+
+impl Room<'_> {
+    fn set(&mut self, name: &str, text: &str) {
+        let settings = settings(name, text);
+        self.cx
+            .update(|_, cx| cx.set_global(crate::settings::SettingsGlobal(settings)));
+        self.workspace
+            .update_in(self.cx, Workspace::apply_appearance);
+        self.draw();
+    }
+}
+
+#[gpui::test]
+fn the_setting_turns_it_off(cx: &mut TestAppContext) {
     let mut room = room(cx);
     let way = jumped(&mut room);
-    room.cx
-        .update(|_, cx| cx.set_global(crate::settings::SettingsGlobal(settings)));
+    room.set("off", "{ \"appearance.smooth_scrolling\": false }");
     let before = room.below();
     room.notch(3.);
     assert!(near(room.below() - before, way), "at once");
@@ -271,7 +287,75 @@ fn the_setting_turns_it_off(cx: &mut TestAppContext) {
     room.keys("escape shift-g");
     assert!(near(room.below(), 0.));
     assert!(!room.frame(16));
-    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// Three lines of the wheel are 100 pixels, as in a browser, and as many
+/// more as the zoom and `mouse.wheel_speed` say (D1310).
+#[gpui::test]
+fn a_notch_goes_as_far_as_in_a_browser(cx: &mut TestAppContext) {
+    let mut room = room(cx);
+    let way = jumped(&mut room);
+    assert!(near(way, 100.), "{way}");
+    for (which, (text, far)) in [
+        ("{ \"appearance.zoom\": 150 }", 150.),
+        ("{ \"mouse.wheel_speed\": 50 }", 50.),
+        (
+            "{ \"appearance.zoom\": 200, \"mouse.wheel_speed\": 150 }",
+            300.,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        room.set(&format!("far-{which}"), text);
+        let way = jumped(&mut room);
+        assert!(near(way, far), "{text}: {way}");
+        // The parts of a glide together are as long.
+        let start = room.below();
+        room.notch(3.);
+        room.until_still();
+        let way = room.below() - start;
+        assert!(near(way, far), "{text}, gliding: {way}");
+    }
+}
+
+/// Windows says "one screen at a time" with the largest number there is in
+/// place of a number of lines (B1190).
+#[gpui::test]
+fn one_screen_at_a_time_is_most_of_the_panel(cx: &mut TestAppContext) {
+    // As GPUI multiplies it.
+    #[expect(clippy::cast_precision_loss, reason = "GPUI does the same")]
+    let screen = u32::MAX as f32;
+    let mut room = room(cx);
+    for zoom in [100, 200] {
+        room.set(
+            &format!("screen-{zoom}"),
+            &format!("{{ \"appearance.zoom\": {zoom} }}"),
+        );
+        let panel = room.workspace.read_with(room.cx, |ws, _| {
+            let panel = ws.layout.focused_panel();
+            ws.hints.panel_bounds(panel).expect("the panel is drawn")
+        });
+        let page = f32::from(panel.size.height) * 0.75;
+        // Where all rows on the way were drawn, so that heights are true.
+        room.less_motion(true);
+        room.far_up(3);
+        for (less, turn) in [(true, 1.), (false, 1.), (true, 0.5)] {
+            room.less_motion(less);
+            let before = room.below();
+            room.notch(-screen * turn);
+            room.until_still();
+            let way = before - room.below();
+            assert!(
+                (way - page * turn).abs() < 2.,
+                "{zoom} {less}: {way} {page}"
+            );
+            assert!(way <= room.view(), "no row is skipped");
+            room.notch(screen * turn);
+            room.until_still();
+            assert!(near(room.below(), before), "and back");
+        }
+    }
 }
 
 /// A key, a press and a pointer that leaves the panel end a glide where it

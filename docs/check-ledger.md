@@ -11734,3 +11734,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none yet. If it comes back, look at what the second
   room waits for.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2027-01-01, `the_settings_editor_follows_the_zoom` holds that a zoom key writes to the profile, wrong check
+
+- **Check**: a view test of `kyubi-ui`, on a cloud thread's machine.
+- **Change under test**: the zoom keys change the zoom where it is set
+  (D1311).
+- **What failed**: no reset button was drawn on the zoom's row.
+- **Cause**: the editor opens on the profile's values, and the test
+  relied on the keys having written one there. They now write the
+  application's.
+- **Bug**: none.
+- **Follow-up**: this entry's commit gives the profile a zoom of its
+  own.
+- **Model**: Claude Opus 5.6 in a Claude cloud thread.

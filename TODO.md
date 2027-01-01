@@ -3767,11 +3767,14 @@ What M6 built is under Done. What is left of the rules in
       jump over messages that were never drawn, such as from the unread
       mark to the newest, for GPUI knows no height of them. On X11 a
       touchpad's quick scroll arrives as whole lines and glides like a
-      wheel's, and on Windows a wheel set to "one screen at a time"
-      scrolls to the end of the list, with or without the glide, since
-      GPUI 0.3.0 takes that setting for a number of lines
-      (`WHEEL_PAGESCROLL`; read in its source, not tried). Done when
-      each is built, or decided against with the reason here.
+      wheel's. Done when each is built, or decided against with the
+      reason here.
+
+- [ ] **Try the wheel on Windows** (D1310, B1190, from 2027-01-01). That
+      a notch goes as far as in a browser, and three quarters of a panel
+      with the system at "one screen at a time", rests on GPUI's source
+      and on view tests that send its events. Done when both were tried
+      on Windows and the measured ways are here.
 
 - [ ] **The property test of smooth scrolling** (GL-1 to GL-10,
       [verification.md §179](docs/verification.md#179-smooth-scrolling)),
