@@ -11813,3 +11813,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the attribute.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, the random walk picks a theme with gaps, wrong check
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` of
+  `kyubi-ui`, run with other seeds than CI's.
+- **Change under test**: none; it was tried on `master`.
+- **What failed**: "arrangement: the centre has 296 to 1400, and its
+  groups Some((304.0, 1392.0))", after a press in the theme editor.
+- **Cause**: the press chose Floating Cards, whose panels lie 8 pixels
+  apart and from the window's edges. The rule wanted the groups to reach
+  the edges of the centre.
+- **Bug**: none.
+- **Follow-up**: the rule leaves the theme's gap at both ends.
+  `walk_tests::a_theme_with_gaps_is_arranged_too` replays the steps, and
+  failed with the same numbers before.
+- **Model**: Claude Opus 5.6 in Claude Code.
