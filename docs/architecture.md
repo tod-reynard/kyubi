@@ -2724,7 +2724,7 @@ identifier itself.
 Reason: the owner's choice. One language lets the placeholder colours go
 and the views be drawn once.
 
-### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 and D229 for 2026-12-22 to 2027-01-03)
+### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 on 2026-12-22, for good by D1175)
 
 The owner chose it on 2026-12-17. It supersedes D76, and D83 where that
 said when and where the stages of `just quick` run; D83's choice of
@@ -6050,7 +6050,7 @@ Reason: the owner's choice, made from pictures at the sizes kyubi draws.
 COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
 neither on Windows.
 
-### D220. Features that wait land in one CI run (accepted; its last day amended by D229 on 2026-12-23, and its six features a run by D335 on 2026-12-25)
+### D220. Features that wait land in one CI run (accepted; its last day amended by D229 on 2026-12-23 and lifted by D1175 on 2027-01-01, and its six features a run amended by D335 on 2026-12-25)
 
 On 2026-12-22 about ten finished branches waited, landings went one at a
 time, and one took 25 to 43 minutes. The owner asked for as much work as
@@ -6264,7 +6264,7 @@ At 05:20 UTC eleven of the 17 jobs of a landing had waited for nine
 minutes, and master's second run held six runners, four of them for jobs
 that save nothing.
 
-### D229. Features share a CI run until 4 January 2027 (accepted)
+### D229. Features share a CI run until 4 January 2027 (superseded by D1175 on 2027-01-01)
 
 The owner extended [D220](#decision-records) on 2026-12-23, from
 2026-12-25 to 2027-01-04, 00:00 UTC. More than 20 finished features
@@ -20233,6 +20233,27 @@ such threads alone.
   environment's setup script can have git put the guard in every clone.
 - **What it can't do**: the machine is Linux with about 4 cores, 16 GB
   of memory and 30 GB of disk, and may be deleted when idle.
+
+### D1175. Features share a CI run for good (accepted)
+
+2027-01-01, the owner's choice. It supersedes D229 and lifts the last
+day that [D220](#decision-records) set, so the landings of D93 keep
+sharing runs after 2027-01-04. Several threads finish work on the same
+day as a rule, not only in the days D220 was made for.
+
+- **There is one way to land.** `scripts/land.py` no longer looks at the
+  date, and its code for one feature a run is gone. A feature that waits
+  alone has a run of its own, as before.
+- **The rest of D220 stays**, with what D335, D336 and D797 changed:
+  twelve features a run at most, a batch that fails is halved, and a
+  repair that unblocks landings goes first.
+- **The cost stays too.** A commit below the last one of a run passed
+  together with those above it, not alone, so a bisection can meet one
+  that fails by itself.
+- **A branch without this change** still has the old date in its script.
+  Started from 2027-01-04 on, it lands its own feature alone and files
+  no request, so others can't take it along. Merging `origin/master`
+  into the branch ends that.
 
 ### D1250. A thread's latest reply is one line, shown as a quote shows a message (accepted; the choice listed as proposed is proposed)
 
