@@ -124,7 +124,9 @@ The decoding process (component 153) is `kyubi-core`'s `decoding`.
 Previews of rooms not joined (component 143) are `room_preview`'s: their
 properties are `RV-`, and `PreviewPermit` (one request of a preview) is
 one more of the capability tokens below. Text files (component 124) are
-`text_file`'s. Smooth scrolling (component 179) is `glide`'s.
+`text_file`'s. Smooth scrolling (component 179) is `glide`'s. How far
+the wheel scrolls (component 219) is `wheel`'s, and where a zoom is
+saved (component 220) is `appearance`'s.
 
 Changed identities (component 155) are `identity_change`'s.
 
@@ -367,6 +369,9 @@ From
 - **`NM-`** is the prefix of the profile network map (component 183,
   module `network_map`).
 - **`RC-`** is the prefix of the redacted source (component 188).
+- **`WD-`** is the prefix of how far the wheel scrolls (component 219),
+  and **`ZW-`** of where a zoom is saved (component 220, in
+  `appearance`).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
