@@ -8,32 +8,12 @@
 
 use kyubi_core::device_trust::{DeviceTrust, vouched_for};
 
-use gpui::{AnyElement, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _};
-use gpui::{Styled as _, div};
-
 use crate::assets::Icon;
-use crate::theme::{Mark, Tokens, mark_icon};
-
-/// The mark of the device at place `at` of a list, over `grounds`; one whose
-/// keys the client doesn't know is not vouched for. Tests find it by its
-/// icon and its colour.
-pub(super) fn drawn(
-    t: &Tokens,
-    at: usize,
-    trust: Option<DeviceTrust>,
-    grounds: &[Hsla],
-) -> AnyElement {
-    let (icon, ink) = trust.map_or((Icon::ShieldWarning, Mark::Careful), mark);
-    div()
-        .flex_none()
-        .debug_selector(|| format!("device-mark-{at}-{icon:?}-{ink:?}"))
-        .child(mark_icon(t, icon, 15., ink, grounds))
-        .into_any_element()
-}
+use crate::theme::Mark;
 
 /// The icon of a device and its colour. The two that are green differ
 /// without it.
-fn mark(trust: DeviceTrust) -> (Icon, Mark) {
+pub(super) fn mark(trust: DeviceTrust) -> (Icon, Mark) {
     let icon = match trust {
         DeviceTrust::Verified => Icon::ShieldCheck,
         DeviceTrust::Signed => Icon::Lock,
@@ -48,6 +28,12 @@ fn mark(trust: DeviceTrust) -> (Icon, Mark) {
         Mark::Careful
     };
     (icon, ink)
+}
+
+/// What tests find the mark of the device at place `at` of a list by: the
+/// icon and the colour it is drawn with.
+pub(super) fn selector(at: usize, (icon, ink): (Icon, Mark)) -> String {
+    format!("device-mark-{at}-{icon:?}-{ink:?}")
 }
 
 /// Who vouches for a device, in words: one of the account's own user's where
@@ -105,6 +91,6 @@ mod tests {
             assert_eq!(ink == Mark::Safe, green, "{trust:?}");
             assert_eq!(icon != Icon::ShieldWarning, green, "{trust:?}");
         }
-        assert!(mark(DeviceTrust::Signed).0 != mark(DeviceTrust::Verified).0);
+        assert_ne!(mark(DeviceTrust::Signed).0, mark(DeviceTrust::Verified).0);
     }
 }

@@ -362,13 +362,13 @@ From
 - **`TF-`** is the prefix of text files (component 124).
 - **`RA-`** is the prefix of how the rails are arranged (component 162).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).
+- **`DV-`** is the prefix of device trust (component 217).
 - **`DL-`** is the prefix of deleting many messages (component 176).
 - **`OM-`** is the prefix of the account's own name and picture in one
   room (component 182).
 - **`NM-`** is the prefix of the profile network map (component 183,
   module `network_map`).
 - **`RC-`** is the prefix of the redacted source (component 188).
-- **`DV-`** is the prefix of device trust (component 217).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before

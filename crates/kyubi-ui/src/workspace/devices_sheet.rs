@@ -37,7 +37,8 @@ use super::staged::InPlace as _;
 use super::{Workspace, device_mark, move_in};
 use crate::a11y::Pressable as _;
 use crate::accounts::Text;
-use crate::theme::{scaled, spaced};
+use crate::assets::Icon;
+use crate::theme::{Mark, mark_icon, scaled, spaced};
 
 /// The list's actions.
 pub mod actions {
@@ -657,6 +658,10 @@ impl Workspace {
             Some(seen) => format!("{name}: {words}. {seen}"),
             None => format!("{name}: {words}"),
         };
+        // One whose keys the client does not know is not vouched for.
+        let (mark, ink) = device
+            .trust
+            .map_or((Icon::ShieldWarning, Mark::Careful), device_mark::mark);
         let ground = if chosen {
             &[t.selection][..]
         } else {
@@ -682,7 +687,12 @@ impl Workspace {
                 Some(p),
                 Box::new(actions::Select { place: at + 1 }),
             )
-            .child(device_mark::drawn(t, at, device.trust, ground))
+            .child(
+                div()
+                    .flex_none()
+                    .debug_selector(|| device_mark::selector(at, (mark, ink)))
+                    .child(mark_icon(t, mark, 15., ink, ground)),
+            )
             .child(
                 div()
                     .flex_1()

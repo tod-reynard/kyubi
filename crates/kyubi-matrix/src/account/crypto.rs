@@ -694,9 +694,10 @@ pub(super) async fn watch_status(client: Client, events: mpsc::UnboundedSender<A
     // The account's identity can be verified, or replaced, without the SDK's
     // state of the device moving (D1300).
     let identities = encryption.user_identities_stream().await.ok();
-    let mut identities = std::pin::pin!(
-        identities.map_or_else(|| stream::pending().left_stream(), |all| all.right_stream())
-    );
+    let mut identities = std::pin::pin!(identities.map_or_else(
+        || stream::pending().left_stream(),
+        stream::StreamExt::right_stream
+    ));
     let mut device = device_status(&client, device_states.get()).await;
     let mut sent = send_recovery(&events, recovery.state())
         && send_backup(&events, backups.state())

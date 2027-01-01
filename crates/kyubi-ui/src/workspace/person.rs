@@ -77,7 +77,7 @@ use crate::clipboard;
 use crate::picture::{Cut, pictured_later};
 use crate::scroll::scrolled;
 use crate::snapshot::{ChatAskSnap, ModelSnap, PersonDeviceSnap, PersonRoomSnap};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
+use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, fonts, mark_icon, scaled, spaced};
 use crate::views::ViewKind;
 
 /// Why a device of the user's own is not blocked.
@@ -2087,11 +2087,7 @@ impl Workspace {
         let notes = self.block_notes(whom, details, device);
         let mut said = vec![format!("{name}: {}", words.join(". "))];
         said.extend(notes.iter().map(|(note, _)| note.label.clone()));
-        let mark = if selected {
-            device_mark::drawn(t, at, Some(device.trust), &[t.selection])
-        } else {
-            device_mark::drawn(t, at, Some(device.trust), &t.grounds())
-        };
+        let (mark, ink): (Icon, Mark) = device_mark::mark(device.trust);
         div()
             .id(SharedString::from(format!("person-{p}-device-{at}")))
             .debug_selector(|| format!("person-{p}-device-{number}"))
@@ -2109,7 +2105,16 @@ impl Workspace {
             .gap(scaled(10.))
             .border_b(OUTLINE)
             .border_color(t.divider)
-            .child(mark)
+            .child(
+                div()
+                    .flex_none()
+                    .debug_selector(|| device_mark::selector(at, (mark, ink)))
+                    .child(if selected {
+                        mark_icon(t, mark, 15., ink, &[t.selection])
+                    } else {
+                        mark_icon(t, mark, 15., ink, &t.grounds())
+                    }),
+            )
             .child(
                 div()
                     .flex_1()

@@ -21,7 +21,7 @@ use kyubi_core::add_account::{PageStep, login_page};
 use kyubi_core::device_trust::{DeviceTrust, device_trust};
 use kyubi_core::egress::NetworkPolicy;
 use matrix_sdk::Client;
-use matrix_sdk::encryption::identities::Device;
+use matrix_sdk::encryption::identities::{Device, UserDevices};
 use matrix_sdk::encryption::recovery::RecoveryState;
 use matrix_sdk::ruma::api::client::discovery::get_authorization_server_metadata::v1::{
     AccountManagementActionData, AuthorizationServerMetadata,
@@ -259,7 +259,7 @@ pub(super) async fn marks(client: &Client, keys: &Keys, resetting: bool) -> Devi
     DeviceMarks {
         trust: known
             .iter()
-            .flat_map(|known| known.devices())
+            .flat_map(UserDevices::devices)
             .map(|device| (keys.device(device.device_id()), trust(&device)))
             .collect(),
         warnings: sign_out_warnings(recovery_keeps_messages, verified, recovery_key),
