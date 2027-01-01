@@ -274,6 +274,8 @@ struct Frame<'a> {
     top: f32,
     width: f32,
     height: f32,
+    /// Each node's colour.
+    colours: Rc<[Hsla]>,
     /// Each node's middle on the canvas.
     spots: Vec<(f32, f32)>,
     /// The node the pointer is on, or else the selected one.
@@ -298,6 +300,7 @@ impl<'a> Frame<'a> {
             top: f32::from(bounds.origin.y),
             width: f32::from(bounds.size.width).max(1.0),
             height: f32::from(bounds.size.height).max(1.0),
+            colours: ws.network_node_colours(),
             spots: nm
                 .sim
                 .nodes
@@ -370,7 +373,14 @@ impl<'a> Frame<'a> {
     }
 
     fn colour(&self, at: usize) -> Hsla {
-        self.t.hashed(self.ws.node_colour_seed(self.key(at)))
+        self.colours.get(at).copied().unwrap_or(self.t.text)
+    }
+
+    fn colour_of(&self, node: NodeRef) -> Hsla {
+        self.nm
+            .sim
+            .index_of(node)
+            .map_or(self.t.text, |at| self.colour(at))
     }
 
     /// The outlines of spaces around what is in them.
@@ -406,7 +416,7 @@ impl<'a> Frame<'a> {
                 kind: NodeKind::Space,
                 id: *space_id,
             };
-            let hue = self.t.hashed(self.ws.node_colour_seed(nr));
+            let hue = self.colour_of(nr);
             let highlighted = self.nm.focus() == Some(nr);
             let screen_pts: Vec<Point<Pixels>> = poly
                 .iter()
@@ -535,7 +545,7 @@ impl<'a> Frame<'a> {
             } else {
                 0.38
             };
-            let col = self.t.hashed(self.ws.node_colour_seed(from)).opacity(alpha);
+            let col = self.colour_of(from).opacity(alpha);
 
             let mut batch = TriangleBatch::new(width_px);
             let screen_len = (sx1 - sx0).hypot(sy1 - sy0);

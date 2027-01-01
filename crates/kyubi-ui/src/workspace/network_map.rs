@@ -29,10 +29,11 @@ mod view;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, InteractiveElement, Pixels, Task, Window,
+    App, AppContext as _, Bounds, Context, Entity, Hsla, InteractiveElement, Pixels, Task, Window,
 };
 use kyubi_core::account_state::sync_phase;
 use kyubi_core::gate::SyncPhase;
@@ -63,6 +64,7 @@ use super::Workspace;
 use super::tasks::{About, What};
 use crate::accounts::Reader;
 use crate::settings::SettingsGlobal;
+use crate::theme::IdentityPalette;
 use crate::views::ViewKind;
 
 /// Scheduled per-account turn for opt-in member-list syncing (D1071, D11).
@@ -76,6 +78,14 @@ type SyncTurn = (
 
 /// Frame interval (~30 fps) for smooth physics settle and live signal comets.
 const ANIM_STEP: Duration = Duration::from_millis(33);
+
+/// The colours of the map's nodes, and what they were chosen from.
+#[derive(Default)]
+struct NodeColours {
+    palette: Option<Arc<IdentityPalette>>,
+    text: Hsla,
+    nodes: Rc<[Hsla]>,
+}
 
 /// UI metadata for a merged room or space node (never logged in `Debug`).
 #[derive(Clone, Default)]
@@ -241,6 +251,8 @@ pub(super) struct NetworkMapUi {
     pub(super) room_kinds: HashMap<u64, NodeKind>,
     /// Precomputed canonical space hull member lists for `O(1)` painting.
     pub(super) canonical_hulls: Vec<(u64, Vec<NodeRef>)>,
+    /// What the nodes were last drawn in.
+    colours: RefCell<NodeColours>,
     /// Total distinct non-own people observed across visible rooms before
     /// `max_people_per_room` / `max_people_total` capping.
     pub(super) observed_people: usize,
@@ -434,6 +446,7 @@ impl Default for NetworkMapUi {
             },
             room_kinds: HashMap::new(),
             canonical_hulls: Vec::new(),
+            colours: RefCell::default(),
             observed_people: 0,
             room_meta: HashMap::new(),
             person_meta: HashMap::new(),
@@ -1672,6 +1685,7 @@ impl Workspace {
         self.network_map.graph = graph;
         self.network_map.room_kinds = caches.room_kinds;
         self.network_map.canonical_hulls = caches.canonical_hulls;
+        self.network_map.colours.take();
         self.network_map.observed_people = caches.observed_people;
         self.network_map.room_meta = room_meta;
         self.network_map.person_meta = person_meta;
@@ -1885,6 +1899,23 @@ impl Workspace {
                 }
             }
         }));
+    }
+
+    /// Takes one round of steps at once, for the next frame to draw, and says
+    /// how long the steps took.
+    #[cfg(test)]
+    pub(super) fn step_network_map_by_hand(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Duration> {
+        let round = self.network_map.sim.begin_round(false)?;
+        let at = std::time::Instant::now();
+        let round = round.run();
+        let steps = at.elapsed();
+        self.network_map.sim.finish_round(round);
+        self.fit_network_map_once();
+        self.notify_network_canvas(cx);
+        Some(steps)
     }
 
     /// Whether the map is shown and something in it moves. Under reduced
@@ -2171,7 +2202,7 @@ impl Workspace {
     }
 
     /// Deterministic identity colour seed for a node.
-    pub(super) fn node_colour_seed(&self, node: NodeRef) -> u64 {
+    fn node_colour_seed(&self, node: NodeRef) -> u64 {
         match node.kind {
             NodeKind::Space | NodeKind::Room => self
                 .network_map
@@ -2189,6 +2220,33 @@ impl Workspace {
                 .get(&node.id)
                 .map_or(node.id, |m| m.colour_seed),
         }
+    }
+
+    /// The colour of each node, in the simulation's order. Choosing one weighs
+    /// it against the whole palette, which for every node in every frame was a
+    /// third of the time a frame took (B1644), so they are kept until the
+    /// nodes or the theme change.
+    fn network_node_colours(&self) -> Rc<[Hsla]> {
+        let mut kept = self.network_map.colours.borrow_mut();
+        let palette = &self.tokens.identity;
+        let nodes = &self.network_map.sim.nodes;
+        let same = kept.nodes.len() == nodes.len()
+            && kept.text == self.tokens.text
+            && kept
+                .palette
+                .as_ref()
+                .is_some_and(|made| Arc::ptr_eq(made, palette));
+        if !same {
+            *kept = NodeColours {
+                palette: Some(Arc::clone(palette)),
+                text: self.tokens.text,
+                nodes: nodes
+                    .iter()
+                    .map(|node| self.tokens.hashed(self.node_colour_seed(node.key)))
+                    .collect(),
+            };
+        }
+        Rc::clone(&kept.nodes)
     }
 
     /// Whether every account matching the active filter that observes
