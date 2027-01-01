@@ -1877,6 +1877,8 @@ impl Workspace {
             items.named("pause", "Pause", pause);
         }
         if self.uses_tor(account - 1) {
+            let show = account_actions::TorCircuit { account: of };
+            items.named("circuit", "Show the Tor circuit", show);
             let circuit = account_actions::NewTorCircuit { account: of };
             items.named("new_circuit", "New Tor circuit", circuit);
         }

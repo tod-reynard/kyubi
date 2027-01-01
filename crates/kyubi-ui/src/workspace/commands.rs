@@ -437,6 +437,10 @@ impl Workspace {
             (0..self.accounts.len()).any(|i| self.reroutes.left_stopped(i)),
             &["account::ConnectAsBefore"],
         );
+        needs(
+            self.relays_on_page(panel.raw(), cx).is_some(),
+            &["account::ToggleCircuitAddresses"],
+        );
         let devices = self.device_offers(panel.raw());
         needs(devices.rename, &["account_devices::Rename"]);
         needs(devices.sign_out, &["account_devices::SignOut"]);

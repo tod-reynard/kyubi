@@ -2370,6 +2370,24 @@ pub struct Links {
     pub browsers: Vec<LinkBrowser>,
 }
 
+/// What the account manager draws of the relays in an account's Tor circuit
+/// before you press anything. Variants are listed from the one that draws
+/// least.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(transform = crate::schema::off_last)]
+pub enum TorCircuit {
+    /// Only which relay is which.
+    Hidden,
+    /// The country of each relay as well.
+    #[default]
+    Countries,
+    /// The country, the IP address and the network of each relay.
+    Addresses,
+}
+
 /// # Privacy
 /// What Kyubi tells servers and other users about you and this computer.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
@@ -2392,6 +2410,15 @@ pub struct Privacy {
     /// nothing connects.
     #[setting(max_scope = "account", tags = ["privacy", "network"], keywords = ["vpn", "home", "address", "ip", "leak", "provider"])]
     pub expect_vpn: bool,
+
+    /// # Tor circuit
+    /// What an account's page shows of the relays in its Tor circuit without
+    /// a press. A press on a hidden IP address shows the addresses until the
+    /// window loses the focus. The relay an account enters Tor through stays
+    /// the same for months, so its address on two screenshots can tie them
+    /// together. Nothing is asked over the network for it.
+    #[setting(max_scope = "account", safe = "variants", tags = ["privacy"], keywords = ["tor", "circuit", "relay", "guard", "exit", "country", "address", "ip", "screenshot"])]
+    pub tor_circuit: TorCircuit,
 }
 
 /// Where Kyubi keeps the keys of what it stores on this computer.

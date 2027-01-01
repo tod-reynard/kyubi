@@ -11747,3 +11747,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test compares with an empty list.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-01, the first runs of an account's Tor circuit in the window
+
+- **Check**: `kyubi-ui`'s new view tests, `kyubi-settings`'
+  `the_generated_schemas_are_pinned` and clippy, on a cloud thread's
+  machine.
+- **Change under test**: the Tor circuit on an account's page and
+  `privacy.tor_circuit` (D1350).
+- **What failed**: the view test of the setting, first because its
+  account was not in the settings, then because a value that cannot be
+  read, `7`, showed the relays' countries. The schema test, with
+  `-p kyubi-settings` alone, on the order of every key. And clippy's
+  `map_unwrap_or`.
+- **Cause**: the setting was declared without `safe = "variants"`, so
+  deriving `SafeOrder` alone had no effect and no safest value stood in.
+  Keys keep their order only where `kyubi-ui` is built too.
+- **Bug**: none landed.
+- **Follow-up**: the setting has its order, and the view test holds the
+  value that cannot be read. The snapshots are made with both crates
+  named.
+- **Model**: Claude Opus 5.6.
