@@ -180,6 +180,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [176. Deleting many messages](#176-deleting-many-messages)
   - [177. Changes of the room](#177-changes-of-the-room)
   - [179. Smooth scrolling](#179-smooth-scrolling)
+  - [180. Which avatars load, and which are kept](#180-which-avatars-load-and-which-are-kept)
   - [181. The poll form](#181-the-poll-form)
   - [182. The account's own name and picture in one room](#182-the-accounts-own-name-and-picture-in-one-room)
   - [183. The profile network map](#183-the-profile-network-map)
@@ -357,6 +358,7 @@ attempt, successful or not, is recorded in
 | 176 | Deleting many messages | `kyubi-core::sweep` | DL-1 to DL-10 | How far back `/delete` goes is one of a span, a number and everything, and leaving all three out is refused, never read as everything; of what a room holds only a message or an edit of somebody named is deleted, never a setting of the room, what is deleted already or what was sent before the span; `--last` takes exactly the newest messages that count, and a larger number takes the same ones first; a run ends once it has them or after 200 events in a row older than the span, and `--all` never by itself; an edit that does not go alone is on the list exactly where its message is, and every message stands before every edit; and one message is deleted only by the right that fits its sender, with the user's agreement to a list that had its place or `--yes`, under a permit that names its place in the list ([D467, D468](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 177 | Changes of the room | `kyubi-core::changes` | CG-1 to CG-15 | A member event is hidden while those are switched off, any other change looks as its type's entry says and folds without one, by the room's settings and else the account's; the collapsed changes with nothing drawn between them are one line, whatever hidden rows stand among them, and open together by the key of any; a press opens or closes its own run and no other; the line tells each deed once with who did it, and never "and 1 other"; and a difference lists exactly the values that were added, taken away or replaced, a list's entries whatever their places; a deleted message has a line by itself where the user wrote it and somebody else deleted it, unless the setting is `none`, and always where a thread hangs on it or the deletion failed, and the others fold or are hidden, as the setting says ([D1030, D1031, D1033](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 179 | Smooth scrolling | `kyubi-core::glide` | GL-1 to GL-10 | A turn of the wheel passes as it came exactly where gliding is off, the system asks for less motion, or it is short and nothing glides; any other is added to what is left, or replaces it when it turns back; however the frames come, they scroll exactly what was asked, never back and never past it, and nothing is left after 150 ms; a jump shows at most its last screenful, and nothing right after another ([D1040, D1041](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
+| 180 | Which avatars load, and which are kept | `kyubi-core::avatar_queue` | AV-1 to AV-10 | No want waits twice, at most 256 wait for an account and at most four are fetched; the newest batch of wants goes first, and in a batch the one that was ready first; what no longer fits is named, so that it can be asked for again, and nothing else is lost; a want asked for anew during its load is tried once more if it does not come; a window with more than 1,024 images drops the one drawn longest ago and never one on the screen ([D1155](architecture.md#decision-records)); specified 2027-01-01 |
 | 181 | The poll form | `kyubi-core::poll` (`form`) | PO-1 to PO-10 | The form of a new poll has 2 to 20 answer fields under keys that are never used again, the last one empty unless there are 20, and never two empty ones at the end beyond the first two; the field that is written in never goes, one that is taken out hands the keys to the one before it, and one that is moved stands where it was put, behind no empty field at the end; how many a person may choose is never less than one nor more than the answers there are, so that a poll it gives lacks at most its question or its answers ([D1050](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 182 | The account's own name and picture in one room | `kyubi-core::own_member` | OM-1 to OM-6 | `/myroomnick` and `/myroomavatar` write the account's member event only where that says that the account is in the room, so they never join one; a blank name or address is refused, a value that is there already is not written again, and else exactly the text asked for is, or with `--clear` the account's own, and no field where it has none; every field that was read is written back but the one changed, `membership`, `join_authorised_via_users_server`, `reason` and `third_party_invite` ([D469](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 183 | The profile network map | `kyubi-core::network_map` | NM-1 to NM-13 | Only the active profile's running accounts contribute nodes, edges or `seen_by` entries, own accounts fold into `Account -> Room` edges, directed space edges follow SR-6 canonical vs. listed rules with symmetric opposing-arc flags and no self-loops or duplicates, shared rooms merge by maximum without double-counting, single-account filtering preserves endpoint integrity, two-stage people capping ranks by activity, shared emitted-room count, then lower ID and preserves every candidate cross-room edge for kept people, dual integer log scores are monotone in `0..=1000`, opening a room seen by 2+ accounts under `All accounts` asks instead of picking silently, canonical hulls keep only `Canonical` children, and keyboard stepping wraps deterministically ([D1070, D1071](architecture.md#decision-records)); specified, audited and proved 2026-12-29 |
@@ -768,6 +770,7 @@ existing one:
 | Which log records count for the badge of the log's button, how many of them nobody has seen, what counts as seen, and whether the badge is loud | [151. The badge of the log's button](#151-the-badge-of-the-logs-button) | [D814](architecture.md#decision-records) |
 | Which part of a tab gets the keys when the user goes to it from another | [178. The keys when another tab is shown](#178-the-keys-when-another-tab-is-shown) | [D964](architecture.md#decision-records) |
 | How many unread messages the taskbar's icon counts, what it shows of them, and when it starts and stops asking for attention | [152. The taskbar's icon](#152-the-taskbars-icon) | [D830, D831](architecture.md#decision-records) |
+| Which avatar an account loads next, which are put off, and which image a window drops | [180. Which avatars load, and which are kept](#180-which-avatars-load-and-which-are-kept) | [D1155](architecture.md#decision-records) |
 | How far a notch of the wheel and a jump to a message scroll in each frame, and when that ends | [179. Smooth scrolling](#179-smooth-scrolling) | [D1040, D1041](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
 | Which request a preview of a room not joined may send, which of the events that came it draws and with which text, and what it says when it draws none | [143. Previews of rooms not joined](#143-previews-of-rooms-not-joined) | [D730, D731](architecture.md#decision-records) |
@@ -54062,6 +54065,125 @@ scrolls by it: tests of the shell check both. That a slide looks good.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 180. Which avatars load, and which are kept
+
+**Purpose.** A window draws more avatars than an account can fetch at
+once, and a long scroll asks for hundreds that are gone again before
+they come ([D1155](architecture.md#decision-records)). Which one is
+fetched next, which are given up and which images are dropped are
+choices over plain data, so under D15 the core makes them:
+`kyubi-core::avatar_queue`.
+
+*Sketch:*
+
+```rust
+pub const AT_ONCE: usize = 4;
+pub const WAITING_MOST: usize = 256;
+pub const KEPT_MOST: usize = 1024;
+pub struct Want { pub avatar: u64, pub room: Option<u64>, pub asks: bool }
+pub struct Ask { pub want: Want, pub anew: bool }
+pub struct Run { pub want: Want, pub number: u64 }
+pub struct Asked { pub begin: Vec<Run>, pub put_off: Vec<Want> }
+impl Queue {                                // private fields, AV-1 to AV-3
+    pub fn ask(&mut self, asks: &[Ask]) -> Asked;
+    pub fn ready(&mut self, run: Run) -> bool;
+    pub fn next(&mut self) -> Option<Run>;
+    pub fn ended(&mut self, run: Run, came: bool) -> bool;
+}
+pub fn lets_go(drawn: &[u64], now: u64) -> Option<usize>;
+pub fn tell(last: Option<u64>, now: u64) -> Tell;   // Ask, Still, Nothing
+```
+
+**The callers.** `kyubi-matrix`'s `account/avatars.rs` has one `Queue`
+for each account.
+
+1. `Command::LoadAvatars` carries what one frame drew and lacks, and is
+   one call of `ask`. Each run in `begin` becomes a load. It reads the
+   rules, looks into the account's own store, and ends there if it may
+   not go on or found the image. What is in `put_off` is told to the
+   interface.
+2. A load that is to ask the homeserver waits its random time and calls
+   `ready`. It ends if that says that it was put off. Else it waits
+   until `next` names it, and ends if it is put off meanwhile. `next` is
+   called after every `ready` and `ended`, until it answers `None`. The
+   load then reads the rules anew before it asks.
+3. `ended` is called once for each run that `begin` held: when the
+   request has an answer, before the image is decoded, or wherever the
+   load ends before. Where it says so, the want is asked for once more.
+
+`kyubi-ui`'s `workspace/avatars.rs` calls `tell` for each avatar that it
+draws and has no image of. What a frame has to say is sent together, and
+left out where it is exactly what the frame before said. `lets_go` is
+called after each image that came, until it answers `None`. The window
+forgets that it asked for an avatar when it is put off and when its
+image is dropped. It is not drawn again for that: a window that shows
+more than may wait would never come to rest.
+
+**What the specification assumes**, and does not check: that equal
+numbers mean the same avatar and the same room; that one call of `ask`
+is what one frame drew; that the frames a window counts only grow; and
+that an image no frame has drawn yet is given the number of the frame on
+the screen, or it could be dropped as soon as it came.
+
+**Properties.**
+
+- AV-1. Once. No want is in the queue twice, waiting or being fetched.
+- AV-2. Limits. At most 256 wait, and at most four are being fetched.
+- AV-3. The newest first. What a batch names stands, in the batch's
+  order, before all that it does not name, and `next` chooses among
+  those that are ready one of the newest batch, and of this batch the
+  one that was ready first. Second statements: the clause
+  `spec_named_stand_first`, and `lemma_av3_a_batch_in_values`.
+- AV-4. Put off. Only where more would wait than may, and then from the
+  end of the line, which is the oldest batch's. Each is named. Nothing
+  else is lost: what waited or is asked for anew, and is not being
+  fetched, waits afterwards or was put off. Second statement: the clause
+  `spec_none_is_lost`.
+- AV-5. Loads. One begins for exactly the wants that are asked for anew,
+  were not in the queue and were not put off at once. Second statement:
+  the clause `spec_new_ones_begin`.
+- AV-6. Once more. A want that is asked for anew while it is in the
+  queue begins no second load. If its load had begun and was not ready,
+  or is being fetched, the rules it read may be the old ones, so `ended`
+  says to ask once more, unless the image came. Second statement: the
+  last clause of `ended`, and the lemma's second case.
+- AV-7. Late answers. A run that is not in the queue, since it was put
+  off, changes nothing but the count of steps, and after `ended` a run
+  is nowhere.
+- AV-8. Images. One is dropped exactly when there are more than 1,024
+  and not all are on the screen. It is not on the screen itself, none
+  was drawn longer ago, and of several such it is the first. Its clauses
+  are in values, with no specification function.
+- AV-9. What is said. An avatar that was not asked for is asked for; one
+  that was is named again by each later frame that draws it, once. So
+  the newest batch is what is on the screen. Second statement: the two
+  clauses in values.
+- AV-10. Totality. No function has a precondition, and none panics. Of
+  2^64 - 1 steps on, batches are no longer told apart; the limits hold
+  all the same.
+
+**Readings chosen**, where D1155 is silent:
+
+1. **A want that is drawn still but no longer waits** is left alone: its
+   load ended without an image, and only a change of a setting or of the
+   account's state asks for it again. A scroll must not repeat requests
+   that fail.
+2. **A want that is ready and asked for anew** is not tried once more:
+   its rules are read after that.
+3. **The order within a batch** decides only who is put off. Who is
+   fetched first is decided by who was ready first.
+4. **A batch of more than 256** is cut from its own end, so the same are
+   put off while the screen stays as it is, and no load begins for them.
+5. **A want that is tried once more** is a batch of its own, the newest.
+
+**Not proved.** That the shell calls `ended` for every run, also for one
+that is stopped or panics, and `next` after it; that the random times
+are random; and that an image that is dropped is freed. Tests of the two
+shell crates check the first and that a dropped image is asked for
+again.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 181. The poll form
 
 **Purpose.** The dialog of a new poll is a form in which every answer is
@@ -57628,6 +57750,7 @@ island lands.
 | Which browser a link opens in | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of which browser a link opens in"), by neither Verus role ([D77](architecture.md#decision-records)), from D900, D901, D902 and the prose of LB-1 to LB-14 and not from the specification functions: `leaves_behind` and `may_set_for_profile` over all nine policies; `decide` and `may_open` over every kind of link, every policy, every rule, every consent, `doubtful`, `ask` and `pooled`, with every list of up to three browsers over three keys, repeated keys among them, and every last and system browser, the lists built through a `match` with no wildcard, against the sentences of D900 and D902 written as code; `offered` over the same lists; `start` over all eight cases; `consent_after` over all 18; and `names_another_site` on random host names with and without `www.`, dots and capitals, against the same comparison written with the standard library's string functions |
 | Which form of a room's topic is shown | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a room's topic"), by neither Verus role ([D77](architecture.md#decision-records)), from D950 and Matrix 1.20's `m.room.topic` and not from the specification functions: every list of up to four forms, each of every kind, built through a `match` with no wildcard, with text and without, under a `topic` that is blank and one that is not, against a walk with the standard library's iterators; and in the shell, through the function that reads the event: the specification's example, `topic` missing, null, empty and white space, `m.topic` missing and malformed, an entry that is malformed before one that is not, a `mimetype` that is missing, and HTML that draws nothing |
 | The badge of the log's button | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the log button's badge"), by neither Verus role ([D77](architecture.md#decision-records)), from D814 without reading the specification functions: random runs of records of every level and of looks at the log against a list the test keeps of what came since the last look, and the largest numbers |
+| Which avatars load, and which are kept | `kyubi-matrix`, `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The test of the avatars' queue"), owed by neither Verus role ([D77](architecture.md#decision-records)), from D1155's text: random runs of batches, ends and late answers against a model that keeps every want with the time it was last drawn |
 | The keys when another tab is shown | `kyubi-ui` | Built 2026-12-26, but by the author of the specification, so not independent ([D77](architecture.md#decision-records)): `workspace/tab_focus_tests.rs`, `the_rule_over_every_case`, every input of `keys_given` (80) and of `keys_left` (200) against D964's sentences written out as code of another form |
 | Theme lookup | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the theme lookup"), by neither Verus role and by somebody who has not read `theme_lookup`'s specification functions ([D77](architecture.md#decision-records)), from D881, D883, D885, the plan and the prose of TV-1 to TV-10: `theme_chain` and `part_order` over random lists of up to twelve themes with few ids, own and bundled, Kyubi's id among them as both, as either and as neither, against a reference that keeps two maps from id to theme; `merge_layers` over random rows of unequal lengths against a map filled from the last layer to the first; and `readable` over random colours, one to four backgrounds and the three ratios, against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open, and with colours for which white and black take as many steps; and `mark_colour` over random colours and surfaces, over every grey as a surface with marks of its own colour, and in both contrasts: 4.5:1 always by the same formula, 7:1 in high contrast wherever white or black has it, and the colour itself where it has the contrast. That no theme and no `appearance.custom` changes a mark's colour, and that a user's own theme `kyubi` does not, is a test of the loader |
 | See-through surfaces | `kyubi-ui` | Not built. By neither Verus role and by somebody who has not read `see_through`'s specification functions ([D77](architecture.md#decision-records)), from D883, D884, D1002, D1004, D1008, D1133, the plan's table and the prose of TW-1 to TW-16: `window_effect` over all 1,920 inputs, built through a `match` with no wildcard, against the plan's table and, with a picture, for `Clear`, in high contrast and with the system's setting off, D1004 and D1008; `parts` over every combination of its two switches and of nothing, 0, 60, 100, 101 and 255 in each opacity, against D1008, the gap with it, and `panel_opacity` over what it answers in all four places, with 0, 60, 100, 101 and 255 for what opens over the window, against D1133; `overlays` over every combination of its three switches, the three answers of the system and nothing, 0, 60, 100, 101 and 255 as the opacity, against D1133; `grain` over random grounds, covers, shades and up to three inks, against WCAG's formula in floating point over specks of black, white and random colours at random strengths: at the answer every ink can be read, one percent above it, up to the one wanted, some ink cannot, and an ink that is hidden without a grain gives 0; `seen` over the same grounds and any grain: every colour mixed twice at random lies between its two ends in each channel, both ends come up in a walk over each channel by itself, and `cover` for a card over them against the same formula over three mixes; `cover` with `ANYTHING` behind over random grounds, up to four inks, the three ratios and any `wanted`, against WCAG's formula in floating point over colours behind drawn at random, black, white and the inks themselves among them, mixed and rounded down and up, with a pair within a hundredth of a ratio left open: at the answer every ink can be read, one percent below it some ink cannot, and an ink that the ground hides gives 100; and `readable_through` over the same grounds, one to three, against a walk over all 511 mixes, and against `readable` where all covers are 100. Both also over shades drawn at random, crossed ones among them, with the colours behind drawn from between the two ends, the ends themselves, and the inks where they lie between: at the answer every ink can be read, at each lower percentage from the one wanted some ink cannot, a set of shades inside another never gives more, and `ANYTHING` gives the most |
