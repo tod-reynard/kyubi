@@ -21,7 +21,7 @@ use kyubi_core::quiet::{PushRule, RoomPush};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::quiet::{MessageNotifies, QuietCommand, RoomNotifies};
-use kyubi_matrix::account::rows::{Reaction, RoomKey, SpaceTab};
+use kyubi_matrix::account::rows::{Reaction, RoomKey, SpaceTab, UserKey};
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::edit::EditOp;
@@ -694,6 +694,14 @@ struct Counting {
 }
 
 impl AccountHandle for Counting {
+    fn shared_room(&self, room: RoomKey) -> Option<u64> {
+        Some(room.0)
+    }
+
+    fn shared_user(&self, user: UserKey) -> Option<u64> {
+        Some(user.0)
+    }
+
     fn acct(&self) -> AcctId {
         self.acct
     }
