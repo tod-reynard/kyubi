@@ -2412,6 +2412,24 @@ pub enum LeaveUnasked {
     Tor,
 }
 
+/// Whether a link may name a homeserver of the user's own (D1320). Variants
+/// are listed from the safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum OwnServerInLinks {
+    /// Never. Where nobody else's server is in the room, the link names none
+    /// and opens only for those who are in the room already.
+    Never,
+    /// Only where the room's own address is on it, or where no other server is
+    /// in the room and you agree.
+    #[default]
+    Ask,
+    /// Like any other server.
+    Allow,
+}
+
 /// One browser of `links.browsers`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(inline)]
@@ -2433,7 +2451,8 @@ fn shown() -> bool {
 }
 
 /// # Links
-/// Which browser opens a link in a message.
+/// Which browser opens a link in a message, and what a link you copy says of
+/// you.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "links", order = 480)]
 pub struct Links {
@@ -2450,6 +2469,13 @@ pub struct Links {
     /// asks before that happens, unless you allow it here.
     #[setting(restricted, safe = "variants", tags = ["privacy"], keywords = ["browser", "link", "tor", "proxy", "address", "ask", "warning"], order = 20)]
     pub leave_unasked: LeaveUnasked,
+    /// # Your homeserver in links
+    /// A link to a message names servers that others can join the room
+    /// through, and a homeserver of yours among them can tell who you are.
+    /// Kyubi takes the servers of the room's address and of its other
+    /// members. Choose what it does with yours.
+    #[setting(safe = "variants", tags = ["privacy"], keywords = ["permalink", "copy", "via", "matrix.to", "homeserver", "server", "leak", "share"], order = 25)]
+    pub own_server: OwnServerInLinks,
     /// # Browsers
     /// The browsers offered for a link, in this order. Browsers Kyubi finds
     /// and you have not listed come after them.

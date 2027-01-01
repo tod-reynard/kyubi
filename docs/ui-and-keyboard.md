@@ -3953,9 +3953,14 @@ sent. *Built (2026-12-13):* `shift-y` (`timeline::CopyPermalink`, in
 `Timeline && !Input`) copies the selected row's `matrix.to` permalink,
 which the panel's account writes through the core's `of_event` and
 `format_matrix_to` (ID-13, ID-14) from the room ID, the event ID and the
-SDK's `Room::route` servers, read from the store alone, each identifier
-read first by the core's parser. The status line says "Permalink copied"
-only when the clipboard took it
+servers that the core chooses (VS-1 to VS-10,
+[D1320](architecture.md#decision-records), since 2027-01-01), each
+identifier read first by the core's parser. Those are servers of the
+room's addresses and of its other members, never the homeserver of one
+of the user's accounts where another will do. Where only that one is
+left, a question in the panel says so before anything is copied
+(`links.own_server`). The status line says "Permalink copied" only when
+the clipboard took it
 ([privacy-and-security.md](privacy-and-security.md#clipboard)), and
 never shows the link. `link::OpenUri` (an argument, no binding;
 `kyubi-ctl do`) opens a `matrix:` URI given as text in the focused

@@ -89638,3 +89638,83 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   asks again when the answer changes.
 
 - **Notes**: none.
+
+### 2027-01-01, Which servers a link names, verified
+
+- **Component and properties**:
+  [221. Which servers a link names](verification.md#221-which-servers-a-link-names),
+  a new component, VS-1 to VS-8, for
+  [D1320](architecture.md#decision-records), in a new module,
+  `kyubi-core::link_servers` (`choose`). Specified and proved: all of
+  them. VS-9 (`by_address`) and VS-10 (`in_message`) came later that
+  day, after the `shell-reviewer` (`claude-opus-5-6`) found that the
+  shell decided both, and wrongly: 27 items verified with them, on the
+  first run. Specification and bodies are in one commit.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, a cloud
+  container, Verus run there), at a reasoning-effort setting of 8, in
+  the session that writes the shell. The roles of D71 were not split, so
+  spec and code come from one mind.
+
+- **Size**: `link_servers.rs` has about 970 lines, documentation
+  included: nine exec functions, twelve specification functions and six
+  lemmas.
+
+- **Effort**: one session, with the module alone in a file outside the
+  crate, 3 to 5 s a run. The bodies verified on the first run that
+  compiled; the lemmas took four more.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses of `choose`,
+  `lemma_vs3_own_servers_change_nothing`, `lemma_vs4_one_answer` and
+  `lemma_vs3_examples`.
+
+- **Mutants**: planned, for the independent pass (D84). Misreadings, in
+  the body and the specification function together: (1) under `ask` an
+  address on the user's server does not count; (2) under `never` it
+  does; (3) the most powerful member's server comes before the
+  addresses; (4) level 50 itself does not count; (5) another own server
+  than the asked account's is the last resort; (6) an address whose
+  server nobody is on any more is named although the member list is
+  known. *Slips*: the setting is not read for the most powerful member;
+  `asks` also for an empty answer; `unsure` with the whole list known.
+
+- **Second check**: none yet. The row "Which servers a link names" in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  says what is owed, by neither Verus role (D77), and
+  [TODO.md](../TODO.md) has the item.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor (D89), the same day, in a context
+  of its own. It found no wrong rule, and:
+  1. An address that nobody checked could push out servers that are
+     known to be in the room, and the member list was not read for it.
+     VS-7 now wants the list then, and VS-2 drops the server if nobody
+     is on it.
+  2. The most powerful member was looked for only on servers without an
+     address, so that a moderator alone on a server came before one with
+     500 members, which the specification does not recommend. Changed.
+  3. D1320 said that only the asked account's server is named where the
+     user's own are all there is; where an address is on another one of
+     theirs, that is. D1320 says so now.
+  4. The comment of `lemma_vs3_own_servers_change_nothing` claimed more
+     than the lemma. Changed.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 221 lists under *Not proved*, above
+  all what the shell says of each server.
+
+- **Notes**: a second element of `decreases` may not be a `bool`: Verus
+  calls it an internal error.

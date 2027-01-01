@@ -22289,3 +22289,65 @@ which does not fit a window that the user divides themselves.
   whose lines are hard to follow when they are long.
 - **A new page** calls `.on_page(self.page_width)` on each part that
   runs across the panel, and has no width of its own.
+
+### D1320. A copied link names the servers of the room, never the user's own unasked (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-01 that a copied link to a message stop
+naming the homeservers of their own accounts as `via`, and that it use
+what the room itself has for that.
+
+**What a room has.** No released version of Matrix lets a room say which
+servers links should name
+([v1.20, Routing](https://spec.matrix.org/v1.20/appendices/#routing),
+read 2027-01-01): the choice is the client's. The recommendation there,
+which matrix-sdk 0.20.1's `Room::route` follows, is the server of the
+most powerful member and the two with the most members. A client that
+loads members lazily knows its own accounts and who wrote lately, so its
+own servers come out far too often. What a room does publish is its
+addresses (`m.room.canonical_alias`), each on a server that knows it.
+
+- **The room's addresses first**, the main one before the others. They
+  are the same whoever copies the link, so they say nothing about the
+  user, also where one is on a server of the user's. To leave that one
+  out would say more: the link would lack the one server everybody
+  expects. Since an address can be one that nobody checked, the whole
+  member list is read where no member on its server is known, and a
+  server without one is not named.
+- **Then the members' servers**, as the specification recommends,
+  without those of the user's own accounts, of every profile of this
+  Kyubi. An account whose user ID Kyubi can't read, as of a locked one,
+  counts as somebody else's, as it does when somebody is invited
+  ([Q258](open-questions.md#for-the-user) (2)). At most three servers in
+  all, none that the room shuts out or that is an IP address.
+- **Where the user's own servers are all there is**, Kyubi says so
+  before it copies. The link then names what the room's addresses name,
+  or else only the server of the account whose panel it is. Before it
+  says so, it reads the whole member list, from the account's own
+  homeserver, if it does not have it.
+- **The user can choose** (`links.own_server`, for a room, a space, an
+  account, a profile or all): `ask` is the above and the default,
+  `never` names no own server at all, so that some links open only for
+  those who are in the room already, and `allow` treats them like any
+  other (**proposed**).
+- **Links that Kyubi writes into a message**, to a room that is
+  mentioned and in what a bot is told, name servers by the same rule.
+  They ask nothing where only the user's own are left: who sends the
+  message names their server already, and the room's address the others.
+  A message to several rooms can go out through another account than the
+  one that writes its links, so then such a link names none. Under
+  `never` no message names a server of the user's own, also not by the
+  room's main address (**proposed**).
+- **A room's entry in a space** (its `via`) goes by the same rule, since
+  it stands there for years. It never names the server of another of the
+  user's accounts unless the room's address does. Where nobody else is
+  there it names the sender's server without a question and whatever the
+  setting says: the event carries its sender's name, and Matrix takes an
+  entry without a server for none.
+- **Not changed**: the servers that a request to the account's own
+  homeserver names, to join a room again for example. They go to nobody
+  else, and the servers that are then asked are in the room.
+
+The core chooses: `kyubi_core::link_servers` (component 221).
+
+Reason: a link is made to be passed on, often to where nobody is to know
+which account its sender has.
