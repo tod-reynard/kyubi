@@ -469,7 +469,7 @@ pub const ACCOUNT_ROOMS_SUBSCRIBED: &str = "account.rooms_subscribed";
 pub const ACCOUNT_BOT_COMMANDS: &str = "account.bot_commands";
 /// The homeserver was asked for the commands described in a room, or for the
 /// member events of the bots that described them, which `bots` counts; `ok`
-/// says whether it answered.
+/// says whether it answered, and `why`, `status` and `code` why not.
 pub const ACCOUNT_BOT_COMMANDS_ASKED: &str = "account.bot_commands_asked";
 /// A poll command finished; `command` names it (`create`, `respond`,
 /// `end`), `ok` says whether the event was queued and `reason` why not.
@@ -626,7 +626,10 @@ pub const ACCOUNT_OWN_PICTURE_FETCHED: &str = "account.own_picture_fetched";
 pub const ACCOUNT_OLDER_PICTURES_CHECKED: &str = "account.older_pictures_checked";
 /// The system reports no changes of the settings and keymap files (`of` is
 /// `settings`) or of the themes (`themes`), so they are read at the start
-/// alone; `some` says whether those of one folder are still watched.
+/// alone; `some` says whether those of one folder are still watched, and
+/// `why` why the first that is not is not: `file_not_found`,
+/// `permission_denied`, `too_many_watches`, `too_many_open`, `not_started`,
+/// `io`, `other`, or `nothing_to_watch` where no folder was named.
 pub const CONFIG_FILES_NOT_WATCHED: &str = "config.files_not_watched";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
@@ -1570,8 +1573,14 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_BOT_COMMANDS_ASKED,
-        level: "debug",
-        fields: &[("bots", "number"), ("ok", "boolean")],
+        level: "debug|warn",
+        fields: &[
+            ("bots", "number"),
+            ("ok", "boolean"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_POLL_SENT,
@@ -1729,7 +1738,7 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: CONFIG_FILES_NOT_WATCHED,
         level: "warn",
-        fields: &[("of", "string"), ("some", "boolean")],
+        fields: &[("of", "string"), ("some", "boolean"), ("why", "string")],
     },
     EventDecl {
         name: UI_FONTS_NOT_LOADED,

@@ -56,6 +56,7 @@ use super::previews::locked;
 use super::rows::{Keys, RoomKey, SendFailure, UserKey};
 use super::send_as::{SendAs, Target};
 use super::threads::ThreadKey;
+use crate::fault::{self, Cause};
 use crate::log_events;
 
 /// A command's state event, by the name the proposal gives it once it is
@@ -1412,10 +1413,16 @@ impl Reader {
             .send(request(room, wanted))
             .with_request_config(config)
             .await;
-        tracing::debug!(
+        let fault = answer.as_ref().err().map(|error| fault::cause(error));
+        let Cause { why, status, code } = fault.unwrap_or_default();
+        log_events::ended!(
+            answer.is_ok(), debug | warn,
             name: log_events::ACCOUNT_BOT_COMMANDS_ASKED,
             bots,
-            ok = answer.is_ok()
+            ok = answer.is_ok(),
+            why,
+            status,
+            code
         );
         let answer = answer.ok()?;
         let events = answer.rooms.get(room).into_iter();
