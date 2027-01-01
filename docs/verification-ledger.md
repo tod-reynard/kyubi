@@ -89682,3 +89682,74 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   asks again when the answer changes.
 
 - **Notes**: none.
+
+### 2027-01-01, The settings outline, not verified
+
+- **Component and properties**:
+  [195. The settings outline](verification.md#195-the-settings-outline),
+  a new component, OU-1 to OU-7, for
+  [D1192](architecture.md#decision-records), in a new module,
+  `kyubi-core::settings_outline`. Specified and frozen; not audited, not
+  proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, a cloud machine, at a reasoning-effort setting
+  of 8). No switch of model.
+- **Size**: 376 lines in `settings_outline.rs` by `wc`, documentation
+  included: eight specification functions and one for the examples,
+  three lemmas with empty bodies, three exec functions with stubs.
+- **Effort**: one session. The module, alone in a file, was well formed
+  on its first run. In the crate, focused on the module
+  (`cargo verus focus -p kyubi-core -- --verify-only-module settings_outline`):
+  5 verified and 5 errors, all of them expected: the three stubs, and
+  two of the lemmas. `lemma_ou5_twice_is_never` passes as it stands. The
+  process was killed for lack of memory right after it had printed that,
+  at 5.9 GB and five minutes, beside two other builds; alone in a file
+  the module takes two seconds.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: named under each property in verification.md.
+- **Mutants**: planned for the independent pass (D84). Misreadings, in
+  the specification function and the body together:
+  - OU-1: (1) a heading for each run of sections of an area: the clause
+    that no area has two; (2) a heading for an alone section too, and
+    (3) an alone section counted as the first of its area: the clause on
+    which headings there are; (4) no heading for a folded area: the
+    same; (5) the heading behind its first section: the clause on what
+    stands before a heading; (6) all headings first: the clause on what
+    stands after one.
+  - OU-2: (7) a search leaves folded areas folded, and (8) a heading
+    says folded while a search shows its sections: the clause on the
+    headings; (9) an alone section folds: the clause on the sections.
+  - OU-4: (10) the mark always on the heading, and (11) none where the
+    section is not in the list: the last two clauses.
+  - OU-5: (12) a press folds and never unfolds, and (13) a press unfolds
+    every other area: the literal clauses.
+  - OU-6: (14) each area turned over by itself: the clauses for the
+    first two cases; (15) all unfolded where one is folded: the clause
+    for an open one; (16) areas that are not listed fold or unfold too,
+    and (17) an area with only an alone section counts: the clause on
+    any other area.
+  - Slips, in the body alone: (18) OU-1, the heading pushed after its
+    section; (19) OU-2, `!searching`; (20) OU-3, `at` counted in the
+    entries and not in the sections; (21) OU-4, `marked` a place in
+    `sections`; (22) OU-5, only the first of two equal folds removed;
+    (23) OU-6, an area with two sections pushed twice.
+- **Second check**: none yet: TODO.md, "The property test of the
+  settings outline".
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none, and none is needed.
+- **Spec review**: by the specifier, against D1192, D661 and the brief.
+  A model in Python of OU-1 to OU-4, not kept, over every list of up to
+  four sections of three areas, with every set of folds, searching or
+  not (24,880 cases): the literal clauses hold of the specification's
+  list and mark, refuse each of mutants 1 to 11, and, up to three
+  sections, hold of no other order of the entries. OU-5 and OU-6 were
+  only read. The audit (D89) is open.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 195 lists under *Not proved*.
+- **Notes**: the toggles are not told of a search, so the shell must not
+  call them during one.
