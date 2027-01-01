@@ -1156,6 +1156,10 @@ impl Running {
             let name: &'static str = Box::leak(selector.into_boxed_str());
             cx.debug_bounds(name)
         };
+        // A theme can have a gap around every group, also at the edges.
+        let gap = crate::theme::shape::gap().map_or(0., |gap| {
+            f32::from(crate::theme::scaled(gap).to_pixels(px(rem)))
+        });
         let (mut from, mut to) = (0., window);
         for (region, size, overlay) in docks {
             let now = place(format!("region-{}", region_name(region)));
@@ -1191,6 +1195,7 @@ impl Running {
                 ends = Some((a.min(left), b.max(right)));
             }
         }
+        let (from, to) = (from + gap, to - gap);
         match ends {
             Some((a, b)) if (a - from).abs() <= NEAR && (b - to).abs() <= NEAR => Ok(()),
             _ => Err(format!(
@@ -1971,4 +1976,19 @@ fn a_search_closes_the_list_it_was_opened_over() {
         running.has_a_way_out();
         end(running);
     }
+}
+
+/// As the walk found it: a press in the theme editor chose the theme whose
+/// panels lie apart, and the walk took the gap around the groups for a hole
+/// beside the centre.
+#[test]
+fn a_theme_with_gaps_is_arranged_too() {
+    let mut running = Running::start(KeymapPreset::Vim, 0);
+    act(
+        &mut running,
+        Box::new(crate::workspace::theme_editor::actions::Open),
+    );
+    take(&mut running, &Step::Press(792, 105));
+    assert_eq!(crate::theme::shape::gap(), Some(8.), "the theme has gaps");
+    end(running);
 }

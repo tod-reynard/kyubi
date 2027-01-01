@@ -17,6 +17,7 @@ use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::AccountRail;
 
 use super::Workspace;
+use super::identity::Element;
 use super::session_tests::quiet;
 use super::stage_tests::{Config, show, staged};
 use super::view_tests::model;
@@ -361,8 +362,16 @@ fn outlines_can_go(cx: &mut TestAppContext) {
             system(),
             cx,
         );
+        ws.update(cx, |ws, cx| {
+            ws.accounts.push(model(quiet(AcctId::new_random()), 0));
+            cx.notify();
+        });
         cx.dispatch_action(actions::OpenNavigator);
         cx.run_until_parked();
+        // Its letters stand on a plain tile, which has an edge (B1480).
+        ws.read_with(cx, |ws, _| {
+            assert!(ws.account_identity(Element::Avatars, 0).is_none());
+        });
         let (quads, _, _) = crate::paint::redraw(cx);
         let drawn = quads.iter().filter(|q| {
             let w = q.border_widths;
