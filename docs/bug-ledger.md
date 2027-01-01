@@ -69,7 +69,7 @@ found is answered under I or V, which would have come before it.
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 12: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 5: B810, B811, B812, B813, B814 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
-| T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 8: B52, B53, B54, B55, B193, B195, B472, B473 | no; `TODO.md`, "Account timing under D11's budget" |
+| T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 11: B52, B53, B54, B55, B193, B195, B472, B473, B681, B682, B685 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 18: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B570, B573, B580, B581, B620 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
@@ -7779,9 +7779,17 @@ found is answered under I or V, which would have come before it.
 - **Would have caught it first**: the account-timing run
   ([T](#checks-the-entries-call-for)) with layouts opened among its
   actions. It does not exist.
-- **Regression test**: none; the fix is open.
-- **Fixed by**: open: TODO.md "Requests of a workspace that pass no
-  queue of turns".
+- **Regression test**: `kyubi-ui`'s
+  `timeline_turns_tests::a_layouts_accounts_ask_in_turn`, and
+  `kyubi-matrix`'s
+  `actor_timelines::opening_and_closing_ask_nothing_until_told_to_fetch`.
+- **Fixed by**: the commit of B681: opening a timeline reads the
+  account's store alone, and what it needs of the homeserver takes the
+  account's turn ([D333](architecture.md#decision-records)). It was
+  worse than written above: an opened room is also subscribed to, which
+  starts the account's sync request anew whatever the store holds.
+  `refill` stays as it is: it follows an answer of the account's own
+  sync.
 
 ### B473. 2026-12-23, a click in an event panel asked for older messages without the queue knowing
 
@@ -9166,6 +9174,116 @@ found is answered under I or V, which would have come before it.
   own. Two different failures in one turn still share it, and only the
   second is spoken.
 
+### B681. 2026-12-23, closing rooms of several accounts asks their homeservers in one instant
+
+- **Found by**: reading what a closed timeline does, for the fix of
+  B472.
+- **Where**: `kyubi-matrix`, `account/actor.rs`, `close_timeline`;
+  unverified shell.
+- **What goes wrong**: a closed room left the account's room
+  subscriptions at once, and matrix-sdk cancels the sync request under
+  way and sends another when they change
+  (`SlidingSync::set_room_subscriptions`). A layout that replaces rooms
+  of two accounts therefore had both homeservers get a request in the
+  same moment, every time.
+- **Since**: timelines are closed when no panel shows them.
+- **Would have caught it first**: the account-timing run
+  ([T](#checks-the-entries-call-for)) with layouts opened among its
+  actions. It does not exist.
+- **Regression test**: `kyubi-ui`'s
+  `timeline_turns_tests::closing_and_going_back_take_turns`, and
+  `kyubi-matrix`'s
+  `actor_timelines::opening_and_closing_ask_nothing_until_told_to_fetch`.
+- **Fixed by**: this entry's commit: a close alone changes no request,
+  and the subscriptions follow in the account's turn
+  ([D333](architecture.md#decision-records)).
+
+### B682. 2026-12-23, polls in the stored rows of several accounts are asked about in one instant
+
+- **Found by**: the D90 shell review of the fix of B472
+  (`shell-reviewer`, Opus 5.6, 2026-12-23), by reading, finding 1.
+- **Where**: `kyubi-matrix`, `account/polls.rs`, `PollWatch::attach`;
+  unverified shell.
+- **What goes wrong**: the first time a poll's row shows, its votes are
+  asked for with no wait. A layout that opens rooms of two accounts,
+  each with a poll among its stored rows, has two homeservers get a
+  request in the same moment, about the same event where the room is
+  shared.
+- **Since**: polls are followed.
+- **Would have caught it first**: the account-timing run
+  ([T](#checks-the-entries-call-for)) with layouts opened among its
+  actions, over rooms that hold polls. It does not exist.
+- **Regression test**: `kyubi-matrix`'s
+  `actor_timelines::opening_and_closing_ask_nothing_until_told_to_fetch`,
+  whose room holds a poll and which compares every request sent.
+- **Fixed by**: this entry's commit: the back-fills of a room that waits
+  for its account's turn are held for that turn.
+
+### B683. 2026-12-23, the members of a room opened with others could be loaded twice
+
+- **Found by**: the D90 shell review of the fix of B472
+  (`shell-reviewer`, Opus 5.6, 2026-12-23), by reading, finding 2,
+  before the change landed.
+- **Where**: `kyubi-matrix`, `account/actor.rs`, `fetch_timelines`;
+  unverified shell.
+- **What goes wrong**: matrix-sdk takes the members of a newly
+  subscribed room for missing. The fetch asked for each room's members
+  first and subscribed to all rooms last, so an answer that came between
+  was forgotten, and the next encrypted message waited for the whole
+  list again.
+- **Since**: the change under review.
+- **Would have caught it first**: a mock homeserver whose answers take
+  random times, judged by "no list of members is asked for twice". It
+  does not exist.
+- **Regression test**: `kyubi-matrix`'s
+  `actor_timelines::a_fetch_leaves_the_members_known`.
+- **Fixed by**: this entry's commit: the rooms are subscribed to first.
+
+### B684. 2026-12-23, two ways a timeline could wait for its homeserver for good
+
+- **Found by**: the D90 shell review of the fix of B472
+  (`shell-reviewer`, Opus 5.6, 2026-12-23), by reading, findings 3 and
+  4, before the change landed.
+- **Where**: `kyubi-ui`, `workspace/page_turns.rs`, `ask_in_turn`;
+  `kyubi-matrix`, `account/actor.rs`, `open_timeline`; unverified shell.
+- **What goes wrong**: an account for which no random gap could be drawn
+  was forgotten, so its new rooms kept their stored rows alone. And an
+  open room of unknown encryption that was asked to send its rows again
+  was put aside for a fetch that nobody asks for then.
+- **Since**: the change under review.
+- **Would have caught it first**: a random walk of the workspace with a
+  failing random source and failing requests, judged by "each open
+  timeline is filled once the faults end". It does not exist.
+- **Regression test**: `kyubi-ui`'s
+  `timeline_turns_tests::what_could_not_be_asked_is_asked_later` for the
+  first; none for the second, which needs a failed request as well.
+- **Fixed by**: this entry's commit: the account is kept for the next
+  turn asked for, and a room that is open with the same claims sends its
+  rows again whatever is known of its encryption.
+
+### B685. 2026-12-23, turning threads off asks the homeservers of several accounts in one instant
+
+- **Found by**: putting the fix of B472 on top of the fix of B612, whose
+  code had to be read to merge the two.
+- **Where**: `kyubi-matrix`, `account/actor.rs`, `follow_threads`;
+  unverified shell.
+- **What goes wrong**: the threads module's switch changes for every
+  account at once, and each account builds its open timelines again with
+  the other filter and fills their first screens in the same moment. A
+  room whose stored rows are fewer than a screen asks its homeserver.
+- **Since**: open timelines follow the threads module (B612,
+  2026-12-23).
+- **Would have caught it first**: the account-timing run
+  ([T](#checks-the-entries-call-for)), which names settings changes
+  among its actions. It does not exist.
+- **Regression test**: `kyubi-ui`'s
+  `timeline_turns_tests::a_module_that_goes_has_the_accounts_take_turns`,
+  and `kyubi-matrix`'s
+  `actor_timelines::opening_and_closing_ask_nothing_until_told_to_fetch`.
+- **Fixed by**: this entry's commit: the timelines are built again from
+  the store alone, and filled at their account's turn
+  ([D333](architecture.md#decision-records)).
+
 ### B700. 2026-12-23, a quote says "not loaded" for ever, and of messages that are loaded
 
 - **Found by**: the owner using the app.
@@ -9486,3 +9604,27 @@ found is answered under I or V, which would have come before it.
   `view_tests::log_view::the_filter_is_emptied_by_mouse`, for the
   filter, by the same target.
 - **Fixed by**: this entry's commit.
+
+### B687. 2026-12-25, a list given again asks for a page nobody needs
+
+- **Found by**: a test of B472 that failed on a busy machine, and a log
+  of the actor's fills beside the mock homeserver's requests.
+- **Where**: `kyubi-matrix`'s `account/actor.rs`, `Forward`, after
+  `kyubi-core`'s `refills_first_screen` (EF-10), which does what its
+  specification says.
+- **What goes wrong**: a batch with a reset fills the first screen
+  again, since the SDK's event cache cuts the list so after a gap (a
+  clear, then the rows left). But the list's channel holds a bounded
+  number of updates (eyeball-im 0.9.1), and to a reader that fell behind
+  it gives one reset with every row. That happens when a room's members
+  come and the SDK puts a name in each row one by one: with 50 rows, in
+  34 of 48 runs on a loaded machine. The account then asks its
+  homeserver for older messages that nobody scrolled to.
+- **Since**: the refill (2026-12-04).
+- **Would have caught it first**: library sequences
+  ([R](#checks-the-entries-call-for)), with a reader that falls behind
+  and the requests counted.
+- **Regression test**: none yet;
+  `opening_and_closing_ask_nothing_until_told_to_fetch` allows for it.
+- **Fixed by**: open; `TODO.md`, "A list given again is not a list cut
+  short".

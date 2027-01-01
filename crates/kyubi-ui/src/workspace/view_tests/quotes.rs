@@ -157,6 +157,9 @@ impl<'a> Window<'a> {
             panels,
         };
         w.draw();
+        // Opening the rooms took a turn of each account.
+        w.cx.executor().advance_clock(Duration::from_secs(6));
+        w.draw();
         w
     }
 

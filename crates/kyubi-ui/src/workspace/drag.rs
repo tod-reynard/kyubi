@@ -29,6 +29,7 @@ use kyubi_core::layout::{
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::navigator_view::tip;
+use super::page_turns::AskedBy;
 use super::{Workspace, node_name};
 use crate::actions::Towards;
 use crate::actions::panel::{Drop, Place, What};
@@ -619,7 +620,7 @@ impl Workspace {
                 let made = self.edited(window, cx, |l| l.insert(facts, group, index));
                 if let Some(panel) = made {
                     self.activate_panel(panel.raw(), window, cx);
-                    self.ask_timeline(room.0, room.1, cx);
+                    self.ask_timeline_by(room.0, room.1, AskedBy::Press, cx);
                 }
             }
             DropPlan::Split(group, axis, side) => {
@@ -628,7 +629,7 @@ impl Workspace {
                 };
                 let made = self.edited(window, cx, |l| l.split(group, axis, side, facts));
                 if made.is_some() {
-                    self.ask_timeline(room.0, room.1, cx);
+                    self.ask_timeline_by(room.0, room.1, AskedBy::Press, cx);
                 }
             }
         }

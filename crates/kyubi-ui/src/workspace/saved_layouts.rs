@@ -32,6 +32,7 @@ use kyubi_matrix::log_events;
 
 use super::layout_list::{Asking, Kept, LayoutRow, RowKind};
 use super::layouts::{Preset, TimelineState};
+use super::page_turns::AskedBy;
 use super::session::{SidebarLists, in_window, names_of};
 use super::session_file::{
     self, Contexts, LayoutFile, Loaded, PanelFile, RoleFile, unavailable_facts,
@@ -509,7 +510,7 @@ impl Workspace {
         }
         // The accounts stopped what no panel showed.
         for panel in self.layout.panels() {
-            self.revive(panel, cx);
+            self.revive(panel, AskedBy::Later, cx);
         }
     }
 

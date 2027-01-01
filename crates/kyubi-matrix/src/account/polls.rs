@@ -661,6 +661,11 @@ struct Store {
     /// Per room, the reports of its send queue no note matched, oldest
     /// first.
     reports: HashMap<OwnedRoomId, VecDeque<Report>>,
+    /// The rooms whose timeline opened and that wait for the account's turn
+    /// to ask its homeserver.
+    waiting: HashSet<OwnedRoomId>,
+    /// The first back-fills of the polls seen in those rooms, for that turn.
+    held: Vec<Run>,
     /// The tag the next watch gets.
     next_tag: u64,
 }
@@ -742,6 +747,8 @@ impl PollWatch {
     /// (PL-20). A local echo has no event ID yet and carries nothing, and
     /// neither does a row the key pool shows: the generic fallback draws it,
     /// and the account's own client cannot read the poll a vote would answer.
+    /// In a room that waits for the account's turn, so does the back-fill
+    /// (`wait`).
     pub fn attach(&self, room: &RoomId, item: &TimelineItem, row: &mut TimelineRow) {
         if !is_poll_start(&row.content) || row.pool.is_some() {
             return;
@@ -771,14 +778,37 @@ impl PollWatch {
             },
         );
         store.next_tag = tag.wrapping_add(1);
-        drop(store);
         let start = Run {
             room: room.to_owned(),
             poll: event.to_owned(),
             tag,
             run,
         };
+        if store.waiting.contains(room) {
+            store.held.push(start);
+            return;
+        }
+        drop(store);
         let _asked = self.requests.send(Request::Backfill(start, Asked::Shown));
+    }
+
+    /// Holds the back-fills of the polls first seen in `room` from now on,
+    /// until [`Self::release`]: its timeline opens, and the homeserver is
+    /// asked nothing before the account's turn (D333).
+    pub(super) fn wait(&self, room: &RoomId) {
+        self.lock().waiting.insert(room.to_owned());
+    }
+
+    /// The account's turn came: asks for every back-fill held.
+    pub(super) fn release(&self) {
+        let held = {
+            let mut store = self.lock();
+            store.waiting.clear();
+            std::mem::take(&mut store.held)
+        };
+        for start in held {
+            let _asked = self.requests.send(Request::Backfill(start, Asked::Shown));
+        }
     }
 
     /// What a vote reads of the poll whose start is `poll`, in `room`, as

@@ -946,7 +946,7 @@ impl Workspace {
                 match outcome {
                     Ok(Ok(room)) if here => {
                         this.status = None;
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.open_room_later(account, room, OpenKind::Target, window, cx);
                     }
                     Ok(Ok(_)) if create => {
                         this.status = Some("The direct chat was started".into());

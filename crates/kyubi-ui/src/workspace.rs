@@ -261,6 +261,8 @@ mod space_rows;
 #[cfg(test)]
 mod stage_tests;
 mod staged;
+#[cfg(test)]
+mod timeline_turns_tests;
 pub(crate) use staged::Seat;
 mod start;
 mod status;
@@ -330,6 +332,7 @@ pub use media_viewer::actions as media_viewer_actions;
 pub use members::actions as members_actions;
 pub use message_edit::actions as message_edit_actions;
 use navigator::OpenRoom;
+use page_turns::AskedBy;
 pub use person::actions as person_actions;
 pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
@@ -1543,6 +1546,9 @@ impl Workspace {
             .map(|a| (a.acct.to_string(), Arc::clone(&a.handle), a.state))
             .collect();
         self.features.settings_changed(&accounts, cx);
+        for account in self.features.take_moved() {
+            self.timelines_changed(account, cx);
+        }
         // A setting may change what the rows show
         // (`timeline.unsupported_events`).
         for index in 0..self.accounts.len() {
@@ -1716,9 +1722,35 @@ impl Workspace {
 
     /// Opens the timeline of (`account`, `room`) from the focused panel, by
     /// the core's rules for where an open lands, and asks that account's
-    /// actor, and no other, to stream it (D11, D38).
+    /// actor, and no other, to stream it (D11, D38). Only the handler of a
+    /// key press or a click calls it: its homeserver is asked at once.
     fn open_room(
         &mut self,
+        account: usize,
+        room: RoomKey,
+        kind: OpenKind,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.open_room_by(AskedBy::Press, account, room, kind, window, cx);
+    }
+
+    /// As [`Self::open_room`], once an answer has come: the homeserver is
+    /// asked in the account's turn (`page_turns.rs`).
+    fn open_room_later(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        kind: OpenKind,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.open_room_by(AskedBy::Later, account, room, kind, window, cx);
+    }
+
+    fn open_room_by(
+        &mut self,
+        by: AskedBy,
         account: usize,
         room: RoomKey,
         kind: OpenKind,
@@ -1732,7 +1764,7 @@ impl Workspace {
         let from = self.layout.focused_panel();
         let opened = self.edited(window, cx, |l| l.open(from, facts, kind));
         if opened.is_some() {
-            self.ask_timeline(account, room, cx);
+            self.ask_timeline_by(account, room, by, cx);
         }
     }
 
@@ -1776,7 +1808,7 @@ impl Workspace {
             }
         });
         if opened.is_some() {
-            self.ask_timeline(account, room, cx);
+            self.ask_timeline_by(account, room, AskedBy::Press, cx);
         }
     }
 
@@ -2091,8 +2123,12 @@ impl Workspace {
             .iter()
             .map(|a| Arc::clone(&a.handle))
             .collect();
-        self.features
+        let closed = self
+            .features
             .keep_rooms(&shown, &|index| handles.get(index).cloned(), cx);
+        for account in closed {
+            self.timelines_changed(account, cx);
+        }
         let editors = self.editors.len();
         self.editors.retain(|raw, _| live.contains(raw));
         if self.editors.len() < editors {
@@ -5949,6 +5985,10 @@ impl Workspace {
             };
             for (account, room) in this.features.take_rebuilt() {
                 this.lists.rebuilt(account, room);
+                this.timelines_changed(account, cx);
+            }
+            for account in this.features.take_moved() {
+                this.timelines_changed(account, cx);
             }
             if index == this.nav.account {
                 this.note_strayed(place);

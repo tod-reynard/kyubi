@@ -674,7 +674,7 @@ impl Workspace {
                         let goes_on = this.goes_on(&typed, window, cx);
                         this.take_command(typed, window, cx);
                         if goes_on {
-                            this.open_room(account, room, OpenKind::Target, window, cx);
+                            this.open_room_later(account, room, OpenKind::Target, window, cx);
                         } else {
                             this.notice = Some("Joined the room".into());
                         }
@@ -1080,7 +1080,7 @@ impl Workspace {
                     Some(Ok(_)) if !this.goes_on(&typed, window, cx) => this.went_on("msg", cx),
                     Some(Ok(LinkTarget::Room { room, .. })) => {
                         this.take_command(typed, window, cx);
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.open_room_later(account, room, OpenKind::Target, window, cx);
                         this.carry(account, room, message, cx);
                     }
                     Some(Ok(LinkTarget::AskChat | LinkTarget::AskJoin)) => {

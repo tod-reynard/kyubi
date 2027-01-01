@@ -3044,7 +3044,7 @@ impl Workspace {
                     Ok(Ok(LinkTarget::Room { room, event })) => {
                         let message = chat.map(|chat| this.chat_opens(chat, window, cx));
                         this.status = None;
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.open_room_later(account, room, OpenKind::Target, window, cx);
                         this.go_to_linked(account, room, event, window, cx);
                         if let Some(message) = message {
                             this.carry(account, room, message, cx);

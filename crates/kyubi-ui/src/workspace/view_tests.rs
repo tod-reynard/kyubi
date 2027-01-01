@@ -2010,7 +2010,7 @@ mod focused;
 mod late_answers;
 
 /// The Features view (`view_tests/features.rs`).
-mod features;
+pub(super) mod features;
 
 /// What is left of a feature module that is switched off (D650).
 mod switches;

@@ -176,6 +176,9 @@ pub enum Command {
     /// ([`crate::account::filter`]). Opening a room whose timeline is open
     /// with the same claim set sends its rows again; with another claim set
     /// the timeline is built again, and its rows come with new keys.
+    ///
+    /// The rows are those the account's store holds. Nothing is asked of
+    /// the homeserver before [`Command::FetchTimelines`].
     OpenTimeline {
         /// The room.
         room: RoomKey,
@@ -184,12 +187,23 @@ pub enum Command {
     },
     /// Close a room's live timeline, which no panel shows any more: its
     /// rows stop, and the room leaves the account's room subscriptions
-    /// (`subscribe_rooms`). Opened again, it is built anew, its rows under
-    /// new keys. A room whose timeline is not open is left as it is.
+    /// (`subscribe_rooms`) at the next [`Command::FetchTimelines`]. Opened
+    /// again, it is built anew, its rows under new keys. A room whose
+    /// timeline is not open is left as it is.
     CloseTimeline {
         /// The room.
         room: RoomKey,
     },
+    /// Ask the homeserver for what the timelines opened since the last such
+    /// command lack: their first screen and their rooms' members. The room
+    /// subscriptions follow what is open, which starts the sync request
+    /// anew where they changed. With nothing opened or closed since, it asks
+    /// nothing.
+    ///
+    /// It is a command of its own so that the UI can say when: one action
+    /// may open and close timelines of several accounts, and their
+    /// homeservers are not asked in one instant (D11, D332, B472).
+    FetchTimelines,
     /// Load older rows of a room's open timeline: [`PAGE`] events back
     /// (`Timeline::paginate_backwards`), on a task of its own so the
     /// commands after it are not held up. The rows arrive as ordinary
@@ -2292,6 +2306,8 @@ pub async fn start_prepared(
             busy,
             events,
             timelines: HashMap::new(),
+            unfilled: Vec::new(),
+            unbuilt: Vec::new(),
             closed: HashMap::new(),
             tasks,
             held_watch,
@@ -2380,6 +2396,10 @@ struct OpenTimeline {
     forward: tokio::task::AbortHandle,
     /// What that task says of the people typing, which ends with it.
     typists: Arc<Typists>,
+    /// Whether the homeserver was asked for the room's members, since when
+    /// the room is among the account's room subscriptions. A timeline built
+    /// again keeps it.
+    known: bool,
 }
 
 struct Actor {
@@ -2413,6 +2433,12 @@ struct Actor {
     busy: Busy,
     events: mpsc::UnboundedSender<AccountEvent>,
     timelines: HashMap<RoomKey, OpenTimeline>,
+    /// The open timelines whose first screen was not asked for yet, in the
+    /// order they were opened ([`Command::FetchTimelines`]).
+    unfilled: Vec<RoomKey>,
+    /// The timelines to open at the next [`Command::FetchTimelines`], since
+    /// building them asks the homeserver.
+    unbuilt: Vec<(RoomKey, TimelineClaims)>,
     /// The generation each closed timeline's next opening builds its row
     /// keys with, so its rows never take the keys of the rows it had.
     closed: HashMap<RoomKey, u64>,
@@ -2731,7 +2757,11 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::CloseTimeline { room } => {
                 let _busy = actor.busy.raise();
-                actor.close_timeline(room).await;
+                actor.close_timeline(room);
+            }
+            Command::FetchTimelines => {
+                let _busy = actor.busy.raise();
+                actor.fetch_timelines().await;
             }
             Command::Paginate { room, done } => actor.paginate(room, done),
             Command::FetchSentEvent { room, row, done } => {
@@ -3837,8 +3867,9 @@ impl Actor {
         let flows: BTreeSet<&RoomId> = self.flow_rooms.values().map(AsRef::as_ref).collect();
         let open: Vec<OwnedRoomId> = self
             .timelines
-            .keys()
-            .filter_map(|room| self.keys.room_id(*room))
+            .iter()
+            .filter(|(_, open)| open.known)
+            .filter_map(|(room, _)| self.keys.room_id(*room))
             .collect();
         let mut rooms = flows.clone();
         rooms.extend(open.iter().map(|r| &**r));
@@ -4398,7 +4429,9 @@ impl Actor {
     /// learned whether the threads module is active for it: a window opens
     /// its rooms at start, before the server's versions are known, and those
     /// rooms would go on showing the replies of threads among the messages
-    /// (B612).
+    /// (B612). Their first screens are filled by the next
+    /// [`Self::fetch_timelines`], which the window asks for as it does
+    /// after opening one: a setting can bring this to every account at once.
     async fn follow_threads(&mut self) {
         let hides = self.threads.hide_threaded();
         let behind: Vec<(RoomKey, TimelineClaims)> = self
@@ -4421,20 +4454,44 @@ impl Actor {
     /// the new task's first diff is a reset of what the room's event cache
     /// holds: its last chunk once the cache has shrunk, which the SDK does
     /// on a background task and only with no subscriber left, else every
-    /// event it held. The fill reads the event-cache store and asks the
-    /// homeserver nothing (Q47, measured in `tests/actor_timelines.rs`).
+    /// event it held.
+    ///
+    /// It asks the homeserver nothing: the SDK's builder reads the store,
+    /// but for a room not known to be encrypted or not, whose state it
+    /// would ask for. Such a timeline is built by [`Self::fetch_timelines`],
+    /// which also asks for the first screen.
     async fn open_timeline(&mut self, room: RoomKey, claims: TimelineClaims) {
+        self.unbuilt.retain(|(waiting, _)| *waiting != room);
+        let encryption = self
+            .keys
+            .room_id(room)
+            .and_then(|id| self.client.get_room(&id))
+            .map(|room| room.encryption_state());
+        // One open with the same claims only sends its rows again.
+        let built = self.timelines.get(&room).is_some_and(|open| {
+            open.claims.same(&claims) && open.hides == self.threads.hide_threaded()
+        });
+        if !built && encryption.is_some_and(|state| state.is_unknown()) {
+            self.unbuilt.push((room, claims));
+        } else {
+            self.build_timeline(room, claims).await;
+        }
+    }
+
+    /// Opens `room`'s timeline as [`Self::open_timeline`] says, whatever
+    /// the SDK's builder asks for.
+    async fn build_timeline(&mut self, room: RoomKey, claims: TimelineClaims) {
         let hides = self.threads.hide_threaded();
         // A timeline closed before continues its generations.
         let mut generation = self.closed.get(&room).copied().unwrap_or(0);
-        let mut rebuilt = false;
+        let mut known = false;
         if let Some(open) = self.timelines.get(&room) {
             if open.claims.same(&claims) && open.hides == hides {
                 let _asked = open.resend.send(());
                 return;
             }
             generation = open.generation + 1;
-            rebuilt = true;
+            known = open.known;
             open.forward.abort();
             // Who types is not known again until the next change.
             open.typists.end();
@@ -4495,27 +4552,12 @@ impl Actor {
             fills: std::sync::Mutex::default(),
             carried: std::sync::Mutex::default(),
         };
+        if !known {
+            self.polls.watch().wait(&forward.room_id);
+        }
         let task = tokio::spawn(forward.run(items, stream, resends).in_current_span());
         let forward = task.abort_handle();
         self.tasks.push(task);
-        // Fill the first screen from the event cache or the server.
-        let _filled = timeline.paginate_backwards(FIRST_SCREEN).await;
-        // Sliding sync leaves out the members it has no reason to send, and
-        // a sender among them would show as a user ID. The SDK asks the
-        // homeserver for a room's members once, and the rows come again
-        // with the names, on a task of its own so the first screen is not
-        // held up. A rebuilt timeline finds them in the store.
-        if !rebuilt {
-            let named = Arc::downgrade(&timeline);
-            self.tasks.push(tokio::spawn(
-                async move {
-                    if let Some(timeline) = named.upgrade() {
-                        timeline.fetch_members().await;
-                    }
-                }
-                .in_current_span(),
-            ));
-        }
         self.closed.remove(&room);
         self.timelines.insert(
             room,
@@ -4527,19 +4569,66 @@ impl Actor {
                 generation,
                 forward,
                 typists,
+                known,
             },
         );
-        // A rebuilt timeline's room is subscribed already.
-        if !rebuilt {
-            self.subscribe_rooms().await;
+        if !self.unfilled.contains(&room) {
+            self.unfilled.push(room);
         }
     }
 
-    /// Closes `room`'s live timeline: its forwarding task ends, the room
-    /// leaves the room subscriptions, and its next opening builds its rows
-    /// under the next generation's keys. An answer to a page request in
-    /// flight still reaches the UI, which no longer waits for it.
-    async fn close_timeline(&mut self, room: RoomKey) {
+    /// [`Command::FetchTimelines`]: builds the timelines whose building
+    /// waited, asks for the polls that opened timelines showed, fills the
+    /// first screen of each timeline opened since the last call, from the
+    /// event cache or the homeserver, has the room subscriptions follow, and
+    /// asks for the members of the rooms among them that are new. The fill
+    /// of a timeline built again reads the event-cache store and asks the
+    /// homeserver nothing where the store holds the rows (Q47, measured in
+    /// `tests/actor_timelines.rs`).
+    async fn fetch_timelines(&mut self) {
+        for (room, claims) in std::mem::take(&mut self.unbuilt) {
+            self.build_timeline(room, claims).await;
+        }
+        self.polls.watch().release();
+        let mut new = Vec::new();
+        for room in std::mem::take(&mut self.unfilled) {
+            let Some(open) = self.timelines.get_mut(&room) else {
+                continue;
+            };
+            let timeline = Arc::clone(&open.timeline);
+            if !std::mem::replace(&mut open.known, true) {
+                new.push(Arc::downgrade(&timeline));
+            }
+            let _filled = timeline.paginate_backwards(FIRST_SCREEN).await;
+        }
+        // The SDK takes the members of a room that is newly subscribed to
+        // for missing, so they are asked for after it.
+        self.subscribe_rooms().await;
+        // Sliding sync leaves out the members it has no reason to send, and
+        // a sender among them would show as a user ID. The SDK asks the
+        // homeserver for a room's members once, and the rows come again with
+        // the names, on a task of its own so nothing is held up. A rebuilt
+        // timeline finds them in the store.
+        for named in new {
+            self.tasks.push(tokio::spawn(
+                async move {
+                    if let Some(timeline) = named.upgrade() {
+                        timeline.fetch_members().await;
+                    }
+                }
+                .in_current_span(),
+            ));
+        }
+    }
+
+    /// Closes `room`'s live timeline: its forwarding task ends, and its next
+    /// opening builds its rows under the next generation's keys. An answer
+    /// to a page request in flight still reaches the UI, which no longer
+    /// waits for it. The room leaves the room subscriptions when they are
+    /// next set, since setting them starts the sync request anew.
+    fn close_timeline(&mut self, room: RoomKey) {
+        self.unbuilt.retain(|(waiting, _)| *waiting != room);
+        self.unfilled.retain(|waiting| *waiting != room);
         let Some(open) = self.timelines.remove(&room) else {
             return;
         };
@@ -4548,7 +4637,6 @@ impl Actor {
         let generation = open.generation + 1;
         self.closed.insert(room, generation);
         tracing::info!(name: log_events::ACCOUNT_TIMELINE_CLOSED, generation);
-        self.subscribe_rooms().await;
     }
 
     /// Loads one page of older rows of `room`'s open timeline on a task of

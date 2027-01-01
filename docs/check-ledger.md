@@ -6502,3 +6502,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `opening_and_closing_ask_nothing_until_told_to_fetch` counts a page too many, real bug
+
+- **Check**: `kyubi-matrix`'s tests, all at once in a cloud container.
+- **Change under test**: rooms open without asking (B472), merged with
+  the features landed since.
+- **What failed**: after a second `FetchTimelines`, which is to ask for
+  nothing, the homeserver had one more request for older messages. Alone
+  the test passed eight times of eight; with 16 at once it failed 34
+  times of 48.
+- **Cause**: not the command: the timeline had filled itself again.
+- **Bug**: B687, older than the change.
+- **Follow-up**: the test counts the lists given again, and allows one
+  request for each. It passed 64 times with 16 at once.
+- **Model**: `claude-opus-5-6`, in Claude Code.

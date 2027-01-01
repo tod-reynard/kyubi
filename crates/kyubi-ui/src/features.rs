@@ -302,6 +302,9 @@ pub struct FeatureState {
     /// The timelines asked to be built again since the workspace last took
     /// them ([`Self::take_rebuilt`]), by (account index, room).
     rebuilt: Vec<(usize, RoomKey)>,
+    /// The accounts with open timelines whose account-level resolution
+    /// changed since the workspace last took them ([`Self::take_moved`]).
+    moved: Vec<usize>,
 }
 
 fn modules(cx: &App) -> Option<Rc<Modules>> {
@@ -447,8 +450,10 @@ impl FeatureState {
     /// the room, and to watch the room's facts, for the types the modules'
     /// room predicates ask about. A room whose facts have not arrived has
     /// no active module yet; its timeline is opened again when they make
-    /// one active.
-    pub fn open_timeline(
+    /// one active. The rows are those of the account's store: the caller
+    /// has the workspace's queue say when the homeserver is asked
+    /// (`workspace/page_turns.rs`).
+    pub(crate) fn open_timeline(
         &mut self,
         index: usize,
         handle: &Arc<dyn AccountHandle>,
@@ -500,6 +505,14 @@ impl FeatureState {
         std::mem::take(&mut self.rebuilt)
     }
 
+    /// The accounts whose modules came or went for the whole account since
+    /// the last call, of those with an open timeline. The actor may have
+    /// built these again (`ThreadCommand::HideThreaded`), and is to be told
+    /// when to fill them (`Command::FetchTimelines`).
+    pub fn take_moved(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.moved)
+    }
+
     /// Drops the rooms no panel shows any more: `shown` lists the (account
     /// index, room) of every open panel that shows a room (timeline, thread
     /// and thread-list panels), and `handle` gives an account's handle by
@@ -512,12 +525,16 @@ impl FeatureState {
     /// opened. A dropped room's facts, room-scope settings, resolutions and
     /// claim set are forgotten, also for an account whose handle is gone,
     /// so nothing evaluates it again; opening it again starts over.
+    ///
+    /// Answers the accounts that had a timeline closed, whose room
+    /// subscriptions are to follow (`Command::FetchTimelines`).
     pub fn keep_rooms(
         &mut self,
         shown: &[(usize, RoomKey)],
         handle: &dyn Fn(usize) -> Option<Arc<dyn AccountHandle>>,
         cx: &mut App,
-    ) {
+    ) -> Vec<usize> {
+        let mut closed = Vec::new();
         let modules = modules(cx);
         let shown: Vec<ShownRoom> = shown
             .iter()
@@ -556,12 +573,16 @@ impl FeatureState {
                 }
                 // A room with a claim set had its live timeline opened
                 // through `open_timeline`: the actor closes it, and the
-                // room's subscription with it.
+                // room's subscription with it once it is told to fetch.
                 if drop.close {
                     let _sent = handle.command(Command::CloseTimeline { room });
+                    if closed.last() != Some(&index) {
+                        closed.push(index);
+                    }
                 }
             }
         }
+        closed
     }
 
     /// Every module's line in the Features view for account `index`, in
@@ -914,6 +935,9 @@ impl FeatureState {
                 && let Some(hooks) = entry.module.account_hooks()
             {
                 hooks.on_gate_changed(handle.as_ref(), None, *resolution, cx);
+                if !self.gate(index).claims.is_empty() && self.moved.last() != Some(&index) {
+                    self.moved.push(index);
+                }
             }
         }
         self.maybe_ready(index, handle, state, cx);

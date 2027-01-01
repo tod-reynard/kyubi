@@ -943,6 +943,18 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] A list given again is not a list cut short (B687, EF-10;
+      [verification.md §30](docs/verification.md#30-timeline-filter)).
+      `refills_first_screen` answers yes for every reset, also for the
+      one eyeball-im gives a reader that fell behind, which holds every
+      row, and the account asks its homeserver for a page nobody needs.
+      The rule needs how many rows are left: a list replaced by one that
+      still fills the first screen asks for nothing, and one cut below
+      it is filled again, whichever diff said so. Done when EF-10 says
+      so, audited and proved, `Forward` passes the number, and
+      `opening_and_closing_ask_nothing_until_told_to_fetch` counts pages
+      with no allowance.
+
 - [ ] The independent mutation pass over the components proved since
   2026-12-17 ([D84](docs/architecture.md#decision-records)). One item
   since 2026-12-23 in place of one for each component. Each component
@@ -1688,20 +1700,20 @@ What M6 built is under Done. What is left of the rules in
       audited, proved and called, and a hidden panel asks for
       nothing.
 
-- [ ] **Requests of a workspace that pass no queue of turns.** The first
-      screen of a timeline is loaded by its actor as the timeline opens,
-      so a layout opened with rooms of two accounts asks both
-      homeservers in one instant where the cache holds no rows (B472).
-      More threads in a thread list and the context of an event loaded
-      again go at once too. D332 names the pages after the first alone.
-      The catch: the SDK reads the cache and asks the homeserver in one
-      call, so an open that waits for its turn also holds back rows that
-      are here already, up to five seconds for each account ahead.
-      Outcome: what one user action makes several accounts of a
-      workspace ask for takes turns in `kyubi-ui`'s `page_turns.rs`, the
-      opening of timelines first. Done when a view test opens a saved
-      layout of two accounts and their opens go a gap apart, the one the
-      user looks at first, and B472 names the fix.
+- [ ] **Requests of a workspace that pass no queue of turns.** What the
+      timelines of a layout need takes turns since 2026-12-23 (B472,
+      B681, [D333](docs/architecture.md#decision-records)). A layout's
+      other panels still ask as they open, those of two accounts in one
+      instant: thread panels, thread lists, member lists and member
+      sidebars, message panels and space browsers. So do more threads in
+      a thread list and the context of a message loaded again. Avatars
+      and previews that are not here wait up to a second of their own
+      (`SPREAD_MS`), less than the least gap. The catch: a thread is
+      written in before its timeline is open only with an error, so its
+      opening has to be split as D333 split a room's. Outcome: they take
+      turns in `kyubi-ui`'s `page_turns.rs` as well. Done when
+      `timeline_turns_tests` opens a saved layout with each of these
+      panels for two accounts and their requests go a gap apart.
 
 - [ ] **The event panel passes its rows to `NewerWatch::step` (TL-20).**
       When the event panel calls the newer watch (nothing does yet), it

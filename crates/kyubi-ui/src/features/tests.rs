@@ -1954,7 +1954,8 @@ fn carry_out(
     let event = match step {
         RoomStep::Show => return state.open_timeline(0, &handles[0], room, cx),
         RoomStep::Hide => {
-            return state.keep_rooms(others, &|index| handles.get(index).cloned(), cx);
+            state.keep_rooms(others, &|index| handles.get(index).cloned(), cx);
+            return;
         }
         RoomStep::Facts(power) => AccountEvent::RoomFacts {
             room,

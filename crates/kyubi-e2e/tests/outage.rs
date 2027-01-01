@@ -487,6 +487,7 @@ async fn a_failed_poll_is_asked_for_again_after_an_outage() {
             room,
             claims: kyubi_matrix::account::filter::TimelineClaims::none(),
         },
+        Command::FetchTimelines,
         Command::Polls(PollCommand::Room { room, active: true }),
     ] {
         account.handle.command(command).expect("the actor runs");

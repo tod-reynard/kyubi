@@ -183,6 +183,10 @@ async fn kyubi_accepts_an_invitation_and_leaves_the_room() {
             claims: TimelineClaims::none(),
         })
         .expect("the actor takes commands");
+    kyubi
+        .handle
+        .command(Command::FetchTimelines)
+        .expect("the actor takes commands");
     let (done, page) = page_reply();
     kyubi
         .handle

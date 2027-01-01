@@ -481,7 +481,7 @@ impl Workspace {
                         let space = kind == NewRoomKind::Space;
                         let arriving = Arriving::new(account, room, space);
                         if this.create_done(id, arriving, window, cx) && !space {
-                            this.open_room(account, room, OpenKind::Target, window, cx);
+                            this.open_room_later(account, room, OpenKind::Target, window, cx);
                         }
                     }
                     Some(Err(error)) => this.create_failed(id, Problem::Create(error)),
@@ -529,7 +529,7 @@ impl Workspace {
                     Some(Ok(LinkTarget::Room { room, event })) => {
                         let arriving = Arriving::new(account, room, false);
                         if this.create_done(id, arriving, window, cx) {
-                            this.open_room(account, room, OpenKind::Target, window, cx);
+                            this.open_room_later(account, room, OpenKind::Target, window, cx);
                             this.go_to_linked(account, room, event, window, cx);
                         }
                     }

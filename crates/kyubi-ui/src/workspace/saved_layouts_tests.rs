@@ -39,6 +39,9 @@ pub(super) struct Rooms {
     /// Whether it keeps a question for the names of rooms, to be answered
     /// with [`Rooms::name`].
     pub(super) slow: AtomicBool,
+    /// Whether it keeps a question for the rooms of names, to be answered
+    /// with [`Rooms::answer_find`].
+    pub(super) seeks: AtomicBool,
     /// What it was asked and has not answered.
     held: Mutex<Vec<Command>>,
 }
@@ -49,6 +52,7 @@ impl Rooms {
             acct,
             left: Mutex::default(),
             slow: AtomicBool::new(false),
+            seeks: AtomicBool::new(false),
             held: Mutex::default(),
         })
     }
@@ -71,6 +75,13 @@ impl Rooms {
         self.take(name).is_some_and(|ask| self.command(ask).is_ok())
     }
 
+    /// Answers a question for the rooms of names that it kept.
+    pub(super) fn answer_find(&self) -> bool {
+        self.seeks.store(false, Ordering::Relaxed);
+        let find = |c: &Command| matches!(c, Command::Saved(SavedCommand::Find { .. }));
+        self.take(find).is_some_and(|ask| self.command(ask).is_ok())
+    }
+
     fn find(&self, id: &SavedId) -> Option<RoomKey> {
         let number = id.as_str().strip_prefix('!')?.strip_suffix(":hs.test")?;
         let number = number.parse().ok()?;
@@ -87,6 +98,9 @@ impl AccountHandle for Rooms {
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         match command {
             Command::Saved(SavedCommand::Name { .. }) if self.slow.load(Ordering::Relaxed) => {
+                self.hold(command);
+            }
+            Command::Saved(SavedCommand::Find { .. }) if self.seeks.load(Ordering::Relaxed) => {
                 self.hold(command);
             }
             Command::Saved(SavedCommand::Find {

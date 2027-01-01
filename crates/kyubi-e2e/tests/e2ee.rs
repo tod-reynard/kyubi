@@ -426,6 +426,9 @@ impl Account {
                 claims: kyubi_matrix::account::filter::TimelineClaims::none(),
             })
             .expect("the actor takes commands");
+        self.handle
+            .command(Command::FetchTimelines)
+            .expect("the actor takes commands");
     }
 
     async fn send(&mut self, room: RoomKey, body: &str) {

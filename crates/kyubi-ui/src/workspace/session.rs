@@ -61,6 +61,7 @@ use kyubi_matrix::storage::DEFAULT_PROFILE;
 use tokio::sync::oneshot;
 
 use super::layouts::{Preset, TimelineState};
+use super::page_turns::AskedBy;
 use super::saved_layouts::{Load, Previous};
 use super::session_file::{
     self, Contexts, Extra, GeometryFile, Id, Loaded, NavFile, NodeFile, PanelFile, PanelPath,
@@ -149,7 +150,7 @@ pub(super) struct SessionUi {
     pub(super) keeping: Option<HashSet<u64>>,
     /// The accounts asked which rooms they still have, whose answer has
     /// not come.
-    asking: HashSet<usize>,
+    pub(super) asking: HashSet<usize>,
     /// The folds a restore read for each account here, by room ID, until
     /// the account answers which of them it still has (D118); a save
     /// writes them back as read until then.
@@ -1877,7 +1878,7 @@ impl Workspace {
                 })
                 .collect();
             for panel in panels {
-                self.revive(panel, cx);
+                self.revive(panel, AskedBy::Later, cx);
                 if let Some((list, account, room)) = sidebar {
                     self.show_sidebar(panel.raw(), list, account, room, cx);
                 }
