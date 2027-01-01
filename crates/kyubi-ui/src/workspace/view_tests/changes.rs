@@ -125,7 +125,11 @@ fn changes(
         .collect()
 }
 
-fn selected(workspace: &Entity<Workspace>, panel: u64, cx: &mut VisualTestContext) -> Option<u64> {
+pub(super) fn selected(
+    workspace: &Entity<Workspace>,
+    panel: u64,
+    cx: &mut VisualTestContext,
+) -> Option<u64> {
     cx.update(|_, cx| {
         let ui = workspace.read(cx).timeline_ui.get(&panel)?;
         ui.selected.map(|key| key.0)
@@ -314,7 +318,7 @@ fn older_changes_take_the_selection_along(cx: &mut TestAppContext) {
 
 /// The settings of the room as its actor gives them, `None` for those of
 /// the account.
-fn set(
+pub(super) fn set(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     values: Vec<(&str, serde_json::Value)>,
@@ -504,7 +508,7 @@ fn an_event_panel_shows_changes(cx: &mut TestAppContext) {
 }
 
 /// The message `key` by `user`, which `by` deleted.
-fn deleted(key: u64, user: u64, by: &Deleter<u64>, reason: Option<&str>) -> TimelineRow {
+pub(super) fn deleted(key: u64, user: u64, by: &Deleter<u64>, reason: Option<&str>) -> TimelineRow {
     let by = match by {
         Deleter::Author => Deleter::Author,
         Deleter::Other(by) => {
@@ -526,7 +530,7 @@ fn deleted(key: u64, user: u64, by: &Deleter<u64>, reason: Option<&str>) -> Time
 }
 
 /// Who wrote what is the account's own here.
-const ME: u64 = 9;
+pub(super) const ME: u64 = 9;
 
 /// A message, one of the account's own that a moderator deleted, two that
 /// others deleted themselves, a message, and one the account deleted.

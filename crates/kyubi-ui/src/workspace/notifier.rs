@@ -209,6 +209,7 @@ impl Notifier {
                 room: RoomKey(notification.opens.room),
                 event: facts.event,
                 root: facts.root,
+                deleted: false,
             },
         );
         self.latest = Some(number);
@@ -266,6 +267,7 @@ impl Notifier {
             room,
             event,
             root: None,
+            deleted: false,
         };
         self.opens.insert(number, target);
         self.requests.insert(number);
