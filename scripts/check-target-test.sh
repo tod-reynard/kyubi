@@ -40,6 +40,8 @@ unset KYUBI_CHECK_TARGET CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR
 # its printed diagnostics.
 export CARGO_BUILD_WARNINGS=warn
 export CARGO_TERM_COLOR=never
+# No privacy guard in a repository for a moment (scripts/cloud.sh).
+export GIT_TEMPLATE_DIR=
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

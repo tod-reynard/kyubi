@@ -39,6 +39,7 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `tor/clippy.toml`, `deny.toml`, `.cargo/config.toml` | The pinned toolchain (D1), formatter, lint, supply-chain and Cargo settings ([implementation/rust.md](implementation/rust.md)) |
 | `lint-canary/` | A crate outside both workspaces that clippy must reject (Q54) |
 | `fuzz/` | The fuzz targets, a third workspace on the nightly toolchain (`just fuzz`) |
+| `scripts/cloud.sh` | Makes a Claude cloud machine ready to build kyubi, and puts the privacy guard there (D1147) |
 | `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
 | `scripts/make-small-mark.py` | Draws the nine-stroke mark (D129): `docs/design/brand/kyubi-icon-mono.svg`, its bundled copy `crates/kyubi-ui/assets/icons/kamon.svg`, and the small application icon `kyubi-icon-small.svg`; run it with `python3` when its parameters change, then render `kyubi-icon-small.png` (1024 px) and make the `.ico` again |
 | `scripts/build-network-tables.py` | Makes `crates/kyubi-matrix/assets/networks/`, the tables of countries and networks in which the privacy dashboard looks addresses up (D980): downloads the databases, checks them against their project's checksums, packs them and writes `sources.toml` with the day; run it with `uv run scripts/build-network-tables.py` before a release |

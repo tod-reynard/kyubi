@@ -270,6 +270,13 @@ local builds: no `cargo build`, `check`, `clippy` or `nextest`, no
 Verus, no `just check`, `ci`, `clippy`, `test`, `verify` or `e2e`. What
 builds nothing runs here: `just fmt`, `just lint`, the scripts.
 
+**A Claude cloud thread has its own machine** (`CLAUDE_CODE_REMOTE` is
+`true`, [D1147](docs/architecture.md#decision-records)). First run
+`bash scripts/cloud.sh`, for the tools and the privacy guard. Then
+compile and test there, not on CI, one crate at a time
+([how](docs/testing-and-automation.md#cloud-threads)). Push after each
+step: an idle machine may be deleted.
+
 **Before every commit**, run `just fmt`, then `just lint`. That is the
 whole local gate.
 
@@ -277,27 +284,21 @@ whole local gate.
 checked: `git push -u origin HEAD`. `check.yml` type-checks and lints
 the workspaces you changed, on Linux, and runs Verus on the verified
 crates you changed. It gates nothing: carry on, and read the result when
-it comes or before you build more on the same code. Batch your edits,
-since each push cancels the run before it.
+it comes or before you build more on the same code.
 
 **Anything else that compiles** runs on demand, on Linux or Windows,
 against a pushed branch
 ([how](docs/testing-and-automation.md#anything-else-on-ci)): one test, a
-Verus run on one module, a scripted `kyubi-ctl` session, screenshots.
+Verus run on one module, a scripted `kyubi-ctl` session, a build for a
+live session here (`just ctl-fetch`), screenshots.
 
 ```sh
 just gh workflow run on-ci.yml --ref <branch> -f os=linux -f setup=gui -f run='<command>'
 ```
 
-For a live session on this machine, build with `-f setup=automation` and
-`-f os=` naming this machine's system, then `just ctl-fetch`. A
-temporary workflow on your branch may do what is missing; leave it out
-of what lands.
-
 **Use `just gh`, never plain `gh`.** It names this clone's `origin`. In
-a fork's clone plain `gh` may read and start the runs of the repository
-it was forked from. Everything here happens in `origin`; a fork offers
-its work upstream by pull request.
+a fork's clone plain `gh` may act on the repository it was forked from.
+A fork offers its work upstream by pull request.
 
 **Landing a finished feature on `origin/master`.**
 
@@ -309,8 +310,7 @@ its work upstream by pull request.
    feature and keeps every `Co-Authored-By` trailer. Run
    `just land -F <file>` in the background. It asks for a landing
    (`land/<branch>`), makes one commit of your branch on the latest
-   `origin/master`, has CI check it on `ci/landing` (until 4 January
-   2027 in one run with the other features that wait), updates local
+   `origin/master`, has CI check it on `ci/landing`, updates local
    `master` first, and then pushes it to `origin/master`
    ([D93, D103, D220](docs/architecture.md#decision-records)). A Verus
    feature lands its frozen spec first (D71): add

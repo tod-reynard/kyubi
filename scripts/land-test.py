@@ -39,6 +39,9 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+# A cloud machine has git put the privacy guard in every new repository
+# (scripts/cloud.sh); these are for a moment and commit much.
+os.environ["GIT_TEMPLATE_DIR"] = ""
 
 import attention  # noqa: E402
 import land  # noqa: E402

@@ -20213,6 +20213,27 @@ light text on a dark ground, was harder to read than the mentions'.
 - **Counts of something else**, the running tasks and the log's
   warnings, stay as quiet as they were, in the theme's `unread_badge`.
 
+### D1147. A Claude cloud thread builds and tests on its own machine (accepted)
+
+2027-01-01, the owner's choice. D93 has agents compile on CI because the
+developer's own machine could not carry several builds at once. A cloud
+thread has a machine of its own, and was sent to CI all the same: each
+answer came from a machine that began with nothing. This amends D93 for
+such threads alone.
+
+- **It compiles, checks and tests there**, one crate's tests at a time,
+  and uses CI for Windows, macOS and the landing
+  ([how](testing-and-automation.md#cloud-threads)).
+- **Nothing compiles on the user's machine** still, and a landing is
+  checked as before.
+- **`scripts/cloud.sh` comes first**, for the tools, each by its digest,
+  and for the privacy guard. The threads of a Claude project don't run
+  the repository's hooks, so D1142's guard was missing there until the
+  first `just lint`, and a thread could push a commit before that. The
+  environment's setup script can have git put the guard in every clone.
+- **What it can't do**: the machine is Linux with about 4 cores, 16 GB
+  of memory and 30 GB of disk, and may be deleted when idle.
+
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
 2026-12-25, for the third part of the privacy dashboard

@@ -45,6 +45,9 @@ sys.dont_write_bytecode = True
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+# A cloud machine has git put the privacy guard in every new repository
+# (scripts/cloud.sh); these are for a moment.
+os.environ["GIT_TEMPLATE_DIR"] = ""
 NO_CARGO = str(ROOT / "no-such-cargo")
 
 spec = importlib.util.spec_from_file_location("check_plan", HERE / "check-plan.py")

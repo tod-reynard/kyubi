@@ -95,6 +95,7 @@ inference or a search snippet say so.
   - [Planned just recipes](#planned-just-recipes)
   - [CI matrix](#ci-matrix)
   - [CI while you work](#ci-while-you-work)
+  - [Cloud threads](#cloud-threads)
   - [Anything else on CI](#anything-else-on-ci)
   - [CI as the gate](#ci-as-the-gate)
   - [CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)
@@ -3903,6 +3904,76 @@ dependencies' cache on a fresh machine each time, so kyubi's own crates
 are checked whole; with 30 s for all of them, keeping their incremental
 state between runs was judged not worth its download.
 
+### Cloud threads
+
+**Decided** ([D1147](architecture.md#decision-records), 2027-01-01). A
+Claude cloud session or a thread of a Claude project has a Linux machine
+to itself, which keeps its files while the thread is used. It compiles,
+checks and tests there, since a build that continues the last one takes
+a fraction of what a fresh CI machine needs, and CI is left for what
+that machine can't do: Windows, macOS and the landing.
+
+**Once, by the user**, in the cloud environment that the project uses
+([Claude's documentation](https://code.claude.com/docs/en/cloud-environments),
+read on 2027-01-01): this setup script, with the repository's own
+address, network access at *Limited* with package managers or wider, and
+the variables `BASH_DEFAULT_TIMEOUT_MS=600000` and
+`BASH_MAX_TIMEOUT_MS=3600000`, without which a command ends after two
+minutes and no command may ask for more than ten.
+
+```sh
+#!/bin/bash
+git clone -q --depth 1 <address> /opt/kyubi-seed && bash /opt/kyubi-seed/scripts/cloud.sh setup || true
+```
+
+Claude keeps the machine as the script leaves it and starts later
+threads from it for about two days, if the script is done within five
+minutes. It installs tools and downloads the crates' sources, and
+compiles nothing.
+
+**In every thread**, before anything else: `bash scripts/cloud.sh`. It
+installs what is missing, so it works without the setup script too, puts
+the privacy guard ([D1142](architecture.md#decision-records)) in place
+and ends with an error if it can't. A project's threads don't run the
+hooks of `.claude/settings.json`, so nothing else would do it before the
+first `just lint`.
+
+**Then**:
+
+- `cargo check --workspace --all-targets --all-features --locked` after
+  an edit, always with these words: another choice of crates or features
+  builds its libraries anew. `just check`, for clippy and Verus on what
+  the branch changed, once before a landing.
+- `cargo nextest run -p <crate> --locked -E 'test(<name>)'` for the
+  tests of what changed, and the whole crate's before landing. One crate
+  at a time: with 16 GB the system ended the interface's tests while
+  another crate's ran beside them (check ledger, 2026-12-26).
+- A build or test that may take longer than the command may, in the
+  background, with its output in a file.
+- `just sweep` when the disk, of 30 GB, runs low.
+- `git push -u origin HEAD` after every step. The machine pauses when
+  nobody uses it for some minutes, and may be deleted later with
+  everything that was not pushed. Claude doesn't say when.
+
+**Measured** on 2027-01-01 in a container of Ubuntu 24.04 with 4 cores
+and 16 GB on GitHub (runs 53180474422 and 53185799534), not on a machine
+of Claude's:
+
+| What | From nothing | After an edit |
+|---|---|---|
+| `cloud.sh setup` | 15 to 18 s | 1 s |
+| `cargo check` of the workspace | 4 min | 14 s in `kyubi-ui`, 20 s in `kyubi-matrix` |
+| one test of `kyubi-ui`, built and run | 6 min 30 s | 32 s |
+| all 3,086 tests of `kyubi-ui` | | 10 min 30 s |
+| one test of `kyubi-matrix`, built and run | 3 min 30 s | 24 s |
+| one module of `kyubi-core` under Verus | 3 min 40 s | not measured |
+
+The libraries of the checks take 3.9 GB, those and the build of
+`kyubi-ui`'s tests 13 GB, `kyubi-matrix`'s as well 18 GB, and
+`just check` 3 GB more, without debug information, which `cloud.sh`
+turns off there. With it everything together came to 31 GB, the app's
+debug build included.
+
 ### Anything else on CI
 
 `on-ci.yml` runs one bash command on a CI machine, against a pushed
@@ -3926,9 +3997,10 @@ just gh workflow run on-ci.yml --ref <branch> -f os=windows -f setup=automation 
 build) or `automation`. Files the command writes to `out/` are uploaded.
 The name of the run, in `just gh run list`, holds the command.
 `just gh run watch <id> --exit-status` waits for it, and
-`just gh run download <id> -n out` fetches the files. GitHub runs at
-most 20 jobs at once for a free account, and a full CI run is 16 of
-them, so do not start many together.
+`just gh run download <id> -n out` fetches the files. A temporary
+workflow on the branch may do what is missing; leave it out of what
+lands. GitHub runs at most 20 jobs at once for a free account, and a
+full CI run is 16 of them, so do not start many together.
 
 ### CI as the gate
 
