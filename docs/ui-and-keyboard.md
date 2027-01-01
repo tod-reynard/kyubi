@@ -7223,6 +7223,12 @@ homeserver did not send the content before, a sentence says so and the
 content as it is now is listed. The whole event is one step further, in
 "View source" (`g s`).
 
+**In a room with encrypted state** (D1090) a change that came encrypted
+has the same line and the same differences
+([D1098](architecture.md#decision-records), since 2027-01-01). Without
+its key the line says "Mei changed the name; it is encrypted, and can’t
+be read here", until the key comes.
+
 **With the mouse** the line's right-click menu has "Show each change" or
 "Fold into one line", "Show what changed", "Copy link", "View source",
 "Show who did it" and, for somebody else's, "Report". **With the keys**

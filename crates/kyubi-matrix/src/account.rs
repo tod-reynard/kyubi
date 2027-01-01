@@ -112,6 +112,7 @@ pub mod room_settings;
 pub mod rows;
 mod runtime;
 pub mod saved;
+mod sealed_changes;
 pub mod search;
 pub mod send_as;
 pub mod services;
