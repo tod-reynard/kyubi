@@ -219,6 +219,7 @@ pub(super) fn paint_map(
         let frame = Frame::new(ws, bounds, window);
         window.paint_layer(|window| frame.hulls(window));
         frame.memberships(window, cx);
+        window.paint_layer(|window| frame.between_people(window, cx));
         window.paint_layer(|window| frame.hierarchy(window));
         window.paint_layer(|window| frame.signals(window));
         let mut letters = Vec::new();
@@ -493,6 +494,33 @@ impl<'a> Frame<'a> {
                 }
             }
         });
+    }
+
+    /// Lines between two people, wider for more messages.
+    fn between_people(&self, window: &mut Window, cx: &App) {
+        for line in &self.nm.lines_between {
+            let [Some(from), Some(to)] = line.ends.map(|end| self.nm.sim.index_of(end)) else {
+                continue;
+            };
+            let (a, b) = (self.spots[from], self.spots[to]);
+            if !seg_visible(a.0, a.1, b.0, b.1, self.width, self.height) {
+                continue;
+            }
+            let focused = self.focus.is_some_and(|focus| focus == from || focus == to);
+            let alpha = match (focused, self.focus.is_some(), self.t.high_contrast) {
+                (true, _, true) => 1.0,
+                (true, _, false) => 0.85,
+                (false, true, _) => 0.14,
+                (false, false, true) => 0.8,
+                (false, false, false) => 0.5,
+            };
+            // Ten times as many messages are half a pixel more.
+            #[expect(clippy::cast_precision_loss, reason = "a line's width")]
+            let width = 1.2 + 0.5 * (line.weight as f32).max(1.0).log10().min(4.0);
+            let colour = self.t.text_muted.opacity(alpha);
+            self.ink
+                .line(self.at(a), self.at(b), width, colour, window, cx);
+        }
     }
 
     /// Arcs from spaces to what is in them, dashed where only the space says

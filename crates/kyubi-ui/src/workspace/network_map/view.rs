@@ -75,6 +75,8 @@ impl Workspace {
         let empty_notice = nm.graph.nodes.is_empty().then(|| {
             let msg = if self.live_accounts().is_empty() {
                 "No accounts connected in this profile yet"
+            } else if nm.choice.narrows() {
+                "Nothing of what the map is narrowed to is known here"
             } else if nm.account_filter.is_some() {
                 "No locally synced rooms match this account filter"
             } else {
@@ -117,7 +119,19 @@ impl Workspace {
             .bg(t.surface)
             .child(self.render_network_canvas(p, cx))
             .children(empty_notice)
-            .child(self.render_network_hud_stats(p))
+            .child(
+                div()
+                    .absolute()
+                    .top(scaled(10.))
+                    .left(scaled(10.))
+                    .max_w(gpui::relative(0.6))
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(scaled(6.))
+                    .child(self.render_network_hud_stats(p))
+                    .children(self.render_map_filter(p, &base)),
+            )
             .children(controls_popover)
             .child(self.render_network_hud_legend(p, &base))
             .child(self.render_network_hud_zoom(p, &base));
@@ -371,7 +385,7 @@ impl Workspace {
             .child(title)
         });
 
-        let [limits, forces] = self.render_map_numbers(p, base, cx);
+        let [filter, limits, forces] = self.render_map_numbers(p, base, cx);
 
         let body = div()
             .id(SharedString::from(format!("network-map-{p}-controls-body")))
@@ -407,6 +421,7 @@ impl Workspace {
                     )
                     .child(self.nm_segment_track().w_full().children(label_segments)),
             )
+            .child(self.render_map_directs(p, base))
             .child(
                 div()
                     .flex()
@@ -474,6 +489,8 @@ impl Workspace {
                     ),
             )
             .child(div().w_full().border_t(OUTLINE).border_color(t.divider))
+            .child(filter)
+            .child(div().w_full().border_t(OUTLINE).border_color(t.divider))
             .child(limits)
             .child(div().w_full().border_t(OUTLINE).border_color(t.divider))
             .child(forces)
@@ -537,9 +554,6 @@ impl Workspace {
             .id(SharedString::from(format!("network-map-{p}-stats")))
             .role(Role::Status)
             .aria_label(summary.clone())
-            .absolute()
-            .top(scaled(10.))
-            .left(scaled(10.))
             .occlude()
             .px(scaled(10.))
             .py(spaced(5.))
@@ -716,6 +730,11 @@ impl Workspace {
                     "Listed in space (non-canonical)",
                 ))
                 .child(swatch_row(
+                    div().w(scaled(14.)).h(px(2.0)).bg(t.text_muted),
+                    "Straight line",
+                    "Direct chat of two people",
+                ))
+                .child(swatch_row(
                     div().size(scaled(6.)).rounded(PILL).bg(t.link),
                     "Corner dot",
                     "Room seen by 2+ accounts",
@@ -881,6 +900,10 @@ impl Workspace {
                 &format!("{} / {}", snap.members_synced_rooms, snap.members_total_rooms),
             ))
             .child(self.inspector_kv("Active people", &people_val))
+            .when(!self.network_map.lines_between.is_empty(), |d| {
+                let lines = self.network_map.lines_between.len();
+                d.child(self.inspector_kv("Direct chats", &lines.to_string()))
+            })
             .child(self.inspector_kv("Canonical links", &snap.canonical_edges.to_string()))
             .child(self.inspector_kv("Listed links", &snap.listed_edges.to_string()))
             .child(
@@ -1083,7 +1106,7 @@ impl Workspace {
         let chooser = nm
             .choosing_account
             .as_ref()
-            .filter(|(rid, _)| node.kind == NodeKind::Room && *rid == node.id)
+            .filter(|(id, _)| *id == node.id)
             .map(|(_, choices)| {
                 let buttons = choices.iter().enumerate().map(|(i, &acct_idx)| {
                     let display = self.account_name(acct_idx, Reader::Eye);
@@ -1139,16 +1162,21 @@ impl Workspace {
                     )
             });
 
-        let open_action = (node.kind == NodeKind::Room && chooser.is_none()).then(|| {
+        let opens = match node.kind {
+            NodeKind::Room => Some("Open room"),
+            NodeKind::Person if !self.rooms_to_open(nr).is_empty() => Some("Open direct chat"),
+            _ => None,
+        };
+        let open_action = opens.filter(|_| chooser.is_none()).map(|title| {
             self.nm_toolbar_button(
                 p,
                 format!("{base}.inspector.open"),
-                "Open selected room".to_owned(),
+                title.to_owned(),
                 true,
                 Box::new(OpenSelected),
             )
             .justify_center()
-            .child("Open room")
+            .child(title)
         });
 
         // Accounts observing this node.
@@ -1363,6 +1391,24 @@ impl Workspace {
             }
             NodeKind::Space => None,
         };
+        let partners = self.direct_partners(nr);
+        let partners_section = (!partners.is_empty()).then(|| {
+            let rows = partners.iter().take(16).enumerate().map(|(i, (who, _))| {
+                self.inspector_link_row(
+                    p,
+                    format!("{base}.inspector.direct.{i}"),
+                    *who,
+                    "direct chat",
+                    false,
+                )
+            });
+            div()
+                .flex()
+                .flex_col()
+                .gap(scaled(3.))
+                .child(self.inspector_section_title("Direct chats"))
+                .children(rows)
+        });
 
         div()
             .id(SharedString::from(format!("network-map-{p}-selected")))
@@ -1374,10 +1420,12 @@ impl Workspace {
             .children(metrics)
             .children(chooser)
             .children(open_action)
+            .child(self.render_map_filter_offers(p, base, nr))
             .children(seen_by)
             .children(parents_section)
             .children(children_section)
             .children(connected_section)
+            .children(partners_section)
     }
 
     pub(super) fn controls_section_title(&self, title: &'static str) -> Div {
@@ -1506,7 +1554,7 @@ impl Workspace {
     }
 
     /// Sunken track holding mutually-exclusive segmented options.
-    fn nm_segment_track(&self) -> Div {
+    pub(super) fn nm_segment_track(&self) -> Div {
         let t = &self.tokens;
         div()
             .p(scaled(2.))
@@ -1522,7 +1570,7 @@ impl Workspace {
     }
 
     /// One option inside a segmented track.
-    fn nm_segment(
+    pub(super) fn nm_segment(
         &self,
         p: u64,
         accessibility_id: String,
@@ -1560,7 +1608,7 @@ impl Workspace {
     }
 
     /// Calm bordered action button for the header bar and popover footer.
-    fn nm_toolbar_button(
+    pub(super) fn nm_toolbar_button(
         &self,
         p: u64,
         accessibility_id: String,

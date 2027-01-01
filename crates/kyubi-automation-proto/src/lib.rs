@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 90;
+pub const PROTOCOL_VERSION: u32 = 91;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1709,6 +1709,17 @@ pub enum PanelModel {
         canonical_edges: usize,
         /// Visible non-canonical listed space edges.
         listed_edges: usize,
+        /// Lines between two people.
+        people_lines: usize,
+        /// How many nodes the map is narrowed to, with their connections; 0
+        /// when it shows everything.
+        chosen: usize,
+        /// How many connections from a chosen node are shown.
+        connections: u32,
+        /// How many nodes the user hid.
+        hidden: usize,
+        /// Direct chats as `lines`, as `rooms`, or `hidden`.
+        direct_chats: String,
         /// Filtered account (`acct:<n>`), or `None` for all accounts.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account_filter: Option<String>,

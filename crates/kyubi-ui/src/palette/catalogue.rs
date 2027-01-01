@@ -640,6 +640,30 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         NETWORK_MAP,
         IN_NETWORK_MAP,
+        "network_map::FilterNode",
+        "Show only the selected node and its connections, or stop that",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::HideNode",
+        "Hide the selected node in the network map",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ShowHidden",
+        "Show the network map's hidden nodes again",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ClearFilter",
+        "Show everything in the network map again",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
         "network_map::ToggleSignals",
         "Pause or resume live message signals",
     ),
@@ -744,6 +768,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_NETWORK_MAP,
         "network_map::SetSizeMode",
         network_map_size_modes,
+    ),
+    each(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::SetDirects",
+        network_map_directs,
     ),
     each(
         NETWORK_MAP,
@@ -3031,6 +3061,10 @@ fn network_map_numbers(_: &Offer) -> Vec<Filled> {
     use crate::workspace::network_map_actions::{EditNumber, NumberArg};
     [
         (
+            NumberArg::Connections,
+            "Type how many connections the network map's filter goes",
+        ),
+        (
             NumberArg::PeoplePerRoom,
             "Type how many people each room shows in the network map",
         ),
@@ -3086,6 +3120,24 @@ fn network_map_size_modes(_: &Offer) -> Vec<Filled> {
     ]
     .into_iter()
     .map(|(mode, title)| filled(SetSizeMode { mode }, title))
+    .collect()
+}
+
+fn network_map_directs(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::network_map_actions::{DirectsArg, SetDirects};
+    [
+        (
+            DirectsArg::Lines,
+            "Show direct chats as lines between people",
+        ),
+        (DirectsArg::Rooms, "Show direct chats as rooms"),
+        (
+            DirectsArg::Hidden,
+            "Leave direct chats out of the network map",
+        ),
+    ]
+    .into_iter()
+    .map(|(directs, title)| filled(SetDirects { directs }, title))
     .collect()
 }
 

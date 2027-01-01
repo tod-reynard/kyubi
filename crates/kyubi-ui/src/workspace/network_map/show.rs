@@ -7,9 +7,11 @@
 //!
 //! What the map leaves out at that moment is put right as far as the user
 //! would do it by hand: another account's filter is taken off, and people
-//! are shown. Where that is not enough the status line says why.
+//! are shown. A map that is narrowed to some nodes is narrowed to this one
+//! as well. Where that is not enough the status line says why.
 
 use gpui::{Context, InteractiveElement, Window};
+use kyubi_core::map_view::Directs;
 use kyubi_core::network_map::{NodeKind, NodeRef};
 use kyubi_matrix::account::rows::RoomKey;
 
@@ -116,11 +118,66 @@ impl Workspace {
                 NodeKind::Room | NodeKind::Space => false,
             },
         };
-        let node = nm.graph.nodes.iter().find(|n| fits(n.kind, n.id))?;
-        Some(NodeRef {
-            kind: node.kind,
-            id: node.id,
-        })
+        let node = nm.graph.nodes.iter().find(|n| fits(n.kind, n.id));
+        if let Some(node) = node {
+            return Some(NodeRef {
+                kind: node.kind,
+                id: node.id,
+            });
+        }
+        // A direct chat that is a line is found at whom it is with.
+        let Sought::Room(room) = sought else {
+            return None;
+        };
+        let people = nm.chats.get(&room)?.people.iter();
+        people.copied().find(|who| who.kind == NodeKind::Person)
+    }
+
+    /// Has the user's own filter show `sought` too. Says whether that changed
+    /// it.
+    fn widen_map_for(&mut self, sought: Sought) -> bool {
+        let map = &mut self.network_map;
+        let nodes: Vec<NodeRef> = match sought {
+            Sought::Room(id) => {
+                let Some(meta) = map.room_meta.get(&id) else {
+                    return false;
+                };
+                if meta.is_direct && map.choice.directs == Directs::Hidden {
+                    map.choice.directs = Directs::Lines;
+                    return true;
+                }
+                let kind = if meta.is_space {
+                    NodeKind::Space
+                } else {
+                    NodeKind::Room
+                };
+                vec![NodeRef { kind, id }]
+            }
+            Sought::Person(id) => {
+                let own = map.snapshots.iter().find(|(_, (_, s))| s.own_user_id == id);
+                vec![match own.and_then(|(at, _)| u64::try_from(*at).ok()) {
+                    Some(id) => NodeRef {
+                        kind: NodeKind::Account,
+                        id,
+                    },
+                    None => NodeRef {
+                        kind: NodeKind::Person,
+                        id,
+                    },
+                }]
+            }
+        };
+        let mut changed = false;
+        for node in nodes {
+            let hidden = map.choice.hidden.len();
+            map.choice.hidden.retain(|one| *one != node);
+            changed |= map.choice.hidden.len() != hidden;
+            if !map.choice.chosen.is_empty() && !map.choice.chosen.contains(&node) {
+                map.choice.chosen.push(node);
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Selects what the map was asked to show once it is there. Each time the
@@ -140,6 +197,7 @@ impl Workspace {
         }
         let person = matches!(wanted, Sought::Person(_));
         if self.network_map.account_filter.take().is_some()
+            || self.widen_map_for(wanted)
             || (person && !std::mem::replace(&mut self.network_map.show_people, true))
         {
             self.rebuild_network_map_graph(cx);

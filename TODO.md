@@ -4185,6 +4185,14 @@ What M6 built is under Done. What is left of the rules in
       role (D77), from D1293 and the prose, against a model that lists
       the marks. Done when it is in `kyubi-ui` and passes.
 
+- [ ] The property test of what of the network map is shown, component
+      216 (MV-1 to MV-5;
+      [verification.md §216](docs/verification.md#216-what-of-the-network-map-is-shown),
+      [D1290, D1291](docs/architecture.md#decision-records)). By neither
+      Verus role (D77), from the records and the prose: random small
+      maps against a search that walks every path. Done when it is in
+      `kyubi-ui` and passes.
+
 - [ ] The theme editor's sliders use the shared slider. *Problem:* the
       network map's numbers have a slider of their own
       (`kyubi-ui::workspace::slider`, D1293), written so that others can

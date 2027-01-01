@@ -163,6 +163,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("network_map::CancelChooseAccount", &[]),
     ("network_map::CycleLabels", &["network_map::SetLabels"]),
     ("network_map::NextSizeMode", &["network_map::SetSizeMode"]),
+    ("network_map::NextDirects", &["network_map::SetDirects"]),
     (
         "network_map::OpenSelectedAs",
         &["network_map::OpenSelected"],

@@ -243,6 +243,39 @@ fn snap_for_acct_2() -> NetworkMapSnapshot {
     }
 }
 
+/// Gives both accounts a direct chat with person 501, rooms 130 and 230.
+pub(super) fn add_direct_chats(logs: &[Log]) {
+    for (log, (room, sent)) in logs.iter().zip([(130, 9), (230, 2)]) {
+        let mut log = log.lock().unwrap_or_else(PoisonError::into_inner);
+        let snap = log.snapshot.as_mut().expect("a snapshot");
+        snap.rooms.push(NetworkRoomInfo {
+            room_key: RoomKey(room),
+            shared_id: room,
+            name: "Alice".to_owned(),
+            colour_seed: 5501,
+            is_space: false,
+            is_direct: true,
+            encrypted: true,
+            members_synced: true,
+            members: 2,
+            msgs_in_window: sent,
+            observed_span_days: 7,
+            child_level: 50,
+            children: vec![],
+            parents: vec![],
+        });
+        for (user, sent) in [(501, sent), (snap.own_user_id, 0)] {
+            snap.people.push(NetworkPersonInfo {
+                shared_id: user,
+                name: "Alice".to_owned(),
+                colour_seed: 5501,
+                room_shared_id: room,
+                msgs_in_window: sent,
+            });
+        }
+    }
+}
+
 pub(super) fn setup_two_accounts(
     cx: &mut TestAppContext,
 ) -> (Entity<Workspace>, Vec<Log>, &mut VisualTestContext) {

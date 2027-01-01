@@ -189,19 +189,27 @@ pub(super) struct Wiring {
     /// Lines between people or accounts and their rooms, those first that
     /// say most ([`Wiring::of`]).
     memberships: Vec<Link>,
+    /// Lines between two people.
+    people: Vec<Link>,
     /// Changes with any node or line, whatever their order.
     print: u64,
 }
 
 impl Wiring {
     const fn lines(&self) -> usize {
-        self.hierarchy.len() + self.memberships.len()
+        self.hierarchy.len() + self.memberships.len() + self.people.len()
     }
 
-    /// The lines of `graph`. Memberships are sorted so that a part from the
+    /// Every line.
+    fn all(&self) -> impl Iterator<Item = &Link> {
+        let others = self.hierarchy.iter().chain(&self.memberships);
+        others.chain(&self.people)
+    }
+
+    /// The lines of `graph`, and those of `between` people. Memberships are sorted so that a part from the
     /// front still shows the map's shape: every node's busiest line, then the
     /// other lines on which messages were sent, then the silent ones.
-    pub(super) fn of(graph: &NetworkGraph) -> Self {
+    pub(super) fn of(graph: &NetworkGraph, between: &[[NodeRef; 2]]) -> Self {
         let count = graph.nodes.len();
         let mut index = HashMap::with_capacity(count);
         let hasher = BuildHasherDefault::<DefaultHasher>::default();
@@ -275,10 +283,26 @@ impl Wiring {
             ranked[at].0 = 0;
         }
         ranked.sort_by_key(|(rank, _)| *rank);
+
+        let mut people = Vec::with_capacity(between.len());
+        for ends in between {
+            let [source, target] = ends.map(|end| index.get(&(kind_key(end.kind), end.id)));
+            let (Some(&source), Some(&target)) = (source, target) else {
+                continue;
+            };
+            print = print.wrapping_add(hasher.hash_one((source, target, "people")));
+            people.push(Link {
+                source,
+                target,
+                distance: 84.0,
+                strength: 0.2,
+            });
+        }
         Self {
             index,
             hierarchy,
             memberships: ranked.into_iter().map(|(_, link)| link).collect(),
+            people,
             print,
         }
     }
@@ -592,8 +616,9 @@ impl Simulation {
 
     /// The two ends of every line, by index.
     pub(super) fn ties(&self) -> impl Iterator<Item = (usize, usize)> {
-        let links = self.wiring.hierarchy.iter().chain(&self.wiring.memberships);
-        links.map(|link| (link.source as usize, link.target as usize))
+        self.wiring
+            .all()
+            .map(|link| (link.source as usize, link.target as usize))
     }
 
     /// Lines between spaces and what is in them.
@@ -607,7 +632,7 @@ impl Simulation {
         let mut layout = self.layout.take().unwrap_or_default();
         layout.clear();
         let mut lines = vec![0_u32; self.nodes.len()];
-        let links = || self.wiring.hierarchy.iter().chain(&self.wiring.memberships);
+        let links = || self.wiring.all();
         for link in links() {
             lines[link.source as usize] += 1;
             lines[link.target as usize] += 1;
@@ -870,7 +895,7 @@ impl Simulation {
 /// others, and leaves it where it is if that is nothing.
 fn place_beside(nodes: &mut [SimNode], fresh: &[bool], wiring: &Wiring) {
     let mut ties = vec![(0.0_f32, 0.0_f32, 0_u32); nodes.len()];
-    for link in wiring.hierarchy.iter().chain(&wiring.memberships) {
+    for link in wiring.all() {
         let (source, target) = (link.source as usize, link.target as usize);
         for (new, old) in [(source, target), (target, source)] {
             if fresh[new] && !fresh[old] {
@@ -1099,7 +1124,7 @@ mod tests {
     }
 
     fn take(sim: &mut Simulation, graph: &NetworkGraph) {
-        sim.take_graph(graph, Wiring::of(graph), SizeMode::Dual, true);
+        sim.take_graph(graph, Wiring::of(graph, &[]), SizeMode::Dual, true);
     }
 
     /// Two rooms, and three people who are in both.
@@ -1122,7 +1147,7 @@ mod tests {
     /// silent lines come last.
     #[test]
     fn lines_are_sorted_by_what_they_say() {
-        let wiring = Wiring::of(&small_graph());
+        let wiring = Wiring::of(&small_graph(), &[]);
         let order: Vec<_> = wiring
             .memberships
             .iter()
@@ -1184,7 +1209,7 @@ mod tests {
             space_edges: Vec::new(),
             member_edges: Vec::new(),
         };
-        sim.take_graph(&rooms, Wiring::of(&rooms), SizeMode::Dual, false);
+        sim.take_graph(&rooms, Wiring::of(&rooms, &[]), SizeMode::Dual, false);
         assert!(!sim.is_active());
         take(&mut sim, &graph);
         assert!(!sim.is_active());

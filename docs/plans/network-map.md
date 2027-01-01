@@ -439,6 +439,8 @@ registered in the command palette and usable via `kyubi-ctl do`):
 - `network_map.show_hierarchy`: `true` (default)
 - `network_map.show_hulls`: `true` (default)
 - `network_map.show_people`: `true` (default)
+- `network_map.direct_chats`: `"lines"` (default) | `"rooms"` |
+  `"hidden"` (D1291)
 - `network_map.labels`: `"auto"` (default) | `"all"` | `"none"`
 - `network_map.live_signals`: `true` (default; overridden to off when
   reduced motion is active)
@@ -497,9 +499,10 @@ is built names its record; the rest is planned in this order.
 1. *Built:* controls that can be typed, dragged, held and put back,
    panning that grabs no node, and "Show in network map" from the menus
    and info of rooms, spaces and people (D1293).
-2. Filters for rooms, spaces and people, with what they are connected
-   to. Direct chats as a line between two people, as rooms, or left out.
-   Replies and mentions as lines between people.
+2. *Built:* filters for rooms, spaces and people, with what they are
+   connected to (D1290), and direct chats as a line between two people,
+   as rooms, or left out (D1291). Replies and mentions as lines between
+   people are planned.
 3. Avatars on the nodes. Arrows on the lines between spaces and rooms,
    solid where canonical and dashed where not. People sized by activity,
    spaces by members, with their canonical children if chosen. Circles
@@ -531,11 +534,12 @@ Not yet assigned `Q`-numbers in
    always ask which account to open it with (proposed, matching D11 /
    wrong-account safety), or remember the last account used for that
    room and offer "Open as…" in the inspector and context menu?
-4. **1-on-1 DM representation:** Should direct-message rooms appear as
-   ordinary rounded-square room nodes between your account chip and the
-   other person (consistent with Matrix's room model and dual sizing),
-   or collapse into a direct edge between your account and the person
-   with an option to expand?
+4. **1-on-1 DM representation** (answered by D1291: a line, unless the
+   user wants rooms): Should direct-message rooms appear as ordinary
+   rounded-square room nodes between your account chip and the other
+   person (consistent with Matrix's room model and dual sizing), or
+   collapse into a direct edge between your account and the person with
+   an option to expand?
 5. **Persisting pinned positions:** Should manually pinned node
    coordinates save per profile inside sealed `session/windows.enc`
    (D32, never writing room IDs in plain text), or stay session-only and

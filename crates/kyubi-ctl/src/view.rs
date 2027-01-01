@@ -1577,6 +1577,11 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             accounts,
             canonical_edges,
             listed_edges,
+            people_lines,
+            chosen,
+            connections,
+            hidden,
+            direct_chats,
             account_filter,
             size_mode,
             window,
@@ -1601,6 +1606,11 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("accounts", accounts.to_string())
                 .attr("canonical_edges", canonical_edges.to_string())
                 .attr("listed_edges", listed_edges.to_string())
+                .attr("people_lines", people_lines.to_string())
+                .attr("chosen", chosen.to_string())
+                .attr("connections", connections.to_string())
+                .attr("hidden", hidden.to_string())
+                .attr("direct_chats", direct_chats.clone())
                 .attr_opt("account_filter", account_filter.clone())
                 .attr("size_mode", size_mode.clone())
                 .attr("window", window.clone())

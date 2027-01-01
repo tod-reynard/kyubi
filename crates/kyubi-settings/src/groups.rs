@@ -1702,6 +1702,20 @@ pub enum NetworkMapLabels {
     None,
 }
 
+/// How the profile network map shows direct chats (D1291).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum NetworkMapDirectChats {
+    /// As a line between the people in them. A chat of more than four people
+    /// is a room.
+    #[default]
+    Lines,
+    /// As rooms.
+    Rooms,
+    /// Not at all.
+    Hidden,
+}
+
 /// # Network map
 /// Defaults for the 2D profile network map (D1070). Everything it shows is
 /// read from local synced state and asks no server for anything.
@@ -1731,6 +1745,11 @@ pub struct NetworkMap {
     /// Include locally observed active people beside rooms and spaces.
     #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "people", "members"])]
     pub show_people: bool,
+    /// # Direct chats
+    /// Whether a direct chat is a line between the people in it (`lines`), a
+    /// room like any other (`rooms`), or left out (`hidden`).
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "direct", "dm", "chats", "lines"])]
+    pub direct_chats: NetworkMapDirectChats,
     /// # Labels
     /// Which node labels are shown on the canvas (`auto`, `all`, or `none`).
     #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "labels"])]
@@ -1764,6 +1783,7 @@ impl Default for NetworkMap {
             show_hierarchy: true,
             show_hulls: true,
             show_people: true,
+            direct_chats: NetworkMapDirectChats::default(),
             labels: NetworkMapLabels::default(),
             live_signals: true,
             max_people_per_room: Within::default(),

@@ -452,6 +452,8 @@ pub mod long_message;
 
 pub mod map_controls;
 
+pub mod map_view;
+
 pub mod members;
 
 pub mod message_search;

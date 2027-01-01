@@ -42,7 +42,7 @@ fn controls(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestConte
 }
 
 /// Where the control whose ID ends with `end` is drawn.
-fn place(end: &str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
+pub(super) fn place(end: &str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
@@ -57,7 +57,7 @@ fn number(ws: &Entity<Workspace>, number: NumberArg, cx: &mut VisualTestContext)
     cx.update(|_, cx| ws.read(cx).map_number(number))
 }
 
-fn press(at: Point<Pixels>, cx: &mut VisualTestContext) {
+pub(super) fn press(at: Point<Pixels>, cx: &mut VisualTestContext) {
     cx.simulate_click(at, NONE);
     cx.run_until_parked();
 }
@@ -104,8 +104,9 @@ fn the_keys_walk_step_and_reset_the_numbers(cx: &mut TestAppContext) {
     cx.dispatch_action(ToggleControls);
     cx.run_until_parked();
     // The first press opens the controls.
-    cx.simulate_keystrokes("c right");
+    cx.simulate_keystrokes("c right down right");
     cx.run_until_parked();
+    assert_eq!(number(&ws, NumberArg::Connections, cx), 2);
     assert_eq!(number(&ws, NumberArg::PeoplePerRoom, cx), 55);
     cx.simulate_keystrokes("down shift-left");
     cx.run_until_parked();

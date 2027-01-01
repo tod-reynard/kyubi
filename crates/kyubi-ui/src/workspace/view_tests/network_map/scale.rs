@@ -214,7 +214,7 @@ fn measure(cx: &mut TestAppContext, name: &str, scale: &Scale) {
     let (mut held, mut behind) = (Vec::new(), Vec::new());
     for _ in 0..30 {
         let at = Instant::now();
-        let taken = ws.update(cx, |ws, cx| ws.step_network_map_by_hand(cx));
+        let taken = ws.update(cx, Workspace::step_network_map_by_hand);
         cx.run_until_parked();
         let Some(steps) = taken else { break };
         held.push(at.elapsed().saturating_sub(steps));

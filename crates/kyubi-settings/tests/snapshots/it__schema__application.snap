@@ -2611,6 +2611,31 @@ expression: s
         "network"
       ]
     },
+    "network_map.direct_chats": {
+      "description": "Whether a direct chat is a line between the people in it (lines), a\nroom like any other (rooms), or left out (hidden).",
+      "type": "string",
+      "enum": [
+        "lines",
+        "rooms",
+        "hidden"
+      ],
+      "enumDescriptions": [
+        "As a line between the people in them. A chat of more than four people\nis a room.",
+        "As rooms.",
+        "Not at all."
+      ],
+      "markdownEnumDescriptions": [
+        "As a line between the people in them. A chat of more than four people\nis a room.",
+        "As rooms.",
+        "Not at all."
+      ],
+      "title": "Direct chats",
+      "markdownDescription": "Whether a direct chat is a line between the people in it (`lines`), a\nroom like any other (`rooms`), or left out (`hidden`).",
+      "default": "lines",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "network_map.labels": {
       "description": "Which node labels are shown on the canvas (auto, all, or none).",
       "type": "string",
@@ -8420,6 +8445,31 @@ expression: s
     "network_map": {
       "type": "object",
       "properties": {
+        "direct_chats": {
+          "description": "Whether a direct chat is a line between the people in it (lines), a\nroom like any other (rooms), or left out (hidden).",
+          "type": "string",
+          "enum": [
+            "lines",
+            "rooms",
+            "hidden"
+          ],
+          "enumDescriptions": [
+            "As a line between the people in them. A chat of more than four people\nis a room.",
+            "As rooms.",
+            "Not at all."
+          ],
+          "markdownEnumDescriptions": [
+            "As a line between the people in them. A chat of more than four people\nis a room.",
+            "As rooms.",
+            "Not at all."
+          ],
+          "title": "Direct chats",
+          "markdownDescription": "Whether a direct chat is a line between the people in it (`lines`), a\nroom like any other (`rooms`), or left out (`hidden`).",
+          "default": "lines",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "labels": {
           "description": "Which node labels are shown on the canvas (auto, all, or none).",
           "type": "string",

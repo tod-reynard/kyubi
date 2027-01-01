@@ -21484,6 +21484,63 @@ map while changes kept coming, and worked on several readings at once.
 - The rule is `kyubi-core::reruns` (component 211), for other views to
   use as well.
 
+### D1290. The network map is narrowed to chosen nodes with their connections, and nodes can be hidden (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner asked to show certain rooms, spaces and people
+with what they are connected to.
+
+- **Chosen nodes add up.** With none chosen the map shows everything.
+  Else it shows each chosen node and what is at most a number of
+  connections away, one unless the user says otherwise (0 to 5,
+  **proposed**). Every line of the map is a connection: of a person or
+  an own account and a room, of a space and what is in it, and of two
+  people.
+- **An own account is an end.** It is connected to every room, so going
+  on through it would show the whole map at two connections. It leads
+  further only where it is chosen itself.
+- **Hiding is the other way round**: a hidden node is never shown, and
+  nothing is reached through it.
+- **The choice comes before the limits.** The people limits count only
+  who may be shown, so a map narrowed to one room shows its people up to
+  the limit and not those that the whole map had room for.
+- **The bar over the map names what is chosen**, and each name takes its
+  node out. Keys: `o` chooses the selected node or takes it out, `x`
+  hides it, `shift-x` shows the hidden ones, `shift-o` everything
+  (**proposed**).
+- "Show in network map" (D1293) adds its node to a narrowed map rather
+  than ending the user's choice, and shows one that was hidden.
+- The choice stays while the window lives, also when the map is closed,
+  and is written nowhere.
+
+`kyubi-core::map_view` decides which nodes are shown
+([component 216](verification.md#216-what-of-the-network-map-is-shown)).
+
+Considered and not taken: dimming the rest instead of leaving it out. A
+selection does that already, and the rest would still push the chosen
+nodes apart.
+
+### D1291. A direct chat is a line between the people in it (accepted; the number of people is proposed)
+
+2027-01-01. The owner asked for direct chats to be left out, or shown as
+lines between people. It answers the fourth question of
+[the plan](plans/network-map.md#7-candidate-open-questions).
+
+- **`network_map.direct_chats`** is `lines` (default), `rooms` or
+  `hidden`. `d` and the controls change it for the window.
+- **A line joins every two people of the chat**, an own account among
+  them, and is wider for more messages. All chats of the same two people
+  are one line. A chat of more than four people is drawn as a room
+  (**proposed**), and so is one in which the map knows nobody else.
+- **Opening the person opens the chat**, as the account that has it, the
+  busiest one where that account has several. Where several accounts
+  have one Kyubi asks, as for a room (D11). Messages that arrive run
+  along the line.
+- A direct chat is what the account's `m.direct` says, as everywhere in
+  Kyubi. Nothing is asked of a server.
+
+Reason: a room with two people in it says nothing that a line doesn't,
+and takes the place of a node and two lines.
+
 ### D1293. The map's numbers are typed, dragged or stepped, and the map is moved without touching a node (accepted; the choices listed as proposed are proposed)
 
 The owner on 2027-01-01, after using the map's controls: numbers can't

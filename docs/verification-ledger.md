@@ -89348,6 +89348,56 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2027-01-01, What of the network map is shown, verified
+
+- **Component and properties**:
+  [component 216](verification.md#216-what-of-the-network-map-is-shown),
+  MV-1 to MV-5, all proved.
+
+- **Kind**: core (`kyubi-core::map_view`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the proof. The roles were not split: five functions
+  over lists of numbers without state.
+
+- **Size**: about 1,000 lines with comments; exec and proof lines were
+  not counted apart.
+
+- **Effort**: one session. The lemma that one tie more keeps the order
+  and the sums went through at first, and ran into the resource limit
+  once two functions that it does not use were added to the file. The
+  order is a lemma of its own now (`lemma_stays_sorted`), and the file
+  goes through under three seeds.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 216 lists them.
+
+- **Mutants**: seventeen run, all rejected. Slips: an own account always
+  leads on; a hidden node that is chosen is shown; one step too many; a
+  link leads back where it should not; a link shows a hidden node; a
+  step goes on from what the same step found; five people are a line; a
+  tie takes the last weight; a tie to oneself; a sum that wraps; the
+  last of equal chats; nothing chosen shows nothing. Misreadings in body
+  and specification: an own account always leads on; links lead one way;
+  one person is a line; a tie counts one direction; a space leaves its
+  own members out.
+
+- **Second check**: partial; the unit tests of `filter.rs` and the view
+  tests. An independent property test is in [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor reads it after this commit; what it
+  finds is added here.
+
 ### 2027-01-01, One run at a time, verified
 
 - **Component and properties**:
