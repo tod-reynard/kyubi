@@ -6569,10 +6569,10 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       fetched in the background to a depth the user chooses, limits on
       age and disk space, and finding by meaning on this computer. The
       index is built (D891, 2026-12-25), and so is the search over all
-      accounts (D892, 2026-12-26), the fetching (D893, 2026-12-26)
-      with its row among the tasks (D685, 2027-01-01), the deletion by
-      age and for space (D894, 2026-12-27), and that one account fetches
-      a shared room for all (D895, 2026-12-27); the other two are not.
+      accounts (D892, 2026-12-26), the fetching (D893, 2026-12-26) with
+      its row among the tasks (D685, 2027-01-01), the deletion by age
+      and for space (D894, 2026-12-27), and that one account fetches a
+      shared room for all (D895, 2026-12-27); the other two are not.
       *Done when* the steps are built and tested, and the fourth, a
       measurement on the owner's accounts, has said whether the fifth is
       needed.
