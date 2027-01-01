@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 90,
+  "protocol_version": 92,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -6624,7 +6624,7 @@ expression: schema
             ]
           },
           "kind": {
-            "description": "`people`, `rooms`, `settings`, `broadcast`, `save` or `images`.",
+            "description": "`people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,\n`images` or `fetch`.",
             "type": "string"
           },
           "state": {

@@ -2092,6 +2092,12 @@ impl Commands {
             None => self.channel.recv().await,
         }
     }
+
+    /// The next command that has come already, if there is one.
+    fn ready(&mut self) -> Option<Command> {
+        let held = self.held.pop_front();
+        held.or_else(|| self.channel.try_recv().ok())
+    }
 }
 
 impl Drop for Commands {
@@ -4614,7 +4620,8 @@ const STOP_STORES: Duration = Duration::from_secs(5);
 
 /// Runs the command loop until it ends or the actor is told to end at once
 /// ([`Halts`]), which drops the command being carried out and those that
-/// wait, but for the drafts given before the stop; then ends everything the
+/// wait, but for the drafts given before the stop and what was asked of the
+/// fetching of old messages; then ends everything the
 /// actor started, and answers each [`Command::Stop`] last.
 async fn serve(mut actor: Actor) {
     let halts = actor.halts.clone();
@@ -4637,8 +4644,18 @@ async fn serve(mut actor: Actor) {
             Some(Command::Drafts(
                 command @ (DraftCommand::Store { .. } | DraftCommand::Settle { .. }),
             )) => actor.draft_command(command).await,
+            Some(Command::History(command)) => actor.history.command(command),
             Some(_dropped) => {}
             None => break,
+        }
+    }
+    // A signal it shares with others comes without a stop, and a pause of the
+    // fetching that was sent before it holds all the same.
+    while let Some(command) = actor.commands.ready() {
+        match command {
+            Command::Stop { done } => actor.commands.owed.push(done),
+            Command::History(command) => actor.history.command(command),
+            _dropped => {}
         }
     }
     // An actor whose handles are gone counts as told to stop too.

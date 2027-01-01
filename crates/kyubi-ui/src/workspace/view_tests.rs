@@ -2005,6 +2005,9 @@ mod features;
 /// What is left of a feature module that is not active.
 mod switches;
 
+/// The fetching of old messages among the tasks
+/// (`view_tests/fetching.rs`, D683).
+mod fetching;
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
 mod tasks;
