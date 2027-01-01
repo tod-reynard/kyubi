@@ -16,9 +16,10 @@ use serde_json::json;
 
 use super::super::message_index::Following;
 use super::super::message_index::table::{Asks, Query};
-use super::super::room_settings::{RoomRequest, RoomsOwn};
+use super::super::room_settings::{RoomRequest, RoomsOwn, SpaceSetting};
 use super::super::shared_rooms::Boards;
 use super::*;
+use crate::storage::FileStore;
 
 /// How many times faster than the time the waits pass.
 const TIMES: u32 = 100;
@@ -56,6 +57,11 @@ impl Drop for Account {
 /// Answers every question for how far back with what is chosen. Messages are
 /// deleted after 30 days.
 fn settings(chosen: watch::Receiver<&'static str>) -> RoomSettingsLookups {
+    settings_beside(chosen, true)
+}
+
+/// The same; `of_space` for whether some space sets something.
+fn settings_beside(chosen: watch::Receiver<&'static str>, of_space: bool) -> RoomSettingsLookups {
     let (route, mut requests) = RoomSettingsLookups::channel();
     tokio::spawn(async move {
         while let Some(request) = requests.recv().await {
@@ -85,6 +91,15 @@ fn settings(chosen: watch::Receiver<&'static str>) -> RoomSettingsLookups {
                         })
                     });
                     let _gone = lookup.reply.send(values.collect());
+                }
+                RoomRequest::Spaces(lookup) => {
+                    let value = of_space.then(|| json!("90-days"));
+                    let says = lookup.spaces.iter().map(|_space| SpaceSetting {
+                        own: value.clone(),
+                        applies: value.clone(),
+                        beside: Vec::new(),
+                    });
+                    let _gone = lookup.reply.send(says.collect());
                 }
                 other => {
                     let _others = other.into_lookup();
@@ -300,6 +315,54 @@ async fn nothing_goes_by_settings_asked_without_every_space() {
     assert_eq!(fetcher.depths[tea()], Some(Depth::Everything));
     fetcher.look(true).await.expect("looked");
     assert!(cut().await > 0, "what is older than 30 days");
+}
+
+/// Where no space sets anything, no list that is missing changes an answer.
+#[tokio::test]
+async fn a_lost_list_is_nothing_where_no_space_sets_anything() {
+    let (account, mut fetcher, _heard) = with_a_space().await;
+    fetcher.parts.lookups = Some(settings_beside(account.chosen.subscribe(), false));
+    fetcher.inputs = Some(lists_without(&account.client, home()).await);
+    fetcher.read_settings().await;
+    assert!(fetcher.unread.is_some(), "it is read again all the same");
+    assert!(fetcher.unsure.is_empty());
+    assert_eq!(fetcher.depths[tea()], Some(Depth::Everything));
+    assert!(fetcher.days.contains_key(tea()));
+}
+
+/// A room whose setting is not known is not taken for one that was never
+/// chosen, of which a cancel leaves what arrives. The other accounts go by
+/// what was known of it, until the store fails a second time.
+#[tokio::test]
+async fn a_room_without_an_answer_waits() {
+    let (account, mut fetcher, _heard) = with_a_space().await;
+    let store = FileStore::new(&account.dir.join("secrets")).expect("fixture store");
+    let data = account.dir.join("data");
+    std::fs::create_dir_all(&data).expect("a directory");
+    let book = Arc::new(AccountBook::open(&store, &data).expect("a new book"));
+    let board = Boards::default().profile("main");
+    let cache = account.dir.join("cache");
+    fetcher.parts.indexes = Some(ProfileIndexes::new(
+        book,
+        cache,
+        "main".to_owned(),
+        board.clone(),
+    ));
+    account.chosen.send_replace("arriving");
+    fetcher.wanted.cancelled_ms = 1;
+    fetcher.read_settings().await;
+    assert_eq!(fetcher.depth_of(&tea().to_owned()), Some(Depth::Arriving));
+    for says in [true, true, false] {
+        let missing = fetcher.parts.index.missing().await.expect("read");
+        fetcher.keepers(&missing, 0).await;
+        assert_eq!(
+            board.cut_ms(fetcher.parts.acct, tea(), u64::MAX).is_some(),
+            says
+        );
+        fetcher.inputs = Some(lists_without(&account.client, home()).await);
+        fetcher.read_settings().await;
+        assert_eq!(fetcher.depth_of(&tea().to_owned()), None);
+    }
 }
 
 /// What a room, or a policy, sets itself holds whatever its spaces say.
