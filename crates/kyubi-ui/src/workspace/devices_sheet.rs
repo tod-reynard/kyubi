@@ -25,7 +25,7 @@ use kyubi_core::navigator::Step;
 use kyubi_core::person::{FIELD_CHARS, text_cut};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::devices::{
-    DeviceKey, DeviceList, DevicesCommand, ListedDevice, NoAnswer,
+    DeviceKey, DeviceList, DeviceMarks, DevicesCommand, ListedDevice, NoAnswer,
 };
 use tokio::sync::oneshot;
 
@@ -37,8 +37,7 @@ use super::staged::InPlace as _;
 use super::{Workspace, device_mark, move_in};
 use crate::a11y::Pressable as _;
 use crate::accounts::Text;
-use crate::assets::Icon;
-use crate::theme::{Mark, mark_icon, scaled, spaced};
+use crate::theme::{scaled, spaced};
 
 /// The list's actions.
 pub mod actions {
@@ -114,6 +113,10 @@ pub(super) struct DevicesSheet {
     pub(super) list: Option<DeviceList>,
     /// The number of the question that is out.
     asking: Option<u64>,
+    /// The number of the last reading of who vouches for them.
+    marking: Option<u64>,
+    /// Whether an identity changed while the homeserver was being asked.
+    moved: bool,
     /// Whether the last question had no answer.
     failed: bool,
     selected: Option<DeviceKey>,
@@ -204,6 +207,8 @@ pub struct DeviceSnap {
     pub this: bool,
     /// Whether it is verified, where the client knows keys of it (D1300).
     pub verified: Option<bool>,
+    /// Who vouches for it, where the client knows keys of it (D1300).
+    pub trust: Option<&'static str>,
     /// Whether it is the selected one.
     pub selected: bool,
 }
@@ -265,6 +270,8 @@ impl Workspace {
                 account,
                 list: None,
                 asking: None,
+                marking: None,
+                moved: false,
                 failed: false,
                 selected: None,
                 wanted: None,
@@ -332,7 +339,9 @@ impl Workspace {
             let list = answer.await.unwrap_or(Err(NoAnswer));
             let _updated = this.in_place(cx, |this, _, cx| {
                 this.account_page.pending = this.account_page.pending.saturating_sub(1);
-                this.devices_came(panel, asked, list);
+                if this.devices_came(panel, asked, list) {
+                    this.read_marks(panel, cx);
+                }
                 this.data_revision += 1;
                 cx.notify();
             });
@@ -340,12 +349,78 @@ impl Workspace {
         .detach();
     }
 
-    fn devices_came(&mut self, panel: u64, asked: u64, list: Result<DeviceList, NoAnswer>) {
-        let sheet = self.account_page.devices.get_mut(&panel);
-        let Some(sheet) = sheet.filter(|sheet| sheet.asking == Some(asked)) else {
+    /// An identity of `account` changed, or whether its own device is
+    /// verified: every list of its devices is marked anew (D1300). The
+    /// account's own store says it, and the homeserver is asked nothing.
+    pub(super) fn mark_devices(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        let sheets = self.account_page.devices.iter_mut();
+        let sheets = sheets.filter(|(_, sheet)| sheet.account == account);
+        let mut listed = Vec::new();
+        for (panel, sheet) in sheets {
+            sheet.moved = sheet.asking.is_some();
+            if sheet.list.is_some() {
+                listed.push(*panel);
+            }
+        }
+        for panel in listed {
+            self.read_marks(panel, cx);
+        }
+    }
+
+    fn read_marks(&mut self, panel: u64, cx: &mut Context<'_, Self>) {
+        let Some(sheet) = self.account_page.devices.get_mut(&panel) else {
             return;
         };
+        let (done, answer) = oneshot::channel();
+        let sent = self.accounts.get(sheet.account).is_some_and(|model| {
+            let marks = Command::Devices(DevicesCommand::Marks { done });
+            model.handle.command(marks).is_ok()
+        });
+        if !sent {
+            return;
+        }
+        self.account_page.asked += 1;
+        let asked = self.account_page.asked;
+        sheet.marking = Some(asked);
+        self.account_page.pending += 1;
+        cx.spawn(async move |this, cx| {
+            let marks = answer.await;
+            let _updated = this.update(cx, |this, cx| {
+                this.account_page.pending = this.account_page.pending.saturating_sub(1);
+                if let Ok(marks) = marks {
+                    this.marks_came(panel, asked, &marks);
+                }
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn marks_came(&mut self, panel: u64, asked: u64, marks: &DeviceMarks) {
+        let sheet = self.account_page.devices.get_mut(&panel);
+        let Some(sheet) = sheet.filter(|sheet| sheet.marking == Some(asked)) else {
+            return;
+        };
+        sheet.marking = None;
+        if let Some(list) = &mut sheet.list {
+            list.warnings = marks.warnings;
+            for device in &mut list.devices {
+                device.trust = marks.trust.get(&device.key).copied();
+            }
+        }
+    }
+
+    /// Takes the answer, and says whether its marks may be out of date.
+    fn devices_came(&mut self, panel: u64, asked: u64, list: Result<DeviceList, NoAnswer>) -> bool {
+        let sheet = self.account_page.devices.get_mut(&panel);
+        let Some(sheet) = sheet.filter(|sheet| sheet.asking == Some(asked)) else {
+            return false;
+        };
         sheet.asking = None;
+        // A reading of before the list is not laid over it.
+        sheet.marking = None;
+        let moved = std::mem::take(&mut sheet.moved) && list.is_ok();
         if let Ok(list) = list {
             sheet.list = Some(list);
             if let Some(number) = sheet.wanted.take() {
@@ -364,6 +439,7 @@ impl Workspace {
             sheet.failed = true;
             sheet.wanted = None;
         }
+        moved
     }
 
     /// Carries out one of the list's actions on the focused panel's list.
@@ -581,9 +657,6 @@ impl Workspace {
             Some(seen) => format!("{name}: {words}. {seen}"),
             None => format!("{name}: {words}"),
         };
-        let (mark, ink) = device
-            .trust
-            .map_or((Icon::ShieldWarning, Mark::Careful), device_mark::mark);
         let ground = if chosen {
             &[t.selection][..]
         } else {
@@ -609,7 +682,7 @@ impl Workspace {
                 Some(p),
                 Box::new(actions::Select { place: at + 1 }),
             )
-            .child(mark_icon(t, mark, 15., ink, ground))
+            .child(device_mark::drawn(t, at, device.trust, ground))
             .child(
                 div()
                     .flex_1()
@@ -656,6 +729,7 @@ impl Workspace {
                     device: device.key.0,
                     this: device.this,
                     verified: device.trust.map(|trust| trust == DeviceTrust::Verified),
+                    trust: device.trust.map(device_mark::name),
                     selected: sheet.selected == Some(device.key),
                 })
                 .collect(),

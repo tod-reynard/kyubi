@@ -7427,6 +7427,7 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::Identities => {
                 this.identities_changed(index, cx);
+                this.mark_devices(index, cx);
                 None
             }
             // A failed invite waits for the user's choice in its
@@ -7462,6 +7463,7 @@ impl Workspace {
             | kyubi_matrix::account::actor::AccountEvent::OwnIdentity { .. }
             | kyubi_matrix::account::actor::AccountEvent::NewRecoveryKey(_)) => {
                 this.verification_event(index, event, cx);
+                this.mark_devices(index, cx);
                 // Another device may have been verified.
                 this.privacy_account_changed(index, cx);
                 None

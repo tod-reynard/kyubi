@@ -2338,8 +2338,11 @@ pub struct DeviceSnapshot {
     pub device: u64,
     /// Whether it is the one the app runs as.
     pub this: bool,
-    /// Whether the account's identity signed it, where that is known.
+    /// Whether it is verified, where the client knows keys of it.
     pub verified: Option<bool>,
+    /// Who vouches for it, as in a person view; none where the client knows
+    /// no keys of it (protocol 91).
+    pub trust: Option<String>,
     /// Whether it is the selected one.
     pub selected: bool,
 }

@@ -37,7 +37,8 @@ use tokio::sync::{Notify, mpsc, oneshot, watch};
 
 use super::actor::AccountEvent;
 use super::actor::sync::AccountSync;
-use super::person::own_identity;
+use super::identities::Identities;
+use super::person::{beats, own_identity};
 use crate::log_events;
 
 /// The end of the work the SDK does for an account's encryption when its
@@ -730,12 +731,27 @@ pub(super) async fn watch_status(client: Client, events: mpsc::UnboundedSender<A
 
 /// Tells the UI each time somebody's cross-signing identity, or what the
 /// account's store says of its verification, changed, until the UI stops
-/// listening. Many at once are told once.
-pub async fn watch_identities(client: Client, events: mpsc::UnboundedSender<AccountEvent>) {
+/// listening, and each time it changed whose verification is owed by
+/// `identities`. Many at once are told once.
+pub fn watch_identities(
+    client: Client,
+    identities: Option<&Identities>,
+    events: mpsc::UnboundedSender<AccountEvent>,
+) -> impl Future<Output = ()> + Send + 'static {
+    let owed = identities.map(Identities::owed_changes);
+    tell_identities(client, owed, events)
+}
+
+async fn tell_identities(
+    client: Client,
+    owed: Option<watch::Receiver<()>>,
+    events: mpsc::UnboundedSender<AccountEvent>,
+) {
     let Ok(changes) = client.encryption().user_identities_stream().await else {
         return;
     };
-    let mut changes = std::pin::pin!(changes);
+    let owed = owed.map_or_else(|| stream::empty().boxed(), beats);
+    let mut changes = std::pin::pin!(stream::select(changes.map(|_update| ()), owed));
     while changes.next().await.is_some() {
         while changes.next().now_or_never().flatten().is_some() {}
         if events.send(AccountEvent::Identities).is_err() {

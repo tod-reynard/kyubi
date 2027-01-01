@@ -5,12 +5,15 @@
 //! manager ([D543](../../../docs/architecture.md#decision-records);
 //! [accounts-and-crypto.md](../../../docs/accounts-and-crypto.md#editing-an-account)).
 //!
-//! The list is asked for only when the user opens it or asks again. A
+//! The list is asked for only when the user opens it or asks again. Who
+//! vouches for each device is the account's own store's to say, and is read
+//! again, without a request, when an identity changes (D1300). A
 //! device goes to the window under a number ([`DeviceKey`]), never its ID.
 //! Its name and the address it was last seen from are the server's text
 //! and personal: neither is logged, and `Debug` shows neither. Signing
 //! devices out and deactivating the account are `super::deed`'s.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use kyubi_core::account_edit::{SignOutWarnings, sign_out_warnings};
@@ -83,6 +86,15 @@ pub struct DeviceList {
     pub by_page: bool,
 }
 
+/// What the account's own store says of its devices.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceMarks {
+    /// Who vouches for each device it knows keys of (D1300).
+    pub trust: HashMap<DeviceKey, DeviceTrust>,
+    /// What signing others out may lose (AE-7).
+    pub warnings: SignOutWarnings,
+}
+
 /// The homeserver did not give what was asked. It holds no cause: the
 /// request's errors can name the server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -105,6 +117,11 @@ pub enum DevicesCommand {
     List {
         /// Answered with the list.
         done: oneshot::Sender<Result<DeviceList, NoAnswer>>,
+    },
+    /// Read again who vouches for them, from the account's own store alone.
+    Marks {
+        /// Answered with what it says.
+        done: oneshot::Sender<DeviceMarks>,
     },
     /// Ask where the server's own account page is.
     Page {
@@ -153,6 +170,9 @@ pub(super) async fn command(client: Client, keys: Keys, resetting: bool, command
             );
             let _answered = done.send(list);
         }
+        DevicesCommand::Marks { done } => {
+            let _answered = done.send(marks(&client, &keys, resetting).await);
+        }
         DevicesCommand::Page { page, done } => {
             let address = timeout(LIMIT, page_address(&client, page))
                 .await
@@ -174,6 +194,33 @@ pub(super) async fn list(
         fault::failed("devices_list", &error);
         NoAnswer
     })?;
+    let DeviceMarks { trust, warnings } = marks(client, keys, resetting).await;
+    let mut devices: Vec<ListedDevice> = answer
+        .devices
+        .into_iter()
+        .map(|device| {
+            let key = keys.device(&device.device_id);
+            ListedDevice {
+                key,
+                number: number(Of::Device, device.device_id.as_str()),
+                this: client.device_id() == Some(&*device.device_id),
+                trust: trust.get(&key).copied(),
+                name: device.display_name,
+                seen: device.last_seen_ts.map(|at| at.get().into()),
+                address: device.last_seen_ip.filter(|at| !at.is_empty()),
+            }
+        })
+        .collect();
+    devices.sort_by_key(|device| (!device.this, std::cmp::Reverse(device.seen)));
+    Ok(DeviceList {
+        devices,
+        warnings,
+        by_page: by_page(client),
+    })
+}
+
+/// What the account's own store says of its devices now.
+pub(super) async fn marks(client: &Client, keys: &Keys, resetting: bool) -> DeviceMarks {
     let encryption = client.encryption();
     // As the removal's key-loss check reads it, without its question to the
     // server whether this is the last device.
@@ -183,10 +230,13 @@ pub(super) async fn list(
     } else {
         super::removal::recovery_keeps_messages(encryption.recovery().state(), backed_up)
     };
-    let (identity, known) = match client.user_id() {
+    // The devices before the identity, so that one of an identity that comes
+    // in between is not measured by the one before it.
+    let this_device = encryption.get_own_device().await;
+    let (known, identity) = match client.user_id() {
         Some(user) => (
-            encryption.get_user_identity(user).await.ok().flatten(),
             encryption.get_user_devices(user).await.ok(),
+            encryption.get_user_identity(user).await.ok().flatten(),
         ),
         None => (None, None),
     };
@@ -196,24 +246,7 @@ pub(super) async fn list(
         let this = client.device_id() == Some(device.device_id());
         device_trust(own, owner, device_facts(device, this, true))
     };
-    let mut devices: Vec<ListedDevice> = answer
-        .devices
-        .into_iter()
-        .map(|device| ListedDevice {
-            key: keys.device(&device.device_id),
-            number: number(Of::Device, device.device_id.as_str()),
-            this: client.device_id() == Some(&*device.device_id),
-            trust: known
-                .as_ref()
-                .and_then(|known| known.get(&device.device_id))
-                .map(|device| trust(&device)),
-            name: device.display_name,
-            seen: device.last_seen_ts.map(|at| at.get().into()),
-            address: device.last_seen_ip.filter(|at| !at.is_empty()),
-        })
-        .collect();
-    devices.sort_by_key(|device| (!device.this, std::cmp::Reverse(device.seen)));
-    let verified = match encryption.get_own_device().await {
+    let verified = match this_device {
         Ok(Some(device)) => Some(trust(&device) == DeviceTrust::Verified),
         Ok(None) => Some(false),
         Err(_) => None,
@@ -223,11 +256,14 @@ pub(super) async fn list(
         RecoveryState::Disabled => Some(false),
         RecoveryState::Unknown => None,
     };
-    Ok(DeviceList {
-        devices,
+    DeviceMarks {
+        trust: known
+            .iter()
+            .flat_map(|known| known.devices())
+            .map(|device| (keys.device(device.device_id()), trust(&device)))
+            .collect(),
         warnings: sign_out_warnings(recovery_keeps_messages, verified, recovery_key),
-        by_page: by_page(client),
-    })
+    }
 }
 
 /// Where the server's account page for `page` is, from the metadata of its

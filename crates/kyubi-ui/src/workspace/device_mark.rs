@@ -8,12 +8,32 @@
 
 use kyubi_core::device_trust::{DeviceTrust, vouched_for};
 
+use gpui::{AnyElement, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _};
+use gpui::{Styled as _, div};
+
 use crate::assets::Icon;
-use crate::theme::Mark;
+use crate::theme::{Mark, Tokens, mark_icon};
+
+/// The mark of the device at place `at` of a list, over `grounds`; one whose
+/// keys the client doesn't know is not vouched for. Tests find it by its
+/// icon and its colour.
+pub(super) fn drawn(
+    t: &Tokens,
+    at: usize,
+    trust: Option<DeviceTrust>,
+    grounds: &[Hsla],
+) -> AnyElement {
+    let (icon, ink) = trust.map_or((Icon::ShieldWarning, Mark::Careful), mark);
+    div()
+        .flex_none()
+        .debug_selector(|| format!("device-mark-{at}-{icon:?}-{ink:?}"))
+        .child(mark_icon(t, icon, 15., ink, grounds))
+        .into_any_element()
+}
 
 /// The icon of a device and its colour. The two that are green differ
 /// without it.
-pub(super) fn mark(trust: DeviceTrust) -> (Icon, Mark) {
+fn mark(trust: DeviceTrust) -> (Icon, Mark) {
     let icon = match trust {
         DeviceTrust::Verified => Icon::ShieldCheck,
         DeviceTrust::Signed => Icon::Lock,

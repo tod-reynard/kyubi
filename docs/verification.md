@@ -57227,8 +57227,10 @@ pub fn this_device(signed: OwnDevice, own: OwnIdentity) -> ThisDevice;
   component 155's `still_owed`), which matrix-sdk no longer says once
   the verification was asked for. The audit found it missing. For a
   device of the account's own user, `own` and `owner` come from the same
-  read of the identity. A device whose keys the client does not know has
-  no facts and no answer.
+  read of the identity. The devices are read before the identities, so
+  that a device of an identity that comes in between is not measured by
+  the one before it. A device whose keys the client does not know has no
+  facts and no answer.
 - `signed` of `this_device` is `Encryption::verification_state`. Its
   `Verified` is `Device::is_cross_signed_by_owner` alone, and its
   `Unknown` is no own device, no identity, or a device that could not be

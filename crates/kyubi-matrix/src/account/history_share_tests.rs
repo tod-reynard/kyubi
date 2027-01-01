@@ -31,6 +31,7 @@ use serde_json::{Value, json};
 use super::super::{History, HistoryCommand, ShareEnd, ShareError, share_reply, take_reply};
 use super::*;
 use crate::account::actor::Busy;
+use crate::account::identities::Identities;
 use crate::account::own_users::EveryAccount;
 use crate::account::read_only::{HeldBack, READ_ONLY, ReadOnly};
 use crate::account::room_settings::RoomSettingsLookups;
@@ -43,7 +44,7 @@ use crate::account::{
 use crate::storage::AcctId;
 use crate::storage::registry::NetworkPolicy;
 use crate::storage::secrets::FileStore;
-use kyubi_core::history_share::{ShareRefusal, ShareYes};
+use kyubi_core::history_share::{PersonIdentity, ShareRefusal, ShareYes};
 use kyubi_core::network::Environment;
 
 const WAIT: Duration = Duration::from_secs(60);
@@ -326,6 +327,7 @@ fn watch(
         keys: keys.clone(),
         parts: parts.clone(),
         send_to,
+        identities: None,
     };
     let (tell, events) = mpsc::unbounded_channel();
     let key = Arc::clone(store_key);
@@ -889,6 +891,7 @@ async fn only_the_rooms_keys_of_other_people_are_taken() {
         keys: tea.yuki.keys.clone(),
         parts: tea.yuki.parts.clone(),
         send_to: SendTo::CrossSignedDevices,
+        identities: None,
     };
     let (tell, _events) = mpsc::unbounded_channel();
     let key = Arc::clone(&tea.yuki.store_key);
@@ -965,6 +968,7 @@ async fn the_size_and_time_of_five_thousand_sessions() {
         keys: tea.yuki.keys.clone(),
         parts: tea.yuki.parts.clone(),
         send_to: SendTo::CrossSignedDevices,
+        identities: None,
     };
     let (tell, _events) = mpsc::unbounded_channel();
     let (_history, tasks) = History::new(
@@ -1073,6 +1077,62 @@ async fn verified_people_only_and_as_they_were_verified() {
     let refused = ShareError::Refused(ShareRefusal::IdentityChanged);
     assert_eq!(outcome, Err(refused));
     assert_eq!(tea.uploads.lock().expect("no panic").len(), 1);
+}
+
+/// A person whose identity changed stands as they did while their new
+/// verification is only asked for (D873), though the SDK forgets that it
+/// changed: they get no older messages until they are verified or the user
+/// goes on without (B1664).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_verification_that_was_only_asked_for_opens_nothing() {
+    let tea = Tea::new(HistoryVisibility::Shared).await;
+    let hana = &tea.hana;
+    let encryption = hana.client.encryption();
+    let identity = encryption.request_user_identity(yuki()).await;
+    let identity = identity.expect("the server answers").expect("known");
+    identity.verify().await.expect("Hana's identity signs it");
+    tea.send().await;
+    let reset = tea.yuki.client.encryption().reset_cross_signing().await;
+    reset.expect("the mock takes the keys");
+    let changed = encryption.request_user_identity(yuki()).await;
+    changed.expect("the server answers").expect("known");
+    let (events, _received) = mpsc::unbounded_channel();
+    let (identities, _watch) = Identities::new(
+        hana.client.clone(),
+        hana.keys.clone(),
+        SendTo::CrossSignedDevices,
+        events,
+        Arc::clone(&hana.store_key),
+    );
+    let reader = Reader {
+        read_only: None,
+        client: hana.client.clone(),
+        keys: hana.keys.clone(),
+        parts: hana.parts.clone(),
+        send_to: SendTo::CrossSignedDevices,
+        identities: Some(identities.clone()),
+    };
+    assert_eq!(reader.identity(yuki()).await, PersonIdentity::Changed);
+    let mut told = reader.people_changes().await;
+    let asked = identities.before_verifying(yuki(), None).await;
+    asked.expect("the store takes it");
+    let sdk = encryption.get_user_identity(yuki()).await;
+    let sdk = sdk.expect("the store is open").expect("known");
+    assert!(
+        !sdk.has_verification_violation(),
+        "the SDK has forgotten it"
+    );
+    assert_eq!(reader.identity(yuki()).await, PersonIdentity::Changed);
+    let heard = tokio::time::timeout(Duration::from_secs(20), async {
+        while told.next().await.expect("the account runs").is_some() {}
+    });
+    heard.await.expect("what is owed is told too");
+    sdk.verify()
+        .await
+        .expect("Hana's identity signs the new one");
+    let now = encryption.request_user_identity(yuki()).await;
+    now.expect("the server answers").expect("known");
+    assert_eq!(reader.identity(yuki()).await, PersonIdentity::Verified);
 }
 
 /// The account's key backup is read for a share the user wants, not for the

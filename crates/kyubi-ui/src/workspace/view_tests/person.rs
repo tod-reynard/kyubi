@@ -545,6 +545,12 @@ fn a_device_that_reads_says_who_vouches_for_it(cx: &mut TestAppContext) {
     ] {
         assert!(tree.contains(line), "{line}");
     }
+    for mark in [
+        "device-mark-0-Lock-Safe",
+        "device-mark-1-ShieldWarning-Careful",
+    ] {
+        assert!(cx.debug_bounds(mark).is_some(), "{mark}");
+    }
 }
 
 /// The rooms both are in are walked by key among those drawn, the first ones

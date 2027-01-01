@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use kyubi_core::device_trust::DeviceTrust;
+use kyubi_core::device_trust::{DeviceTrust, vouched_for};
 use matrix_sdk::Client;
 use matrix_sdk::encryption::VerificationState;
 use matrix_sdk::ruma::{DeviceId, device_id};
@@ -111,6 +111,25 @@ async fn a_signature_alone_verifies_no_device_of_ones_own() {
     assert_eq!(said(&mut received).await, DeviceStatus::Verified);
     for id in [desk_id, tablet_id] {
         assert_eq!(listed(&tablet, id).await, Some(DeviceTrust::Verified));
+    }
+    // Another identity takes its place, as a homeserver could make one up,
+    // and has signed the tablet too: for the SDK nothing changed.
+    let reset = desk.encryption().reset_cross_signing().await;
+    assert!(reset.expect("the mock takes the keys").is_none());
+    learn(&server, &desk).await;
+    let seen = desk.encryption().get_device(user, tablet_id).await;
+    let seen = seen.expect("the store is open").expect("the desk knows it");
+    seen.verify().await.expect("the mock takes the signature");
+    learn(&server, &tablet).await;
+    assert_eq!(said(&mut received).await, DeviceStatus::Unverified);
+    assert_eq!(
+        encryption.verification_state().get(),
+        VerificationState::Verified,
+        "the SDK's word"
+    );
+    for id in [desk_id, tablet_id] {
+        let trust = listed(&tablet, id).await.expect("its keys are known");
+        assert!(!vouched_for(trust), "{trust:?}");
     }
     watch.abort();
 }

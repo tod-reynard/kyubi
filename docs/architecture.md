@@ -22037,7 +22037,13 @@ device is read as trust. So the mark and the words beside it part:
 
 - **The account's own devices follow the same rule** in the list of the
   account manager (D543), which called a device verified for the
-  signature alone.
+  signature alone. An open list is marked anew when an identity changes,
+  from the account's own store and without a request.
+
+- **Somebody whose new verification is still owed (D873) counts as
+  changed everywhere**, not only for what is sent: for their devices,
+  for an invitation of theirs, and for the sharing of older messages
+  (D1100), which went by matrix-sdk's word alone.
 
 - **"This device is verified" needs both halves**: the account's
   identity signed this device, and this device has verified that

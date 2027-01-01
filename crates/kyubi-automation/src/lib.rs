@@ -2607,6 +2607,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                         device: device.device,
                         this: device.this,
                         verified: device.verified,
+                        trust: device.trust.map(str::to_owned),
                         selected: device.selected,
                     })
                     .collect(),

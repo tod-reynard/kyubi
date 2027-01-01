@@ -1079,6 +1079,9 @@ impl Follower {
     /// store alone.
     async fn trust(&self) -> (Verified, Vec<DeviceOf>) {
         let encryption = self.client.encryption();
+        // Before the identities, so that a device of an identity that comes
+        // in between is not measured by the one before it.
+        let devices = encryption.get_user_devices(&self.user).await;
         let owner = encryption
             .get_user_identity(&self.user)
             .await
@@ -1106,7 +1109,7 @@ impl Follower {
         } else {
             (verified(owner.as_ref()), owner_identity(owner.as_ref()))
         };
-        let Ok(devices) = encryption.get_user_devices(&self.user).await else {
+        let Ok(devices) = devices else {
             return (known, Vec::new());
         };
         let mut devices: Vec<DeviceOf> = devices
@@ -1312,7 +1315,7 @@ async fn follows(client: &Client, user: &UserId) -> Option<bool> {
 }
 
 /// A beat for each change of `told`.
-fn beats(told: watch::Receiver<()>) -> BoxStream<'static, ()> {
+pub(super) fn beats(told: watch::Receiver<()>) -> BoxStream<'static, ()> {
     stream::unfold(told, async |mut told| {
         told.changed().await.ok().map(|()| ((), told))
     })

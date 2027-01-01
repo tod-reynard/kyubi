@@ -1345,6 +1345,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                             Node::new("row", format!("device {}", device.device))
                                 .flag("this", device.this)
                                 .flag("verified", device.verified == Some(true))
+                                .attr_opt("trust", device.trust.clone())
                                 .flag("selected", device.selected),
                         );
                     }
