@@ -16510,9 +16510,10 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit, 2027-01-01: a room that may be in a
   space whose list is missing has no answer, so nothing of it is deleted
   or fetched, and a minute later the lists are read again. What the room
-  sets itself holds, and so do the settings of the other rooms. The
-  `shell-reviewer` found that the first repair, which held back every
-  setting, went on fetching by an old one.
+  sets itself holds, so do the settings of the other rooms, and all do
+  where no space sets anything. The `shell-reviewer` found that the
+  first repair, which held back every setting, went on fetching by an
+  old one.
 
 ### B1342. 2026-12-27, what was missing before "only what arrives" was chosen is fetched
 
