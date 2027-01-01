@@ -15265,7 +15265,7 @@ of D412 stands.
 Reason: the draft was written as an answer, and its author should not
 have to go and find the message again to send it.
 
-### D693. What a message replies to is a faint line over its sender's name (accepted; the choices listed as proposed are proposed)
+### D693. What a message replies to is a faint line over its sender's name (accepted; the choices listed as proposed are proposed; its having no box superseded by D1252 on 2027-01-01)
 
 The owner asked on 2026-12-25 for replies drawn as Sable draws them, and
 showed how they look there: Sable's "connected" style, its default (read
@@ -20284,6 +20284,32 @@ was wrong with it until the draft was sent.
 
 Reason: who answers in a busy room wants to see what they answer without
 leaving the text they are writing.
+
+### D1252. What a message replies to stands in a box (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner found that the line over a reply looks like the
+line below it: a coloured bold name and then something faint, which is
+the quoted text in one and the sender's user ID in the other. They chose
+the box from pictures of the running app. This takes the place of what
+[D693](#decision-records) says of a box and a background. The rest of
+D693 stays: one small line over the head, and the curve.
+
+- **A box around the name and the text**, as wide as they are and at
+  most as wide as the row, drawn as a thread's line under a message is
+  (**proposed**): the raised surface with a thin edge. A sender's line
+  never has one.
+- **The name keeps its colour and its weight**, so who was answered is
+  still seen at a glance.
+- **The whole box leads to the message**, and its edge is stronger while
+  the pointer is on it. The space beside the box is the row's own again,
+  where a click selects it. *Try again* stands there.
+- **No empty box**: while the device is asked for a message of which
+  nothing is known, the box waits as its words do (**proposed**).
+- **What else was shown**: the name as faint as the text, with a colon
+  after it; the text in full colour; and user IDs shown only in the
+  selected row.
+
+Reason: the owner's choice. The box is the clearest of the differences.
 
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 

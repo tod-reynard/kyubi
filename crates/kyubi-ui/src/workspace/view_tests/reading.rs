@@ -972,7 +972,7 @@ fn a_reply_leads_to_what_it_answers_and_back(cx: &mut TestAppContext) {
     let panel = focused(&workspace, cx);
     let values = rows.into_iter().collect();
     feed(&workspace, cx, vec![VectorDiff::Reset { values }]);
-    let quote: &'static str = Box::leak(format!("quote-{}-79", panel.raw()).into_boxed_str());
+    let quote: &'static str = Box::leak(format!("quote-{}-79-box", panel.raw()).into_boxed_str());
     let at = cx.debug_bounds(quote).expect("the quote is drawn");
     cx.simulate_click(at.center(), Modifiers::default());
     cx.run_until_parked();
@@ -1053,7 +1053,8 @@ fn a_reply_leads_to_what_it_answers_in_threads_and_event_panels(cx: &mut TestApp
             cx.simulate_keystrokes("g g shift-g");
         }
         cx.run_until_parked();
-        let quote: &'static str = Box::leak(format!("quote-{}-79", panel.raw()).into_boxed_str());
+        let quote: &'static str =
+            Box::leak(format!("quote-{}-79-box", panel.raw()).into_boxed_str());
         let drawn = cx.debug_bounds(quote).expect("the quote is drawn");
         cx.simulate_click(drawn.center(), Modifiers::default());
         cx.run_until_parked();
