@@ -12169,6 +12169,17 @@ Backfilled on 2026-12-19 (issue 2).
   `e2ee.rs` and `e2ee_mock.rs` take either. 12 of 12 rounds passed.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, clippy on a helper of the sync tests, slip
+
+- **Check**: `just check` in a cloud thread.
+- **Change under test**: direct chats drawn as their person (D1380).
+- **What failed**: `map_unwrap_or` in
+  `crates/kyubi-matrix/tests/latest_names.rs`.
+- **Cause**: the helper was written after clippy had last run.
+- **Bug**: none.
+- **Follow-up**: mended as clippy says.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, the first rule for a room's number was one short in a random world, slip
 
 - **Check**: `every_number_agrees_with_the_inbox`, a new property test
