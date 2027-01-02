@@ -2724,7 +2724,7 @@ identifier itself.
 Reason: the owner's choice. One language lets the placeholder colours go
 and the views be drawn once.
 
-### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 on 2026-12-22, for good by D1175)
+### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 on 2026-12-22, for good by D1175; when the checks after a landing run amended by D1177)
 
 The owner chose it on 2026-12-17. It supersedes D76, and D83 where that
 said when and where the stages of `just quick` run; D83's choice of
@@ -20360,6 +20360,39 @@ within a minute of the others being cancelled.
 Rejected: leaving out branches by name, since threads name them after
 their task and the developer's own may begin with `claude/` too; and
 `[skip ci]` in each message, which every thread would have to remember.
+
+### D1177. The slow checks of master run every few hours, and name the landings they cover (accepted; the times proposed)
+
+2027-01-02. This changes when the checks of D93 that follow a landing
+run, and nothing of what a landing waits for. Each landing of code
+started 27 jobs on master, more than 285 minutes of runner time, a
+minute before the next landing asked for its own runners. GitHub gives
+20 in all, so five jobs of one landing waited 20 minutes or more, and
+that landing took 42 minutes where the one before it took 23.
+
+- **The app is built after each landing**, as before, since every landed
+  build is installed (D93).
+- **`ci-windows.yml`, `ci-e2e.yml`, `codeql.yml` and
+  `release-check.yml`** run every four hours on the newest master, an
+  hour apart from each other (**proposed**). A first job compares master
+  with the workflow's last good run and ends the run there if nothing
+  changed that the workflow checks. If it cannot tell, the checks run.
+- **A failure names its landings.** `just attention`, and so the end of
+  each `just land`, lists the landings since the workflow's last good
+  run; one of them broke it, unless the test is flaky. So does the first
+  job of the run itself. Runs started by hand don't count as good, since
+  they may have been partial.
+- **A version's tag starts a full run**: these workflows but CodeQL,
+  whose alerts belong to master, and with them the nightly
+  `ci-macos.yml` and `ci-ui-stress.yml`. Nothing is released before all
+  of them passed on the tag.
+- **The cost:** a break that only these checks find is known up to about
+  five hours after its landing and not within one, and is shared by all
+  landings since. Each of them can be tried by itself with `on-ci.yml`.
+
+Rejected: a limit on how many of these jobs run at once, since each
+landing would still start all of them; and running them only at night,
+since one failure would then have a whole day's landings behind it.
 
 ### D1230. The user's own accounts are shown by name, like anybody else (accepted; the choices listed as proposed are proposed)
 

@@ -14,6 +14,9 @@ name: ci-ui-stress
 on:
   schedule:
     - cron: "11 4 * * *"
+  # Before a release (D1177).
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
