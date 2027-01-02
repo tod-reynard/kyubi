@@ -30,7 +30,8 @@ use tokio::sync::oneshot;
 
 use super::Workspace;
 use super::acting::{ROLES, Target, Wanted};
-use super::command_table::{DRY_RUN, IN, LEVEL, REASON, YES};
+use super::cleaning;
+use super::command_table::{DELETE, DRY_RUN, IN, LEVEL, REASON, YES};
 use super::completion::person_name;
 use super::link_opener::LINK_WAITS;
 use super::members::member_name;
@@ -414,6 +415,10 @@ impl Workspace {
                 cx,
             );
         }
+        let delete = given.text(DELETE).map(str::trim);
+        if let Some(Err(why)) = delete.map(cleaning::past) {
+            return self.refuse(format!("Refused: /{name}: --delete {why}"), cx);
+        }
         let pattern = spread || whom.iter().any(|whom| matches!(whom, Whom::Pattern(_)));
         let reason = given.text(REASON).unwrap_or(given.rest.text.as_str());
         let mut wanted = Wanted {
@@ -426,6 +431,7 @@ impl Workspace {
             yes: given.has(YES),
             choose: false,
             dry: given.has(DRY_RUN),
+            delete: delete.map(str::to_owned),
             typed: None,
         };
         let turn = self.people_commands.begin();

@@ -330,8 +330,9 @@ impl PanelList {
     }
 }
 
-/// One request for older rows that a step asked for and that is not sent
-/// yet. The watch is held weakly: a request whose watch is gone by its turn
+/// One request to an account's homeserver that is not sent yet: for older
+/// rows, which a step asked for, or for what timelines that opened or closed
+/// need. The watch is held weakly: a request whose watch is gone by its turn
 /// is not sent.
 pub(super) enum Ask {
     /// A timeline panel's, for its timeline's watch.
@@ -377,6 +378,9 @@ pub(super) enum Ask {
     },
     /// One replied-to message that the user pressed *Try again* for.
     Pressed { account: usize, quote: u64 },
+    /// What the timelines the account opened and closed since its last such
+    /// request need: first screens, members and room subscriptions.
+    Fetch { account: usize },
 }
 
 impl Ask {
@@ -388,12 +392,15 @@ impl Ask {
             | Self::Thread { account, .. }
             | Self::Block { account, .. }
             | Self::Quotes { account, .. }
-            | Self::Pressed { account, .. } => *account,
+            | Self::Pressed { account, .. }
+            | Self::Fetch { account } => *account,
         }
     }
 
     /// Whether the watch that asked is still there: its timeline was neither
-    /// closed nor built again. For replied-to messages, whether any waits.
+    /// closed nor built again. For replied-to messages, whether any waits. A
+    /// fetch is always wanted: with nothing left to ask for, the actor asks
+    /// nothing.
     pub(super) fn is_wanted(&self) -> bool {
         match self {
             Self::Timeline { watch, .. }
@@ -405,7 +412,7 @@ impl Ask {
             Self::Quotes { waiting, .. } => waiting
                 .upgrade()
                 .is_some_and(|waiting| !waiting.borrow().is_empty()),
-            Self::Pressed { .. } => true,
+            Self::Pressed { .. } | Self::Fetch { .. } => true,
         }
     }
 
@@ -819,6 +826,7 @@ impl Workspace {
             if let Some(model) = self.accounts.get(account) {
                 let handle = std::sync::Arc::clone(&model.handle);
                 self.features.open_timeline(account, &handle, room, cx);
+                self.timelines_changed(account, cx);
             }
         }
         let changed = batch

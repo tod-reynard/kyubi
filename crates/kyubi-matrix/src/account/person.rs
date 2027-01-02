@@ -74,11 +74,12 @@ use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::avatars::Face;
 use super::device_blocks::{BlockOf, BlockSaid, Blocks, DeviceRef, trust};
 use super::downloads::{FileKey, SentFile};
-use super::encrypted_state::{room_avatar, room_name};
+use super::encrypted_state::room_name;
+use super::faces;
 use super::identities::Identities;
 use super::members::{self, Membership, Power, Role};
 use super::previews::{PreviewFiles, PreviewKey};
-use super::rows::{self, Keys, RoomKey, UserKey};
+use super::rows::{Keys, RoomKey, UserKey};
 use super::spaces::SpaceRef;
 use crate::account::SendTo;
 use crate::fault;
@@ -440,6 +441,9 @@ pub struct PersonDetails {
     pub membership: Option<Membership>,
     /// Whether the account verified them.
     pub verified: Verified,
+    /// Whether the account blocks them with all their devices, those it
+    /// learns of later too (D1301). `None` where that is not known.
+    pub blocked: Option<bool>,
     /// Their devices, as the store has them, by name.
     pub devices: Vec<DeviceOf>,
     /// Whether the account keeps the device list up to date by itself.
@@ -465,6 +469,7 @@ impl std::fmt::Debug for PersonDetails {
         f.debug_struct("PersonDetails")
             .field("own", &self.own)
             .field("verified", &self.verified)
+            .field("blocked", &self.blocked)
             .field("devices", &self.devices.len())
             .field("devices_asked", &self.devices_asked)
             .field("profile_asked", &self.profile_asked)
@@ -1017,6 +1022,10 @@ impl Follower {
             .or_else(|| member.as_ref()?.avatar_url().map(ToOwned::to_owned));
         let facts = self.facts().await;
         let (verified, devices) = self.trust().await;
+        let blocked = match &self.identities {
+            Some(identities) if !facts.own => identities.blocks(&self.user).await,
+            _ => None,
+        };
         // The account's own user is in every one of its rooms, so none is
         // listed for it.
         let rooms = if facts.own {
@@ -1051,6 +1060,7 @@ impl Follower {
                 .as_ref()
                 .and_then(|member| members::membership(member.membership())),
             verified,
+            blocked,
             devices,
             devices_followed: facts.devices_followed,
             devices_askable: person::person_asks(Cause::KeysAsked, facts).devices,
@@ -1413,14 +1423,11 @@ async fn seen_rooms(
         } else {
             None
         };
-        let avatar = room_avatar(keys, room).or_else(|| {
-            rows::others_avatar(room.direct_targets_length(), room.clone_info().heroes())
-        });
         listed.push(SeenRoom {
             handle: SpaceRef::to(room.room_id()),
             room: keys.room(room.room_id()),
             name: room_name(keys, room).unwrap_or_default(),
-            face: keys.room_face(room.room_id(), avatar.as_deref()),
+            face: faces::room_face(keys, room).await,
             space: room.is_space(),
             rule: super::membership::rule(room.join_rule().as_ref()),
             person,

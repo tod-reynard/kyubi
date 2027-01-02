@@ -16,12 +16,15 @@
 use objc2_app_kit::NSPasteboard;
 use objc2_foundation::{NSData, NSString};
 
-use super::ClipboardError;
+use super::{ClipboardError, HTML_MOST};
 
 /// `NSPasteboardTypeString`'s value, the UTI of UTF-8 plain text. Named by
 /// value rather than through the `AppKit` static, which only an `unsafe`
 /// read would reach.
 const TEXT: &str = "public.utf8-plain-text";
+
+/// `NSPasteboardTypeHTML`'s value, by value for the same reason.
+const HTML: &str = "public.html";
 
 /// The markers: the content is confidential (`ConcealedType`) and will not
 /// stay (`TransientType`), so a history should neither show nor keep it.
@@ -67,6 +70,22 @@ pub(super) fn copy_unmarked(text: &str) -> Result<(), ClipboardError> {
     } else {
         Err(ClipboardError::Os)
     }
+}
+
+/// The plain copy of `text` with `html` beside it. A pasteboard that takes
+/// the text and not the HTML holds the text alone.
+pub(super) fn copy_formatted(text: &str, html: &str) -> Result<(), ClipboardError> {
+    copy_unmarked(text)?;
+    let data = NSData::with_bytes(html.as_bytes());
+    let _taken =
+        NSPasteboard::generalPasteboard().setData_forType(Some(&data), &NSString::from_str(HTML));
+    Ok(())
+}
+
+/// The HTML on the pasteboard, if it holds any.
+pub(super) fn html() -> Option<Vec<u8>> {
+    let data = NSPasteboard::generalPasteboard().dataForType(&NSString::from_str(HTML))?;
+    (data.len() <= HTML_MOST).then(|| data.to_vec())
 }
 
 pub(super) fn clear_if_current(sequence: u64) -> Result<bool, ClipboardError> {
