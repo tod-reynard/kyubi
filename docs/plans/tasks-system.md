@@ -126,8 +126,9 @@ Each lands by itself.
        (2027-01-02: `workspace/tasks/job.rs`). What is only checked
        before a command, and a request or two that somebody waits for,
        take what steers them from `unlisted` and aren't listed.
-4. [x] `Command::pace` and the check for who steers a job (2027-01-02:
-       `account/pace.rs`, `only_tasks_steers_a_job`).
+4. [ ] `Command::pace` and the check for who steers a job (the second:
+       2027-01-02, `only_tasks_steers_a_job`; the first is written and
+       lands by itself).
 5. [ ] What is not in Tasks yet: uploads with how far they are; the
        removal of an account; the start of Tor; the key backup. Files
        that are saved and a room's images get `run_job` and their own

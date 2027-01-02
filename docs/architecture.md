@@ -15351,7 +15351,9 @@ simpler second check. It stands in the rest.
   that is left with its rooms, the check of older photos and the member
   lists of the network map. Nothing new may say *not yet*, and each is
   an open item of `TODO.md`. What follows the screen also covers what is
-  told of it, such as that a message was read.
+  told of it, such as that a message was read. It comes onto master by
+  itself, once few features wait to land: a new command of any of them
+  would not compile beside it.
 - **The inventory test alone looks for who makes a `Stopper`**, in the
   code that ships, and names each place, how often and what for. It does
   the same for `unlisted`, by which the interface runs what Tasks does

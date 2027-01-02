@@ -6213,6 +6213,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       - the check of older photos;
       - the member lists of the network map, and the fetching of old
         messages, which have rows but not the system's way to run;
+      - `Command::pace` (D1364), which is written and lands by itself;
       - what is awaited and turns out to be slow.
 
       *Done when:* no command says `Pace::NotYet`, and each kind of work
