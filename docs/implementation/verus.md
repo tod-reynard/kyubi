@@ -142,6 +142,8 @@ found (component 193) are `emoji_search`'s.
 Received drawings (component 161) are `decoding`'s modules `drawing` and
 `code_block`.
 
+VPN exits (component 234) are `vpn_exits`'s.
+
 Property tests of the verified crates do not live in them, so the crates
 keep `vstd` as their only dependency (**proposed**,
 [Property tests in the shell](../verification.md#property-tests-in-the-shell)).
@@ -367,6 +369,8 @@ From
 - **`NM-`** is the prefix of the profile network map (component 183,
   module `network_map`).
 - **`RC-`** is the prefix of the redacted source (component 188).
+- **`VX-`** is the prefix of VPN exits (component 234, module
+  `vpn_exits`).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -2178,7 +2182,10 @@ settings a request may be made for, whom a join rule lets in, and that a
 room's power levels go once and last. Component 184 (a message on one
 line) is on it too: OL-2, what is covered on the line over a reply,
 OL-3, what is left out of it, and OL-7, when the plain body may stand
-there instead.
+there instead. Component 234 (VPN exits) is on it too: VX-1, which
+addresses an account may be sent to, VX-3 and VX-4, which exit is never
+given to it, VX-7, when its address changes without a press, and VX-8,
+when and how a list is fetched.
 
 ### Checking a spec by mutating it
 

@@ -274,6 +274,10 @@
 //! notice speaks when messages came later, and which bundles of others are
 //! taken without a question ([`history_ahead`]).
 //!
+//! For the exit of a VPN that an account has of its own: which addresses a list
+//! of exits may hold, which one is drawn, whether it changes without a press,
+//! and by which proxy a list is fetched ([`vpn_exits`]).
+//!
 //! For the profile network map: profile-isolated graph unification,
 //! canonical vs. listed space edges, opposing-arc detection, shared-room
 //! max merging, filtering, people capping, integer log scores, multi-account
@@ -598,6 +602,8 @@ pub mod timing;
 pub mod topic;
 
 pub mod vim;
+
+pub mod vpn_exits;
 
 pub mod wrong_account;
 

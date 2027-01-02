@@ -14077,3 +14077,72 @@ impl fmt::Debug for crate::several_rooms::OwnWrite {
         f.debug_tuple("OwnWrite").field(&self.line()).finish()
     }
 }
+
+// VPN exits (VX-1 to VX-9). Which server an account leaves by, and in which
+// country, is not written: an endpoint and a country are only named.
+debug_variants!(crate::vpn_exits::ExitList { Mullvad, Ivpn, Own });
+debug_variants!(crate::vpn_exits::ExitChange {
+    ByHand,
+    WhenConnecting,
+    Unread
+});
+debug_variants!(crate::vpn_exits::FetchLists {
+    Never,
+    WhenAsked,
+    Unread
+});
+
+impl fmt::Debug for crate::vpn_exits::Moment {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Activated(begin) => f.debug_tuple("Activated").field(begin).finish(),
+            Self::Otherwise => f.write_str("Otherwise"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::vpn_exits::Endpoint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Endpoint")
+    }
+}
+
+impl fmt::Debug for crate::vpn_exits::Country {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Country")
+    }
+}
+
+impl fmt::Debug for crate::vpn_exits::Exit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Exit")
+            .field("up", &self.up)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::vpn_exits::Other {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Other")
+            .field("now", &self.now)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::vpn_exits::Rules {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read {
+                only,
+                never,
+                different,
+            } => f
+                .debug_struct("Read")
+                .field("only", &only.len())
+                .field("never", &never.len())
+                .field("different", different)
+                .finish(),
+            Self::Unread => f.write_str("Unread"),
+        }
+    }
+}
