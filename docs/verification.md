@@ -195,6 +195,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [192. Which account keeps a shared room](#192-which-account-keeps-a-shared-room)
   - [201. What the system says of looks](#201-what-the-system-says-of-looks)
   - [217. Device trust](#217-device-trust)
+  - [218. Person block](#218-person-block)
   - [219. How far the wheel scrolls](#219-how-far-the-wheel-scrolls)
   - [220. Where a zoom is saved](#220-where-a-zoom-is-saved)
   - [221. Which servers a link names](#221-which-servers-a-link-names)
@@ -380,6 +381,7 @@ attempt, successful or not, is recorded in
 | 201 | What the system says of looks | `kyubi-core::system_looks` | OW-1 to OW-9 | A setting that follows the system holds exactly where the system says yes, and one that is on or off decides alone; less transparency that was asked for in Kyubi is not got round by an effect of the user's own, and nor by a picture, and refused it is as if the system allowed it; the zoom times the system's text size stays from 50 to 300 percent; the first font of a list that is installed is taken; of a theme's `[platform.*]` tables exactly those for this desktop count, the narrower one first; a colour of the system's is taken as it is, only where there is one, the setting allows it and it fits high contrast, and else the theme's fallback; and a mix lies between its two colours ([D1220, D1221](architecture.md#decision-records)); specified and proved 2027-01-01 |
 | 205 | A room's number | `kyubi-core::inbox::number` | HN-1 to HN-4 | What an account has heard in a room and not read is counted once each, outside of threads and in them, as a mention, another loud message or an ordinary one; a room's number is what its account counts at the level, never less than what was heard there, with the replies in threads and the messages that only a rule of the user's own names on top; so a room with an unread message in the inbox has a number, and a muted one has none; and one message more or less heard changes it by one at most, the right way ([D1240](architecture.md#decision-records)); specified and proved 2027-01-01, not audited |
 | 217 | Device trust | `kyubi-core::device_trust` | DV-1 to DV-8 | The mark of a device says who vouches for it, whatever it is sent: blocked, not signed, owner changed, own identity not verified, signed or verified, the first that holds; only the last two are green, and no trust set by hand but a block counts; this device is verified only when the account's identity signed it and it has verified that identity ([D1300](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
+| 218 | Person block | `kyubi-core::person_block` | PB-1 to PB-6 | The one button for all devices of a person lifts the block exactly where the account blocks them and they are not its own user, whoever they are in the profile, and sets one exactly where it does not and they are no user of an account there; the warning about a changed identity offers the block for a reset and a broken one only, and never for the user of an account of the profile; the block settles the change as "OK" or "Go on without verifying" would, and nothing is blocked or settled where the key or the standing is no longer the one that was shown ([D1301](architecture.md#decision-records)); specified 2027-01-01, audited and revised 2027-01-02, not proved |
 | 219 | How far the wheel scrolls | `kyubi-core::wheel` | WD-1 to WD-7 | A line is 100/3 pixels times the zoom times the speed, to a 1024th of a pixel, as far up as down; the parts of a glide scroll never more than the whole, and less by at most a unit for each; a turn of a million lines or more is pages, three quarters of the view for each notch, whatever the zoom and the speed, never longer and less than a pixel shorter ([D1310](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 220 | Where a zoom is saved | `kyubi-core::appearance` | ZW-1 to ZW-6 | A step leads to the next level, which is written into the file of the profile that sets the zoom, and else into the application's; a reset takes the profile's zoom away wherever a profile sets it, and else writes 100 for the application; nothing is written exactly at an end and for a reset that has nothing to do; resets in a row end at 100 ([D1311](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 221 | Which servers a link names | `kyubi-core::link_servers` | VS-1 to VS-10 | A link names at most three servers that can let somebody in: those of the room's addresses first, then that of its most powerful member and those with the most; one of the user's own only where the room's address is on it, where the user allows it, or alone and after a question; and where it names another, nothing about the user's own changes it ([D1320](architecture.md#decision-records)) |
@@ -57834,6 +57836,167 @@ and the list of the account's devices say the same; and
 again when they change, and that a view draws the mark by `vouched_for`
 and words that fit the answer.
 
+### 218. Person block
+
+**Purpose.** All devices of a person can be blocked at once, those they
+add later too, from their profile and from the warning that their
+identity changed ([D1301](architecture.md#decision-records)). Where the
+button is and what it does, for whom a warning offers the block, and
+what settles the change after it are choices over a few plain facts, so
+the core makes them (D15): `kyubi-core::person_block`. The block of one
+device is [component 111](#111-person-panel)'s (PV-30), and the other
+answers to the warning are [component 155](#155-changed-identities)'s
+(CK-6).
+
+**Status.** Specified with stub bodies on 2027-01-01 (ledger entry
+"Person block, not verified"), audited (D89), and revised and frozen
+again on 2027-01-02 with the answers to the audit and D1301 as it was
+revised after it. Not proved. The second freeze has not been audited.
+
+*Sketch (as frozen):*
+
+```rust
+pub fn person_button(own_user: bool, accounts: &[Local], blocked: bool) -> (button: Option<BlockAct>);
+pub fn offers_block(standing: Standing, accounts: &[Local]) -> (offers: bool);
+pub fn settled_by_block(shown: Seen, now: Seen) -> (does: Settlement);
+```
+
+`BlockAct` and `Local` are `person`'s, and `Standing`, `Seen` and
+`Settlement` are `identity_change`'s. The module has no type of its own.
+
+**What the shell supplies** (`kyubi-matrix`'s `account/identities.rs`
+and the person view of `kyubi-ui`, being written at the same time as
+this specification), assumed and not proved:
+
+- `own_user`: whether the person is the user of the panel's account.
+  `accounts`: the profile's, as for `looked_through` and `block_button`
+  (section 111), since an account says only once it runs who its user
+  is. `blocked`: whether that account's crypto store has the person
+  among the blocked people. It is not worked out from their devices.
+  Where the list of blocked people cannot be read, the view asks nothing
+  and has no button.
+- The person view asks `person_button` with `blocked` false to learn
+  whether the person may be blocked at all, which is where it answers
+  `Set`: again when an answer that blocks them is given, as for one
+  device.
+- The window asks `offers_block` for each person a warning is about,
+  with the same `accounts` and with `standing` the one that the warning
+  is about, which is one for all of them (CK-2). Those it refuses are
+  left out of the answer, and the warning about them stays; where it
+  refuses everybody, the warning does not have the answer. It is asked
+  again when the answer is given, as an account may have said meanwhile
+  that the person is its user. The account's actor does not know the
+  profile's other accounts and does not ask.
+- `shown` and `now` of `settled_by_block`: as for `settle`, `now` read
+  while no other answer about a person is carried out.
+- **The order.** For each person, the actor reads the identity and asks
+  `settled_by_block`. Where that is `Nothing`, it stores no block and
+  settles nothing. Else it stores the block. Where that fails, it stops
+  there, and the warning stays. Once the block is stored, it reads the
+  identity again and asks `settled_by_block` again, with the same
+  `shown`. Only this second answer is carried out, on the very identity
+  that the second `now` was read from. A `Nothing` then leaves the
+  person blocked and the change unsettled, so that the warning is about
+  what is there now.
+- **What goes out meanwhile.** A *broken* identity holds the room back
+  (CK-5) until it is settled, and so until the block is there. A *reset*
+  holds nothing back: what is sent between the change and the block goes
+  to the new identity too.
+- **How a block is stored.** The patched matrix-sdk-crypto does it, with
+  D1301's sixth change, under the lock of D444's patch. To set one, it
+  blocks all devices of the person that it knows in one write, those too
+  whose own block was lifted before, and then notes the person. To lift
+  one, it takes the person off the list first and then lifts the block
+  of every device. Either, stopped half way, leaves devices blocked and
+  the person not, which `person_button` still offers to block. A device
+  that the crypto store did not have starts blocked while its owner is
+  blocked. Where the list of blocked people cannot be read, saving
+  devices fails, and nothing is written over the list.
+
+**Properties.**
+
+- PB-1. The button for all devices of a person lifts the block exactly
+  where the account blocks the person and they are not its own user.
+  Whose user they are in the profile does not count: a person who is
+  blocked can always be unblocked. Second statements: a literal clause
+  of `person_button`; its last clause, that it is the button of one
+  device of theirs with the same block (PV-30);
+  `lemma_pb1_a_block_has_a_way_back`, that whatever the profile has
+  become by then a block that was set can be lifted; and
+  `lemma_pb2_people_in_values`.
+- PB-2. It sets one exactly where the account does not block the person,
+  they are not its own user, and they are not the user of an account
+  that stands in the profile. Everywhere else there is no button. Second
+  statements: a literal clause of `person_button`, and the last clause
+  and the two lemmas of PB-1.
+- PB-3. The warning offers the block for a person exactly where their
+  identity was reset or is broken and they are not the user of an
+  account that stands in the profile. Whether they are blocked already
+  does not count, and is not asked. Second statements: the literal
+  clause of `offers_block`; `lemma_pb3_offered_where_the_button_blocks`,
+  that for such a change the block is offered exactly where the button
+  of a person who is not blocked would set one, and that whoever was
+  blocked from a warning can be unblocked, whatever the profile has
+  become by then; and `lemma_pb3_changes_in_values`.
+- PB-4. What settles the change is what the answer beside the block
+  would have done: for a reset `settle`'s of `Dismiss`, so the key is
+  remembered, and for a broken identity `settle`'s of `GoOn`, so the
+  verification is taken back. Second statements: the two clauses of
+  `settled_by_block` that name `settle`'s answers, and the two that say
+  in the facts alone when the key is remembered and when the
+  verification is taken back; and `lemma_pb4_the_room_is_free_again`, by
+  what the SDK does for each: there is nothing more to say about the
+  person, so the warning about them is gone, and a broken one holds the
+  room back no longer.
+- PB-5. Nothing is to be blocked or settled exactly where the key or the
+  standing is another one than was shown, or where it is neither a reset
+  nor broken. One answer says both, so nobody is blocked by an answer
+  that no longer fits, and whoever PB-3 offers the block for can be
+  blocked as long as nothing moved. Second statements: the clause of
+  `settled_by_block` on `Nothing`, against the specification function
+  that goes through `settle`'s; its last clause, over every profile for
+  which PB-3 offers the block; and the two clauses of PB-4 in the facts.
+- PB-6. Totality. No function has a precondition, and none panics. The
+  signatures carry that.
+
+**Readings chosen.**
+
+1. **Blocks of single devices do not count for the button.** Where the
+   account blocks each device of a person by itself, but not the person,
+   it says "block", since a device they add would still get keys.
+   Lifting one device's block does not turn it either.
+2. **Who the user's own accounts are counts when the answer is given,
+   too**, as for one device (D444). D1301 does not say it again.
+3. **Somebody who is blocked already is offered the block again** when
+   their identity changes again. It is no empty answer: it settles the
+   change, and blocks every device the account knows again, one that was
+   let in by itself among them.
+4. **Blocking somebody in the profile view settles no change.** A
+   warning about them stays, and still holds the room back where it did,
+   until it is answered. D1301 has the block settle a change only as an
+   answer to the warning.
+5. **A lapsed person's change is not settled by a block**, should the
+   actor be asked to all the same: nothing is blocked then, either.
+6. **Blocking a broken person ends what was owed** (CK-10), as going on
+   without them does.
+7. **The own user has no button even where a block is there**, as for
+   one device (PV-30). Kyubi sets none.
+
+**Not proved.** What the shell supplies, above: in the first place that
+the block is stored before the change is settled, that the identity is
+read again in between, that the warning stays where the block could not
+be stored, and that a device the crypto store did not have starts
+blocked while its owner is blocked. That a blocked device gets no key is
+the patch's (D444). That the key does not change between the second
+reading and the settling, as for the other answers (section 155). That a
+person who is blocked can be verified: while every device of theirs is
+blocked, none can read a request in an encrypted room, until one device
+is let in (D1301). That the words of the question say what D1301 asks
+for.
+
+**Effort.** Small: three functions, each a choice by cases, over two
+verified ones.
+
 ### 219. How far the wheel scrolls
 
 **Purpose.** A line of the wheel is 100/3 pixels in every view
@@ -58482,6 +58645,7 @@ island lands.
 | Received files | `kyubi-ui` | Built 2026-12-22 by the shell's author, not by a Verus role ([D77](architecture.md#decision-records)), in `tests/core/received.rs`, from D301's sentences, but having read the specification, so only partly independent: `image_fetch` over both values of `pending` and sizes absent, 0, on either side of 64 MiB and the largest, and `image_kept` over the same lengths, so that a refused body's length gives no second request; the six cases of `message_opens`; the walk of `zoom_stepped` both ways through the thirteen steps, written out apart, under fits below, at and between them; one step from any scale at or over the fit, which goes the way asked and skips no step; and `zoom_clicked` there and back. `file_permit` and `FilePermit::allows` (RF-12 to RF-17) since 2026-12-25, by an agent that read no specification function, from the sentences of [Received media](privacy-and-security.md#received-media): every file (two values each of `pending`, `encrypted` and `whole`, three of `hash`) under every use, listed through a `match` with no wildcard, and each permit asked for each purpose and for another file |
 | Text files | `kyubi-ui` | Built 2026-12-23 in `tests/core/text_file.rs`, by neither Verus role ([D77](architecture.md#decision-records)), by the session that built D570, in the same change as the functions' first callers, from D570, D571 and the prose of TF-1 to TF-21 without reading the specification functions: `text_claim` over every entry of the lists, written out apart, bare, in capitals, behind one and several full stops and with a space or a letter more, crossed with declared types in either case with parameters and spaces, against the standard library's `rsplit_once`, `split`, `trim_matches` and `eq_ignore_ascii_case`; `text_fetch` over every flag, `refused` among them, and sizes absent, 0, at and one byte beside both limits and the largest, and `text_kept` over the same lengths, so that a refused body gives no second request; `text_code` over every beginning of up to four of the bytes `EF BB BF FE FF 00 61`; `reads_as_text` against `contains`; `char_shown` over every `char`, at the beginning of a line and after a letter, a digit, U+FE0F, a joiner and a character of Persian, Chinese and emoji, against Unicode's own tables of `Default_Ignorable_Code_Point`, `Bidi_Control` and `Variation_Selector`, from a library that has them, with Persian, family emoji, keycaps and a hidden run written out; `char_name` over every `char` against `format!("[U+{:04X}]")`; `text_rows` over every text of up to six characters of a letter, a space, a tab, both line ends, a wide and a named character, a joiner and a selector, in windows of 0 to 10 cells and of the largest, and random longer ones, against a reference that wraps one line at a time; `text_card` against the lines of a reference cut to 200 characters, with 9 to 11 lines and lines of 199 to 201; `markdown_view` and `line_highlighted` at and beside each bound and at the largest numbers; `Limits::document()` as numbers, with a text of 4 MiB for each worst case (one line without a space, line ends alone, a space before each long word) that must end within a fixed time. All 15 tests fail on the frozen spec's stub bodies (`0bf1eddc`) and pass on the proved ones. The texts of six characters go through windows of 1, 3 and 5 cells, the shorter ones through all of them; the tables are those of the `regex` crate, by way of syntect |
 | Blocked devices | `kyubi-matrix` | In part: what D444 changed and added in `kyubi-core::person` (PV-9, PV-16 and PV-30 to PV-38) is specified and proved (2026-12-23). `device_reads` for a blocked device, under every value of `send_to`, another person's and the own user's, given no key with a message and none by an `m.room_key_request`, is checked since 2026-12-26 by `tests/person_props_library.rs`, the row "Person panel". The rest of the test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The person panel's property test"), for neither Verus role ([D77](architecture.md#decision-records)), written from D444's sentences without reading the specification functions: `block_button` over every device, built through a `match` with no wildcard, in profiles with and without an account whose user the person is, and with one that is gone, and that a block it set can be lifted whatever the profile has become since; `block_covers` over random profiles, entries and lists of blocks shorter and longer than the profile, against sets; and `block_step` run to its end against a small store and server written for the test, over every act, trust and way the request may go, counting its requests; and, with two mock homeservers, that the second answer sets the block of the second account, that an account whose store lacks the device asks once, and that one offline asks nobody |
+| Person block | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md), by the author of D1301 and by neither Verus role ([D77](architecture.md#decision-records)), `tests/person_block_props.rs`, from D1301 and the prose of section 218 and not from the specification functions; exhaustive, with each list built through a `match` with no wildcard: `person_button` for the own user and another person, blocked and not, over every profile of up to three accounts, each in the profile or gone and the person's or not, against D1301's sentences, and with the other facts of an account changed, which count for nothing; `offers_block` over the four standings and the same profiles; `settled_by_block` over every pair of standings with the same key and with another one, against a table written by hand, and beside what `settle` says of `Dismiss` and `GoOn` for the same pair |
 | Row readers | `kyubi-ui` | `tests/core/row_readers.rs` (2026-12-23), by neither Verus role ([D77](architecture.md#decision-records)), from D185: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers and for 120 |
 | Message search | `kyubi-matrix` | Built 2026-12-22 (`tests/message_search_rules.rs`, and `account/search_tests.rs` for the shell's obligations), by the implementer of the search, neither Verus role ([D77](architecture.md#decision-records)), from D360 and D361 without reading the specification functions: random queries of words, `from:` and `has:` over random messages with small alphabets, against a reference with the standard library (`split`, `str::contains`, `str::starts_with`), and the places highlighted against the same reference's; random hits put in one by one, against a stable sort cut to the limit; every part of a text of up to thirteen code points; every list of up to four edits, against the standard library's greatest by time and place; and every input of `loads_on` with `left` at 0, 1, 2 and the greatest, against the sentence of MS-10. It also checks the shell's three obligations of section 103: every Unicode white space reaches the core as U+0020, in query and text; the parts of one message are joined with U+0020, so no word matches across two; and the places answered, which are places in the folded text, are mapped back to the text drawn |
 | Message index | `kyubi-matrix` | Built 2026-12-25 (`account/message_index_tests.rs`) by the implementer, neither Verus role ([D77](architecture.md#decision-records)) but the author of the specification too, so only partly independent: 400 cases of up to 23 sights of six events in two rooms (messages, polls, edits and edits of edits, encrypted or in clear, seen decrypted, unreadable or deleted, in any order and repeated), taken in by pieces of random size, against a plain list of all the sights; queries over a small alphabet that has characters whose folding is longer than they are, cuts of a text, `from:` and `has:`. Beside it: `edit_may_change` against matrix-sdk's own check for every pair of senders, kinds, encryption and readable content; the marks, seen through a second connection, around writes that end, fail or are given up; writes that nobody takes in; a mark that cannot be written; an index of another version, of none, a damaged one and one out of reach for a run; what counts as a deletion; and that the database file, once its log is written back, keeps no three letters in a row of a deleted message or of its edits |

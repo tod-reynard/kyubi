@@ -4288,6 +4288,17 @@ What M6 built is under Done. What is left of the rules in
       The mutants planned in the ledger entry wait for the next
       independent pass (D84).
 
+- [ ] Person block, component 218 (PB-1 to PB-6;
+      [verification.md §218](docs/verification.md#218-person-block),
+      [D1301](docs/architecture.md#decision-records)). Specified on
+      2027-01-01 with stub bodies, audited, and frozen again on
+      2027-01-02. Left: the bodies and their proof, the exhaustive test
+      in `kyubi-matrix` that the row "Person block" of
+      *Property tests in the shell* describes, and the mutation pass
+      (D84). Done when `kyubi-core` verifies with it, the test fails on
+      the frozen stubs and passes on the proved bodies, and no mutant is
+      left unexplained.
+
 - [ ] The mutation pass (D84) of device trust, component 217 (DV-1 to
       DV-8;
       [verification.md §217](docs/verification.md#217-device-trust),
