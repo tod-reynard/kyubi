@@ -418,6 +418,7 @@ fn deed(command: &Command) -> Option<Deed> {
             LinkCommand::Join { .. } => F(Free::JoinByAddress),
             LinkCommand::Open { confirmed: false, .. }
             | LinkCommand::Replied { .. }
+            | LinkCommand::Answered { .. }
             | LinkCommand::Look { .. }
             | LinkCommand::Person { .. }
             | LinkCommand::Locate { .. }
