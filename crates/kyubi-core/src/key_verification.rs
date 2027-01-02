@@ -13,7 +13,8 @@
 //! [`allowed_with`]), and an invite or a direct chat between them is asked
 //! about (KV-23 to KV-25, [`reach`]). KV-18 to KV-22 are in the submodule `late`: from which
 //! of a room's last messages on they are read again when a key came late
-//! ([`read_from`]).
+//! ([`read_from`]). KV-26 is in the submodule `same`: that the user's yes goes
+//! to the emoji they saw ([`same_emoji`]).
 //!
 //! "Verification" in the rest of this file is Matrix's: two devices
 //! compare a short authentication string, shown as emoji, and sign each
@@ -58,6 +59,7 @@ use vstd::prelude::*;
 mod cross;
 mod late;
 mod own;
+mod same;
 
 pub use cross::{
     CrossFacts, CrossPair, CrossQueryPermit, CrossRefusal, CrossSignPermit, MASTER_KEY_LEN,
@@ -68,6 +70,9 @@ pub use own::{
     Party, PartyKind, Reach, ReachModel, ReachPermit, ReachQuestion, ReachStep, RequestPermit,
     RequestStep, allowed_with, party, permits_with, reach, request_permit,
 };
+pub use same::same_emoji;
+#[cfg(verus_only)]
+pub use same::spec_same_emoji;
 
 verus! {
 
