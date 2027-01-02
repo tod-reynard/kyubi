@@ -1772,6 +1772,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         ROOM,
         IN_ROOM_INFO,
+        "room_info::GoTo",
+        "Go to the room or space",
+    ),
+    one(
+        ROOM,
+        IN_ROOM_INFO,
         "room_info::CopyAddress",
         "Copy the room's address",
     ),

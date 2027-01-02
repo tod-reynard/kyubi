@@ -13194,6 +13194,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the type is named.
 - **Model**: not known for the test.
 
+### 2027-01-02, what a change names, test defects
+
+- **Check**: unit tests of `kyubi-matrix` and `kyubi-ui`, as they were
+  first run.
+- **Change under test**: names in the lines of a room's changes (D1406
+  to D1409).
+- **What failed**: links to a person expected with `%40` and `%3A`,
+  where the link has `@` and `:`; the servers of a link that was taken
+  away, expected from after and not from before; "and 1 other", where
+  the core names the last one; and the flag of encrypted state told in a
+  room's history alone, which a homeserver tells as its state as well.
+- **Cause**: the tests, each written from memory of another component's
+  rule.
+- **Bug**: none.
+- **Follow-up**: the expectations are those of the components that
+  decide.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, `build (ubuntu-26.04, kyubi)` of `app.yml`, bug
 
 - **Check**: CI job 164903537374 of run 53246564757, the app build of
@@ -13421,6 +13439,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit splits the block; clippy over the
   workspace runs on Windows before the landing is asked for again.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `the_workspace_holds_under_a_random_walk`, older bug
+
+- **Check**: the random walk of `kyubi-ui`, in a cloud thread's run of
+  all tests.
+- **Change under test**: the names in the lines of a room's changes
+  (D1406 to D1409), joined with the features that waited before it.
+- **What failed**: "ctrl-w leads no window keys", two steps long: a
+  press that opens the quick switcher, then `navigator::FindRoom`.
+- **Cause**: the action left the switcher open and put the keys behind
+  it. The joined features add actions, which give the walk other steps.
+- **Bug**: B1791.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6.
 
 ### 2027-01-02, a view test on the buttons of an address, found a bug
 

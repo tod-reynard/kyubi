@@ -27,7 +27,7 @@ const fn kind(event_type: &'static str, title: &'static str, did: &'static str) 
 }
 
 /// Every kind with words of its own, in the order the settings list them.
-pub(crate) const CHANGE_KINDS: [ChangeKind; 20] = [
+pub(crate) const CHANGE_KINDS: [ChangeKind; 24] = [
     kind(
         "m.room.member",
         "People joining and leaving, their names and pictures",
@@ -108,10 +108,35 @@ pub(crate) const CHANGE_KINDS: [ChangeKind; 20] = [
         "Ban lists: servers",
         "changed a ban list's servers",
     ),
+    kind(
+        "org.matrix.msc3401.call.member",
+        "People joining and leaving calls",
+        "changed their part in the call",
+    ),
+    kind(
+        "im.vector.modular.widgets",
+        "Widgets",
+        "changed the widgets",
+    ),
+    kind(
+        "im.ponies.room_emotes",
+        "Packs of emoji and stickers",
+        "changed the emoji and stickers",
+    ),
+    kind("uk.half-shot.bridge", "Bridges", "changed the bridges"),
 ];
 
 /// What somebody did who sent a state event of `event_type`.
 pub(crate) fn did(event_type: &str) -> String {
+    // The names that some of them have in the specification or its proposals,
+    // which few servers and clients use yet.
+    let event_type = match event_type {
+        "m.call.member" => "org.matrix.msc3401.call.member",
+        "m.widget" => "im.vector.modular.widgets",
+        "m.room.image_pack" => "im.ponies.room_emotes",
+        "m.bridge" => "uk.half-shot.bridge",
+        other => other,
+    };
     CHANGE_KINDS
         .iter()
         .find(|kind| kind.event_type == event_type)

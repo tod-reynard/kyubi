@@ -44,7 +44,8 @@ pub closed spec fn spec_coloured(setting: Colours, pointed: bool, chosen: bool) 
 
 /// Says whether the names in a line of a change have their identity colours.
 /// `pointed`: the pointer is on the line. `chosen`: the selection rests on it and is
-/// shown. Where identity colours are off for names, they have none whatever this says.
+/// shown. The setting is the switch that this element has among the identity colours
+/// (D116), and no other rules it.
 ///
 /// - EL-1: `always` and `never` hold whatever is on the line; `at_hand` while the
 ///   pointer or the selection is, one as good as the other.
@@ -57,7 +58,11 @@ pub fn coloured(setting: Colours, pointed: bool, chosen: bool) -> (coloured: boo
         chosen ==> (coloured <==> setting != Colours::Never),
         !pointed && !chosen ==> (coloured <==> setting == Colours::Always),
 {
-    false
+    match setting {
+        Colours::Always => true,
+        Colours::AtHand => pointed || chosen,
+        Colours::Never => false,
+    }
 }
 
 /// EL-1. The selection of the keys counts as the pointer does (D200), and a line that
@@ -84,8 +89,8 @@ pub struct SpaceLink {
     /// Whether the space is the room's main one (`canonical` of an `m.space.parent`;
     /// `false` for an `m.space.child`).
     pub main: bool,
-    /// A number for its place in the order: equal for equal `order` texts, and for
-    /// none. Only equality counts.
+    /// A number for its place in the order: equal exactly for equal `order` texts, with
+    /// one for none that no text has. Only equality counts.
     pub order: u64,
 }
 
@@ -151,7 +156,8 @@ pub closed spec fn spec_link_deed(before: Option<SpaceLink>, after: SpaceLink) -
 ///
 /// - EL-2: where no link stands now, one was removed, or there was none before either.
 /// - EL-3: a link was added exactly where one stands now and none is known to have
-///   stood before. So one that is sent again is never told as added.
+///   stood before. So one that is sent again is not told as added, unless the
+///   homeserver left out what it was.
 /// - EL-4: of a link that stood and stands, the first of these that differs is told:
 ///   recommended, the main one, its place in the order. Where none does, it changed.
 /// - EL-5: where it is not known what was there, nothing is said of that.
@@ -180,7 +186,30 @@ pub fn link_deed(before: Option<SpaceLink>, after: SpaceLink) -> (deed: LinkDeed
             LinkDeed::Removed
         },
 {
-    LinkDeed::StillNone
+    match before {
+        Some(before) if before.linked => if !after.linked {
+            LinkDeed::Removed
+        } else if before.suggested != after.suggested {
+            if after.suggested {
+                LinkDeed::Suggested
+            } else {
+                LinkDeed::NotSuggested
+            }
+        } else if before.main != after.main {
+            if after.main {
+                LinkDeed::MadeMain
+            } else {
+                LinkDeed::NotMain
+            }
+        } else if before.order != after.order {
+            LinkDeed::Moved
+        } else {
+            LinkDeed::Changed
+        },
+        _ if after.linked => LinkDeed::Added,
+        Some(_) => LinkDeed::StillNone,
+        None => LinkDeed::Removed,
+    }
 }
 
 /// EL-2 to EL-4. A change that puts back what was before says the opposite: what was
@@ -319,7 +348,15 @@ pub fn opens(named: Named, standing: Standing) -> (opens: Opens)
         opens is Page <==> (named is Room || named is Space) && (standing is Invited
             || standing is Knocked),
 {
-    Opens::Info
+    match named {
+        Named::Person => Opens::Person,
+        Named::Message => Opens::Message,
+        Named::Room | Named::Space => match standing {
+            Standing::Joined => Opens::Info,
+            Standing::Invited | Standing::Knocked => Opens::Page,
+            Standing::Outside => Opens::Preview,
+        },
+    }
 }
 
 /// EL-6, EL-7. A room opens what a space does, and for a person and a message the

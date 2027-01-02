@@ -456,6 +456,7 @@ mod tests {
             event_type: Arc::from("m.room.topic"),
             known: true,
             what: What::Other,
+            guarded: false,
         }));
         let rows = [said(1), change, said(3)];
         assert_eq!(heads(&rows), [true; 3]);
@@ -475,6 +476,7 @@ mod tests {
                 by: Deleter::Author,
                 reason: None,
             },
+            guarded: false,
         }));
         let rows = [said(1), deleted, said(3)];
         assert_eq!(heads(&rows), [true, false, false]);

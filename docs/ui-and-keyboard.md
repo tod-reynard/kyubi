@@ -5122,8 +5122,14 @@ joined, the room's own settings (`room::OpenSettings`, D146). It follows
 the room while it is open and sends nothing but, at most, the fetch of
 the room's avatar.
 
+A space has the same view since 2027-01-02, opened from a change that
+names it ([D1408](architecture.md#decision-records)), without the search
+and with "Manage space". Where the room or the space is not open in a
+panel already, "Go to the room" or "Go to the space" opens it.
+
 | Keys | Action |
 |---|---|
+| `enter` | go to the room or the space (`room_info::GoTo`), as its button does |
 | `y` | copy the room's address (`room_info::CopyAddress`), as its button does |
 | `shift-y` | copy the room ID (`room_info::CopyId`), as its button does |
 | `/` | search this room |
@@ -7609,6 +7615,31 @@ name from “Garden” to “Garden club”". A type of change Kyubi has no
 words for says "Aiko changed `<type>`". Where the homeserver did not
 send what the content was before, the line leaves the old value out.
 
+**It says what it concerns** (since 2027-01-02,
+[D1406](architecture.md#decision-records)): "Mei put the room in the
+space Garden club", "Aiko added the room Seed swap to the space", "Kenji
+banned the server spam.example", with the addresses, messages, rooms and
+people that came and went. Rooms and spaces go by the names that the
+panel's account has for them, or that a preview has shown since Kyubi
+started; any other is "an unknown room" or "an unknown space", with its
+ID in the tooltip. No server is asked to draw a line. Where there is no
+place for all, the line counts, and the difference has the rest.
+
+**Names have their identity colours** while the pointer is on the line
+or the selection rests on it, and are muted like the rest at other
+times. `appearance.identity_colours.change_names` makes that `always` or
+`never` (D1407). Nothing moves when the colours come.
+
+**A name is a link** (D1408). A click on a person opens their profile,
+on a pinned message goes there, and on a room or a space the account is
+in opens its [info](#room-info), with a button to go to it. One the
+account is invited to, or asks to join, opens its own page; any other
+opens its preview, which has "Join" or "Ask to join" where the room
+allows it, and asks the homeserver only then. With the keys, `o` opens
+the first name, `g k` or "Named in this line" in the menu lists all of
+them, and the link hints reach each. Servers, addresses and the rooms on
+a ban list open nothing.
+
 **Changes in a row fold into one line**, "Mei, Kenji and 3 others joined
 · Aiko left", with an arrow. A click on it, `g d` or `z a` shows a line
 for each, and `z a` or a click on the run's line folds them again. A
@@ -7633,7 +7664,11 @@ content as it is now is listed. The whole event is one step further, in
 has the same line and the same differences
 ([D1098](architecture.md#decision-records), since 2027-01-01). Without
 its key the line says "Mei changed the name; it is encrypted, and can’t
-be read here", until the key comes.
+be read here", until the key comes. It has the shield a message would
+have, and a change sent in the clear that should have been encrypted has
+the red one ([D1409](architecture.md#decision-records)); a folded line
+has the worst of its changes'. Changes that are never encrypted, and all
+changes in other rooms, have none.
 
 **With the mouse** the line's right-click menu has "Show each change" or
 "Fold into one line", "Show what changed", "Copy link", "View source",
@@ -9891,17 +9926,18 @@ mark, swatch or bar the muted text colour, and a fallback avatar its
 initials in muted ink on a plain raised tile; no element takes a colour
 from an account's place (D140), and the room title bar's accent off is
 the muted text colour too. The member list's avatars, no element of
-D116, have obeyed D499's switch since. The head of the room tree shows
-the space's avatar. Since 2026-12-21 (D127) neither rail rings its
-chosen account or space; the dot of an account that has a panel open
-takes its identity colour too, and the account's tooltip says what the
-dot means, and a space's unread dot its space's (D128); since 2026-12-22
-a room's dot in the room list follows the same rule (D451), and since
-2026-12-23 mentions are a number in the highlight colour on the rail
-too, no larger dot (D501), and a room's tab has the marks of its row, by
-the same switch (D505). While the centre is split, the focused group's
-frame, one solid pixel (D141), takes the colour of the room its active
-tab shows, or the accent where it shows none
+D116, have obeyed D499's switch since. The names in the lines of a
+room's changes have a setting of three values, not a switch (D1407). The
+head of the room tree shows the space's avatar. Since 2026-12-21 (D127)
+neither rail rings its chosen account or space; the dot of an account
+that has a panel open takes its identity colour too, and the account's
+tooltip says what the dot means, and a space's unread dot its space's
+(D128); since 2026-12-22 a room's dot in the room list follows the same
+rule (D451), and since 2026-12-23 mentions are a number in the highlight
+colour on the rail too, no larger dot (D501), and a room's tab has the
+marks of its row, by the same switch (D505). While the centre is split,
+the focused group's frame, one solid pixel (D141), takes the colour of
+the room its active tab shows, or the accent where it shows none
 (`interface.panels.focus_mark`, `room` by default; `accent` or a neutral
 grey instead, D117; or no frame, with `dim`, `tab-only` or `off`, D493,
 D414, D1223), mixed 40% into the theme's `border` (D141). Round avatars,
