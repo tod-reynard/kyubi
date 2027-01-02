@@ -584,11 +584,10 @@ fn the_keys_act_on_a_threads_message(cx: &mut TestAppContext) {
     w.keys("escape");
     w.select(3);
     w.keys(">");
-    let draft = match w.model() {
-        ModelSnap::Thread { draft_chars, .. } => draft_chars,
-        _ => panic!("a thread"),
+    let ModelSnap::Thread { draft_chars, .. } = w.model() else {
+        panic!("a thread");
     };
-    assert!(draft > "text 3".len(), "a quote to write under");
+    assert!(draft_chars > "text 3".len(), "a quote to write under");
     w.keys("escape");
     w.select(2);
     w.keys("g s");

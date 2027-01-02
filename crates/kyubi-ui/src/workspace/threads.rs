@@ -72,7 +72,7 @@ use super::nontext::NonText;
 use super::rich_rows::as_said;
 use super::row_actions::{Act, Pointed};
 use super::runs::{self, LastRuns, Run};
-use super::send_as::{PendingSend, SEND_WAITS, SendNumber, UNCONFIRMED};
+use super::send_as::{PendingSend, SEND_WAITS, SendNumber, UNCONFIRMED, hold_in};
 use super::several_messages::MessageAct;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
@@ -354,14 +354,20 @@ pub(super) struct ThreadPanels<'a> {
 
 impl ThreadPanels<'_> {
     /// Puts `pending` behind the confirmation of panel `panel`, as
-    /// [`hold_thread`] does, and says whether another send waits there, which
-    /// stays. Gives `pending` back where the panel shows no thread.
-    pub(super) fn hold(self, panel: u64, pending: PendingSend) -> Result<bool, PendingSend> {
+    /// [`hold_thread`] does, or behind `room`, the one of a room's timeline,
+    /// where the panel shows no thread. Says whether another send waits
+    /// there, which stays.
+    pub(super) fn hold(
+        self,
+        panel: u64,
+        room: &mut Option<PendingSend>,
+        pending: PendingSend,
+    ) -> bool {
         if !self.composers.contains_key(&panel) {
-            return Err(pending);
+            return hold_in(room, pending).is_some();
         }
         let slot = &mut self.panels.entry(panel).or_default().send_confirm;
-        Ok(hold_thread(slot, ThreadWaiting::Send(pending)).is_some())
+        hold_thread(slot, ThreadWaiting::Send(pending)).is_some()
     }
 }
 

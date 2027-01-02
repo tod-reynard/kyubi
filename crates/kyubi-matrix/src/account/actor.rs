@@ -7311,8 +7311,8 @@ impl Actor {
                 Some(relation),
             )
             .await?;
-        self.act_on_row(permit, place, action, composed.transpose()?, confirmed)
-            .await
+        let acted = self.act_on_row(permit, place, action, composed.transpose()?, confirmed);
+        Box::pin(acted).await
     }
 
     /// Finds the messages of `command` and asks the checks of one such act

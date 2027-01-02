@@ -459,11 +459,7 @@ impl Workspace {
                     confirms = true;
                     // A thread's panel asks about a reaction to several of its
                     // messages where it asks about its own sends.
-                    let refused = match threads.hold(panel, pending) {
-                        Ok(refused) => refused,
-                        Err(pending) => hold_in(&mut ui.send_confirm, pending).is_some(),
-                    };
-                    if refused {
+                    if threads.hold(panel, &mut ui.send_confirm, pending) {
                         self.status = Some(SEND_WAITS.into());
                     } else if shown.is_none() {
                         self.status = Some(StatusLine::failed(UNCONFIRMED));
