@@ -164,9 +164,9 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
             subscriptions: true,
         },
         Some(settings_route(vec![
-            ("privacy.receipts.send", json!("public")),
-            ("composer.confirm_send", json!("never")),
-            ("composer.markdown", json!(true)),
+            ("privacy.activity.read_receipts", json!("public")),
+            ("writing.composer.confirm_send", json!("never")),
+            ("writing.composer.markdown", json!(true)),
         ])),
     )
     .await;

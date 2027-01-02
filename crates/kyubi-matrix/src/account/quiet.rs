@@ -537,11 +537,11 @@ pub(super) fn rule_facts(rule: AnyPushRuleRef<'_>, room: &RoomId) -> Option<Rule
 
 /// The quiet hours' settings, in the order [`hours`] takes their values.
 pub(super) const KEYS: [&str; 5] = [
-    "notifications.quiet_hours",
-    "notifications.quiet_from",
-    "notifications.quiet_to",
-    "notifications.quiet_days",
-    "notifications.quiet_whole_days",
+    "notifications.quiet.hours",
+    "notifications.quiet.from",
+    "notifications.quiet.to",
+    "notifications.quiet.days",
+    "notifications.quiet.whole_days",
 ];
 
 /// The quiet hours of an account without a settings route: none.

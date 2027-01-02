@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The log filter's source: whether a run takes its log filter from the
-//! `--log-filter` flag, from `RUST_LOG` or from the `log.filter` setting
+//! `--log-filter` flag, from `RUST_LOG` or from the `advanced.logs.filter` setting
 //! (D34).
 //!
 //! Properties LF-1 to LF-4, *Log filter source*, of
@@ -34,7 +34,7 @@ pub enum FilterSource {
     Flag,
     /// The directives in `RUST_LOG`.
     Environment,
-    /// The `log.filter` setting.
+    /// The `advanced.logs.filter` setting.
     Setting,
 }
 

@@ -57,9 +57,9 @@ spaces, so each way is one key or one checkbox in the same dialog.
   ([verification.md §9](../verification.md#9-sending-account-checks),
   verified). A send goes only through the account bound to its context,
   with a `SendPermit` from `send_check`, and a relation to an event of
-  another context is refused (`CrossContext`). `composer.confirm_send`
-  (`never`, `first-in-session`, `always`; room scope) asks before a send
-  where the user set it.
+  another context is refused (`CrossContext`).
+  `writing.composer.confirm_send` (`never`, `first-in-session`,
+  `always`; room scope) asks before a send where the user set it.
 - **D70, one held send.** While a panel holds a send behind a
   confirmation, a second send that would also wait is refused.
 - **D15 and D18.** Which rooms a relation names, what a checkbox does,
@@ -113,9 +113,9 @@ spaces, so each way is one key or one checkbox in the same dialog.
   so they stay. A flag skips the picker and nothing else: a relation's
   barred targets are left out and counted in the status line, an empty
   result is refused, and more than one account still asks first unless
-  `broadcast.confirm_accounts` is `allow`. Reading the flags is a rule
-  over the arguments, so it is the core's (BR-13), and the command's
-  `parse` only calls it.
+  `writing.several_rooms.confirm_accounts` is `allow`. Reading the flags
+  is a rule over the arguments, so it is the core's (BR-13), and the
+  command's `parse` only calls it.
 - **Without a flag the picker opens.** It is where the user sees which
   accounts will act, so it is the review step even when no confirmation
   follows.
@@ -166,8 +166,9 @@ shown dimmed with its reason and is never checked.
 
 **What starts checked** is the composer's own place, its room or in a
 thread panel its thread, and nothing else, by default
-([Q404](#q404-what-starts-checked), answered); `broadcast.preselect` can
-make it the tab group, what is shown or everything open.
+([Q404](#q404-what-starts-checked), answered);
+`writing.several_rooms.preselect` can make it the tab group, what is
+shown or everything open.
 
 **The filter** narrows the tree to the rooms whose names match, by
 `kyubi_core::keys::rank` over the case-folded names as the palette and
@@ -246,9 +247,9 @@ has (RL-3).
 
 - **The composer's message, once per target**, built as the composer
   builds one: `m.room.message` with `m.text`, Markdown rendered to
-  `formatted_body` where the target room's resolved `composer.markdown`
-  says so. Each room's settings are its own, so two rooms may get the
-  body with and without formatting.
+  `formatted_body` where the target room's resolved
+  `writing.composer.markdown` says so. Each room's settings are its own,
+  so two rooms may get the body with and without formatting.
 - **Mentions stay mentions** ([Q407](#q407-what-happens-to-mentions),
   answered). A user mention is a `matrix.to` link and an entry in
   `m.mentions.user_ids` in every target, as the composer sends it. The
@@ -284,11 +285,11 @@ ask first, or refuse with a reason shown in the picker.
 It asks first when either holds:
 
 - **The targets span more than one account** and
-  `broadcast.confirm_accounts` is `ask`, its default
+  `writing.several_rooms.confirm_accounts` is `ask`, its default
   ([Q405](#q405-how-is-sending-through-several-accounts-confirmed),
   answered), whether the rooms came from the picker or from a flag.
-- **Some target's `composer.confirm_send`** asks for that send, as the
-  send-as check would decide it (`SendSession::check`).
+- **Some target's `writing.composer.confirm_send`** asks for that send,
+  as the send-as check would decide it (`SendSession::check`).
 
 The confirmation is one dialog that names every account with its marker
 and user ID and its number of rooms, and says, for more than one
@@ -299,8 +300,9 @@ unencrypted rooms and from the timing and size of the messages in
 encrypted ones." `ctrl-enter` confirms (`broadcast::Confirm`) and
 `escape` cancels: back to the picker with the selection kept, or, for a
 flag, back to the composer with the draft kept. Because the dialog names
-each account, it counts as the confirmation that `composer.confirm_send`
-asks for each of its targets: the run passes `confirmed_for` for them.
+each account, it counts as the confirmation that
+`writing.composer.confirm_send` asks for each of its targets: the run
+passes `confirmed_for` for them.
 
 It refuses while another broadcast of the window's profile is running
 ([one run at a time](#sending-order-pace-and-failures)), while the
@@ -424,8 +426,8 @@ Properties to state, for the specifier to sharpen:
   thread through one account are two targets, and both may be held.
 - BR-6. Asking. The plan asks exactly when it spans more than one
   account and the setting is `ask`, or a target's
-  `composer.confirm_send` asks; the question names every account of the
-  plan.
+  `writing.composer.confirm_send` asks; the question names every account
+  of the plan.
 - BR-7. One run. A plan is refused while a run is going.
 - BR-8. Coverage. A plan lists every selected target exactly once, under
   its own account.
@@ -480,8 +482,8 @@ Properties to state, for the specifier to sharpen:
 
 | Setting | Max scope | Merge kind | Default |
 |---|---|---|---|
-| `broadcast.confirm_accounts` | profile (safety order `ask` ⊑ `allow`) | replace | `ask` |
-| `broadcast.preselect` | profile | replace | `room` (`room`, `group`, `shown` or `open`) |
+| `writing.several_rooms.confirm_accounts` | profile (safety order `ask` ⊑ `allow`) | replace | `ask` |
+| `writing.several_rooms.preselect` | profile | replace | `room` (`room`, `group`, `shown` or `open`) |
 
 ### Privacy review
 
@@ -557,10 +559,10 @@ asking before sending through more than one account.
   account, and in a thread target as a reply in that thread. No other
   relation; no polls.
 - **Asking.** More than one account asks first, by
-  `broadcast.confirm_accounts` (`ask` by default); so does any target
-  whose `composer.confirm_send` asks. One dialog names every account,
-  says how the accounts can be linked, and counts as the confirmation
-  for each of their sends.
+  `writing.several_rooms.confirm_accounts` (`ask` by default); so does
+  any target whose `writing.composer.confirm_send` asks. One dialog
+  names every account, says how the accounts can be linked, and counts
+  as the confirmation for each of their sends.
 - **Order and pace.** Every account at once with no delay, which sets
   D11's jitter aside for this action: the same text links the accounts
   however the sends are timed. Rooms go one at a time within an account,
@@ -620,19 +622,19 @@ The composer's own room (the recommendation), or one of the relations:
 this tab group, what is shown, everything open. Starting from the
 composer's room means a slip of `secondary-enter` sends where the user
 was writing anyway; the relations are one key each. The choice becomes
-`broadcast.preselect`'s default.
+`writing.several_rooms.preselect`'s default.
 
 *Answered by the owner, 2026-12-21:* the composer's own room, as
 recommended; in a thread panel, its thread (Q409).
 
 ### Q405. How is sending through several accounts confirmed?
 
-(a) Is `broadcast.confirm_accounts` at profile scope, `ask` by default,
-with `allow` skipping the dialog, right? (b) Should one account sending
-to many rooms ask too, above some number of rooms? The recommendation is
-(a) yes, so a machine policy or lock file can pin `ask`, and (b) no: the
-picker's own send key is the review, and a count would ask most often
-where nothing is linked.
+(a) Is `writing.several_rooms.confirm_accounts` at profile scope, `ask`
+by default, with `allow` skipping the dialog, right? (b) Should one
+account sending to many rooms ask too, above some number of rooms? The
+recommendation is (a) yes, so a machine policy or lock file can pin
+`ask`, and (b) no: the picker's own send key is the review, and a count
+would ask most often where nothing is linked.
 
 *Answered by the owner, 2026-12-21:* a dialog that warns, explains the
 privacy risk, and asks to confirm or cancel; (a) as recommended. (b) was

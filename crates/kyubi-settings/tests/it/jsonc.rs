@@ -179,22 +179,32 @@ fn set(section: Section, key: &'static str, value: serde_json::Value) -> Setting
 
 #[test]
 fn spans_are_bytes_after_a_bom_and_non_ascii() {
-    let text = "\u{feff}{ \"accounts.marker_tag\": \"狐\", \"log.filter\": \"info\" }";
+    let text = "\u{feff}{ \"accounts.names.tag\": \"狐\", \"advanced.logs.filter\": \"info\" }";
     let root = parse(text).expect("parses");
     let entries = root.entries().expect("object");
     let second = entries.get(1).expect("two entries");
-    assert_eq!(text.get(second.key_span.clone()), Some("\"log.filter\""));
+    assert_eq!(
+        text.get(second.key_span.clone()),
+        Some("\"advanced.logs.filter\"")
+    );
 }
 
 #[test]
 fn a_new_key_is_flat_and_keeps_crlf() {
-    let text = "{\r\n  // keep\r\n  \"log.filter\": \"info\"\r\n}\r\n";
+    let text = "{\r\n  // keep\r\n  \"advanced.logs.filter\": \"info\"\r\n}\r\n";
     let new = apply(
         text,
-        &set(Section::top(), "privacy.typing.send", json!(true)),
+        &set(
+            Section::top(),
+            "privacy.activity.typing_notices",
+            json!(true),
+        ),
     )
     .expect("edits");
-    assert!(new.contains("\"privacy.typing.send\": true"), "{new}");
+    assert!(
+        new.contains("\"privacy.activity.typing_notices\": true"),
+        "{new}"
+    );
     assert!(
         !new.replace("\r\n", "").contains('\n'),
         "a bare LF was written: {new:?}"
@@ -206,7 +216,11 @@ fn a_new_key_goes_into_its_existing_group_object() {
     let text = "{\n  \"privacy\": {\n    \"attachments\": { \"unstrippable\": \"ask\" }\n  }\n}\n";
     let new = apply(
         text,
-        &set(Section::top(), "privacy.typing.send", json!(true)),
+        &set(
+            Section::top(),
+            "privacy.activity.typing_notices",
+            json!(true),
+        ),
     )
     .expect("edits");
     let root = parse(&new).expect("parses");
@@ -216,38 +230,39 @@ fn a_new_key_goes_into_its_existing_group_object() {
         privacy
             .value
             .entries()
-            .is_some_and(|e| e.iter().any(|e| e.key == "typing.send")),
+            .is_some_and(|e| e.iter().any(|e| e.key == "activity.typing_notices")),
         "{new}"
     );
 }
 
 #[test]
 fn removing_the_last_key_removes_empty_containers_without_comments() {
-    let text = "{\n  \"log.filter\": \"info\",\n  \"rooms\": {\n    \"!r:example.org\": { \"composer.send_key\": \"enter\" }\n  }\n}\n";
+    let text = "{\n  \"advanced.logs.filter\": \"info\",\n  \"rooms\": {\n    \"!r:example.org\": { \"writing.composer.send_key\": \"enter\" }\n  }\n}\n";
     let section = Section {
         table: Table::Room("!r:example.org".to_owned()),
         condition: None,
     };
     let edit = SettingEdit {
         section,
-        key: "composer.send_key",
+        key: "writing.composer.send_key",
         op: EditOp::Remove,
     };
     let new = apply(text, &edit).expect("edits");
     assert!(!new.contains("rooms"), "{new}");
-    let kept = "{\n  \"rooms\": {\n    // mine\n    \"!r:example.org\": { \"composer.send_key\": \"enter\" }\n  }\n}\n";
+    let kept = "{\n  \"rooms\": {\n    // mine\n    \"!r:example.org\": { \"writing.composer.send_key\": \"enter\" }\n  }\n}\n";
     let new = apply(kept, &edit).expect("edits");
     assert!(new.contains("// mine"), "{new}");
 }
 
 #[test]
 fn a_duplicated_setting_is_refused() {
-    let text = "{ \"log.filter\": \"info\", \"log\": { \"filter\": \"warn\" } }";
+    let text =
+        "{ \"advanced.logs.filter\": \"info\", \"advanced\": { \"logs.filter\": \"warn\" } }";
     let result = kyubi_settings::jsonc::edit(
         text,
         FileKind::Account,
         &registry(),
-        &set(Section::top(), "log.filter", json!("debug")),
+        &set(Section::top(), "advanced.logs.filter", json!("debug")),
     );
     assert_eq!(result, Err(EditError::Duplicate));
 }
@@ -255,8 +270,8 @@ fn a_duplicated_setting_is_refused() {
 #[test]
 fn syntax_errors_and_json5_extras_are_refused() {
     for text in [
-        "{ \"log.filter\": }",
-        "{ 'log.filter': \"info\" }",
+        "{ \"advanced.logs.filter\": }",
+        "{ 'advanced.logs.filter': \"info\" }",
         "{ log: 1 }",
         "{ \"a\": 0x10 }",
     ] {
@@ -265,7 +280,7 @@ fn syntax_errors_and_json5_extras_are_refused() {
             text,
             FileKind::Account,
             &registry(),
-            &set(Section::top(), "log.filter", json!("debug")),
+            &set(Section::top(), "advanced.logs.filter", json!("debug")),
         );
         assert_eq!(result, Err(EditError::Syntax), "{text}");
     }
@@ -273,12 +288,12 @@ fn syntax_errors_and_json5_extras_are_refused() {
 
 #[test]
 fn a_flat_key_into_a_map_setting_is_an_error_and_map_keys_stay_literal() {
-    let text = r#"{ "timeline.event_visibility": { "m.room.member": "hidden" }, "timeline.event_visibility.m.reaction": "shown" }"#;
+    let text = r#"{ "messages.timeline.event_visibility": { "m.room.member": "hidden" }, "timeline.event_visibility.m.reaction": "shown" }"#;
     let root = parse(text).expect("parses");
     let read = normalise(&root, text, FileKind::Account, &registry());
     let values = read.top().expect("top");
     assert_eq!(
-        values.get("timeline.event_visibility"),
+        values.get("messages.timeline.event_visibility"),
         Some(&json!({ "m.room.member": "hidden" }))
     );
     assert!(read.diagnostics.iter().any(|d| d.code == "unknown-key"));
@@ -286,13 +301,13 @@ fn a_flat_key_into_a_map_setting_is_an_error_and_map_keys_stay_literal() {
 
 #[test]
 fn a_first_key_in_an_empty_or_comment_only_file() {
-    let edit = set(Section::top(), "accounts.marker_tag", json!("W"));
+    let edit = set(Section::top(), "accounts.names.tag", json!("W"));
     for (text, expected) in [
-        ("", "{\n  \"accounts.marker_tag\": \"W\"\n}\n"),
-        ("// x", "// x\n{\n  \"accounts.marker_tag\": \"W\"\n}\n"),
+        ("", "{\n  \"accounts.names.tag\": \"W\"\n}\n"),
+        ("// x", "// x\n{\n  \"accounts.names.tag\": \"W\"\n}\n"),
         (
             "// x\n{ // y\n}",
-            "// x\n{ // y\n  \"accounts.marker_tag\": \"W\"\n}",
+            "// x\n{ // y\n  \"accounts.names.tag\": \"W\"\n}",
         ),
     ] {
         assert_eq!(apply(text, &edit).expect("edits"), expected, "{text:?}");

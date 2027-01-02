@@ -906,7 +906,7 @@ fn the_dialog_has_the_bell_of_the_reply(cx: &mut TestAppContext) {
 }
 
 /// A file that did not go leaves the reply and its dialog as they were; so
-/// does the question of `composer.confirm_send` when the answer is no.
+/// does the question of `writing.composer.confirm_send` when the answer is no.
 #[gpui::test]
 fn a_file_that_did_not_go_still_answers(cx: &mut TestAppContext) {
     let (workspace, cx, asked) = open(cx);
@@ -1125,7 +1125,7 @@ fn write(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
 /// A file is attached in a thread as in a room, pasted or dropped there, and
 /// goes to the thread, once the user has answered what the thread's panel
 /// asks: first about its root, which another account's keys decrypted, then
-/// for `composer.confirm_send`.
+/// for `writing.composer.confirm_send`.
 #[gpui::test]
 fn a_file_goes_to_the_thread_it_was_attached_in(cx: &mut TestAppContext) {
     let (workspace, cx, asked) = open(cx);

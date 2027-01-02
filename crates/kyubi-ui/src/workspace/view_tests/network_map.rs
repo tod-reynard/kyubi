@@ -1317,7 +1317,7 @@ fn a_written_setting_leaves_the_map_as_it_is(cx: &mut TestAppContext) {
     assert_eq!(logs.iter().map(readings).collect::<Vec<_>>(), before);
 
     write(
-        r#"{ "network_map.max_people_total": 2, "network_map.max_people_per_room": 7 }"#,
+        r#"{ "interface.network_map.max_people_total": 2, "interface.network_map.max_people_per_room": 7 }"#,
         cx,
     );
     let taken = map_snap(&ws, cx);

@@ -32,7 +32,7 @@ the two disagree, the decision records win. Tracked in
   in user-edited files" is gone but for old plain tables.
 - **Settings the plan names that do not exist**: `privacy.presence`,
   `privacy.profile.publish_timezone`, `privacy.identity_server.url`,
-  `privacy.url_previews` and `privacy.logs.to_file`. The features they
+  `privacy.url_previews` and `advanced.logs.to_file`. The features they
   would switch are not built. A published time zone is a finding
   whatever its setting would say, since kyubi never publishes one.
 - **Pictures' own metadata** (D580) adds a row: how many of the user's
@@ -254,11 +254,11 @@ Use a **two-tier model**:
      Core/Plus, MaxMind Anonymous IP, commercial IP2Proxy), let them
      point kyubi at it on disk with zero built-in API calls.
 
-  Add a per-account toggle `privacy.expect_vpn` (account scope, default
-  `false`). When `false` on a `direct` account, `LikelyResidentialOrIsp`
-  renders as a neutral informational badge (`"Likely residential/ISP"`);
-  when `true`, `LikelyResidentialOrIsp` or `FlaggedHomeAsn` raises a
-  `High` finding (`ResidentialIpOnVpnAccount`,
+  Add a per-account toggle `network.connections.expect_vpn` (account
+  scope, default `false`). When `false` on a `direct` account,
+  `LikelyResidentialOrIsp` renders as a neutral informational badge
+  (`"Likely residential/ISP"`); when `true`, `LikelyResidentialOrIsp` or
+  `FlaggedHomeAsn` raises a `High` finding (`ResidentialIpOnVpnAccount`,
   `"Looks like a residential/ISP IP — check VPN"`). Label this as a
   **heuristic**, not a guarantee:
   - *Stale and local readings:* show `last_seen_ts` beside the badge so
@@ -335,12 +335,12 @@ defaults, with a one-click **"Restore safe default"** link:
   `original_quality = true`, `filename_mode = original` or `hash`
   cross-account note, `unstrippable = ask` with unchecked warnings,
   `review = when-unclean`).
-- `network.require_tor = false` on a sensitive profile, or voice/video
+- `network.tor.required = false` on a sensitive profile, or voice/video
   calls enabled on a `direct` account (WebRTC real-IP notes, D48).
 - Screen-capture exclusion off (`privacy.screen_capture.exclude = false`
   on Windows, [D42](../architecture.md#decision-records)).
-- Log-to-file active (`privacy.logs.to_file = true`, D22) or crash/debug
-  overrides left enabled.
+- Log-to-file active (`advanced.logs.to_file = true`, D22) or
+  crash/debug overrides left enabled.
 - Non-default kyubi-specific account data or unstable identifiers
   enabled (D23).
 - Key storage fell back from OS keyring to passphrase cache / unlocked
@@ -359,8 +359,8 @@ hours of overlapping `/sync` loops, laptop lid close/open, Wi-Fi drops,
 or typing pauses. The dashboard should say that plainly and offer graded
 mitigations:
 
-1. **Per-account `accounts.start_mode` (proposed setting, account
-   scope):**
+1. **Per-account `accounts.connection.start_mode` (proposed setting,
+   account scope):**
    - `auto` (default): connects at launch with D11 jitter.
    - `paused`: stays completely offline at launch (no DNS, no socket, no
      token refresh, no sync) until the user explicitly resumes it via
@@ -494,8 +494,8 @@ Following [D15](../architecture.md#decision-records) and
    settings with *Restore the default* (D592), dismissals (D593), the
    time zone taken off the profile, `last_seen_ip` masked until asked
    for, and the status bar's count.
-2. **Phase 2 — `accounts.start_mode` (`paused` / `on_demand`) and
-   exclusive groups:** lifecycle integration in
+2. **Phase 2 — `accounts.connection.start_mode` (`paused` / `on_demand`)
+   and exclusive groups:** lifecycle integration in
    `kyubi-core::account_state` and actor manager, navigator paused pill,
    cached offline browsing, idle auto-pause timer, and mutually
    exclusive groups with randomized cooldown gap.
@@ -505,9 +505,10 @@ Following [D15](../architecture.md#decision-records) and
    hash, manual update: country/ASN MMDB plus VPN/datacenter CIDR
    overlay such as `X4BNet/lists_vpn`, or local user-supplied files),
    country and `IpClass` badges beside `last_seen_ip` (with
-   `last_seen_ts`), `privacy.expect_vpn` + `privacy.flagged_asns`
-   warnings (`PA-7`), and integration with the proposed VPN proxy-pool
-   status ([per-account-vpn-proxies.md](per-account-vpn-proxies.md)).
+   `last_seen_ts`), `network.connections.expect_vpn` +
+   `privacy.flagged_asns` warnings (`PA-7`), and integration with the
+   proposed VPN proxy-pool status
+   ([per-account-vpn-proxies.md](per-account-vpn-proxies.md)).
 
 ## Candidate open questions
 
@@ -524,13 +525,13 @@ Not yet assigned `Q`-numbers in
    BY-SA 4.0, plus `X4BNet/lists_vpn` CIDR lists), keeping CC BY-SA 4.0
    data separate from the GPL-3.0-or-later binary, or only pointing at
    user-supplied local file paths?
-4. Should `privacy.expect_vpn` be exposed only on `direct` accounts (to
-   flag `LikelyResidentialOrIsp` / `FlaggedHomeAsn` when a host VPN
-   fails), since `tor`, `tor-external` and `proxy-pool` already fail
-   closed?
-5. For `accounts.start_mode = "on_demand"`, should idle auto-pause
-   default to off (stay connected once touched until manually paused or
-   quit) or a timer such as 30 minutes?
+4. Should `network.connections.expect_vpn` be exposed only on `direct`
+   accounts (to flag `LikelyResidentialOrIsp` / `FlaggedHomeAsn` when a
+   host VPN fails), since `tor`, `tor-external` and `proxy-pool` already
+   fail closed?
+5. For `accounts.connection.start_mode = "on_demand"`, should idle
+   auto-pause default to off (stay connected once touched until manually
+   paused or quit) or a timer such as 30 minutes?
 6. What default randomized cooldown window should mutually exclusive
    same-homeserver groups suggest (and should switching early require a
    confirmation dialog)?

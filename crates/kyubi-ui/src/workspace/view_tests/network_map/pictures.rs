@@ -266,27 +266,30 @@ fn the_looks() {
         return;
     };
     for (name, settings) in [
-        ("shapes-own-colours", r#""network_map.pictures": false"#),
+        (
+            "shapes-own-colours",
+            r#""interface.network_map.pictures": false"#,
+        ),
         ("shapes-own-colours-pictures", ""),
         (
             "circles-own-colours",
-            r#""network_map.node_shape": "circle", "network_map.pictures": false"#,
+            r#""interface.network_map.node_shape": "circle", "interface.network_map.pictures": false"#,
         ),
         (
             "circles-own-colours-pictures",
-            r#""network_map.node_shape": "circle""#,
+            r#""interface.network_map.node_shape": "circle""#,
         ),
         (
             "circles-type-colours",
-            r#""network_map.node_shape": "circle", "network_map.node_colour": "type", "network_map.pictures": false"#,
+            r#""interface.network_map.node_shape": "circle", "interface.network_map.node_colour": "type", "interface.network_map.pictures": false"#,
         ),
         (
             "circles-type-colours-pictures",
-            r#""network_map.node_shape": "circle", "network_map.node_colour": "type""#,
+            r#""interface.network_map.node_shape": "circle", "interface.network_map.node_colour": "type""#,
         ),
         (
             "shapes-type-colours",
-            r#""network_map.node_colour": "type", "network_map.pictures": false"#,
+            r#""interface.network_map.node_colour": "type", "interface.network_map.pictures": false"#,
         ),
     ] {
         // `KYUBI_PICTURE` names the one to draw, or all are.

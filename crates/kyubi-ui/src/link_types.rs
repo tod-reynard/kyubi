@@ -12,9 +12,9 @@
 use gpui::{App, Global};
 
 /// The settings, each with what became of it.
-pub const MATRIX: &str = "links.system.matrix";
+pub const MATRIX: &str = "general.outside_links.matrix";
 /// The setting for the links to Kyubi itself.
-pub const KYUBI: &str = "links.system.kyubi";
+pub const KYUBI: &str = "general.outside_links.kyubi";
 
 /// What became of one kind of link.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

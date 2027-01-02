@@ -261,7 +261,7 @@ pub struct Allowed {
     pub joined: bool,
     /// Whether its power level lets it send there.
     pub may_send: bool,
-    /// What reading `composer.read_only` gave.
+    /// What reading `writing.composer.read_only` gave.
     pub read_only: PrivacyRead,
 }
 

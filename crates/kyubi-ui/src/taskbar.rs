@@ -29,7 +29,7 @@ use kyubi_core::taskbar::{
     self as core, Attention, Badge, BadgeProfiles, BadgeStyle, FlashAct, FlashEvent, FlashStyle,
     ProfileUnread,
 };
-use kyubi_settings::groups::{IconBadge, IconBadgeProfiles, IconFlash, Notifications};
+use kyubi_settings::groups::{IconBadge, IconBadgeProfiles, IconFlash, TaskbarIcon};
 
 use crate::notify::{self, Delivery};
 use crate::settings::SettingsGlobal;
@@ -131,7 +131,7 @@ fn settings(cx: &App) -> IconSettings {
                 .stack(&kyubi_settings::store::Context::Window {
                     profile: kyubi_core::settings::DEFAULT_PROFILE,
                 })
-                .and_then(|stack| stack.group::<Notifications>())
+                .and_then(|stack| stack.group::<TaskbarIcon>())
                 .ok()
         })
         .unwrap_or_default();

@@ -844,7 +844,7 @@ fn entry_for(
 /// Decides what the which-key overlay shows. `pending` is the pending
 /// keystroke sequence, `bindings` the bindings the shell found for it,
 /// `groups` the key-group registry, `elapsed_ms` how long the sequence has
-/// been pending and `delay_ms` the setting `keyboard.which_key_delay`.
+/// been pending and `delay_ms` the setting `controls.keyboard.which_key_delay`.
 ///
 /// KT-1: the answer is `Some` exactly when the pending sequence is non-empty
 /// and the delay has passed. KT-2: each entry stands for the bindings that
