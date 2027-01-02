@@ -708,6 +708,10 @@ pub const ACCOUNT_PERSON_MODERATED: &str = "account.person_moderated";
 /// `rooms` of them, `missed` of which could not be read to the end, and in
 /// all `read` events, of which `found` are to go.
 pub const ACCOUNT_MESSAGES_SEARCHED: &str = "account.messages_searched";
+/// The member events of rooms were read for who came in lately (D1262):
+/// `rooms` of them, `missed` of which could not be read, and in all `read`
+/// events, by which `found` came in and of `unclear` it is not known.
+pub const ACCOUNT_ARRIVALS_READ: &str = "account.arrivals_read";
 /// The user deleted several messages (D468): `asked` for, `done` and
 /// `failed`; the rest was refused or not sent.
 pub const ACCOUNT_MESSAGES_DELETED: &str = "account.messages_deleted";
@@ -1988,6 +1992,17 @@ pub const EVENTS: &[EventDecl] = &[
             ("rooms", "number"),
             ("read", "number"),
             ("found", "number"),
+            ("missed", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_ARRIVALS_READ,
+        level: "info",
+        fields: &[
+            ("rooms", "number"),
+            ("read", "number"),
+            ("found", "number"),
+            ("unclear", "number"),
             ("missed", "number"),
         ],
     },

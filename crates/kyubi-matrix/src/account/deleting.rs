@@ -345,7 +345,7 @@ pub const fn refusal_name(refusal: DeleteRefusal) -> &'static str {
 }
 
 /// How many events one page asks for: what homeservers give at most.
-const PAGE: u32 = 100;
+pub(super) const PAGE: u32 = 100;
 
 /// An event as the homeserver gives it, as far as the search reads it.
 #[derive(Deserialize)]
@@ -388,12 +388,12 @@ struct SeenUnsigned {
 }
 
 /// Whether a field is there at all, `null` too.
-fn is_there<'de, D: serde::Deserializer<'de>>(from: D) -> Result<bool, D::Error> {
+pub(super) fn is_there<'de, D: serde::Deserializer<'de>>(from: D) -> Result<bool, D::Error> {
     serde::de::IgnoredAny::deserialize(from).map(|_| true)
 }
 
 /// A field's value, or `None` where it has another shape.
-fn or_none<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
+pub(super) fn or_none<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
     from: D,
 ) -> Result<Option<T>, D::Error> {
     serde_json::Value::deserialize(from).map(|value| serde_json::from_value(value).ok())

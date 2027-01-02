@@ -239,6 +239,8 @@ pub(super) struct Wanted {
     /// How far back a command has their messages deleted too, as it was
     /// typed and read by `cleaning::past`.
     pub(super) delete: Option<String>,
+    /// What the question says of how the list came about.
+    pub(super) note: Option<String>,
     /// The composer it was typed in, where it is a command. The command
     /// leaves it once this is under way.
     pub(super) typed: Option<TypedIn>,
@@ -271,6 +273,7 @@ impl Wanted {
             choose: false,
             dry: false,
             delete: None,
+            note: None,
             typed: None,
         }
     }
@@ -368,6 +371,8 @@ pub(super) struct Acting {
     /// How far back their messages are deleted too, as `cleaning::past`
     /// reads it; none deletes nothing (D1261).
     pub(super) delete: Option<String>,
+    /// What the question says of how the list came about.
+    pub(super) note: Option<String>,
     /// Whether the messages of whom an earlier run reached, and of whoever
     /// was gone before it, have been looked for, so that the next one leaves
     /// them out.
@@ -854,6 +859,7 @@ impl Workspace {
             space_rooms: self.rooms_under(wanted.account, &wanted.targets),
             with_rooms: false,
             delete: wanted.delete,
+            note: wanted.note,
             cleaned: false,
             listed: listed(&wanted.targets),
             asked_for: wanted.targets,

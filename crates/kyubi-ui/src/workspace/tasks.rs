@@ -1559,6 +1559,7 @@ impl Workspace {
                     choose: true,
                     dry: false,
                     delete: None,
+                    note: None,
                     typed: None,
                 };
                 self.act_on_the_rest(id, (wanted, *unshared), window, cx);

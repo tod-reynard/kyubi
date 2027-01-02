@@ -131,6 +131,7 @@ impl Workspace {
             if question.dry {
                 lines.push("Nothing is done: this only shows what would happen.".to_owned());
             }
+            lines.extend(question.note.clone());
             lines.extend(about(question.act, question.asking).map(str::to_owned));
             if question.unshared {
                 lines.push(

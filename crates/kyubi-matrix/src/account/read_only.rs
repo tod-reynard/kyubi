@@ -403,6 +403,7 @@ fn asks(command: &Command) -> Asks<'_> {
             | ModerationCommand::Edit { .. }
             | ModerationCommand::ResendState { .. }
             | ModerationCommand::FindMessages { .. }
+            | ModerationCommand::FindArrivals { .. }
             | ModerationCommand::DeleteMessages { .. }
             | ModerationCommand::Own { .. }
             | ModerationCommand::EditSeveral { .. }

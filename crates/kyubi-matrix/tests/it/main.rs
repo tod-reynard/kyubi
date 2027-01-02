@@ -131,6 +131,8 @@ mod moderation_props;
 mod network_map;
 #[path = "../network_map_properties.rs"]
 mod network_map_properties;
+#[path = "../newcomers.rs"]
+mod newcomers;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../notify_apart.rs"]

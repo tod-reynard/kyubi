@@ -7,7 +7,8 @@
 //! A command only names people and rooms: here its words become the list of
 //! `acting.rs`, which asks the core about each person in each room, shows
 //! the question and has the requests sent. Nothing is sent from this file
-//! but reads of who is in a room, for a pattern.
+//! but reads of who is in a room, for a pattern, and of who came into it, for
+//! `--joined` ([D1262](../../../../docs/architecture.md#decision-records)).
 //!
 //! The draft stays in the composer until the list is handed over, so a
 //! command that names nobody can be put right.
@@ -20,18 +21,22 @@ use std::sync::Arc;
 use gpui::{Context, Window};
 use kyubi_core::command::matches_pattern;
 use kyubi_core::moderation::{Act, Refusal};
+use kyubi_core::sweep::Range;
 use kyubi_feature_api::command_line::{Named, Parsed};
 use kyubi_matrix::account::actor::{AccountHandle, Command};
+use kyubi_matrix::account::deleting::Who;
 use kyubi_matrix::account::members::{Candidate, Member, MembersCommand};
 use kyubi_matrix::account::mentions::{DraftText, MentionTo};
-use kyubi_matrix::account::moderation::{ModerationCommand, Rights};
+use kyubi_matrix::account::moderation::{ModerationCommand, Rights, Stopper, stopper};
+use kyubi_matrix::account::newcomers::Search;
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
+use kyubi_matrix::account::steer::Stop;
 use tokio::sync::oneshot;
 
 use super::Workspace;
-use super::acting::{ROLES, Target, Wanted};
+use super::acting::{ROLES, Target, Wanted, counted};
 use super::cleaning;
-use super::command_table::{DELETE, DRY_RUN, IN, LEVEL, REASON, YES};
+use super::command_table::{DELETE, DRY_RUN, IN, JOINED, LEVEL, REASON, YES};
 use super::completion::person_name;
 use super::link_opener::LINK_WAITS;
 use super::members::member_name;
@@ -59,6 +64,8 @@ pub(super) struct PeopleCommandsUi {
     last: u64,
     /// Commands whose people are still read, for the idle signal.
     pending: usize,
+    /// Ends the last command's reading of who came into a room.
+    reading: Option<Stopper>,
 }
 
 impl PeopleCommandsUi {
@@ -67,7 +74,10 @@ impl PeopleCommandsUi {
     }
 
     /// A command begins to read whom it names, and only the last one acts.
-    pub(super) const fn begin(&mut self) -> u64 {
+    pub(super) fn begin(&mut self) -> u64 {
+        if let Some(before) = self.reading.take() {
+            before.stop();
+        }
         self.last += 1;
         self.pending += 1;
         self.last
@@ -282,6 +292,63 @@ async fn people(
     Ok(targets)
 }
 
+/// Who came into `rooms` in the span `range`, of those `whom` names or of
+/// everybody, and what the question says of those it can't tell. Kyubi reads
+/// it from the rooms' member events (D1262).
+async fn newcomers(
+    handle: &Arc<dyn AccountHandle>,
+    act: Act,
+    rooms: Vec<RoomKey>,
+    (whom, range): (Vec<Whom>, Range),
+    stop: Stop,
+) -> Result<(Vec<Target>, Option<String>), String> {
+    const GONE: &str = "the account is not connected";
+    let mut who = Vec::new();
+    for whom in whom {
+        who.push(match whom {
+            Whom::Mention(user) => Who::User(user),
+            Whom::Id(id) => {
+                let make = |done| Command::Moderation(ModerationCommand::Person { id, done });
+                let user = ask(handle, make).await.ok_or(GONE)?;
+                Who::User(user.ok_or("one of those is no user ID")?)
+            }
+            Whom::Pattern(pattern) => Who::Pattern(pattern),
+        });
+    }
+    let search = Search {
+        rooms,
+        range,
+        act,
+        who,
+    };
+    let make =
+        |done| Command::Moderation(ModerationCommand::FindArrivals { search, stop, done });
+    let arrived = ask(handle, make).await.flatten().ok_or(GONE)?;
+    if !arrived.missed.is_empty() {
+        return Err("who joined a room could not be read".to_owned());
+    }
+    let unclear = (arrived.unclear > 0).then(|| {
+        let many = counted(arrived.unclear, "other member", "other members");
+        format!(
+            "Of {many} the homeserver does not say whether they joined in that time. They are \
+             left out."
+        )
+    });
+    if arrived.people.is_empty() {
+        return Err(unclear.map_or_else(
+            || "nobody it could be done to joined in that time".to_owned(),
+            |unclear| format!("nobody is known to have joined in that time. {unclear}"),
+        ));
+    }
+    let people = arrived.people.into_iter().map(|person| Target {
+        room: person.room,
+        user: person.user,
+        name: person.name,
+        id: Some(person.id),
+    });
+    Ok((people.collect(), unclear))
+}
+
 /// The level of everyone in `rooms`, which `/deop` gives.
 async fn everyones(handle: &Arc<dyn AccountHandle>, rooms: &[RoomKey]) -> Result<i64, String> {
     let mut level = None;
@@ -415,11 +482,33 @@ impl Workspace {
                 cx,
             );
         }
+        let joined = given.text(JOINED).map(|past| cleaning::past(past.trim()));
+        let joined = match joined.transpose() {
+            Ok(joined) => joined,
+            Err(why) => return self.refuse(format!("Refused: /{name}: --joined {why}"), cx),
+        };
+        if joined.is_none() && whom.is_empty() {
+            return self.refuse(
+                format!("Refused: /{name}: name somebody: @ lists the people here"),
+                cx,
+            );
+        }
+        // What starts as a name does and is not whole would be the reason,
+        // and the command would take everybody who joined.
+        if joined.is_some() && given.rest.text.trim_start().starts_with(['@', '#', '!']) {
+            return self.refuse(
+                format!(
+                    "Refused: /{name}: the text behind the people is the reason, and this one \
+                     starts as a person or a room does. Put such a reason behind --reason"
+                ),
+                cx,
+            );
+        }
         let delete = given.text(DELETE).map(str::trim);
         if let Some(Err(why)) = delete.map(cleaning::past) {
             return self.refuse(format!("Refused: /{name}: --delete {why}"), cx);
         }
-        let pattern = spread || whom.iter().any(|whom| matches!(whom, Whom::Pattern(_)));
+        let pattern = spread || joined.is_some() || whom.iter().any(|whom| matches!(whom, Whom::Pattern(_)));
         let reason = given.text(REASON).unwrap_or(given.rest.text.as_str());
         let mut wanted = Wanted {
             account,
@@ -432,9 +521,15 @@ impl Workspace {
             choose: false,
             dry: given.has(DRY_RUN),
             delete: delete.map(str::to_owned),
+            note: None,
             typed: None,
         };
         let turn = self.people_commands.begin();
+        let joined = joined.map(|range| {
+            let (stopper, stop) = stopper();
+            self.people_commands.reading = Some(stopper);
+            (range, stop)
+        });
         self.status = Some("Reading who that is…".into());
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
@@ -442,7 +537,13 @@ impl Workspace {
                 if act.is_none() {
                     wanted.act = Act::SetLevel(everyones(&handle, &rooms).await?);
                 }
-                wanted.targets = people(&handle, wanted.act, room, &rooms, whom).await?;
+                if let Some((range, stop)) = joined {
+                    let whom = (whom, range);
+                    (wanted.targets, wanted.note) =
+                        newcomers(&handle, wanted.act, rooms, whom, stop).await?;
+                } else {
+                    wanted.targets = people(&handle, wanted.act, room, &rooms, whom).await?;
+                }
                 Ok::<Wanted, String>(wanted)
             }
             .await;
