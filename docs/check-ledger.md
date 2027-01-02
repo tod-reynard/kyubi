@@ -11899,6 +11899,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in a Claude project.
 
+### 2027-01-02, the map's pictures show it before its first step, wrong check
+
+- **Check**: `network_map::pictures` in a cloud container, whose files a
+  person looks at.
+- **Change under test**: the map's looks and outlines after merging
+  master.
+- **What failed**: every picture had all rooms in one pile.
+- **Cause**: the test told GPUI to move less, and the setting, which now
+  reaches GPUI, told it otherwise. So the picture was of the frame
+  before the first step.
+- **Bug**: B1656, which that frame showed.
+- **Follow-up**: the test sets the setting.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
 ### 2027-01-01, `every_lint_exception_is_a_sanctioned_site`, slip
 
 - **Check**: `kyubi-e2e::it inventory::…`, in the whole suite on a cloud
@@ -12345,6 +12359,40 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the attribute.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, `a_faded_element_asks_the_theme` on lines between people, slip
+
+- **Check**: the same unit test, in a cloud container, as part of the
+  crate's whole suite.
+- **Change under test**: direct chats as lines between people (D1291).
+- **What failed**: "`workspace/network_map/draw.rs` fades an element in
+  every theme".
+- **Cause**: the test also takes a colour whose name ends in `d` for an
+  element, and the line's is `text_muted`. Lines have their own
+  strengths in high contrast, so what it draws was right.
+- **Bug**: none.
+- **Follow-up**: the colour has a name of its own where the line is
+  drawn.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, three tests on the map's looks and arrow keys, slip
+
+- **Check**: `a_faded_element_asks_the_theme` (unit),
+  `an_action_not_offered_is_reached_otherwise` (palette) and
+  `graph_edges_dual_modes_and_account_filtering` (view) in `kyubi-ui`,
+  in a cloud container, among 204 tests chosen for the change.
+- **Change under test**: looks of nodes, replies and mentions as lines,
+  arrow keys on the network map (D1294 to D1296).
+- **What failed**: a colour named `ground` was taken for an element
+  again; `StepNext` and `StepPrev` lost their Standard keys to the
+  arrows and were on no list of actions without one; the last expected
+  arrows of spaces counted while arrows are switched off.
+- **Cause**: as in the entry above; the keys moved and the list did not;
+  the snapshot now counts only what is drawn.
+- **Bug**: none.
+- **Follow-up**: another name for the colour, the two actions on the
+  list, and the test's numbers, all in the commit of the change.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
 ### 2026-12-27, the random walk picks a theme with gaps, wrong check
 
 - **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` of
@@ -12765,6 +12813,71 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; neither reached `master`.
 - **Follow-up**: both mended.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, the map's reading of members after the move to matrix-sdk 0.21, slip
+
+- **Check**: the type check of `kyubi-matrix`, in a cloud container,
+  after a merge of `origin/master`.
+- **Change under test**: members kept while the map is open (D1282),
+  written for matrix-sdk 0.20.1, on a master that has 0.21.
+- **What failed**: "expected tuple struct or tuple variant, found struct
+  variant `RoomMembersUpdate::Partial`".
+- **Cause**: 0.21 also says whether the power levels changed. The merge
+  had no conflict, since nobody else touches that line.
+- **Bug**: none.
+- **Follow-up**: the variant's users are read by name. The map keeps
+  nobody's power level, so the new flag changes nothing in it.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, the map's tests after the merge with matrix-sdk 0.21, slip
+
+- **Check**: the build of `kyubi-matrix`'s tests, and
+  `every_kyubi_action_is_documented_buildable_and_reachable` in
+  `kyubi-ui`, in a cloud container, among 282 chosen tests.
+- **Change under test**: arrow keys and the search of the network map
+  (D1296, D1297) on a master with matrix-sdk 0.21.
+- **What failed**: `add_range` is gone from the builder of a sliding
+  sync list, and the keyboard's way to `SelectNode` named two actions
+  that have no key in the Standard preset any more.
+- **Cause**: 0.21 has one range, set with `range`; the arrows took the
+  keys of `StepNext` and `StepPrev`.
+- **Bug**: none.
+- **Follow-up**: both in the commit of this entry; the list names
+  `StepTowards` and `FindNode` now.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, clippy on the map's filters, looks and arrow keys, slip
+
+- **Check**: clippy with warnings denied on the seven changed crates, in
+  a cloud container.
+- **Change under test**: D1290 to D1297.
+- **What failed**: `kyubi-ctl` didn't compile, for five switches of the
+  snapshot were given as texts; and pedantic remarks: casts that `From`
+  does, an emptiness check by `assert!`, a long type, a hand-written
+  `is_multiple_of`, and `ImageBuffer::save` in the pictures test, which
+  is disallowed as it writes a picture to disk in the clear (D637).
+- **Cause**: the tests chosen while writing left out `kyubi-ctl`, and
+  clippy ran last.
+- **Bug**: none.
+- **Follow-up**: all repaired in the commit of this entry. The pictures
+  test, which draws made-up rooms and runs only when asked for, writes
+  its file with `std::fs`.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, clippy on the list of kept people, slip
+
+- **Check**: `cargo clippy` of the crates that hold the map, in a cloud
+  thread.
+- **Change under test**: everybody chosen in the network map is kept
+  (D1298).
+- **What failed**: `needless_range_loop` in
+  `kyubi-core::network_map::people_sort`.
+- **Cause**: a `for` over the places of a list, whose proof needs the
+  place. Clippy reads the verified code as plain Rust.
+- **Bug**: none.
+- **Follow-up**: a `while` loop, as in the rest of the module, proved
+  again.
+- **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2027-01-02, a closure for a method, and an `expect` beside an `Option`, slip
 

@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use kyubi_core::history::Cover;
 use kyubi_core::history::shared::older_part;
+use kyubi_core::map_view::is_to_people;
 use kyubi_core::message_index::{
     Held, Kind, Sent, edit_may_change, event_step, reads_again, starts_over,
 };
@@ -143,6 +144,25 @@ CREATE VIRTUAL TABLE words USING fts5 (
 INSERT INTO words (words, rank) VALUES ('secure-delete', 1);
 ";
 
+/// Whom a message is to: those it mentions, and who wrote what it answers.
+/// Came after the other tables, so an index made before is given them when it
+/// is opened ([`add_talk`]). They go with the message, whoever deletes it.
+const TALK: &str = "
+CREATE TABLE mention (
+    message INTEGER NOT NULL,
+    person INTEGER NOT NULL,
+    PRIMARY KEY (message, person)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE answer (
+    message INTEGER PRIMARY KEY,
+    target TEXT NOT NULL
+) STRICT;
+CREATE TRIGGER message_gone AFTER DELETE ON message BEGIN
+    DELETE FROM mention WHERE message = OLD.id;
+    DELETE FROM answer WHERE message = OLD.id;
+END;
+";
+
 /// Opens a connection to the index at `path`. Every one is given its key as
 /// it opens (`kyubi_sqlite`).
 pub(super) fn connect(path: &Path) -> Result<Connection> {
@@ -230,6 +250,7 @@ pub(super) fn open(dir: &Path) -> Result<(Connection, Opened)> {
             && let Some(mut connection) = connection
         {
             fold_again(&mut connection)?;
+            add_talk(&mut connection)?;
             if noted.is_some() {
                 on_disk(&connection, |connection| {
                     connection.execute("UPDATE room SET whole = 0, missed = missed + 1", [])?;
@@ -255,6 +276,7 @@ pub(super) fn open(dir: &Path) -> Result<(Connection, Opened)> {
     connection.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; VACUUM")?;
     let making = connection.transaction()?;
     making.execute_batch(TABLES)?;
+    making.execute_batch(TALK)?;
     making.execute_batch(super::lines::TABLES)?;
     // Last, so that an index half made has no version.
     making.execute_batch(
@@ -288,6 +310,24 @@ fn fold_again(connection: &mut Connection) -> Result<()> {
         }
     }
     work.execute("UPDATE meta SET folded = ?1", [number(folding())])?;
+    work.commit()
+}
+
+/// Gives an index made before them the tables of whom messages are to, and has
+/// every room read once more for it: what the event cache still has of a room
+/// says it, and the index alone doesn't.
+fn add_talk(connection: &mut Connection) -> Result<()> {
+    let there: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'message_gone')",
+        [],
+        |row| row.get(0),
+    )?;
+    if there {
+        return Ok(());
+    }
+    let work = connection.transaction()?;
+    work.execute_batch(TALK)?;
+    work.execute("UPDATE room SET whole = 0, missed = missed + 1", [])?;
     work.commit()
 }
 
@@ -569,7 +609,13 @@ fn take(work: &Connection, room: i64, entry: &Entry, change: &mut Change) -> Res
         .optional()?;
     let held = kept.map_or(Held::Nothing, |(_, held)| held_of(held));
     let Some(next) = event_step(held, entry.seen) else {
-        return Ok(());
+        // Held since before the index kept whom a message is to.
+        return match (kept, held, &entry.says) {
+            (Some((id, _)), Held::Read, Some(says)) if says.edits.is_none() => {
+                add_address(work, id, says)
+            }
+            _ => Ok(()),
+        };
     };
     change.any = true;
     let id = if let Some((id, _)) = kept {
@@ -640,7 +686,24 @@ fn add_message(work: &Connection, room: i64, id: i64, says: &Says) -> Result<()>
         has.map(has_number),
         text,
     ])?;
+    add_address(work, id, says)?;
     words_in(work, id, text)
+}
+
+/// Notes whom the message `id` is to.
+fn add_address(work: &Connection, id: i64, says: &Says) -> Result<()> {
+    if let Some(target) = &says.answers {
+        work.prepare_cached("INSERT OR IGNORE INTO answer (message, target) VALUES (?1, ?2)")?
+            .execute(params![id, target.as_str()])?;
+    }
+    if !is_to_people(says.mentions.len()) {
+        return Ok(());
+    }
+    for person in &says.mentions {
+        work.prepare_cached("INSERT OR IGNORE INTO mention (message, person) VALUES (?1, ?2)")?
+            .execute(params![id, person_id(work, person.as_str())?])?;
+    }
+    Ok(())
 }
 
 fn add_edit(work: &Connection, room: i64, id: i64, target: &EventId, says: &Says) -> Result<()> {
@@ -1329,6 +1392,65 @@ pub(in crate::account) struct NetworkActivity {
     pub rooms: HashMap<OwnedRoomId, RoomActivity>,
     /// Per-(room, sender) message counts in the requested window.
     pub people: HashMap<(OwnedRoomId, OwnedUserId), u64>,
+    /// Who spoke with whom in which room, each two once.
+    pub talk: Vec<Talk>,
+}
+
+/// Two people of a room and how many messages one of them sent to the other,
+/// as an answer or with a mention.
+pub(in crate::account) struct Talk {
+    pub room: OwnedRoomId,
+    pub people: [OwnedUserId; 2],
+    pub messages: u64,
+}
+
+/// Who spoke with whom since `cutoff`. An answer that also mentions whom it
+/// answers, as most do, is one message to them.
+fn talk(connection: &Connection, cutoff: i64) -> Result<Vec<Talk>> {
+    let mut asked = connection.prepare_cached(
+        "WITH spoken (message, room, sender, other) AS (
+             SELECT message.id, message.room, message.sender, mention.person
+             FROM mention JOIN message ON message.id = mention.message
+             WHERE message.time >= ?1
+             UNION
+             SELECT message.id, message.room, message.sender, answered.sender
+             FROM answer
+             JOIN message ON message.id = answer.message
+             JOIN event ON event.room = message.room AND event.event = answer.target
+             JOIN message AS answered ON answered.id = event.id
+             WHERE message.time >= ?1
+         )
+         SELECT room.room, one.person, two.person, count(*)
+         FROM spoken
+         JOIN room ON room.id = spoken.room
+         JOIN person AS one ON one.id = min(spoken.sender, spoken.other)
+         JOIN person AS two ON two.id = max(spoken.sender, spoken.other)
+         WHERE spoken.sender <> spoken.other
+         GROUP BY spoken.room, one.id, two.id",
+    )?;
+    let rows = asked.query_map([cutoff], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            [row.get::<_, String>(1)?, row.get(2)?],
+            row.get(3)?,
+        ))
+    })?;
+    let mut talk = Vec::new();
+    for row in rows {
+        let (room, [one, two], messages) = row?;
+        if let (Ok(room), Ok(one), Ok(two)) = (
+            OwnedRoomId::try_from(room),
+            OwnedUserId::try_from(one),
+            OwnedUserId::try_from(two),
+        ) {
+            talk.push(Talk {
+                room,
+                people: [one, two],
+                messages: whole_number(messages),
+            });
+        }
+    }
+    Ok(talk)
 }
 
 /// Aggregates local message counts and per-sender activity for the profile
@@ -1426,5 +1548,13 @@ pub(super) fn network_activity(
             }
         }
     }
-    Ok(NetworkActivity { rooms, people })
+    Ok(NetworkActivity {
+        rooms,
+        people,
+        talk: talk(connection, cutoff)?,
+    })
 }
+
+#[cfg(test)]
+#[path = "talk_tests.rs"]
+mod talk_tests;

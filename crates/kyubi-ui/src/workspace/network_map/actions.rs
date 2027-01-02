@@ -12,7 +12,8 @@
 )]
 
 use gpui::Action;
-use kyubi_core::network_map::{ActivityWindow, LabelMode, NodeKind, SizeMode};
+use kyubi_core::map_view::Directs;
+use kyubi_core::network_map::{ActivityWindow, LabelMode, NodeKind, NodeRef, SizeMode};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -142,6 +143,86 @@ pub struct SelectNode {
     pub id: u64,
 }
 
+/// A node of the map.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+pub struct NodeArg {
+    /// Node entity kind.
+    pub kind: NodeKindArg,
+    /// Opaque profile-interned handle.
+    pub id: u64,
+}
+
+impl NodeArg {
+    /// The node it names.
+    #[must_use]
+    pub const fn into_core(self) -> NodeRef {
+        NodeRef {
+            kind: self.kind.into_core(),
+            id: self.id,
+        }
+    }
+
+    /// Names `node`.
+    #[must_use]
+    pub const fn from_core(node: NodeRef) -> Self {
+        Self {
+            kind: NodeKindArg::from_core(node.kind),
+            id: node.id,
+        }
+    }
+}
+
+/// Show only a node with what it is connected to, beside others shown this
+/// way, or stop that.
+#[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct FilterNode {
+    /// Which node; the selected one when absent.
+    #[serde(default)]
+    pub node: Option<NodeArg>,
+}
+
+/// Leave a node out of the map.
+#[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct HideNode {
+    /// Which node; the selected one when absent.
+    #[serde(default)]
+    pub node: Option<NodeArg>,
+}
+
+/// How direct chats are shown, for [`SetDirects`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DirectsArg {
+    /// As lines between the people in them.
+    Lines,
+    /// As rooms.
+    Rooms,
+    /// Not at all.
+    Hidden,
+}
+
+impl DirectsArg {
+    /// Converts into `kyubi_core::map_view::Directs`.
+    #[must_use]
+    pub const fn into_core(self) -> Directs {
+        match self {
+            Self::Lines => Directs::Lines,
+            Self::Rooms => Directs::Rooms,
+            Self::Hidden => Directs::Hidden,
+        }
+    }
+}
+
+/// Show direct chats as lines between people, as rooms, or not at all.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct SetDirects {
+    /// `lines`, `rooms`, or `hidden`.
+    pub directs: DirectsArg,
+}
+
 /// Open the selected room explicitly through one active-profile account (1-based).
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
 #[action(namespace = network_map)]
@@ -179,6 +260,8 @@ pub struct SetWindow {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NumberArg {
+    /// How many connections from a chosen node the filter goes.
+    Connections,
     /// The most people shown for each room.
     PeoplePerRoom,
     /// The most people shown on the whole map.
@@ -235,6 +318,15 @@ pub struct SelectNumber {
     pub number: NumberArg,
 }
 
+/// Select a node that the search of the map found, and bring it into the middle.
+#[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct TakeFound {
+    /// Its place in the list, from 1; the one the keys are on when absent.
+    #[serde(default)]
+    pub place: Option<usize>,
+}
+
 /// A direction on the screen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -247,6 +339,15 @@ pub enum DirectionArg {
     Up,
     /// Down.
     Down,
+}
+
+/// Select the nearest node that lies this way from the selected one, or from the
+/// middle of the view.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct StepTowards {
+    /// Which way.
+    pub direction: DirectionArg,
 }
 
 /// Move the view over the map, as a scroll bar does: to the right shows what
@@ -287,6 +388,14 @@ gpui::actions!(
         /// Show the person of the focused panel, or the one selected in it, in
         /// the map.
         ShowPerson,
+        /// Find a room, a space or a person in the map by its name.
+        FindNode,
+        /// Go to the next node that was found.
+        FoundNext,
+        /// Go to the node before that was found.
+        FoundPrev,
+        /// Close the search of the map.
+        LeaveFind,
         /// Select the next node in canonical order.
         StepNext,
         /// Select the previous node in canonical order.
@@ -301,10 +410,26 @@ gpui::actions!(
         TogglePin,
         /// Show or hide directed space hierarchy arcs.
         ToggleHierarchy,
-        /// Show or hide soft convex hulls around canonical space members.
+        /// Show or hide the outline of each space around what is in it.
         ToggleHulls,
+        /// Draw every node as a circle, or each type in its own shape.
+        ToggleCircles,
+        /// Colour nodes by their type, or each in its own colour.
+        ToggleTypeColours,
+        /// Show or hide the pictures of people, rooms and spaces.
+        TogglePictures,
+        /// Count the members of a space's rooms in its size, or not.
+        ToggleSpaceRooms,
         /// Show or hide locally observed people nodes.
         TogglePeople,
+        /// Draw replies and mentions as lines between people, or not.
+        ToggleTalk,
+        /// Turn direct chats from lines into rooms, and then off.
+        NextDirects,
+        /// Show the hidden nodes again.
+        ShowHidden,
+        /// Show everything again: nothing chosen and nothing hidden.
+        ClearFilter,
         /// Cycle canvas labels between auto, all, and none.
         CycleLabels,
         /// Cycle room sizing between dual, members, and activity.

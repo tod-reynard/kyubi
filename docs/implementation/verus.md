@@ -97,12 +97,13 @@ How a sum is spelled (component 164) is `sums`'s. Long messages
 (component 135) are `long_message`'s. Deleting many messages (component
 176) is `sweep`'s. The account's own name and picture in one room
 (component 182) are `own_member`'s. The profile network map (component
-183) is `network_map`'s, and the numbers of its controls (component 215)
-are `map_controls`'s. The redacted source (component 188) is
-`source_copy`'s. One run at a time (component 211) is `reruns`'s. The
-network map's member lists (component 212) are `member_lists`'s. The
-message index (component 157) is `message_index`'s. Beyond the two
-crates, [D18](../architecture.md#decision-records) has agents also try
+183) is `network_map`'s, the numbers of its controls (component 215) are
+`map_controls`'s, what of it is shown (component 216) is `map_view`'s,
+and its member lists (component 212) are `member_lists`'s. The redacted
+source (component 188) is `source_copy`'s. One run at a time (component
+211) is `reruns`'s. The message index (component 157) is
+`message_index`'s. Beyond the two crates,
+[D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
 candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
@@ -403,8 +404,8 @@ From
 - **`OM-`** is the prefix of the account's own name and picture in one
   room (component 182).
 - **`NM-`** is the prefix of the profile network map (component 183,
-  module `network_map`), and **`MC-`** of the numbers of its controls
-  (component 215).
+  module `network_map`), **`MC-`** of the numbers of its controls
+  (component 215), and **`MV-`** of what of it is shown (component 216).
 - **`RC-`** is the prefix of the redacted source (component 188).
 - **`CU-`** is the prefix of cleaning up after a wave of spam (component
   209).

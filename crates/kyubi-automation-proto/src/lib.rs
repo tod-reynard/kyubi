@@ -1751,6 +1751,27 @@ pub enum PanelModel {
         canonical_edges: usize,
         /// Visible non-canonical listed space edges.
         listed_edges: usize,
+        /// Lines between two people.
+        people_lines: usize,
+        /// How many nodes the map is narrowed to, with their connections; 0
+        /// when it shows everything.
+        chosen: usize,
+        /// How many connections from a chosen node are shown.
+        connections: u32,
+        /// How many nodes the user hid.
+        hidden: usize,
+        /// Direct chats as `lines`, as `rooms`, or `hidden`.
+        direct_chats: String,
+        /// Whether replies and mentions are lines between people.
+        talk_lines: bool,
+        /// Whether every node is a circle.
+        circles: bool,
+        /// Whether a node's colour says what it is.
+        type_colours: bool,
+        /// Whether nodes show their pictures.
+        pictures: bool,
+        /// Whether a space's size counts the members of its rooms.
+        space_rooms: bool,
         /// Filtered account (`acct:<n>`), or `None` for all accounts.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account_filter: Option<String>,

@@ -6,6 +6,7 @@
 //! encoding, account filtering, multi-account open safety (D11), keyboard
 //! navigation, pinning, reduced motion, and snapshot ID hygiene.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -16,9 +17,10 @@ use gpui::{
 use kyubi_core::member_lists::Coverage;
 use kyubi_core::network_map::{NodeKind, NodeRef};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
-use kyubi_matrix::account::avatars::Face;
+use kyubi_matrix::account::avatars::{AvatarAsk, AvatarKey, Face};
 use kyubi_matrix::account::network_map::{
     NetworkMapSnapshot, NetworkMembership, NetworkPersonInfo, NetworkPulse, NetworkRoomInfo,
+    NetworkTalk,
 };
 use kyubi_matrix::account::network_members::FetchMembers;
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, UserKey};
@@ -41,6 +43,9 @@ use crate::settings::SettingsGlobal;
 use crate::snapshot::ModelSnap;
 use crate::views::ViewKind;
 
+/// The map drawn to picture files.
+#[cfg(target_os = "linux")]
+mod pictures;
 /// Time and memory on a large made-up profile.
 mod scale;
 
@@ -51,12 +56,14 @@ pub(super) struct Recorded {
     watch_calls: Vec<bool>,
     pub(super) fetches: Vec<FetchMembers>,
     pub(super) snapshot: Option<NetworkMapSnapshot>,
-    /// How often the account was told to forget what it read for the map.
-    left: usize,
     /// Whether the readings that are asked for wait in `held`.
     slow: bool,
     held: Vec<oneshot::Sender<NetworkMapSnapshot>>,
+    /// How often the account was told to forget what it read for the map.
+    left: usize,
     gone: bool,
+    /// The pictures that were asked for.
+    pictures: Vec<AvatarAsk>,
 }
 
 pub(super) type Log = Arc<Mutex<Recorded>>;
@@ -86,6 +93,7 @@ impl AccountHandle for FakeAccount {
                 }
             }
             Command::LeaveNetworkMap => rec.left += 1,
+            Command::LoadAvatars { asks } => rec.pictures.extend(asks),
             Command::WatchNetworkPulses { enabled } => {
                 rec.watch_calls.push(enabled);
             }
@@ -119,6 +127,7 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 shared_id: 10,
                 name: "Matrix Core".to_owned(),
                 colour_seed: 1010,
+                avatar: None,
                 is_space: true,
                 is_direct: false,
                 encrypted: false,
@@ -135,6 +144,7 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 shared_id: 11,
                 name: "Security Audits".to_owned(),
                 colour_seed: 1011,
+                avatar: None,
                 is_space: true,
                 is_direct: false,
                 encrypted: false,
@@ -151,6 +161,7 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 shared_id: 101,
                 name: "Tor Harness".to_owned(),
                 colour_seed: 2101,
+                avatar: None,
                 is_space: false,
                 is_direct: false,
                 encrypted: true,
@@ -168,6 +179,7 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 shared_id: 102,
                 name: "Announcements".to_owned(),
                 colour_seed: 2102,
+                avatar: None,
                 is_space: false,
                 is_direct: false,
                 encrypted: false,
@@ -185,11 +197,13 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 shared_id: 501,
                 name: "Alice".into(),
                 colour_seed: 5501,
+                avatar: None,
             },
             NetworkPersonInfo {
                 shared_id: 502,
                 name: "Bob".into(),
                 colour_seed: 5502,
+                avatar: None,
             },
         ],
         memberships: vec![
@@ -204,6 +218,7 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 msgs_in_window: 3,
             },
         ],
+        talk: vec![],
         activity_partial: false,
     }
 }
@@ -216,6 +231,7 @@ fn snap_for_acct_2() -> NetworkMapSnapshot {
             shared_id: 101, // Same shared Matrix room as acct 1!
             name: "Tor Harness".to_owned(),
             colour_seed: 2101,
+            avatar: None,
             is_space: false,
             is_direct: false,
             encrypted: true,
@@ -231,13 +247,47 @@ fn snap_for_acct_2() -> NetworkMapSnapshot {
             shared_id: 501,
             name: "Alice".into(),
             colour_seed: 5501,
+            avatar: None,
         }],
         memberships: vec![NetworkMembership {
             person: 501,
             room: 101,
             msgs_in_window: 10,
         }],
+        talk: vec![],
         activity_partial: true,
+    }
+}
+
+/// Gives both accounts a direct chat with person 501, rooms 130 and 230.
+pub(super) fn add_direct_chats(logs: &[Log]) {
+    for (log, (room, sent)) in logs.iter().zip([(130, 9), (230, 2)]) {
+        let mut log = log.lock().unwrap_or_else(PoisonError::into_inner);
+        let snap = log.snapshot.as_mut().expect("a snapshot");
+        snap.rooms.push(NetworkRoomInfo {
+            room_key: RoomKey(room),
+            shared_id: room,
+            name: "Alice".to_owned(),
+            colour_seed: 5501,
+            avatar: None,
+            is_space: false,
+            is_direct: true,
+            encrypted: true,
+            coverage: Coverage::Full,
+            members: 2,
+            msgs_in_window: sent,
+            observed_span_days: 7,
+            child_level: 50,
+            children: vec![],
+            parents: vec![],
+        });
+        for (person, msgs_in_window) in [(501, sent), (snap.own_user_id, 0)] {
+            snap.memberships.push(NetworkMembership {
+                person,
+                room,
+                msgs_in_window,
+            });
+        }
     }
 }
 
@@ -287,6 +337,44 @@ pub(super) fn map_snap(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Ne
             .find_map(find)
             .expect("NetworkMap panel snapshot present")
     })
+}
+
+/// The pictures of nodes come from what is stored: an open map would else have
+/// several accounts ask for hundreds at once (D11, D1294).
+#[gpui::test]
+fn the_map_asks_no_server_for_pictures(cx: &mut TestAppContext) {
+    let (_ws, logs, cx) = setup_two_accounts(cx);
+    for log in &logs {
+        let mut log = log.lock().unwrap_or_else(PoisonError::into_inner);
+        let snap = log.snapshot.as_mut().expect("a snapshot");
+        for room in &mut snap.rooms {
+            room.avatar = Some(AvatarKey(room.shared_id));
+        }
+        for person in &mut snap.people {
+            person.avatar = Some(AvatarKey(person.shared_id));
+        }
+    }
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let mut wanted = HashSet::new();
+    for log in &logs {
+        let log = log.lock().unwrap_or_else(PoisonError::into_inner);
+        for ask in &log.pictures {
+            assert!(
+                !ask.want.asks,
+                "a server is asked for {:?}",
+                ask.want.avatar
+            );
+            assert!(ask.want.room.is_some());
+            wanted.insert(ask.want.avatar);
+        }
+    }
+    for of in [101, 501] {
+        assert!(wanted.contains(&AvatarKey(of)), "{of}");
+    }
 }
 
 #[gpui::test]

@@ -4422,6 +4422,14 @@ What M6 built is under Done. What is left of the rules in
       role (D77), from D1293 and the prose, against a model that lists
       the marks. Done when it is in `kyubi-ui` and passes.
 
+- [ ] The property test of what of the network map is shown, component
+      216 (MV-1 to MV-9;
+      [verification.md §216](docs/verification.md#216-what-of-the-network-map-is-shown),
+      [D1290, D1291, D1295, D1296](docs/architecture.md#decision-records)).
+      By neither Verus role (D77), from the records and the prose:
+      random small maps against a search that walks every path. Done
+      when it is in `kyubi-ui` and passes.
+
 - [ ] The theme editor's sliders use the shared slider. *Problem:* the
       network map's numbers have a slider of their own
       (`kyubi-ui::workspace::slider`, D1293), written so that others can
@@ -7706,6 +7714,13 @@ to a verified rule begins with the verus-specifier.
       `tests/put_out.rs` and `tests/read_together.rs` of `kyubi-matrix`,
       the last with random accounts against a plain model; and the rules
       HN, IB-42 to IB-45, IN-1 to IN-3 and RR-17 to RR-20, verified.
+
+- [x] A chosen person is kept by the network map's people limits
+      ([D1298](docs/architecture.md#decision-records), 2027-01-02). The
+      limits didn't know whom the user chose, so a quiet person who was
+      chosen could be left out while the bar named them. Everybody who
+      is chosen or selected ranks first now, and a limit makes room for
+      them: proved (NM-8, MV-10), and tested in `network_map_filter.rs`.
 
 - [x] The property tests of one run at a time and of the network map's
       member lists, components 211 and 212
