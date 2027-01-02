@@ -19230,6 +19230,30 @@ found is answered under I or V, which would have come before it.
   forgot every refusal where syncs were missed, asked refused rooms
   again after each slow page, and that it missed the single answer.
 
+### B1446. 2027-01-02, opening a room of thread replies asks for more old messages than it takes
+
+- **Found by**:
+  `a_room_of_thread_replies_loads_until_it_shows_a_message` on a slow
+  Windows machine ([check ledger](check-ledger.md), 2027-01-02).
+- **Where**: `kyubi-matrix`'s `account/actor.rs` (`fill_while_empty`),
+  unverified shell.
+- **What goes wrong**: a room without a message to show loads page after
+  page (B709), and gives each a quarter of a second to show. The SDK
+  often clears the list of a room while it is opened, and Kyubi then
+  fills it again. Both the opening and that refill went on loading, each
+  on its own, so a page was asked for while the other's had not had its
+  time. The homeserver was asked for a page of 30 more than it takes.
+- **Since**: B709's repair.
+- **Would have caught it first**: the random rooms of B709, opened over
+  a mock homeserver that notes when each page is asked for, judged by
+  "no page is asked for while another is on its way".
+- **Regression test**: the same test, which now compares the times of
+  the pages. It failed twelve times of twelve before the repair.
+- **Fixed by**: this entry's commit: one at a time loads on, and the
+  second looks for a message once the first is done. The first page can
+  still be asked for twice, where the list is cleared while it is on its
+  way.
+
 ### B1450. 2027-01-01, the question about a paste is not drawn on the page of an invitation
 
 - **Found by**: the `shell-reviewer`, before the repairs of B476 landed.

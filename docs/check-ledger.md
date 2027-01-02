@@ -13650,3 +13650,20 @@ Backfilled on 2026-12-19 (issue 2).
   a wait now, and a second one does both during a request, which failed
   four times of four before the repair.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_room_of_thread_replies_loads_until_it_shows_a_message` on Windows, bug
+
+- **Check**: `kyubi-matrix`'s test in `ci-windows.yml` on `master`, run
+  53268597863, job 164963708590.
+- **Change under test**: none that it needs to fail. The test has had
+  the fault since B709.
+- **What failed**: 6 pages were asked for, where 4 hold the newest
+  message outside the thread and the test allows 5.
+- **Cause**: two tasks loaded on side by side, and the first page was
+  asked for twice. With random waits of up to half a second between the
+  pages, 1 run of 60 asked for 6 on Linux.
+- **Bug**: B1446.
+- **Follow-up**: this entry's commit. The test counts a page asked for
+  twice once, and fails where a page is asked for before the one before
+  it had its quarter of a second, which no slow machine can cause.
+- **Model**: Claude Opus 5.6 in Claude Code.
