@@ -184,7 +184,8 @@ impl Stop {
 
     /// Whether the user has cancelled in so many words. Work whose controls
     /// went while it was paused, as when the window closes, only ends.
-    pub(super) fn cancelled(&self) -> bool {
+    #[must_use]
+    pub fn cancelled(&self) -> bool {
         *self.wish.borrow() == Wish::End
     }
 

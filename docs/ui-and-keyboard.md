@@ -4575,8 +4575,9 @@ choice says that this cannot be undone. Once the people are out their
 messages are looked for and then deleted, each as a background task that
 shows in the [tasks](#tasks) when it takes longer than a moment. Nothing
 takes the keys meanwhile, and a search that is cancelled deletes
-nothing. The snapshot's `acting` has `offers_delete` and `delete_past`
-(automation protocol 91).
+nothing. Where everybody on the list is out already, the button says
+*Delete messages*. The snapshot's `acting` has `offers_delete` and
+`delete_past` (automation protocol 91).
 
 #### Manage view
 

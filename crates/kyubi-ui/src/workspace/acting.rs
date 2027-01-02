@@ -32,6 +32,7 @@ use gpui::{
     Window,
 };
 use gpui_base::input::{InputEvent, InputState};
+use kyubi_core::cleanup::offers_to_delete;
 use kyubi_core::moderation::{Act, ActQuestion, Lasting, Refusal};
 use kyubi_core::navigator::Step;
 use kyubi_core::tasks::Item;
@@ -299,6 +300,18 @@ impl Stage {
     }
 }
 
+/// What a run of the question's list is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Run {
+    /// To say what would happen.
+    Ask,
+    /// To act without a question, where the core asks none. Messages are
+    /// deleted after it only where `--yes` was given.
+    Straight,
+    /// To do what the question on screen said, which the user agreed to.
+    Agreed,
+}
+
 /// One person in one room, and what the account answered.
 pub(super) struct Listed {
     pub(super) target: Target,
@@ -355,8 +368,9 @@ pub(super) struct Acting {
     /// How far back their messages are deleted too, as `cleaning::past`
     /// reads it; none deletes nothing (D1261).
     pub(super) delete: Option<String>,
-    /// Whether a run has had messages deleted, so that the next one leaves
-    /// out whoever was gone before the first.
+    /// Whether the messages of whom an earlier run reached, and of whoever
+    /// was gone before it, have been looked for, so that the next one leaves
+    /// them out.
     cleaned: bool,
     /// Whether it answers people who asked to join.
     answers: bool,
@@ -827,6 +841,8 @@ impl Workspace {
         let straight = !wanted.choose
             && !wanted.dry
             && (wanted.targets.len() == 1 || wanted.yes)
+            // What is deleted for good is never deleted without a question.
+            && (wanted.delete.is_none() || wanted.yes)
             && !(wanted.answers && wanted.act != Act::Invite);
         self.acting.question = Some(Acting {
             id,
@@ -867,7 +883,8 @@ impl Workspace {
             self.show_acting(window, cx);
         }
         if spaces.is_empty() {
-            self.run_acting(!straight, window, cx);
+            let run = if straight { Run::Straight } else { Run::Ask };
+            self.run_acting(run, window, cx);
         } else {
             if !several && straight {
                 self.status = Some("Looking at what the invitation can share…".into());
@@ -903,7 +920,8 @@ impl Workspace {
         if hidden && !straight {
             self.show_acting(window, cx);
         }
-        self.run_acting(!straight, window, cx);
+        let run = if straight { Run::Straight } else { Run::Ask };
+        self.run_acting(run, window, cx);
     }
 
     /// Asks again about those that the background task `task` did not reach,
@@ -1028,22 +1046,29 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Hands the list to the account: with `dry` to say what would happen,
-    /// and otherwise to do it. What was done already is left out.
-    fn run_acting(&mut self, dry: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// Hands the list to the account: to say what would happen, or to do it.
+    /// What was done already is left out.
+    fn run_acting(&mut self, how: Run, window: &mut Window, cx: &mut Context<'_, Self>) {
         let run = self.acting.next();
-        let Some(question) = self.acting.question.as_mut() else {
+        let dry = how == Run::Ask;
+        let Some(question) = self.acting.question.as_ref() else {
             return;
         };
         question.drop_check();
-        let account = question.account;
-        if dry && matches!(question.act, Act::Remove | Act::Ban) {
+        // Only what the question on screen said, or `--yes`.
+        let deletes = match how {
+            Run::Ask => false,
+            Run::Straight => question.yes,
+            Run::Agreed => self.offers_delete(question),
+        };
+        // Whether their messages can be deleted too is said with the rest.
+        let mut rights = Vec::new();
+        if matches!(question.act, Act::Remove | Act::Ban) {
             let rooms: BTreeSet<u64> = question.listed.iter().map(|l| l.target.room.0).collect();
-            for room in rooms {
-                if self.rights_of(account, RoomKey(room)).is_none() {
-                    self.read_rights(account, RoomKey(room), cx);
-                }
-            }
+            let asked = rooms.into_iter().map(RoomKey);
+            rights.extend(
+                asked.filter_map(|room| Some((room, self.ask_rights(question.account, room)?))),
+            );
         }
         let Some(question) = self.acting.question.as_mut() else {
             return;
@@ -1097,16 +1122,12 @@ impl Workspace {
         let range = question
             .delete
             .as_deref()
-            .filter(|_| !dry)
+            .filter(|_| deletes)
             .and_then(|past| cleaning::past(past).ok());
         let mut gone = Vec::new();
-        if range.is_some() && !std::mem::replace(&mut question.cleaned, true) {
-            gone.extend(
-                others
-                    .iter()
-                    .filter(|(_, answer)| matches!(answer, Answer::Refused(_)))
-                    .cloned(),
-            );
+        if range.is_some() && !question.cleaned {
+            let over = |answer| matches!(answer, Answer::Done | Answer::Refused(_));
+            gone.extend(others.iter().filter(|(_, answer)| over(*answer)).cloned());
         }
         let batch = Batch {
             act: question.act,
@@ -1122,6 +1143,7 @@ impl Workspace {
                 .map_or_else(Vec::new, Ahead::choices),
         };
         let (mut stopper, stop) = stopper();
+        let wish = stop.clone();
         let (answers, mut come) = tokio::sync::mpsc::unbounded_channel();
         let command = Command::Moderation(if dry {
             ModerationCommand::Plan {
@@ -1245,11 +1267,22 @@ impl Workspace {
                     cx.notify();
                 });
             }
+            let mut read = Vec::with_capacity(rights.len());
+            for (room, answer) in rights {
+                if let Ok(rights) = answer.await {
+                    read.push((room, rights));
+                }
+            }
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.acting.pending = this.acting.pending.saturating_sub(1);
+                for (room, rights) in read {
+                    this.keep_rights((account, room), rights);
+                }
                 if let Some(task) = task {
                     this.task_gone(task, cx);
                 }
+                // Whoever stops the act stops what was to follow it.
+                let stopped = wish.cancelled();
                 if !dry {
                     let done = targets
                         .iter()
@@ -1258,16 +1291,22 @@ impl Workspace {
                         .map(|(target, _)| (target.room, target.user));
                     this.requests_answered(account, &done.collect::<Vec<_>>());
                     this.reread_members(account, answers_requests, &targets, &told, cx);
-                    if let Some(range) = range {
+                    if let Some(range) = range.filter(|_| !stopped) {
                         let acted = targets
                             .iter()
                             .zip(&told)
                             .map(|(target, answer)| (target, *answer))
                             .chain(gone.iter().map(|(target, answer)| (target, Some(*answer))));
                         let wanted = CleanUp::new((account, act), acted, range, reason);
-                        this.clean_up(wanted, window, cx);
+                        let cleaned = this.clean_up(wanted, wish.asked(), window, cx);
+                        if let Some(question) = this.acting.question.as_mut()
+                            && question.id == id
+                        {
+                            question.cleaned |= cleaned;
+                        }
                     }
                 }
+                let kept = range.is_some() && stopped;
                 if this
                     .acting
                     .question
@@ -1275,8 +1314,11 @@ impl Workspace {
                     .is_some_and(|q| q.id == id && q.run == run)
                 {
                     this.acting_over(dry, &places, window, cx);
+                    if kept {
+                        this.status = Some(StatusLine::failed("Stopped: no message is deleted"));
+                    }
                 } else if !dry {
-                    this.acting_over_unseen(act, &targets, &told);
+                    this.acting_over_unseen(act, (&targets, &told), kept);
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -1407,8 +1449,14 @@ impl Workspace {
         }
     }
 
-    /// What the status bar says of a run whose question is gone.
-    fn acting_over_unseen(&mut self, act: Act, targets: &[Target], told: &[Option<Answer>]) {
+    /// What the status bar says of a run whose question is gone. `kept` is
+    /// that messages were to be deleted after it, and that it was stopped.
+    fn acting_over_unseen(
+        &mut self,
+        act: Act,
+        (targets, told): (&[Target], &[Option<Answer>]),
+        kept: bool,
+    ) {
         let done: Vec<&Target> = targets
             .iter()
             .zip(told)
@@ -1432,7 +1480,10 @@ impl Workspace {
         if unsaid > 0 {
             let _ok = write!(text, "; the reason was not sent to {unsaid}");
         }
-        if missed + unsent + unsaid == 0 {
+        if kept {
+            text.push_str("; no message is deleted");
+        }
+        if missed + unsent + unsaid == 0 && !kept {
             self.notice = Some(text.into());
         } else {
             self.status = Some(StatusLine::failed(text));
@@ -1471,7 +1522,16 @@ impl Workspace {
 
     /// `moderate::Confirm`.
     fn confirm_acting(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some(question) = self.focused_acting(cx) else {
+        if self.focused_acting(cx).is_none() {
+            return;
+        }
+        let only = self.acting.question.as_ref();
+        if let Some(wanted) = only.and_then(|question| self.cleans_only(question, cx)) {
+            self.close_acting(window, cx);
+            self.clean_up(wanted, false, window, cx);
+            return;
+        }
+        let Some(question) = self.acting.question.as_ref() else {
             return;
         };
         match question.stage {
@@ -1480,9 +1540,9 @@ impl Workspace {
                 // The field goes while requests are out, and the keys with
                 // it: `escape` stops them from the buttons.
                 self.sync_focus(window, cx);
-                self.run_acting(false, window, cx);
+                self.run_acting(Run::Agreed, window, cx);
             }
-            Stage::Finished if question.retries() => self.run_acting(true, window, cx),
+            Stage::Finished if question.retries() => self.run_acting(Run::Ask, window, cx),
             Stage::Checking | Stage::Acting => {
                 self.status = Some(StatusLine::refused(
                     "Refused: the homeserver has not answered yet",
@@ -1508,7 +1568,7 @@ impl Workspace {
         };
         if question.can_unshare() {
             question.unshared = true;
-            self.run_acting(true, window, cx);
+            self.run_acting(Run::Ask, window, cx);
         } else {
             self.status = Some(StatusLine::refused(
                 "Refused: no invitation failed over the earlier messages",
@@ -1596,7 +1656,7 @@ impl Workspace {
             && question.stage != Stage::Acting
         {
             question.act = new;
-            self.run_acting(true, window, cx);
+            self.run_acting(Run::Ask, window, cx);
         }
     }
 
@@ -1623,21 +1683,39 @@ impl Workspace {
             }
         }
         question.listed = listed(&targets);
-        self.run_acting(true, window, cx);
+        self.run_acting(Run::Ask, window, cx);
     }
 
-    /// Whether the open question can have their messages deleted too: it puts
-    /// somebody out who was in the room, and the account may delete what
-    /// others wrote in one of its rooms.
+    /// Whether the act of the question can take their messages along: it puts
+    /// somebody out who did not only ask to join, and the account may delete
+    /// what others wrote in one of its rooms.
+    pub(super) fn can_delete(&self, question: &Acting) -> bool {
+        let may = question.listed.iter().map(|listed| {
+            self.rights_of(question.account, listed.target.room)
+                .is_some_and(|rights| rights.deletes)
+        });
+        offers_to_delete(question.act, question.asking, &may.collect::<Vec<_>>())
+    }
+
+    /// Whether the open question has the choice to delete their messages
+    /// too.
     pub(super) fn offers_delete(&self, question: &Acting) -> bool {
-        matches!(question.act, Act::Remove | Act::Ban)
-            && !question.asking
-            && !question.dry
+        !question.dry
             && matches!(question.stage, Stage::Checking | Stage::Asked)
-            && question.listed.iter().any(|listed| {
-                self.rights_of(question.account, listed.target.room)
-                    .is_some_and(|rights| rights.deletes)
-            })
+            && self.can_delete(question)
+    }
+
+    /// Whose messages agreeing deletes, and since when, where nobody on the
+    /// list is there to be put out any more.
+    pub(super) fn cleans_only(&self, question: &Acting, cx: &gpui::App) -> Option<CleanUp> {
+        let past = question.delete.as_deref().filter(|_| !question.cleaned)?;
+        if question.stage != Stage::Asked || question.going() > 0 || !self.offers_delete(question) {
+            return None;
+        }
+        let acted = question.listed.iter().map(|l| (&l.target, l.answer));
+        let (who, range) = ((question.account, question.act), cleaning::past(past).ok()?);
+        let wanted = CleanUp::new(who, acted, range, typed(&question.reason, cx));
+        (wanted.people() > 0).then_some(wanted)
     }
 
     /// `moderate::SetDelete`.
@@ -1692,24 +1770,28 @@ impl Workspace {
         self.count_messages_in(at.0, at.1);
     }
 
-    /// Reads what `account` may do in `room` from the account's store, for
-    /// the menus that offer acts. Nothing is sent.
+    /// Asks the account's store what `account` may do in `room`; none where
+    /// it is not connected. Nothing is sent.
+    fn ask_rights(
+        &self,
+        account: usize,
+        room: RoomKey,
+    ) -> Option<tokio::sync::oneshot::Receiver<Option<Rights>>> {
+        let (done, answer) = tokio::sync::oneshot::channel();
+        let command = Command::Moderation(ModerationCommand::Rights { room, done });
+        self.sent_to(account, command).then_some(answer)
+    }
+
+    /// Reads what `account` may do in `room`, for the menus that offer acts.
     pub(super) fn read_rights(
         &mut self,
         account: usize,
         room: RoomKey,
         cx: &mut Context<'_, Self>,
     ) {
-        let (done, answer) = tokio::sync::oneshot::channel();
-        let command = Command::Moderation(ModerationCommand::Rights { room, done });
-        let sent = self
-            .accounts
-            .get(account)
-            .filter(|m| !m.removed)
-            .is_some_and(|m| m.handle.command(command).is_ok());
-        if !sent {
+        let Some(answer) = self.ask_rights(account, room) else {
             return;
-        }
+        };
         cx.spawn(async move |this, cx| {
             if let Ok(rights) = answer.await {
                 let _updated = this.update(cx, |this, cx| {

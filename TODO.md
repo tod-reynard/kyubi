@@ -3412,18 +3412,15 @@ What M6 built is under Done. What is left of the rules in
       a wave of spam". Done when it stands in `kyubi-matrix`, fails on
       the frozen spec's stubs and passes on the proved bodies.
 
-- [ ] Mutate the spec of cleaning up after a wave of spam, component
-      209, and let the question about an act ask it
+- [ ] Mutate the spec of cleaning up after a wave of spam, component 209
       ([verification.md](docs/verification.md#209-cleaning-up-after-a-wave-of-spam)).
       CU-1 to CU-13 are proved against the second frozen spec
       (2027-01-02, ledger entry "Newcomers by what the events say,
-      verified"). What remains: the mutation pass, the shell's call and
-      the owner's reading. Done when the mutation pass (D84) has run
-      with each survivor fixed or explained, the question about a
-      removal or a ban asks `offers_to_delete` instead of deciding by
-      itself (`offers_delete` in `kyubi-ui`'s `workspace/acting.rs`),
-      and the owner has read its top-level statements, since it is on
-      the high-stakes list of
+      verified"), and the question about a removal or a ban asks
+      `offers_to_delete`. What remains: the mutation pass and the
+      owner's reading. Done when the mutation pass (D84) has run with
+      each survivor fixed or explained, and the owner has read its
+      top-level statements, since it is on the high-stakes list of
       [the companion](docs/implementation/verus.md).
 
 - [ ] The property test of a message on one line

@@ -25,6 +25,7 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::rc::Rc;
 
 use gpui::{Context, Entity, InteractiveElement, UniformListScrollHandle, Window};
 use gpui_base::input::InputState;
@@ -40,6 +41,7 @@ use kyubi_matrix::storage::AcctId;
 
 use super::Workspace;
 use super::acting::{Target, answer_text, counted};
+use super::cleaning::CleanUp;
 use super::reason_field::{chars, reason_field, typed};
 use super::row_actions::provenance;
 use super::staged::InPlace as _;
@@ -108,6 +110,9 @@ pub(super) fn decrypted_for(row: &TimelineRow) -> Option<AcctId> {
 pub(super) enum Of {
     /// Those a command describes, which are looked for first.
     Described(Search),
+    /// Those in these rooms of people who were removed or banned, which a
+    /// search after that did not find (D1261).
+    After(Rc<CleanUp>, Vec<RoomKey>),
     /// These, in this order.
     Listed(Vec<Message>),
 }
@@ -140,6 +145,16 @@ struct Sending {
     /// The question it comes from, its run, and the places of the messages
     /// in its list; none where no question is open about it.
     asked: Option<(u64, u64, Vec<usize>)>,
+    left: Left,
+}
+
+/// What a list leaves out of what was to be deleted.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Left {
+    /// Messages the account may not delete.
+    pub(super) refused: usize,
+    /// Rooms that could not be read to their end.
+    pub(super) unread: usize,
 }
 
 /// How far a question has come.
@@ -271,6 +286,8 @@ pub(super) struct Deleting {
     pub(super) groups: Vec<Group>,
     /// The rooms that could not be read to their end, and why.
     pub(super) missed: Vec<(RoomKey, Failure)>,
+    /// The act on people whose messages these are, where it asks after one.
+    after: Option<Rc<CleanUp>>,
     yes: bool,
     pub(super) dry: bool,
     typed: Option<TypedIn>,
@@ -578,9 +595,10 @@ impl Workspace {
         let base = format!("kyubi.panel.{}.{panel}.deleting", self.focused_view());
         let reason = reason_field(&base, &wanted.reason, window, cx);
         let id = self.deleting.next();
-        let (search, listed) = match wanted.of {
-            Of::Described(search) => (Some(search), Vec::new()),
-            Of::Listed(messages) => (None, messages),
+        let (search, listed, after) = match wanted.of {
+            Of::Described(search) => (Some(search), Vec::new(), None),
+            Of::After(act, rooms) => (Some(act.search(rooms)), Vec::new(), Some(act)),
+            Of::Listed(messages) => (None, messages, None),
         };
         if search.is_none() && listed.is_empty() {
             return self.refuse("Refused: no message is chosen", cx);
@@ -603,6 +621,7 @@ impl Workspace {
             listed: unanswered(listed),
             groups: Vec::new(),
             missed: Vec::new(),
+            after,
             yes: wanted.yes,
             dry: wanted.dry,
             typed: wanted.typed,
@@ -710,7 +729,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(outcome) = outcome else {
+        let Some(mut outcome) = outcome else {
             self.close_deleting(window, cx);
             self.status = Some(StatusLine::failed(
                 "Not deleted: the account stopped while the messages were read",
@@ -722,15 +741,25 @@ impl Workspace {
         };
         question.stopper = None;
         question.missed = outcome.missed;
+        if let Some(act) = &question.after {
+            outcome.found = act.takes(&outcome.found);
+        }
         if outcome.found.is_empty() {
             let missed = question
                 .missed
                 .first()
                 .map(|(_, failure)| answer_text(moderation::Answer::Failed(*failure)));
+            // All was read that the task before did not: nothing is left of it.
+            let after = question.after.is_some();
+            let before = question.task.filter(|_| after && missed.is_none());
             // The command stays in its composer, to be put right.
             self.close_deleting(window, cx);
+            if let Some(before) = before {
+                self.drop_task(before, cx);
+            }
             self.status = Some(match missed {
                 Some(why) => StatusLine::failed(format!("No message found: {why}")),
+                None if after => "They wrote nothing there in that time".into(),
                 None => StatusLine::refused("Refused: no message there is one you described"),
             });
             return;
@@ -850,6 +879,7 @@ impl Workspace {
             events: question.events,
             before: question.task.take(),
             asked: Some((question.id, run, places.clone())),
+            left: Left::default(),
         };
         question.run = run;
         question.stage = Stage::Acting;
@@ -873,11 +903,12 @@ impl Workspace {
 
     /// Deletes `messages` as `account`, which the user agreed to in another
     /// question: that about the act on who wrote them (D1261). Nothing is
-    /// asked and nothing takes the keys. Whether it reached the account.
+    /// asked and nothing takes the keys. `left` is what stays of what they
+    /// wrote. Whether it reached the account.
     pub(super) fn delete_agreed(
         &mut self,
         account: usize,
-        messages: Vec<Message>,
+        (messages, left): (Vec<Message>, Left),
         reason: Option<Reason>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -895,6 +926,7 @@ impl Workspace {
             events: false,
             before: None,
             asked: None,
+            left,
         };
         self.send_deletions(sending, window, cx).is_some()
     }
@@ -914,6 +946,7 @@ impl Workspace {
             events,
             before,
             asked,
+            left,
         } = sending;
         let reason = batch.reason.clone();
         let (mut stopper, stop) = stopper();
@@ -999,7 +1032,7 @@ impl Workspace {
                     Some((id, run, places)) if this.deleting.of_run(*id, *run).is_some() => {
                         this.deleting_over(places, window, cx);
                     }
-                    _ => this.say_deleted(&told, events),
+                    _ => this.say_deleted(&told, events, left),
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -1053,7 +1086,7 @@ impl Workspace {
     }
 
     /// What the status bar says of a run whose question is gone.
-    fn say_deleted(&mut self, told: &[Option<Answer>], events: bool) {
+    fn say_deleted(&mut self, told: &[Option<Answer>], events: bool, left: Left) {
         let count = |of: fn(&Answer) -> bool| {
             let answers = told.iter().flatten();
             answers.filter(|answer| of(answer)).count()
@@ -1061,7 +1094,7 @@ impl Workspace {
         let done = count(|answer| matches!(answer, Answer::Done));
         // What a cancel left out is not a failure of its own.
         let unsent = count(|answer| *answer == Answer::Failed(Failure::Stopped));
-        let missed = told.len() - done - unsent;
+        let missed = told.len() - done - unsent + left.refused;
         let (one, many) = if events {
             ("event", "events")
         } else {
@@ -1074,7 +1107,11 @@ impl Workspace {
         if unsent > 0 {
             let _ok = write!(text, "; {unsent} not sent");
         }
-        if missed + unsent == 0 {
+        if left.unread > 0 {
+            let rooms = counted(left.unread, "room", "rooms");
+            let _ok = write!(text, "; {rooms} could not be read, see Tasks");
+        }
+        if missed + unsent + left.unread == 0 {
             self.notice = Some(text.into());
         } else {
             self.status = Some(StatusLine::failed(text));

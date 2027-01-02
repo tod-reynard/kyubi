@@ -22307,14 +22307,28 @@ second command, `/delete`, with the same people named again.
   that this cannot be undone. How many that are is not known yet: what
   they write until they are out counts too. One who wants to see the
   list first uses `/delete`.
+- **Nothing is deleted that the question did not say**, or `--yes`. A
+  command with a span always opens the question, also for one person who
+  is banned already or gone; where nobody is left to put out, its button
+  says *Delete messages*. What the account may delete is read for each
+  question anew, and where the question says that the messages stay,
+  they do, whatever the command named.
 - **First out, then deleted.** The messages are looked for only once the
   requests about the people are over, so that nobody writes on behind
   the reading. The span counts from the moment of the agreement.
 - **Only of whom the act reached.** Messages are deleted of a person in
   a room only where the act on that person in that room was done, or was
   found to be so already: banned already, or gone by themselves. Where
-  it was refused, failed or was cancelled, their messages stay, since
-  the user agreed to both together (**proposed**).
+  it was refused or failed, their messages stay, since the user agreed
+  to both together (**proposed**).
+- **A stop stops all of it.** Once the act is cancelled or cut off,
+  nobody's messages are looked for, also not of those it had reached;
+  asked again about the rest, the question takes these in too. A pause
+  holds whatever comes next. A search that is cancelled or cut off
+  deletes nothing of what it had found.
+- **Another try asks.** A room that could not be read is looked through
+  again from the [tasks](ui-and-keyboard.md#tasks), some time after the
+  ban, so the question of `/delete` then says what was found first.
 - **It is D468's path**: the same search, the same judgement of each
   message right before its request, a background task of its own with
   pause and cancel. Somebody without the power to delete others'

@@ -273,7 +273,7 @@ impl Workspace {
                         self.add_field(reason_label(question.act), "ActingField", &question.reason)
                     }),
                 )
-                .child(self.render_acting_buttons(p, &base, question))
+                .child(self.render_acting_buttons(p, &base, question, cx))
                 .into_any_element(),
         )
     }
@@ -529,7 +529,10 @@ impl Workspace {
         } else {
             "this room"
         };
-        if !question.dry && !self.offers_delete(question) {
+        if question.asking {
+            return Some("They only asked to join, so no message is deleted.".to_owned());
+        }
+        if !self.can_delete(question) {
             return Some(format!(
                 "You may not delete what others wrote in {place}, so their messages stay."
             ));
@@ -651,7 +654,13 @@ impl Workspace {
     }
 
     /// The buttons, or how far it has come while requests go out.
-    fn render_acting_buttons(&self, p: u64, base: &str, question: &Acting) -> gpui::Div {
+    fn render_acting_buttons(
+        &self,
+        p: u64,
+        base: &str,
+        question: &Acting,
+        cx: &gpui::App,
+    ) -> gpui::Div {
         let row = div()
             .flex()
             .flex_row()
@@ -675,11 +684,16 @@ impl Workspace {
         let row = match question.stage {
             Stage::Checking => row.child(status("Checking…".to_owned())),
             Stage::Asked if question.going() > 0 && !question.dry => {
+                let deletes = question.delete.is_some() && self.offers_delete(question);
                 answers.push(confirm(match question.act {
-                    Act::Remove if question.delete.is_some() => "Remove and delete messages",
-                    Act::Ban if question.delete.is_some() => "Ban and delete messages",
+                    Act::Remove if deletes => "Remove and delete messages",
+                    Act::Ban if deletes => "Ban and delete messages",
                     act => verb(act, question.asking),
                 }));
+                row
+            }
+            Stage::Asked if self.cleans_only(question, cx).is_some() => {
+                answers.push(confirm("Delete messages"));
                 row
             }
             Stage::Acting => {

@@ -9,7 +9,9 @@
 //! the account look for their messages, as a background task, and has those
 //! deleted that the core names (`kyubi_core::cleanup::follow`): of whom the
 //! act reached, in the room where it did. Both tasks can be paused and
-//! cancelled, and a search that is cancelled deletes nothing.
+//! cancelled, and a search that is paused, cancelled or cut off deletes
+//! nothing. One that could not read a room asks before it deletes what
+//! another try finds there ([`Workspace::look_again`]).
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -18,9 +20,9 @@ use gpui::{Context, Window};
 use kyubi_core::cleanup::{Acted, Came, Wrote, follow};
 use kyubi_core::moderation::Act;
 use kyubi_core::sweep::{Range, range};
-use kyubi_core::tasks::{Item, Phase};
+use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::deleting::{Outcome, Search, Told, Who};
+use kyubi_matrix::account::deleting::{Found, Outcome, Search, Told, Who};
 use kyubi_matrix::account::moderation::{Answer, ModerationCommand, stopper};
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::reason::Reason;
@@ -28,7 +30,7 @@ use kyubi_matrix::reason::Reason;
 use super::Workspace;
 use super::acting::{Target, answer_text};
 use super::delete_command::now_ms;
-use super::deleting::messages_of;
+use super::deleting::{self, Left, messages_of};
 use super::room_commands::Which;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
@@ -146,52 +148,57 @@ impl CleanUp {
     pub(super) const fn people(&self) -> usize {
         self.people.len()
     }
+
+    /// What the account looks for in `rooms`.
+    pub(super) fn search(&self, rooms: Vec<RoomKey>) -> Search {
+        Search {
+            rooms,
+            who: self.people.iter().copied().map(Who::User).collect(),
+            range: self.range,
+            types: Vec::new(),
+        }
+    }
+
+    /// Those of `found` that go: of whom the act reached, in the room where
+    /// it did.
+    pub(super) fn takes(&self, found: &[Found]) -> Vec<Found> {
+        let wrote: Vec<Wrote> = found
+            .iter()
+            .map(|found| Wrote {
+                room: found.room.0,
+                user: found.by.0,
+            })
+            .collect();
+        follow(self.act, true, &self.acted, &wrote)
+            .into_iter()
+            .filter_map(|at| found.get(at).cloned())
+            .collect()
+    }
 }
 
 impl Workspace {
     /// Looks for the messages of whom the act reached and has them deleted.
-    /// The user agreed to both in the question about the act.
+    /// The user agreed to both in the question about the act. `paused` is
+    /// that they paused the act as it ended: then nothing is asked of the
+    /// homeserver until they go on. Whether there is anybody to look for and
+    /// the account looks.
     pub(super) fn clean_up(
         &mut self,
         wanted: CleanUp,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        if !wanted.rooms.is_empty() {
-            let rooms = wanted.rooms.clone();
-            self.look_for(&Rc::new(wanted), rooms, window, cx);
-        }
-    }
-
-    /// Looks again in `rooms`, which the task `before` could not read.
-    pub(super) fn look_again(
-        &mut self,
-        before: u64,
-        wanted: &Rc<CleanUp>,
-        rooms: Vec<RoomKey>,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        if self.look_for(wanted, rooms, window, cx) {
-            self.drop_task(before, cx);
-        }
-    }
-
-    /// Whether the account looks in `rooms` for what `wanted` names.
-    fn look_for(
-        &mut self,
-        wanted: &Rc<CleanUp>,
-        rooms: Vec<RoomKey>,
+        paused: bool,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        let search = Search {
-            rooms: rooms.clone(),
-            who: wanted.people.iter().copied().map(Who::User).collect(),
-            range: wanted.range,
-            types: Vec::new(),
-        };
+        if wanted.rooms.is_empty() {
+            return false;
+        }
+        let wanted = Rc::new(wanted);
+        let search = wanted.search(wanted.rooms.clone());
         let (stopper, stop) = stopper();
+        if paused {
+            stopper.hold();
+        }
+        let mut wish = stop.clone();
         let (told, mut come) = tokio::sync::mpsc::unbounded_channel();
         let command = Command::Moderation(ModerationCommand::FindMessages { search, stop, told });
         if !self.sent_to(wanted.account, command) {
@@ -201,17 +208,18 @@ impl Workspace {
             cx.notify();
             return false;
         }
-        let steps = rooms.iter().map(|room| About::Room(Which::Room(*room)));
-        let what = What::LookFor(Rc::clone(wanted));
+        let steps = wanted.rooms.iter();
         let task = self.begin_task(
             Some(wanted.account),
-            what,
-            steps.collect(),
+            What::LookFor(Rc::clone(&wanted)),
+            steps.map(|room| About::Room(Which::Room(*room))).collect(),
             Some(stopper),
             cx,
         );
+        if paused {
+            self.hold_task(task, cx);
+        }
         self.deleting.raise();
-        let wanted = Rc::clone(wanted);
         cx.spawn_in(window, async move |this, cx| {
             let mut outcome = None;
             while let Some(told) = come.recv().await {
@@ -219,9 +227,16 @@ impl Workspace {
                     outcome = Some(found);
                 }
             }
+            // What was found waits while the user has it paused, and goes
+            // nowhere once they cancelled it or it was cut off.
+            let goes = wish.may_go().await;
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.deleting.lower();
-                this.looked_for(task, &wanted, &rooms, outcome, window, cx);
+                if goes {
+                    this.looked_for(task, &wanted, outcome, window, cx);
+                } else {
+                    this.task_gone(task, cx);
+                }
                 this.data_revision += 1;
                 cx.notify();
             });
@@ -230,33 +245,46 @@ impl Workspace {
         true
     }
 
-    /// The search of `task` in `rooms` is over. `None` is an account that
-    /// stopped meanwhile.
+    /// Looks again in `rooms`, which the task `before` did not read, and asks
+    /// before anything of it is deleted: the act is some time ago.
+    pub(super) fn look_again(
+        &mut self,
+        before: u64,
+        cleaning: &Rc<CleanUp>,
+        rooms: Vec<RoomKey>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let reason = cleaning.reason.as_ref().map_or("", Reason::text);
+        let wanted = deleting::Wanted {
+            account: cleaning.account,
+            of: deleting::Of::After(Rc::clone(cleaning), rooms),
+            reason: reason.to_owned(),
+            yes: false,
+            dry: false,
+            typed: None,
+        };
+        self.delete_the_rest(before, wanted, window, cx);
+    }
+
+    /// The search of `task` is over. `None` is an account that stopped
+    /// meanwhile.
     fn looked_for(
         &mut self,
         task: u64,
         wanted: &CleanUp,
-        rooms: &[RoomKey],
         outcome: Option<Outcome>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        // Whoever cancels it wants nothing deleted, also of what was found
-        // until then.
-        let cancelled = self
-            .tasks
-            .task(task)
-            .is_none_or(|task| task.phase() == Phase::Ending);
-        let Some(outcome) = outcome.filter(|_| !cancelled) else {
+        let Some(outcome) = outcome else {
             self.task_gone(task, cx);
-            if !cancelled {
-                self.status = Some(StatusLine::failed(
-                    "Their messages are not deleted: the account stopped",
-                ));
-            }
+            self.status = Some(StatusLine::failed(
+                "Their messages are not deleted: the account stopped",
+            ));
             return;
         };
-        for (at, room) in rooms.iter().enumerate() {
+        for (at, room) in wanted.rooms.iter().enumerate() {
             let missed = outcome.missed.iter().find(|(missed, _)| missed == room);
             let (item, why) = missed.map_or((Item::Done, None), |(_, failure)| {
                 (Item::Failed, Some(answer_text(Answer::Failed(*failure))))
@@ -264,37 +292,26 @@ impl Workspace {
             self.task_heard(task, at, item, why, cx);
         }
         self.task_gone(task, cx);
-        let wrote: Vec<Wrote> = outcome
-            .found
-            .iter()
-            .map(|found| Wrote {
-                room: found.room.0,
-                user: found.by.0,
-            })
-            .collect();
-        let goes = follow(wanted.act, true, &wanted.acted, &wrote);
-        let found = goes
-            .into_iter()
-            .filter_map(|at| outcome.found.get(at).cloned())
-            .collect::<Vec<_>>();
-        let messages = messages_of(found, outcome.senders);
-        let refused = messages.iter().filter(|m| m.refused.is_some()).count();
-        let messages: Vec<_> = messages
-            .into_iter()
-            .filter(|m| m.refused.is_none())
-            .collect();
-        let missed = outcome.missed.len();
+        let (messages, refused): (Vec<_>, Vec<_>) =
+            messages_of(wanted.takes(&outcome.found), outcome.senders)
+                .into_iter()
+                .partition(|message| message.refused.is_none());
+        let left = Left {
+            refused: refused.len(),
+            unread: outcome.missed.len(),
+        };
         if messages.is_empty() {
-            self.status = Some(if missed > 0 {
+            self.status = Some(if left.unread > 0 {
                 StatusLine::failed("Their messages could not be looked for; see Tasks")
-            } else if refused > 0 {
+            } else if left.refused > 0 {
                 StatusLine::refused("Refused: you may not delete their messages")
             } else {
                 "They wrote nothing there in that time".into()
             });
             return;
         }
-        if !self.delete_agreed(wanted.account, messages, wanted.reason.clone(), window, cx) {
+        let reason = wanted.reason.clone();
+        if !self.delete_agreed(wanted.account, (messages, left), reason, window, cx) {
             self.status = Some(StatusLine::failed(
                 "Their messages are not deleted: the account is not connected",
             ));

@@ -1341,7 +1341,7 @@ impl Workspace {
         }
     }
 
-    fn hold_task(&mut self, id: u64, cx: &mut Context<'_, Self>) {
+    pub(super) fn hold_task(&mut self, id: u64, cx: &mut Context<'_, Self>) {
         let Some(task) = self
             .tasks
             .task_mut(id)
