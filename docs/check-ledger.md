@@ -11734,3 +11734,30 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none yet. If it comes back, look at what the second
   room waits for.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2027-01-01, `every_lint_exception_is_a_sanctioned_site`, slip
+
+- **Check**: `kyubi-e2e::it inventory::…`, in the whole suite on a cloud
+  thread's own machine.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: two lifts of the ban on `thread::sleep` were not on
+  the list: `stall_on_purpose` of `kyubi-automation`, and the wait for a
+  signal's answer in `kyubi-platform`.
+- **Cause**: the list was not thought of. The first is on it now; the
+  second waits with `park_timeout` and needs no exception.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_cold_store_answers_once_its_room_list_is_complete`, flake
+
+- **Check**: `kyubi-matrix::it saved_find::…`, in the same run.
+- **Change under test**: the same, which doesn't touch `kyubi-matrix`.
+- **What failed**: "asked before any answer": the list had been answered
+  once.
+- **Cause**: the test asks within 500 ms of the start, and a build was
+  running beside the suite on four cores.
+- **Bug**: none.
+- **Follow-up**: none. Two tests of IPv6 failed in the same run because
+  the machine has no IPv6.
+- **Model**: none of this change's code.

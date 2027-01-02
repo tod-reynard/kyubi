@@ -134,7 +134,7 @@ fn a_stuck_window_leaves_a_report() {
     assert!(root.files().is_empty());
     the_window_is_stuck_here(Duration::from_millis(7_500));
     answering(Duration::from_millis(1_500), &mut look);
-    recording.end();
+    recording.end_within(Duration::from_secs(60));
 
     let files = root.files();
     let [name] = files.as_slice() else {
@@ -194,7 +194,7 @@ fn a_panic_leaves_a_report() {
     panic_caught(|| this_fails(None));
     panic_caught(|| this_fails(Some("!qz:example.org")));
     std::panic::set_hook(before);
-    recording.end();
+    recording.end_within(Duration::from_secs(60));
 
     assert_eq!(first.len(), 1, "written before the thread went on");
     let files = root.files();
@@ -234,7 +234,7 @@ fn nothing_is_written_unasked_or_without_a_key() {
         recording.hook_panics();
         panic_caught(|| panic!("a fixed text"));
         std::panic::set_hook(before);
-        recording.end();
+        recording.end_within(Duration::from_secs(60));
         assert!(!root.dir.join("cache").exists(), "{key} {wanted}");
         assert!(notices(&mut recording).is_empty());
     }
@@ -266,8 +266,10 @@ fn reports_are_told_of_once_and_deleted() {
     }
     drop(to_writer);
     let recorder = recording.recorder();
-    recording.end();
+    recording.end_within(Duration::from_secs(60));
     assert_eq!(root.files().len(), 2);
+    assert_eq!(recorder.all(), None, "the key is gone with the recorder");
+    recorder.unlocked(&root.state_key());
 
     // The one that still lasts is neither shown nor told of.
     let all = recorder.all().expect("read");
@@ -301,15 +303,81 @@ fn reports_are_told_of_once_and_deleted() {
     assert_eq!(reader.all().expect("read").len(), 1);
 }
 
+/// Two reports within a second have two names, also where the user was told of
+/// the first before the second began.
+#[test]
+fn reports_of_one_second_are_two() {
+    let root = Root::new("second");
+    let mut recording = root.start();
+    let recorder = recording.recorder();
+    let to_writer = held(&recorder.0.to_writer).clone().expect("a writer");
+    for n in 1..=3 {
+        let first = Told::Silent {
+            first: true,
+            after_ms: 5_000,
+            calls: Looked::Nothing,
+        };
+        to_writer.send(first).expect("sent");
+        to_writer.send(Told::Over { ms: 6_400 }).expect("sent");
+        while notices(&mut recording).is_empty() {
+            std::thread::park_timeout(Duration::from_millis(1));
+        }
+        recorder.told();
+        assert!(untold(&recorder.0.folder).is_empty(), "{:?}", root.files());
+        let names: HashSet<String> = recorder
+            .all()
+            .expect("read")
+            .into_iter()
+            .map(|report| report.name)
+            .collect();
+        assert_eq!(names.len(), n, "{names:?}");
+    }
+    drop(to_writer);
+    recording.end_within(Duration::from_secs(60));
+}
+
+/// FZ-5: a place has its report once one is written, not once it panicked: not
+/// while there is no key, nor where the disk refused.
+#[test]
+fn a_panic_without_a_report_leaves_its_place_open() {
+    fn fails() {
+        panic!("a fixed text");
+    }
+    let _mine = held(&HOOK);
+    let root = Root::new("again");
+    let mut recording =
+        Recording::start(root.ring.clone(), &root.dir.join("cache")).expect("threads");
+    recording.recorder.set_wanted(true);
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    recording.hook_panics();
+    panic_caught(fails);
+    recording.recorder.unlocked(&root.state_key());
+    // A file is where the folder should be.
+    let folder = root.dir.join("cache").join(FOLDER);
+    fs::create_dir_all(root.dir.join("cache")).expect("a folder");
+    fs::write(&folder, "").expect("a file");
+    for _ in 0..7 {
+        panic_caught(fails);
+    }
+    fs::remove_file(&folder).expect("removed");
+    panic_caught(fails);
+    panic_caught(fails);
+    std::panic::set_hook(before);
+    recording.end_within(Duration::from_secs(60));
+    assert_eq!(root.files().len(), 1, "{:?}", root.files());
+    assert_eq!(notices(&mut recording), [Notice::Panicked]);
+}
+
 /// What a report says, in full, from lines as they stand in the file.
 #[test]
 fn a_report_reads_as_text() {
     let lines = [
         r#"{"what":"freeze","about":{"at_ms":1767225605000,"version":"1.2.3","system":"windows","processor":"x86_64"}}"#,
+        r#"{"what":"records","records":[{"time_ms":1767225604250,"level":"warn","target":"kyubi::x","name":"room.loaded"}]}"#,
         r#"{"what":"stack","after_ms":5000,"calls":[{"module":"ntdll.dll","offset":4660},{"module":"kyubi.exe","offset":255},null]}"#,
         r#"{"what":"names","after_ms":5000,"from":0,"calls":[[{"name":"NtWait","file":null,"line":null}]]}"#,
         r#"{"what":"names","after_ms":5000,"from":1,"calls":[[{"name":"kyubi::inner","file":"a.rs","line":3},{"name":"kyubi::outer","file":"b.rs","line":4}],[]]}"#,
-        r#"{"what":"records","records":[{"time_ms":1767225604250,"level":"warn","target":"kyubi::x","name":"room.loaded"}]}"#,
         r#"{"what":"something_later","x":1}"#,
         r#"{"what":"stack","after_ms":10000,"calls":[{"module":"ntdll.dll","offset":4660},{"module":"kyubi.exe","offset":255},null]}"#,
     ];

@@ -54,6 +54,8 @@ const RECORDS: usize = 100;
 const WRITER: &str = "kyubi-reports";
 /// How long a thread that panicked waits for its report.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// How long the end of kyubi waits for the writer.
+const LAST: Duration = Duration::from_secs(3);
 
 /// What the threads, the hook and the window share.
 struct Shared {
@@ -74,14 +76,19 @@ struct Shared {
     began_ms: u64,
     panics: Mutex<Panics>,
     to_writer: Mutex<Option<mpsc::Sender<Told>>>,
-    /// The file of the freeze that lasts.
-    open: Mutex<Option<PathBuf>>,
+    /// The reports that are being written. Held as well while the folder is
+    /// read or changed, so that no name changes meanwhile.
+    writing: Mutex<Vec<PathBuf>>,
 }
 
-/// The panics of this run that got a report.
+/// The panics of this run.
 #[derive(Default)]
 struct Panics {
-    places: HashSet<(String, u32, u32)>,
+    /// The places that were logged.
+    seen: HashSet<Place>,
+    /// Those that have a report, or get one now.
+    reported: HashSet<Place>,
+    /// How many that are.
     written: u32,
 }
 
@@ -102,14 +109,20 @@ enum Told {
         message: Option<&'static str>,
         calls: Vec<usize>,
         write: bool,
+        /// It waits until the functions are named too: the window's thread,
+        /// whose panic may end kyubi. Any other may hold a lock that the
+        /// window needs, and goes on once the rest is written.
+        whole: bool,
         done: mpsc::Sender<()>,
     },
 }
 
 /// Where a panic was.
+#[derive(Clone, PartialEq, Eq, Hash)]
 struct Place {
     file: String,
     line: u32,
+    column: u32,
 }
 
 /// The calls of the window's thread, or why they are not known.
@@ -181,29 +194,35 @@ impl Recorder {
         if std::thread::current().name() == Some(WRITER) {
             return;
         }
-        let (file, line, column) = info.location().map_or((String::new(), 0, 0), |at| {
-            (file_name(at.file()), at.line(), at.column())
-        });
-        let at = (file.clone(), line, column);
-        let (write, known) = {
+        let place = Place {
+            file: info
+                .location()
+                .map_or_else(String::new, |at| file_name(at.file())),
+            line: info.location().map_or(0, std::panic::Location::line),
+            column: info.location().map_or(0, std::panic::Location::column),
+        };
+        let (write, new) = {
             let mut panics = held(&self.0.panics);
-            let known = panics.places.contains(&at);
             let write = freeze::panic_is_written(
                 self.0.wanted.load(Ordering::Acquire),
                 held(&self.0.key).is_some(),
                 panics.written,
-                known,
+                panics.reported.contains(&place),
             );
-            panics.places.insert(at);
-            panics.written += u32::from(write);
-            (write, known)
+            if write {
+                // The writer takes it back if nothing comes of it.
+                panics.reported.insert(place.clone());
+                panics.written += 1;
+            }
+            (write, panics.seen.insert(place.clone()))
         };
-        if known {
+        if !write && !new {
             return;
         }
+        let window = std::thread::current().id() == self.0.window;
         let (done, written) = mpsc::channel();
         let told = Told::Panicked {
-            place: Place { file, line },
+            place,
             // A text made from values is a `String`.
             message: info.payload().downcast_ref::<&'static str>().copied(),
             calls: if write {
@@ -212,13 +231,13 @@ impl Recorder {
                 Vec::new()
             },
             write,
+            whole: window,
             done,
         };
         let sent = held(&self.0.to_writer)
             .as_ref()
             .is_some_and(|writer| writer.send(told).is_ok());
         if sent && write {
-            let window = std::thread::current().id() == self.0.window;
             if window {
                 self.0.panicking.store(true, Ordering::Release);
             }
@@ -244,10 +263,10 @@ impl Recorder {
 
     /// Has the user told of every report that is whole.
     fn told(&self) {
-        let open = held(&self.0.open).clone();
+        let writing = held(&self.0.writing);
         for name in untold(&self.0.folder) {
             let path = self.0.folder.join(&name);
-            if Some(&path) == open.as_ref() {
+            if writing.contains(&path) {
                 continue;
             }
             let to = self.0.folder.join(plain(&name));
@@ -303,7 +322,7 @@ impl Recording {
             began_ms: file::now_ms(),
             panics: Mutex::default(),
             to_writer: Mutex::new(Some(to_writer)),
-            open: Mutex::default(),
+            writing: Mutex::default(),
         }));
         let mut writer = Writer {
             shared: Arc::clone(&recorder.0),
@@ -367,17 +386,31 @@ impl Recording {
         })
     }
 
-    /// Ends both threads and waits until what they were told is written. Once
-    /// it has, there is nothing more to do.
+    /// Ends both threads, waits for what they were told to be written, and
+    /// drops the key. Once it has, there is nothing more to do.
     pub(crate) fn end(&mut self) {
+        self.end_within(LAST);
+    }
+
+    /// [`Self::end`], with so long for the writer. One that takes longer is
+    /// left behind: what it wrote so far stays, and the system may be waiting
+    /// to sleep.
+    fn end_within(&mut self, patience: Duration) {
         self.recorder.stop_watching();
         if let Some(clock) = self.clock.take() {
             let _panicked = clock.join();
         }
         drop(held(&self.recorder.0.to_writer).take());
         if let Some(writer) = self.writer.take() {
-            let _panicked = writer.join();
+            let until = Instant::now() + patience;
+            while !writer.is_finished() && Instant::now() < until {
+                std::thread::park_timeout(Duration::from_millis(5));
+            }
+            if writer.is_finished() {
+                let _panicked = writer.join();
+            }
         }
+        *held(&self.recorder.0.key) = None;
     }
 }
 
@@ -451,7 +484,7 @@ struct Writer {
     ring: LogRing,
     say: channel::UnboundedSender<Notice>,
     /// The report of the freeze that lasts.
-    open: Option<LogWriter>,
+    open: Option<(LogWriter, PathBuf)>,
 }
 
 impl Writer {
@@ -464,41 +497,38 @@ impl Writer {
                 calls,
             } => {
                 if first {
-                    let begun = self.begin(&Line::freeze());
-                    *held(&self.shared.open) = begun.as_ref().map(|(_, path)| path.clone());
-                    self.open = begun.map(|(writer, _)| writer);
+                    self.open = self.begin(&Line::freeze()).inspect_err(Self::failed).ok();
                 }
-                let Some(mut open) = self.open.take() else {
+                let Some((mut open, path)) = self.open.take() else {
                     return;
                 };
-                // First what is quick.
-                let seen = match &calls {
+                let records = first.then(|| self.records());
+                // `Line::stack` may wait for the loader's lock, which the
+                // window's thread may hold.
+                let seen = || match &calls {
                     Looked::Calls(calls) => Line::stack(after_ms, calls),
                     Looked::JustOver | Looked::Nothing => Line::NoStack {
                         after_ms,
                         answered: matches!(calls, Looked::JustOver),
                     },
                 };
-                let wrote = open.add(&file::texts(&[seen])).and_then(|()| {
-                    if let Looked::Calls(calls) = &calls {
-                        name_calls(&mut open, after_ms, calls)?;
-                    }
-                    if first {
-                        // Last: the window's thread may hold the ring's lock.
-                        open.add(&file::texts(&[self.records()]))?;
-                    }
-                    Ok(())
-                });
+                let wrote = open
+                    .add(&file::texts(records.as_slice()))
+                    .and_then(|()| open.add(&file::texts(&[seen()])))
+                    .and_then(|()| match &calls {
+                        Looked::Calls(calls) => name_calls(&mut open, after_ms, calls),
+                        Looked::JustOver | Looked::Nothing => Ok(()),
+                    });
                 match wrote {
-                    Ok(()) => self.open = Some(open),
+                    Ok(()) => self.open = Some((open, path)),
                     Err(e) => {
-                        *held(&self.shared.open) = None;
+                        self.ended(&path);
                         Self::failed(&e);
                     }
                 }
             }
             Told::Over { ms } => {
-                let reported = self.close(&[Line::Over { ms }]);
+                let reported = self.close(&Line::Over { ms });
                 let seconds = ms / 1000;
                 tracing::warn!(name: log_events::WINDOW_FROZE, seconds, reported);
                 if reported {
@@ -510,12 +540,23 @@ impl Writer {
                 message,
                 calls,
                 write,
+                whole,
                 done,
             } => {
-                let reported = write && self.panic(&place, message, &calls);
+                let early = (!whole).then_some(&done);
+                let wrote = write.then(|| self.panic(&place, message, &calls, early));
+                if matches!(wrote, Some(Err(_))) {
+                    let mut panics = held(&self.shared.panics);
+                    panics.reported.remove(&place);
+                    panics.written = panics.written.saturating_sub(1);
+                }
                 // The thread goes on before anything is logged: it may hold
                 // the ring's lock.
                 let _gone = done.send(());
+                let reported = matches!(wrote, Some(Ok(())));
+                if let Some(Err(e)) = wrote {
+                    Self::failed(&e);
+                }
                 tracing::error!(
                     name: log_events::CODE_PANICKED,
                     file = place.file,
@@ -529,23 +570,28 @@ impl Writer {
         }
     }
 
-    /// Writes the report of a panic, whole.
-    fn panic(&self, place: &Place, message: Option<&'static str>, calls: &[usize]) -> bool {
-        let Some((mut open, _)) = self.begin(&Line::panic(&place.file, place.line, message)) else {
-            return false;
-        };
+    /// Writes the report of a panic, and tells `early` once all but the names
+    /// of the functions is written.
+    fn panic(
+        &self,
+        place: &Place,
+        message: Option<&'static str>,
+        calls: &[usize],
+        early: Option<&mpsc::Sender<()>>,
+    ) -> io::Result<()> {
+        let (mut open, path) = self.begin(&Line::panic(&place.file, place.line, message))?;
         let wrote = open
-            .add(&file::texts(&[Line::stack(0, calls)]))
-            .and_then(|()| name_calls(&mut open, 0, calls))
-            .and_then(|()| open.add(&file::texts(&[self.records()])))
+            .add(&file::texts(&[self.records()]))
+            .and_then(|()| open.add(&file::texts(&[Line::stack(0, calls)])))
+            .and_then(|()| {
+                if let Some(early) = early {
+                    let _gone = early.send(());
+                }
+                name_calls(&mut open, 0, calls)
+            })
             .and_then(|()| open.close());
-        match wrote {
-            Ok(()) => true,
-            Err(e) => {
-                Self::failed(&e);
-                false
-            }
-        }
+        self.ended(&path);
+        wrote
     }
 
     /// The last records of the log, as far as it can be read now.
@@ -556,36 +602,40 @@ impl Writer {
     }
 
     /// Begins a report with its first line.
-    fn begin(&self, head: &Line) -> Option<(LogWriter, PathBuf)> {
-        let key = held(&self.shared.key).clone()?;
-        let begun =
-            log_files::begin(&self.shared.folder, &key, UNTOLD).and_then(|(mut writer, path)| {
-                writer.add(&file::texts(std::slice::from_ref(head)))?;
-                Ok((writer, path))
-            });
-        match begun {
-            Ok(begun) => Some(begun),
+    fn begin(&self, head: &Line) -> io::Result<(LogWriter, PathBuf)> {
+        let key = held(&self.shared.key)
+            .clone()
+            .ok_or(io::ErrorKind::NotFound)?;
+        let (mut writer, path) = {
+            let mut writing = held(&self.shared.writing);
+            let begun = log_files::begin(&self.shared.folder, &key, UNTOLD)?;
+            writing.push(begun.1.clone());
+            begun
+        };
+        match writer.add(&file::texts(std::slice::from_ref(head))) {
+            Ok(()) => Ok((writer, path)),
             Err(e) => {
-                Self::failed(&e);
-                None
+                self.ended(&path);
+                Err(e)
             }
         }
     }
 
-    /// Ends the open report with `lines`, and says whether there is one.
-    fn close(&mut self, lines: &[Line]) -> bool {
-        let Some(mut open) = self.open.take() else {
+    /// The report at `path` is written no further.
+    fn ended(&self, path: &Path) {
+        held(&self.shared.writing).retain(|other| other != path);
+    }
+
+    /// Ends the open report with `last`, and says whether there is one.
+    fn close(&mut self, last: &Line) -> bool {
+        let Some((mut open, path)) = self.open.take() else {
             return false;
         };
-        let closed = open.add(&file::texts(lines)).and_then(|()| open.close());
-        *held(&self.shared.open) = None;
-        match closed {
-            Ok(()) => true,
-            Err(e) => {
-                Self::failed(&e);
-                false
-            }
-        }
+        let closed = open
+            .add(&file::texts(std::slice::from_ref(last)))
+            .and_then(|()| open.close());
+        self.ended(&path);
+        closed.inspect_err(Self::failed).is_ok()
     }
 
     /// Says that a report was not written.
@@ -601,20 +651,22 @@ impl Writer {
 impl kyubi_ui::reports::Reports for Recorder {
     fn all(&self) -> Option<Vec<Report>> {
         let key = held(&self.0.key).clone()?;
+        let writing = held(&self.0.writing);
         let names = log_files::list(&self.0.folder).ok()?;
-        let open = held(&self.0.open).clone();
         Some(
             names
                 .iter()
                 .rev()
-                // The one being written is there once it is whole.
-                .filter(|name| Some(self.0.folder.join(name)) != open)
-                .map(|name| file::read(&self.0.folder.join(name), plain(name), &key))
+                .map(|name| (self.0.folder.join(name), plain(name)))
+                // One that is being written is there once it is whole.
+                .filter(|(path, _)| !writing.contains(path))
+                .map(|(path, name)| file::read(&path, name, &key))
                 .collect(),
         )
     }
 
     fn delete(&self, name: &str) -> bool {
+        let _writing = held(&self.0.writing);
         // Only what is in the folder, and no name that leads out of it.
         let Ok(listed) = log_files::list(&self.0.folder) else {
             return false;

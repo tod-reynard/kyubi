@@ -1002,6 +1002,15 @@ fn launch(
         }
     }
 
+    // On Windows a report names the program's functions from the symbols
+    // beside it (D1160), under the name that the build gave them. Without
+    // them, or where another instance holds the earlier ones open, the
+    // report has offsets alone.
+    let symbols = exe.with_file_name("kyubi.pdb");
+    if reports && symbols.exists() {
+        let _offsets = std::fs::copy(&symbols, run_dir.join("kyubi.pdb"));
+    }
+
     let stderr_path = root.join(DISCOVERY_DIR).join("launch-stderr.log");
     let stderr = std::fs::File::create(&stderr_path)
         .map_err(|e| Failure::new(1, "Failed", format!("could not create the stderr log: {e}")))?;

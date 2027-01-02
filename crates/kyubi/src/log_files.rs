@@ -257,6 +257,10 @@ pub(crate) fn begin(folder: &Path, key: &LogKey, mark: &str) -> io::Result<(LogW
         } else {
             format!("{now}_{n}{mark}.{EXTENSION}")
         };
+        // One that the mark was taken off has its name still.
+        if !mark.is_empty() && folder.join(name.replace(mark, "")).exists() {
+            continue;
+        }
         made = LogWriter::begin(&folder.join(&name), key);
         own = name.into();
         match &made {
@@ -269,7 +273,9 @@ pub(crate) fn begin(folder: &Path, key: &LogKey, mark: &str) -> io::Result<(LogW
     // The new one is not the last by name where the clock went back.
     let others = all.iter().filter(|name| **name != own);
     for old in others.take(files_to_delete(all.len())) {
-        fs::remove_file(folder.join(old))?;
+        // One that stays, or that someone else deleted, does not keep the new
+        // one from being written: the next one that is begun tries again.
+        let _stays = fs::remove_file(folder.join(old));
     }
     Ok((made, folder.join(own)))
 }

@@ -22025,7 +22025,10 @@ The owner asked for it after a freeze that left nothing to look at
   thread, and its message only where that is a fixed text in the source.
   A message made from values may quote anything. Each place in the code
   is reported once in a run, and at most five panics are, so that they
-  do not push out the reports of freezes.
+  do not push out the reports of freezes. A panic that got no report, as
+  before the keys are open, does not count. The thread waits until the
+  report is written, the window's thread for the functions' names as
+  well, and no thread for more than ten seconds.
 - **Where.** `<cache>/reports/`, one file for each, named by the time.
   The files have the log files' form and key (D635): encrypted, readable
   with this installation's keys alone. The newest ten are kept (LE-8).
@@ -22045,7 +22048,14 @@ How the stack is read (proposed):
   and lets it go on, and walks the copy. While a thread is stopped it
   may hold the heap's lock or the loader's, so nothing is allocated or
   looked up until it runs again. The copy may hold texts and keys; it
-  never leaves the function that made it and is wiped there.
+  never leaves the function that made it and is wiped there, with the
+  registers. The functions' names are read from the program's own file
+  and the symbols beside it alone. The system's reader of symbols would
+  else look along `_NT_SYMBOL_PATH`, which may name a server, and at the
+  path that each library says its symbols were built at: a report would
+  tell a server that kyubi runs here, past every account's route (D16,
+  D20). So a call inside one of the system's libraries has the library's
+  name and the offset in it.
 - **Linux and macOS.** The window's thread walks its own stack in a
   handler of `SIGURG`, which writes to statics alone. A thread that is
   inside the system and takes no signal is reported as such.

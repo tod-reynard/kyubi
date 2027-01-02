@@ -234,6 +234,11 @@ pub(super) fn report(name: String, lines: &[Line], end: LogEnd) -> Option<Report
     if matches!(end, LogEnd::CutShort) {
         text.push_str("The end of the file is missing.\n");
     }
+    // They are written first and read after the first look.
+    let mut records = rest.iter().find_map(|line| match line {
+        Line::Records { records } => Some(records.as_deref()),
+        _ => None,
+    });
     for (n, line) in rest.iter().enumerate() {
         let earlier = rest.get(..n).unwrap_or_default();
         match line {
@@ -257,9 +262,18 @@ pub(super) fn report(name: String, lines: &[Line], end: LogEnd) -> Option<Report
                     "  not known: it could not be looked at\n"
                 });
             }
-            Line::Records { records } => records_text(&mut text, records.as_deref()),
-            Line::Freeze { .. } | Line::Panic { .. } | Line::Names { .. } | Line::Over { .. } => {}
+            Line::Records { .. }
+            | Line::Freeze { .. }
+            | Line::Panic { .. }
+            | Line::Names { .. }
+            | Line::Over { .. } => continue,
         }
+        if let Some(records) = records.take() {
+            records_text(&mut text, records);
+        }
+    }
+    if let Some(records) = records {
+        records_text(&mut text, records);
     }
     Some(Report {
         name,

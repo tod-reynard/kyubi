@@ -196,3 +196,56 @@ fn a_place_is_a_file_name_and_an_offset() {
     }
     assert_eq!(stack::place(1), None);
 }
+
+/// A server that the system is told to ask for symbols is not asked: names come
+/// from the program's own file and the symbols beside it (D16, D20).
+#[cfg(windows)]
+#[test]
+#[expect(unsafe_code, reason = "asks dbghelp where it looks")]
+fn the_systems_symbol_servers_are_not_asked() {
+    use windows::Win32::System::Diagnostics::Debug::SymGetSearchPathW;
+    use windows::Win32::System::Threading::GetCurrentProcess;
+
+    const NAME: &str = "stack::the_systems_symbol_servers_are_not_asked";
+    const INSIDE: &str = "KYUBI_TEST_INSIDE";
+    if std::env::var_os(INSIDE).is_none() {
+        let own = std::env::current_exe().expect("the test's own file");
+        let inner = std::process::Command::new(own)
+            .args(["--exact", NAME, "--nocapture"])
+            .env(INSIDE, "1")
+            .env_remove("RUST_BACKTRACE")
+            .env(
+                "_NT_SYMBOL_PATH",
+                r"srv*C:\nowhere*https://symbols.invalid/a",
+            )
+            .env("_NT_ALT_SYMBOL_PATH", r"\\symbols.invalid\b")
+            .output()
+            .expect("it runs");
+        let said = String::from_utf8_lossy(&inner.stdout);
+        assert!(
+            inner.status.success() && said.contains("1 passed"),
+            "{said}"
+        );
+        return;
+    }
+    let calls = stack::calls_here();
+    let names = functions(&calls);
+    assert!(
+        names.iter().any(|name| name.ends_with("are_not_asked")),
+        "{names:#?}"
+    );
+    let own = std::env::current_exe().expect("the test's own file");
+    let own = own.file_name().expect("a name").to_string_lossy();
+    let others: Vec<usize> = calls
+        .into_iter()
+        .filter(|&call| stack::place(call).is_some_and(|place| place.module != own))
+        .collect();
+    assert!(!others.is_empty(), "the system started this thread");
+    assert!(functions(&others).is_empty(), "no other file is read");
+    let mut path = [0; 8192];
+    // SAFETY: the buffer is writable, and nothing else asks for names here.
+    unsafe { SymGetSearchPathW(GetCurrentProcess(), &mut path) }.expect("a path");
+    let path = String::from_utf16_lossy(&path);
+    assert!(!path.contains("symbols.invalid"), "{path}");
+    assert!(!path.contains("srv*"), "{path}");
+}

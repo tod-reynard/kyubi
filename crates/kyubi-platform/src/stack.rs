@@ -98,12 +98,22 @@ impl Watched {
 /// The addresses of the calls the calling thread is in, innermost first and at
 /// most [`MOST_CALLS`].
 #[must_use]
+#[expect(unsafe_code, reason = "a walk without `backtrace`'s lock (D35, D1160)")]
 pub fn calls_here() -> Vec<usize> {
     let mut calls = Vec::new();
-    backtrace::trace(|frame| {
-        calls.push(frame.ip().addr());
-        calls.len() < MOST_CALLS
-    });
+    // Without the lock, which another thread may hold for seconds while it
+    // reads names, and which panics for good once a thread panicked with it.
+    //
+    // SAFETY: the lock guards what the parts of `backtrace` share. Of this
+    // part that is nothing on the systems kyubi is built for: on Unix it is the
+    // C library's unwinder, on 64-bit Windows `RtlVirtualUnwind`, both on the
+    // thread's own stack.
+    unsafe {
+        backtrace::trace_unsynchronized(|frame| {
+            calls.push(frame.ip().addr());
+            calls.len() < MOST_CALLS
+        });
+    }
     calls
 }
 
@@ -121,9 +131,20 @@ pub fn place(address: usize) -> Option<Place> {
 }
 
 /// The functions that the call returning to `address` is in, innermost first;
-/// empty where the build's symbols are not there.
+/// empty where the build's symbols are not there, and on Windows for a call in
+/// any file but the program's own.
 #[must_use]
 pub fn names(address: usize) -> Vec<Named> {
+    #[cfg(windows)]
+    if !windows::names_are_ready() {
+        return Vec::new();
+    }
+    // What reads the symbols may panic on damaged ones. The thread that asks
+    // goes on without the names.
+    std::panic::catch_unwind(|| resolved(address)).unwrap_or_default()
+}
+
+fn resolved(address: usize) -> Vec<Named> {
     let mut names = Vec::new();
     backtrace::resolve(
         std::ptr::without_provenance_mut::<c_void>(address),
