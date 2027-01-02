@@ -210,7 +210,7 @@ fn rooms_are_ticked_by_the_keys(cx: &mut TestAppContext) {
     assert_eq!(ticked(&workspace, cx).0.len(), 2, "back over the last one");
     press(cx, "escape");
     assert_eq!(ticked(&workspace, cx).0, Vec::<u64>::new());
-    press(cx, "ctrl-a");
+    press(cx, "secondary-a");
     let all = ticked(&workspace, cx).0;
     assert!(all.len() > 3, "every row: {all:?}");
     press(cx, "u");

@@ -309,6 +309,9 @@ pub mod profile {
         [
             /// Open the profile switcher: every profile, to show, connect or disconnect one.
             OpenSwitcher,
+            /// Bring Kyubi to the front with the list of profiles, as the entry in the menu of
+            /// the taskbar's icon does.
+            Choose,
             /// Show the next connected profile.
             Next,
             /// Show the previous connected profile.

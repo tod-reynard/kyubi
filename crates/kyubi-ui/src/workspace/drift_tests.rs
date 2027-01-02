@@ -426,6 +426,12 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["link_question::GoTo"],
     ),
     (
+        "profile::Choose",
+        "what the menu of the taskbar's icon asks for from outside (D1340); \
+         it brings the window to the front, where a key already is",
+        &["profile::OpenSwitcher"],
+    ),
+    (
         "workspace::ResizeDock",
         "TODO.md, The dock resize keys: space d <, >, - and + are unbound; \
          in a dock with no split on the axis, the relative resizes change \

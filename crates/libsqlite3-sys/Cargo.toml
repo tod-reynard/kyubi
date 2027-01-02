@@ -1,10 +1,10 @@
 # Vendored from rusqlite/rusqlite at commit
-# fb7c711f4e988db149f43cac68f7865b25d0b10e, libsqlite3-sys/, published as
-# libsqlite3-sys 0.39.1, and changed to compile SQLite3 Multiple Ciphers.
+# 812d63147ebea21c9c3de4db9e556f2e4e9f8161, libsqlite3-sys/, published as
+# libsqlite3-sys 0.40.0, and changed to compile SQLite3 Multiple Ciphers.
 # Upstream licence kept: MIT. See README.md.
 [package]
 name = "libsqlite3-sys"
-version = "0.39.1"
+version = "0.40.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

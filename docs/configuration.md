@@ -685,11 +685,16 @@ connect only while it is active
 ([D134](architecture.md#decision-records)). At launch (**proposed**,
 D241):
 
-1. `kyubi --profile <name>` on the command line. A name that is no
-   profile is refused before anything starts.
-2. Otherwise `application.start_profile`: `last` (the default), `ask`,
+1. `kyubi --choose-profile` shows the list of profiles with nothing
+   connected, for this start alone
+   ([D1340](architecture.md#decision-records)). The menu of the
+   taskbar's icon starts Kyubi so. Where Kyubi runs already, that one
+   shows its list. It is refused beside `--profile`.
+2. Otherwise `kyubi --profile <name>` on the command line. A name that
+   is no profile is refused before anything starts.
+3. Otherwise `application.start_profile`: `last` (the default), `ask`,
    or a profile's name.
-3. `last` is the profile last shown, kept sealed with the windows'
+4. `last` is the profile last shown, kept sealed with the windows'
    layouts. With no record of one, `default`.
 
 `ask`, a name that is no profile and a last profile that is gone show
@@ -1393,6 +1398,7 @@ security-ordered, with the safe end first.
 | `notifications.quiet_whole_days` | set of weekdays, default none | room | replace | days that are quiet from midnight to midnight |
 | `notifications.badge` | **`number`**, `dot`, `off` | application | replace | [D830](architecture.md#decision-records): what kyubi's icon in the taskbar or the dock shows of the unread messages that notify. On Linux `dot` shows the number, since the docks draw no dot (D832) |
 | `notifications.badge_profiles` | **`active`**, `shown` | application | replace | [D830](architecture.md#decision-records): whether the badge and the window's title count every profile whose accounts run, or only the one the window shows |
+| `notifications.badge_unread` | boolean, default `false` | application | replace | [D1243](architecture.md#decision-records): a dot on the icon while no unread message notifies and another one is unread. On Linux it changes nothing, since the docks draw no dot (D832) |
 | `notifications.flash` | `until-opened`, **`brief`**, `off` | application | replace | [D831](architecture.md#decision-records): how the icon asks for attention when a notification is shown and no window of kyubi is active |
 | `notifications.sound` | sound name or `none` | room | replace | |
 | `notifications.level` | `all`, **`mentions`**, `quiet`, `mute` | room | replace | [D500](architecture.md#decision-records): which messages notify, and which leave a mark; sealed for a room or a space. `mute` for an account mutes the account, direct messages included ([D504](architecture.md#decision-records)) |
@@ -1437,7 +1443,7 @@ security-ordered, with the safe end first.
 | `navigator.share_space_order` | **`false`**, `true` | account | replace | tags `privacy`, `homeserver`. `true` lets a move in the space rail write the order to the account's room account data, as Element does ([D940](architecture.md#decision-records)); turning it on sends nothing by itself |
 | `navigator.space_tab` | **`automatic`**, `shown`, `hidden` | space | replace | whether a space has a tab in the space rail; `automatic` is a tab for a space that is in no other. Kept sealed for the space that is pinned or taken off; only a space's own value counts, and the settings editor does not list it ([D940](architecture.md#decision-records)) |
 | `navigator.space_place` | text, default empty | space | replace | the order string of a space the user moved, sealed like `navigator.space_tab` and not listed either ([D940](architecture.md#decision-records)) |
-| `navigator.follow_open_room` | `true`, **`false`** | profile | replace | whether the navigator goes to the room of the focused panel by itself whenever that becomes another one: it shows a space that has the room, selects it and scrolls to it ([D453](architecture.md#decision-records)) |
+| `navigator.follow_open_room` | `true`, **`false`** | profile | replace | whether the navigator goes to the room of the focused panel by itself, when that becomes another one and when the focus comes back to it: it shows a space that has the room, selects it and scrolls to it ([D453, D1321](architecture.md#decision-records)) |
 | `accounts.marker_tag` | text of up to 3 characters, default empty | account | replace | the marker's short tag, shown beside its identity colour or neutral swatch (D140) so colour is never the only signal. Empty shows the `label` instead ([accounts-and-crypto.md](accounts-and-crypto.md#account-markers)) |
 | `accounts.start_mode` | **`auto`**, `on-demand`, `paused` | account | replace | whether the account connects with its profile, when the user turns to it, or only when the user connects it ([D595](architecture.md#decision-records)). A value that cannot be read leaves the account paused, and its page says why. An account the user paused stays paused whatever this says (D594). `paused` is the safest value and `auto` the least safe one |
 | `accounts.idle_pause_minutes` | whole number of minutes, default **0** (never) | account | replace | how long an `on-demand` account stays connected after one of its panels last had the focus in a window the user is in, and up to a quarter more, at random ([D595](architecture.md#decision-records)). It does not pause while it sends, uploads, verifies or recovers something. What arrives while it is paused is neither fetched nor notified |

@@ -30,7 +30,7 @@ fn kept_in<'a>(
     cx.update(|cx| {
         cx.set_global(KeysGlobal {
             store,
-            restart: Rc::new(move |again| {
+            restart: Rc::new(move |again, _| {
                 note.borrow_mut().push(again);
                 if starts {
                     Ok(())

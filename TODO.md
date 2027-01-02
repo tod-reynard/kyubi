@@ -564,6 +564,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       only touch what is stored do not wait for the network. Done when a
       test with a slow homeserver sees a mute kept while a room opens.
 
+- [ ] The window bar in a very narrow window. The field in the middle
+      gives way down to 60 px (B1544), and the mark, the profile's
+      button, the buttons for back and forward and the icon buttons give
+      way to nothing. So in a window of some 320 px, or wider where
+      Kyubi draws the window's own buttons, the last of them lie past
+      its edge, the one that closes the window too. Decide what goes
+      first, for instance back and forward and then the profile's name.
+      Done when a view test finds every button that is drawn inside the
+      window from 320 px on, with the window's own buttons and a second
+      profile.
+
 ## Design language
 
 - [ ] Draw the bundled emoji faces in colour on macOS and Linux
@@ -857,14 +868,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       homeserver's tests cover it; a real server's `limited` was tried
       by hand alone. Done when the test runs in the end-to-end tier.
 
-- [ ] Decline an invitation through the SDK again. Since B753 in
-      [docs/bug-ledger.md](docs/bug-ledger.md) kyubi sends the requests
-      of a decline itself, because matrix-sdk 0.20.1's `Room::leave` can
-      stop the account's sync afterwards. Done when kyubi uses
-      matrix-sdk 0.21 or later, `account/membership.rs` calls
-      `Room::leave` for an invitation too, and
-      `declining_twice_does_not_break_the_sync` still passes.
-
 - [ ] The inbox: what is left
   ([D430 to D439](docs/architecture.md#decision-records), built
   2026-12-22 and 2026-12-23). Each of these is missing, not broken; done
@@ -1041,6 +1044,25 @@ What M6 built is under Done. What is left of the rules in
       so, audited and proved, `Forward` passes the number, and
       `opening_and_closing_ask_nothing_until_told_to_fetch` counts pages
       with no allowance.
+
+- [ ] The wish to choose a profile, component 225 (CP-1 to CP-5;
+      [verification.md §225](docs/verification.md#225-the-wish-to-choose-a-profile),
+      [D1340](docs/architecture.md#decision-records)). Specified,
+      audited ([D89](docs/architecture.md#decision-records)) and proved
+      on 2027-01-01; `just verus kyubi-core` passed that day. Left: the
+      mutants planned in its ledger entry, and the pass's own, by an
+      agent that is neither its specifier nor its prover
+      ([D84](docs/architecture.md#decision-records)). Done when every
+      mutant is rejected or explained.
+
+- [ ] The property test of the wish to choose a profile (CP-1 to CP-5,
+      component 225), as the row of that name in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes it, in `kyubi-ui` and `kyubi`, by neither Verus role and
+      by somebody who has not read the specification functions of
+      `kyubi-core::choose_profile`
+      ([D77](docs/architecture.md#decision-records)). Done when it fails
+      on the frozen spec's stub bodies and passes on the proved ones.
 
 - [ ] The property test of the poll form (PO-1 to PO-9, component 181;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -1294,6 +1316,19 @@ What M6 built is under Done. What is left of the rules in
       the question to the front; the choices that D711 and D712 list as
       proposed are the owner's to accept or change. *Done when* each was
       looked at on such a system and is answered here.
+
+- [ ] The entry "Choose a profile" in the icon's menu, what is left
+      ([D1340, D1341](docs/architecture.md#decision-records)).
+      *Problem:* on Wayland a program comes to the front only with an
+      activation token, which the second start gets from the desktop and
+      does not hand over, so a Kyubi that runs opens its list behind
+      other windows there. On macOS the Dock has the entry only while
+      Kyubi runs; else it takes a Dock plug-in in the application
+      bundle, which does not exist yet. And nobody has looked at the
+      menus on a desktop: the tests on Windows read the list that
+      Windows keeps. *Done when* the token goes along with what is
+      handed over, the bundle has the plug-in or a record says why not,
+      and the entry was used on Windows, GNOME and KDE.
 
 - [ ] Links from outside on macOS. The application bundle, which does
       not exist yet, names the schemes there, and the system hands a
@@ -3706,9 +3741,6 @@ What M6 built is under Done. What is left of the rules in
     program that asked for notifications without asking for badges, as
     GPUI does. To be tried with a signed app; done when the label shows,
     or kyubi asks for badges too.
-  - A reply in a followed thread notifies and flashes the icon but is
-    not counted, since matrix-sdk counts a room without its threads.
-    Done when the total holds the threads' unread replies that notify.
   - On Wayland desktops other than Plasma and GNOME with a dock, such as
     Sway, the icon does not ask for attention: GPUI's
     `request_attention` does nothing there (0.3.0, read 2026-12-23).
@@ -4265,6 +4297,13 @@ What M6 built is under Done. What is left of the rules in
       when it passes and a few wrong bodies of `choose` each fail it.
       The mutants planned in the ledger entry wait for the next
       independent pass (D84).
+
+- [ ] The mutation pass (D84) of device trust, component 217 (DV-1 to
+      DV-8;
+      [verification.md §217](docs/verification.md#217-device-trust),
+      [D1300](docs/architecture.md#decision-records)). Specified,
+      audited, proved and given its exhaustive test on 2027-01-01. Done
+      when no mutant is left unexplained.
 
 ## Testing and automation
 
@@ -5934,15 +5973,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and (c) only with a message that says why the server was refused:
       today a failed handshake looks like a server out of reach.
 
-- [ ] Move to matrix-sdk 0.21 ([plan](docs/plans/matrix-sdk-0.21.md)).
-      *Problem:* 0.21.0 of 2026-12-17 has the login with a code that Q64
-      waits for, and fixes events shown twice; the bump touches files
-      that many unlanded features change. *Intended outcome:* kyubi is
-      on 0.21, sends the HTTP/2 pings a plain SDK client sends (D23), or
-      a D-record says why not, and has lost the workarounds the plan
-      lists. *Done* when the plan's table is worked off, its checks pass
-      and Q64 is answered. Start once the landing queue is short.
-
 - [ ] Other protocols as apps inside the window, IRC first
       ([plan](docs/plans/protocol-apps.md),
       [research](docs/research/2026-12-26-other-protocols.md), D1140 and
@@ -5956,6 +5986,45 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       (one IRC channel in one panel) decides whether the rest is worth
       it. *Done* when step 5 of the plan is, or when Q1320 is answered
       with no.
+
+- [ ] Let databases from before matrix-sdk 0.21 shrink
+      ([D1171](docs/architecture.md#decision-records)). *Problem:* such
+      a file keeps its largest size for good, and the SDK's own
+      conversion can lose it. *Intended outcome:* `kyubi-sqlite` writes
+      it once more with `auto_vacuum = INCREMENTAL` through the same
+      steps as the move into encrypted databases (D630): the directory
+      locked, the copy read whole and compared, and the original
+      replaced with the core's `ReplacePermit`. The caches of events and
+      media first, since they grow and can be fetched again. *Done* when
+      a database 0.20.1 wrote shrinks after a deletion and keeps its
+      rows, and a stop at each step leaves one that opens.
+
+- [ ] Tell matrix-rust-sdk of two faults in 0.21.0 (both found
+      2027-01-01; the owner sends reports). (a) Its HTTP/2 pings wait 5
+      s for an answer, which cuts an upload on a line slower than about
+      200 kB a second, and the sync with it
+      ([D1170](docs/architecture.md#decision-records); `kyubi-net`'s
+      `a_slow_upload_is_not_cut` shows it). (b) Two conversions of one
+      database at once can put an empty file in its place
+      ([D1171](docs/architecture.md#decision-records); read in
+      `src/vacuum.rs`, not seen). *Done* when both are reported, or the
+      owner has said no.
+
+- [ ] Log in with a code on another device (Q64,
+      [D1172](docs/architecture.md#decision-records)). *Problem:* a
+      login through the browser happens on this computer, or its address
+      has to be copied there and back; Tor Browser on another device
+      can't be used. *Intended outcome:* kyubi shows an address and a
+      short code, the user types the code in any browser, and the login
+      goes on by itself, through `OAuth::login_with_device_code` of
+      matrix-sdk 0.21. It adds the grant type `device_code` to what
+      kyubi registers as an OAuth client, so the metadata is either the
+      same in every login or says which way was taken
+      ([D23](docs/architecture.md#decision-records)): decide that first.
+      *Done* when it works against a test server over each network
+      policy, can be stopped, has a time limit of its own as the other
+      OAuth calls have, and its requests are in the inventory of
+      [privacy-and-security.md](docs/privacy-and-security.md).
 
 - [ ] Setting up recovery can wait forever (B729, found 2026-12-26).
       *Problem:* matrix-sdk-crypto takes two locks in one order when it
@@ -6880,6 +6949,28 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       of FFmpeg is written but untried. *Done when* a sent video plays
       with its sound in the real app on both.
 
+- [ ] Jumps in a video without an index ([B1682](docs/bug-ledger.md)).
+      *Problem:* in an MPEG-TS file FFmpeg searches for a moment and not
+      for a picture that stands for itself, so after a jump nothing is
+      seen up to the next such picture, and in a short file nothing at
+      all (run by hand 2027-01-01, a jump to 1.5 s in a file of 2 s). No
+      test holds such a file, since `scripts/privacy_guard.py` takes no
+      `.ts`. *Intended outcome:* a jump there shows the place at once,
+      as in an MP4. Done when a test makes or holds an MPEG-TS file and
+      `it_goes_on_from_where_it_is_sent` and
+      `a_file_gives_the_same_from_its_start_again` in `kyubi-player`
+      hold for it.
+
+- [ ] A 4K video with a slow sound card ([B1683](docs/bug-ledger.md)).
+      *Problem:* the pictures that may wait (VP-17) can span less than
+      the card is behind, and then the clock stays before all of them
+      where no sound follows. By the audit's model that happens from 90
+      ms at 4K and 60 pictures a second. *Intended outcome:* such a
+      video plays to its end. Done when a proved rule says that the
+      clock reaches the first waiting picture whenever no more are asked
+      for, and a test in `kyubi-player` plays such a file with a card
+      that is 200 ms behind.
+
 - [ ] Save a played file without fetching it again (D300, D851).
       *Problem:* a video that has just played is in memory, and saving
       it asks the homeserver for all of it once more, which costs the
@@ -7118,13 +7209,13 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] Finish the notifications and the inbox
       ([plan](docs/plans/notifications-and-inbox.md), proposed
-      2026-12-31; its first part is built as D1145). *Problem:* the
-      account rail shows no unread mark, the inbox doesn't say which
-      rooms it has not looked through, bans stand among messages,
-      invitations never notify, and a message that several accounts
-      receive has to be read in each. *Outcome:* the plan's five steps,
-      each landed by itself. Done when each step's own condition in the
-      plan holds and its questions have answers.
+      2026-12-31, taken up 2027-01-01). Built: one rule for every number
+      (D1145, D1240), the account rail's dot (D1241). *Problem:* the
+      inbox doesn't say which rooms it has not looked through, bans
+      stand among messages, invitations never notify, and a message that
+      several accounts receive has to be read in each. *Outcome:* the
+      plan's steps 2 to 5, each landed by itself. Done when each step's
+      own condition in the plan holds and its questions have answers.
 
 - [ ] What acting on several rooms still lacks
       ([plan](docs/plans/several-rooms-at-once.md), D1020, D1021).
@@ -7392,6 +7483,23 @@ to a verified rule begins with the verus-specifier.
       the zoom to the application's file. A room's list was not among
       it, since no homeserver runs there; the view tests hold that it
       goes as far as the settings.
+
+- [x] Move to matrix-sdk 0.21 ([plan](docs/plans/matrix-sdk-0.21.md),
+      [D1170 to D1172](docs/architecture.md#decision-records)), done
+      2027-01-01. Kyubi sends the HTTP/2 pings a plain SDK client sends,
+      new databases give deleted space back, and the workarounds the
+      plan lists are gone, but for the empty page of a thread, which
+      0.21 still gives. Q64 is answered; its login is an item of its
+      own. Evidence: the tests the records name, the `mock`, `real` and
+      `leak` tiers in a cloud thread and the `tor` tier on CI.
+
+- [x] Decline an invitation through the SDK again (B753), done
+      2027-01-01 with matrix-sdk 0.21. `account/membership.rs` calls
+      `Room::leave` for an invitation too, and waits at most ten seconds
+      for the homeserver to forget the room. Evidence:
+      `declining_twice_does_not_break_the_sync` and
+      `a_homeserver_that_does_not_forget_holds_nothing_up` in
+      `tests/membership.rs`.
 
 - [x] The shared CI runs stay
       ([D1175](docs/architecture.md#decision-records)), decided

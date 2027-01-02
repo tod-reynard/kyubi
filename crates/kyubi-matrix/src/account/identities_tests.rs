@@ -9,32 +9,36 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kyubi_core::attachment::NameMode;
+use kyubi_core::device_trust::DeviceTrust;
 use kyubi_core::identity_change::{Answer, Outgoing, Seen};
 use kyubi_core::moderation::{History, Warning};
+use kyubi_core::person::Cause;
 use matrix_sdk::ruma::events::room::member::RoomMemberEvent;
-use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType};
+use matrix_sdk::ruma::events::{AnyStrippedStateEvent, AnySyncStateEvent, StateEventType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, UserId, device_id, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
 use matrix_sdk::test_utils::wiremock::{Mock, Request, ResponseTemplate};
 use matrix_sdk::{Client, Room};
-use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
+use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use super::{Identities, IdentityChange, IdentityNotice, MEMBERS_WAIT, OWED_KEY};
 use crate::account::SendTo;
-use crate::account::actor::{AccountEvent, Command, StickerSend};
+use crate::account::actor::{AccountEvent, Busy, Command, StickerSend};
 use crate::account::attachments::AttachmentSend;
 use crate::account::broadcast::{BroadcastCommand, BroadcastSend};
-use crate::account::crypto::{CryptoError, CryptoOutcome};
+use crate::account::crypto::{CryptoError, CryptoOutcome, watch_identities};
 use crate::account::edits::{Change, ChangeMessage, Place};
 use crate::account::image_packs::{PackImage, Stated};
+use crate::account::membership::invitation;
 use crate::account::mentions::DraftText;
 use crate::account::moderation::{Failure, stopper};
+use crate::account::person::{People, PersonCommand, PersonEvent, PersonIn, Verified};
 use crate::account::pins::PinCommand;
 use crate::account::poll_start::AnswerRef;
 use crate::account::polls::{NewPollKind, PollCommand, PollNames};
@@ -425,6 +429,118 @@ async fn a_verification_is_owed_until_it_is_through() {
     assert_eq!(rig.says().await, None);
     assert_eq!(rig.check(Outgoing::Message).await, Ok(()));
     assert_eq!(owed().await.expect("the store is open"), None);
+}
+
+/// While a verification of Bob is owed his profile says that he has to be
+/// verified again, though the SDK does not any more, and his new device is
+/// not vouched for (D1300). Going on without ends that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_whose_verification_is_owed_is_not_trusted_again() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    pair.bob_resets().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    let seen = rig.about_bob(IdentityChange::Broken, true).await;
+    let (events, mut received) = mpsc::unbounded_channel();
+    let mut people = People::new(
+        pair.alice.clone(),
+        rig.keys.clone(),
+        events,
+        Busy::default(),
+        SendTo::AllDevices,
+    )
+    .with_identities(rig.identities.clone());
+    let person = PersonIn {
+        room: rig.keys.room(tea()),
+        user: rig.keys.user(pair.bob()),
+    };
+    let cause = Cause::Restored;
+    people.command(PersonCommand::Open { person, cause });
+    let mut read = async |wanted: Verified| {
+        let read = async {
+            loop {
+                let event = received.recv().await.expect("he is followed");
+                if let AccountEvent::Person(PersonEvent::Read {
+                    details: Some(read),
+                    ..
+                }) = event
+                    && read.verified == wanted
+                {
+                    return read.devices[0].trust;
+                }
+            }
+        };
+        let read = tokio::time::timeout(Duration::from_secs(20), read).await;
+        read.expect("a reading in time")
+    };
+    assert_eq!(read(Verified::Changed).await, DeviceTrust::OwnerChanged);
+    let asked = rig.identities.before_verifying(pair.bob(), None);
+    asked.await.expect("the store takes it");
+    // Opened anew, so that it is read after the SDK took it back.
+    people.command(PersonCommand::Open { person, cause });
+    let first = read(Verified::Changed).await;
+    assert_eq!(first, DeviceTrust::OwnerChanged);
+    rig.answer(Answer::GoOn, pair.bob(), seen).await;
+    assert_eq!(read(Verified::No).await, DeviceTrust::Signed);
+    people.stop().await;
+}
+
+/// An invitation from Bob says that his identity changed while his new
+/// verification is only asked for, and is told to be read again when that
+/// ends (B1665).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_invitation_warns_while_the_verification_is_owed() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    pair.bob_resets().await;
+    let house = room_id!("!house:hs.test");
+    let own = pair.alice.user_id().expect("signed in");
+    let invite: Raw<AnyStrippedStateEvent> = serde_json::from_value(json!({
+        "type": "m.room.member",
+        "state_key": own,
+        "sender": pair.bob(),
+        "content": { "membership": "invite" },
+    }))
+    .expect("an event");
+    let invited = InvitedRoomBuilder::new(house).add_state_event(invite);
+    pair.server.sync_room(&pair.alice, invited).await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    let seen = rig.about_bob(IdentityChange::Broken, true).await;
+    let says = async || {
+        let room = rig.keys.room(house);
+        let read = invitation(&pair.alice, &rig.keys, Some(&rig.identities), room);
+        read.await.expect("she is invited").verified
+    };
+    assert_eq!(says().await, Verified::Changed);
+    let asked = rig.identities.before_verifying(pair.bob(), None);
+    asked.await.expect("the store takes it");
+    assert_eq!(says().await, Verified::Changed);
+
+    let (events, mut told) = mpsc::unbounded_channel();
+    let watch = watch_identities(pair.alice.clone(), Some(&rig.identities), events);
+    let watch = tokio::spawn(watch);
+    rig.answer(Answer::GoOn, pair.bob(), seen).await;
+    let heard = tokio::time::timeout(Duration::from_secs(20), told.recv()).await;
+    assert!(matches!(heard, Ok(Some(AccountEvent::Identities))));
+    assert_eq!(says().await, Verified::No);
+    watch.abort();
+}
+
+/// What is owed is told to who asks for it, each time it changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_of_what_is_owed_is_told() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    pair.bob_resets().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    let seen = rig.about_bob(IdentityChange::Broken, true).await;
+    let mut told = rig.identities.owed_changes();
+    let asked = rig.identities.before_verifying(pair.bob(), None);
+    asked.await.expect("the store takes it");
+    assert!(told.has_changed().expect("it runs"));
+    told.mark_unchanged();
+    rig.answer(Answer::GoOn, pair.bob(), seen).await;
+    assert!(told.has_changed().expect("it runs"));
 }
 
 /// Going on without ends what is owed.

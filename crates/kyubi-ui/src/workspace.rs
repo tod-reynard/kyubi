@@ -57,6 +57,7 @@ use crate::actions::{self, RegionArg};
 use crate::capture::{self, Capture, FirstHiddenShown};
 use crate::emoji::faces::EmojiFaces as _;
 use crate::features::FeatureState;
+use crate::heard::HeardNotes;
 use crate::module_rows;
 use crate::os_contrast::{self, SystemContrast};
 use crate::os_window;
@@ -135,6 +136,7 @@ mod custom_emoji;
 pub use attachment_review::ReviewSnap;
 mod deed_dialog;
 mod device_blocks;
+mod device_mark;
 mod devices_sheet;
 mod dividers;
 mod draft_text;
@@ -1935,6 +1937,8 @@ impl Workspace {
             levels: HashMap::new(),
             ordinary_everyone: HashSet::new(),
             muted_by_level: false,
+            silenced: HashSet::new(),
+            heard: HeardNotes::default(),
             homeserver: start.homeserver,
             state: start.state,
             rooms: eyeball_im::Vector::new(),
@@ -3396,6 +3400,8 @@ impl Workspace {
                             label: a.label.clone(),
                             tag: a.marker.tag.clone(),
                             selected: i == self.nav.account,
+                            count: self.account_count(i),
+                            unread: self.has_unread(i),
                         })
                         .collect(),
                     tabs: self
@@ -7444,11 +7450,11 @@ impl Workspace {
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::ReadUpTo { room, part, at } => {
-                this.inbox.read_up_to(index, room, part, at);
+                this.read_up_to(index, room, part, at);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Deleted(event) => {
-                this.inbox.deleted(event);
+                this.note_deleted(event);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Arrived(times) => {
@@ -7456,7 +7462,7 @@ impl Workspace {
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Activity(rooms) => {
-                this.inbox.heard_activity(index, rooms);
+                this.heard_activity(index, rooms);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::PutOut(list) => {
@@ -7492,6 +7498,7 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::Identities => {
                 this.identities_changed(index, cx);
+                this.mark_devices(index, cx);
                 None
             }
             // A failed invite waits for the user's choice in its
@@ -7527,6 +7534,7 @@ impl Workspace {
             | kyubi_matrix::account::actor::AccountEvent::OwnIdentity { .. }
             | kyubi_matrix::account::actor::AccountEvent::NewRecoveryKey(_)) => {
                 this.verification_event(index, event, cx);
+                this.mark_devices(index, cx);
                 // Another device may have been verified.
                 this.privacy_account_changed(index, cx);
                 None

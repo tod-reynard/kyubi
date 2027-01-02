@@ -259,6 +259,8 @@ pub struct Identities {
     loaded: watch::Sender<()>,
     /// Whether everything the SDK has told of was read.
     settled: watch::Receiver<bool>,
+    /// The word that what is owed changed.
+    owing: watch::Sender<()>,
 }
 
 /// The task that follows the account's identities.
@@ -305,6 +307,7 @@ impl Identities {
             loads,
             loaded: watch::Sender::new(()),
             settled: is_settled,
+            owing: watch::Sender::new(()),
         };
         let watch = Watch {
             identities: identities.clone(),
@@ -622,7 +625,39 @@ impl Identities {
                 .map_err(CryptoError::at(OWING))?;
         }
         self.state().owed = Some(all);
+        self.owing.send_replace(());
         Ok(())
+    }
+
+    /// A beat each time it changed whose verification is owed.
+    pub(super) fn owed_changes(&self) -> watch::Receiver<()> {
+        self.owing.subscribe()
+    }
+
+    /// Whether a verification of `user` is owed: they stand as before it was
+    /// asked for (D873), which the SDK no longer says. Where that could not
+    /// be read, anybody not verified counts as one.
+    pub(super) async fn owes(&self, user: &UserId) -> bool {
+        let owed = self.read_owed().await;
+        let identity = match self.identity(user).await {
+            Ok(Some(identity)) => identity,
+            Ok(None) => return false,
+            Err(error) => {
+                unread("owed", &error);
+                return true;
+            }
+        };
+        if let Err(error) = owed {
+            unread("owed", &error);
+            return !identity.is_verified();
+        }
+        let state = self.state();
+        let owed = state.owed.as_ref().and_then(|owed| owed.get(user));
+        still_owed(facts(
+            &identity,
+            state.own_verified,
+            owed.copied().map(Into::into),
+        ))
     }
 
     /// Reads where another `user` stands now, and does what follows from it
