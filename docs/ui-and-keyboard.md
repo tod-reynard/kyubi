@@ -6115,7 +6115,10 @@ move the selection and leave the ticks alone.
 
 - **The box** shows on the row under the pointer, and on every row while
   anything is ticked. Its whole margin takes the click, and no row moves
-  when it comes.
+  when it comes. It stands in the middle of its row, a message's too
+  ([D1401](architecture.md#decision-records)); where that middle is
+  scrolled out of sight, it stays at the nearest place where it is seen
+  whole.
 - **The bar** stands at the foot of the list while anything is ticked:
   "3 selected, 1 hidden", where a filter hides one, and the acts as
   buttons. The status bar names the key that ticks the selected row. An
@@ -7588,13 +7591,17 @@ it is drawn without its sender's avatar, name and user ID.
 - The row's shield stands under that of the message above it
   ([D703](architecture.md#decision-records)). Its time shows where the
   avatar would stand while the row is pointed at or selected, and the
-  row's height is the same either way.
+  row's height is the same either way. Where the font of code makes a
+  time wider than an avatar, the margin is as wide as the time on every
+  message (B1772).
 - Its buttons (D206) lie on the row itself while the pointer is used,
   over the end of its first line and as high as that line, so the
   pointer gets to them without crossing another message, whose own
   buttons would take their place (D700). The row above has the selected
   message's buttons at its end while the keys are used, so that the
-  selected message can be read whole. Either way they are clear of the
+  selected message can be read whole. They end as far from the right on
+  every message, with a head or without, and stand in the middle of the
+  line they are on (B1770, B1771). Either way they are clear of the
   shield, the time and the readers (B216).
 - The rows of a run stand closer together than two people's messages,
   and the background of one's own messages runs through.

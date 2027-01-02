@@ -12658,6 +12658,37 @@ Backfilled on 2026-12-19 (issue 2).
   the test leaves out the two pairs that have to differ.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, new tests of a message's row that looked at the wrong thing, slip
+
+- **Check**: `a_messages_buttons_have_one_place`,
+  `a_messages_box_is_in_its_middle` and
+  `a_time_beside_a_message_keeps_its_place_in_a_wide_font`, each on its
+  first runs in the thread's own container.
+- **Change under test**: one place for a message's buttons and tick box
+  (B1770, B1771, D1401), and the margin measured in the font (B1772).
+- **What failed**: one took the time's box, which is as high as the
+  message, for one line; one named a list that is not there; and one
+  made three messages of three senders, where it wanted one run.
+- **Cause**: the tests were written without reading what the selectors
+  and the helper `sent_by` give.
+- **Bug**: none in the app.
+- **Follow-up**: all three corrected before they were committed.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `a_quote_stands_over_the_head_with_a_curve_from_the_avatar`, slip
+
+- **Check**: view test of `kyubi-ui`, in the thread's own container.
+- **Change under test**: a message's buttons in the middle of its first
+  line (B1770, B1771).
+- **What failed**: on a reply, buttons that name their keys reached 2.5
+  px into the quote over the head.
+- **Cause**: they are 11 px higher than the head's line, and a reply
+  leaves 3 px over it. The change was first tested with messages that
+  answer nothing.
+- **Bug**: none; it had not landed.
+- **Follow-up**: on a reply they start where the quote ends.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, packages tried with a newer commit's trials, wrong check
 
 - **Check**: `try-linux` and `try-windows` of `packages.yml`,

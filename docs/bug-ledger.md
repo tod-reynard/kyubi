@@ -20610,6 +20610,75 @@ found is answered under I or V, which would have come before it.
   command hint have none.
 - **Fixed by**: this entry's commit: `.block_mouse_except_scroll()`.
 
+### B1770. 2027-01-02, a message's buttons hang over the edge of its card
+
+- **Found by**: the owner, in the installed build, with a screenshot.
+- **Where**: `kyubi-ui` `workspace/timeline_view.rs`
+  (`render_row_buttons`), unverified shell.
+- **What goes wrong**: where messages lie on cards, or further apart
+  than usual (`appearance.shape`), the buttons of a message without a
+  head stood over its upper edge, and those of one with a head too high:
+  their place was a fixed number of pixels from the usual look. Those of
+  a message without a head also ended 12 px further left, since the
+  readers' column is wider than a time.
+- **Since**: messages could lie on cards (D1008, 2026-12-26).
+- **Would have caught it first**: a layout property over every look: for
+  random `appearance.shape` settings, whatever lies over a row is inside
+  the row it belongs to, and the same control has the same distance from
+  its row's edges on every row. It does not exist.
+- **Regression test**: `a_messages_buttons_have_one_place`.
+- **Fixed by**: this entry's commit.
+
+### B1771. 2027-01-02, buttons that name their keys reach into the message below them
+
+- **Found by**: the test for B1770.
+- **Where**: as B1770.
+- **What goes wrong**: with their keys the buttons are 29 px high, not
+  22. They were placed by their upper edge, so those of the chosen
+  message reached 7 px into the line under its sender's name, and
+  those over the message above into the chosen one's words.
+- **Since**: the buttons name their keys (D700 or before it).
+- **Would have caught it first**: the property of B1770, with "over the
+  message above" judged by "covers nothing of the chosen one".
+- **Regression test**: `a_messages_buttons_have_one_place`.
+- **Fixed by**: this entry's commit.
+
+### B1772. 2027-01-02, a time beside a message leaves the message in a wide code font
+
+- **Found by**: the owner's question whether times at the left edge hold
+  in every font a theme may set, then a run of the app with a pixel font
+  for code.
+- **Where**: `kyubi-ui` `workspace/timeline_view.rs`, unverified shell.
+- **What goes wrong**: the time of a message without a head had the
+  avatar's width, 41 px. In a code font whose characters are wider than
+  0.78 of its size it was longer, ran out over the message's left edge
+  and lay on the box that ticks the message.
+- **Since**: the font of code could be chosen (D1009, 2026-12-26).
+- **Would have caught it first**: the view tests' layout properties with
+  a text system of random widths for each face: no text leaves the box
+  it stands in. Theirs has one width for every face.
+- **Regression test**:
+  `a_time_beside_a_message_keeps_its_place_in_a_wide_font`.
+- **Fixed by**: this entry's commit: the margin is as wide as an avatar
+  or as the widest time, measured in the font, on every message.
+
+### B1773. 2027-01-02, the time of a change of the room ends elsewhere than a message's
+
+- **Found by**: the owner, in the installed build, with a screenshot.
+- **Where**: `kyubi-ui` `workspace/changes.rs` (`render_change`),
+  unverified shell.
+- **What goes wrong**: the time of a change stood 19 px further right
+  than a message's, 20 px on cards, and its text started 8 px further
+  left. A message keeps a column for its encryption at the right (D703)
+  and a margin for its tick box at the left (D1011), and its card has an
+  edge. A change had none of them.
+- **Since**: changes had lines of their own (D1030).
+- **Would have caught it first**: a layout property over every kind of
+  row and every look: what rows of one list show starts at one place and
+  ends at one place.
+- **Regression test**: `a_change_has_the_edges_of_a_message`.
+- **Fixed by**: this entry's commit: both take the same distances.
+
 ### B1680. 2027-01-01, a copied link to a message names the user's own homeservers
 
 - **Found by**: the owner, in the installed build.

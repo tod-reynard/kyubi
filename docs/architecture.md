@@ -24433,6 +24433,22 @@ from the moment somebody reads it, which moves every message below.
 Reason: the owner's request. Who has read a message has read it to its
 end.
 
+### D1401. The box that ticks a message stands in the message's middle (accepted; the choice listed as proposed is proposed)
+
+The boxes beside messages stood on the message's first line, beside the
+name. The owner asked on 2027-01-02 for them in the vertical middle.
+This adds to D1010 and D1011.
+
+- **In the middle of the message's box**, with a head or without, in
+  every look, as in the lists whose rows have one line.
+- **In sight on a tall message** (**proposed**). Where the middle is
+  scrolled out of sight, the box stands at the nearest place of the
+  message where it is seen whole, so a message higher than the panel can
+  be ticked by its box at any place of it.
+
+Reason: the owner's request. A box belongs to the whole message, not to
+its first line.
+
 ### D1402. Nothing public names the Claude project or account behind it (accepted)
 
 2027-01-02, the owner's choice. It adds to [D1142](#decision-records).
