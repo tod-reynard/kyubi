@@ -5608,7 +5608,7 @@ Reason: the owner's request. Previews by the server's thumbnail cost the
 least to fetch, and where encryption rules them out the file's size
 decides, since a download cannot be stopped at a limit today.
 
-### D185. Read receipts are drawn as the readers' avatars under a message's time (accepted; the choices listed as proposed are proposed)
+### D185. Read receipts are drawn as the readers' avatars under a message's time (accepted; at which line they stand superseded by D1400; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-21 for read receipts as Sable and other
 Matrix clients show them: the avatar of each person who has read up to a
@@ -15695,7 +15695,7 @@ of a message's time.
 Reason: a clock time is enough while a room is read as it goes, and not
 when somebody looks for when something was said.
 
-### D703. Each of a row's notes has the place of what it is about (accepted; the choices listed as proposed are proposed)
+### D703. Each of a row's notes has the place of what it is about (accepted; at which line the sending stands superseded by D1400; the choices listed as proposed are proposed)
 
 The owner saw on 2026-12-23 that the shields of messages under one name
 did not line up with the shield of the first, asked for the shield at
@@ -22966,3 +22966,29 @@ the second start would have to hand over (`TODO.md`).
 
 Reason: these are the places where people look for such an entry, and
 each system keeps them without Kyubi running.
+
+### D1400. A message's readers stand at its end, on its last line (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-01 for the readers' avatars at the end of a
+message of several lines, at the right edge as before, and said on
+2027-01-02 that they never cover the text, which wraps before them. This
+supersedes at which line D185 and D703 put them; who stands there, how
+many, their tooltip and their card stand.
+
+- **Level with the last line of what the message shows**: of its text,
+  or of what follows it, such as a picture, its reactions or the line of
+  its thread (**proposed**). A message of one line has them where they
+  were. An open run of changes of the room has them on its last line
+  too.
+- **How far the sending is** stands there as well, since the readers
+  take its place (D703).
+- **The column is kept free on every line of every message**, read or
+  not. So the text never runs under an avatar, and a receipt that comes
+  or goes wraps no line anew and moves no message.
+
+Considered and not taken: room for them on the last line alone. A
+message whose last line is full would need a line more, either always or
+from the moment somebody reads it, which moves every message below.
+
+Reason: the owner's request. Who has read a message has read it to its
+end.
