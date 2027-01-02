@@ -193,6 +193,15 @@ pub(crate) fn opened_framed() -> bool {
     FRAMED.get()
 }
 
+/// Has a test's window count as opened with the system's title bar, as on
+/// Linux, where GPUI's test window says so itself.
+#[cfg(test)]
+pub(crate) fn pretend_framed() {
+    if cfg!(not(target_os = "linux")) {
+        FRAMED.set(true);
+    }
+}
+
 /// Asks the system for its title bar, or for none, for a window that is open.
 /// Only Linux can change it then.
 pub(crate) fn ask_frame(frame: WindowFrame, window: &gpui::Window) {

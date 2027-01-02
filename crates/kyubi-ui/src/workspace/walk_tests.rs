@@ -560,6 +560,9 @@ pub(super) fn record(n: u64) -> Record {
 impl Running {
     fn start(preset: impl Into<Keymap>, seed: u64) -> Self {
         let case = CASE.fetch_add(1, Ordering::Relaxed);
+        // A press on a window button of Kyubi's own would minimize or zoom the
+        // window, which GPUI's test window cannot (gpui 0.3.0), or quit.
+        crate::pretend_framed();
         let app = TestAppContext::build(TestDispatcher::new(seed), None);
         let faults = Rc::new(Faults::default());
         let ring = LogRing::default();
@@ -621,6 +624,10 @@ impl Running {
             cx.notify();
         });
         cx.run_until_parked();
+        assert!(
+            cx.debug_bounds("kyubi.bar.close").is_none(),
+            "the walk's window has the system's buttons"
+        );
         let (actions, bindings) = cx.update(|_, cx| {
             let mut actions: Vec<Box<dyn Action>> = Vec::new();
             let mut bindings = Vec::new();

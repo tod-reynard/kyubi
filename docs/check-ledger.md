@@ -13654,6 +13654,23 @@ Backfilled on 2026-12-19 (issue 2).
   after a failure.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, `the_workspace_holds_under_a_random_walk` on macOS, wrong test
+
+- **Check**: `test` of `ci-macos.yml`, run 53288742556, started by hand:
+  the first that went on after a failure. 6,673 of 6,678 tests passed;
+  the other four are B1475's, repaired meanwhile.
+- **Change under test**: the repaired keys of the entry above.
+- **What failed**: one press at the top of the window, "not implemented"
+  in GPUI's test window.
+- **Cause**: a test takes the desktop for Linux wherever it runs, so on
+  macOS the walk's window had Kyubi's own buttons, and the press
+  minimized it. On Linux GPUI's test window says that the system frames
+  it, and there are none. Kyubi on macOS keeps the system's buttons.
+- **Bug**: none.
+- **Follow-up**: the walk's window counts as framed on every system, and
+  the walk asserts that it has no such buttons.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, a nextest profile that `tor/` lacks, slip
 
 - **Check**: none failed yet: read from `ci-windows.yml` and tried with
