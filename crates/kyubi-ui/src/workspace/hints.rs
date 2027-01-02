@@ -18,7 +18,7 @@
 //! cancel, the same start again (D1143) or a press of the mouse puts focus
 //! back where it was. No shell code assigns or narrows a label.
 //!
-//! The labels are drawn from `keyboard.hint_alphabet` as the focused
+//! The labels are drawn from `controls.keyboard.hint_alphabet` as the focused
 //! panel's scope resolves it: the profile of the account the panel is
 //! bound to (D37), or the window's for a panel bound to none.
 
@@ -40,7 +40,7 @@ use crate::snapshot::HintSnap;
 use crate::theme::{RADIUS_SMALL, scaled};
 use crate::views::ViewKind;
 
-/// The alphabet when `keyboard.hint_alphabet` cannot be read: the
+/// The alphabet when `controls.keyboard.hint_alphabet` cannot be read: the
 /// setting's default (D122).
 const DEFAULT_ALPHABET: &str = "asdfghjklqwertyuiop";
 
@@ -285,7 +285,7 @@ impl Workspace {
         .size_full()
     }
 
-    /// `keyboard.hint_alphabet` of the focused panel's scope, as code
+    /// `controls.keyboard.hint_alphabet` of the focused panel's scope, as code
     /// points: the setting is a profile's (configuration.md), so it is read
     /// in the profile of the account the panel is bound to (D37), or in the
     /// window's for a panel bound to none. The default when the setting
@@ -384,7 +384,7 @@ impl Workspace {
         let alphabet = self.hint_alphabet(cx);
         let Ok(labels) = hint_labels(&places, &alphabet) else {
             self.status =
-                Some("Refused: keyboard.hint_alphabet needs two different letters".into());
+                Some("Refused: controls.keyboard.hint_alphabet needs two different letters".into());
             cx.notify();
             return;
         };

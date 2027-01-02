@@ -233,7 +233,7 @@ impl Problem {
                      it in the room list before another try."
                 }
                 CreateError::HeldBack(HeldBack::ReadOnly) => {
-                    "This account is read-only (composer.read_only). Nothing was sent."
+                    "This account is read-only (writing.composer.read_only). Nothing was sent."
                 }
                 CreateError::HeldBack(HeldBack::Unread) => {
                     "Whether this account is read-only could not be read. Nothing was sent."

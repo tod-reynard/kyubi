@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! App links: the addresses that open a place in Kyubi, such as
-//! `kyubi://settings/appearance.theme`.
+//! `kyubi://settings/appearance.colours.theme`.
 //!
 //! Component 141 of [verification.md](../../../docs/verification.md),
 //! properties KL-1 to KL-12 (D710).
@@ -1273,7 +1273,7 @@ proof fn lemma_clauses(text: Seq<u32>, taken: Seq<Address>, found: Seq<Address>)
 }
 
 // What the texts of the lemmas in values are put together from, as codes: the
-// scheme, `KYUBI://`, `settings/`, `kyubi://settings/`, `appearance.theme` and
+// scheme, `KYUBI://`, `settings/`, `kyubi://settings/`, `appearance.colours.theme` and
 // `https://example.org`.
 spec fn spec_scheme_codes() -> Seq<u32> {
     seq![0x6Bu32, 0x79u32, 0x75u32, 0x62u32, 0x69u32, 0x3Au32, 0x2Fu32, 0x2Fu32]
@@ -1296,12 +1296,12 @@ spec fn spec_key_codes() -> Seq<u32> {
         0x63u32,
         0x65u32,
         0x2Eu32,
-        0x74u32,
-        0x68u32,
-        0x65u32,
-        0x6Du32,
-        0x65u32,
-    ]
+        0x63u32,
+        0x6Fu32,
+        0x6Cu32,
+        0x6Fu32,
+        0x75u32,
+    ] + seq![0x72u32, 0x73u32, 0x2Eu32, 0x74u32, 0x68u32, 0x65u32, 0x6Du32, 0x65u32]
 }
 
 spec fn spec_site() -> Seq<u32> {
@@ -1752,32 +1752,46 @@ pub proof fn lemma_kl4_every_key_has_its_link(key: Seq<char>)
 /// character, with digits, with `_` alone in a name, and with four names.
 pub proof fn lemma_kl2_settings_in_values()
     ensures
-        spec_opens_setting("kyubi://settings/appearance.theme"@, "appearance.theme"@),
-        spec_opens_setting("KYUBI://settings/appearance.theme"@, "appearance.theme"@),
+        spec_opens_setting(
+            "kyubi://settings/appearance.colours.theme"@,
+            "appearance.colours.theme"@,
+        ),
+        spec_opens_setting(
+            "KYUBI://settings/appearance.colours.theme"@,
+            "appearance.colours.theme"@,
+        ),
         spec_opens_setting("kYuBi://settings/a"@, "a"@),
         spec_opens_setting("kyubi://settings/_"@, "_"@),
         spec_opens_setting("kyubi://settings/0.a_1._.z9"@, "0.a_1._.z9"@),
 {
     hide(spec_parse);
     hide(spec_says_setting);
-    assert(spec_opens_setting("kyubi://settings/appearance.theme"@, "appearance.theme"@)) by {
-        reveal_strlit("kyubi://settings/appearance.theme");
-        assert(spec_codes("kyubi://settings/appearance.theme"@) =~= spec_to_a_setting()
+    assert(spec_opens_setting(
+        "kyubi://settings/appearance.colours.theme"@,
+        "appearance.colours.theme"@,
+    )) by {
+        reveal_strlit("kyubi://settings/appearance.colours.theme");
+        assert(spec_codes("kyubi://settings/appearance.colours.theme"@) =~= spec_to_a_setting()
             + spec_key_codes());
-        reveal_strlit("appearance.theme");
+        reveal_strlit("appearance.colours.theme");
         assert(spec_says_setting(spec_to_a_setting() + spec_key_codes())) by (compute_only);
-        lemma_opens("kyubi://settings/appearance.theme"@);
-        assert("kyubi://settings/appearance.theme"@.skip(17) =~= "appearance.theme"@);
+        lemma_opens("kyubi://settings/appearance.colours.theme"@);
+        assert("kyubi://settings/appearance.colours.theme"@.skip(17)
+            =~= "appearance.colours.theme"@);
     }
-    assert(spec_opens_setting("KYUBI://settings/appearance.theme"@, "appearance.theme"@)) by {
-        reveal_strlit("KYUBI://settings/appearance.theme");
-        assert(spec_codes("KYUBI://settings/appearance.theme"@) =~= spec_scheme_in_capitals()
-            + spec_kind_codes() + spec_key_codes());
-        reveal_strlit("appearance.theme");
+    assert(spec_opens_setting(
+        "KYUBI://settings/appearance.colours.theme"@,
+        "appearance.colours.theme"@,
+    )) by {
+        reveal_strlit("KYUBI://settings/appearance.colours.theme");
+        assert(spec_codes("KYUBI://settings/appearance.colours.theme"@)
+            =~= spec_scheme_in_capitals() + spec_kind_codes() + spec_key_codes());
+        reveal_strlit("appearance.colours.theme");
         assert(spec_says_setting(spec_scheme_in_capitals() + spec_kind_codes() + spec_key_codes()))
             by (compute_only);
-        lemma_opens("KYUBI://settings/appearance.theme"@);
-        assert("KYUBI://settings/appearance.theme"@.skip(17) =~= "appearance.theme"@);
+        lemma_opens("KYUBI://settings/appearance.colours.theme"@);
+        assert("KYUBI://settings/appearance.colours.theme"@.skip(17)
+            =~= "appearance.colours.theme"@);
     }
     assert(spec_opens_setting("kYuBi://settings/a"@, "a"@)) by {
         reveal_strlit("kYuBi://settings/a");

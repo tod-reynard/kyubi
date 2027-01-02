@@ -8,7 +8,7 @@
 //! sets wins, as over any default. A theme can give no other setting.
 
 use crate::SettingMeta;
-use crate::groups::{Appearance, AppearanceFonts, AppearanceShape, AppearanceWindow};
+use crate::groups::{AppearanceFonts, AppearanceShape, AppearanceWindow, Icons, Panels};
 use crate::registry::Setting as _;
 
 use super::picture::PICTURE;
@@ -40,6 +40,11 @@ pub struct Given {
 const fn given(part: Part, name: &'static str, key: &'static str) -> Given {
     Given { part, name, key }
 }
+
+/// Keys of a theme file that were renamed, as (part, former name, name). A
+/// file that still says the former one is read as if it said the new one, as
+/// with `RENAMED` settings, and an edit of the value writes the new one.
+pub(super) const RENAMED: [(Part, &str, &str); 1] = [(Part::Shape, "focus_border", "focus_mark")];
 
 impl Part {
     /// The parts, in the order a file has them.
@@ -98,11 +103,12 @@ impl Given {
             "appearance.shape.panel_shadows",
         ),
         given(Part::Shape, "raised", "appearance.shape.raised"),
-        given(Part::Shape, "focus_mark", "appearance.focus_mark"),
+        given(Part::Shape, "focus_mark", "interface.panels.focus_mark"),
         given(Part::Fonts, "interface", "appearance.fonts.interface"),
+        given(Part::Fonts, "messages", "appearance.fonts.messages"),
         given(Part::Fonts, "code", "appearance.fonts.code"),
-        given(Part::Icons, "lines", "appearance.icon_stroke"),
-        given(Part::Icons, "emoji", "appearance.emoji"),
+        given(Part::Icons, "lines", "appearance.icons.stroke"),
+        given(Part::Icons, "emoji", "appearance.icons.emoji"),
         given(Part::Window, "effect", "appearance.window.effect"),
         given(Part::Window, "opacity", "appearance.window.opacity"),
         given(
@@ -135,11 +141,6 @@ impl Given {
             "in_high_contrast",
             "appearance.window.in_high_contrast",
         ),
-        given(
-            Part::Window,
-            "system_accent",
-            "appearance.window.system_accent",
-        ),
         given(Part::Window, "grain", "appearance.window.grain"),
         given(Part::Window, "picture", PICTURE),
         given(Part::Window, "picture_fit", "appearance.window.picture_fit"),
@@ -150,13 +151,34 @@ impl Given {
         Self::ALL.iter().filter(move |g| g.part == part)
     }
 
+    /// The setting that `name` stands for in the table of `part`, also by a
+    /// name it had before.
+    #[must_use]
+    pub fn named(part: Part, name: &str) -> Option<&'static Self> {
+        let former = RENAMED
+            .iter()
+            .find(|(of, old, _)| (*of, *old) == (part, name));
+        let name = former.map_or(name, |(_, _, new)| new);
+        Self::of(part).find(|given| given.name == name)
+    }
+
+    /// The names it had before in its table.
+    pub(super) fn former_names(&self) -> impl Iterator<Item = &'static str> {
+        let (part, name) = (self.part, self.name);
+        let of_it = RENAMED
+            .iter()
+            .filter(move |(of, _, new)| (*of, *new) == (part, name));
+        of_it.map(|(_, old, _)| *old)
+    }
+
     /// The setting itself. A test holds that every one is there.
     #[must_use]
     pub fn setting(&self) -> Option<&'static SettingMeta> {
         [
-            Appearance::GROUP,
             AppearanceShape::GROUP,
+            Panels::GROUP,
             AppearanceFonts::GROUP,
+            Icons::GROUP,
             AppearanceWindow::GROUP,
         ]
         .into_iter()

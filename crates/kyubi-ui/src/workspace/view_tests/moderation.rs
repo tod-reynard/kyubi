@@ -463,6 +463,7 @@ fn act_on(
         yes,
         choose: false,
         dry: false,
+        delete: None,
         typed: None,
     };
     workspace.update_in(cx, |ws, window, cx| ws.act_on_people(wanted, window, cx));
@@ -1482,7 +1483,7 @@ fn a_narrow_manage_view_shows_its_lines_whole(cx: &mut TestAppContext) {
 }
 
 /// The Manage view fills its panel, however wide that is, unless
-/// `appearance.page_width` says how wide a page gets (D1260).
+/// `interface.panels.page_width` says how wide a page gets (D1260).
 #[gpui::test]
 fn a_page_fills_its_panel_unless_a_width_is_set(cx: &mut TestAppContext) {
     use super::super::stage_tests::Config;
@@ -1504,10 +1505,10 @@ fn a_page_fills_its_panel_unless_a_width_is_set(cx: &mut TestAppContext) {
     let whole = width("{}");
     assert!(whole > 1500., "{whole}");
     // The page's own padding is in its width.
-    let set = width(r#"{ "appearance.page_width": 600 }"#);
+    let set = width(r#"{ "interface.panels.page_width": 600 }"#);
     assert!((560.0..600.0).contains(&set), "{set}");
-    assert!((width(r#"{ "appearance.page_width": "auto" }"#) - whole).abs() < 1.);
-    assert!((width(r#"{ "appearance.page_width": 4000 }"#) - whole).abs() < 1.);
+    assert!((width(r#"{ "interface.panels.page_width": "auto" }"#) - whole).abs() < 1.);
+    assert!((width(r#"{ "interface.panels.page_width": 4000 }"#) - whole).abs() < 1.);
 }
 
 /// Who can join names the rooms whose members it lets in, and those are the

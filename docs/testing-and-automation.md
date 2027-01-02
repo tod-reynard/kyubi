@@ -533,7 +533,7 @@ shell. Planned machines:
 | `kyubi-ui` workspace reconciliation | layout edits, focus moves, region moves, link changes, panel opens and closes, as actions and keystrokes; pointer moves; background events and dependency failures between any two steps ([family W](bug-ledger.md#checks-the-entries-call-for)) | The GPUI entity set equals the core's panel set; the focused GPUI handle is the core's focused panel; every link target exists; the frame drawn equals a forced full redraw's; what is drawn agrees with each `Snapshot`; every state kept per panel names a live panel |
 | `kyubi-ui` timeline | `VectorDiff` batches from `FakeAccount`, selection moves | The rendered row order and selection equal the core's splice and selection results |
 | Receipts and typing (D11) | focus changes across two fake accounts, reads, typing | Every receipt and typing command `FakeAccount` recorded was issued under a `ReceiptPermit` for the focused panel's account, and no other was sent |
-| `kyubi-matrix` key-pool coordinator | accounts signing in, locking, pausing and moving profile; `key_pool.enabled` toggles; undecryptable rows; keys arriving | Every account asked holds a `KeyPoolPermit` for that row's account and room, in the core's candidate order; no account of another profile is ever asked; pooled rows disappear when the core's candidate set no longer holds their decrypting account |
+| `kyubi-matrix` key-pool coordinator | accounts signing in, locking, pausing and moving profile; `security.key_pool.enabled` toggles; undecryptable rows; keys arriving | Every account asked holds a `KeyPoolPermit` for that row's account and room, in the core's candidate order; no account of another profile is ever asked; pooled rows disappear when the core's candidate set no longer holds their decrypting account |
 | `kyubi-settings` store | edits from the UI, edits from outside, file reloads | The value subscribers see equals the core resolver's value over the parsed layers |
 | `kyubi-net` client recipe | network policies, destination classes, stages (onboarding or a running account), URL shapes | The client's route equals the core's egress decision ([D16](architecture.md#decision-records)); `tor`, `tor-external` and `proxy` clients carry exactly one `Proxy::all` and every other client calls `no_proxy()` ([D20](architecture.md#decision-records)); every client sends the User-Agent `matrix-rust-sdk` ([D23](architecture.md#decision-records), [layer 12](#12-what-kyubi-presents-on-the-wire)) |
 
@@ -1012,13 +1012,14 @@ Not covered by Kani, and why:
   states the same property over every text of up to five characters of
   the eight and every placement of one identifier, about 754,000 cases,
   as `every_condition_set_reads_back` does for `CondSet`.
-- The network map's quadtree: a step down inserts two nodes, the one
-  that was there and the new one, and Kani unrolls both to the last
-  level, which doubles the work with each. Two nodes in one place ran 44
-  minutes without a verdict at the app's depth of 20, and 8 at a depth
-  of 2 (2026-12-30). A unit test,
-  `coincident_nodes_end_the_tree_at_its_last_level`, states it at the
-  app's depth over a grid of 160,801 places.
+- The network map's tree of nodes. On its first form, a quadtree that
+  nodes were put into one by one, two nodes in one place ran 44 minutes
+  without a verdict at the app's depth of 20, and 8 at a depth of 2
+  (2026-12-30). Since D1280 the tree is cut from a sorted list and goes
+  16 levels deep by construction. Unit tests in
+  `workspace/network_map/layout.rs` state that each node is in one leaf
+  (`leaves_hold_each_node_once`) and that no place becomes infinite or
+  not a number (`places_stay_finite`).
 
 **How it runs.** `just kani [<crate>|all] [<harness>]` runs
 `scripts/kani.sh`, which runs
@@ -1379,10 +1380,10 @@ behaviour, where D23 lets kyubi's privacy defaults stand out.
   source and matches a public capture of plain reqwest. Since 2026-12-23
   ([D720](architecture.md#decision-records)) the golden has the same
   JA4, the groups `X25519MLKEM768, secp384r1, X25519, secp256r1` and key
-  shares for the first two; with `network.key_exchange` at `classical`,
-  the hybrid and its share are missing. A diff here is a bug or an
-  upstream change to review, never a choice. The test runs for the
-  `direct` client and, through the fake SOCKS recorder forwarding to
+  shares for the first two; with `network.connections.key_exchange` at
+  `classical`, the hybrid and its share are missing. A diff here is a
+  bug or an upstream change to review, never a choice. The test runs for
+  the `direct` client and, through the fake SOCKS recorder forwarding to
   this listener, for `proxy` and `tor-external`. What a server then ends
   up with is tested in memory in `kyubi-net` (`src/tls.rs`): servers
   with the hybrid, without it, with X25519 or P-256 alone and with TLS
@@ -1938,11 +1939,11 @@ stack alone, for live automation sessions.
   Account 1"; selecting the row and `timeline::Reply` must open the
   confirmation naming both accounts, `pooled_row::Cancel` must set
   nothing, and `pooled_row::Continue` must make the next message the
-  reply; with `key_pool.enabled` set to `false` in the profile file
-  through the settings editor, the row must turn `undecryptable` with no
-  text. Then the space browser (M6, 2026-12-04): from the navigator's
-  `team` tab through account 1, `spaces::OpenBrowser` must list
-  `planning`, joined, and `lobby`, not joined and public. Since
+  reply; with `security.key_pool.enabled` set to `false` in the profile
+  file through the settings editor, the row must turn `undecryptable`
+  with no text. Then the space browser (M6, 2026-12-04): from the
+  navigator's `team` tab through account 1, `spaces::OpenBrowser` must
+  list `planning`, joined, and `lobby`, not joined and public. Since
   2026-12-13 (M6 R6-C) the browser also lists the subspace `projects`:
   `right` (`spaces::Expand`) must list its room `roadmap` right under
   it, one level deeper, with `projects` expanded, and `left` must hide
@@ -2042,8 +2043,9 @@ this machine.
   `http://<name>.onion` with an empty allowlist, the production rule.
   Each takes a lease from the supervisor, calls `login_password` (the
   onboarding client on the throwaway slot, then the account's client on
-  its own slot behind its gate), checks `whoami` on the account's
-  client, and checks that the supervisor's log, the helper's stderr
+  its own slot behind its gate), checks `whoami` on the account's client
+  and, since 2027-01-02, that the helper then tells the circuit it uses
+  (D1351), and checks that the supervisor's log, the helper's stderr
   included, names neither the host nor any slot credential nor the user.
   The log is written to `target/e2e/artifacts/tor-<test>-<run-id>.log`.
 - **Results.** The tier prints `RAN tier=tor tests=2`, `SKIPPED` with
@@ -2113,7 +2115,7 @@ in T1b.
 | Verification | Own device: a peer device of kyubi's user starts SAS verification over to-device messages. Another user: kyubi asks a peer user to verify in the DM room they share, and starts SAS. Kyubi accepts and confirms through named actions and compares emoji through the semantic snapshot | Both sides end trusting each other's device. Between two users, each side's stored view of the other's identity is verified. Shields update ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) |
 | Key backup and recovery | Enable recovery, send messages, log in a second kyubi device, restore | Old messages decrypt ([accounts-and-crypto.md](accounts-and-crypto.md#recovery-and-key-backup)) |
 | MSC4268 history sharing | One account invites another with history shared on invite; then the share is made to fail (the bundle upload refused) | The invitee decrypts history; withheld keys show as withheld. On failure no invite is sent, the inviting context shows the failure with the retry and invite-without-history actions, nothing happens until one is invoked, and invite-without-history sends one `/invite` with no to-device message ([Q70](open-questions.md#for-the-user), answered). No server feature is needed (inferred from upstream tests against plain Synapse) |
-| Local key pool (D46) | Two kyubi accounts A and B in one profile, both joined to a room; a peer sends a message whose key only A receives (B's device excluded, or B joined later without history) | B shows the message decrypted, with the shared-key badge naming A; replying, quoting and reacting as B each ask for confirmation, and a read receipt does not; with `key_pool.enabled` off B shows it undecryptable; with A in another profile B shows it undecryptable; the pooled attempt sends no request from A (no backup fetch, no key request) under `encryption.backup_download` `once`. Strict trust ([Q10](open-questions.md#settled-by-a-test-or-prototype): B on `cross-signed`, A on `any-device`, a legacy sender) and re-decryption when A receives the key after B's row is shown ([Q34](open-questions.md#settled-by-a-test-or-prototype)) are measured |
+| Local key pool (D46) | Two kyubi accounts A and B in one profile, both joined to a room; a peer sends a message whose key only A receives (B's device excluded, or B joined later without history) | B shows the message decrypted, with the shared-key badge naming A; replying, quoting and reacting as B each ask for confirmation, and a read receipt does not; with `security.key_pool.enabled` off B shows it undecryptable; with A in another profile B shows it undecryptable; the pooled attempt sends no request from A (no backup fetch, no key request) under `security.encryption.backup_download` `once`. Strict trust ([Q10](open-questions.md#settled-by-a-test-or-prototype): B on `cross-signed`, A on `any-device`, a legacy sender) and re-decryption when A receives the key after B's row is shown ([Q34](open-questions.md#settled-by-a-test-or-prototype)) are measured |
 | Key rotation | A member leaves or is banned | The next message uses a new session |
 | Device names ([D23](architecture.md#decision-records)) | Log in with password; log in with OAuth against tuwunel's built-in server and against MAS (T2); then rename the device to a typed name | No login request carries `initial_device_display_name` ([layer 12](#12-what-kyubi-presents-on-the-wire)); after the password login, `GET /devices` shows the device with no display name. After OAuth, kyubi clears a server-derived name where the server allows it; where it does not, the test records the name the server kept and fails only if kyubi set one ([Q12](open-questions.md#settled-by-a-test-or-prototype) for MAS). The typed name is sent only after the spec's warning was shown |
 
@@ -2232,9 +2234,9 @@ The test names are:
 - `a_row_fetches_its_key_from_the_backup_when_the_setting_says_so`. A
   second device recovers through the loopback relay, which refuses the
   download of the whole backup. Its rows decrypt one by one under
-  `encryption.backup_download = once-and-per-message` (KS-42) and stay
-  undecryptable under `once`, until `Command::LookForKey` asks for one
-  of them by hand (D773).
+  `security.encryption.backup_download = once-and-per-message` (KS-42)
+  and stay undecryptable under `once`, until `Command::LookForKey` asks
+  for one of them by hand (D773).
 - `msc4268_invite_shares_history_with_the_invitee` and
   `msc4268_failed_share_offers_retry_and_invite_without_history`. One
   kyubi account invites another into an encrypted room with `shared`
@@ -2282,7 +2284,7 @@ The key pool's scenario is built (2026-12-02). In T1a,
 `key_pool_decrypts_for_another_account_of_the_profile` has A send before
 B is invited and checks that B's row is shown decrypted by A, that an
 unconfirmed reply or reaction to it is refused, and that it reverts at
-once with `key_pool.enabled` off and is shown again with it on;
+once with `security.key_pool.enabled` off and is shown again with it on;
 `key_pool_hides_what_the_requesters_trust_setting_refuses` measures Q10
 and checks that an account of another profile is never asked; and
 `key_pool_asks_again_when_another_account_receives_the_key` measures
@@ -3727,7 +3729,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | leak in-process | yes | yes | yes | every PR |
 | leak OS-level (built 2026-12-14; trial jobs `leak-os-windows` and `leak-os-linux`, outside `gate`) | trial, every push: Filtering Platform auditing and a block rule | trial, every push: sudo netns, tcpdump, strace | | every push |
 | fuzz smoke, then long runs | | yes | | PRs touching a parser; nightly |
-| CodeQL code scanning (Actions, Python, Rust; no build) | | yes | | every push to master but documentation; weekly |
+| CodeQL code scanning (Actions, Python, Rust; no build) | | yes | | every four hours where master changed (D1177); weekly |
 | Kani (`kani.yml`, built 2026-12-18) | | yes | | nightly; on demand |
 | a11y smoke over AT-SPI | | NixOS VM; built as the GitHub Actions variant in `a11y-linux.yml` (2026-12-03) | | nightly |
 | a11y smoke over UIA (the `a11y` tier) | trial, every push: a step of `gui-windows` since 2026-12-14, expecting UIA's refusal at the divider move until [Q314](open-questions.md#waiting-on-upstream); by hand before (2026-12-03) | | | every push |
@@ -3766,11 +3768,13 @@ runs on the runner is not yet seen in a CI log (M6 12C).
 `.github/workflows/release-check.yml`, which runs `just release-check`
 on Linux and Windows on every push and pull request that changes a
 manifest, the lockfile, the automation crates, the check or its
-workflow, and on macOS too on a version tag and when started by hand. A
-release build takes long (thin LTO, one codegen unit), so it is not a
-job of `ci.yml`. Its control builds the automation binary after the
-release build, and whether both fit a hosted runner's disk is untested:
-the workflow had not run when it was committed.
+workflow, and on macOS too on a version tag and when started by hand.
+Since 2027-01-02 a push to master no longer starts it; it looks every
+few hours instead (D1177). A release build takes long (thin LTO, one
+codegen unit), so it is not a job of `ci.yml`. Its control builds the
+automation binary after the release build, and whether both fit a hosted
+runner's disk is untested: the workflow had not run when it was
+committed.
 
 *Built, 2026-12-07:* CodeQL code scanning moved from GitHub's default
 setup to advanced setup, `.github/workflows/codeql.yml`, because default
@@ -3942,7 +3946,12 @@ installs what is missing, so it works without the setup script too, puts
 the privacy guard ([D1142](architecture.md#decision-records)) in place
 and ends with an error if it can't. A project's threads don't run the
 hooks of `.claude/settings.json`, so nothing else would do it before the
-first `just lint`.
+first `just lint`. It also stops while the branch has a name that Claude
+Code made up: `git branch -m <task>`, then run it again
+([D1402](architecture.md#decision-records)). Plain `gh` asks the guard
+there too, before it sends anything. Words that the guard should know
+and no cloud machine can, such as the user's name on their own computer,
+go into `privacy/words` in the project's folder, one a line.
 
 **Then**:
 
@@ -4101,6 +4110,11 @@ background. `just land-test` tests it against a throwaway repository. A
 push to any other `ci/<task>` branch still gets a full run without
 landing.
 
+**Windows in a landing.** Since 2027-01-02 the job `clippy-windows`
+compiles and lints everything on Windows, tests too, and `gate` needs it
+([D1178](architecture.md#decision-records)). The tests themselves run
+there every four hours (D1177).
+
 **What a full run skips.** `ci.yml` has no path filter, so `gate` always
 reports; its `plan` job (`.github/scripts/ci-plan.sh`) decides instead.
 Documentation alone runs the `fmt` job only: Markdown, skills, REUSE and
@@ -4122,16 +4136,17 @@ or was cancelled fails it, and so does one skipped when `plan` asked for
 all of them. Since D93 the 50-seed run of the view tests is a job of its
 own (`test-ui`); it had held the gate back by seven minutes. Since
 2026-12-23 it is two on each system, each with half of the tests
-([D227](architecture.md#decision-records)). CodeQL runs on master after
-a landing and weekly, and `release-check.yml` on master when what it
-reads changed: they take 20 and 44 minutes, and did not gate before
-either.
+([D227](architecture.md#decision-records)). CodeQL and
+`release-check.yml` run on master every few hours when what they read
+changed ([D1177](architecture.md#decision-records)): they take 20 and 44
+minutes, and did not gate before either.
 
 **In a fork** the same workflows run in the fork, on its own allowance,
 once its owner has enabled Actions on the Actions tab
 ([Workflows in forked repositories](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflows-in-forked-repositories),
 read 2026-12-17). A workflow with a schedule (`fuzz`, `a11y-linux`,
-`codeql`, `ci-macos`) has to be enabled there by itself
+`codeql`, `ci-macos`, `ci-windows`, `ci-e2e`, `release-check`) has to be
+enabled there by itself
 ([Disabling and enabling a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows),
 read 2026-12-17); landing works without them. Every script takes the
 repository from this clone's `origin` (`scripts/origin_repo.py`),
@@ -4276,9 +4291,18 @@ checked live, and landed after.
 
 *Built, 2026-12-17* ([D93](architecture.md#decision-records)). Some
 checks are too slow or too unreliable to hold a landing: the nightly
-macOS, fuzz and accessibility runs, CodeQL, `release-check.yml` and the
-app build. Master can therefore pass `gate` and still be broken on
-macOS.
+macOS, fuzz and accessibility runs, Windows (`ci-windows.yml`), the
+end-to-end tiers (`ci-e2e.yml`), CodeQL, `release-check.yml` and the app
+build. Master can therefore pass `gate` and still be broken on macOS or
+Windows.
+
+Only the app build follows each landing. Since 2027-01-02 the Windows,
+end-to-end, CodeQL and release checks run every four hours on the newest
+master, if it changed since their last good run
+([D1177](architecture.md#decision-records)): each landing's own runs
+took the runners that the next landing waited for. To check one commit
+sooner, start the workflow by hand:
+`just gh workflow run ci-windows.yml --ref <branch>`.
 
 `just attention` (`scripts/attention.py`) lists what they found: each
 workflow whose newest verdict on master is a failure, the open issues a
@@ -4290,9 +4314,11 @@ what its own change caused and tells the user of the rest.
 
 Asked to clear the list, take each entry in turn:
 
-- **A failed workflow.** Read the log with the command given. A failure
-  already in [TODO.md](../TODO.md) or fixed on master since needs no
-  second fix. Check a fix where it failed:
+- **A failed workflow.** Read the log with the command given. Under it
+  stand the landings since the workflow's last good run, oldest first:
+  the cause is one of them, unless the test is flaky. A failure already
+  in [TODO.md](../TODO.md) or fixed on master since needs no second fix.
+  Check a fix where it failed:
   `just gh workflow run ci-macos.yml --ref <branch>` for macOS, and for
   a fuzz crash its input as a seed of the target.
 - **The `ci-macos` issue** closes itself at the next nightly run that
@@ -4302,6 +4328,11 @@ Asked to clear the list, take each entry in turn:
   a false one only with the user's go-ahead, with the reason as its
   comment. The repository is public: describe an unfixed vulnerability
   in no issue, commit message or file.
+
+**Before a release**, push the version's tag and wait until every run it
+started has passed: `app`, `ci-windows`, `ci-e2e`, `ci-macos`,
+`ci-ui-stress` and `release-check` (`just gh run list --branch <tag>`),
+and `packages` after `app`. A tag always starts all of their jobs.
 
 ### What kyubi waits for in other projects
 

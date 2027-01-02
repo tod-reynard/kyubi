@@ -11,6 +11,7 @@
 //! goes on the clipboard, and nothing here is logged or written to disk.
 //! When to ask is the core's (`CopyNote`, WA-5 to WA-8).
 
+use std::borrow::Cow;
 use std::hash::{BuildHasher as _, RandomState};
 
 use gpui::{App, Global};
@@ -20,7 +21,7 @@ use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups;
 
 /// The setting that says when a paste asks.
-pub const PASTE_CHECK: &str = "composer.paste_check";
+pub const PASTE_CHECK: &str = "writing.composer.paste_check";
 
 /// The account a copy is made as, or a paste goes to, with its profile.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,8 +86,19 @@ impl Kept {
 
     /// The note, where the clipboard still holds its text.
     fn holding(&mut self, text: &str) -> Option<&mut Last> {
-        let hash = self.key.hash_one(text);
+        let hash = self.key.hash_one(read_back(text).as_ref());
         self.last.as_mut().filter(|last| last.hash == hash)
+    }
+}
+
+/// `text` as GPUI gives it when it is read from the clipboard: on Windows,
+/// and on Wayland where a connection of Kyubi's own made the copy, a line
+/// end of two characters comes back as one.
+pub(crate) fn read_back(text: &str) -> Cow<'_, str> {
+    if text.contains("\r\n") {
+        Cow::Owned(text.replace("\r\n", "\n"))
+    } else {
+        Cow::Borrowed(text)
     }
 }
 
@@ -98,7 +110,7 @@ pub fn note(text: &str, from: Option<&Origin>, cx: &mut App) {
         let place = kept.place(origin);
         Last {
             number: kept.copies,
-            hash: kept.key.hash_one(text),
+            hash: kept.key.hash_one(read_back(text).as_ref()),
             note: CopyNote::new(place),
         }
     });
@@ -111,7 +123,7 @@ pub fn noted(cx: &mut App) -> u64 {
 }
 
 /// Whether pasting `text` as `into` asks first. `setting` is what
-/// `composer.paste_check` resolved to for the room, if it did.
+/// `writing.composer.paste_check` resolved to for the room, if it did.
 pub fn check(
     text: &str,
     into: &Origin,

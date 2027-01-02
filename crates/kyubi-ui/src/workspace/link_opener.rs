@@ -9,7 +9,7 @@
 //! media viewer gets what the core's `link_browser` decides (LB-1 to LB-14,
 //! D900): `link_panel.rs` asks it, and shows the panel that asks which
 //! browser. The workspace keeps the policy each account was started under,
-//! and reads the resolved `network.require_tor` for it when a link is opened
+//! and reads the resolved `network.tor.required` for it when a link is opened
 //! ([`Workspace::panel_policy`]); where the setting cannot be read, the
 //! policy is not known, which counts as Tor (LB-2).
 //!
@@ -167,7 +167,7 @@ pub mod actions {
     #[action(namespace = link)]
     pub struct OpenUri {
         /// The link, such as `matrix:roomid/room:example.org` or
-        /// `kyubi://settings/appearance.theme`.
+        /// `kyubi://settings/appearance.colours.theme`.
         pub uri: String,
     }
 
@@ -179,7 +179,7 @@ pub mod actions {
     #[action(namespace = link)]
     pub struct FromOutside {
         /// The link, such as `matrix:roomid/room:example.org` or
-        /// `kyubi://settings/appearance.theme`.
+        /// `kyubi://settings/appearance.colours.theme`.
         pub uri: String,
     }
 }
@@ -423,7 +423,7 @@ pub(super) fn is_web(href: &str) -> bool {
 /// (rust.md, Sanctioned sites; privacy-and-security.md, inventory row 9).
 /// It asks the core's `link_action_for` with `policy`, the panel's policy
 /// as it stands now, and opens the link only on `Confirm` (LA-2, LA-6,
-/// LA-11), so a `tor` or `tor-external` account, `network.require_tor`, or
+/// LA-11), so a `tor` or `tor-external` account, `network.tor.required`, or
 /// a policy not known never reaches the browser.
 #[expect(
     clippy::disallowed_methods,
@@ -534,7 +534,7 @@ pub(super) fn hand_over(address: &Address, to: &Handing<'_>, cx: &mut App) -> Op
 
 impl Workspace {
     /// What the workspace knows of account `account`'s network policy: the
-    /// policy it was started under, and the resolved `network.require_tor`
+    /// policy it was started under, and the resolved `network.tor.required`
     /// for it. Where the setting cannot be read, or there is no settings
     /// store, the policy is not known, which the core answers as the
     /// strictest one (LA-11). It is not known either while the account is
@@ -563,10 +563,10 @@ impl Workspace {
                         account: &acct,
                         place: kyubi_settings::store::Place::Account,
                     })
-                    .and_then(|stack| stack.group::<kyubi_settings::groups::Network>())
+                    .and_then(|stack| stack.group::<kyubi_settings::groups::Tor>())
                     .ok()
             })
-            .map(|group| group.require_tor);
+            .map(|group| group.required);
         match require_tor {
             Some(require_tor) => PanelPolicy::Known {
                 policy: model.policy,
@@ -594,6 +594,7 @@ impl Workspace {
         self.link_asking(panel)
             || self.edits.is_asking(panel)
             || self.thread_send_confirming(panel)
+            || self.identity_asking(panel)
             || self
                 .timeline_ui
                 .get(&panel)

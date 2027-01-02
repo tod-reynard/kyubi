@@ -28,7 +28,7 @@ use crate::workspace::link_actions::FromOutside;
 
 const ROOM: &str = "matrix:r/tea:example.org";
 const PERSON: &str = "matrix:u/mika:example.org";
-const SETTING: &str = "kyubi://settings/appearance.contrast";
+const SETTING: &str = "kyubi://settings/appearance.colours.contrast";
 
 /// What a [`Follower`] was asked: each link, and whether it was confirmed.
 #[derive(Clone, Debug, PartialEq, Eq)]

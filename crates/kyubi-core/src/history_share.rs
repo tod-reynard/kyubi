@@ -158,7 +158,7 @@ pub struct ShareFacts {
     /// The person's identity.
     pub identity: PersonIdentity,
     /// Which devices the account's setting lets have keys
-    /// (`encryption.send_to`).
+    /// (`security.encryption.send_to`).
     pub send_to: SendTo,
     /// How many sessions the account holds that go along ([`session_goes`]).
     pub sessions: u64,

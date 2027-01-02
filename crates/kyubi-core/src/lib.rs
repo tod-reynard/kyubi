@@ -56,9 +56,13 @@
 //! clusters are drawn as emoji, and in which face ([`emoji`]), and which of
 //! them a short code finds, also a mistyped one ([`emoji_search`]). For the
 //! settings editor: which settings it lists under a query, and which scope a
-//! setting is set in ([`settings_search`]). For a copy of a message's text:
+//! setting is set in ([`settings_search`]), and how its sections stand under
+//! their areas, which fold ([`settings_outline`]). For a copy of a message's text:
 //! which parts of the stretch are copied as text, and which stand for a
-//! masked spoiler ([`copied`]).
+//! masked spoiler ([`copied`]), whether HTML goes beside it, and how the lists
+//! and quotes around its parts nest there ([`formatted_copy`]). For a paste
+//! into the composer: whether it is put in as Markdown or as plain text, and
+//! with how many line ends around it ([`rich_paste`]).
 //! For Vim keys: what a key means in the composer's modes, what a command
 //! does to a text, its caret and the registers, and the counts outside text
 //! ([`vim`]).
@@ -72,6 +76,9 @@
 //! ([`person`]).
 //! For the mark of a device: who vouches for it, which marks are green, and
 //! whether the device the account runs on is verified ([`device_trust`]).
+//! For the block of a person: what the one button of all their devices does,
+//! for which change of their identity the warning offers it, and what settles
+//! that change then ([`person_block`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
 //! identity reset: which call comes next, and that the old key backup is
@@ -94,7 +101,9 @@
 //! the notification decision would show, what the account's push rules mean,
 //! and why a message or a room does or does not notify ([`quiet`]). For
 //! received files: what opening a message does, whether the media viewer
-//! fetches an image whole, which body is accepted, and its zoom ([`received`]).
+//! fetches an image whole, which body is accepted, and its zoom ([`received`]);
+//! and how large a picture, a drawing and a text may be, as the settings have it
+//! ([`media_limits`]).
 //! For a text file: whether a file claims to be one, when it is fetched and
 //! which body is accepted, how its bytes are read, which characters are named
 //! because they cannot be seen, the rows it is drawn in, and how much of it is
@@ -220,6 +229,9 @@
 //!
 //! For a room's topic: which of the forms its event holds is shown ([`topic`]).
 //!
+//! For an account over Tor: the stops of the picture of a circuit, what its page
+//! says where there is none, and when the helper is asked ([`tor_circuit`]).
+//!
 //! For `/calculate` and `/convert`: which commas a sum may hold, which `in` is
 //! the inch, and where the amount of a conversion ends ([`sums`]).
 //!
@@ -230,6 +242,11 @@
 //! For deleting many messages: how far back a room is read, which of its events
 //! are deleted, when enough was read, and whether one message is deleted, asked
 //! about or left ([`sweep`]).
+//!
+//! For cleaning up after a wave of spam: whether the question about a removal or
+//! a ban offers to delete messages, whose messages are deleted once people
+//! were removed or banned, who came into a room in the last minutes, and when
+//! enough of its member events was read ([`cleanup`]).
 //!
 //! For a long message: whether it goes as a message or as a file or is asked
 //! about first, what of the answer is remembered and where, and the file's
@@ -285,7 +302,8 @@
 //! canonical vs. listed space edges, opposing-arc detection, shared-room
 //! max merging, filtering, people capping, integer log scores, multi-account
 //! room opening, canonical space hulls and keyboard stepping
-//! ([`network_map`]).
+//! ([`network_map`]), and the steps and sliders of the numbers in its
+//! controls ([`map_controls`]).
 //!
 //! For the settings of several rooms together: whether the rooms agree and
 //! which has what, the list of changes the user agrees to, and what may still
@@ -356,6 +374,8 @@ pub mod capture;
 
 pub mod changes;
 
+pub mod cleanup;
+
 pub mod choose_profile;
 
 pub mod command;
@@ -395,6 +415,8 @@ pub mod encrypted_state;
 pub mod emoji_search;
 
 pub mod exposure;
+
+pub mod formatted_copy;
 
 pub mod gate;
 
@@ -462,6 +484,10 @@ pub mod logs;
 
 pub mod long_message;
 
+pub mod map_controls;
+
+pub mod media_limits;
+
 pub mod members;
 
 pub mod message_search;
@@ -497,6 +523,8 @@ pub mod outside_link;
 pub mod palette;
 
 pub mod person;
+
+pub mod person_block;
 
 pub mod pins;
 
@@ -534,6 +562,8 @@ pub mod reruns;
 
 pub mod rich_line;
 
+pub mod rich_paste;
+
 pub mod rich_text;
 
 pub mod room_list;
@@ -555,6 +585,8 @@ pub mod see_through;
 pub mod send;
 
 pub mod send_queue;
+
+pub mod settings_outline;
 
 pub mod settings_search;
 
@@ -617,6 +649,8 @@ pub mod timeline_list;
 pub mod timing;
 
 pub mod topic;
+
+pub mod tor_circuit;
 
 pub mod vim;
 

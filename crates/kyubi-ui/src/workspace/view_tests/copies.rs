@@ -202,7 +202,7 @@ fn a_withheld_copy_reaches_no_clipboard(cx: &mut TestAppContext) {
     cx.dispatch_action(link::Copy);
     refused(cx, "Link");
     cx.dispatch_action(link::OpenUri {
-        uri: "kyubi://settings/composer.send_key".to_owned(),
+        uri: "kyubi://settings/writing.composer.send_key".to_owned(),
     });
     cx.run_until_parked();
     cx.executor()

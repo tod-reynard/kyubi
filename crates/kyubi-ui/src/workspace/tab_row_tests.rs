@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! View tests of the tabs of a group where there are more than fit (D962):
-//! the three ways of `tabs.overflow`, the button that says how many are out
+//! the three ways of `interface.tabs.overflow`, the button that says how many are out
 //! of view, and the menu of all tabs. Which tabs count as out of view is
 //! the core's, proved there (TO-1 to TO-3).
 
@@ -20,7 +20,7 @@ use super::stage_tests::Config;
 use crate::actions;
 use crate::settings::SettingsGlobal;
 
-/// Sets `tabs.overflow`.
+/// Sets `interface.tabs.overflow`.
 pub(super) fn overflow(cx: &mut TestAppContext, how: &str) {
     let text = format!(r#"{{ "tabs": {{ "overflow": "{how}" }} }}"#);
     cx.update(|cx| set(cx, &text));

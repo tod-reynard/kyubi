@@ -422,7 +422,10 @@ async fn an_edit_during_the_questions_of_a_press_counts() {
             let Some(lookup) = request.into_lookup() else {
                 continue;
             };
-            let sends = lookup.keys.iter().any(|key| key == "composer.confirm_send");
+            let sends = lookup
+                .keys
+                .iter()
+                .any(|key| key == "writing.composer.confirm_send");
             if sends
                 && waits.load(Ordering::SeqCst)
                 && let Some((asks, is_edited)) = hold.take()
@@ -431,7 +434,7 @@ async fn an_edit_during_the_questions_of_a_press_counts() {
                 let _edited = is_edited.await;
             }
             let answers = lookup.keys.iter().map(|key| match key.as_str() {
-                "composer.confirm_send" => Some(json!("never")),
+                "writing.composer.confirm_send" => Some(json!("never")),
                 READ_ONLY => Some(json!(false)),
                 _ => None,
             });

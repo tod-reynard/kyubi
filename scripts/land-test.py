@@ -37,6 +37,7 @@ import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+os.environ["TZ"] = "UTC"  # Another zone is refused (D1402).
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 # A cloud machine has git put the privacy guard in every new repository
@@ -199,6 +200,27 @@ def test_a_session_link_stays_out() -> None:
             status, report = box.land()
             expect("a message with a session link does not land", (status, "account" in report), (2, True))
         expect("and nothing was pushed", box.git("ls-remote", "origin"), before)
+
+
+def test_a_threads_name_stays_out() -> None:
+    with sandbox() as box:
+        box.git("checkout", "-q", "-b", "claude/project-" + "thread-a1b2c3")
+        box.commit("step one", b="b1\n")
+        before = box.git("ls-remote", "origin")
+        status, report = box.land()
+        expect("a branch with a Claude thread's name does not land", (status, "git branch -m" in report), (2, True))
+        expect("and its name is not pushed", box.git("ls-remote", "origin"), before)
+
+
+def test_what_the_guard_refuses_stays_behind() -> None:
+    """A request from a clone with an older guard would have the hook of
+    whoever lands refuse the whole batch."""
+    with sandbox() as box:
+        box.ask("two", "Land two\n\nMerge branch 'claude/brave-noether-" + "2MaZ1'\n", c="c\n")
+        box.commit("step one", b="b1\n")
+        status, report = box.land()
+        expect("a landing goes without a request the guard refuses",
+               (status, "land/t3/two holds what the privacy guard refuses" in report, box.waiting()), (0, True, ["t3/two"]))
 
 
 def test_landing() -> None:
@@ -1211,11 +1233,22 @@ def test_attention() -> None:
         "2": [run(21, "failure"), run(22, "cancelled"), run(23, "failure"), run(24, "success")],
         "3": [run(31, "failure", "workflow_dispatch"), run(32, "success")],
         "4": [run(41, "cancelled"), run(42, "cancelled"), run(43, "cancelled")],
+        "5": [run(23, "failure")],
     }
+
+    good = {"event": "push", "headSha": "b" * 40}
+    by_hand = {"event": "workflow_dispatch", "headSha": "c" * 40}
+    ahead = {"status": "ahead", "total_commits": 102}
 
     def gh(_env: object, *args: str) -> object:
         if args[0] == "workflow":
             return [{"id": int(n), "path": f".github/workflows/w{n}.yml"} for n in runs]
+        if "success" in args:
+            return [by_hand, good] if "2" in args else []
+        if "/compare/" in args[1]:
+            first = 1 if args[1].endswith("&page=1") else 101
+            return {**ahead, "commits": [{"sha": f"{n:040}"[::-1], "commit": {"message": f"Landing {n}\n\nWhy."}}
+                                         for n in range(first, min(first + 100, 103))]}
         if args[:2] == ("run", "list"):
             return runs[args[args.index("--workflow") + 1]]
         if args[:2] == ("run", "view"):
@@ -1238,10 +1271,83 @@ def test_attention() -> None:
     expect("the newest verdict counts, not a run without one", [line.split(":")[0] for line in found], [
         "w2.yml failed on 2026-01-02 at aaaaaaaaa (lint); 2 runs since gave no verdict",
         "w4.yml has given no verdict in its last 3 scheduled runs (cancelled, or no runner)",
+        "w5.yml failed on 2026-01-02 at aaaaaaaaa (lint)",
         "issue 5, filed by a workflow",
         "code scanning alert 7",
     ])
     expect("what cannot be read is said", unread, ["Dependabot alerts: gh: disabled (HTTP 403)"])
+    under = [line.strip() for line in found[0].splitlines()[1:]]
+    expect("a failure names the landings since the last good run (D1177)", (
+        under[:2], under[15:], len(under)), (
+        ["102 landings since the last good run, at bbbbbbbbb:", "100000000 Landing 1"],
+        ["510000000 Landing 15", "... and 87 more, up to the last:", "201000000 Landing 102"], 18))
+    expect("a failure with no good run before it says so", found[2].splitlines()[1:], [
+        "      no good run is known, so any landing before it may have broken it"])
+
+
+def test_since_good() -> None:
+    """The scheduled checks of master run only where it changed, and take no
+    runner from the landings (D1177)."""
+    paths = [".", ":(exclude)docs", ":(exclude,glob)*.md"]
+    with sandbox() as box:
+        good = box.git("rev-parse", "HEAD")
+
+        def ask(answer: object) -> tuple[bool, list[str]]:
+            def gh(*_args: object) -> object:
+                if isinstance(answer, Exception):
+                    raise answer
+                return [{"event": "schedule", "headSha": answer}] if answer else []
+
+            real, attention.gh = attention.gh, gh
+            root, origin_repo.ROOT = origin_repo.ROOT, box.clone
+            try:
+                return attention.since_good({}, "w.yml", paths)
+            finally:
+                attention.gh, origin_repo.ROOT = real, root
+
+        expect("a run of the same commit is not repeated", ask(good)[0], False)
+        (box.clone / "docs").mkdir(exist_ok=True)
+        box.commit("Only words", **{"docs/a.txt": "a\n", "README.md": "b\n"})
+        run, lines = ask(good)
+        expect("documentation alone starts no check", (run, lines[0], lines[1].split(" ", 1)[1]),
+               (False, f"1 landing since the last good run, at {good[:9]}:", "Only words"))
+        box.commit("Code", b="b\n")
+        run, lines = ask(good)
+        expect("a change starts the checks and is named", (run, [line.split(" ", 1)[1] for line in lines[1:3]]),
+               (True, ["Only words", "Code"]))
+        expect("in doubt the checks run", [ask(answer)[0] for answer in (
+            "", "d" * 40, attention.Unreadable("gh: no answer"))], [True, True, True])
+
+    files = {path.name: path.read_text(encoding="utf-8") for path in (HERE.parent / ".github" / "workflows").glob("*.yml")}
+    asking = {name: text for name, text in files.items() if "attention.py --since-good" in text}
+    expect("the slow checks of master run on a schedule", sorted(asking),
+           ["ci-e2e.yml", "ci-windows.yml", "codeql.yml", "release-check.yml"])
+    for name, text in asking.items():
+        jobs = re.findall(r"^  ([\w-]+):\n(.*\n.*)", text[text.index("\njobs:"):], re.M)
+        expect(f"{name} runs on no landing, and asks about itself before any other job", (
+            "branches:" in text.split("\njobs:")[0], f"--since-good {name} -- " in text, jobs[0][0],
+            {lines for _, lines in jobs[1:]}),
+            (False, True, "plan", {"    needs: plan\n    if: needs.plan.outputs.run == 'true'"}))
+    def job(text: str, name: str) -> str:
+        return re.search(rf"^  {name}:\n((?:    .*\n|\n)+)", text, re.M)[1]
+
+    def steps(text: str) -> str:
+        return re.sub(r"save-if: .*", "", text[text.index("    steps:"):]).strip()
+
+    landing, there = job(files["ci.yml"], "clippy-windows"), job(files["ci-windows.yml"], "clippy")
+    expect("a landing compiles on Windows as ci-windows.yml does, whose cache it reads (D1178)",
+           steps(landing), steps(there))
+    settings = re.compile(r"^ +(CARGO_\w+: .+)$", re.M)
+    expect("and with the same settings of cargo, which the cache's key holds",
+           sorted(settings.findall(files["ci.yml"].split("\njobs:")[0] + landing)),
+           sorted(settings.findall(files["ci-windows.yml"].split("\njobs:")[0])))
+    expect("gate waits for it", "clippy-windows" in re.search(r"needs: \[(.+)\]", job(files["ci.yml"], "gate"))[1], True)
+    release = asking["release-check.yml"]
+    expect("release-check.yml asks about the paths a pull request names", re.findall(r"':\(glob\)(.+?)'", release),
+           re.findall(r'^      - "(.+)"$', release, re.M))
+    expect("a version's tag starts every check a release needs",
+           sorted(name for name, text in files.items() if 'tags: ["v*"]' in text),
+           ["app.yml", "ci-e2e.yml", "ci-macos.yml", "ci-ui-stress.yml", "ci-windows.yml", "release-check.yml"])
 
 
 def test_local_master() -> None:
@@ -1368,8 +1474,9 @@ def test_local_master() -> None:
             (0, landed, "b2\n", "theirs\n", False))
 
 
-TESTS = (test_attention, test_landing, test_a_session_link_stays_out, test_local_master, test_failure, test_unanswered,
+TESTS = (test_attention, test_since_good, test_landing, test_a_session_link_stays_out, test_local_master, test_failure, test_unanswered,
          test_lock, test_free, test_refusals, test_two_commits, test_records, test_batch, test_place, test_unblocks,
+         test_a_threads_name_stays_out, test_what_the_guard_refuses_stays_behind,
          test_prepared, test_lock_deleted, test_hurry, test_batch_of_others, test_forgotten_failure, test_leases,
          test_shared_entry, test_additions, test_protocol, test_removals, test_install, test_urls)
 

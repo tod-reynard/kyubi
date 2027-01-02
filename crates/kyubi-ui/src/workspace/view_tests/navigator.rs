@@ -6,7 +6,7 @@
 //! under every subspace that holds it (D38), the filter, and
 //! `navigator::RevealFocused`. With it, the avatars (`avatars.rs`), each
 //! asked for once and through the account that shows it, the member
-//! sidebar of a timeline (`members.rs`), and the theme `appearance.mode`
+//! sidebar of a timeline (`members.rs`), and the theme `appearance.colours.mode`
 //! chooses.
 
 use std::sync::{Arc, Mutex};
@@ -1202,7 +1202,7 @@ fn the_usual_order_is_kept_in_any_profile(cx: &mut TestAppContext) {
     std::fs::create_dir_all(file.parent().expect("a profile")).expect("a directory");
     std::fs::write(
         &file,
-        "{\n  // mine\n  \"appearance.mode\": \"dark\",\n  \"navigator\": { \"rows\": \"preview\", },\n}\n",
+        "{\n  // mine\n  \"appearance.colours.mode\": \"dark\",\n  \"interface.navigator\": { \"rows\": \"preview\", },\n}\n",
     )
     .expect("a file");
     let start = |cx: &mut VisualTestContext| {
@@ -1263,6 +1263,7 @@ fn an_avatar_is_asked_for_once_through_its_own_account(cx: &mut TestAppContext) 
                 face: Face {
                     avatar: Some(avatar),
                     seed: 3,
+                    ..Face::default()
                 },
             };
             model.spaces = std::iter::once(space.clone()).collect();
@@ -1348,6 +1349,7 @@ fn a_frame_names_all_the_avatars_it_lacks(cx: &mut TestAppContext) {
                     face: Face {
                         avatar: Some(AvatarKey(*n)),
                         seed: 3,
+                        ..Face::default()
                     },
                 });
                 model.spaces = tabs.clone().collect();
@@ -1421,6 +1423,7 @@ fn the_avatar_drawn_longest_ago_is_dropped(cx: &mut TestAppContext) {
                 face: Face {
                     avatar: Some(shown),
                     seed: 3,
+                    ..Face::default()
                 },
             };
             model.spaces = std::iter::once(space.clone()).collect();
@@ -1726,7 +1729,7 @@ fn on_screen_is_in_reading_order(cx: &mut TestAppContext) {
     assert!(top(newest) < top(right));
 }
 
-/// `appearance.mode` chooses the theme over the system's, when the window
+/// `appearance.colours.mode` chooses the theme over the system's, when the window
 /// opens and again after a settings write.
 #[gpui::test]
 fn the_appearance_setting_chooses_the_theme(cx: &mut TestAppContext) {

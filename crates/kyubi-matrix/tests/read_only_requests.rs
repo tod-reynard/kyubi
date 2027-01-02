@@ -495,6 +495,7 @@ fn deed(command: &Command) -> Option<Deed> {
             | PreviewCommand::Close { .. },
         )
         | Command::CollectNetworkMap { .. }
+        | Command::LeaveNetworkMap
         | Command::WatchNetworkPulses { .. }
         | Command::SyncNetworkMembers { .. }
         | Command::LoadAvatars { .. }
@@ -547,6 +548,8 @@ fn deed(command: &Command) -> Option<Deed> {
         // no gate, and has to be driven here.
         | Command::StartServices { .. }
         | Command::StopServices { .. }
+        // It asks the account's own Tor helper.
+        | Command::TorCircuits { .. }
         // What it changes stays on this machine.
         | Command::PrepareAttachment { .. }
         | Command::DiscardAttachment { .. }
@@ -557,7 +560,10 @@ fn deed(command: &Command) -> Option<Deed> {
         | Command::TypeRoomSettings { .. }
         | Command::ReloadRoomSettings
         | Command::Identities(
-            IdentityCommand::Settle { .. } | IdentityCommand::NoteOwn { .. },
+            IdentityCommand::Settle { .. }
+            | IdentityCommand::Block { .. }
+            | IdentityCommand::BlockPerson { .. }
+            | IdentityCommand::NoteOwn { .. },
         )
         | Command::PutOutSeen(_)
         | Command::DeletionsSeen(_)
@@ -1712,7 +1718,7 @@ async fn reads(rig: &mut Rig, room: &'static str, way: Way) -> Vec<Got> {
 }
 
 /// D350: "A typing notice is not sent, and a read receipt goes out private
-/// whatever `privacy.receipts.send` says". Each way to read or type is
+/// whatever `privacy.activity.read_receipts` says". Each way to read or type is
 /// driven in [`QUIET`], which `value` makes read-only or which nobody can
 /// tell of, and in [`OPEN`].
 async fn reads_in_silence(name: &str, value: Option<Value>) {

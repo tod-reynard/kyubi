@@ -170,7 +170,8 @@ pub(crate) fn tree(snapshot: &Snapshot) -> Node {
             .attr("going", question.going.to_string())
             .attr("reason", format!("{} chars", question.reason_chars))
             .attr_opt("level", question.level.map(|level| level.to_string()))
-            .attr_opt("space-rooms", question.space_rooms.map(|on| on.to_string()));
+            .attr_opt("space-rooms", question.space_rooms.map(|on| on.to_string()))
+            .attr_opt("delete-past", question.delete_past.clone());
         for person in &question.people {
             node = node.child(
                 Node::new("listitem", person.user.clone())
@@ -654,6 +655,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             error,
             rows,
             text_edit,
+            folded,
         } => {
             let mut scopes = Node::new("tablist", "scopes");
             for target in targets {
@@ -687,6 +689,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .flag("refused", edit.refused)
                         .attr("notes", edit.notes.to_string()),
                 );
+            }
+            for area in folded {
+                panel = panel.child(Node::new("folded", area.clone()));
             }
             let mut grid = Node::new("grid", "settings");
             for row in rows {
@@ -1121,6 +1126,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             other_fields,
             fields_open,
             devices,
+            blocked,
+            block_button,
             devices_followed,
             devices_asked,
             names_through,
@@ -1153,6 +1160,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr_opt("time", time.clone())
                 .attr("other_fields", other_fields.to_string())
                 .flag("fields_open", *fields_open)
+                .attr_opt("blocked", blocked.map(|blocked| blocked.to_string()))
+                .attr_opt("block_button", block_button.clone())
                 .flag("devices_followed", *devices_followed)
                 .attr_opt("devices_asked", devices_asked.clone())
                 .attr_opt("names_through", names_through.clone())
@@ -1207,7 +1216,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             if let Some(ask) = block {
                 panel = panel.child(
                     Node::new("alertdialog", ask.text.clone())
-                        .attr("device", ask.device.clone())
+                        .attr_opt("device", ask.device.clone())
                         .attr("act", ask.act.clone())
                         .attr("all", ask.all.join(" "))
                         .attr("others", ask.others.join(" ")),
@@ -1315,11 +1324,24 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             deed,
             reconnecting,
             left_stopped,
+            circuit,
         } => {
             let panel = panel
                 .attr_opt("selected", selected.clone())
                 .flag("reconnecting", *reconnecting)
                 .flag("left_stopped", *left_stopped);
+            let panel = match circuit {
+                None => panel,
+                Some(circuit) => {
+                    let mut list = Node::new("list", "tor circuits")
+                        .attr("says", circuit.says.clone())
+                        .flag("addresses", circuit.addresses);
+                    for stops in &circuit.circuits {
+                        list = list.child(Node::new("listitem", stops.join(" ")));
+                    }
+                    panel.child(list)
+                }
+            };
             let panel = match connection {
                 None => panel,
                 Some(form) => panel.child(
@@ -2264,10 +2286,15 @@ fn rooms_node(question: &RoomsSnapshot) -> Node {
 
 /// What a panel's room says of changed identities.
 fn identity_node(identity: &IdentitySnapshot) -> Node {
-    Node::new("status", String::new())
+    let node = Node::new("status", String::new())
         .attr("identity_changed", identity.change.clone())
         .attr("people", identity.people.to_string())
         .flag("holds", identity.holds)
+        .attr("blockable", identity.blockable.to_string());
+    match &identity.asks {
+        Some(asks) => node.child(Node::new("alertdialog", asks.clone())),
+        None => node,
+    }
 }
 
 /// What holds back the sends of a panel's room.

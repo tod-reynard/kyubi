@@ -7,7 +7,7 @@
 //!
 //! The typefaces are Source Sans 3 and Source Code Pro, unmodified from
 //! their upstream releases (OFL-1.1; docs/dependencies.md, Bundled fonts),
-//! and the four emoji faces `appearance.emoji` may choose (D133, D212):
+//! and the four emoji faces `appearance.icons.emoji` may choose (D133, D212):
 //! Twemoji (CC-BY-4.0) and Noto (OFL-1.1), built as COLRv0 fonts from their
 //! projects' SVGs by `scripts/build-twemoji-font.sh` and
 //! `scripts/build-noto-font.sh`, and OpenMoji's (CC-BY-SA-4.0) and
@@ -202,6 +202,14 @@ icons! {
     Late => "lucide/history",
     /// A gear: the settings.
     Settings => "lucide/settings",
+    /// A sun: the light look.
+    Sun => "lucide/sun",
+    /// A moon: the dark look.
+    Moon => "lucide/moon",
+    /// A disc half filled: high contrast.
+    Contrast => "lucide/contrast",
+    /// A pipette: point at a colour.
+    Pipette => "lucide/pipette",
     /// A check mark: a ticked box.
     Check => "lucide/check",
     /// An arrow that turns back: put a setting back.
@@ -338,19 +346,19 @@ const COMPONENT_ICONS: [(&str, Icon); 4] = [
 /// The stroke Lucide's files are drawn with, on their grid of 24 units.
 const LUCIDE_STROKE: &str = "stroke-width=\"2\"";
 
-/// The stroke kyubi draws them with unless `appearance.icon_stroke` says
+/// The stroke kyubi draws them with unless `appearance.icons.stroke` says
 /// otherwise, in percent of Lucide's (D600, D601): Lucide's own. The
 /// setting's default, which a test compares.
 const DEFAULT_STROKE: u32 = 100;
 
 thread_local! {
-    /// `appearance.icon_stroke`, in percent, as last recorded. Icons are
+    /// `appearance.icons.stroke`, in percent, as last recorded. Icons are
     /// drawn in many places that have no window at hand, so one value serves
     /// them all, on the one thread that draws.
     static ICON_STROKE: Cell<u32> = const { Cell::new(DEFAULT_STROKE) };
 }
 
-/// Records `appearance.icon_stroke`, which the next frame draws with.
+/// Records `appearance.icons.stroke`, which the next frame draws with.
 pub(crate) fn set_icon_stroke(stroke: IconStroke) {
     ICON_STROKE.set(stroke.get());
 }

@@ -8,11 +8,12 @@ OS accessibility settings by default (with explicit opt-outs). Written
 on **2026-12-28** from the research in
 [2026-12-28-native-platform-design.md](../research/2026-12-28-native-platform-design.md).
 
-Everything in this document is **proposed**: no code depends on it yet,
-no accepted `D`-record in
-[architecture.md](../architecture.md#decision-records) is amended, and
-its candidate questions wait for promotion to
-[open-questions.md](../open-questions.md). It builds on
+**Being built since 2027-01-01**, in the phases of section 5, with the
+recommended answers of section 6 as defaults that can be changed. Phase
+1 is D1220 and phase 2 is D1221 and D1222 in
+[architecture.md](../architecture.md#decision-records); where they
+differ from this document, they win. The rest is **proposed**, and no
+code depends on it yet. It builds on
 [runtime-theming.md](runtime-theming.md), D880–D889, D1000–D1008, D25,
 D137, D170, D200, D400–D401, and D885.
 
@@ -112,8 +113,8 @@ extends = "adwaita"
 ```
 
 Users who sync one config across Windows, macOS, and Linux get native
-appearance everywhere with `appearance.theme = "system"`. Users who want
-GNOME Adwaita on Windows or Windows Fluent on Linux simply pick
+appearance everywhere with `appearance.colours.theme = "system"`. Users
+who want GNOME Adwaita on Windows or Windows Fluent on Linux simply pick
 `adwaita` or `fluent` directly. Third-party theme authors gain per-OS
 tuning for free.
 
@@ -146,7 +147,7 @@ tiling (Arke, Windows Terminal, Ghostty, GNOME Builder, Konsole):
    a split opens, the global window bar and per-group tab bars appear
    cleanly without losing drag space or controls.
 2. **Quiet default status bar on consumer platform themes:** Platform
-   themes default `appearance.status_bar.shown = false` (still
+   themes default `interface.status_bar.shown = false` (still
    auto-surfacing transiently for errors, refusals, or hint-mode keys as
    `StatusBar` already documents), while `kyubi` (Suzuri) and
    keyboard-centric themes keep it always on.
@@ -243,7 +244,7 @@ on_accent = "system(on-highlight, #ffffff)"
 border = "system(text, #000000)"
 ```
 
-3. **User-level override setting (`appearance.system_colours`):**
+3. **User-level override setting (`appearance.colours.system`):**
    Replaces `appearance.window.system_accent` outright (no legacy alias
    needed pre-alpha):
    - `theme` (**default**): resolve `system(...)` keywords as written by
@@ -363,7 +364,7 @@ New `[shape]` settings (all optional in themes, with Suzuri defaults):
   - `breeze`: `5 px` top corners, Breeze frame + subtle accent bar.
 - **`appearance.shape.tab_close_side`:** `auto` (`left` for `macos` tab
   style, `right` otherwise) | `left` | `right`.
-- **`appearance.focus_border` and theme scrim rendering:**
+- **`interface.panels.focus_mark` and theme scrim rendering:**
   - Keep **`dim`** as the user preference ("dim unfocused splits") and
     render it through a theme colour token (**`dim_scrim`**, defaulting
     to translucent black instead of `surface.opacity(0.35)`'s white wash
@@ -448,18 +449,18 @@ New `[chrome]` theme part and `appearance.window.*` settings:
 ### 3.7 Accessibility defaults and opt-outs
 
 Group OS accessibility overrides under `appearance.accessibility`
-(alongside `appearance.contrast` as the top-level contrast switch),
-replacing any separate transparency/effect override flags outright with
-one consistent **`system | on | off`** tri-state pattern wherever the OS
-has a preference (no legacy aliases needed pre-alpha):
+(alongside `appearance.colours.contrast` as the top-level contrast
+switch), replacing any separate transparency/effect override flags
+outright with one consistent **`system | on | off`** tri-state pattern
+wherever the OS has a preference (no legacy aliases needed pre-alpha):
 
 | Setting | Values | Default | OS source respected by `system` | Opt-out behaviour |
 |---|---|---|---|---|
-| `appearance.contrast` | `system` \| `normal` \| `high` | `system` | Windows `SPI_GETHIGHCONTRAST`, macOS `Increase Contrast`, Linux portal `contrast` + GNOME `a11y.high-contrast` | `normal` opts out of OS high contrast |
+| `appearance.colours.contrast` | `system` \| `normal` \| `high` | `system` | Windows `SPI_GETHIGHCONTRAST`, macOS `Increase Contrast`, Linux portal `contrast` + GNOME `a11y.high-contrast` | `normal` opts out of OS high contrast |
 | `appearance.accessibility.contrast_theme_colours` | `system` \| `off` | `system` | Windows 8 live `GetSysColor` / `UIElementColor` Contrast Theme colours (verbatim preservation over WCAG shift, while still protecting D885 security marks) | `off` uses Kyubi's own high-contrast scheme instead |
 | `appearance.accessibility.reduce_transparency` | `system` \| `on` \| `off` | `system` | Windows `AdvancedEffectsEnabled`, macOS `Reduce Transparency` | `off` draws requested material even when OS transparency is off (note: Windows DWM still flattens Mica natively) |
 | `appearance.accessibility.reduce_motion` | `system` \| `on` \| `off` | `system` | Windows `SPI_GETCLIENTAREAANIMATION`, macOS `Reduce Motion`, Linux portal `reduced-motion` + GNOME `enable-animations` + KDE `AnimationDurationFactor`. **Drives `cx.set_reduce_motion(...)` live**, fixing the current production bug in `wheel.rs` and pausing GPUI animated images/SVGs! | `off` allows smooth scrolling / motion even when OS reduce-motion is on |
-| `appearance.accessibility.follow_text_scale` | `true` \| `false` | `true` | Windows `UISettings.TextScaleFactor` (100–225%), Linux `text-scaling-factor` (portal + GPUI Wayland), multiplied with `appearance.zoom` and clamped in `kyubi-core` | `false` uses `appearance.zoom` alone |
+| `appearance.accessibility.follow_text_scale` | `true` \| `false` | `true` | Windows `UISettings.TextScaleFactor` (100–225%), Linux `text-scaling-factor` (portal + GPUI Wayland), multiplied with `appearance.size.zoom` and clamped in `kyubi-core` | `false` uses `appearance.size.zoom` alone |
 | `appearance.accessibility.scrollbars` | `system` \| `overlay` \| `always` | `system` | Windows `AutoHideScrollBars`, macOS `NSScroller.preferredScrollerStyle`, GNOME `overlay-scrolling`, KDE `always` | `always` or `overlay` forces one style |
 | `appearance.accessibility.differentiate_without_color` | `system` \| `on` \| `off` | `system` | macOS `Differentiate Without Color` (adds explicit shape/icon cues on unread/status indicators alongside D885 security marks) | `off` keeps default cues |
 
@@ -632,7 +633,7 @@ per D71, audited per D89, checked on Linux/Windows/macOS CI):
 - **Phase 2 — Theme schema, `ColourSpec`, `[platform.*]`, and explicit
   materials.** Extend `Colour` to `ColourSpec` (alpha literals +
   `system(<role>, <fallback>)` + `alpha()`/`mix()`); replace
-  `appearance.window.system_accent` with `appearance.system_colours`;
+  `appearance.window.system_accent` with `appearance.colours.system`;
   add `[platform.<target>]` tables and Verus-verified lookup; replace
   `WindowEffect` with explicit material names (`mica`, `mica-alt`,
   `acrylic`, `vibrancy`, `liquid-glass`, `blur`, `clear`, `solid`) with

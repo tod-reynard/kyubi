@@ -119,6 +119,7 @@ mod buttons;
 mod change_words;
 mod changes;
 mod chrome;
+mod cleaning;
 mod command_line;
 mod command_table;
 pub use command_line::CommandSnap;
@@ -330,11 +331,14 @@ mod reading;
 mod removal_tests;
 mod reply_bell;
 pub(crate) use reply_bell::NOTIFY_ON_REPLY;
+mod send_key;
+pub(crate) use send_key::SEND_KEY;
 mod reporting;
 mod requests;
 mod require_tor;
 mod reroute;
 mod resend_state;
+mod rich_paste;
 mod rich_rows;
 mod room_commands;
 pub use room_commands::RoomsSnap;
@@ -392,6 +396,7 @@ mod sidebar_tests;
 mod sight;
 mod slash;
 mod slide;
+mod slider;
 mod source;
 mod source_redacted;
 mod space_browser;
@@ -446,6 +451,9 @@ mod timeline_list;
 mod timeline_view;
 mod to_bot;
 mod topic;
+mod tor_circuit;
+#[cfg(test)]
+mod tor_circuit_tests;
 mod trust_mark;
 mod typed_in;
 mod typing;
@@ -553,6 +561,7 @@ use status::{Serial, StatusLine};
 pub use text_dialog::actions as message_text_actions;
 pub use threads::actions as thread_select_actions;
 pub use topic::actions as topic_actions;
+pub use tor_circuit::CircuitSnap;
 pub use unsent::actions as unsent_actions;
 pub use user_files::actions as user_files_actions;
 pub use verification::actions as verification_actions;
@@ -705,13 +714,16 @@ pub struct Workspace {
     /// What was wrong with the themes the settings name when the colours were
     /// last applied, so that it is said once.
     theme_faults: Vec<crate::theme::library::Fault>,
-    /// `appearance.focus_mark` (D117), as of the last read.
+    /// `interface.panels.focus_mark` (D117), as of the last read.
     focus_mark: kyubi_settings::groups::FocusMark,
-    /// The colour of counts without a mention (`appearance.unread_counts`,
+    /// The colour of counts without a mention (`appearance.colours.unread_counts`,
     /// D1146).
     unread_counts: kyubi_settings::groups::UnreadCounts,
-    /// How wide pages in panels get (`appearance.page_width`, D1260).
+    /// How wide pages in panels get (`interface.panels.page_width`, D1260).
     page_width: crate::theme::PageWidth,
+    /// The longest a picture in a message is drawn on either side, in design
+    /// pixels (`messages.media.picture_size`, D1207).
+    picture_size: f32,
     /// Whether a count with a mention among it says so by more than its
     /// colour (D1220).
     without_colour: bool,
@@ -719,7 +731,7 @@ pub struct Workspace {
     behind: crate::theme::behind::BehindWindow,
     /// The fonts of a theme that the settings name (D1006).
     brought_fonts: Vec<crate::theme::fonts::Brought>,
-    /// `appearance.zoom` (D170), as of the last read.
+    /// `appearance.size.zoom` (D170), as of the last read.
     zoom: kyubi_settings::groups::Zoom,
     /// What everything is drawn at, in percent: the zoom and the system's
     /// text size together (D1220).
@@ -736,6 +748,10 @@ pub struct Workspace {
     notice: Option<StatusLine>,
     /// What the last screen-capture call put in [`Self::notice`].
     capture_said: Option<CaptureSaid>,
+    /// Whether the copy and the paste being made are of plain text (D1330,
+    /// D1331).
+    plain_copy: bool,
+    plain_paste: bool,
     /// The time the message on screen has left (D420).
     message_clock: status_bar::MessageClock,
     /// `appearance.status_bar` (D420), as of the last read.
@@ -768,6 +784,8 @@ pub struct Workspace {
     motions: std::rc::Rc<motions::Motions>,
     /// Each settings editor panel's state, by `PanelId`.
     editors: HashMap<u64, EditorState>,
+    /// The areas folded in their lists of sections (D1192).
+    settings_folds: settings_editor::Folds,
     /// What the navigator browses.
     nav: NavState,
     /// Its folds, its filter field and its scroll (`navigator.rs`).
@@ -847,7 +865,7 @@ pub struct Workspace {
     /// Logins in flight, for the idle signal.
     pending_logins: usize,
     /// The accounts the status line said were disconnected or not started
-    /// because of `network.require_tor`.
+    /// because of `network.tor.required`.
     tor_told: HashSet<kyubi_matrix::storage::AcctId>,
     /// Recoveries in flight (`account_manager::Recover`), for the idle
     /// signal.
@@ -1119,6 +1137,7 @@ impl Workspace {
                 this.leave_room();
             }
             this.window_activity(window, cx);
+            this.circuits_window(cx);
             this.see_focused_put_out(window, cx);
         });
         // What had the keys is gone, such as a panel that a press still
@@ -1199,6 +1218,7 @@ impl Workspace {
             focus_mark: kyubi_settings::groups::FocusMark::default(),
             unread_counts: kyubi_settings::groups::UnreadCounts::default(),
             page_width: crate::theme::PageWidth::default(),
+            picture_size: previews::MOST,
             without_colour: false,
             behind: crate::theme::behind::BehindWindow::default(),
             brought_fonts: Vec::new(),
@@ -1207,6 +1227,8 @@ impl Workspace {
             status,
             notice: None,
             capture_said: None,
+            plain_copy: false,
+            plain_paste: false,
             edge_press: std::rc::Rc::default(),
             message_clock: status_bar::MessageClock::default(),
             status_bar: kyubi_settings::groups::StatusBar::default(),
@@ -1222,6 +1244,7 @@ impl Workspace {
             settings_contexts: HashMap::new(),
             next_context: FIRST_INTERNED_CONTEXT,
             editors: HashMap::new(),
+            settings_folds: settings_editor::Folds::default(),
             nav: NavState {
                 account: 0,
                 tab: Tab::Outside,
@@ -1551,39 +1574,31 @@ impl Workspace {
             let draft = &self.theme_editor.draft;
             Wanted::with_theme(self.window_profile(), draft, cx)
         };
-        let (identity, status_bar) = {
-            let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
-                settings
-                    .0
-                    .stack(&kyubi_settings::store::Context::Window {
-                        profile: self.window_profile(),
-                    })
-                    .ok()
-            });
-            (
-                stack
-                    .as_ref()
-                    .and_then(|stack| {
-                        stack
-                            .group::<kyubi_settings::groups::IdentityColours>()
-                            .ok()
-                    })
-                    .unwrap_or_default(),
-                stack
-                    .as_ref()
-                    .and_then(|stack| stack.group::<kyubi_settings::groups::StatusBar>().ok())
-                    .unwrap_or_default(),
-            )
-        };
-        self.identity_colours = identity;
-        self.status_bar = status_bar;
-        let setting = &wanted.appearance;
-        self.focus_mark = setting.focus_mark;
-        self.unread_counts = setting.unread_counts;
-        self.page_width = crate::theme::PageWidth(setting.page_width.get());
-        crate::emoji::set_style(setting.emoji);
-        crate::assets::set_icon_stroke(setting.icon_stroke);
-        self.zoom = setting.zoom;
+        self.identity_colours = wanted.identity_colours.clone();
+        let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
+            settings
+                .0
+                .stack(&kyubi_settings::store::Context::Window {
+                    profile: self.window_profile(),
+                })
+                .ok()
+        });
+        let stack = stack.as_ref();
+        self.status_bar = stack
+            .and_then(|stack| stack.group().ok())
+            .unwrap_or_default();
+        let media: kyubi_settings::groups::MessageMedia = stack
+            .and_then(|stack| stack.group().ok())
+            .unwrap_or_default();
+        let pictures = f32::from(u16::try_from(media.picture_size.get()).unwrap_or(u16::MAX));
+        let resized = (self.picture_size - pictures).abs() > f32::EPSILON;
+        self.picture_size = pictures;
+        self.focus_mark = wanted.panels.focus_mark;
+        self.unread_counts = wanted.appearance.unread_counts;
+        self.page_width = crate::theme::PageWidth(wanted.panels.page_width.get());
+        crate::emoji::set_style(wanted.icons.emoji);
+        crate::assets::set_icon_stroke(wanted.icons.stroke);
+        self.zoom = wanted.size.zoom;
         self.without_colour = wanted.tells_without_colour(cx);
         wanted.tell_gpui(cx);
         let size = wanted.drawn_size(cx);
@@ -1619,7 +1634,7 @@ impl Workspace {
         self.tell_theme_faults(faults);
         self.which_key
             .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));
-        if self.drawn_size != size || reshaped {
+        if self.drawn_size != size || reshaped || resized {
             self.drawn_size = size;
             // The lists keep each row's height, and every height changed.
             self.lists.remeasure();
@@ -2035,7 +2050,7 @@ impl Workspace {
             let _stopped = model.handle.command(Command::LookAtReactionUses);
         }
         // A setting may change what the rows show
-        // (`timeline.unsupported_events`).
+        // (`messages.timeline.unsupported_events`).
         for index in 0..self.accounts.len() {
             self.rows_shown_changed(index, cx);
         }
@@ -2065,13 +2080,13 @@ impl Workspace {
                 })
                 .and_then(|stack| {
                     Ok((
-                        stack.group::<kyubi_settings::groups::Accounts>()?,
+                        stack.group::<kyubi_settings::groups::AccountNames>()?,
                         stack.group::<kyubi_settings::groups::Navigator>(),
                     ))
                 });
             match read {
-                Ok((markers, list)) => {
-                    account.marker = Marker::new(&markers);
+                Ok((names, list)) => {
+                    account.marker = Marker::new(&names);
                     // How the navigator lists the account's rooms (D175); it
                     // keeps its last look too.
                     match list {
@@ -2092,7 +2107,7 @@ impl Workspace {
                 "The navigator's order and rows could not be read from the settings",
             ));
         }
-        // What reading `key_pool.enabled` gave for each profile with an
+        // What reading `security.key_pool.enabled` gave for each profile with an
         // account here goes to the key pool (D46), which asks the core's
         // `pool_enabled` (KS-34); turning it off drops the pooled results
         // at once. Every profile's read goes in one call, so that the
@@ -2117,7 +2132,7 @@ impl Workspace {
                 } else {
                     reads.push((profile, EnabledRead::Failed));
                     self.status = Some(StatusLine::failed(
-                        "key_pool.enabled could not be read from the settings",
+                        "security.key_pool.enabled could not be read from the settings",
                     ));
                 }
             }
@@ -2867,6 +2882,7 @@ impl Workspace {
                         .and_then(|editor| editor.field_handle(cx))
                 })
                 .or_else(|| self.theme_field_handle(panel, cx))
+                .or_else(|| self.map_field_handle(panel, cx))
                 .or_else(|| self.edits.keys_in_reason(panel.raw(), cx))
                 .or_else(|| self.several_field(panel, cx))
         };
@@ -2988,6 +3004,7 @@ impl Workspace {
             || self.deleting.question(panel).is_some()
             || self.knocking.question(panel).is_some()
             || self.share_history.question(panel).is_some()
+            || self.identity_asking(panel)
     }
 
     /// Runs one core edit, as [`Self::edited`] does.
@@ -3023,7 +3040,7 @@ impl Workspace {
                     self.on_network_map_opened(cx);
                 } else {
                     if nm_was_open && !self.network_map_is_open() {
-                        self.cancel_network_member_sync();
+                        self.network_map_closed();
                     }
                     self.sync_network_pulse_watch(cx);
                 }
@@ -3043,7 +3060,7 @@ impl Workspace {
     }
 
     fn focus_move(&mut self, dir: Direction, window: &mut Window, cx: &mut Context<'_, Self>) {
-        // `keyboard.focus_enters_docks` defaults to true; settings come later.
+        // `controls.keyboard.focus_enters_docks` defaults to true; settings come later.
         let was = self.focus_was();
         let moved = self.layout.focus_move(dir, true);
         if moved.is_some() {
@@ -3930,11 +3947,7 @@ impl Workspace {
                 }
                 PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
                 PanelKind::View(ViewKind::ThemeEditor) => self.theme_key_context(),
-                PanelKind::View(ViewKind::NetworkMap)
-                    if self.network_map.choosing_account.is_some() =>
-                {
-                    "NetworkMap choosing"
-                }
+                PanelKind::View(ViewKind::NetworkMap) => self.network_map_key_context(),
                 // Its question alone takes keys.
                 PanelKind::View(ViewKind::Notifications) if self.inbox.asking.is_some() => {
                     "MarkingAllRead"
@@ -3981,6 +3994,9 @@ impl Workspace {
                     ],
                     panel.raw(),
                 ),
+                PanelKind::Timeline(..) if self.identity_asking(panel.raw()) => {
+                    "Timeline dialog_open identity_blocking"
+                }
                 PanelKind::Timeline(..) if self.dialog_open(panel.raw()) => "Timeline dialog_open",
                 PanelKind::Timeline(..) if self.topics.is_open(panel.raw()) => {
                     "Timeline topic_open"
@@ -4021,6 +4037,9 @@ impl Workspace {
                     ],
                     panel.raw(),
                 ),
+                PanelKind::Thread(..) if self.identity_asking(panel.raw()) => {
+                    "ThreadPanel dialog_open identity_blocking"
+                }
                 PanelKind::Thread(..) if self.buttons.forms.contains_key(&panel.raw()) => {
                     "ThreadPanel dialog_open"
                 }
@@ -4187,7 +4206,8 @@ impl Workspace {
                 // Before the composer's own paste, which knows only text.
                 .capture_action(cx.listener(move |this, _: &Paste, w, cx| {
                     if this.has_a_composers_keys(panel, w, cx)
-                        && this.paste_attachment(panel, w, cx)
+                        && (this.paste_attachment(panel, w, cx)
+                            || this.paste_formatted(panel, w, cx))
                     {
                         cx.stop_propagation();
                     }
@@ -4758,7 +4778,7 @@ struct DrawnRows<'a> {
     /// The frozen modules, whose renderers draw the rows the core timeline
     /// does not.
     modules: &'a Modules,
-    /// The resolved `timeline.unsupported_events`.
+    /// The resolved `messages.timeline.unsupported_events`.
     setting: UnsupportedEvents,
     /// Each row's place among the rows drawn, and how many are drawn.
     positions: &'a (Vec<Option<usize>>, usize),
@@ -4826,8 +4846,10 @@ impl Render for Workspace {
         self.reconcile_link_panel();
         self.reconcile_sound();
         self.reconcile_navigator(window, cx);
+        self.reconcile_circuits(cx);
         self.follow_open_room(None, cx);
         self.reconcile_composers(window, cx);
+        self.reconcile_identity_asks(window, cx);
         self.reconcile_new_tabs(window, cx);
         self.reconcile_lists(cx);
         let live: Vec<u64> = self.layout.panels().iter().map(PanelId::raw).collect();
@@ -5017,7 +5039,10 @@ impl Render for Workspace {
                 w.toggle_fullscreen();
             }))
             .on_action(cx.listener(|this, _: &composer::Paste, w, cx| {
-                this.paste_into_composer(w, cx);
+                this.paste_into_composer(false, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &composer::PastePlain, w, cx| {
+                this.paste_plain(w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::SwapNext, w, cx| {
                 let g = this.layout.focus();
@@ -5347,6 +5372,15 @@ impl Render for Workspace {
                     this.editor_action(action, w, cx);
                 }),
             )
+            .on_action(cx.listener(|this, _: &settings_editor::FoldArea, w, cx| {
+                this.editor_action(EditorAction::FoldArea, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &settings_editor::FoldAreas, w, cx| {
+                this.editor_action(EditorAction::FoldAreas, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &settings_editor::ToggleArea, w, cx| {
+                this.editor_action(EditorAction::ToggleArea(a.area.clone()), w, cx);
+            }))
             .on_action(cx.listener(|this, a: &settings_editor::Set, w, cx| {
                 let action = EditorAction::Set {
                     key: a.key.clone(),
@@ -5869,6 +5903,21 @@ impl Render for Workspace {
                     this.accept_identity(cx);
                 },
             ))
+            .on_action(
+                cx.listener(|this, _: &identity_notice::actions::BlockIdentity, w, cx| {
+                    this.ask_to_block_identity(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &identity_notice::actions::ConfirmBlock, w, cx| {
+                    this.block_identity(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &identity_notice::actions::CancelBlock, w, cx| {
+                    this.drop_identity_ask(w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &accounts::Quote, w, cx| {
                 this.row_action(Act::Quote, w, cx);
             }))
@@ -5919,6 +5968,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &accounts::CopyText, w, cx| {
                 this.copy_text(w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &accounts::CopyPlain, w, cx| {
+                this.copy_plain(a.message, w, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::SelectText, w, cx| {
                 this.open_message_text(w, cx);
@@ -6463,6 +6515,11 @@ impl Render for Workspace {
                     this.ask_to_block(a.device, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &person::actions::BlockPerson, _, cx| {
+                    this.ask_to_block_all(cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &person::actions::BlockHere, _, cx| {
                 this.answer_block(device_blocks::BlockAnswer::Here, cx);
             }))
@@ -6857,6 +6914,16 @@ impl Render for Workspace {
                     this.reconnect(a.account, false, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, a: &account_page::actions::TorCircuit, w, cx| {
+                    this.open_circuit(a.account, w, cx);
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &account_page::actions::ToggleCircuitAddresses, _, cx| {
+                    this.toggle_circuit_addresses(cx);
+                },
+            ))
             .on_action(
                 cx.listener(|this, a: &account_page::actions::ConnectAsBefore, _, cx| {
                     this.reconnect(a.account, true, cx);
@@ -7271,10 +7338,10 @@ struct AccountStart {
 /// Applies an account's events to its mirror, at `index`, until the actor's
 /// channel closes or the workspace is gone.
 /// What the status line says when accounts were not started because
-/// `network.require_tor` is on (NP-4). It names no account, so it is right
+/// `network.tor.required` is on (NP-4). It names no account, so it is right
 /// for one and for several.
 const TOR_REQUIRED: &str =
-    "Not started: network.require_tor is on, and accounts that do not use Tor may not connect";
+    "Not started: network.tor.required is on, and accounts that do not use Tor may not connect";
 
 /// What it says when an account was not started because one of its databases
 /// is gone beside a copy of it, or may not be on the disk yet (Q920).

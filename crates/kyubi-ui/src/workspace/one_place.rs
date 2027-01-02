@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `tabs.keep_previews` (D960): whether using a preview makes it a tab
+//! `interface.tabs.keep_previews` (D960): whether using a preview makes it a tab
 //! (D99), or only asking for one does. With the second, whatever opens a
 //! room without asking for a tab opens it as the preview, and what was not
 //! finished in a panel that makes way for another waits for the next panel
@@ -67,9 +67,9 @@ impl Workspace {
 
     /// The user did something in the panel numbered `raw`, such as writing
     /// in it: a preview becomes an ordinary tab by that (D99), unless
-    /// `tabs.keep_previews` says that only asking makes one. A thread that is
+    /// `interface.tabs.keep_previews` says that only asking makes one. A thread that is
     /// used still makes way for the room's next one, whose tab is the same
-    /// (`threads.tab_replaces`).
+    /// (`messages.threads.tab_replaces`).
     pub(super) fn keep_used(&mut self, raw: u64, cx: &mut Context<'_, Self>) {
         let preview = self.panel_numbered(raw);
         let preview = preview.is_some_and(|p| self.layout.is_preview(p));
@@ -216,7 +216,7 @@ impl Workspace {
     }
 
     /// Where a thread of `account` goes beside its room: a tab of the room's
-    /// own group with `threads.open_in = "tab"`.
+    /// own group with `messages.threads.open_in = "tab"`.
     pub(super) fn thread_place(&self, account: usize, cx: &App) -> SidePlace {
         if self.threads_open_in_tab(account, cx) {
             SidePlace::OwnGroup

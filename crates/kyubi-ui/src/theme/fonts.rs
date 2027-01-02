@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The interface's font and the font of code, as `appearance.fonts` or the
-//! theme has them (D888). Both are families that Kyubi brings or the system
+//! The fonts of the interface, of messages and of code, as
+//! `appearance.fonts` or the theme has them (D888). Messages have the
+//! interface's until one is named for them (D1212). All are families that Kyubi brings or the system
 //! has, or a font that a theme brings ([`super::brought`], D1006). Matrix
 //! identifiers, addresses, keys and times are drawn in the font of code
 //! (D1009).
@@ -19,7 +20,7 @@ use std::cell::RefCell;
 use gpui::{App, SharedString};
 use kyubi_core::system_looks::{Desktop, first_there};
 use kyubi_core::theme_fonts::{FontPlaces, FontSource, which_font};
-use kyubi_settings::groups::AppearanceFonts;
+use kyubi_settings::groups::{AppearanceFonts, FontName};
 use kyubi_settings::shape::Choice;
 use kyubi_settings::theme::ThemeFont;
 
@@ -39,21 +40,31 @@ const MAC_INTERFACE: &str = ".SystemUIFont";
 const THEME_FONT: &str = "Kyubi theme font ";
 
 thread_local! {
-    /// The interface's family and that of code.
-    static FONTS: RefCell<[SharedString; 2]> =
-        const { RefCell::new([SharedString::new_static(SANS), SharedString::new_static(MONO)]) };
+    /// The families of the interface, of messages and of code.
+    static FONTS: RefCell<[SharedString; 3]> = const {
+        RefCell::new([
+            SharedString::new_static(SANS),
+            SharedString::new_static(SANS),
+            SharedString::new_static(MONO),
+        ])
+    };
     /// The families the system has, once somebody asked.
     static INSTALLED: RefCell<Vec<SharedString>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The family of everything that is not code or an identifier.
+/// The family of everything that is no message, code or identifier.
 pub(crate) fn interface() -> SharedString {
-    FONTS.with_borrow(|[interface, _]| interface.clone())
+    FONTS.with_borrow(|[interface, ..]| interface.clone())
+}
+
+/// The family of messages and of the field they are written in.
+pub(crate) fn messages() -> SharedString {
+    FONTS.with_borrow(|[_, messages, _]| messages.clone())
 }
 
 /// The family of the code in messages and of text files.
 pub(crate) fn code() -> SharedString {
-    FONTS.with_borrow(|[_, code]| code.clone())
+    FONTS.with_borrow(|[.., code]| code.clone())
 }
 
 /// What drawing in other fonts takes.
@@ -83,10 +94,10 @@ pub(crate) struct Brought {
 }
 
 /// Draws in the families `wanted` names from now on. `brings` has the font a
-/// theme brings for each of the two, with the theme's name.
+/// theme brings for each of them, with the theme's name.
 pub(crate) fn set(
     wanted: &AppearanceFonts,
-    brings: &[Option<(String, ThemeFont)>; 2],
+    brings: &[Option<(String, ThemeFont)>; 3],
     cx: &App,
 ) -> Set {
     let mut set = Set::default();
@@ -125,11 +136,15 @@ pub(crate) fn set(
         }
         own
     };
-    let [for_interface, for_code] = brings.each_ref().map(Option::as_ref);
-    let families = [
-        find(wanted.interface.as_str(), SANS, for_interface),
-        find(wanted.code.as_str(), MONO, for_code),
-    ];
+    let [for_interface, for_messages, for_code] = brings.each_ref().map(Option::as_ref);
+    let interface = find(wanted.interface.as_str(), SANS, for_interface);
+    let messages = if wanted.messages.is_interface() {
+        interface.clone()
+    } else {
+        find(wanted.messages.as_str(), SANS, for_messages)
+    };
+    let code = find(wanted.code.as_str(), MONO, for_code);
+    let families = [interface, messages, code];
     set.changed = FONTS.with_borrow(|now| *now != families);
     FONTS.set(families);
     set
@@ -143,7 +158,11 @@ fn of_system(code: bool, cx: &App) -> Option<SharedString> {
     if let Some(said) = &system.fonts[usize::from(code)] {
         names.extend(names_in(said));
     }
-    names.extend(usual(system.desktop, code).iter().map(|n| (*n).to_owned()));
+    names.extend(
+        usual(os_window::desktop(), code)
+            .iter()
+            .map(|n| (*n).to_owned()),
+    );
     INSTALLED.with_borrow(|installed| {
         let found: Vec<Option<SharedString>> = names
             .iter()
@@ -247,7 +266,7 @@ pub(super) fn choices<'a>(
     brought: impl Iterator<Item = (&'a str, &'a str)>,
 ) -> Option<Vec<Choice>> {
     let own = match key {
-        "appearance.fonts.interface" => SANS,
+        "appearance.fonts.interface" | "appearance.fonts.messages" => SANS,
         "appearance.fonts.code" => MONO,
         _ => return None,
     };
@@ -274,7 +293,13 @@ pub(super) fn choices<'a>(
         });
         others.map(|name| choice(name, "")).collect::<Vec<_>>()
     });
-    Some([vec![own, system], themes, installed].concat())
+    let same = (key == "appearance.fonts.messages").then(|| Choice {
+        value: FontName::INTERFACE.to_owned(),
+        label: "The interface's".to_owned(),
+        description: "The font of everything else.".to_owned(),
+    });
+    let first = same.into_iter().chain([own, system]).collect();
+    Some([first, themes, installed].concat())
 }
 
 /// Stands in for the system's list in the tests, which have no fonts.
@@ -307,7 +332,7 @@ mod tests {
     fn a_font_that_is_not_there_is_named(cx: &mut TestAppContext) {
         pretend_installed(&["Example Sans", "Example Mono"]);
         cx.update(|cx| {
-            let none = [None, None];
+            let none = [None, None, None];
             let Set {
                 changed, faults, ..
             } = set(&wanted("example sans", "Nowhere Mono"), &none, cx);
@@ -325,16 +350,49 @@ mod tests {
         });
     }
 
+    /// Messages are in the interface's font, whichever that is, until they
+    /// have one of their own (D1212).
+    #[gpui::test]
+    fn messages_follow_the_interface_until_told_otherwise(cx: &mut TestAppContext) {
+        pretend_installed(&["Example Sans", "Example Serif"]);
+        let none = [None, None, None];
+        cx.update(|cx| {
+            let mut fonts = wanted("Example Sans", MONO);
+            set(&fonts, &none, cx);
+            assert_eq!(
+                (&*interface(), &*messages()),
+                ("Example Sans", "Example Sans")
+            );
+            let name = |name: &str| name.to_owned().try_into().expect("a font's name");
+            fonts.messages = name("Example Serif");
+            assert!(set(&fonts, &none, cx).changed);
+            assert_eq!(
+                (&*interface(), &*messages()),
+                ("Example Sans", "Example Serif")
+            );
+            fonts.messages = name("Interface");
+            let Set { faults, .. } = set(&fonts, &none, cx);
+            assert_eq!((&*messages(), faults), ("Example Sans", Vec::new()));
+            fonts.messages = name("Nowhere Serif");
+            let Set { faults, .. } = set(&fonts, &none, cx);
+            assert_eq!((&*messages(), faults.len()), (SANS, 1));
+            set(&AppearanceFonts::default(), &none, cx);
+        });
+        let offered = choices("appearance.fonts.messages", std::iter::empty());
+        let offered = offered.expect("it has choices");
+        assert_eq!(offered[0].value, FontName::INTERFACE);
+    }
+
     /// `system` is what the desktop's settings name, and else the first
     /// usual one that is there. Without either it is Kyubi's own, and that
     /// is no fault.
     #[gpui::test]
     fn the_system_s_own_font_is_found(cx: &mut TestAppContext) {
         let asked = wanted("system", "System");
-        let none = [None, None];
+        let none = [None, None, None];
         cx.update(|cx| {
+            os_window::pretend_desktop(Desktop::Gnome);
             let gnome = os_window::SystemWindow {
-                desktop: Desktop::Gnome,
                 fonts: [Some("Example Sans Bold 11".into()), None],
                 ..Default::default()
             };
@@ -345,11 +403,8 @@ mod tests {
                 (&*interface(), &*code()),
                 ("Example Sans", "DejaVu Sans Mono")
             );
-            let windows = os_window::SystemWindow {
-                desktop: Desktop::Windows,
-                ..Default::default()
-            };
-            os_window::report(windows, cx);
+            os_window::pretend_desktop(Desktop::Windows);
+            os_window::report(os_window::SystemWindow::default(), cx);
             pretend_installed(&["Segoe UI", "Consolas", "Segoe UI Variable Text"]);
             assert_eq!(set(&asked, &none, cx).faults, []);
             assert_eq!(

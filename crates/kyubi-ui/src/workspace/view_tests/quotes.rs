@@ -26,6 +26,7 @@ use tokio::sync::oneshot;
 
 use super::super::Workspace;
 use super::super::quotes::actions::LoadReplied;
+use super::navigator::painted_over;
 use super::{click, message_row, workspace_of};
 
 /// What an account was asked for: the message, whether by a press, and the
@@ -451,6 +452,46 @@ fn a_thread_panel_asks_too(cx: &mut TestAppContext) {
     assert_eq!(asked, [5]);
 }
 
+/// D1252: a quote is a box around the name and the words, no wider than
+/// they are, which no sender's line has. A box that would be empty while
+/// the device is asked is not drawn yet.
+#[gpui::test]
+fn a_quote_is_a_box_as_wide_as_what_it_says(cx: &mut TestAppContext) {
+    let mut w = Window::empty(cx, 1);
+    let long = ReplyPreview {
+        text: Some(QuoteText::Said("what it says ".repeat(60))),
+        ..found(3)
+    };
+    let rows = [answering(2, found(2)), answering(3, long)];
+    w.feed(
+        0,
+        vec![VectorDiff::Reset {
+            values: rows.into_iter().collect(),
+        }],
+    );
+    w.draw();
+    let panel = w.panels[0].raw();
+    let raised = w
+        .workspace
+        .read_with(w.cx, |ws, _| ws.tokens.surface_raised);
+    for row in [2, 3] {
+        let mut part = |what: &str| {
+            let name = format!("quote-{panel}-{row}{what}");
+            w.cx.debug_bounds(name.leak()).expect("it is drawn")
+        };
+        let (line, field) = (part(""), part("-box"));
+        let (name, words) = (part("-name"), part("-words"));
+        assert!(field.left() < name.left() && name.right() <= words.left());
+        assert!(words.right() < field.right(), "{words:?} in {field:?}");
+        assert!(field.right() <= line.right(), "{field:?} in {line:?}");
+        assert!(field.top() >= line.top() && field.bottom() <= line.bottom());
+        let whole = field.size.width > line.size.width * 0.95;
+        assert_eq!(whole, row == 3, "{field:?} in {line:?}");
+        let selector = format!("quote-{panel}-{row}-box");
+        assert!(painted_over(w.cx, selector.leak()).contains(&raised));
+    }
+}
+
 /// D693: what a message replies to stands over its head on a line of its
 /// own, with a curve from the middle of the replier's avatar up to it. The
 /// avatar keeps its place beside the head, and the message's buttons keep
@@ -460,6 +501,7 @@ fn a_quote_stands_over_the_head_with_a_curve_from_the_avatar(cx: &mut TestAppCon
     let mut w = Window::empty(cx, 1);
     let long = ReplyPreview {
         sender_name: "Dave of the very long name ".repeat(20),
+        text: Some(QuoteText::Said("what it says ".repeat(60))),
         ..found(3)
     };
     let rows = [
@@ -494,8 +536,12 @@ fn a_quote_stands_over_the_head_with_a_curve_from_the_avatar(cx: &mut TestAppCon
         assert!(near(curve.top(), quote.center().y), "{curve:?}");
         assert!(near(curve.bottom(), avatar.top()), "{curve:?}");
         assert!(curve.right() < quote.left() && curve.right() > avatar.right());
+        let name = part(format!("quote-{panel}-{row}-name"));
         let words = part(format!("quote-{panel}-{row}-words"));
-        assert!(words.size.width > quote.size.width * 0.4, "{words:?}");
+        assert!(name.right() <= words.left(), "{name:?} by {words:?}");
+        if row == 3 {
+            assert!(words.size.width > quote.size.width * 0.4, "{words:?}");
+        }
         assert!(words.right() <= quote.right());
     }
     let buttons = part(format!("row-buttons-{panel}-2"));

@@ -179,6 +179,8 @@ pub mod actions {
             Apply,
             /// Close the field or the list, or stop pointing at a colour.
             Cancel,
+            /// Open the list of themes to choose another from.
+            ChooseTheme,
             /// Make the selected colour readable.
             Fix,
             /// Take back the change of the selected value.
@@ -273,10 +275,12 @@ pub(super) fn lines(tab: TabArg) -> Vec<Line> {
 }
 
 /// Where the slider of `line` stands for `value`, which can be `auto`: for an
-/// opacity mostly solid, and for the corners of panels those of a sheet.
+/// opacity mostly solid, for the corners of panels those of a sheet, and for
+/// the outline of the focus as thick as a line.
 pub(super) fn number_of(line: Line, value: &Value) -> i64 {
     let auto = match line {
         Line::Setting("appearance.shape.panel_corners") => 8,
+        Line::Setting("appearance.shape.focus_line") => 1,
         _ => 100,
     };
     value.as_i64().unwrap_or(auto)
@@ -293,8 +297,29 @@ pub(super) enum Open {
     /// The list of the selected value's choices, with the place of the one
     /// that is selected in it.
     Choices(usize),
+    /// The list of themes, with the place of the one selected in it.
+    Themes(usize),
     /// The field for a new theme's name.
     Name,
+}
+
+impl Open {
+    /// The place selected in the list that is open.
+    const fn place(self) -> Option<usize> {
+        match self {
+            Self::Choices(at) | Self::Themes(at) => Some(at),
+            Self::Nothing | Self::Field | Self::Name => None,
+        }
+    }
+
+    /// With `at` selected, where a list is open.
+    const fn at(self, at: usize) -> Self {
+        match self {
+            Self::Choices(_) => Self::Choices(at),
+            Self::Themes(_) => Self::Themes(at),
+            other => other,
+        }
+    }
 }
 
 /// A colour taken apart, as its sliders stand. Read from the colour itself
@@ -363,7 +388,7 @@ impl ThemeEditorUi {
     const fn takes_keys(&self, many: bool) -> bool {
         match self.open {
             Open::Field | Open::Name => true,
-            Open::Choices(_) => many,
+            Open::Choices(_) | Open::Themes(_) => many,
             Open::Nothing => false,
         }
     }
@@ -494,6 +519,9 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
         .on_action(cx.listener(|this, _: &actions::Edit, w, cx| this.edit_theme_value(w, cx)))
         .on_action(cx.listener(|this, _: &actions::Apply, w, cx| this.apply_theme_field(w, cx)))
         .on_action(cx.listener(|this, _: &actions::Cancel, w, cx| this.close_theme_field(w, cx)))
+        .on_action(cx.listener(|this, _: &actions::ChooseTheme, w, cx| {
+            this.list_themes(w, cx);
+        }))
         .on_action(cx.listener(|this, _: &actions::Fix, w, cx| this.fix_theme_colour(w, cx)))
         .on_action(cx.listener(|this, _: &actions::Reset, w, cx| this.reset_theme_value(w, cx)))
         .on_action(cx.listener(|this, _: &actions::UndoAll, w, cx| this.undo_theme(w, cx)))
@@ -544,9 +572,9 @@ impl Workspace {
             }
             let text = input.read(cx).value().to_string();
             let editor = &mut this.theme_editor;
-            if matches!(editor.open, Open::Choices(_)) && editor.sought != text {
+            if editor.open.place().is_some() && editor.sought != text {
                 editor.sought = text;
-                editor.open = Open::Choices(0);
+                editor.open = editor.open.at(0);
             }
             this.theme_editor_acted(cx);
         });
@@ -577,7 +605,7 @@ impl Workspace {
     /// points at a colour, both take escape.
     pub(super) const fn theme_key_context(&self) -> &'static str {
         match (self.theme_editor.open, self.theme_editor.pointing) {
-            (Open::Choices(_), _) => "ThemeEditor choosing",
+            (Open::Choices(_) | Open::Themes(_), _) => "ThemeEditor choosing",
             (_, Some(_)) => "ThemeEditor pointing",
             _ => "ThemeEditor",
         }
@@ -650,13 +678,52 @@ impl Workspace {
         }
     }
 
-    /// What the selected value can be chosen from, while its list is open.
+    /// What the open list has: the themes, or what the selected value can be.
     pub(super) fn theme_choices(&self, cx: &App) -> Vec<Choice> {
-        if !matches!(self.theme_editor.open, Open::Choices(_)) {
-            return Vec::new();
+        match self.theme_editor.open {
+            Open::Themes(_) => {
+                let library = library::library();
+                let themes = library.listed().into_iter().map(|theme| Choice {
+                    value: theme.id.clone(),
+                    label: theme.name.clone(),
+                    description: String::new(),
+                });
+                themes.collect()
+            }
+            Open::Choices(_) => {
+                let setting = self.theme_line_setting(self.theme_editor.selected(), cx);
+                setting.map_or_else(Vec::new, |now| now.choices().to_vec())
+            }
+            Open::Nothing | Open::Field | Open::Name => Vec::new(),
         }
-        let setting = self.theme_line_setting(self.theme_editor.selected(), cx);
-        setting.map_or_else(Vec::new, |now| now.choices().to_vec())
+    }
+
+    /// `theme_editor::ChooseTheme`: opens the list of themes, at the one in
+    /// use, or closes it.
+    fn list_themes(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if matches!(self.theme_editor.open, Open::Themes(_)) {
+            self.close_theme_field(window, cx);
+            return;
+        }
+        self.make_theme_field(window, cx);
+        self.theme_editor.open = Open::Themes(0);
+        self.theme_editor.sought.clear();
+        let wanted = Wanted::of(self.window_profile(), cx);
+        let themes = self.theme_choices(cx);
+        let at = themes
+            .iter()
+            .position(|theme| theme.value == wanted.appearance.theme.as_str());
+        self.theme_editor.open = Open::Themes(at.unwrap_or(0));
+        let label = "Find a theme".to_owned();
+        self.fill_theme_field(("", "Type to find one"), label, window, cx);
+    }
+
+    /// Closes the list of themes, once one is chosen.
+    pub(super) fn theme_was_chosen(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if matches!(self.theme_editor.open, Open::Themes(_)) {
+            self.shut_theme_field(window, cx);
+            self.theme_editor_acted(cx);
+        }
     }
 
     fn show_theme_tab(&mut self, tab: TabArg, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -705,10 +772,10 @@ impl Workspace {
 
     /// Moves the selection, in the open list or among the values.
     fn move_theme_selection(&mut self, step: Step, cx: &mut Context<'_, Self>) {
-        if let Open::Choices(at) = self.theme_editor.open {
+        if let Some(at) = self.theme_editor.open.place() {
             let fits = fitting(&self.theme_choices(cx), &self.theme_editor.sought);
             if let Some(to) = move_in(Some(at), fits.len(), step) {
-                self.theme_editor.open = Open::Choices(to);
+                self.theme_editor.open = self.theme_editor.open.at(to);
             }
         } else {
             let lines = lines(self.theme_editor.tab);
@@ -1016,11 +1083,16 @@ impl Workspace {
             Open::Nothing => return,
             Open::Field => self.set_theme_text(&typed, window, cx),
             Open::Name => self.save_theme(Some(typed.trim()), window, cx),
-            Open::Choices(at) => {
+            open @ (Open::Choices(at) | Open::Themes(at)) => {
                 let choices = self.theme_choices(cx);
                 let fits = fitting(&choices, &self.theme_editor.sought);
                 let chosen = fits.get(at).and_then(|at| choices.get(*at));
                 match chosen.map(|choice| choice.value.clone()) {
+                    // Which closes the list where it is taken.
+                    Some(theme) if matches!(open, Open::Themes(_)) => {
+                        self.select_theme(&theme, window, cx);
+                        false
+                    }
                     Some(value) => self.set_theme_text(&value, window, cx),
                     // Nothing fits what is typed.
                     None => false,
@@ -1177,7 +1249,7 @@ impl Workspace {
                 format,
             };
             copied |= !theme.own;
-            match save_theme(&config, &id, new, changes) {
+            match save_theme(&config, &id, new, changes, library.here()) {
                 Ok(_) => saved.push((id, name.unwrap_or(&theme.name).to_owned())),
                 Err(why) => {
                     failed = Some(why.to_string());
@@ -1316,7 +1388,7 @@ impl Workspace {
                 if wanted.takes_from_another(key) {
                     key
                 } else {
-                    "appearance.theme"
+                    "appearance.colours.theme"
                 }
             })
             .collect();
@@ -1357,7 +1429,7 @@ impl Workspace {
                 built_in.name
             )
         } else {
-            let mut look = vec![("appearance.theme", Some(KYUBI))];
+            let mut look = vec![("appearance.colours.theme", Some(KYUBI))];
             look.retain(|_| wanted.appearance.theme.as_str() == id);
             look.extend(wanted.taken_from(&id).map(|key| (key, None)));
             self.save_look(&look, "", window, cx);
@@ -1475,6 +1547,7 @@ impl Workspace {
                 Open::Nothing => None,
                 Open::Field => Some("field"),
                 Open::Choices(_) => Some("choices"),
+                Open::Themes(_) => Some("themes"),
                 Open::Name => Some("name"),
             },
             pointing: editor.pointing.is_some(),
@@ -1522,7 +1595,7 @@ pub struct ThemeEditorSnap {
     pub tab: &'static str,
     /// `lightness`, `colourfulness` or `hue`.
     pub slider: &'static str,
-    /// `field`, `choices` or `name`, while one is open.
+    /// `field`, `choices`, `themes` or `name`, while one is open.
     pub open: Option<&'static str>,
     /// Whether a click in the window selects a colour.
     pub pointing: bool,

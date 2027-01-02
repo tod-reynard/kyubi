@@ -30,11 +30,13 @@ use crate::accounts::{self, composer, paste};
 use crate::paste_check::PASTE_CHECK;
 use crate::snapshot::ModelSnap;
 
-const READ_ONLY: &str = "composer.read_only";
+const READ_ONLY: &str = "writing.composer.read_only";
 
 /// A window with three accounts that each joined room 1: the first two of
 /// one profile and the third of another.
-fn three_accounts(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
+pub(super) fn three_accounts(
+    cx: &mut TestAppContext,
+) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| crate::features::install(Modules::collect(), cx));
     let handle = || -> Arc<dyn AccountHandle> {
         Arc::new(Queuing {
@@ -51,7 +53,7 @@ fn three_accounts(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTes
 
 /// Shows room 1 through account `account`, and hands the window the room's
 /// value of the setting `key`.
-fn open(
+pub(super) fn open(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     account: usize,
@@ -66,7 +68,7 @@ fn open(
 }
 
 /// The room's value of the setting `key`, as the account's actor sends it.
-fn set(
+pub(super) fn set(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     account: usize,
@@ -101,7 +103,10 @@ fn set_both(
 }
 
 /// The focused panel's composer.
-fn composer_of(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Entity<TextareaState> {
+pub(super) fn composer_of(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Entity<TextareaState> {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         let panel = ws.layout.focused_panel();
@@ -111,13 +116,13 @@ fn composer_of(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Ent
     })
 }
 
-fn draft(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
+pub(super) fn draft(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
     let composer = composer_of(workspace, cx);
     cx.update(|_, cx| composer.read(cx).value().to_string())
 }
 
 /// Puts the focus in the focused panel's composer.
-fn write_there(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+pub(super) fn write_there(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
     let composer = composer_of(workspace, cx);
     cx.update(|window, cx| {
         let handle = composer.read(cx).focus_handle(cx);
@@ -132,7 +137,11 @@ fn writing(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
 }
 
 /// Types `text` in the focused panel's composer and copies it from there.
-fn copy_there(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, text: &'static str) {
+pub(super) fn copy_there(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    text: &'static str,
+) {
     write_there(workspace, cx);
     let composer = composer_of(workspace, cx);
     composer.update_in(cx, |state, window, cx| state.set_value(text, window, cx));
@@ -142,7 +151,7 @@ fn copy_there(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, text: &
     composer.update_in(cx, |state, window, cx| state.set_value("", window, cx));
 }
 
-fn paste_there(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+pub(super) fn paste_there(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
     write_there(workspace, cx);
     cx.dispatch_action(input::Paste);
     cx.run_until_parked();
@@ -166,7 +175,10 @@ fn guards(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (bool, O
     })
 }
 
-fn question(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn question(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Option<String> {
     guards(workspace, cx).1
 }
 

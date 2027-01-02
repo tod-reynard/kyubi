@@ -49,7 +49,7 @@ impl Shown<'_> {
     fn reads_only(&mut self) {
         self.workspace.update(self.cx, |ws, cx| {
             let handle = Arc::clone(&ws.accounts[0].handle);
-            let key = "composer.read_only".to_owned();
+            let key = "writing.composer.read_only".to_owned();
             let values = RoomSettingValues(vec![(key, Some(true.into()))]);
             let event = AccountEvent::RoomSettings {
                 room: RoomKey(1),

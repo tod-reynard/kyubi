@@ -31,6 +31,7 @@ use kyubi_core::sealed_settings::{
 
 use crate::edit::{EditOp, SettingEdit};
 use crate::read::{Diagnostic, ReadFile, Section, Table, Unread, parse_condition_key};
+use crate::registry::Registry;
 use crate::schema::FileFormat;
 use crate::store::{FileId, ScopeFile, Settings, SettingsError, file_diagnostic, parse};
 use crate::write::WriteError;
@@ -129,9 +130,13 @@ impl SealedText {
         })
     }
 
-    /// Makes one edit of a value beside the text.
-    pub(crate) fn keep(&mut self, edit: &SettingEdit) {
+    /// Makes one edit of a value beside the text. One that is there under a
+    /// former key of the setting goes (D1191).
+    pub(crate) fn keep(&mut self, registry: &Registry, edit: &SettingEdit) {
         let condition = &edit.section.condition;
+        if let Some(values) = self.kept.get_mut(condition) {
+            values.retain(|key, _| registry.named(key).is_none_or(|meta| meta.key != edit.key));
+        }
         match &edit.op {
             EditOp::Set(value) => {
                 self.kept
@@ -139,12 +144,7 @@ impl SealedText {
                     .or_default()
                     .insert(edit.key.to_owned(), value.clone());
             }
-            EditOp::Remove => {
-                if let Some(values) = self.kept.get_mut(condition) {
-                    values.remove(edit.key);
-                }
-                self.kept.retain(|_, values| !values.is_empty());
-            }
+            EditOp::Remove => self.kept.retain(|_, values| !values.is_empty()),
         }
     }
 

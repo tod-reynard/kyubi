@@ -403,7 +403,7 @@ sources on 2026-12-21.
 | `image` | `0.25.10` | 2026-03-10 | MIT OR Apache-2.0 | 1.88.0 | directly by `kyubi-ui` since 2026-12-21: the `RgbaImage` a `Picture` holds and the `Frame` GPUI's `RenderImage::new` takes, which `gpui` does not re-export (D143) | the workspace's (`kyubi-media` row below), and `bmp` since 2026-12-22: a screenshot pasted on Windows is a bitmap, made a PNG before `kyubi-media` sees it (D290); on macOS also `tiff` since 2026-12-26: the system draws an application's icon as one, and no received file is read with it (D901) | API (`gpui` 0.3.0's `assets.rs` builds `RenderImage` from `image::Frame`). The version `gpui` and `kyubi-media` already build, so the lockfile gains no package |
 | `jiff` | `1.1.1` | 2026-12-09 | Unlicense OR MIT | 1.85 | through `gpui-base`, `gpui-component` and `matrix-sdk-ui`, and directly by `kyubi-ui` since 2026-12-13: a timeline row's label carries its time in the local zone (`TimeZone::system`, `TimeZone::to_datetime`), [ui-and-keyboard.md](ui-and-keyboard.md#accessibility); `kyubi` since 2026-12-23: the UTC time in a log file's name (D635) | defaults, which `gpui-base` already enables | API. The workspace's requirement is the version the lockfile already held, so the lockfile gains no package and no feature; 1.1.1 (2026-12-09) is the newest release, read from crates.io on 2026-12-13. `kyubi-core` stays free of it: the label is display, not a decision |
 | `unicode_names2` | `4.0.0` | 2026-09-08 | (MIT OR Apache-2.0) AND Unicode-DFS-2016 | 1.65.0 | `kyubi-ui` since 2026-12-21: the Unicode name an identifier's tooltip gives each escaped character (`U+200B ZERO WIDTH SPACE`, [D130](architecture.md#decision-records); EX-3), Unicode 17.0's names; C0 and C1 controls have none, and their aliases are a table in `id_draw` | none (defaults are empty; `no_std` off) | API and licence (crates.io, read 2026-12-21; `name` read in the crate's source, which returns no name for a control). The lockfile gained it and `unicode_names2_generator` 4.0.0, its build dependency, whose `phf_codegen` 0.11.3 and `rand` 0.8.8 it already held. Its build script generates the name tables from the Unicode data it ships, so `deny.toml` admits it among the build scripts and allows Unicode-DFS-2016 for this crate alone; `just deny` passes. No crate in the lockfile held Unicode names (the `unicode-*` crates there hold properties, not names) |
-| `objc2-app-kit` | `0.3.2` | 2025-10-04 | Zlib OR Apache-2.0 OR MIT | 1.71 | `kyubi-ui`, `cfg(target_os = "macos")` only: `NSPasteboard` for the marked secret copy (`kyubi_ui::secret_clipboard`, M6, 2026-12-13); `kyubi-platform` since 2026-12-22: `NSWorkspace`'s "Increase contrast" (D401), and since 2026-12-23 its notice of sleep (D636) and the Dock tile's label and the attention request (D832), and since 2026-12-26 "Reduce transparency" and `NSColor`'s accent colour (D1001) | no defaults; `std`, `NSPasteboard`, and in `kyubi-platform` `NSWorkspace`, `NSAccessibility`, `NSColor`, `NSColorSpace` and `objc2-core-foundation`, all among `gpui-pre-macos`' own, and `NSApplication`, `NSDockTile` and `NSResponder` | API (crates.io, read 2026-12-13; signatures read in the registry source). Already in the lockfile through `gpui-pre-macos`, so the lockfile gains no package |
+| `objc2-app-kit` | `0.3.2` | 2025-10-04 | Zlib OR Apache-2.0 OR MIT | 1.71 | `kyubi-ui`, `cfg(target_os = "macos")` only: `NSPasteboard` for the marked secret copy (`kyubi_ui::secret_clipboard`, M6, 2026-12-13); `kyubi-platform` since 2026-12-22: `NSWorkspace`'s "Increase contrast" (D401), and since 2026-12-23 its notice of sleep (D636) and the Dock tile's label and the attention request (D832), and since 2026-12-26 "Reduce transparency" and `NSColor`'s accent colour (D1001) | no defaults; `std`, `NSPasteboard`, and in `kyubi-platform` `NSWorkspace`, `NSAccessibility`, `NSColor`, `NSColorSpace` and `objc2-core-foundation`, all among `gpui-pre-macos`' own, `NSApplication`, `NSDockTile` and `NSResponder`, and since 2027-01-01 `NSAppearance` and `block2`, for the system's colours in its light and its dark look (D1221) | API (crates.io, read 2026-12-13; signatures read in the registry source). Already in the lockfile through `gpui-pre-macos`, so the lockfile gains no package |
 | `ashpd` | `0.13.13` | 2026-07-17 | MIT | 1.87 | `kyubi`, Linux and FreeBSD, since 2026-12-22: the settings portal's `contrast` (D401), and since 2026-12-26 its `accent-color` (D1001) | no defaults; `async-io`, `settings`, both among `gpui_platform_linux`'s own | API (crates.io, read 2026-12-22; signatures read in the registry source). Already in the lockfile through `gpui_platform_linux`, so the lockfile gains no package |
 | `zbus` | `5.19.3` | 2026-12-31 | MIT | 1.87 | `kyubi` and `kyubi-matrix`, Linux and FreeBSD, since 2026-12-23: logind's notices of the session's lock and of sleep, and its delay lock (D636), NetworkManager's state (D795), the signal with the taskbar's badge (D832), and the shared bus connection (D990) | no defaults; `async-io`, as `ashpd` has it; `p2p` in the tests | API. Moved from `5.19.2` to `5.19.3` (and the transitive `zbus` 6 from `6.10.0` to `6.12.0`, `zgvariant` with its derive from `2.0.0` to `2.1.0`, and with them `zbus_macros` `5.19.3`/`6.12.0`, `zbus_utils` `6.3.0`, `zruntime` `0.3.1`, `zocket` `0.3.0` and `zoter` `0.3.1`, which `zbus` 6.12 asks for; none with a build script) on 2027-01-01 for RUSTSEC-2026-0751 and RUSTSEC-2026-0752 ([bug-ledger.md](bug-ledger.md), B1433), with the seven-day publish-age cooldown waived for these releases of 2026-12-28 to 2026-12-31. Before that, moved from `5.19.1` to `5.19.2` (and the transitive `zbus` 6 copy from `6.9.0` to `6.10.0`, with `zbus_macros` `5.19.2`/`6.10.0`, `zbus_utils` `6.2.1`, `zvariant` `5.15.1` to `5.15.2`, `zvariant_utils` `4.2.0` to `4.2.1`, `zruntime` `0.2.5`/`0.3.0`, and no change to `zocket` `0.2.1` or `zoter` `0.3.0`; none with a build script) on 2026-12-30 for RUSTSEC-2026-0740 and RUSTSEC-2026-0741 (patched in `^5.19.2`, `>= 6.10.0` and `zvariant >= 5.15.2`, [bug-ledger.md](bug-ledger.md), B1220). The seven-day publish-age cooldown was waived for those six releases, all published 2026-12-29; `zruntime` `0.3.0` of 2026-12-27 is the oldest release the patched `zbus` 6 takes, and `zocket` stayed at `0.2.1` so no second `zocket` enters the graph. The workspace requirement rose to `5.19.2` so no resolve can fall back to `5.19.1`. Its earlier move from `5.19.0` to `5.19.1` on 2026-12-29 was for RUSTSEC-2026-0724 (B1213) |
 | `objc2-foundation` | `0.3.2` | 2025-10-04 | MIT | 1.71 | `kyubi-ui`, `cfg(target_os = "macos")` only: the `NSData` and `NSString` the pasteboard calls take; `kyubi-platform` since 2026-12-23: the notification centres (D636) | no defaults; `std`, `NSData`, `NSString`, and in `kyubi-platform` `NSDistributedNotificationCenter`, `NSNotification`, `NSOperation` and `block2`, all among `gpui-pre-macos`' own | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-macos` |
@@ -438,7 +438,7 @@ licence as long as it is not sold by itself.
 | Source Sans 3 | regular, italic, semibold, semibold italic, bold | Adobe, with the Reserved Font Name "Source" |
 | Source Code Pro | regular, semibold (release `2.042R-u/1.062R-i/1.026R-vf`) | Adobe, with the Reserved Font Name "Source" |
 
-The four emoji faces `appearance.emoji` chooses from
+The four emoji faces `appearance.icons.emoji` chooses from
 ([D133, D212](architecture.md#decision-records)), the first two added
 2026-12-21 and the others 2026-12-22, are compiled in and registered the
 same way. Their licences ask that their authors be named, which
@@ -471,7 +471,8 @@ The interface's icons ([D210](architecture.md#decision-records)), added
 2026-12-22, are unmodified files of
 [Lucide](https://github.com/lucide-icons/lucide) in
 `crates/kyubi-ui/assets/icons/lucide/`, compiled into the binary by
-`kyubi_ui::assets`. `history`, added 2026-12-23, was not among those
+`kyubi_ui::assets`. `history`, added 2026-12-23, and `sun`, `moon`,
+`contrast` and `pipette`, added 2027-01-01, were not among those
 compared below. Kyubi's own mark, `kamon.svg` beside them, is not
 Lucide's.
 
@@ -792,6 +793,14 @@ and `system-fonts`: the process can open no font, and text is drawn with
 the fonts in the program. An upgrade goes with GPUI's. Upstream's fixes
 are followed as `resvg-hostile-files` in [upstream.toml](upstream.toml);
 the time limit stays after them.
+
+`flate2` 1.1.11 (MIT OR Apache-2.0) is declared since 2027-01-01 to
+unpack an SVG that was sent packed
+([D1203](architecture.md#decision-records)), in the decoding process
+alone, with its default features (`miniz_oxide`, safe Rust). The
+lockfile had it already, through `image`'s `png` among others, so it
+gains an edge and no package. Version and licence read in the registry
+source on that day.
 
 ### kyubi-fonts: the fonts of themes
 
@@ -1148,6 +1157,8 @@ workspace with its own `Cargo.lock`.
 | `rustls` | `0.23.46` | 2026-10-14 | Apache-2.0 OR ISC OR MIT | 1.71 | `kyubi-tor` (installs the crypto provider at startup) | defaults: `aws_lc_rs`, `logging`, `prefer-post-quantum`, `std`, `tls12`. Not `ring` | API for the version and features. tor-rtcompat 0.49.0 requires `rustls 0.23.46` (src) |
 | `tokio` | `1.54.1` | 2026-10-21 | MIT | 1.85 | `kyubi-tor` | `rt-multi-thread`, `net`, `io-util`, `io-std` (stdin and stdout, M4), `macros`, `sync`, `time`; `test-util` for the tests' paused clock | API; tor-rtcompat 0.49.0 requires `tokio 1.54.1` (src) |
 | `tor-rtcompat` | `0.49.0` | 2026-12-01 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` (M4, 2026-12-01): names `PreferredRuntime`, the runtime type of the helper's `TorClient`, which arti-client does not re-export | `default-features = false`; arti-client's `tokio` and `rustls` unify into it | API; already in the lockfile through arti-client |
+| `tor-proto` | `0.49.0` | 2026-12-01 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` (2027-01-01, D1351): names the handle of an open stream, through which the helper reads the circuit it uses. arti-client re-exports the stream, not this handle | `default-features = false`, `stream-ctrl`, which adds no crate | src; already in the lockfile through arti-client |
+| `tor-linkspec` | `0.49.0` | 2026-12-01 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` (2027-01-01, D1351): `HasAddrs`, the addresses of a relay of a circuit | `default-features = false` | src; already in the lockfile through arti-client |
 | `futures` | `0.3.34` | 2026-08-11 | MIT OR Apache-2.0 | 1.71 | `kyubi-tor` (M4): `StreamExt` over `TorClient::bootstrap_events()` | `default-features = false`, `std` | API; already in the lockfile through arti |
 | `serde`, `serde_json` | `1.0.229`, `1.0.154` | as in the root workspace | MIT OR Apache-2.0 | 1.56, 1.71 | `kyubi-tor` (M4): the protocol-v1 lines, and the `configure` and test-network configuration in the builder's serde form | `serde/derive` | API; already in the lockfile through arti |
 | `proptest` | `1.12.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: `kyubi-tor`'s property tests of `kyubi-socks` (M4) | default | API; new to `tor/Cargo.lock` (2026-12-01) with its own dependencies |
@@ -1224,12 +1235,14 @@ way have not been checked, so it is not proposed.
 Since 2026-12-23 ([D444](architecture.md#decision-records))
 `[patch.crates-io]` of the root workspace puts
 [crates/matrix-sdk-crypto](../crates/matrix-sdk-crypto/README.md) in the
-place of `matrix-sdk-crypto` 0.21.0: upstream's source with five
-changes, each marked "Kyubi (D444)", so that a device the user blocked
-is given no room key under any setting. A bump of matrix-sdk copies the
-crate again with the same five, and the `device_block` tests of
-`kyubi-matrix` fail if one is forgotten. It goes when an upstream
-release keeps all five (upstream wait `sdk-device-block`).
+place of `matrix-sdk-crypto` 0.21.0: upstream's source with six changes,
+five marked "Kyubi (D444)", so that a device the user blocked is given
+no room key under any setting, and since 2027-01-02 one marked "Kyubi
+(D1301)", so that somebody blocked as a person stays so with the devices
+they add later. A bump of matrix-sdk copies the crate again with the
+same six, and the `device_block` tests of `kyubi-matrix` fail if one is
+forgotten. It goes when an upstream release keeps all six (upstream wait
+`sdk-device-block`).
 
 ## SQLite: bundled
 

@@ -45,7 +45,7 @@ fn range_given(given: &Parsed, now_ms: u64) -> Result<Range, &'static str> {
 }
 
 /// The time by this machine's clock, in milliseconds since 1970.
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()

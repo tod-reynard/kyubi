@@ -59,6 +59,8 @@ pub(crate) struct ChoiceList<'a> {
     pub at: usize,
     /// The field that finds one, in its key context.
     pub field: Option<(&'static str, &'a Entity<InputState>)>,
+    /// What is drawn after a value's name, such as a theme's colours.
+    pub mark: Option<&'a dyn Fn(&Choice) -> AnyElement>,
     /// What a press on a value does.
     pub pick: &'a dyn Fn(&Choice) -> Box<dyn Action>,
     /// What a press outside the list does.
@@ -122,6 +124,10 @@ impl ChoiceList<'_> {
                                     .child(choice.description.clone()),
                             )
                         }),
+                )
+                .children(
+                    self.mark
+                        .map(|mark| div().flex_none().pt(scaled(3.)).child(mark(choice))),
                 )
         });
         // The focus is the editor's, and a list drawn over everything else

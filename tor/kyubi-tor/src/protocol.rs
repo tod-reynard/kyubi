@@ -10,6 +10,7 @@
 //! agree on the format without sharing a crate (D5).
 
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
 
@@ -58,6 +59,13 @@ pub(crate) enum Incoming {
         /// The slot's ID.
         slot: u64,
     },
+    /// Tell which circuits one slot's open streams use (D1351).
+    Circuits {
+        /// The supervisor's number of the question, which the answer has.
+        ask: u64,
+        /// The slot's ID.
+        slot: u64,
+    },
     /// Suspend or resume arti's background tasks.
     Dormant {
         /// `soft` or `normal`.
@@ -75,6 +83,33 @@ pub(crate) enum DormantMode {
     Soft,
     /// `DormantMode::Normal`.
     Normal,
+}
+
+/// One hop of a circuit, as the supervisor is told of it.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum Hop {
+    /// A relay, with every IP address it is known by.
+    Relay {
+        /// The addresses, without ports.
+        addresses: Vec<IpAddr>,
+    },
+    /// The first relay where the user has bridges. Its address is a secret
+    /// and is not told (D1350).
+    Bridge,
+    /// Everything an onion service chose, which nobody here can see.
+    Onion,
+}
+
+// Which relays an account uses goes to the window alone, never to a log.
+impl std::fmt::Debug for Hop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Relay { .. } => "Relay",
+            Self::Bridge => "Bridge",
+            Self::Onion => "Onion",
+        })
+    }
 }
 
 /// A message to the supervisor.
@@ -98,6 +133,14 @@ pub(crate) enum Outgoing {
         blocked: Option<String>,
         /// The status's text.
         text: String,
+    },
+    /// The answer to [`Incoming::Circuits`].
+    Circuits {
+        /// The question's number.
+        ask: u64,
+        /// Each circuit in use once, that of the newest stream first, as its
+        /// hops in order.
+        circuits: Vec<Vec<Hop>>,
     },
     /// A recoverable error. `text` names no host, credential or slot.
     Error {
@@ -149,7 +192,7 @@ mod tests {
                 other => panic!("unknown direction {other}"),
             }
         }
-        assert!(incoming >= 6 && outgoing >= 3);
+        assert!(incoming >= 7 && outgoing >= 4);
     }
 
     #[test]
@@ -170,6 +213,36 @@ mod tests {
             }),
             r#"{"type":"bootstrap","frac":1.0,"ready":true,"blocked":null,"text":"done"}"#
         );
+    }
+
+    #[test]
+    fn circuits_serialize_as_documented_and_are_in_no_debug_text() {
+        let answer = Outgoing::Circuits {
+            ask: 7,
+            circuits: vec![
+                vec![
+                    Hop::Bridge,
+                    Hop::Relay {
+                        addresses: vec![[192, 0, 2, 7].into()],
+                    },
+                ],
+                vec![
+                    Hop::Relay {
+                        addresses: Vec::new(),
+                    },
+                    Hop::Onion,
+                ],
+            ],
+        };
+        assert_eq!(
+            line(&answer),
+            concat!(
+                r#"{"type":"circuits","ask":7,"circuits":[[{"kind":"bridge"},"#,
+                r#"{"kind":"relay","addresses":["192.0.2.7"]}],"#,
+                r#"[{"kind":"relay","addresses":[]},{"kind":"onion"}]]}"#
+            )
+        );
+        assert!(!format!("{answer:?}").contains("192.0.2"));
     }
 
     #[test]

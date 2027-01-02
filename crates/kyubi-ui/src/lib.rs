@@ -41,6 +41,7 @@ mod contrast_setting_tests;
 mod contrast_tests;
 #[cfg(test)]
 mod copied_tests;
+pub mod decoding;
 mod device_px;
 mod edit_source;
 mod emoji;
@@ -168,7 +169,7 @@ pub type MainWindow = (WindowHandle<Root>, gpui::Entity<Stage>);
 
 /// Opens the main window on the profile the launch activates (D241): the
 /// one `profile` names, as `kyubi --profile` gives it, or what
-/// `application.start_profile` says; none when it asks, and the window then
+/// `general.start.profile` says; none when it asks, and the window then
 /// shows the list of profiles. The returned task resolves to the window and
 /// its stage: GPUI opens a window on a later turn of the foreground
 /// executor, not inside the call (`App::open_window`, gpui 0.3.0).

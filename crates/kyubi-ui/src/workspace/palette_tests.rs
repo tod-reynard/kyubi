@@ -21,7 +21,7 @@ use kyubi_core::quiet::{PushRule, RoomPush};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::quiet::{MessageNotifies, QuietCommand, RoomNotifies};
-use kyubi_matrix::account::rows::{Reaction, RoomKey, SpaceTab};
+use kyubi_matrix::account::rows::{Reaction, RoomKey, SpaceTab, UserKey};
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::edit::EditOp;
@@ -144,6 +144,17 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("privacy::SelectLast", &[]),
     ("privacy::NextFilter", &["privacy::SetFilter"]),
     ("privacy::PrevFilter", &["privacy::SetFilter"]),
+    ("network_map::NextNumber", &[]),
+    ("network_map::PrevNumber", &[]),
+    ("network_map::LeaveNumbers", &[]),
+    // The keys themselves.
+    ("network_map::StepNumber", &["network_map::EditNumber"]),
+    ("network_map::ApplyNumber", &[]),
+    ("network_map::CancelNumber", &[]),
+    (
+        "network_map::ResetNumber",
+        &["network_map::ResetLimits", "network_map::ResetForces"],
+    ),
     ("network_map::StepNext", &[]),
     ("network_map::StepPrev", &[]),
     ("network_map::StepSpaceNext", &[]),
@@ -335,6 +346,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("moderate::PrevRole", &[]),
     ("moderate::WithoutHistory", &[]),
     ("moderate::ToggleSpaceRooms", &[]),
+    ("moderate::NextDelete", &[]),
+    ("moderate::PrevDelete", &[]),
     ("share_ahead::ToggleAll", &[]),
     ("share_ahead::ShowRooms", &[]),
     ("share_ahead::NextRoom", &[]),
@@ -592,9 +605,10 @@ fn an_action_not_offered_is_reached_otherwise() {
     assert_eq!(problems, Vec::<String>::new());
 }
 
-/// Actions that a key runs in more places than they work in, where they are
-/// refused.
-const BOUND_WIDER: &[&str] = &["timeline::ToggleMembers"];
+/// Actions that a key runs in more places than the palette offers them in:
+/// the members where they are refused, and the plain copy where it copies
+/// what is selected there, which an open palette takes the keys from.
+const BOUND_WIDER: &[&str] = &["timeline::ToggleMembers", "timeline::CopyPlain"];
 
 /// The media viewer closes as the palette opens, so the palette is never
 /// asked what works in it.
@@ -683,6 +697,14 @@ struct Counting {
 }
 
 impl AccountHandle for Counting {
+    fn shared_room(&self, room: RoomKey) -> Option<u64> {
+        Some(room.0)
+    }
+
+    fn shared_user(&self, user: UserKey) -> Option<u64> {
+        Some(user.0)
+    }
+
     fn acct(&self) -> AcctId {
         self.acct
     }
@@ -882,6 +904,7 @@ const REFUSED: &[(&str, &str)] = &[
         "timeline::CopyPermalink",
         "the fixture's actor answers nothing",
     ),
+    ("composer::PastePlain", "the fixture's clipboard is empty"),
     (
         "notifications::Levels.0",
         "the fixture has no report of a room's settings; `quiet_tests` has",
@@ -1161,7 +1184,7 @@ fn a_theme_entry_saves_the_mode_and_draws_in_it(cx: &mut TestAppContext) {
             settings.0.write(&SettingsEdit {
                 target: Target::Profile(kyubi_core::settings::DEFAULT_PROFILE.to_owned()),
                 condition: None,
-                key: "appearance.mode".to_owned(),
+                key: "appearance.colours.mode".to_owned(),
                 op: EditOp::Set("dark".into()),
             })
         })
@@ -1326,7 +1349,7 @@ fn a_theme_that_is_gone_is_told(cx: &mut TestAppContext) {
     let write = |theme: &str| SettingsEdit {
         target: Target::Profile(kyubi_core::settings::DEFAULT_PROFILE.to_owned()),
         condition: None,
-        key: "appearance.theme".to_owned(),
+        key: "appearance.colours.theme".to_owned(),
         op: EditOp::Set(theme.into()),
     };
     cx.update(|_, cx| {
@@ -1366,7 +1389,7 @@ fn the_pending_keys_are_listed_when_the_delay_is_over(cx: &mut TestAppContext) {
     assert_eq!(after(0, cx), None, "the sequence ended");
 }
 
-/// `appearance.contrast` follows the system unless it names a contrast
+/// `appearance.colours.contrast` follows the system unless it names a contrast
 /// (D401): a change of the system's draws the window again, and is nothing
 /// to a window that asked for one itself.
 #[gpui::test]

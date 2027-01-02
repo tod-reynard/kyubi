@@ -36,7 +36,7 @@ use kyubi_core::message_arrivals::Came;
 use kyubi_core::notify::SharedEvent;
 use kyubi_core::quick_reactions::{Counting, counting};
 use kyubi_core::send::{PrivacyRead, SendPermit};
-use kyubi_core::timeline::{DiffKind, refills_first_screen};
+use kyubi_core::timeline::{DiffKind, asks_for_first_screen, refills_first_screen};
 use kyubi_decoder::{Decoder, Palette};
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::encryption::identities::RequestVerificationError;
@@ -173,7 +173,7 @@ use super::threads::ThreadKeys;
 use super::threads::{
     Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads, next_generic,
 };
-use super::tor_service::AccountTor;
+use super::tor_service::{AccountTor, CircuitAsker, Hop};
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
 use super::{BackupDownload, ReceiveFrom, Threading};
@@ -769,7 +769,7 @@ pub enum Command {
         key: String,
     },
     /// Move a space to a place on the space rail (D940), as the core
-    /// arranges it. With `navigator.share_space_order` on, the order of
+    /// arranges it. With `interface.navigator.share_space_order` on, the order of
     /// top-level spaces goes to the account's homeserver too. A place or a
     /// space that is not on the rail changes nothing.
     ArrangeSpace {
@@ -868,6 +868,8 @@ pub enum Command {
     ViewDrawing {
         /// The code.
         text: super::drawings::CodeText,
+        /// The room it is shown in.
+        room: RoomKey,
         /// The colours of the reader's theme.
         palette: Palette,
         /// Answered with its pixels, or with why there are none.
@@ -1033,6 +1035,13 @@ pub enum Command {
     /// Read or ask what the account gives away, for the privacy dashboard
     /// (`super::exposure`, D590, D591).
     Exposure(ExposureCommand),
+    /// Which Tor circuits the account's open connections use, from the
+    /// memory of kyubi's own Tor (`bridge`, D1350). Sends nothing.
+    TorCircuits {
+        /// Answered with each circuit's hops in order, that of the newest
+        /// connection first; dropped where nobody can tell.
+        done: oneshot::Sender<Vec<Vec<Hop>>>,
+    },
     /// The account's devices, and the server's own page for them
     /// (`super::devices`).
     Devices(DevicesCommand),
@@ -1123,6 +1132,9 @@ pub enum Command {
         /// Answered with this account's opaque local snapshot.
         done: oneshot::Sender<NetworkMapSnapshot>,
     },
+    /// The network map closed: forget the members that were read for it
+    /// (D1282).
+    LeaveNetworkMap,
     /// Enable or disable forwarding live synced message signals as
     /// [`AccountEvent::NetworkPulse`] while a network map panel is open
     /// (D1070).
@@ -1166,14 +1178,14 @@ pub struct Options {
     /// The key pool the account takes part in (D46); none for an account
     /// outside any pool.
     pub pool: Option<KeyPool>,
-    /// The `encryption.receive_from` the account's client was built with.
+    /// The `security.encryption.receive_from` the account's client was built with.
     pub receive_from: ReceiveFrom,
-    /// The `encryption.backup_download` the account's client was built with:
+    /// The `security.encryption.backup_download` the account's client was built with:
     /// whether the account fetches single keys from its backup (KS-42).
     /// Only an account in a key pool does, since the pool's seat is what
     /// sees its rows; the account manager gives every account one.
     pub backup_download: BackupDownload,
-    /// The `encryption.send_to` the account's client was built with, which
+    /// The `security.encryption.send_to` the account's client was built with, which
     /// the person panel tells each device's answer by.
     pub send_to: super::SendTo,
     /// Where room-scope settings lookups go (D54); none, and watched rooms
@@ -1537,7 +1549,7 @@ pub enum AccountEvent {
         /// Its room.
         room: RoomKey,
     },
-    /// The account was not started: `network.require_tor` is on and its
+    /// The account was not started: `network.tor.required` is on and its
     /// network policy does not use Tor (NP-4). Its state becomes `Stopped`
     /// next.
     TorRequired,
@@ -1748,11 +1760,11 @@ pub enum SendError {
     /// has been since; nothing was redacted.
     #[error("it has been sent meanwhile, so deleting it asks again")]
     SentMeanwhile,
-    /// `composer.markdown` is not what it was when the edit began, so its
+    /// `writing.composer.markdown` is not what it was when the edit began, so its
     /// text would go out in a form it was not written for; nothing was sent.
-    #[error("composer.markdown has changed since the edit began: cancel it and edit again")]
+    #[error("writing.composer.markdown has changed since the edit began: cancel it and edit again")]
     MarkdownChanged,
-    /// `composer.confirm_send` asks the user to confirm the send, in a
+    /// `writing.composer.confirm_send` asks the user to confirm the send, in a
     /// dialog that names the account, and the command carried no
     /// confirmation for its own account.
     #[error("the send needs a confirmation that names the account")]
@@ -1760,12 +1772,12 @@ pub enum SendError {
     /// The send-as check refused the command.
     #[error("the send-as check refused the send: {0}")]
     Refused(SendRefusal),
-    /// `composer.confirm_send` could not be read for the room; nothing
+    /// `writing.composer.confirm_send` could not be read for the room; nothing
     /// was sent.
-    #[error("composer.confirm_send could not be read")]
+    #[error("writing.composer.confirm_send could not be read")]
     SettingUnread,
-    /// `composer.markdown` could not be read for the room; nothing was sent.
-    #[error("composer.markdown could not be read")]
+    /// `writing.composer.markdown` could not be read for the room; nothing was sent.
+    #[error("writing.composer.markdown could not be read")]
     MarkdownUnread,
     /// The message hides text and is too long to go out formatted; nothing
     /// was sent.
@@ -1837,6 +1849,13 @@ pub trait AccountHandle: Send + Sync {
         None
     }
 
+    /// The number person `user` of this account has for every account of its
+    /// profile, so that the network map shows them once (D1070). None before
+    /// its actor runs and for somebody it does not know.
+    fn shared_user(&self, _user: UserKey) -> Option<u64> {
+        None
+    }
+
     /// The number the root of thread `thread` of this account has as an event
     /// for every account of its profile (D508). None before its actor runs
     /// and for a thread it does not know.
@@ -1886,6 +1905,10 @@ impl std::fmt::Debug for RoomNumbers {
     }
 }
 
+/// What asks kyubi's own Tor for the account's circuits, once the actor of a
+/// `tor` account runs.
+type Circuits = Arc<std::sync::OnceLock<CircuitAsker>>;
+
 /// A counter of operations in flight, raised by a [`BusyGuard`].
 #[derive(Clone, Default, Debug)]
 pub struct Busy(Arc<AtomicUsize>);
@@ -1922,6 +1945,7 @@ pub struct ActorHandle {
     halt: Halt,
     table: KeyTable,
     numbers: RoomNumbers,
+    circuits: Circuits,
 }
 
 impl AccountHandle for ActorHandle {
@@ -1939,6 +1963,14 @@ impl AccountHandle for ActorHandle {
                     Some(command) => Command::Quotes(command),
                 }
             }
+            // The homeserver has no part in the answer.
+            Command::TorCircuits { done } => match self.circuits.get() {
+                Some(asker) => {
+                    asker.ask(done);
+                    return Ok(());
+                }
+                None => Command::TorCircuits { done },
+            },
             command => command,
         };
         let stops = matches!(command, Command::Stop { .. });
@@ -1962,6 +1994,11 @@ impl AccountHandle for ActorHandle {
     fn shared_room(&self, room: RoomKey) -> Option<u64> {
         let ids = self.numbers.0.get()?;
         self.table.keys.room_id(room).map(|room| ids.room(&room))
+    }
+
+    fn shared_user(&self, user: UserKey) -> Option<u64> {
+        let ids = self.numbers.0.get()?;
+        self.table.keys.user_id(user).map(|user| ids.user(&user))
     }
 
     fn shared_root(&self, thread: ThreadKey) -> Option<u64> {
@@ -2067,6 +2104,7 @@ pub struct Pending {
     halt: Halt,
     table: KeyTable,
     numbers: RoomNumbers,
+    circuits: Circuits,
 }
 
 /// An account's commands: its end of their channel, those taken out of it
@@ -2245,6 +2283,7 @@ pub(super) fn prepare_with(
     let busy = Busy::default();
     let halt = Halt::default();
     let numbers = RoomNumbers::default();
+    let circuits = Circuits::default();
     let handle = ActorHandle {
         acct,
         commands,
@@ -2252,6 +2291,7 @@ pub(super) fn prepare_with(
         halt: halt.clone(),
         table: table.clone(),
         numbers: numbers.clone(),
+        circuits: Arc::clone(&circuits),
     };
     let pending = Pending {
         acct,
@@ -2261,6 +2301,7 @@ pub(super) fn prepare_with(
         halt,
         table,
         numbers,
+        circuits,
     };
     (handle, pending, events_rx)
 }
@@ -2287,7 +2328,11 @@ pub async fn start_prepared(
         halt,
         table,
         numbers,
+        circuits,
     } = pending;
+    if let Some(tor) = &options.tor {
+        let _first = circuits.set(tor.lease().circuit_asker());
+    }
     let halts = Halts {
         own: halt,
         shared: options.halt.clone(),
@@ -2993,7 +3038,8 @@ pub async fn start_prepared(
         events.clone(),
         options.room_settings.clone(),
         pictures.clone(),
-    );
+    )
+    .with_seat(seat.clone());
     let packs = Packs::new(
         client.clone(),
         keys.clone(),
@@ -3009,7 +3055,8 @@ pub async fn start_prepared(
         busy.clone(),
         options.room_settings.clone(),
         pictures.clone(),
-    );
+    )
+    .with_seat(seat.clone());
     let texts = Texts::new(
         client.clone(),
         acct,
@@ -3017,7 +3064,8 @@ pub async fn start_prepared(
         events.clone(),
         busy.clone(),
         options.room_settings.clone(),
-    );
+    )
+    .with_seat(seat.clone());
     let file_looks = FileLooks::new(
         client.clone(),
         acct,
@@ -3108,6 +3156,7 @@ pub async fn start_prepared(
             index,
             notify_ids,
             network_pulses,
+            network_known: Arc::default(),
             pulse_rx,
             focused,
             links,
@@ -3181,6 +3230,9 @@ struct OpenTimeline {
     /// the room is among the account's room subscriptions. A timeline built
     /// again keeps it.
     known: bool,
+    /// Whether the account's turn to ask for its first screen has come
+    /// (D333). Its forwarding task reads it, and asks for none before.
+    fetched: Arc<AtomicBool>,
 }
 
 struct Actor {
@@ -3300,6 +3352,8 @@ struct Actor {
     notify_ids: ProfileIds,
     /// Whether synced messages emit [`AccountEvent::NetworkPulse`].
     network_pulses: Arc<AtomicBool>,
+    /// The rooms' members, while the network map is open.
+    network_known: Arc<tokio::sync::Mutex<network_map::Known>>,
     /// Bounded lossy queue carrying live synced message pulses (capacity 64).
     pulse_rx: mpsc::Receiver<NetworkPulse>,
     /// The open event-focused timelines (D68).
@@ -3833,9 +3887,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             } => actor.downloads.view(file, room, palette, done),
             Command::ViewDrawing {
                 text,
+                room,
                 palette,
                 done,
-            } => actor.downloads.view_drawing(text, palette, done),
+            } => actor.downloads.view_drawing(text, room, palette, done),
             Command::PlayFile { file, room, done } => actor.downloads.play(file, room, done),
             Command::Join { room, done } => {
                 let _busy = actor.busy.raise();
@@ -4408,6 +4463,16 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let result = actor.identities.answer(answer, people).await;
                 let _answered = done.send(logged("settle_identity", result));
             }
+            Command::Identities(IdentityCommand::Block { people, done }) => {
+                let _busy = actor.busy.raise();
+                let result = actor.identities.block(people).await;
+                let _answered = done.send(logged("settle_identity_by_block", result));
+            }
+            Command::Identities(IdentityCommand::BlockPerson { who, act, done }) => {
+                let _busy = actor.busy.raise();
+                let result = actor.identities.block_person(who, act).await;
+                let _answered = done.send(logged("block_person", result));
+            }
             Command::Identities(IdentityCommand::NoteOwn { shown, done }) => {
                 let _busy = actor.busy.raise();
                 let result = actor.identities.note_own(shown).await;
@@ -4499,6 +4564,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _asked = actor.look_further.send(room);
             }
             Command::Exposure(command) => actor.exposure(command),
+            Command::TorCircuits { done } => actor.bridge.tell_circuits(done),
             Command::RenameDevice(command) => {
                 let (client, keys) = (actor.client.clone(), actor.keys.clone());
                 let (acct, turn) = (actor.acct, actor.naming.give());
@@ -4628,16 +4694,33 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 );
                 let _answered = done.send(ok);
             }
-            Command::CollectNetworkMap { cutoff_ms, done } => {
+            Command::CollectNetworkMap {
+                cutoff_ms,
+                mut done,
+            } => {
                 let client = actor.client.clone();
                 let index = actor.index.clone();
                 let ids = actor.notify_ids.clone();
                 let keys = actor.keys.clone();
+                let known = Arc::clone(&actor.network_known);
                 actor.tasks.retain(|task| !task.is_finished());
                 actor.tasks.push(tokio::spawn(async move {
-                    let snap = network_map::collect(&client, &index, &ids, &keys, cutoff_ms).await;
+                    let collected = async {
+                        let mut known = known.lock().await;
+                        network_map::collect(&client, &index, &ids, &keys, &mut known, cutoff_ms)
+                            .await
+                    };
+                    // A map that has closed waits for no answer.
+                    let snap = tokio::select! {
+                        biased;
+                        () = done.closed() => return,
+                        snap = collected => snap,
+                    };
                     let _answered = done.send(snap);
                 }));
+            }
+            Command::LeaveNetworkMap => {
+                actor.network_known = Arc::default();
             }
             Command::WatchNetworkPulses { enabled } => {
                 actor.network_pulses.store(enabled, Ordering::Relaxed);
@@ -6144,6 +6227,7 @@ impl Actor {
         let (resend, resends) = mpsc::unbounded_channel();
         let typists = Arc::new(Typists::new(room, self.events.clone()));
         let roots = self.threads.roots();
+        let fetched = Arc::new(AtomicBool::new(false));
         let forward = Forward {
             room,
             room_id,
@@ -6163,6 +6247,7 @@ impl Actor {
             timeline: Arc::downgrade(&timeline),
             fills: std::sync::Mutex::default(),
             carried: std::sync::Mutex::default(),
+            fetched: Arc::clone(&fetched),
         };
         // Also where it is built again, which may show other polls.
         self.polls.watch().wait(&forward.room_id);
@@ -6181,6 +6266,7 @@ impl Actor {
                 forward,
                 typists,
                 known,
+                fetched,
             },
         );
         self.sharing.opened(room);
@@ -6283,6 +6369,9 @@ impl Actor {
                 continue;
             };
             let opened = Arc::clone(&open.timeline);
+            // Before the request, so that a cut which comes meanwhile is
+            // filled again (EF-12).
+            open.fetched.store(true, Ordering::Release);
             let filled = self.fill_first(room, opened);
             let _in_time = tokio::time::timeout_at(until, filled).await;
         }
@@ -7384,7 +7473,7 @@ impl Actor {
         let _sent = self.events.send(AccountEvent::ReactionUses(uses));
     }
 
-    /// `timeline.most_used_reactions` for a room or a thread of it, or for the
+    /// `messages.reactions.most_used` for a room or a thread of it, or for the
     /// account as a whole; the registered default for an actor started without
     /// settings, and `None` where it cannot be read.
     async fn most_used_setting(&self, place: Option<(RoomKey, LookupFor)>) -> Option<usize> {
@@ -7905,6 +7994,9 @@ struct Forward {
     /// The rows converted since the last send that stand for an event an
     /// earlier row stood for, sent with the next batch.
     carried: std::sync::Mutex<Vec<(RowKey, RowKey)>>,
+    /// Whether the account's turn to ask for the first screen has come
+    /// (D333), as its [`OpenTimeline`] says.
+    fetched: Arc<AtomicBool>,
 }
 
 /// How many events opening a timeline paginates back, to fill the first
@@ -7960,8 +8052,10 @@ async fn fill_while_empty(room: RoomKey, timeline: std::sync::Weak<Timeline>) {
 /// only that chunk's events, possibly two rows, until something paginates
 /// back (found 2026-12-04, when the polls T1a test lost its poll row).
 ///
-/// Whether a batch asks for the refill is the core's
-/// `refills_first_screen` (EF-10), asked with each diff's kind.
+/// A reader that fell behind is given the whole list again the same way, so
+/// whether the account then asks for a page is another question, which the
+/// core answers by the rows that are left (`asks_for_first_screen`, EF-12).
+/// This is its `refills_first_screen` (EF-10), asked with each diff's kind.
 pub fn resets_list<T: Clone>(diffs: &[VectorDiff<T>]) -> bool {
     let kinds: Vec<DiffKind> = diffs.iter().map(diff_kind).collect();
     refills_first_screen(&kinds)
@@ -8030,6 +8124,26 @@ impl Forward {
             }
             .in_current_span(),
         );
+    }
+
+    /// Asks for the first screen again where the core says so of a batch that
+    /// left `rows` rows (EF-12). On a busy machine this task takes the
+    /// batches in late, and a list given again may be the one of before the
+    /// first page, so the answer has to stand for the rows that the
+    /// timeline has by now as well.
+    async fn refill_if_short(&self, batch: &[DiffKind], rows: usize) {
+        let fetched = self.fetched.load(Ordering::Acquire);
+        let screen = usize::from(FIRST_SCREEN);
+        if !asks_for_first_screen(batch, rows, screen, fetched) {
+            return;
+        }
+        let Some(timeline) = self.timeline.upgrade() else {
+            return;
+        };
+        let now = timeline.items().await.len();
+        if asks_for_first_screen(batch, now, screen, fetched) {
+            self.refill(now);
+        }
     }
 
     /// Converts an item with what the pool holds for it; whether the item
@@ -8217,7 +8331,7 @@ impl Forward {
             tokio::select! {
                 diffs = stream.next() => {
                     let Some(diffs) = diffs else { break };
-                    let reset = resets_list(&diffs);
+                    let kinds: Vec<DiffKind> = diffs.iter().map(diff_kind).collect();
                     let items = || diffs.iter().flat_map(|diff| diff_values(diff));
                     self.mention_marks.learn(&self.sdk_room, items()).await;
                     self.sealed_changes.learn(&self.sdk_room, items()).await;
@@ -8234,9 +8348,7 @@ impl Forward {
                     if !self.send(out) {
                         break;
                     }
-                    if reset {
-                        self.refill(mirror.len());
-                    }
+                    self.refill_if_short(&kinds, mirror.len()).await;
                     if !self.refresh_roots(&mirror, &mut shown, false).await
                         || !self.name_readers(&mirror, &mut shown).await
                     {
