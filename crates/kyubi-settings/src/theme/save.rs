@@ -81,6 +81,15 @@ fn path(change: &Change) -> Result<[&'static str; 2], SaveError> {
     }
 }
 
+/// The names that what `change` changes had before, in the same table.
+fn former_names(change: &Change) -> impl Iterator<Item = &'static str> {
+    let given = match change {
+        Change::Setting(key, _) => Given::ALL.iter().find(|given| given.key == *key),
+        Change::Colour(..) => None,
+    };
+    given.into_iter().flat_map(Given::former_names)
+}
+
 /// `text` with `op` done at `path`.
 fn edited(text: &str, format: FileFormat, path: &[&str], op: &EditOp) -> Result<String, EditError> {
     match format {
@@ -125,7 +134,12 @@ pub fn changed(text: &str, format: FileFormat, changes: &[Change]) -> Result<Str
             }
         };
         let op = value.map_or(EditOp::Remove, EditOp::Set);
-        new = edited(&new, format, &path(change)?, &op)?;
+        let path = path(change)?;
+        // The line that says it by a former name goes.
+        for former in former_names(change) {
+            new = edited(&new, format, &[path[0], former], &EditOp::Remove)?;
+        }
+        new = edited(&new, format, &path, &op)?;
     }
     let mut got = read_theme(&new, format).theme.ok_or(SaveError::Mismatch)?;
     // A scheme that says nothing is as good as none.

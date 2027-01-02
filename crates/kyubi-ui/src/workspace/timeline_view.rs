@@ -1139,6 +1139,7 @@ impl Workspace {
         let hint = format!("{id}-hint");
         div()
             .relative()
+            .font_family(fonts::messages())
             .child(self.mention_pills(Textarea::new(state), account, room, state, cx))
             .child(a11y::field_target(id, focus))
             .children(self.vim_caret(state))
@@ -1149,6 +1150,7 @@ impl Workspace {
                         .inset_0()
                         .flex()
                         .items_center()
+                        .font_family(fonts::interface())
                         .text_size(scaled(12.))
                         .line_height(scaled(14.))
                         .text_color(self.tokens.faint(self.tokens.text_muted, HINT))

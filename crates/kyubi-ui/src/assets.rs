@@ -202,6 +202,14 @@ icons! {
     Late => "lucide/history",
     /// A gear: the settings.
     Settings => "lucide/settings",
+    /// A sun: the light look.
+    Sun => "lucide/sun",
+    /// A moon: the dark look.
+    Moon => "lucide/moon",
+    /// A disc half filled: high contrast.
+    Contrast => "lucide/contrast",
+    /// A pipette: point at a colour.
+    Pipette => "lucide/pipette",
     /// A check mark: a ticked box.
     Check => "lucide/check",
     /// An arrow that turns back: put a setting back.

@@ -344,6 +344,8 @@ From
   `CW-`. It decides what connects, so it is on the list of
   [high-stakes components](#specifications-that-catch-a-wrong-rule):
   CW-1, CW-3 to CW-5, CW-9 to CW-15, CW-17 and CW-18.
+- **`TR-`** is the prefix of the picture of an account's Tor circuit
+  (component 227, the module `tor_circuit`).
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`KW-`** is the prefix of the operating system in a key binding's

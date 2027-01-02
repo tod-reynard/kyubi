@@ -76,6 +76,16 @@ pub mod actions {
         pub account: Option<usize>,
     }
 
+    /// Show which Tor circuits an account's connections use, on its page in
+    /// the account manager. Nobody is asked over the network.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = account)]
+    pub struct TorCircuit {
+        /// The account, as in `account::Edit`.
+        #[serde(default)]
+        pub account: Option<usize>,
+    }
+
     /// Connect an account the way it was connected before, after a change
     /// of its connection could not be saved and left it disconnected.
     #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
@@ -136,6 +146,9 @@ pub mod actions {
             /// account manager on its homeserver. That ends the account
             /// for good, everywhere.
             Deactivate,
+            /// Show or hide the IP addresses and networks of the relays in
+            /// the Tor circuits on the account manager's page.
+            ToggleCircuitAddresses,
         ]
     );
 }
@@ -157,6 +170,8 @@ pub(super) struct PageUi {
     pub(super) asked: u64,
     /// Questions to an account's actor that are out.
     pub(super) pending: usize,
+    /// The Tor circuits of the accounts whose page is on screen.
+    pub(super) circuits: super::tor_circuit::Circuits,
 }
 
 impl PageUi {
@@ -185,6 +200,7 @@ impl PageUi {
         self.connecting.retain(|_, form| form.account != index);
         self.devices.retain(|_, sheet| sheet.account != index);
         self.deeds.retain(|_, deed| deed.account != index);
+        self.circuits.forget_account(index);
     }
 
     /// The panels this keeps state for, by what it keeps, for the workspace
@@ -609,6 +625,7 @@ impl Workspace {
                 .flex_col()
                 .gap(scaled(6.))
                 .child(state)
+                .children(self.render_circuits(p, base, account, cx))
                 .children(circuits.then(|| note("circuit", Role::Note, NEW_CIRCUIT)))
                 .child(self.answers(p, base, answers, &[])),
         )
