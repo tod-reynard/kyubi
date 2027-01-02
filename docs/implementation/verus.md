@@ -378,6 +378,7 @@ From
 - **`VS-`** is the prefix of the servers that a link names (component
   221, module `link_servers`).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).
+- **`SP-`** is the prefix of spell checking (component 233).
 - **`DV-`** is the prefix of device trust (component 217).
 - **`DL-`** is the prefix of deleting many messages (component 176).
 - **`WD-`** is the prefix of how far the wheel scrolls (component 219),
