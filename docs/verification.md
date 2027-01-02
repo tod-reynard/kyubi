@@ -363,7 +363,7 @@ attempt, successful or not, is recorded in
 | 183 | The profile network map | `kyubi-core::network_map` | NM-1 to NM-13 | Only the active profile's running accounts contribute nodes, edges or `seen_by` entries, own accounts fold into `Account -> Room` edges, directed space edges follow SR-6 canonical vs. listed rules with symmetric opposing-arc flags and no self-loops or duplicates, shared rooms merge by maximum without double-counting, single-account filtering preserves endpoint integrity, two-stage people capping ranks by activity, shared emitted-room count, then lower ID and preserves every candidate cross-room edge for kept people, dual integer log scores are monotone in `0..=1000`, opening a room seen by 2+ accounts under `All accounts` asks instead of picking silently, canonical hulls keep only `Canonical` children, and keyboard stepping wraps deterministically ([D1070, D1071](architecture.md#decision-records)); specified, audited and proved 2026-12-29 |
 | 211 | One run at a time | `kyubi-core::reruns` | RU-1 to RU-7 | Work that reads what keeps changing never runs twice at once; whatever changes while it runs leads to one more run after a pause, and what the user waits for to one right after it, so that over any run of inputs no change is lost and none puts a run off; nothing runs again by itself, and a view that closed and opened again starts no second run beside the first ([D1274](architecture.md#decision-records)); specified and proved 2027-01-01 |
 | 215 | The numbers of the map's controls | `kyubi-core::map_controls` | MC-1 to MC-4 | A typed number is itself or the end it is beyond; − and + go to the next mark of a scale whose steps grow with the number, always move unless at the end, and take each other back; a slider's ends are the least and the greatest number, and further along is never less |
-| 216 | What of the network map is shown | `kyubi-core::map_view` | MV-1 to MV-5 | With nothing chosen every node but the hidden ones, and else the chosen ones and what is at most so many connections away, never through a hidden node nor through an own account that isn't chosen; a direct chat of two to four people is a line where the user wants lines; two people have one line with all that is between them; a space counts its own members, and those of its rooms where the user wants that; and the busiest of several direct chats opens ([D1290, D1291](architecture.md#decision-records)); specified and proved 2027-01-01 |
+| 216 | What of the network map is shown | `kyubi-core::map_view` | MV-1 to MV-7 | With nothing chosen every node but the hidden ones, and else the chosen ones and what is at most so many connections away, never through a hidden node nor through an own account that isn't chosen; a direct chat of two to four people is a line where the user wants lines, and a room where a limit leaves it none; two people have one line with all that is between them; a space counts its own members, and those of its rooms where the user wants that; of several direct chats the one with the fewest others opens, then the busiest; and no node is both chosen and hidden ([D1290, D1291](architecture.md#decision-records)); specified and proved 2027-01-01 |
 | 184 | A message on one line | `kyubi-core::rich_line` | OL-1 to OL-8 | Of a sanitized message the line over a reply holds the text and the images in their order, each covered exactly when a spoiler node holds it and naming the Matrix link it is in; nothing of a quotation or a table and of a `details` only its own `summary`, the first; where nothing shows, whether the message has nothing to draw or the line left it out; one space exactly where a block or a line ends between two parts; of a code block its first line; and at most 512 bytes and 128 parts, with nothing missing before a cut and every cut said ([D696](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 185 | Encrypted room state | `kyubi-core::encrypted_state` | ST-1 to ST-9 | From inside an encrypted state event a value is taken only if its sender encrypted it, it is the state its key names and it is of no type a homeserver has to read; a room whose state was ever encrypted stays so; an encrypted value that can be read is shown over any plain one, and one that can't, or a plain one in such a room, is never shown without a mark; nothing leaves for such a room in the clear but the types a homeserver acts on or knows anyway; a value is sent again only as it is shown, and nothing is sent for a new member while the user does nothing, unless they turned that on ([D1090 to D1094](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 186 | Sharing history with somebody already in the room | `kyubi-core::history_share` | HX-1 to HX-20 | Keys of a room's older messages go only after a yes that covers what the question has to say, from a member of an encrypted room whose history is open to new members, to a member who is no account Kyubi holds, and to those of their devices that they signed and the user did not block; a bundle that no invitation announced is remembered, at most 512 and 128 of one person, with those the user is done with and then strangers' making place first; a room shows at most 4 at a time, a hidden one takes nobody's place, one that failed for now keeps its own, and one the user is done with is not offered again; one is fetched and imported only while the user's approval of that very bundle stands; no more than 32 MiB and 50,000 keys, only of the offer's room, and none said to come from the account itself; a row read with a shared key says who shared it and never looks surer ([D1100 to D1103](architecture.md#decision-records)); specified 2026-12-26, revised the same day after its audit, proved the same day; revised once more after a second audit, and proved again the same day |
@@ -54731,12 +54731,15 @@ nodes and connections there are.
 
 **Status.** Verified on 2027-01-01 (ledger entry "What of the network
 map is shown, verified"). One agent wrote the specification and the
-proof; the audit is by another.
+proof; the audit is by another, and what it found changed MV-2 and MV-5
+and added MV-6 and MV-7 the same day.
 
 **What the shell supplies.** The nodes as numbers from 0, each with
 whether it lets through, is an end or is hidden; the connections between
-them; the chosen nodes; of each direct chat how many people the map
-knows in it and its messages.
+them; the chosen nodes; of each direct chat how many are in it as its
+server says, how many people the map knows in it, how many of those the
+user hid and how many have a node, and its messages; and what a node is
+marked as when the user picks it.
 
 **Properties.**
 
@@ -54749,25 +54752,38 @@ knows in it and its messages.
   `reached` and `shown_nodes`, `lemma_mv1_a_chosen_node_stays`,
   `lemma_mv1_further_shows_more`, `lemma_mv1_one_step` and
   `lemma_mv1_in_values`.
-- MV-2. A direct chat is drawn as lines exactly if the user wants lines
-  and the map knows two to four people in it. Second statement: the
-  literal clauses of `is_line`.
+- MV-2. A direct chat may be lines exactly if the user wants lines,
+  people are drawn, at most four are in it and the map knows two to four
+  of them. It is left out exactly if the user wants no direct chats.
+  Else it is a room. Second statement: the literal clauses of `chat_as`.
 - MV-3. Each two people have one tie, whichever of them the single ones
   name first, and it weighs what those weigh together, or the most that
-  fits. Nobody has one with themselves. They are sorted. Second
-  statement: `lemma_mv3_in_values`.
+  fits. Nobody has one with themselves, and what weighs nothing is no
+  tie: the shell gives a chat without messages the weight of one. They
+  are sorted. Second statement: `lemma_mv3_in_values`.
 - MV-4. A space has its own members, and where they count those of its
   rooms as well, each room's in full. Second statements: the literal
   clauses of `size_with` and `lemma_mv4_in_values`.
-- MV-5. Of several direct chats with a person the one with the most
-  messages opens, the first of those with as many. Second statement:
-  `lemma_mv5_in_values`.
+- MV-5. Of several direct chats with a person the one with the fewest
+  others in it opens, of those the one with the most messages, and the
+  first of those with as many. Second statement: `lemma_mv5_in_values`.
+- MV-6. A chat that may be lines is lines if two of its people have a
+  node. If a limit left fewer it is a room, so that no limit makes a
+  chat vanish, and if the user hid all but one of them it is gone with
+  them. Second statement: the literal clauses of `line_as`.
+- MV-7. No node is both chosen and hidden. Choosing a node turns whether
+  it is chosen round and shows it if it was hidden; hiding it takes it
+  out of what is chosen; asking to see it ends its hiding, and chooses
+  it only if something is chosen. Second statement: the literal clauses
+  of `marks_after`.
 
 No function has a precondition. A connection to a number that is no node
 counts for nothing.
 
 **Not proved.** That the shell lists every node and connection of the
-map, and takes out what is not shown.
+map (each two people of a chat that may be lines are connected, and the
+chat with each of them), and takes out what is not shown. `size_with`
+has no caller yet.
 
 ### 184. A message on one line
 

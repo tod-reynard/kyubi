@@ -17,8 +17,8 @@ use kyubi_core::network_map::{NodeKind, NodeRef};
 use kyubi_matrix::account::actor::{AccountHandle, AccountState, ActorGone, Command};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::network_map::{
-    NetworkMapSnapshot, NetworkMembersSyncProgress, NetworkPersonInfo, NetworkPulse,
-    NetworkRoomInfo,
+    NetworkMapSnapshot, NetworkMembersSyncProgress, NetworkMembership, NetworkPersonInfo,
+    NetworkPulse, NetworkRoomInfo,
 };
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, UserKey};
 use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
@@ -60,6 +60,8 @@ pub(super) struct Recorded {
     /// Whether the readings that are asked for wait in `held`.
     slow: bool,
     held: Vec<oneshot::Sender<NetworkMapSnapshot>>,
+    /// How often the account was told to forget what it read for the map.
+    left: usize,
     gone: bool,
 }
 
@@ -89,6 +91,7 @@ impl AccountHandle for FakeAccount {
                     let _sent = done.send(snap);
                 }
             }
+            Command::LeaveNetworkMap => rec.left += 1,
             Command::WatchNetworkPulses { enabled } => {
                 rec.watch_calls.push(enabled);
             }
@@ -196,16 +199,24 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
         people: vec![
             NetworkPersonInfo {
                 shared_id: 501,
-                name: "Alice".to_owned(),
+                name: "Alice".into(),
                 colour_seed: 5501,
-                room_shared_id: 101,
-                msgs_in_window: 42,
             },
             NetworkPersonInfo {
                 shared_id: 502,
-                name: "Bob".to_owned(),
+                name: "Bob".into(),
                 colour_seed: 5502,
-                room_shared_id: 102,
+            },
+        ],
+        memberships: vec![
+            NetworkMembership {
+                person: 501,
+                room: 101,
+                msgs_in_window: 42,
+            },
+            NetworkMembership {
+                person: 502,
+                room: 102,
                 msgs_in_window: 3,
             },
         ],
@@ -234,9 +245,12 @@ fn snap_for_acct_2() -> NetworkMapSnapshot {
         }],
         people: vec![NetworkPersonInfo {
             shared_id: 501,
-            name: "Alice".to_owned(),
+            name: "Alice".into(),
             colour_seed: 5501,
-            room_shared_id: 101,
+        }],
+        memberships: vec![NetworkMembership {
+            person: 501,
+            room: 101,
             msgs_in_window: 10,
         }],
         activity_partial: true,
@@ -264,13 +278,11 @@ pub(super) fn add_direct_chats(logs: &[Log]) {
             children: vec![],
             parents: vec![],
         });
-        for (user, sent) in [(501, sent), (snap.own_user_id, 0)] {
-            snap.people.push(NetworkPersonInfo {
-                shared_id: user,
-                name: "Alice".to_owned(),
-                colour_seed: 5501,
-                room_shared_id: room,
-                msgs_in_window: sent,
+        for (person, msgs_in_window) in [(501, sent), (snap.own_user_id, 0)] {
+            snap.memberships.push(NetworkMembership {
+                person,
+                room,
+                msgs_in_window,
             });
         }
     }
@@ -742,6 +754,13 @@ fn a_closed_map_holds_nothing_and_opens_as_it_was_left(cx: &mut TestAppContext) 
     cx.dispatch_action(Toggle);
     cx.run_until_parked();
     assert!(!cx.update(|_, cx| ws.read(cx).network_map.holds_data()));
+    let left = || -> Vec<usize> {
+        let locked = logs.iter().map(|log| log.lock());
+        locked
+            .map(|log| log.unwrap_or_else(PoisonError::into_inner).left)
+            .collect()
+    };
+    assert_eq!(left(), [1, 1], "each account forgets what it read");
 
     // The accounts answer again, and the map is as it was.
     for (log, snapshot) in logs.iter().zip([snap_for_acct_1(), snap_for_acct_2()]) {
@@ -754,6 +773,38 @@ fn a_closed_map_holds_nothing_and_opens_as_it_was_left(cx: &mut TestAppContext) 
 
     ws.update_in(cx, Workspace::step_back);
     assert!(!cx.update(|_, cx| ws.read(cx).network_map.holds_data()));
+    assert_eq!(left(), [2, 2]);
+}
+
+/// D1282: an account that tells what is known has nothing built again, and
+/// each person is one node however many rooms they are in.
+#[gpui::test]
+fn a_reading_without_news_builds_nothing(cx: &mut TestAppContext) {
+    let (ws, logs, cx) = setup_two_accounts(cx);
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+    let built =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| ws.read(cx).network_map.build_generation);
+    let before = built(cx);
+    ws.update(cx, Workspace::collect_network_map_now);
+    cx.run_until_parked();
+    assert_eq!(built(cx), before);
+
+    let mut told = snap_for_acct_1();
+    told.memberships.push(NetworkMembership {
+        person: 502,
+        room: 101,
+        msgs_in_window: 1,
+    });
+    logs[0]
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .snapshot = Some(told);
+    let people = map_snap(&ws, cx).people;
+    ws.update(cx, Workspace::collect_network_map_now);
+    cx.run_until_parked();
+    assert_eq!(built(cx), before + 1);
+    assert_eq!(map_snap(&ws, cx).people, people);
 }
 
 /// D1071: HUD/snapshot counts reflect partial member-list coverage, `SyncMembers`

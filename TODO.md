@@ -4186,12 +4186,19 @@ What M6 built is under Done. What is left of the rules in
       the marks. Done when it is in `kyubi-ui` and passes.
 
 - [ ] The property test of what of the network map is shown, component
-      216 (MV-1 to MV-5;
+      216 (MV-1 to MV-7;
       [verification.md §216](docs/verification.md#216-what-of-the-network-map-is-shown),
       [D1290, D1291](docs/architecture.md#decision-records)). By neither
       Verus role (D77), from the records and the prose: random small
       maps against a search that walks every path. Done when it is in
       `kyubi-ui` and passes.
+
+- [ ] A chosen person is kept by the network map's people limits
+      ([D1290](docs/architecture.md#decision-records)). *Problem:* the
+      limits (component 183, NM-8) don't know whom the user chose, so a
+      quiet person who is chosen can be left out while the bar names
+      them. *Done when* who is chosen has a node whatever the limits
+      are, proved, with a test in `filter.rs`.
 
 - [ ] The theme editor's sliders use the shared slider. *Problem:* the
       network map's numbers have a slider of their own

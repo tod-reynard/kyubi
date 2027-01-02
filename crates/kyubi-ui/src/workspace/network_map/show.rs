@@ -11,7 +11,7 @@
 //! as well. Where that is not enough the status line says why.
 
 use gpui::{Context, InteractiveElement, Window};
-use kyubi_core::map_view::Directs;
+use kyubi_core::map_view::{Directs, Pick};
 use kyubi_core::network_map::{NodeKind, NodeRef};
 use kyubi_matrix::account::rows::RoomKey;
 
@@ -104,10 +104,8 @@ impl Workspace {
     fn node_sought(&self, sought: Sought) -> Option<NodeRef> {
         let nm = &self.network_map;
         let own = |user: u64| {
-            let of = |(_, snap): &(_, kyubi_matrix::account::network_map::NetworkMapSnapshot)| {
-                snap.own_user_id == user
-            };
-            let (index, _) = nm.snapshots.iter().find(|(_, read)| of(read))?;
+            let mut told = nm.snapshots.iter();
+            let (index, _) = told.find(|(_, (_, snap))| snap.own_user_id == user)?;
             u64::try_from(*index).ok()
         };
         let fits = |kind: NodeKind, id: u64| match sought {
@@ -137,7 +135,8 @@ impl Workspace {
     /// it.
     fn widen_map_for(&mut self, sought: Sought) -> bool {
         let map = &mut self.network_map;
-        let nodes: Vec<NodeRef> = match sought {
+        let mut others = Vec::new();
+        let node = match sought {
             Sought::Room(id) => {
                 let Some(meta) = map.room_meta.get(&id) else {
                     return false;
@@ -151,11 +150,19 @@ impl Workspace {
                 } else {
                     NodeKind::Room
                 };
-                vec![NodeRef { kind, id }]
+                // A direct chat is hidden with the people in it.
+                let told = map.snapshots.values().flat_map(|(_, s)| &s.memberships);
+                let hidden = told.filter(|m| meta.is_direct && m.room == id);
+                let hidden = hidden.map(|m| NodeRef {
+                    kind: NodeKind::Person,
+                    id: m.person,
+                });
+                others.extend(hidden.filter(|who| map.choice.hidden.contains(who)));
+                NodeRef { kind, id }
             }
             Sought::Person(id) => {
                 let own = map.snapshots.iter().find(|(_, (_, s))| s.own_user_id == id);
-                vec![match own.and_then(|(at, _)| u64::try_from(*at).ok()) {
+                match own.and_then(|(at, _)| u64::try_from(*at).ok()) {
                     Some(id) => NodeRef {
                         kind: NodeKind::Account,
                         id,
@@ -164,18 +171,12 @@ impl Workspace {
                         kind: NodeKind::Person,
                         id,
                     },
-                }]
+                }
             }
         };
-        let mut changed = false;
-        for node in nodes {
-            let hidden = map.choice.hidden.len();
-            map.choice.hidden.retain(|one| *one != node);
-            changed |= map.choice.hidden.len() != hidden;
-            if !map.choice.chosen.is_empty() && !map.choice.chosen.contains(&node) {
-                map.choice.chosen.push(node);
-                changed = true;
-            }
+        let mut changed = map.choice.pick(Pick::See, node);
+        for other in others {
+            changed |= map.choice.pick(Pick::See, other);
         }
         changed
     }

@@ -12,7 +12,10 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use kyubi_core::map_view::{Directs, Link, Pass, Tie, is_line, merged_ties, shown_nodes};
+use kyubi_core::map_view::{
+    self, Directs, DrawnAs, Link, Marks, Pass, Pick, Tie, chat_as, line_as, marks_after,
+    merged_ties, shown_nodes,
+};
 use kyubi_core::network_map::{
     AccountObs, Filter, NetworkGraph, NodeKind, NodeRef, PersonObs, RoomObs, build_graph,
 };
@@ -40,6 +43,29 @@ impl Default for Choice {
             steps: USUAL_STEPS,
             directs: Directs::Lines,
         }
+    }
+}
+
+impl Choice {
+    /// Marks `node` as the user picked it. Says whether that changed anything.
+    pub(super) fn pick(&mut self, pick: Pick, node: NodeRef) -> bool {
+        let now = Marks {
+            chosen: self.chosen.contains(&node),
+            hidden: self.hidden.contains(&node),
+        };
+        let next = marks_after(pick, now, !self.chosen.is_empty());
+        let marks = [
+            (&mut self.chosen, now.chosen, next.chosen),
+            (&mut self.hidden, now.hidden, next.hidden),
+        ];
+        for (nodes, was, is) in marks {
+            match (was, is) {
+                (false, true) => nodes.push(node),
+                (true, false) => nodes.retain(|one| *one != node),
+                _ => {}
+            }
+        }
+        now != next
     }
 }
 
@@ -130,16 +156,18 @@ pub(super) fn graph_of(seen: &mut Observed, filter: &Filter, choice: &Choice) ->
         .iter()
         .map(|own| (own.user_id, own.account))
         .collect();
-    let mut chats: BTreeMap<u64, Vec<NodeRef>> = BTreeMap::new();
+    let mut chats: BTreeMap<u64, (u64, Vec<NodeRef>)> = BTreeMap::new();
     for room in seen.rooms.iter().filter(|r| seen.directs.contains(&r.room)) {
         let node = NodeRef {
             kind: NodeKind::Account,
             id: room.account,
         };
-        chats.entry(room.room).or_default().push(node);
+        let (members, people) = chats.entry(room.room).or_default();
+        *members = room.members.max(*members);
+        people.push(node);
     }
     for person in &seen.people {
-        if let Some(chat) = chats.get_mut(&person.room)
+        if let Some((_, chat)) = chats.get_mut(&person.room)
             && !own.contains_key(&person.person)
         {
             let node = NodeRef {
@@ -151,7 +179,18 @@ pub(super) fn graph_of(seen: &mut Observed, filter: &Filter, choice: &Choice) ->
             }
         }
     }
-    chats.retain(|_, people| is_line(choice.directs, true, people.len()));
+    let chats: BTreeMap<u64, Vec<NodeRef>> = chats
+        .into_iter()
+        .filter(|(_, (members, people))| {
+            let chat = map_view::Chat {
+                direct: true,
+                members: *members,
+                known: people.len(),
+            };
+            chat_as(choice.directs, filter.show_people, chat) == DrawnAs::Lines
+        })
+        .map(|(room, (_, people))| (room, people))
+        .collect();
 
     let shown = narrow(seen, filter, choice, &own, &chats);
     let mut graph = build_graph(&seen.accounts, &seen.rooms, &seen.people, filter);
@@ -164,7 +203,7 @@ pub(super) fn graph_of(seen: &mut Observed, filter: &Filter, choice: &Choice) ->
             .member_edges
             .retain(|edge| !gone(edge.member_kind, edge.member));
     }
-    draw_lines(graph, &chats)
+    draw_lines(graph, &chats, &choice.hidden)
 }
 
 /// Takes out of `seen` what `choice` doesn't show, and says which nodes are
@@ -198,10 +237,14 @@ fn narrow(
         numbers.add(Side::Account, id, pass(Side::Account, id, Pass::End));
     }
     for room in &seen.rooms {
-        let usual = if choice.directs == Directs::Hidden && seen.directs.contains(&room.room) {
-            Pass::Never
-        } else {
-            Pass::Through
+        let alone = map_view::Chat {
+            direct: seen.directs.contains(&room.room),
+            members: room.members,
+            known: 1,
+        };
+        let usual = match chat_as(choice.directs, filter.show_people, alone) {
+            DrawnAs::Nothing => Pass::Never,
+            DrawnAs::Room | DrawnAs::Lines => Pass::Through,
         };
         numbers.add(Side::Place, room.room, pass(Side::Place, room.room, usual));
     }
@@ -227,19 +270,26 @@ fn narrow(
     for person in seen
         .people
         .iter()
-        .filter(|p| !chats.contains_key(&p.room) && !own.contains_key(&p.person))
+        // Where no people are drawn nothing is connected through one.
+        .filter(|p| filter.show_people && !chats.contains_key(&p.room))
+        .filter(|p| !own.contains_key(&p.person))
     {
         link(
             numbers.get(Side::Person, person.person),
             numbers.get(Side::Place, person.room),
         );
     }
-    // A chat that is a line connects its people to each other.
+    // A chat that is a line connects its people to each other, and where it is
+    // chosen itself it leads to them.
     for (chat, people) in chats {
-        if numbers.get(Side::Place, *chat).is_none() || hidden.contains(&(Side::Place, *chat)) {
+        if hidden.contains(&(Side::Place, *chat)) {
             continue;
         }
         for (i, a) in people.iter().enumerate() {
+            link(
+                numbers.get(Side::Place, *chat),
+                numbers.get(side(a.kind), a.id),
+            );
             for b in people.iter().skip(i + 1) {
                 link(
                     numbers.get(side(a.kind), a.id),
@@ -282,7 +332,7 @@ fn narrow(
             .filter(|who| numbers.is_in(&shown, side(who.kind), who.id))
             .count();
         if let Some(shown) = shown.get_mut(at) {
-            *shown = there > 1 && !hidden.contains(&(Side::Place, *chat));
+            *shown |= there > 1 && !hidden.contains(&(Side::Place, *chat));
         }
     }
 
@@ -296,9 +346,13 @@ fn narrow(
     Some((numbers, shown))
 }
 
-/// Takes the direct chats of `chats` out of `graph`, and puts the lines
+/// Takes those of `chats` that are lines out of `graph`, and puts the lines
 /// between their people in instead.
-fn draw_lines(mut graph: NetworkGraph, chats: &BTreeMap<u64, Vec<NodeRef>>) -> Drawn {
+fn draw_lines(
+    mut graph: NetworkGraph,
+    chats: &BTreeMap<u64, Vec<NodeRef>>,
+    hidden: &[NodeRef],
+) -> Drawn {
     if chats.is_empty() {
         return Drawn {
             graph,
@@ -314,18 +368,28 @@ fn draw_lines(mut graph: NetworkGraph, chats: &BTreeMap<u64, Vec<NodeRef>>) -> D
         .collect();
     let mut ties = Vec::new();
     let mut drawn = BTreeMap::new();
+    let mut gone = HashSet::new();
     for room in graph.nodes.iter().filter(|n| n.kind == NodeKind::Room) {
         let Some(people) = chats.get(&room.id) else {
             continue;
         };
-        for (i, a) in people.iter().enumerate() {
-            for b in people.iter().skip(i + 1) {
-                if let (Some(&a), Some(&b)) =
-                    (at.get(&(side(a.kind), a.id)), at.get(&(side(b.kind), b.id)))
-                {
-                    let weight = room.msgs_in_window.max(1);
-                    ties.push(Tie { a, b, weight });
-                }
+        let there: Vec<u32> = people
+            .iter()
+            .filter_map(|who| at.get(&(side(who.kind), who.id)).copied())
+            .collect();
+        let unseen = people.iter().filter(|who| hidden.contains(who)).count();
+        match line_as(people.len(), unseen, there.len()) {
+            DrawnAs::Room => continue,
+            DrawnAs::Nothing => {
+                gone.insert(room.id);
+                continue;
+            }
+            DrawnAs::Lines => {}
+        }
+        for (i, &a) in there.iter().enumerate() {
+            for &b in there.iter().skip(i + 1) {
+                let weight = room.msgs_in_window.max(1);
+                ties.push(Tie { a, b, weight });
             }
         }
         let chat = Chat {
@@ -350,15 +414,12 @@ fn draw_lines(mut graph: NetworkGraph, chats: &BTreeMap<u64, Vec<NodeRef>>) -> D
             })
         })
         .collect();
+    gone.extend(drawn.keys());
     graph
         .nodes
-        .retain(|n| n.kind != NodeKind::Room || !chats.contains_key(&n.id));
-    graph
-        .member_edges
-        .retain(|edge| !chats.contains_key(&edge.room));
-    graph
-        .space_edges
-        .retain(|edge| !chats.contains_key(&edge.child));
+        .retain(|n| n.kind != NodeKind::Room || !gone.contains(&n.id));
+    graph.member_edges.retain(|edge| !gone.contains(&edge.room));
+    graph.space_edges.retain(|edge| !gone.contains(&edge.child));
     Drawn {
         graph,
         lines,
@@ -424,16 +485,27 @@ mod tests {
         }
     }
 
-    fn shown(choice: &Choice) -> (Vec<(NodeKind, u64)>, Vec<PeopleLine>) {
-        let filter = Filter {
+    fn usual() -> Filter {
+        Filter {
             account: None,
             window: ActivityWindow::Days7,
             show_hierarchy: true,
             show_people: true,
             max_people_per_room: 50,
             max_people_total: 50,
-        };
-        let Drawn { graph, lines, .. } = graph_of(&mut seen(), &filter, choice);
+        }
+    }
+
+    fn shown(choice: &Choice) -> (Vec<(NodeKind, u64)>, Vec<PeopleLine>) {
+        shown_of(seen(), &usual(), choice)
+    }
+
+    fn shown_of(
+        mut seen: Observed,
+        filter: &Filter,
+        choice: &Choice,
+    ) -> (Vec<(NodeKind, u64)>, Vec<PeopleLine>) {
+        let Drawn { graph, lines, .. } = graph_of(&mut seen, filter, choice);
         let mut nodes: Vec<_> = graph.nodes.iter().map(|n| (n.kind, n.id)).collect();
         nodes.sort_by_key(|(_, id)| *id);
         for edge in &graph.member_edges {
@@ -521,5 +593,123 @@ mod tests {
         let (nodes, lines) = shown(&without(Account, 0));
         assert!(!nodes.contains(&(Account, 0)) && nodes.contains(&(Room, 12)));
         assert_eq!(lines, [] as [PeopleLine; 0]);
+    }
+
+    /// Only the user's choice leaves a chat out: where its people are not
+    /// drawn, or too many are in it, it is a room.
+    #[test]
+    fn a_direct_chat_without_its_line_is_a_room() {
+        let lines = all(Directs::Lines);
+        let no_people = Filter {
+            show_people: false,
+            ..usual()
+        };
+        let (nodes, drawn) = shown_of(seen(), &no_people, &lines);
+        assert!(nodes.contains(&(Room, 13)) && drawn.is_empty());
+        let none_fits = Filter {
+            max_people_total: 0,
+            ..usual()
+        };
+        let (nodes, drawn) = shown_of(seen(), &none_fits, &lines);
+        assert!(nodes.contains(&(Room, 13)) && drawn.is_empty());
+
+        // The map knows two of the twelve in it.
+        let mut large = seen();
+        for room in large.rooms.iter_mut().filter(|r| r.room == 13) {
+            room.members = 12;
+        }
+        let (nodes, drawn) = shown_of(large, &usual(), &lines);
+        assert!(nodes.contains(&(Room, 13)) && drawn.is_empty());
+    }
+
+    /// B1652: whatever is switched on, each room is a node, the chat behind a
+    /// line, or left out because the user said so.
+    #[test]
+    fn no_room_goes_missing() {
+        let people = [None, Some(node(Person, 501)), Some(node(Account, 0))];
+        for directs in [Directs::Lines, Directs::Rooms, Directs::Hidden] {
+            for (show_people, limit) in [(true, 50), (true, 1), (true, 0), (false, 50)] {
+                for hidden in people {
+                    let filter = Filter {
+                        show_people,
+                        max_people_total: limit,
+                        ..usual()
+                    };
+                    let choice = Choice {
+                        hidden: hidden.into_iter().collect(),
+                        ..all(directs)
+                    };
+                    let drawn = graph_of(&mut seen(), &filter, &choice);
+                    for room in 10..=14 {
+                        let there = drawn
+                            .graph
+                            .nodes
+                            .iter()
+                            .any(|n| matches!(n.kind, Room | Space) && n.id == room);
+                        let direct = room >= 13;
+                        let left_out = direct && directs == Directs::Hidden
+                            || room == 13 && hidden.is_some() && directs == Directs::Lines;
+                        assert!(
+                            there || drawn.chats.contains_key(&room) || left_out,
+                            "room {room}, {directs:?}, {show_people}, {limit}, {hidden:?}"
+                        );
+                        assert!(!there || !drawn.chats.contains_key(&room));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_chosen_direct_chat_shows_its_people() {
+        let only = |steps| Choice {
+            chosen: vec![node(Room, 13)],
+            steps,
+            ..all(Directs::Lines)
+        };
+        let (nodes, lines) = shown(&only(1));
+        assert_eq!(nodes, [(Account, 0), (Person, 501)]);
+        assert_eq!(lines.len(), 1);
+        // Nobody of it is shown, so it is what was chosen: a room.
+        let (nodes, lines) = shown(&only(0));
+        assert_eq!(nodes, [(Room, 13)]);
+        assert_eq!(lines, []);
+    }
+
+    /// Persons who are not drawn connect nothing.
+    #[test]
+    fn nothing_is_connected_through_people_who_are_not_drawn() {
+        let mut two = seen();
+        two.people.push(person(0, 501, 12));
+        let only = Choice {
+            chosen: vec![node(Room, 11)],
+            steps: 2,
+            ..all(Directs::Lines)
+        };
+        let no_people = Filter {
+            show_people: false,
+            ..usual()
+        };
+        let (nodes, _) = shown_of(two, &no_people, &only);
+        assert_eq!(nodes, [(Account, 0), (Space, 10), (Room, 11)]);
+    }
+
+    #[test]
+    fn a_node_is_never_chosen_and_hidden() {
+        let mut choice = Choice::default();
+        let (a, b) = (node(Room, 11), node(Person, 501));
+        assert!(!choice.pick(Pick::See, a), "everything is shown already");
+        assert!(choice.pick(Pick::Choose, a));
+        assert!(choice.pick(Pick::See, b));
+        assert_eq!(choice.chosen, [a, b]);
+        assert!(choice.pick(Pick::Hide, a));
+        assert_eq!(
+            (&choice.chosen[..], &choice.hidden[..]),
+            (&[b][..], &[a][..])
+        );
+        assert!(!choice.pick(Pick::Hide, a));
+        assert!(choice.pick(Pick::Choose, a) && choice.hidden.is_empty());
+        assert!(choice.pick(Pick::Choose, a) && choice.hidden.is_empty());
+        assert_eq!(choice.chosen, [b]);
     }
 }

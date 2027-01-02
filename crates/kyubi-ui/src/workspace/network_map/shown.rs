@@ -15,7 +15,7 @@ use gpui::{
     AnyElement, Context, Div, InteractiveElement, IntoElement as _, ParentElement as _, Role,
     SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
 };
-use kyubi_core::map_view::{Directs, busiest};
+use kyubi_core::map_view::{Directs, Pick, With, busiest};
 use kyubi_core::network_map::{NodeKind, NodeRef};
 use kyubi_settings::groups::NetworkMapDirectChats;
 
@@ -62,24 +62,14 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
         let Some(node) = this.node_meant(a.node, cx) else {
             return;
         };
-        let chosen = &mut this.network_map.choice.chosen;
-        if let Some(at) = chosen.iter().position(|one| *one == node) {
-            chosen.remove(at);
-        } else {
-            chosen.push(node);
-            this.network_map.choice.hidden.retain(|one| *one != node);
-        }
+        this.network_map.choice.pick(Pick::Choose, node);
         this.map_choice_changed(cx);
     }))
     .on_action(cx.listener(|this, a: &HideNode, _, cx| {
         let Some(node) = this.node_meant(a.node, cx) else {
             return;
         };
-        let choice = &mut this.network_map.choice;
-        choice.chosen.retain(|one| *one != node);
-        if !choice.hidden.contains(&node) {
-            choice.hidden.push(node);
-        }
+        this.network_map.choice.pick(Pick::Hide, node);
         this.map_choice_changed(cx);
     }))
     .on_action(cx.listener(|this, _: &ShowHidden, _, cx| {
@@ -323,8 +313,8 @@ impl Workspace {
     }
 
     /// The accounts that can open what `node` stands for, each with the room
-    /// it would open: the room itself, or the busiest direct chat with the
-    /// person where that is drawn as a line.
+    /// it would open: the room itself, or the direct chat with the person
+    /// where that is drawn as a line, the busiest of several.
     pub(super) fn rooms_to_open(&self, node: NodeRef) -> Vec<(u64, u64)> {
         let map = &self.network_map;
         if node.kind != NodeKind::Person {
@@ -339,20 +329,23 @@ impl Workspace {
                 .map_or_default(|room| room.seen_by.iter().map(|&a| (a, room.id)).collect());
         }
         // By account, its chats with the person in the order of the rooms.
-        let mut with: BTreeMap<u64, (Vec<u64>, Vec<u64>)> = BTreeMap::new();
+        let mut with: BTreeMap<u64, (Vec<u64>, Vec<With>)> = BTreeMap::new();
         for (&room, chat) in &map.chats {
             if !chat.people.contains(&node) {
                 continue;
             }
             let own = chat.people.iter();
             for own in own.filter(|who| who.kind == NodeKind::Account) {
-                let (rooms, messages) = with.entry(own.id).or_default();
+                let (rooms, chats) = with.entry(own.id).or_default();
                 rooms.push(room);
-                messages.push(chat.messages);
+                chats.push(With {
+                    people: chat.people.len(),
+                    messages: chat.messages,
+                });
             }
         }
         with.iter()
-            .filter_map(|(&own, (rooms, messages))| Some((own, *rooms.get(busiest(messages)?)?)))
+            .filter_map(|(&own, (rooms, chats))| Some((own, *rooms.get(busiest(chats)?)?)))
             .collect()
     }
 }

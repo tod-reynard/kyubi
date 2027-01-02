@@ -21494,7 +21494,9 @@ with what they are connected to.
   connections away, one unless the user says otherwise (0 to 5,
   **proposed**). Every line of the map is a connection: of a person or
   an own account and a room, of a space and what is in it, and of two
-  people.
+  people. While people are not drawn nothing is connected through one.
+  What is in a space is connected to it also while those lines are off,
+  since its outline shows it too.
 - **An own account is an end.** It is connected to every room, so going
   on through it would show the whole map at two connections. It leads
   further only where it is chosen itself.
@@ -21531,10 +21533,13 @@ lines between people. It answers the fourth question of
   them, and is wider for more messages. All chats of the same two people
   are one line. A chat of more than four people is drawn as a room
   (**proposed**), and so is one in which the map knows nobody else.
-- **Opening the person opens the chat**, as the account that has it, the
-  busiest one where that account has several. Where several accounts
-  have one Kyubi asks, as for a room (D11). Messages that arrive run
-  along the line.
+- **Only the user leaves a chat out.** Where a line has nobody to lead
+  to, because people are not drawn or a limit left the person out, the
+  chat is a room. Hiding the person hides the chat with them.
+- **Opening the person opens the chat**, as the account that has it.
+  Where that account has several it is the one with the fewest others in
+  it, and of those the busiest. Where several accounts have one Kyubi
+  asks, as for a room (D11). Messages that arrive run along the line.
 - A direct chat is what the account's `m.direct` says, as everywhere in
   Kyubi. Nothing is asked of a server.
 
@@ -22197,3 +22202,31 @@ long lines are the worst case for it.
 Considered and not taken: drawing the lines into an image on the
 processor (the plan's contingency), which would be redone for every
 frame of a moving map.
+
+### D1282. While the network map is open, an account keeps its rooms' members and reads again only who changed (accepted)
+
+2027-01-01. The map read every member of every room again whenever a
+room changed: for an account with 350 rooms some 138,000 rows of the
+store, each unsealed and parsed.
+
+- **Read once, then only changes.** `account/network_map/known.rs` keeps
+  the joined members of each room, as the profile's numbers, and each
+  person's name once. It is told of changed members by an event handler.
+  The SDK's own list of changes (`room_member_updates_sender`) names
+  single people only under `/v3/sync`, never under sliding sync (read in
+  `matrix-sdk-base` 0.20.1), so of that it uses only "all were fetched".
+  Where it can't tell, it reads the room again.
+- **Gone when the map closes**: `Command::LeaveNetworkMap`. Names of
+  people are in memory for as long as somebody looks at them.
+- **A profile is enough for a name.** The reading takes the members'
+  profiles from the store, not the SDK's `RoomMember`, for which the
+  member's event, the power levels and the other bearers of a name are
+  read too.
+- **Each person once** in what an account tells, and the memberships as
+  three numbers each. Before, every membership held a copy of the name.
+- **The graph is made in the background** (`network_map/building.rs`),
+  from what the accounts told and by reference. What an account tells
+  that is already known has nothing built.
+
+Considered and not taken: keeping the members in a file, since they are
+in the sealed store already and the first reading is short enough.

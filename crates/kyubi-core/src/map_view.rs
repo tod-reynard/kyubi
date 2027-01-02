@@ -12,13 +12,11 @@
 //! - [`shown_nodes`]: the same for the map's filter, where choosing none shows
 //!   all;
 //! - [`merged_ties`]: one tie for each two people;
-//! - [`is_line`]: whether a direct chat is drawn as a line;
+//! - [`chat_as`] and [`line_as`]: whether a direct chat is a line, a room or
+//!   left out;
+//! - [`marks_after`]: what is chosen and hidden after the user picked a node;
 //! - [`size_with`]: the members of a space and of what is in it;
 //! - [`busiest`]: which of several direct chats with a person opens.
-#![expect(
-    clippy::manual_range_contains,
-    reason = "the comparisons are the spec function's range, written as it writes it"
-)]
 #![expect(
     clippy::semicolon_if_nothing_returned,
     reason = "a `proof` block that ends a unit branch is an expression to clippy, and verusfmt puts the semicolon clippy asks for on a line of its own"
@@ -516,23 +514,156 @@ pub fn shown_nodes(nodes: &[Pass], links: &[Link], chosen: &[u32], steps: u32) -
     shown
 }
 
-/// MV-2. Whether a direct chat of `people`, the own accounts among them, is
-/// drawn as lines between them.
-pub open spec fn spec_is_line(directs: Directs, direct: bool, people: int) -> bool {
-    direct && directs == Directs::Lines && 2 <= people <= LINE_PEOPLE
+/// What a room is in the map.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DrawnAs {
+    /// A node, as any room.
+    Room,
+    /// A line between each two of its people.
+    Lines,
+    /// Nothing.
+    Nothing,
 }
 
-/// MV-2. Whether a room is drawn as lines between its `people`, the own
-/// accounts among them: a direct chat of two to four, where the user wants
-/// lines. Somebody alone in one has nobody to draw a line to.
-pub fn is_line(directs: Directs, direct: bool, people: usize) -> (line: bool)
+/// What the map knows of a room before its graph is made.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Chat {
+    /// Whether it is a direct chat.
+    pub direct: bool,
+    /// How many are in it, as its server says.
+    pub members: u64,
+    /// How many of them the map knows by themselves, the own accounts among
+    /// them.
+    pub known: usize,
+}
+
+/// MV-2. What a room is where the user wants direct chats as `directs` says.
+/// It may be lines only where people are drawn.
+pub open spec fn spec_chat_as(directs: Directs, people_drawn: bool, chat: Chat) -> DrawnAs {
+    if !chat.direct {
+        DrawnAs::Room
+    } else {
+        match directs {
+            Directs::Hidden => DrawnAs::Nothing,
+            Directs::Rooms => DrawnAs::Room,
+            Directs::Lines => if people_drawn && 2 <= chat.known <= LINE_PEOPLE && chat.members
+                <= LINE_PEOPLE {
+                DrawnAs::Lines
+            } else {
+                DrawnAs::Room
+            },
+        }
+    }
+}
+
+/// MV-2. What a room is: a direct chat of two to four people lines between
+/// them, where the user wants lines and people are drawn. One with more people
+/// is the room it is, however few of them the map knows, and so is one in which
+/// it knows only one: there is nobody to draw a line to.
+pub fn chat_as(directs: Directs, people_drawn: bool, chat: Chat) -> (drawn: DrawnAs)
     ensures
-        line == spec_is_line(directs, direct, people as int),
-        !direct ==> !line,
-        people == 2 && direct && directs is Lines ==> line,
-        people > 4 || people < 2 ==> !line,
+        drawn == spec_chat_as(directs, people_drawn, chat),
+        // Only where the user wants none is a room left out, and only a direct
+        // chat.
+        drawn is Nothing <==> chat.direct && directs is Hidden,
+        !chat.direct || !people_drawn || chat.members > 4 || chat.known > 4 || chat.known < 2 ==> !(
+        drawn is Lines),
+        chat.direct && directs is Lines && people_drawn && chat.members == 2 && chat.known == 2
+            ==> drawn is Lines,
 {
-    direct && matches!(directs, Directs::Lines) && 2 <= people && people <= LINE_PEOPLE
+    if !chat.direct {
+        return DrawnAs::Room;
+    }
+    match directs {
+        Directs::Hidden => DrawnAs::Nothing,
+        Directs::Rooms => DrawnAs::Room,
+        Directs::Lines => if people_drawn && 2 <= chat.known && chat.known <= LINE_PEOPLE
+            && chat.members <= LINE_PEOPLE as u64 {
+            DrawnAs::Lines
+        } else {
+            DrawnAs::Room
+        },
+    }
+}
+
+/// MV-6. What a chat that may be lines becomes once the limits have said who is
+/// drawn: of the `known` people in it the user hid `hidden`, and `drawn` have a
+/// node.
+pub open spec fn spec_line_as(known: int, hidden: int, drawn: int) -> DrawnAs {
+    if drawn >= 2 {
+        DrawnAs::Lines
+    } else if known - hidden >= 2 {
+        DrawnAs::Room
+    } else {
+        DrawnAs::Nothing
+    }
+}
+
+/// MV-6. What a chat that may be lines becomes: lines between those who have a
+/// node. Where a limit left fewer than two it is a room after all, so that no
+/// limit makes a chat vanish. Where the user hid them it goes with them.
+pub fn line_as(known: usize, hidden: usize, drawn: usize) -> (r: DrawnAs)
+    ensures
+        r == spec_line_as(known as int, hidden as int, drawn as int),
+        hidden == 0 && known >= 2 ==> !(r is Nothing),
+        r is Lines ==> drawn >= 2,
+        known == 2 && hidden == 1 && drawn <= 1 ==> r is Nothing,
+{
+    if drawn >= 2 {
+        DrawnAs::Lines
+    } else if known >= hidden && known - hidden >= 2 {
+        DrawnAs::Room
+    } else {
+        DrawnAs::Nothing
+    }
+}
+
+/// Whether the user chose or hid a node.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Marks {
+    /// The map is narrowed to it, and maybe to others.
+    pub chosen: bool,
+    /// It is never shown.
+    pub hidden: bool,
+}
+
+/// What the user does with a node.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pick {
+    /// Chooses it, or takes it back out of what is chosen.
+    Choose,
+    /// Hides it.
+    Hide,
+    /// Asks to see it, as "Show in network map" does.
+    See,
+}
+
+/// MV-7. What a node is marked as after the user picked it. `narrowed` says
+/// whether anything at all is chosen.
+pub open spec fn spec_marks_after(pick: Pick, now: Marks, narrowed: bool) -> Marks {
+    match pick {
+        Pick::Choose => Marks { chosen: !now.chosen, hidden: now.hidden && now.chosen },
+        Pick::Hide => Marks { chosen: false, hidden: true },
+        Pick::See => Marks { chosen: now.chosen || narrowed, hidden: false },
+    }
+}
+
+/// MV-7. What a node is marked as after the user picked it: it is never both
+/// chosen and hidden, and one that the user asks to see joins what is chosen
+/// only where something is, as the map shows everything else.
+pub fn marks_after(pick: Pick, now: Marks, narrowed: bool) -> (marks: Marks)
+    ensures
+        marks == spec_marks_after(pick, now, narrowed),
+        !(marks.chosen && marks.hidden),
+        pick is See && !narrowed && !now.chosen ==> !marks.chosen && !marks.hidden,
+        pick is See && narrowed ==> marks.chosen,
+        pick is Choose ==> marks.chosen != now.chosen,
+{
+    match pick {
+        Pick::Choose => Marks { chosen: !now.chosen, hidden: now.hidden && now.chosen },
+        Pick::Hide => Marks { chosen: false, hidden: true },
+        Pick::See => Marks { chosen: now.chosen || narrowed, hidden: false },
+    }
 }
 
 /// Whether `t` comes before `u`, by its first person and then its second.
@@ -947,46 +1078,70 @@ pub proof fn lemma_mv4_in_values()
     assert(parts.drop_last().drop_last().drop_last() =~= Seq::empty());
 }
 
-/// MV-5. The one of several direct chats that opens: that with the most
-/// messages, and the first of those with as many. None where there is none.
-pub fn busiest(messages: &[u64]) -> (at: Option<usize>)
+/// A direct chat with a person.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct With {
+    /// How many people are in it.
+    pub people: usize,
+    /// Its messages.
+    pub messages: u64,
+}
+
+/// MV-5. Whether `a` opens rather than `b`: it has fewer people, or as many and
+/// more messages.
+pub open spec fn spec_rather(a: With, b: With) -> bool {
+    a.people < b.people || (a.people == b.people && a.messages > b.messages)
+}
+
+/// MV-5. The one of several direct chats with a person that opens: the one with
+/// the fewest others in it, of those the one with the most messages, and the
+/// first of those with as many. None where there is none.
+pub fn busiest(chats: &[With]) -> (at: Option<usize>)
     ensures
-        at is None <==> messages.len() == 0,
-        at is Some ==> at->0 < messages.len(),
+        at is None <==> chats.len() == 0,
+        at is Some ==> at->0 < chats.len(),
         at is Some ==> forall|k: int|
-            0 <= k < messages.len() ==> #[trigger] messages[k] <= messages[at->0 as int],
+            0 <= k < chats.len() ==> !spec_rather(#[trigger] chats[k], chats[at->0 as int]),
         at is Some ==> forall|k: int|
-            0 <= k < at->0 ==> #[trigger] messages[k] < messages[at->0 as int],
+            0 <= k < at->0 ==> spec_rather(chats[at->0 as int], #[trigger] chats[k]),
 {
-    if messages.is_empty() {
+    if chats.is_empty() {
         return None;
     }
     let mut best: usize = 0;
-    for i in 1..messages.len()
+    for i in 1..chats.len()
         invariant
-            best < messages.len(),
+            best < chats.len(),
             best < i,
-            forall|k: int| 0 <= k < i ==> #[trigger] messages[k] <= messages[best as int],
-            forall|k: int| 0 <= k < best ==> #[trigger] messages[k] < messages[best as int],
+            forall|k: int| 0 <= k < i ==> !spec_rather(#[trigger] chats[k], chats[best as int]),
+            forall|k: int| 0 <= k < best ==> spec_rather(chats[best as int], #[trigger] chats[k]),
     {
-        if messages[i] > messages[best] {
+        let (new, old) = (chats[i], chats[best]);
+        if new.people < old.people || (new.people == old.people && new.messages > old.messages) {
             best = i;
         }
     }
     Some(best)
 }
 
-/// MV-5 in values: of chats with 3, 8 and 8 messages the second opens.
-pub proof fn lemma_mv5_in_values(messages: Seq<u64>, at: int)
+/// MV-5 in values: a chat of two with 5 messages opens before one of three with
+/// 500, and of two such with 8 the first.
+pub proof fn lemma_mv5_in_values(chats: Seq<With>, at: int)
     requires
-        messages =~= seq![3u64, 8, 8],
-        0 <= at < messages.len(),
-        forall|k: int| 0 <= k < messages.len() ==> #[trigger] messages[k] <= messages[at],
-        forall|k: int| 0 <= k < at ==> #[trigger] messages[k] < messages[at],
+        chats =~= seq![
+            With { people: 3, messages: 500 },
+            With { people: 2, messages: 5 },
+            With { people: 2, messages: 8 },
+            With { people: 2, messages: 8 },
+        ],
+        0 <= at < chats.len(),
+        forall|k: int| 0 <= k < chats.len() ==> !spec_rather(#[trigger] chats[k], chats[at]),
+        forall|k: int| 0 <= k < at ==> spec_rather(chats[at], #[trigger] chats[k]),
     ensures
-        at == 1,
+        at == 2,
 {
-    assert(messages[0] == 3 && messages[1] == 8 && messages[2] == 8);
+    assert(chats[0].people == 3 && chats[1].messages == 5 && chats[2].messages == 8
+        && chats[3].messages == 8);
 }
 
 } // verus!

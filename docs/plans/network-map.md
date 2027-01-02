@@ -243,14 +243,15 @@ actor's `AccountHandle` interface:
    - per-room top-K active senders (`sender`, message count) within the
      window. If `MessageIndex` is unavailable, read counts from the
      SDK's in-memory event cache only and mark coverage `Partial`.
-4. **Local members:** call `room.members_no_sync(RoomMemberships::JOIN)`
-   only (never `room.members()`) to attach display names and
-   identity-colour seeds for active senders and small rooms' cached
-   members.
+4. **Local members:** read each room's joined members from the state
+   store only (never `room.members()`), once while the map is open and
+   after that only the people who changed (D1282). Each person is told
+   once, and each membership as three numbers.
 
 Collection runs on the account's own tokio runtime only while a
-`NetworkMap` panel is open for its profile, and refreshes incrementally
-on room-list or space-state diffs (debounced, e.g. 500 ms).
+`NetworkMap` panel is open for its profile, and refreshes on room-list
+or space-state diffs (debounced, e.g. 500 ms). When the map closes the
+account forgets the members (`Command::LeaveNetworkMap`).
 
 ### 3.2 Profile-level unification and opaque handles
 
@@ -366,26 +367,43 @@ Lives in `crates/kyubi-ui/src/workspace/network_map/`, apart from
 
 ### 4.3 Speed and memory
 
-Since 2027-01-01 (D1280, D1281). The map was measured on a made-up
+Since 2027-01-01 (D1280 to D1282). The map was measured on a made-up
 profile of 2 accounts, 350 rooms, 25 spaces and 60,000 people, of whom
 each account knows some 138,000 memberships, built for release on a
 machine with 4 cores and no graphics card
-(`view_tests/network_map/scale.rs` has the profile and the command).
+(`view_tests/network_map/scale.rs` has the profile and the command). The
+default limits show 1,877 nodes and 14,156 lines. The highest limits on
+people show 20,377 nodes and 156,505 lines, of which 20,000 are drawn
+now, the default of `network_map.max_lines`; before, all were.
 
-| | Before, default limits | Before, highest limits |
-|---|---|---|
-| Nodes and lines | 1,877 and 14,156 | 20,377 and 156,505 |
-| One moving frame | 74 ms | 602 ms |
-| Memory while open | 196 MB | 853 MB |
-| Memory after closing | 196 MB | 853 MB |
+| | Default, before | Default, after | Highest, before | Highest, after |
+|---|---|---|---|---|
+| The interface is held by a moving frame | 74 ms | 13 to 18 ms | 602 ms | 24 ms |
+| The layout's steps for it, on another thread | in the above | 3 to 4 ms | in the above | 46 ms |
+| Opening, to the first frame | 404 ms | 346 ms | 1,170 ms | 790 ms |
+| Memory of the process, before opening | 97 MB | 83 MB | 97 MB | 85 MB |
+| The same, while open | 196 MB | 107 MB | 853 MB | 171 MB |
+| The same, after closing | 196 MB | 98 MB | 853 MB | 140 to 163 MB |
 
 What the drawing costs on a graphics card isn't in these numbers.
+
+Of what is left after closing, 21 MB is in use on the default limits and
+43 MB on the highest. All but 5 MB of that goes with the window: GPUI
+keeps its lists of what to draw as long as they ever were. The rest is
+memory that is free and that the allocator of Linux hasn't given back.
+
+An account with 350 rooms and 135,000 memberships reads them for the map
+in 0.72 s the first time, and in 0.06 s after that, whether nothing or
+one person changed. Before, each change of a room had it read all of
+them anew, in 2.2 s (`a_large_account` in
+`crates/kyubi-matrix/tests/network_map.rs`).
 
 **What was slow.** The steps of the layout ran on the interface's
 thread. The map never came to rest: a spring pulled both its ends alike,
 so a room of a thousand people was pulled a thousand times at once and
-shook at the highest speed allowed. And every line was part of a filled
-path, which GPUI 0.3 takes apart on the processor in every frame.
+shook at the highest speed allowed. Every line was part of a filled
+path, which GPUI 0.3 takes apart on the processor in every frame. And
+each person's colour was computed anew in every frame.
 
 **What other programs do**, and what of it is used here:
 

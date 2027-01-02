@@ -13,9 +13,10 @@
 //! - local space hierarchy via `m.space.child`, `m.space.parent` (with its
 //!   `canonical` flag and sender power level in joined parents) and each
 //!   space's required `m.space.child` power level;
-//! - locally cached joined members via `Room::members_no_sync` (never
-//!   `Room::members()`, which would fetch over the network under sliding
-//!   sync lazy-loading);
+//! - locally cached joined members via [`Known`], which reads the state store
+//!   (never `Room::members()`, which would fetch over the network under
+//!   sliding sync lazy-loading), and a room's again only when they changed
+//!   (D1282);
 //! - message counts, local history span and active senders via
 //!   `MessageIndex::network_activity`.
 //!
@@ -23,15 +24,19 @@
 //! to the UI as its opaque `u64` handle from [`ProfileIds`], and `Debug`
 //! prints no room name, user name or Matrix identifier (D22, D92).
 
-use std::collections::{BTreeMap, HashMap};
+mod known;
+
+use std::collections::HashMap;
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use matrix_sdk::ruma::events::StateEventType;
-use matrix_sdk::ruma::{OwnedUserId, RoomId, UserId};
-use matrix_sdk::{Client, Room, RoomMemberships, RoomState};
+use matrix_sdk::ruma::{OwnedUserId, RoomId};
+use matrix_sdk::{Client, Room, RoomState};
 use tokio::sync::{mpsc, oneshot, watch};
 
+pub use self::known::Known;
 use super::avatars;
 use super::message_index::MessageIndex;
 use super::message_index::table::NetworkActivity;
@@ -100,30 +105,36 @@ impl fmt::Debug for NetworkRoomInfo {
     }
 }
 
-/// One locally observed person in one joined room.
+/// One locally observed person, once however many rooms they are in.
 /// `Debug` omits the display name and carries no Matrix identifier.
 #[derive(Clone, PartialEq, Eq)]
 pub struct NetworkPersonInfo {
     /// Profile-wide opaque handle from [`ProfileIds::user`].
     pub shared_id: u64,
     /// Local display name (or localpart fallback); never shown in `Debug`.
-    pub name: String,
+    pub name: Arc<str>,
     /// Deterministic identity-colour seed derived from the user ID.
     pub colour_seed: u64,
-    /// Profile-wide handle of the joined room where this account saw them.
-    pub room_shared_id: u64,
-    /// Messages by this person in this room during the requested window.
-    pub msgs_in_window: u64,
 }
 
 impl fmt::Debug for NetworkPersonInfo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NetworkPersonInfo")
             .field("shared_id", &self.shared_id)
-            .field("room_shared_id", &self.room_shared_id)
-            .field("msgs_in_window", &self.msgs_in_window)
             .finish_non_exhaustive()
     }
+}
+
+/// One person in one joined room: of a large account some hundred thousand,
+/// so it holds numbers alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkMembership {
+    /// The person's profile-wide handle.
+    pub person: u64,
+    /// The joined room's profile-wide handle.
+    pub room: u64,
+    /// Messages by this person in this room during the requested window.
+    pub msgs_in_window: u64,
 }
 
 /// One account's complete local snapshot for the profile network map.
@@ -134,8 +145,10 @@ pub struct NetworkMapSnapshot {
     pub own_user_id: u64,
     /// Joined rooms and spaces observed locally by this account.
     pub rooms: Vec<NetworkRoomInfo>,
-    /// Locally observed people in those joined rooms.
+    /// Locally observed people in those joined rooms, each once.
     pub people: Vec<NetworkPersonInfo>,
+    /// Who of them is in which room.
+    pub memberships: Vec<NetworkMembership>,
     /// True when the local message index is absent or has rooms not yet read whole.
     pub activity_partial: bool,
 }
@@ -146,6 +159,7 @@ impl fmt::Debug for NetworkMapSnapshot {
             .field("own_user_id", &self.own_user_id)
             .field("rooms", &self.rooms.len())
             .field("people", &self.people.len())
+            .field("memberships", &self.memberships.len())
             .field("activity_partial", &self.activity_partial)
             .finish()
     }
@@ -178,16 +192,18 @@ pub struct NetworkPulse {
 }
 
 /// Collects one account's local network-map snapshot without making any
-/// Matrix HTTP request (D1070).
+/// Matrix HTTP request (D1070). Reads of the rooms' members what `known`
+/// doesn't hold yet.
 pub async fn collect(
     client: &Client,
     index: &MessageIndex,
     ids: &ProfileIds,
     keys: &Keys,
+    known: &mut Known,
     cutoff_ms: u64,
 ) -> NetworkMapSnapshot {
     let now = now_ms().unwrap_or(0);
-    collect_at(client, index, ids, keys, cutoff_ms, now).await
+    collect_at(client, index, ids, keys, known, cutoff_ms, now).await
 }
 
 /// [`collect`] at an explicit wall-clock millisecond timestamp `now` (for
@@ -197,6 +213,7 @@ pub async fn collect_at(
     index: &MessageIndex,
     ids: &ProfileIds,
     keys: &Keys,
+    known: &mut Known,
     cutoff_ms: u64,
     now: u64,
 ) -> NetworkMapSnapshot {
@@ -217,6 +234,8 @@ pub async fn collect_at(
         .filter(|room| room.state() == RoomState::Joined)
         .collect();
     joined.sort_by(|a, b| a.room_id().cmp(b.room_id()));
+    known.listen(client);
+    known.keep_only(&joined);
 
     // Group per-room sender activity from the local index for fast lookup.
     let mut indexed_senders: HashMap<&RoomId, Vec<(&OwnedUserId, u64)>> = HashMap::new();
@@ -228,7 +247,7 @@ pub async fn collect_at(
     }
 
     let mut rooms = Vec::with_capacity(joined.len());
-    let mut people = Vec::new();
+    let mut memberships = Vec::new();
 
     for room in &joined {
         let room_id = room.room_id();
@@ -304,17 +323,28 @@ pub async fn collect_at(
             (0, 1)
         };
 
-        // Local-only member read: `members_no_sync` never hits the server.
-        let mut seen_people: BTreeMap<OwnedUserId, (String, u64)> = BTreeMap::new();
-        let mut cached_joined: u64 = 0;
-        if let Ok(cached_members) = room.members_no_sync(RoomMemberships::JOIN).await {
-            cached_joined = u64::try_from(cached_members.len()).unwrap_or(u64::MAX);
-            for member in cached_members {
-                let uid = member.user_id().to_owned();
-                let label = member_label(&uid, member.display_name());
-                seen_people.insert(uid, (label, 0));
-            }
+        // Who wrote here, by number; some of them have left since, or are not
+        // known to be members.
+        let mut wrote: HashMap<u64, u64> = HashMap::new();
+        for (sender, count) in indexed_senders.get(room_id).into_iter().flatten() {
+            wrote.insert(known.meet(sender, None, false, ids), *count);
         }
+        let here = known.joined(client, room, ids).await;
+        let cached_joined = u64::try_from(here.len()).unwrap_or(u64::MAX);
+        for &person in here {
+            memberships.push(NetworkMembership {
+                person,
+                room: shared_id,
+                msgs_in_window: wrote.remove(&person).unwrap_or(0),
+            });
+        }
+        let mut gone: Vec<(u64, u64)> = wrote.into_iter().collect();
+        gone.sort_unstable();
+        memberships.extend(gone.into_iter().map(|(person, count)| NetworkMembership {
+            person,
+            room: shared_id,
+            msgs_in_window: count,
+        }));
         let members = members.max(cached_joined);
 
         rooms.push(NetworkRoomInfo {
@@ -333,45 +363,15 @@ pub async fn collect_at(
             children: child_ids,
             parents,
         });
-
-        if let Some(senders) = indexed_senders.get(room_id) {
-            for (sender, count) in senders {
-                let uid = (*sender).clone();
-                if let Some(slot) = seen_people.get_mut(&uid) {
-                    slot.1 = slot.1.max(*count);
-                } else {
-                    let label = member_label(&uid, None);
-                    seen_people.insert(uid, (label, *count));
-                }
-            }
-        }
-
-        for (uid, (label, msgs)) in seen_people {
-            people.push(NetworkPersonInfo {
-                shared_id: ids.user(&uid),
-                name: label,
-                colour_seed: avatars::seed(uid.as_str()),
-                room_shared_id: shared_id,
-                msgs_in_window: msgs,
-            });
-        }
     }
 
     NetworkMapSnapshot {
         own_user_id,
         rooms,
-        people,
+        people: known.people(memberships.iter().map(|m| m.person)),
+        memberships,
         activity_partial,
     }
-}
-
-/// Human-readable label for a locally observed person without exposing
-/// homeserver names when a display name is absent.
-fn member_label(user: &UserId, display: Option<&str>) -> String {
-    display
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .map_or_else(|| user.localpart().to_owned(), ToOwned::to_owned)
 }
 
 /// Fetches full joined-member lists (`GET /rooms/{roomId}/members`) for this

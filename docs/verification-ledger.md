@@ -89352,7 +89352,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [component 216](verification.md#216-what-of-the-network-map-is-shown),
-  MV-1 to MV-5, all proved.
+  MV-1 to MV-7, all proved.
 
 - **Kind**: core (`kyubi-core::map_view`).
 
@@ -89360,8 +89360,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
 
 - **Model and effort**: `claude-opus-5-6` in Claude Code, for the
-  specification and the proof. The roles were not split: five functions
-  over lists of numbers without state.
+  specification and the proof. The roles were not split: functions over
+  lists of numbers without state.
 
 - **Size**: about 1,000 lines with comments; exec and proof lines were
   not counted apart.
@@ -89376,15 +89376,19 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Second statements**: as section 216 lists them.
 
-- **Mutants**: seventeen run, all rejected. Slips: an own account always
-  leads on; a hidden node that is chosen is shown; one step too many; a
-  link leads back where it should not; a link shows a hidden node; a
-  step goes on from what the same step found; five people are a line; a
-  tie takes the last weight; a tie to oneself; a sum that wraps; the
-  last of equal chats; nothing chosen shows nothing. Misreadings in body
-  and specification: an own account always leads on; links lead one way;
-  one person is a line; a tie counts one direction; a space leaves its
-  own members out.
+- **Mutants**: 24 run against the text after the audit, all rejected.
+  Slips: an own account always leads on; a hidden node that is chosen is
+  shown; one step too many; a link leads back where it should not; a
+  link shows a hidden node; a step goes on from what the same step
+  found; five people are a line; a tie takes the last weight; a tie to
+  oneself; a sum that wraps; the last of equal chats; nothing chosen
+  shows nothing; the members of a chat not read; hidden chats are rooms;
+  a limit takes a chat away; choosing a hidden node keeps it hidden.
+  Misreadings in body and specification: an own account always leads on;
+  links lead one way; one person is a line; a tie counts one direction;
+  a space leaves its own members out; a limit takes a chat away; asking
+  to see a node narrows a map that shows everything; a larger chat with
+  more messages opens first.
 
 - **Second check**: partial; the unit tests of `filter.rs` and the view
   tests. An independent property test is in [TODO.md](../TODO.md).
@@ -89395,8 +89399,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none.
 
-- **Spec review**: the verus-auditor reads it after this commit; what it
-  finds is added here.
+- **Spec review**: the verus-auditor (`claude-opus-5-6`), 2027-01-01,
+  which also ran the shell's `filter.rs` against the core. No finding in
+  what MV-1 to MV-5 said of their inputs; four in what the shell gave
+  them, all fixed. A chat whose person had no node, because people were
+  not drawn or a limit left them out, was neither line nor room; a
+  chosen chat that is a line showed nothing; the size of a chat was read
+  from who the map knows and not from its members; nodes were connected
+  through people who are not drawn. What the shell decided about that is
+  MV-6 and MV-7 now, and MV-5 prefers the chat of two. Left open: a
+  chosen person still falls to the people limits (`TODO.md`).
 
 ### 2027-01-01, One run at a time, verified
 
