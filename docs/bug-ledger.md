@@ -19217,9 +19217,13 @@ found is answered under I or V, which would have come before it.
   fault is over, everything gets through without the user". It does not
   exist.
 - **Regression test**: `a_file_taken_without_a_question_is_tried_again`,
-  and `a_file_is_not_tried_again_once_the_user_left` for the limit.
+  and for the limits `a_file_that_never_comes_is_asked_about` and
+  `a_file_is_not_tried_again_where_it_would_not_be_taken`.
 - **Fixed by**: this entry's commit: the file is fetched again after
-  five seconds, up to five times (BT-18), while the user is in the room.
+  five seconds, up to five times (BT-18), each time once the core says
+  anew that it is taken without a question. The `shell-reviewer` found
+  that a first draft left out a room the user had only just joined, and
+  judged by what held at the first try.
 
 ### B1500. 2027-01-01, two failures in the log don't say why, and one of them is not shown
 

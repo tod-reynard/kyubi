@@ -22353,19 +22353,20 @@ account to the room itself. The day counts from the joining on this
 device, by its clock. The file is fetched when the user opens the room,
 or in the first hour after the joining while the room is open, never
 otherwise, since fetching shows that the account is online. Where the
-homeserver doesn't give it for now, it is fetched again every five
-seconds, up to five times, while the user stays in the room (B1498).
-After that the notice asks. While the user is not in the room it says
-nothing about such a bundle, since it is taken once they are, and
-neither does it while the homeserver is asked who the inviter is
-(B1428). It asks after 30 seconds without an answer. One that waits for
-them to open the room again asks for as long as they stay. The user is
-in a room once they press a key with the keys there, use a button or the
-wheel in it, or open it with either, and until the keys, the window or
-the profile change. What they do beside a room that Kyubi put there
-doesn't count, and one that opens only once a homeserver has answered
-counts with the next of these. Everything else waits for a yes (D1101),
-and each message says who shared its key (D1102).
+connection breaks or the homeserver fails, it is fetched again every
+five seconds, up to five times, each time only if it would still be
+taken by these rules, and then the notice asks (B1498). A homeserver
+that asks for a pause, or takes too long, isn't asked again. While the
+user is not in the room it says nothing about such a bundle, since it is
+taken once they are, and neither does it while the homeserver is asked
+who the inviter is (B1428). It asks after 30 seconds without an answer.
+One that waits for them to open the room again asks for as long as they
+stay. The user is in a room once they press a key with the keys there,
+use a button or the wheel in it, or open it with either, and until the
+keys, the window or the profile change. What they do beside a room that
+Kyubi put there doesn't count, and one that opens only once a homeserver
+has answered counts with the next of these. Everything else waits for a
+yes (D1101), and each message says who shared its key (D1102).
 
 ### D1110. No message waits for a homeserver that does not answer, and an outage is said over the composer (proposed)
 
