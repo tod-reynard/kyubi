@@ -4421,11 +4421,10 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] The rooms a space lists, component 248 (CH-1 to CH-7;
       [verification.md §248](docs/verification.md#248-the-rooms-a-space-lists),
-      [D1440](docs/architecture.md#decision-records)). Specified on
-      2027-01-02 with stub bodies. Left: the audit of the specification
-      (D89), the bodies and their proof, and the mutation pass (D84).
-      Done when `kyubi-core` verifies with it and no mutant is left
-      unexplained.
+      [D1440](docs/architecture.md#decision-records)). Specified,
+      audited (D89) and proved on 2027-01-02: `kyubi-core` verifies with
+      it (ledger entry "The rooms a space lists, verified"). Left: the
+      mutation pass (D84). Done when no mutant is left unexplained.
 
 - [ ] The property test of the rooms a space lists (component 248), by
       neither Verus role ([D77](docs/architecture.md#decision-records)),

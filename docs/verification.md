@@ -403,7 +403,7 @@ attempt, successful or not, is recorded in
 | 225 | The wish to choose a profile | `kyubi-core::choose_profile` | CP-1 to CP-5 | What a second start hands over is a link from outside, the one word `profiles`, or nothing that Kyubi takes, and no bytes are both; what is written for either reads back as the same; a start with the wish activates no profile, whatever else it was told, and one without it does what PF-1 says; and a Kyubi that runs opens the profile switcher where it is closed, leaves an open one as it is, and waits while the passphrase is asked for ([D1340](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 227 | What the picture of a Tor circuit says | `kyubi-core::tor_circuit` | TR-1 to TR-10 | A circuit is drawn from this computer to the homeserver with each of its hops once and in order, an onion homeserver has a meeting relay and no exit, and a list of hops that no circuit has gives no picture; an account's page shows circuits only under kyubi's own Tor, while the account can be connected, and only from an answer about the very actor it has now that is at most ten seconds old, so that after "New Tor circuit" the old one is never shown as the new; the helper is asked only for a page that is watched and shows what it answers, three seconds after the last question or ten after one without an answer, so that a lost answer does not end the asking ([D1350](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-01 |
 | 229 | An account's line | `kyubi-core::task_line` | TQ-1 to TQ-10 | What the user waits for on screen is under way at once and is counted against nothing; of an account's commands and of what goes on behind no more than the line's width is under way together; a command goes before what goes on behind, and of one rank the one that stood first, so two commands take turns step by step; what goes on behind begins only once nothing awaited and no command has been in the line for half a second; the homeserver's pause holds for both, and never gets shorter; where there is room somebody is always next, at once or after exactly the time that is named, and nobody who left holds anybody up ([D1361](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
-| 248 | The rooms a space lists | `kyubi-core::space_list` | CH-1 to CH-7 | The browser of a space lists, each once, the rooms that a page of the homeserver's answer listed, those the space names and the account is in, and until the answer is whole those that were kept of the last one and that the space still names; a room the account is in is drawn from its own store, and another from the newest answer there is; the rooms stand in the space's order, and no page moves a row that is there; what the space names and nothing is known of is counted until the answer is whole; and what is kept is what the pages listed and, until then, what was kept before ([D1440](architecture.md#decision-records)); specified 2027-01-02, not proved |
+| 248 | The rooms a space lists | `kyubi-core::space_list` | CH-1 to CH-7 | The browser of a space lists, each once, the rooms that a page of the homeserver's answer listed, those the space names and the account is in, and until the answer is whole those that were kept of the last one and that the space still names; a room the account is in is drawn from its own store, and another from the newest answer there is; the rooms stand in the space's order, and no page moves a row that is there; what the space names and nothing is known of is counted until the answer is whole; and what is kept is what the pages listed and, until then, what was kept before ([D1440](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -59961,10 +59961,11 @@ next time are choices over plain lists, so the core makes them (D15):
 [component 28](#28-space-hierarchy-paging)'s.
 
 **Status.** Specified with stub bodies on 2027-01-02 (ledger entry "The
-rooms a space lists, not verified"). The bodies are not written, so
-nothing of the functions is proved. The lemmas are. The audit (D89), the
-test of *Property tests in the shell* and the mutation pass (D84) are
-owed.
+rooms a space lists, not verified"), and audited before the proof (D89),
+which found no wrong rule and corrected what is said of the shell below.
+Proved as frozen the same day, with no assumption (ledger entry "The
+rooms a space lists, verified"). The test of
+*Property tests in the shell* and the mutation pass (D84) are owed.
 
 *Sketch (as frozen):*
 
@@ -59988,10 +59989,14 @@ written at the same time as this specification), assumed and not proved:
   name itself in its own state, and would then have a row.
 - `named`: the rooms of the space's own `m.space.child` events that name
   a server in `via`, in the order that the Matrix specification gives
-  them, as `space_children::listed_children` has them. `None` where the
-  store holds no such event or could not be read. The function there
-  answers both with an empty list, which here would mean a space that
-  names nothing, and would hide every kept room.
+  them, as `space_children::listed_children` has them. `None` only where
+  the store holds no `m.space.child` event for the space at all, void
+  ones included, or cannot be read. A space whose every child event is
+  void, since its rooms were removed, gives `Some` of an empty list:
+  with `None`, its last removed room would come back as a kept one. The
+  function there answers all of these with an empty list, which for the
+  first two would hide every kept room, so the shell has to tell them
+  apart.
 - `space` and `held`: `Room::state` of the account's client. A room that
   it does not know is in no entry.
 - `paged`: the rooms of one `SpaceRoomList`, in its order. matrix-sdk-ui
@@ -60001,12 +60006,15 @@ written at the same time as this specification), assumed and not proved:
   start of a newer one. It does not look whether a later page names a
   room again. `reset` empties the list, and `whole` is false again with
   it.
-- `whole`: `end_reached` of its paging state. A page that failed leaves
-  it false, and then rooms are still waited for. That the browser says
-  so is the shell's.
-- `kept`: the rooms of the answer kept for this account and this space.
-  It may be what the browser read when it opened, or what `kept_next`
-  made of it since.
+- `whole`: `end_reached` of its paging state. A page that was refused or
+  failed leaves it false, so the kept rows stay, and rooms are still
+  waited for. That the browser says beside them that loading failed is
+  the shell's. So is starting over where the homeserver no longer knows
+  the token of the next page (B1862).
+- `kept`: the rooms of the answer kept for this account and this space,
+  as the browser read them when it opened, for as long as it is open.
+  Not what `kept_next` made of them since: that list may have been cut,
+  and a row that it lost would go from the browser.
 - What a row says is read from where `from` points. A kept `ListRow`
   with `Page` is written from what the page said, and one with `Kept`
   stays as it is on disk, also where the account is in the room.
@@ -60078,23 +60086,34 @@ Otherwise it is stale or stripped, and is not looked at.
    its name. D1440 has only a joined room drawn from the store.
 7. **Where the state does not count, a page may move kept rows down**,
    since those it lists go above them. The promise of CH-4 that nothing
-   moves is for a space whose state counts.
+   moves is for a space whose state counts. D1440 states the exception.
 8. **`kept_next` does not ask what the space names.** What is kept of a
    room that it names no longer stays on disk until a whole answer
-   comes. CH-2 hides it while the state counts. If the account leaves
-   the space before that, it has a row again until then.
+   comes. CH-2 hides it while the state counts. If the state stops
+   counting before that, as when the account leaves the space, the room
+   may show again until then.
 9. **The cut is made at the end**, so of an answer longer than `most`
    the last rooms are not kept. The next browser waits for those again.
 10. **`waiting` is a `usize`**: it is never more than `named` is long.
+11. **A room that the space names only after the whole answer is not
+    waited for.** It has a row at once if the account is in it, and else
+    when the browser is opened again and asks again.
+12. **A room that a page listed keeps its row although the state names
+    it no more**, until the browser is opened again.
+13. **That rows do not jump means that they do not change places.** New
+    ones come between them, so a row may be drawn further down.
+
+Readings 7, 8 and 11 to 13 were put to the audit and accepted
+(2027-01-02).
 
 **Not proved.** What the shell supplies, above: in the first place that
 it passes what the account holds, that it builds the rows again at each
 change of any of it, and that the kept answer is this account's own, for
-this space. That facts are read from where `from` says. That it makes no
-difference whether `kept_next` is given what was kept at first or what
-it made of that at the page before; only the example of CH-6 shows such
-a step. How old a kept answer may be, and that it is on disk only in the
-account's encrypted storage.
+this space. That facts are read from where `from` says. That what is on
+disk in the end is the same whether `kept_next` is given what was kept
+at first or what it made of that at the page before; only the example of
+CH-6 shows such a step. How old a kept answer may be, and that it is on
+disk only in the account's encrypted storage.
 
 **Effort.** Small: two functions over short lists, with loops in loops,
 and a prefix invariant for each.

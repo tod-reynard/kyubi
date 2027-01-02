@@ -92434,8 +92434,27 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   sources: `account/spaces.rs` and `account/space_children.rs` as they
   were before the change, and `SpaceRoomList` of matrix-sdk-ui 0.21.0.
   Neither stub meets its contract: an empty list fails for every room
-  that a page lists. Not audited yet (D89). Not on the high-stakes list:
-  it sends nothing, and decides only what the account already holds.
+  that a page lists. Not on the high-stakes list: it sends nothing, and
+  decides only what the account already holds.
+
+  Audited after the freeze, before the proof (D89), by the
+  verus-auditor, on 2027-01-02 (`fable` at `high`, as its definition has
+  it; the session gave the findings to the prover and not the model's
+  version). No rule of the core is wrong, and no clause changed. What
+  section 248 said of the shell did, and was corrected:
+  1. `named` was to be `None` where the store holds no child event that
+     counts. A space whose rooms were all removed would then have shown
+     the last of them again, as a kept one. `None` is now only for a
+     store that holds no such event at all, void ones included, or
+     cannot be read.
+  2. `kept` was free to be what `kept_next` made of it since. That list
+     may be cut, and a page would then take rows away. It is what the
+     browser read when it opened.
+  3. What becomes of the kept rows where a page is refused or fails, and
+     of a page token that the homeserver no longer knows (B1862), was
+     not said.
+
+  Accepted as readings, and written there: 7, 8 and 11 to 13.
 
 - **Upgrade breakage**: none yet.
 
@@ -92443,3 +92462,90 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   lists under *Not proved*.
 
 - **Notes**: none.
+
+### 2027-01-02, The rooms a space lists, verified
+
+- **Component and properties**:
+  [248. The rooms a space lists](verification.md#248-the-rooms-a-space-lists),
+  CH-1 to CH-7, in `kyubi-core::space_list`: the bodies of `space_rows`
+  and `kept_next`, against the specification frozen in `e1285268` (entry
+  "The rooms a space lists, not verified"). All seven proved. No clause
+  and no specification function changed, and no lemma's statement. The
+  proof of one lemma, `lemma_ch2_a_space_in_values`, was split (see
+  *Effort*).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as its
+  entry says. The proof, `claude-opus-5-6`, as the verus-prover, a
+  subagent of the session that builds D1440 (Claude Code harness, cloud
+  container), at a reasoning-effort setting of 8. Nothing went back to
+  the specifier and no other model took over.
+
+- **Size**: about 135 exec lines, types and imports included, and 888
+  proof lines (116 spec, 772 proof, the `ensures` clauses among them),
+  ratio 6.6; non-blank lines without comments, counted by a script. Four
+  private helpers (`lists`, `is_joined`, `add_rows`, `has_row`) and one
+  new lemma, `lemma_no_more_rows`. `held` is looked up once at most for
+  each place of a list, and never inside another search.
+
+- **Effort**: one session. Runs of the `verus` binary in the container,
+  10 to 20 s each, on a scratch copy of the module with `Membership`
+  copied:
+  - The first with all bodies: 25 verified, 5 errors. Missing hints:
+    that skipping nothing leaves `held` as it is, in `is_joined`; a
+    room's being in the longer list, in `lemma_no_more_rows`; that what
+    is in one of two lists is in both together, where it is called; that
+    an empty array is the empty sequence, and a trigger for the first
+    row, in `kept_next`. The fifth was `lemma_ch2_a_space_in_values`,
+    out of resources, which the frozen file had proved.
+  - The second, with the hints: 30 verified, 0 errors.
+  - The frozen file by itself, with other random seeds of the solver:
+    that lemma ran out of resources with some of them. Its four moments
+    are now proved one by one. It then took 5.3 to 7.3 million units
+    over 24 seeds, of the 30 million there are, and nothing else in the
+    module failed with any.
+  - A scripted trim: 6 of the hints went. After the last steps of
+    `kept_next` and `space_rows` were put in another order, two of the
+    six were needed again (one failed run, a missing hint).
+  - `cargo verus focus`, the module alone, 5 min 18 s: 29 verified, 0
+    errors.
+  - `just verus kyubi-core` (`--no-cheating`), 17 min 25 s with the
+    build: 15,289 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none. No failed run showed a
+  wrong answer.
+
+- **Second statements**: as in the specifier's entry.
+
+- **Mutants**: planned, not run by the prover (D84). Those that the
+  specifier tried on its own bodies are in its entry. The independent
+  pass is owed.
+
+- **Second check**: missing, as in the specifier's entry; an open item
+  of [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `<[T]>::contains` and the slice
+  `&names[..n]` are specified by `vstd` at this release, so a search for
+  a number needs no loop.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited before the proof (D89): no wrong rule; the
+  findings are in the specifier's entry, and section 248 says now what
+  they asked of the shell. The prover noticed no gap. Not on the
+  high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 248 lists under *Not proved*.
+
+- **Notes**: a worked example with many `push` terms and two broadcast
+  lemmas can pass in one context and fail in the next. One `assert … by`
+  for each of its parts, with the `broadcast use` inside, kept it well
+  below the limit.
