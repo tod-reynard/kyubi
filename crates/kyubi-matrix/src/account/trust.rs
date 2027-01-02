@@ -11,8 +11,8 @@
 //! and nothing is held back by one. [`TrustStore`] stands before the
 //! account's key store, `watch` compares, and the account's actor tells the
 //! two facts that no store sees: what the user's recovery key opened
-//! ([`TrustStore::opens`]) and which emoji they said yes to
-//! ([`TrustStore::compared`]).
+//! (`TrustStore::opens`) and which emoji they said yes to
+//! (`TrustStore::compared`).
 
 mod judge;
 mod record;

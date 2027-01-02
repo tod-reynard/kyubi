@@ -13,7 +13,7 @@
 //! key, and [`verdict`] what comes of two answers about one thing. What hangs
 //! from the key by signatures is [`trust_chain`](crate::trust_chain)'s, and
 //! that a user's yes goes to the emoji they saw is
-//! [`same_emoji`](crate::key_verification::same_emoji)'s.
+//! [`same_emoji`]'s.
 use crate::key_verification::same_emoji;
 #[cfg(verus_only)]
 use crate::key_verification::spec_same_emoji;

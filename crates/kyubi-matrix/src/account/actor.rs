@@ -600,7 +600,7 @@ pub enum Command {
     ConfirmSas {
         /// The flow.
         flow: FlowKey,
-        /// The emoji the user saw, by their numbers ([`SasEmoji::number`]).
+        /// The emoji the user saw, by their numbers (`SasEmoji::number`).
         shown: Vec<u8>,
         /// Answered when the confirmation is sent.
         done: oneshot::Sender<CryptoOutcome>,

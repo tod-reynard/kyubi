@@ -13738,3 +13738,17 @@ Backfilled on 2026-12-19 (issue 2).
   twice once, and fails where a page is asked for before the one before
   it had its quarter of a second, which no slow machine can cause.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `cargo doc` with warnings denied, own change
+
+- **Check**: `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` over
+  `kyubi-core`, `kyubi-matrix` and `kyubi-ui`, in the cloud container.
+- **Change under test**: the second check on encryption trust (D1414 to
+  D1417).
+- **What failed**: four links in doc comments: two to private functions,
+  one to a name not in scope, one with a target it didn't need.
+- **Cause**: neither clippy nor the tests look at them.
+- **Bug**: none.
+- **Follow-up**: all four are written as plain code or without the
+  target.
+- **Model**: Claude Opus 5.6 in Claude Code.
