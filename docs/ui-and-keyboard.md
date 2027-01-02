@@ -3547,16 +3547,22 @@ rail's order. The tabs go on in further lines where they need to, and
 scroll past four. The editor opens on the profile. Below them is one
 scrolling list of every registered setting under a heading for each
 section, and at its left, where the panel is at least 640 px wide, the
-sections. The one in view is marked there as the settings are scrolled,
-and the selected setting's after a move or a press
-([D661](architecture.md#decision-records)). The list keeps the selected
-setting in view. A row has the setting's title, description, widget and
-key, and notes in plain words: whom a change applies to where that is
-not the tab's scope, the default, and what overrides, limits or manages
-it, on the first two tabs each account of the profile that has a value
-of its own among them, from `inspect`, `occurrences` and the core's
-`permits`. A bar at its left edge and a reset button mark a setting the
-edited file sets. The widget follows the value's type
+sections, each group of related ones under a bold heading (its area,
+[D1190](architecture.md#decision-records)). A press on that heading
+folds the area, so that its sections leave the list at the left, and
+another unfolds it ([D1192](architecture.md#decision-records)); the
+settings have the same headings and never fold. While a search is on,
+every section with a hit is shown. The section in view is marked as the
+settings are scrolled, and the selected setting's after a move or a
+press ([D661](architecture.md#decision-records)); in a folded area its
+heading is marked. The list keeps the selected setting in view. A row
+has the setting's title, description, widget and key, and notes in plain
+words: whom a change applies to where that is not the tab's scope, the
+default, and what overrides, limits or manages it, on the first two tabs
+each account of the profile that has a value of its own among them, from
+`inspect`, `occurrences` and the core's `permits`. A bar at its left
+edge and a reset button mark a setting the edited file sets. The widget
+follows the value's type
 ([configuration.md](configuration.md#the-settings-ui)). The search's
 words and filters are D150's, and the core decides which settings it
 lists (SE-1 to SE-8).
@@ -3586,6 +3592,8 @@ for the account marks its settings "inactive here"
 | `j` / `down`, `k` / `up` | next / previous setting, or choice while a list of choices is open (`settings_editor::SelectNext`, `SelectPrev`); `settings_editor::Select {key}` selects one by key | letters only |
 | `g g` / `home`, `shift-g` / `end` | first / last (`settings_editor::SelectFirst`, `SelectLast`) | letters only |
 | `}` / `pagedown`, `{` / `pageup` | the first setting of the section after / before the marked one (`settings_editor::NextSection`, `PrevSection`); `settings_editor::SelectSection {section}` goes to one by name, as a click in the list of sections does | brackets only |
+| `z` | fold the area of the marked section in the list of sections, or unfold it (`settings_editor::FoldArea`); `settings_editor::ToggleArea {area}` does it to one by name, as a click on its heading does | yes |
+| `shift-z` | fold every area, or unfold them all where none is open (`settings_editor::FoldAreas`) | yes |
 | `]` / `right`, `[` / `left` | the next / previous scope tab (`settings_editor::NextTarget`, `PrevTarget`; the arrow keys since 2026-12-23, B661); `settings_editor::SetTarget {scope, account}` picks `application`, `profile`, or `account` with the account's place on the rail, which may be left out where there is only one | brackets only |
 | `enter`, `e` | change the selected setting (`settings_editor::Edit`): turn a checkbox over, open a list of choices, or open the value field; `settings_editor::Set {key, value}` gives a setting a value by its text | `e` only |
 | `x` / `delete` | remove the setting from the edited file, so that broader scopes show through (`settings_editor::Reset`) | `x` only |
