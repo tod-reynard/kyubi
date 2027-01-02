@@ -22922,14 +22922,22 @@ only names and patterns.
   who came into the room in that time: `/ban --joined 10m -d 1h`.
   Together with names or patterns it takes those of them who came in
   then. It counts as a pattern (D466): the question lists everybody it
-  found, and `--yes` answers it.
+  found, and `--yes` answers it. A reason goes behind `--reason` here: a
+  name that is not whole would otherwise be the reason, and the command
+  would take everybody.
 - **Coming in is a change, not a state.** A member's event is replaced
   when they change their name, so its time says nothing of when they
   came. Kyubi reads the room's member events back from the newest, asks
   the homeserver for those alone, and counts somebody who was not in the
   room before an event and is after it. Where the homeserver does not
   say what was before, the person is not taken, and the question says
-  how many that are.
+  how many that are. With `--yes` it then asks all the same, so that
+  nobody believes that the whole wave is dealt with.
+- **Only the rooms that were read.** The question doesn't offer the
+  other rooms of a space, as it does for people who were named: nobody
+  looked when these people came into those.
+- **The reading ends with its command.** Once the command is changed or
+  cleared, or the next one runs, nothing more is read for it.
 - **Who is never taken**: the account itself, and whoever has more power
   than everybody in the room. Somebody was made a moderator by choice,
   however late they came. They can be named.
