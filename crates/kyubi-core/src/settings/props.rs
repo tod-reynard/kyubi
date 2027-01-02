@@ -1432,7 +1432,7 @@ pub open spec fn example_room(key: Seq<char>) -> Placed {
 
 /// SR-8, in values: configuration.md's worked example 2, and the
 /// re-audit of the amended spec (2026-12-19, finding 1): a layer that sets
-/// the value clears the record. `privacy.typing.send` is `replace`,
+/// the value clears the record. `privacy.activity.typing_notices` is `replace`,
 /// ordered `false` ⊑ `true`, default `false`. Space S says `true`. Unpinned
 /// for room X, S is untrusted: meet gives `false`, so no layer is the
 /// winner and S is met and clamped. Pinned for room Y, S is trusted and
@@ -2334,7 +2334,7 @@ proof fn lemma_sr8_each_tighter(key: Seq<char>, meta: MetaModel, facts: Facts)
 }
 
 /// SR-3, SR-8, in values: the audit of the frozen spec (2026-12-19, finding
-/// 1). `encryption.receive_from` is `tighten-only`, ordered `cross-signed`
+/// 1). `security.encryption.receive_from` is `tighten-only`, ordered `cross-signed`
 /// (0) ⊑ `cross-signed-or-legacy` (1) ⊑ `any-device` (2). The application
 /// says 1, which anchors. A layer saying 2 is not applied, so it is met and
 /// clamped, and a layer saying 0 gives the value, so it is the winner and

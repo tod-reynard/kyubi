@@ -699,7 +699,7 @@ mod tests {
         std::fs::create_dir_all(&old).expect("a directory");
         std::fs::write(
             old.join("settings.jsonc"),
-            "{\n  // mine\n  \"composer.markdown\": false\n}\n",
+            "{\n  // mine\n  \"writing.composer.markdown\": false\n}\n",
         )
         .expect("written");
         let (ended, said) = edit(
@@ -716,7 +716,7 @@ mod tests {
         );
         assert_eq!(
             sealed(&dirs, &keys, accounts[1]),
-            "{\n  // mine\n  \"composer.markdown\": true /* now */\n}\n"
+            "{\n  // mine\n  \"writing.composer.markdown\": true /* now */\n}\n"
         );
         assert!(!old.exists());
         assert_eq!(sealed(&dirs, &keys, accounts[0]), "");
@@ -736,8 +736,9 @@ mod tests {
     #[test]
     fn a_mistake_is_mended_or_given_up() {
         let (dirs, keys, accounts) = root("mistake", 1);
-        let wrong: &dyn Fn(&str) -> String = &|_| "[composer]\nmarkdown = 3\n".to_owned();
-        let right: &dyn Fn(&str) -> String = &|_| "[composer]\nmarkdown = true\n".to_owned();
+        let wrong: &dyn Fn(&str) -> String = &|_| "[writing.composer]\nmarkdown = 3\n".to_owned();
+        let right: &dyn Fn(&str) -> String =
+            &|_| "[writing.composer]\nmarkdown = true\n".to_owned();
         let (ended, said) = edit(&dirs, &keys, Which::Account, "d\n", &[wrong]);
         assert_eq!(ended, Ok(Ended::Discarded));
         assert!(said.contains("line 2: "), "{said}");
@@ -746,7 +747,7 @@ mod tests {
         assert_eq!(ended, Ok(Ended::Saved));
         assert_eq!(
             sealed(&dirs, &keys, accounts[0]),
-            "[composer]\nmarkdown = true\n"
+            "[writing.composer]\nmarkdown = true\n"
         );
         // Nobody answers: the text is not taken.
         let (ended, _) = edit(&dirs, &keys, Which::Account, "", &[wrong]);
@@ -760,7 +761,7 @@ mod tests {
         let (dirs, keys, accounts) = root("meanwhile", 1);
         let theirs = |_: &str| {
             let book = AccountBook::open(keys.as_ref(), &dirs.data).expect("the book");
-            let theirs = "{ /* theirs */ \"composer.markdown\": false }";
+            let theirs = "{ /* theirs */ \"writing.composer.markdown\": false }";
             let theirs = kyubi_settings::accounts::SealedText::new(
                 kyubi_settings::schema::FileFormat::Jsonc,
                 theirs,
@@ -787,7 +788,7 @@ mod tests {
     fn a_rooms_text_is_its_own() {
         let (dirs, keys, accounts) = root("room", 1);
         let set: &dyn Fn(&str) -> String =
-            &|_| "{ \"composer.markdown\": true /* here */ }".to_owned();
+            &|_| "{ \"writing.composer.markdown\": true /* here */ }".to_owned();
         let answers = format!("#den:example.org\n{ROOM}\n");
         let (ended, said) = edit(&dirs, &keys, Which::Room, &answers, &[set]);
         assert_eq!(ended, Ok(Ended::Saved), "{said}");

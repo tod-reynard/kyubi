@@ -261,7 +261,7 @@ mod tests {
     use super::*;
 
     const ACCT: &str = "acct-00000000-0000-4000-8000-0000000000e1";
-    const KEY: &str = "privacy.typing.send";
+    const KEY: &str = "privacy.activity.typing_notices";
 
     /// A store over a new directory, which knows the account.
     fn store(name: &str) -> (Settings, std::path::PathBuf) {
@@ -355,7 +355,7 @@ mod tests {
     /// for, each with its own value and the one that applies.
     #[test]
     fn each_space_is_answered_in_its_place() {
-        const SORT: &str = "navigator.sort";
+        const SORT: &str = "interface.navigator.sort";
         let (mut settings, dir) = store("serve-spaces");
         give(&mut settings, RoomsRead::Missing);
         let mut own = to(None);
@@ -389,21 +389,29 @@ mod tests {
     /// under a condition, and a part that could not be read.
     #[test]
     fn a_space_tells_what_else_its_table_holds() {
-        const KEEP_OUT: &str = "broadcast.keep_out";
+        const KEEP_OUT: &str = "writing.several_rooms.keep_out";
         let one = |table: &str| format!(r#"{{ "spaces": {{ "!one:example.org": {table} }} }}"#);
         for (text, own, beside) in [
             (one("{}"), None, vec![]),
-            (one(r#"{ "broadcast.keep_out": true }"#), Some(true), vec![]),
-            (one(r#"{ "broadcast.keep_out": "yes" }"#), None, vec![None]),
+            (
+                one(r#"{ "writing.several_rooms.keep_out": true }"#),
+                Some(true),
+                vec![],
+            ),
+            (
+                one(r#"{ "writing.several_rooms.keep_out": "yes" }"#),
+                None,
+                vec![None],
+            ),
             (one("7"), None, vec![None]),
             (r#"{ "spaces": 7 }"#.to_owned(), None, vec![None]),
             (
-                one(r#"{ "[encrypted]": { "broadcast.keep_out": true } }"#),
+                one(r#"{ "[encrypted]": { "writing.several_rooms.keep_out": true } }"#),
                 None,
                 vec![Some(json!(true))],
             ),
             (
-                one(r#"{ "[encrypted]": { "broadcast.keep_out": 7 } }"#),
+                one(r#"{ "[encrypted]": { "writing.several_rooms.keep_out": 7 } }"#),
                 None,
                 vec![None],
             ),

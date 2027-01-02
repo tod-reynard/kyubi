@@ -169,7 +169,7 @@ pub open spec fn held_model(held: Seq<Option<String>>) -> Seq<Option<Seq<u8>>> {
 
 /// AA-7. What kyubi does with the address of a login page: nothing with one
 /// that is no web page; else what the policy allows of the browser, and
-/// `network.require_tor` allows none. Where the user takes the address to Tor
+/// `network.tor.required` allows none. Where the user takes the address to Tor
 /// Browser, a new identity there is advised when another account has logged in
 /// through a browser.
 pub closed spec fn spec_login_page(
@@ -588,7 +588,7 @@ pub fn held_as(typed: &str, held: &[Option<String>]) -> (answer: HeldAs)
 
 /// Says what kyubi does with the address of the page a login through the
 /// browser leads to, for an add under `policy` while the resolved
-/// `network.require_tor` is `require_tor`. `other_browser_login` says whether
+/// `network.tor.required` is `require_tor`. `other_browser_login` says whether
 /// another account on this machine has already logged in through a browser;
 /// say `true` when that is not known.
 ///

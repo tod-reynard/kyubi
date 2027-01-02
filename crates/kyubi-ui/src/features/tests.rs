@@ -2195,17 +2195,17 @@ fn a_rooms_own_flag_value_takes_effect(cx: &mut TestAppContext) {
             .map_or_else(Vec::new, |m| room_setting_keys(&m.0))
     });
     assert!(keys.contains(&"labs.kyubi_test".to_owned()));
-    assert!(keys.contains(&"timeline.unsupported_events".to_owned()));
+    assert!(keys.contains(&"messages.timeline.unsupported_events".to_owned()));
     for looks in [
-        "timeline.show_membership_events",
-        "timeline.event_visibility",
-        "timeline.show_deleted_messages",
+        "messages.timeline.show_membership_events",
+        "messages.timeline.event_visibility",
+        "messages.timeline.show_deleted_messages",
     ] {
         assert!(keys.contains(&looks.to_owned()), "{looks}");
     }
-    assert!(keys.contains(&"composer.markdown".to_owned()));
-    assert!(keys.contains(&"composer.read_only".to_owned()));
-    assert!(keys.contains(&"composer.paste_check".to_owned()));
+    assert!(keys.contains(&"writing.composer.markdown".to_owned()));
+    assert!(keys.contains(&"writing.composer.read_only".to_owned()));
+    assert!(keys.contains(&"writing.composer.paste_check".to_owned()));
 }
 
 /// A module that registers no flag has no switch (D651): it is on for the
@@ -2272,14 +2272,14 @@ fn an_experiment_is_offered_by_the_rooms_own_switch() {
     }
 }
 
-/// `timeline.unsupported_events` for a room is the room's own value once
+/// `messages.timeline.unsupported_events` for a room is the room's own value once
 /// its actor resolved it, and the account's before. A value for a room the
 /// account does not watch is not kept, so the account's goes on standing.
 #[gpui::test]
 fn unsupported_events_follow_the_rooms_value(cx: &mut TestAppContext) {
     let dir = config(
         "room-unsupported",
-        "{ \"timeline.unsupported_events\": \"stub\" }",
+        "{ \"messages.timeline.unsupported_events\": \"stub\" }",
     );
     let account = Arc::new(FakeAccount {
         sent: Mutex::new(Vec::new()),
@@ -2297,11 +2297,11 @@ fn unsupported_events_follow_the_rooms_value(cx: &mut TestAppContext) {
         let hide = AccountEvent::RoomSettings {
             room: RoomKey(8),
             values: RoomSettingValues(vec![(
-                "timeline.unsupported_events".to_owned(),
+                "messages.timeline.unsupported_events".to_owned(),
                 Some(serde_json::json!("hide")),
             )]),
             in_thread: RoomSettingValues(vec![(
-                "timeline.unsupported_events".to_owned(),
+                "messages.timeline.unsupported_events".to_owned(),
                 Some(serde_json::json!("show")),
             )]),
         };
@@ -2326,7 +2326,10 @@ fn unsupported_events_follow_the_rooms_value(cx: &mut TestAppContext) {
         // is the default, `show`, and does not (the core's RN-11).
         let unresolved = AccountEvent::RoomSettings {
             room: RoomKey(8),
-            values: RoomSettingValues(vec![("timeline.unsupported_events".to_owned(), None)]),
+            values: RoomSettingValues(vec![(
+                "messages.timeline.unsupported_events".to_owned(),
+                None,
+            )]),
             in_thread: RoomSettingValues(Vec::new()),
         };
         state.before_event(0, ACCT, &handle, AccountState::Syncing, &unresolved, cx);
@@ -2337,7 +2340,7 @@ fn unsupported_events_follow_the_rooms_value(cx: &mut TestAppContext) {
         let unknown = AccountEvent::RoomSettings {
             room: RoomKey(8),
             values: RoomSettingValues(vec![(
-                "timeline.unsupported_events".to_owned(),
+                "messages.timeline.unsupported_events".to_owned(),
                 Some(serde_json::json!("sideways")),
             )]),
             in_thread: RoomSettingValues(Vec::new()),

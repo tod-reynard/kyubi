@@ -331,7 +331,7 @@ pub closed spec fn spec_tip_shows(tips: LatestTips, row_shows: bool) -> bool {
 }
 
 /// An order of the navigator's rooms, the values of the setting
-/// `navigator.sort` (D175).
+/// `interface.navigator.sort` (D175).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RoomOrder {
     /// The order of the account's room list, by latest activity.
@@ -394,7 +394,7 @@ pub enum LatestNames {
 }
 
 /// Where the tooltip of a row of the navigator shows the room's latest
-/// message, the values of the setting `navigator.tooltips` (D1404).
+/// message, the values of the setting `interface.navigator.tooltips` (D1404).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum LatestTips {
     /// On every row.
@@ -562,7 +562,7 @@ pub fn write_scope(set_in_account: bool, set_in_profile: bool) -> (scope: WriteS
 }
 
 /// Decides whom the line under a room's name names, while the rows show each
-/// room's latest message (`navigator.rows = preview`, D175, D452). `says` is
+/// room's latest message (`interface.navigator.rows = preview`, D175, D452). `says` is
 /// what the message is.
 ///
 /// RO-9: a message has its sender's name before it, an emote and a happening
@@ -585,7 +585,7 @@ pub fn latest_names(says: LatestSays) -> (names: LatestNames)
 }
 
 /// Decides whether the tooltip of a row of the navigator shows the room's
-/// latest message (D1404). `tips` is the setting `navigator.tooltips`, and
+/// latest message (D1404). `tips` is the setting `interface.navigator.tooltips`, and
 /// `row_shows` whether the row itself shows that message now, cut to fit.
 ///
 /// RO-10: with `AsRows` a tooltip puts no message on the screen that the list

@@ -247,14 +247,14 @@ departs from [Kurogane](../kurogane/README.md):
      `last_seen_ts`, offline country code,
      **offline `IpClass` heuristic badges** (`Likely residential/ISP`,
      `Known Tor exit`, `Known VPN`, `Masked / offline`) raising a `High`
-     `PA-7` finding on Kai when `privacy.expect_vpn = true`,
+     `PA-7` finding on Kai when `network.connections.expect_vpn = true`,
      `privacy.flagged_asns` notice, and explicit single-account
      `Check exit IP` buttons (noting Tor's separate `per_destination`
      circuit).
   2. *Cross-account linkage & same-homeserver controls:* `PA-1` same
      homeserver row pairing Mira (`Live`) and Sage (`Paused`) inside
      mutually exclusive group `hs-home-1` (`PA-4`, randomized `18 min`
-     cooldown gap), `accounts.start_mode` selector (`Paused`,
+     cooldown gap), `accounts.connection.start_mode` selector (`Paused`,
      `On demand (30m)`, `Auto-connect`), and D46 local key-pool note.
   3. *Devices & sessions:* MAS/OAuth browser display name flagged by
      `device_name::check_typed` with `Clear name` and `Batch` actions;

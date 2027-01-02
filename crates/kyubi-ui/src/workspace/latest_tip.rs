@@ -6,7 +6,7 @@
 //! tooltip of the row has its first lines, and a card under the list
 //! (`navigator::ShowLatest`) all of the selected room's.
 //!
-//! Which rows have the tooltip is the setting `navigator.tooltips`, and the
+//! Which rows have the tooltip is the setting `interface.navigator.tooltips`, and the
 //! core's to decide (`kyubi_core::room_order::tip_shows`, RO-10): by default
 //! it puts no message on the screen that the list keeps off it. The card is
 //! only there when it is asked for. It is one of the cards of

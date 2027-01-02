@@ -585,7 +585,7 @@ mod tests {
             ("https://matrix.to/#/#den:example.org/$event", true),
             ("https://matrix.to/#/#den:example.org", false),
             ("https://example.org/@mika:example.org", false),
-            ("kyubi://settings/appearance.theme", false),
+            ("kyubi://settings/appearance.colours.theme", false),
         ] {
             assert_eq!(has_look(href), has, "{href}");
         }

@@ -16,7 +16,7 @@ use crate::actions::appearance::{KeepOwnFonts, ReloadThemes, UseThemeFonts};
 use crate::theme::live::assets_again;
 use crate::theme::{Wanted, fonts};
 
-const PROFILE: &str = r#"{ "appearance.theme": "harbour" }"#;
+const PROFILE: &str = r#"{ "appearance.colours.theme": "harbour" }"#;
 const THEME: &str = "name = \"Harbour\"\n[fonts]\ninterface = \"house\"\ncode = \"house\"\n";
 /// No font is asked about.
 const NONE: [&str; 0] = [];

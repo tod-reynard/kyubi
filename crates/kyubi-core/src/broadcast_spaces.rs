@@ -8,7 +8,7 @@
 //! to several rooms", property BR-21. The rest of the component is
 //! [`crate::broadcast`]'s. For each room an account has joined, the shell
 //!
-//! - reads `broadcast.keep_out` as every setting of a room is read, which knows
+//! - reads `writing.several_rooms.keep_out` as every setting of a room is read, which knows
 //!   only the spaces the room names as its parents;
 //! - asks [`read_with_spaces`] what that read comes to with the spaces that list
 //!   the room;
@@ -126,7 +126,7 @@ pub struct Listing {
     pub child: u64,
 }
 
-/// What a joined space's own value of `broadcast.keep_out` is. A space without
+/// What a joined space's own value of `writing.several_rooms.keep_out` is. A space without
 /// one has no entry.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct SpaceSays {
@@ -136,7 +136,7 @@ pub struct SpaceSays {
     pub keep_out: bool,
 }
 
-/// What reading `broadcast.keep_out` for a room comes to, once the spaces that
+/// What reading `writing.several_rooms.keep_out` for a room comes to, once the spaces that
 /// list the room are counted.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct WithSpaces {
@@ -356,7 +356,7 @@ fn kept_out_by_a_space(listings: &[Listing], says: &[SpaceSays], room: u64) -> (
     false
 }
 
-/// Says what reading `broadcast.keep_out` for a room comes to with the spaces the
+/// Says what reading `writing.several_rooms.keep_out` for a room comes to with the spaces the
 /// room is in. `read` is what reading the room's setting gave, and `own` whether
 /// the room itself, or a policy, sets it.
 ///

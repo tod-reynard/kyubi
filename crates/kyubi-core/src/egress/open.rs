@@ -119,11 +119,11 @@ pub enum LinkOpens {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PanelPolicy {
     /// The policy of the panel's account and the resolved
-    /// `network.require_tor`.
+    /// `network.tor.required`.
     Known {
         /// The account's network policy.
         policy: NetworkPolicy,
-        /// The resolved `network.require_tor`.
+        /// The resolved `network.tor.required`.
         require_tor: bool,
     },
     /// The shell does not know them.
@@ -218,7 +218,7 @@ pub fn link_shows(uri: &MatrixUri) -> (r: LinkShows)
 ///
 /// LA-11: with the policy known, the answer is [`link_action`]'s under it.
 /// With the policy not known, it is the answer under the strictest policy,
-/// `tor` with `network.require_tor` on: a Matrix link still opens in the
+/// `tor` with `network.tor.required` on: a Matrix link still opens in the
 /// app, and no link is confirmed, so none reaches the browser. LA-7: the
 /// function has no precondition and never panics.
 pub fn link_action_for(link: &LinkFacts, policy: PanelPolicy) -> (r: LinkAction)

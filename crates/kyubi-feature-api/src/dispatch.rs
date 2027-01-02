@@ -143,7 +143,7 @@ pub fn fallback_facts(row: &TimelineRow) -> FallbackFacts {
 }
 
 /// The fallback's row for `row`, for `reason`, under the resolved
-/// `timeline.unsupported_events`, which hides no event whose module is only
+/// `messages.timeline.unsupported_events`, which hides no event whose module is only
 /// inactive (SW-4, SW-5). Only a failed parse adds the note (RN-3).
 pub fn fallback(row: &TimelineRow, reason: FallbackReason, setting: UnsupportedEvents) -> Fallback {
     Fallback {
