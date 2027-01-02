@@ -12228,6 +12228,20 @@ Backfilled on 2026-12-19 (issue 2).
   give the receipt that the homeserver would send.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, 22 notification tests had a store without the new setting, slip
+
+- **Check**: `kyubi-matrix`'s `notify::facts`, in a cloud thread's own
+  run.
+- **Change under test**: `notifications.messages.follow_other_apps`
+  (D1444).
+- **What failed**: every test in which something was to notify. The
+  tests' store answers from a table and panics for a key that it lacks.
+- **Cause**: the account asks for one more setting, and the table did
+  not have it. Two other stores of this kind answer every key.
+- **Bug**: none.
+- **Follow-up**: this entry's commit adds the key with its default.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, clippy refuses a list taken by value, slip
 
 - **Check**: `just clippy`, in a cloud thread's own run before the

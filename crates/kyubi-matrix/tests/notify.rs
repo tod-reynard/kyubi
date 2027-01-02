@@ -1244,6 +1244,7 @@ pub(crate) mod facts {
             ("notifications.messages.level", json!("mentions")),
             ("notifications.messages.room_mentions", json!("mention")),
             ("notifications.messages.direct_level", json!("all")),
+            ("notifications.messages.follow_other_apps", json!(true)),
             ("notifications.details.show_encrypted_text", json!(true)),
             ("notifications.details.show_room", json!(false)),
         ] {

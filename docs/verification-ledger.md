@@ -91686,6 +91686,42 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: that the shell gives it what all accounts heard.
 - **Notes**: none.
 
+### 2027-01-02, Notification levels (another client's level, and the default), verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-1 changed and NL-16 new, for D1444.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: specification, body, proof and shell by
+  `claude-opus-5-6` in Claude Code, a cloud thread, one session.
+- **Size**: one field, one function and one lemma, about 110 lines.
+- **Effort**: three runs of the module, each of which verified: 37
+  verified, no errors; and 3 of `levels::sign`, whose lemma names the
+  new field.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: the literal clauses of `unset` and
+  `room_level`; `lemma_nl16_a_choice_brings_what_it_says`.
+- **Mutants**: four. Rejected: a default that keeps the other client's
+  level where it is followed, in the body alone, or always, in both; and
+  a level that applies though it isn't followed. Survived at first, and
+  rejected since a clause says it: nothing kept of the choice in a muted
+  account, in both, by which the other client's level would have come
+  back with the end of the mute.
+- **Second check**: `another_apps_level_is_not_the_default` and
+  `the_default_is_named_under_a_level_of_its_own` in `kyubi-ui`, and
+  `the_watch_reports_the_levels_as_they_change` in `kyubi-matrix`, by
+  the same author.
+- **Human help**: the owner's remark behind D1444.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not audited yet.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: that the shell reads the push rule and the
+  settings right.
+- **Notes**: none.
+
 ### 2027-01-02, Notifications of invitations, verified
 
 - **Component and properties**:

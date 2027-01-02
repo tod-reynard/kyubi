@@ -10234,11 +10234,22 @@ impl fmt::Debug for crate::levels::LevelFacts {
         f.debug_struct("LevelFacts")
             .field("own", &self.own)
             .field("rule", &self.rule)
+            .field("follows", &self.follows)
             .field("direct", &self.direct)
             .field("direct_level", &self.direct_level)
             .field("outer", &self.outer)
             .field("account_muted", &self.account_muted)
             .field("pinned", &self.pinned)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::levels::Unset {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Unset")
+            .field("default", &self.default)
+            .field("other", &self.other)
+            .field("leaves", &self.leaves)
             .finish()
     }
 }

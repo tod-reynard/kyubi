@@ -2935,6 +2935,10 @@ fn set_level(offer: &Offer) -> Vec<Filled> {
     }
     [
         (LevelArg::Default, "Notify in this room: the default"),
+        (
+            LevelArg::OtherApp,
+            "Notify in this room: as another app set it",
+        ),
         (LevelArg::All, "Notify in this room: all messages"),
         (
             LevelArg::Mentions,

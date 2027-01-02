@@ -2991,6 +2991,16 @@ expression: s
       "x-kyubi-sync": "never",
       "x-kyubi-session": true
     },
+    "notifications.messages.follow_other_apps": {
+      "type": "boolean",
+      "title": "Follow levels set in other apps",
+      "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+      "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "notifications.messages.from_own_accounts": {
       "type": "boolean",
       "title": "Notify for my own accounts",
@@ -10457,6 +10467,16 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-session": true
         },
+        "messages.follow_other_apps": {
+          "type": "boolean",
+          "title": "Follow levels set in other apps",
+          "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "messages.from_own_accounts": {
           "type": "boolean",
           "title": "Notify for my own accounts",
@@ -10954,6 +10974,16 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
+            },
+            "follow_other_apps": {
+              "type": "boolean",
+              "title": "Follow levels set in other apps",
+              "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
             },
             "from_own_accounts": {
               "type": "boolean",

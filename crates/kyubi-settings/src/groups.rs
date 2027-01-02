@@ -3729,6 +3729,14 @@ pub struct Notifications {
     #[setting(max_scope = "account", keywords = ["level", "direct", "dm", "mentions", "all messages", "mute"])]
     pub direct_level: DirectLevel,
 
+    /// # Follow levels set in other apps
+    /// Where another Matrix app set how much a single room notifies, follow
+    /// that here too, until the room is given a level here. Without this,
+    /// such a room has the level it would have otherwise. Either way the
+    /// other app keeps what it set.
+    #[setting(max_scope = "room", keywords = ["level", "other apps", "clients", "push rules", "homeserver", "sync", "default"])]
+    pub follow_other_apps: bool,
+
     /// # What `@room` counts as
     /// What a message with `@room`, which addresses everyone in the room,
     /// counts as: a `mention`, or a `message` like any other, which notifies
@@ -3778,6 +3786,7 @@ impl Default for Notifications {
             enabled: true,
             level: NotifyLevel::Mentions,
             direct_level: DirectLevel::All,
+            follow_other_apps: true,
             room_mentions: RoomMentions::Mention,
             from_own_accounts: false,
             when_on_screen: false,

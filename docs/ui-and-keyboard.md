@@ -6302,11 +6302,16 @@ selected in the navigator.
 - **The levels** stand in the same dialog, each with a line that says
   what it does: "Default", "All messages", "Mentions and keywords",
   "Mentions and keywords, no unread dot" and "Mute". The one the room or
-  space has is ticked and selected. The text above them says where the
-  level in force comes from while the room has none of its own, and the
-  last button opens that setting. `notifications::SetLevel` sets a level
-  at once: `{ "level": "mentions" }`, and with `"space": true` for the
-  space whose tab the navigator shows.
+  space has is ticked and selected. So is a level that another app set
+  for the room, which says so and is not shown as the default (D1444).
+  "Default" always names the level that it stands for. Choosing it in a
+  room where another app set a level leaves that one behind, in kyubi
+  alone, and "As another app set it" then stands under the levels as the
+  way back. The text above them says where the level in force comes from
+  while the room has none of its own, and the last button opens that
+  setting. `notifications::SetLevel` sets a level at once:
+  `{ "level": "mentions" }`, `"default"` or `"other_app"` among them,
+  and with `"space": true` for the space whose tab the navigator shows.
 - **"@room counts as a mention"** is a checkbox under the levels, ticked
   unless the room or what it follows says otherwise. `enter` or a press
   changes it, and the dialog stays open. Without the tick a message to

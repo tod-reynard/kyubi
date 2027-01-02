@@ -1182,8 +1182,9 @@ notifies is `notifications.messages.level`, resolved for the room as
 every setting is: its own value, its space's, the account's, the
 profile's, that of all profiles, then the default, "Mentions and
 keywords". A push rule that another client set for the room counts where
-the room has no value in kyubi, and a direct room without either has
-`notifications.messages.direct_level`.
+the room has no value in kyubi, unless the user left it behind there
+(`notifications.messages.follow_other_apps`, [D1444][dr]), and a direct
+room without either has `notifications.messages.direct_level`.
 
 - **What notifies.** For each message the actor asks the push rules as
   they would stand without rules for that room and with the default ones

@@ -11692,9 +11692,9 @@ the next scope outside it, and "Mentions and keywords" outermost.
   should follow a room's level all the same).
 - **A rule another client set for one room counts** where kyubi has no
   level for that room (**proposed**): a room muted in another client
-  stays muted here, until it is given a level here. The homeserver's
-  defaults for all rooms do not count, since every account has them and
-  they say "all messages".
+  stays muted here, until it is given a level here, or the default is
+  chosen for it (D1444). The homeserver's defaults for all rooms do not
+  count, since every account has them and they say "all messages".
 - **Direct messages** have a default of their own (**proposed**,
   [Q790](open-questions.md#for-the-user)): `notifications.direct_level`,
   with the max scope `account`, is `all` by default and may be `same`,
@@ -23716,3 +23716,43 @@ and archives of public events may keep it.
   up everybody's.
 - **What it can't do**: stop a program that talks to GitHub by itself,
   or a push from a clone that has no hooks and a name of another shape.
+
+### D1444. Another app's level for a room is shown as such, and the default can leave it behind (accepted; the choices listed as proposed are proposed)
+
+2027-01-02, the user: it is good that kyubi reads this setting from
+other clients, but awkward that it is presented as a default that
+changes. A room with no level here follows the push rule that another
+client made for it (D500). The dialog of the levels then had its tick at
+"Default" and said "Now: All messages" in one room and "Now: Mentions
+and keywords" in the next. Choosing "Default" there changed nothing, and
+there was no way to have the default in such a room.
+
+- **The level that applies has the tick**, and under it "Set for this
+  room in another app.", as the tooltip in the room list has it (D507).
+- **"Default" names the level it stands for**, in every room: what is
+  set outside it, or for direct messages in a direct chat. So it is the
+  same in all rooms that follow the same scopes, and where a room has a
+  level of its own it says what would come after it.
+- **Choosing "Default" leaves the other app's level behind**
+  (**proposed**). The room then keeps
+  `notifications.messages.follow_other_apps` at `false`, sealed like its
+  level (D146). Nothing is sent: the push rule stays, and the other app
+  goes on by it. Where no other app set anything, nothing is kept, so a
+  rule made later counts.
+- **"As another app set it"** stands under the levels once that was left
+  behind, or while a level of the room's own stands over it, and follows
+  it again (**proposed**).
+- **The setting is one like the others**, so that somebody can leave
+  behind what other apps set in a space, an account or everywhere. It is
+  on by default, as it was: a room muted in another client stays muted
+  here.
+- **In a muted account** nothing of this changes: it silences what
+  another app set (D504), and the dialog offers no way to follow it.
+- `notifications::SetLevel` takes `other_app`, and `default` does what
+  the dialog's choice does.
+
+Which level the default is, and when another app's is offered, are the
+core's (`kyubi_core::levels::unset`, NL-16).
+
+Reason: a default that differs from room to room is none, and a choice
+that changes nothing says something false.

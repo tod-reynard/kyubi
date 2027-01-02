@@ -112,6 +112,13 @@ pub(crate) struct Dialog {
 }
 
 impl Dialog {
+    /// What the choice `id` says it means, if it is offered.
+    #[cfg(test)]
+    pub(in crate::workspace) fn choice(&self, id: &str) -> Option<Option<&str>> {
+        let choice = self.choices.iter().find(|choice| choice.id == id)?;
+        Some(choice.says.as_deref())
+    }
+
     pub(super) fn new(
         workspace: WeakEntity<Workspace>,
         subject: Subject,

@@ -53,6 +53,8 @@ pub struct LevelFacts {
     /// What the room's own push rule on the homeserver lets through, which
     /// another client set; `None` where it has none.
     pub rule: Option<RoomMode>,
+    /// `notifications.messages.follow_other_apps`: whether that rule counts.
+    pub follows: bool,
     /// Whether it is a direct room.
     pub direct: bool,
     /// `notifications.messages.direct_level`; `None` for "as other rooms".
@@ -91,6 +93,21 @@ pub struct RoomLevel {
     pub from: LevelFrom,
 }
 
+/// What can be chosen for a room without giving it a level, and what each
+/// choice brings (D1444).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Unset {
+    /// The default: what applies once nothing is set for the room here and
+    /// what another client set is left behind.
+    pub default: RoomLevel,
+    /// What another client set, where following it would apply; `None` where
+    /// it set nothing, or where a policy or the account's mute decides.
+    pub other: Option<Level>,
+    /// Whether choosing the default has to be kept as such, since another
+    /// client set something that would count else.
+    pub leaves: bool,
+}
+
 /// What the account's push rules make of a message, asked without the rules
 /// that are for its room alone and with the default rules for ordinary
 /// messages turned on.
@@ -116,7 +133,7 @@ pub closed spec fn spec_mode_level(mode: RoomMode) -> Level {
 
 /// NL-1. The level that applies in a room: what a policy says, where one
 /// does; else the first there is of the room's own, that of its push rule on
-/// the homeserver, that of direct rooms where it is one, and the one from
+/// the homeserver while such rules are followed, that of direct rooms where it is one, and the one from
 /// outside the room. In a muted account a direct room that would take the
 /// level of direct ones is mute, and so is any room for which the scopes
 /// outside it say no louder level of their own.
@@ -127,12 +144,31 @@ pub closed spec fn spec_room_level(f: LevelFacts) -> RoomLevel {
         RoomLevel { level: f.own->0, from: LevelFrom::Room }
     } else if f.account_muted && (f.outer is Mute || (f.direct && f.direct_level is Some)) {
         RoomLevel { level: Level::Mute, from: LevelFrom::Outer }
-    } else if f.rule is Some {
+    } else if f.rule is Some && f.follows {
         RoomLevel { level: spec_mode_level(f.rule->0), from: LevelFrom::Homeserver }
     } else if f.direct && f.direct_level is Some {
         RoomLevel { level: f.direct_level->0, from: LevelFrom::Direct }
     } else {
         RoomLevel { level: f.outer, from: LevelFrom::Outer }
+    }
+}
+
+/// NL-16. What a room has with nothing set for it here, while it follows what
+/// another client set, or not.
+pub closed spec fn spec_without_own(f: LevelFacts, follows: bool) -> RoomLevel {
+    spec_room_level(LevelFacts { own: None, follows, ..f })
+}
+
+/// NL-16. The choices of a room that give it no level.
+pub closed spec fn spec_unset(f: LevelFacts) -> Unset {
+    Unset {
+        default: spec_without_own(f, false),
+        other: if spec_without_own(f, true).from is Homeserver {
+            Some(spec_without_own(f, true).level)
+        } else {
+            None
+        },
+        leaves: f.rule is Some,
     }
 }
 
@@ -314,7 +350,8 @@ pub closed spec fn spec_room_push(level: Level, all_off: Option<bool>) -> RoomPu
 /// Decides which level applies in a room.
 ///
 /// NL-1: a policy decides for every room. Without one the room's own comes
-/// first, then what another client set for the room on the homeserver, then
+/// first, then what another client set for the room on the homeserver, where
+/// the room follows that (D1444), then
 /// `notifications.messages.direct_level` in a direct room, and then what the scopes
 /// outside the room give. Muting an account silences its direct rooms and
 /// those another client set, and leaves alone only a room with a level of its
@@ -335,18 +372,18 @@ pub fn room_level(facts: LevelFacts) -> (r: RoomLevel)
         r.from is Homeserver && facts.rule == Some(RoomMode::Every) ==> r.level is All,
         r.from is Homeserver && facts.rule == Some(RoomMode::Mentions) ==> r.level is Mentions,
         r.from is Homeserver && facts.rule == Some(RoomMode::Nothing) ==> r.level is Mute,
-        r.from is Homeserver <==> !facts.pinned && facts.own is None && facts.rule is Some && !(
-        facts.account_muted && (facts.outer is Mute || (facts.direct
+        r.from is Homeserver <==> !facts.pinned && facts.own is None && facts.rule is Some
+            && facts.follows && !(facts.account_muted && (facts.outer is Mute || (facts.direct
             && facts.direct_level is Some))),
         // NL-1. Else a direct room has the default of direct ones.
-        r.from is Direct <==> !facts.pinned && facts.own is None && !facts.account_muted
-            && facts.rule is None && facts.direct && facts.direct_level is Some,
+        r.from is Direct <==> !facts.pinned && facts.own is None && !facts.account_muted && (
+        facts.rule is None || !facts.follows) && facts.direct && facts.direct_level is Some,
         r.from is Direct ==> facts.direct_level == Some(r.level),
         // NL-1. Else, unset, the room defers outward.
         r.from is Outer ==> r.level == facts.outer || (facts.account_muted && facts.direct
             && r.level is Mute),
-        facts.own is None && facts.rule is None && (!facts.direct || facts.direct_level is None)
-            ==> r.from is Outer,
+        facts.own is None && (facts.rule is None || !facts.follows) && (!facts.direct
+            || facts.direct_level is None) ==> r.from is Outer,
         // NL-1. A muted account is silent, but for a room or a space that
         // sets a level itself, and a space's is not for direct rooms where
         // those have one.
@@ -364,18 +401,85 @@ pub fn room_level(facts: LevelFacts) -> (r: RoomLevel)
         && facts.direct_level.is_some())) {
         return RoomLevel { level: Level::Mute, from: LevelFrom::Outer };
     }
-    if let Some(mode) = facts.rule {
-        let level = match mode {
-            RoomMode::Every => Level::All,
-            RoomMode::Mentions => Level::Mentions,
-            RoomMode::Nothing => Level::Mute,
-        };
-        return RoomLevel { level, from: LevelFrom::Homeserver };
+    match facts.rule {
+        Some(mode) if facts.follows => {
+            let level = match mode {
+                RoomMode::Every => Level::All,
+                RoomMode::Mentions => Level::Mentions,
+                RoomMode::Nothing => Level::Mute,
+            };
+            return RoomLevel { level, from: LevelFrom::Homeserver };
+        },
+        _ => {},
     }
     match facts.direct_level {
         Some(level) if facts.direct => RoomLevel { level, from: LevelFrom::Direct },
         _ => RoomLevel { level: facts.outer, from: LevelFrom::Outer },
     }
+}
+
+/// Decides what a room's menu says of the two choices that give it no level of
+/// its own, whatever is set for it now.
+///
+/// NL-16: the default is the level that applies with nothing set here and the
+/// other client's level left behind, so it never names that one; and the other
+/// client's is named exactly where following it would make it apply. The
+/// function has no precondition and never panics.
+pub fn unset(facts: LevelFacts) -> (r: Unset)
+    ensures
+        r == spec_unset(facts),
+        // NL-16. The default never comes from the room or the other client.
+        r.default.from is Direct || r.default.from is Outer,
+        // NL-16. With neither a policy nor a muted account it is the level of
+        // direct rooms in one, and else what is set outside the room.
+        facts.pinned ==> r.default.level == facts.outer && r.other is None,
+        !facts.pinned && !facts.account_muted && !facts.direct ==> r.default.level == facts.outer,
+        !facts.account_muted && facts.direct && facts.direct_level is None ==> r.default.level
+            == facts.outer,
+        !facts.pinned && !facts.account_muted && facts.direct ==> (facts.direct_level matches Some(
+            level,
+        ) ==> r.default.level == level),
+        // NL-16. The other client's level is offered where it set one.
+        facts.rule is None ==> r.other is None,
+        !facts.pinned && !facts.account_muted ==> {
+            &&& facts.rule == Some(RoomMode::Every) ==> r.other == Some(Level::All)
+            &&& facts.rule == Some(RoomMode::Mentions) ==> r.other == Some(Level::Mentions)
+            &&& facts.rule == Some(RoomMode::Nothing) ==> r.other == Some(Level::Mute)
+        },
+        // NL-16. What applies now by the other client's choice is offered.
+        facts.own is None && facts.follows && spec_room_level(facts).from is Homeserver ==> r.other
+            == Some(spec_room_level(facts).level),
+        // NL-16. Whatever another client set is left behind for good, also
+        // where a mute of the account hides it now.
+        r.leaves <==> facts.rule is Some,
+        // NL-16. Where nothing is left behind, nothing needs to be kept for
+        // the default to apply.
+        !r.leaves ==> spec_room_level(LevelFacts { own: None, ..facts }) == r.default,
+{
+    let default = room_level(LevelFacts { own: None, follows: false, ..facts });
+    let there = room_level(LevelFacts { own: None, follows: true, ..facts });
+    let other = match there.from {
+        LevelFrom::Homeserver => Some(there.level),
+        _ => None,
+    };
+    Unset { default, other, leaves: facts.rule.is_some() }
+}
+
+/// NL-16 from the choice to what comes of it. Once the default was chosen, the
+/// room has the level that the menu named, whatever was set for it before; the
+/// menu names the same default before and after; and another client that
+/// changes its mind afterwards changes nothing here.
+pub proof fn lemma_nl16_a_choice_brings_what_it_says(
+    before: LevelFacts,
+    after: LevelFacts,
+    rule: Option<RoomMode>,
+)
+    requires
+        after == (LevelFacts { own: None, follows: false, rule, ..before }),
+    ensures
+        spec_room_level(after) == spec_unset(before).default,
+        spec_unset(after).default == spec_unset(before).default,
+{
 }
 
 /// Decides what a message is by the push rule that matches it, `None` for
@@ -794,6 +898,7 @@ pub proof fn lemma_nl1_a_room_defers_outward(direct_level: Option<Level>)
                     LevelFacts {
                         own,
                         rule: None,
+                        follows: true,
                         direct: false,
                         direct_level,
                         outer,
@@ -811,6 +916,7 @@ pub proof fn lemma_nl1_a_room_defers_outward(direct_level: Option<Level>)
             let there = LevelFacts {
                 own: None,
                 rule: Some(RoomMode::Nothing),
+                follows: true,
                 direct: true,
                 direct_level,
                 outer: Level::All,
@@ -835,6 +941,7 @@ pub proof fn lemma_nl1_a_muted_account_is_silent(direct: bool, rule: Option<Room
             let muted = LevelFacts {
                 own: None,
                 rule,
+                follows: true,
                 direct,
                 direct_level: Some(Level::All),
                 outer: Level::Mute,

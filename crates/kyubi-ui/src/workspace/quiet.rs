@@ -131,8 +131,11 @@ pub mod actions {
     #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
     #[serde(rename_all = "snake_case")]
     pub enum LevelArg {
-        /// None of its own: what its space, the account or the default says.
+        /// None of its own: what its space, the account or the default says,
+        /// whatever another app set for the room.
         Default,
+        /// None of its own: what another app set for the room.
+        OtherApp,
         /// Every message notifies.
         All,
         /// Mentions and keywords notify, and other messages leave a dot.

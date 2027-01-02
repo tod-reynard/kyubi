@@ -418,9 +418,12 @@ fn asks(command: &Command) -> Asks<'_> {
         // What the user has seen of them is kept on this machine.
         | Command::PutOutSeen(_)
         | Command::DeletionsSeen(_)
-        // A mute is kept on this machine; the other two only read.
+        // A mute is kept on this machine; the others only read.
         | Command::Quiet(
-            QuietCommand::Mute { .. } | QuietCommand::Message { .. } | QuietCommand::Room { .. },
+            QuietCommand::Mute { .. }
+            | QuietCommand::Message { .. }
+            | QuietCommand::Room { .. }
+            | QuietCommand::Level { .. },
         )
         // The rooms a message could go to, which of them ask first, and
         // whom it mentions.

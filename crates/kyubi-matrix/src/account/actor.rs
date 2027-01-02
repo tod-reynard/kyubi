@@ -6550,6 +6550,14 @@ impl Actor {
                 }
                 .in_current_span(),
             ),
+            QuietCommand::Level { room, done } => tokio::spawn(
+                async move {
+                    let facts = quiet.level(room).await;
+                    drop(busy);
+                    let _answered = done.send(facts);
+                }
+                .in_current_span(),
+            ),
         };
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(task);
