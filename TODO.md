@@ -4402,6 +4402,30 @@ What M6 built is under Done. What is left of the rules in
 
 ## Testing and automation
 
+- [ ] Names of functions in a report from a package. A report of a
+      freeze or a panic (D1160) takes the functions' names from the
+      build's symbols. The packages have none, so a report from one
+      gives each program file and the offset in it. Outcome: whoever
+      holds the release's symbols can turn such a report into names.
+      *Done when:* each release keeps its symbols as a file beside the
+      packages, and a command in `scripts/` prints a report's offsets as
+      names, tried on a report from an installed package.
+
+- [ ] A freeze in which the window waits for another thread. A report
+      (D1160) shows the functions of the window's thread alone. If that
+      thread waits for a lock or an answer, the report says where it
+      waits and not for whom. Outcome: a report names the functions of
+      every thread of kyubi's own. *Done when:* a test in which the
+      window's thread waits for a lock finds the function that holds it
+      in the report, on Windows and Linux.
+
+- [ ] A quit that hangs leaves no report. The recorder stops with the
+      window (`Recording::end`, D1160), so a process that stays after
+      its window closed says nothing. Outcome: an end that takes more
+      than five seconds gets a report as a freeze does. *Done when:*
+      `kyubi-ctl` can block the end of a session and a report names the
+      function.
+
 - [ ] Two account tests that fail on a busy machine. *Problem:* seen on
       2026-12-25 ([docs/check-ledger.md](docs/check-ledger.md)).
       `actor_timelines::a_failed_invitation_keeps_its_reason` fails in

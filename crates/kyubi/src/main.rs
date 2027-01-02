@@ -44,6 +44,7 @@ mod links;
 mod locking;
 mod log_files;
 mod logs;
+mod reports;
 mod room_settings;
 mod start_again;
 #[cfg(all(test, feature = "automation"))]
@@ -163,6 +164,9 @@ enum Run {
     /// `kyubi logs [<file>] [--show FIELD]...`: list the log files, or print
     /// one's outline.
     Logs(log_files::Command),
+    /// `kyubi reports [<file>]`: list the reports of freezes and panics, or
+    /// print one.
+    Reports(reports::command::Command),
     /// `kyubi [--data-root <dir>] config <subcommand>`.
     Config {
         /// `--data-root`, before or after the subcommand.
@@ -174,17 +178,22 @@ enum Run {
 
 const USAGE: &str = "kyubi takes --data-root <dir>, --profile <name> or --choose-profile, --automation, \
      --set <key>=<value>, --log-filter <directives>, --window <presence>; or --open-link <link>; or \
-     logs [<file>]; or config check|path|defaults|schema|get|edit";
+     logs [<file>]; or reports [<file>]; or config check|path|defaults|schema|get|edit";
 
-/// Parses the command line: `logs [<file>] [--show FIELD]...`, `config ...`,
-/// or the app's `--data-root <dir>`, `--profile <name>` or
-/// `--choose-profile`, `--automation`, `--set <key>=<value>`, `--log-filter <directives>` and
+/// Parses the command line: `logs [<file>] [--show FIELD]...`, `reports
+/// [<file>]`, `config ...`, or the app's `--data-root <dir>`, `--profile
+/// <name>` or `--choose-profile`, `--automation`, `--set <key>=<value>`,
+/// `--log-filter <directives>` and
 /// `--window <presence>`.
 fn parse_args(argv: impl IntoIterator<Item = OsString>) -> Result<Run, String> {
     let mut it = argv.into_iter().peekable();
     if it.peek().and_then(|a| a.to_str()) == Some("logs") {
         it.next();
         return log_files::parse(&mut it).map(Run::Logs);
+    }
+    if it.peek().and_then(|a| a.to_str()) == Some("reports") {
+        it.next();
+        return reports::command::parse(&mut it).map(Run::Reports);
     }
     let mut args = Args::default();
     while let Some(arg) = it.next() {
@@ -1053,6 +1062,7 @@ fn main() -> ExitCode {
     let args = match run {
         Ok(Run::App(args)) => args,
         Ok(Run::Logs(command)) => return log_files::run(command),
+        Ok(Run::Reports(command)) => return reports::command::run(command),
         Ok(Run::Config { data_root, command }) => return config::run(data_root, command),
         Err(reason) => return refuse(&reason),
     };
@@ -1270,6 +1280,12 @@ fn main() -> ExitCode {
         Ok(writing) => Rc::new(std::cell::RefCell::new(writing)),
         Err(e) => return refuse(&format!("could not start the log's threads: {e}")),
     };
+    // On the window's thread, which it is to look at (D1160).
+    let recording = match reports::Recording::start(ring.clone(), &dirs.cache) {
+        Ok(recording) => recording,
+        Err(e) => return refuse(&format!("could not start the recorder of freezes: {e}")),
+    };
+    recording.hook_panics();
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -1306,6 +1322,7 @@ fn main() -> ExitCode {
         redactor,
         own_users,
         log_files: writing.borrow().files(),
+        recorder: recording.recorder(),
         modules,
         presence,
         profile: args.profile,
@@ -1331,6 +1348,7 @@ fn main() -> ExitCode {
     let mut ready = Some(ready);
     let mut incoming = Some(incoming);
     let left = Rc::new(Left::default());
+    left.recording.replace(Some(recording));
     #[cfg(windows)]
     if let Some(settled) = &settled {
         settled.log();
@@ -1368,6 +1386,7 @@ fn main() -> ExitCode {
                     if let Some(manager) = left.manager.get() {
                         manager.end();
                     }
+                    left.end_recording();
                     writing.borrow_mut().end();
                 }
             })
@@ -1401,6 +1420,7 @@ fn main() -> ExitCode {
         manager.end();
     }
     drop(runtime);
+    left.end_recording();
     // So that the file has what the end of the accounts logged.
     writing.borrow_mut().end();
     // The next kyubi's way in may have the same name.
@@ -1438,6 +1458,17 @@ struct Left {
     manager: std::cell::OnceCell<Arc<Manager>>,
     /// What the window says once it is open.
     say: std::cell::Cell<Option<&'static str>>,
+    /// The recorder of freezes and panics.
+    recording: std::cell::RefCell<Option<reports::Recording>>,
+}
+
+impl Left {
+    /// Ends the recorder's threads, once what it has to write is written.
+    fn end_recording(&self) {
+        if let Some(mut recording) = self.recording.take() {
+            recording.end();
+        }
+    }
 }
 
 /// The start, ready but for the secret store.
@@ -1451,6 +1482,7 @@ struct Start {
     redactor: logs::Redactor,
     own_users: OwnUsers,
     log_files: log_files::LogFiles,
+    recorder: reports::Recorder,
     modules: kyubi_feature_api::registry::Modules,
     presence: kyubi_ui::WindowPresence,
     /// The profile `--profile` names (D134).
@@ -1510,6 +1542,7 @@ impl Start {
             redactor,
             own_users,
             log_files,
+            recorder,
             modules,
             presence,
             profile,
@@ -1522,6 +1555,7 @@ impl Start {
         let accounts = open_accounts(&dirs, store, allowlist)?;
         if let Ok(Some(state)) = StateKey::read(accounts.store.as_ref()) {
             log_files.unlocked(&state);
+            recorder.unlocked(&state);
         }
         // The homeservers of the accounts stored in the root, for the gate
         // (AG-1: no stored account outside the harness allowlist). Each
@@ -1639,6 +1673,9 @@ impl Opened {
         cx.set_global(kyubi_ui::settings::SettingsGlobal(settings));
         cx.set_global(ProfileSettingsGlobal(Rc::new(settings_of_profile)));
         follow_log_setting(log_files, cx);
+        if let Some(recording) = left.recording.borrow_mut().as_mut() {
+            reports::watch(recording, cx);
+        }
         links::follow(from.0, from.1, cx);
         room_settings::serve(lookups, cx);
         // The linked feature modules, frozen, with their default bindings
@@ -1873,6 +1910,9 @@ fn window_opened(
             // A resume or a network change wakes every account (D107).
             wakes::watch(&stage, cx);
             locking::watch(window.into(), &stage, cx);
+            if let Some(recording) = left.recording.borrow_mut().as_mut() {
+                reports::tell(recording, &stage, cx);
+            }
             if let Some(text) = left.say.take() {
                 stage
                     .read(cx)

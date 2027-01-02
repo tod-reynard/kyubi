@@ -89705,6 +89705,88 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   its time grows with the paths' total length and the steps. That is
   read off the body and is not proved.
 
+### 2027-01-01, When the window is frozen, not verified
+
+- **Component and properties**:
+  [194. When the window is frozen](verification.md#194-when-the-window-is-frozen),
+  a new component, FZ-1 to FZ-5, in a new module, `kyubi-core::freeze`
+  (`asked`, `tick`, `panic_is_written`), for
+  [D1160](architecture.md#decision-records). Frozen with stub bodies,
+  and frozen again after the audit; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6` (Claude
+  Code harness, cloud container, at a reasoning-effort setting of 8), in
+  the session that wrote D1160 and the shell. The audit (D89), the
+  verus-auditor.
+- **Size**: seven specification functions, five lemmas and three exec
+  functions, all stubs.
+- **Effort**: one session. The stubs and the four lemmas with empty
+  bodies that need one fail on purpose. Bodies and proofs were tried
+  before the freeze and are in the entry of the proof.
+- **Spec review**: the verus-auditor, on the first freeze. Wrong: a
+  sleep counted for two seconds of silence, and the value lemma stopped
+  before that showed; a long tick now counts for nothing. Weak: nothing
+  but the specification function itself said when a later look comes and
+  what a long tick counts, and two mutants of body and function together
+  passed; both are now in literal terms. Weak: whether reports are
+  wanted and a key is there was left to the panic hook;
+  `panic_is_written` now takes both. In doubt: an end of kyubi that
+  takes long counted as a freeze; `tick` now takes whether the window is
+  watched.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements** and **mutants**: in the entry of the proof,
+  "When the window is frozen, verified".
+- **Second check**: missing.
+- **Human help**: none with the specification.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+
+### 2027-01-01, When the window is frozen, verified
+
+- **Component and properties**:
+  [194. When the window is frozen](verification.md#194-when-the-window-is-frozen),
+  FZ-1 to FZ-5, in `kyubi-core::freeze` (`asked`, `tick`,
+  `panic_is_written`), for [D1160](architecture.md#decision-records).
+  Proved: all five. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification and the proof,
+  `claude-opus-5-6` (Claude Code harness, cloud container, at a
+  reasoning-effort setting of 8), in the session that wrote D1160 and
+  the shell. No verus-specifier and no verus-prover took part, so one
+  author wrote design, specification, body and proof. The audit, the
+  verus-auditor.
+- **Size**: seven specification functions, five lemmas and four exec
+  functions, three of them public.
+- **Effort**: one session. The bodies and proofs verified at the first
+  run, before the audit and after it. The module alone: 20 verified, 0
+  errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: FZ-1 and FZ-3: the literal clauses of `tick`
+  and `lemma_fz1_a_night_in_values`, and over runs
+  `lemma_fz1_prompt_windows_are_never_frozen`. FZ-2: the times in
+  seconds in `lemma_fz4_each_freeze_ends_once` and
+  `lemma_fz2_looks_in_values`. FZ-4 is itself a relation over runs.
+  FZ-5: the contract is literal.
+- **Mutants**: run on 2027-01-01 by the author, 16, each rejected.
+  Slips, in the body alone: a long tick counts; the window goes on being
+  counted though it is not watched; an answer keeps the silence; a
+  freeze is over after any silence; the first look a moment late; seven
+  looks; six panics; a panic without a key. Misreadings, in the body and
+  the specification function together: a long tick counts for two
+  seconds; ticks count up to ten seconds; frozen after three seconds;
+  nine looks; a look at each tick; looks at equal distances; an answer
+  keeps the silence; each freeze lasted five seconds. The independent
+  pass (D84) is still to come.
+- **Second check**: the tests of `kyubi`'s `reports.rs`, by the same
+  author. An independent property test (D77) is missing.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+
 ### 2027-01-01, An account's line, not verified
 
 - **Component and properties**:
@@ -91302,41 +91384,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   which tests check.
 
 - **Notes**: none.
-
-### 2027-01-01, When the window is frozen, not verified
-
-- **Component and properties**:
-  [194. When the window is frozen](verification.md#194-when-the-window-is-frozen),
-  a new component, FZ-1 to FZ-5, in a new module, `kyubi-core::freeze`
-  (`asked`, `tick`, `panic_is_written`), for
-  [D1160](architecture.md#decision-records). Frozen with stub bodies,
-  and frozen again after the audit; not proved.
-- **Kind**: core (`kyubi-core`).
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-- **Model and effort**: the specification, `claude-opus-5-6` (Claude
-  Code harness, cloud container, at a reasoning-effort setting of 8), in
-  the session that wrote D1160 and the shell. The audit (D89), the
-  verus-auditor.
-- **Size**: seven specification functions, five lemmas and three exec
-  functions, all stubs.
-- **Effort**: one session. The stubs and the four lemmas with empty
-  bodies that need one fail on purpose. Bodies and proofs were tried
-  before the freeze and are in the entry of the proof.
-- **Spec review**: the verus-auditor, on the first freeze. Wrong: a
-  sleep counted for two seconds of silence, and the value lemma stopped
-  before that showed; a long tick now counts for nothing. Weak: nothing
-  but the specification function itself said when a later look comes and
-  what a long tick counts, and two mutants of body and function together
-  passed; both are now in literal terms. Weak: whether reports are
-  wanted and a key is there was left to the panic hook;
-  `panic_is_written` now takes both. In doubt: an end of kyubi that
-  takes long counted as a freeze; `tick` now takes whether the window is
-  watched.
-- **Exec bugs a failed proof exposed**: none. No body is written.
-- **Second statements** and **mutants**: in the entry of the proof,
-  "When the window is frozen, verified".
-- **Second check**: missing.
-- **Human help**: none with the specification.
-- **Unsupported features met**: none.
-- **Trusted assumptions added**: none.

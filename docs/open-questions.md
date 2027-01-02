@@ -7887,16 +7887,6 @@ document in brackets at the end of an entry is the one that raised it.
   focused window's profile. [ui-and-keyboard.md,
   plans/settings-scopes.md]
 
-- **Q1370. Pings when the computer wakes.** An HTTP/2 ping whose time
-  passed during sleep goes out at once on waking
-  ([D1170](architecture.md#decision-records)). Where the clock counts
-  the sleep, as Windows' may, every account with an open connection
-  sends one at the same moment, which D134 wants spread for whatever
-  moves several accounts by itself. Does that happen on Windows, and
-  does a connection live long enough through a sleep for it to matter?
-  Inferred 2027-01-01, not seen. If so: end the connections on sleep, or
-  have the core's schedule open them again. [privacy-and-security.md]
-
 - **Q1350. A report of an end without a panic.** (Raised 2027-01-01 with
   [D1160](architecture.md#decision-records).) An access violation, a
   full stack and an abort end the process without the panic hook, and
@@ -7907,6 +7897,16 @@ document in brackets at the end of an entry is the one that raised it.
   enough that the next start sees that the last run did not end in
   order, and says so? Recommended: the second first, since it also finds
   an end that no handler sees.
+
+- **Q1370. Pings when the computer wakes.** An HTTP/2 ping whose time
+  passed during sleep goes out at once on waking
+  ([D1170](architecture.md#decision-records)). Where the clock counts
+  the sleep, as Windows' may, every account with an open connection
+  sends one at the same moment, which D134 wants spread for whatever
+  moves several accounts by itself. Does that happen on Windows, and
+  does a connection live long enough through a sleep for it to matter?
+  Inferred 2027-01-01, not seen. If so: end the connections on sleep, or
+  have the core's schedule open them again. [privacy-and-security.md]
 
 ## Waiting on upstream
 

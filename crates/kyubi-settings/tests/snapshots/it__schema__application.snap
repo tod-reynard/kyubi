@@ -3789,6 +3789,22 @@ expression: s
         "network"
       ]
     },
+    "privacy.logs.reports": {
+      "type": "boolean",
+      "title": "Keep reports of freezes and crashes",
+      "description": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+      "markdownDescription": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+      "default": true,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
     "privacy.logs.to_file": {
       "type": "boolean",
       "title": "Write log files",
@@ -10271,6 +10287,22 @@ expression: s
             "network"
           ]
         },
+        "logs.reports": {
+          "type": "boolean",
+          "title": "Keep reports of freezes and crashes",
+          "description": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+          "markdownDescription": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+          "default": true,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "logs.to_file": {
           "type": "boolean",
           "title": "Write log files",
@@ -10947,6 +10979,22 @@ expression: s
         "logs": {
           "type": "object",
           "properties": {
+            "reports": {
+              "type": "boolean",
+              "title": "Keep reports of freezes and crashes",
+              "description": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+              "markdownDescription": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+              "default": true,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
             "to_file": {
               "type": "boolean",
               "title": "Write log files",

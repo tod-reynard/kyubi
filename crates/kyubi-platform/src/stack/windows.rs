@@ -15,14 +15,20 @@
 use std::ffi::c_void;
 use std::io;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{
     CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE, HMODULE,
 };
+use windows::Win32::System::Diagnostics::Debug::{
+    SYMOPT_DEFERRED_LOADS, SymGetOptions, SymInitializeW, SymLoadModuleExW, SymSetOptions,
+    SymSetSearchPathW,
+};
 use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-    GetModuleFileNameW, GetModuleHandleExW,
+    GetModuleFileNameW, GetModuleHandleExW, GetModuleHandleW,
 };
+use windows::Win32::System::ProcessStatus::{GetModuleInformation, MODULEINFO};
 use windows::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentThread, GetCurrentThreadId, GetCurrentThreadStackLimits,
 };
@@ -144,6 +150,16 @@ mod walk {
     #[repr(C, align(16))]
     struct Registers(CONTEXT);
 
+    /// They may hold a part of a text or a key, as the stack may.
+    impl Drop for Registers {
+        #[expect(unsafe_code, reason = "a write that is not left out (D35, D1160)")]
+        fn drop(&mut self) {
+            // SAFETY: this value's own, aligned and writable.
+            unsafe { std::ptr::write_volatile(&raw mut self.0, CONTEXT::default()) };
+            std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
     /// Two words of a stack, which begins at a multiple of sixteen: some
     /// registers are saved there with instructions that ask for it.
     #[repr(C, align(16))]
@@ -187,11 +203,12 @@ mod walk {
     /// Stops the thread `handle` and copies its registers and what it uses of
     /// its stack, which lies in `stack`.
     #[expect(unsafe_code, reason = "Win32 calls on a stopped thread (D35, D1160)")]
-    fn copy(handle: HANDLE, stack: &Range<usize>) -> io::Result<(Registers, Copied)> {
-        let mut registers = Registers(CONTEXT {
+    fn copy(handle: HANDLE, stack: &Range<usize>) -> io::Result<(Box<Registers>, Copied)> {
+        // In one place from here on, so that wiping it leaves no other copy.
+        let mut registers = Box::new(Registers(CONTEXT {
             ContextFlags: CONTEXT_FULL_AMD64,
             ..CONTEXT::default()
-        });
+        }));
         // All that is needed is there before the thread stops. Pages that are
         // not written to cost nothing.
         let most = stack.len().min(MOST_STACK).div_ceil(size_of::<Pair>());
@@ -342,6 +359,80 @@ mod walk {
         }
         Ok(calls)
     }
+}
+
+/// Has the system's reader of symbols, which `backtrace` asks, know the
+/// program's own file and no other, and look for its symbols beside it and
+/// nowhere else. Says whether it does.
+///
+/// Left to itself it would look along `_NT_SYMBOL_PATH`, which may name a
+/// server, and wherever a library's file says that its symbols were built: a
+/// report would ask the network for names (D16, D20).
+pub(super) fn names_are_ready() -> bool {
+    static READY: OnceLock<bool> = OnceLock::new();
+    *READY.get_or_init(|| own_symbols().is_some())
+}
+
+#[expect(unsafe_code, reason = "Win32 symbol reader (D35, D1160)")]
+fn own_symbols() -> Option<()> {
+    const SEPARATOR: u16 = b'\\' as u16;
+    // SAFETY: takes nothing, and hands out a constant.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: without a name it is the program's own file, loaded for good.
+    let program = unsafe { GetModuleHandleW(None) }.ok()?;
+    let mut path = [0; PATH_MOST];
+    // SAFETY: the module is loaded, and the call writes at most the buffer.
+    let length = unsafe { GetModuleFileNameW(Some(program), &mut path) };
+    let length = usize::try_from(length).ok().filter(|n| *n < PATH_MOST)?;
+    let end = path.get(..length)?.iter().rposition(|c| *c == SEPARATOR)?;
+    let mut beside = path.get(..end)?.to_vec();
+    beside.push(0);
+    let folder = PCWSTR(beside.as_ptr());
+    let mut about = MODULEINFO::default();
+    // SAFETY: both handles are of this process, and `about` is writable and has
+    // the size that is given.
+    unsafe {
+        GetModuleInformation(
+            process,
+            program,
+            &raw mut about,
+            u32::try_from(size_of::<MODULEINFO>()).ok()?,
+        )
+    }
+    .ok()?;
+    // SAFETY: takes nothing and cannot fail.
+    let options = unsafe { SymGetOptions() };
+    // As `backtrace` sets them.
+    //
+    // SAFETY: takes a number. What these calls share with others is guarded by
+    // `READY`: nothing in kyubi asks for names but through `super::names`.
+    unsafe { SymSetOptions(options | SYMOPT_DEFERRED_LOADS) };
+    // SAFETY: the folder ends with a zero and outlives the call. `backtrace`
+    // finds this done and adds only the loaded files' folders to the path.
+    let begun = unsafe { SymInitializeW(process, folder, false) };
+    if begun.is_err() {
+        // Something else began it, with the files it found. Only the standard
+        // library does, where `RUST_BACKTRACE` asks it to print a stack.
+        //
+        // SAFETY: as above.
+        unsafe { SymSetSearchPathW(process, folder) }.ok()?;
+        return Some(());
+    }
+    // SAFETY: the path ends with a zero, since `length` is less than the
+    // buffer's, and outlives the call; the rest is numbers.
+    let loaded = unsafe {
+        SymLoadModuleExW(
+            process,
+            None,
+            PCWSTR(path.as_ptr()),
+            PCWSTR::null(),
+            about.lpBaseOfDll.addr() as u64,
+            about.SizeOfImage,
+            None,
+            None,
+        )
+    };
+    (loaded != 0).then_some(())
 }
 
 /// [`super::place`].

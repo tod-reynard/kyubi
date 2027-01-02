@@ -839,6 +839,17 @@ pub const FOLDER_CHECKED: &str = "folder.checked";
 /// turned on again: `os_error` is the system's error code, or -1. `kyubi`
 /// emits it.
 pub const LOG_FILE_FAILED: &str = "log_file.failed";
+/// The window answered nothing for `seconds` or a little longer, and does
+/// again (D1160); `reported` says whether there is a report of it. `kyubi`
+/// emits it.
+pub const WINDOW_FROZE: &str = "window.froze";
+/// Kyubi's code panicked at `line` of the source file `file`, a name without
+/// its folder (D1160); `reported` says whether there is a report of it. `kyubi`
+/// emits it, once for each place.
+pub const CODE_PANICKED: &str = "code.panicked";
+/// A report of a freeze or a panic could not be written: `os_error` is the
+/// system's error code, or -1. `kyubi` emits it.
+pub const REPORT_NOT_WRITTEN: &str = "report.not_written";
 /// What a move of the keys left behind was seen to (D634): `step` is
 /// `put_back` or `deleted` for the old key file, `forgotten` for the
 /// keyring's copies, or `failed`. `kyubi` emits it.
@@ -2199,6 +2210,25 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: LOG_FILE_FAILED,
+        level: "warn",
+        fields: &[("os_error", "number")],
+    },
+    EventDecl {
+        name: WINDOW_FROZE,
+        level: "warn",
+        fields: &[("seconds", "number"), ("reported", "boolean")],
+    },
+    EventDecl {
+        name: CODE_PANICKED,
+        level: "error",
+        fields: &[
+            ("file", "string"),
+            ("line", "number"),
+            ("reported", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: REPORT_NOT_WRITTEN,
         level: "warn",
         fields: &[("os_error", "number")],
     },

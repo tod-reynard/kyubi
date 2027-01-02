@@ -185,6 +185,14 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("context_menu::SelectRight", &[]),
     ("context_menu::Confirm", &[]),
     ("context_menu::Close", &[]),
+    ("freeze_reports::SelectNext", &[]),
+    ("freeze_reports::SelectPrev", &[]),
+    ("freeze_reports::PageDown", &[]),
+    ("freeze_reports::PageUp", &[]),
+    ("freeze_reports::Copy", &[]),
+    ("freeze_reports::Delete", &[]),
+    ("freeze_reports::Confirm", &[]),
+    ("freeze_reports::Close", &[]),
     ("quiet_dialog::SelectNext", &[]),
     ("quiet_dialog::SelectPrev", &[]),
     ("quiet_dialog::Confirm", &[]),
@@ -1145,6 +1153,7 @@ fn what_can_be_gone_to_is_offered_by_name(cx: &mut TestAppContext) {
             "Show the invitations in the inbox",
             "Show the space Garden",
             "Show the direct messages",
+            "Show the reports of freezes and crashes",
         ]
     );
     assert_eq!(named("Go to group"), ["Go to group 1", "Go to group 2"]);

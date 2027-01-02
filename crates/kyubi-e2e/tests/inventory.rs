@@ -497,6 +497,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "ends",
         Class::BlockingSleep,
     ),
+    (
+        "crates/kyubi-automation/src/lib.rs",
+        "stall_on_purpose",
+        Class::BlockingSleep,
+    ),
 ];
 
 /// Text that builds a client, opens an outgoing socket or names an endpoint
