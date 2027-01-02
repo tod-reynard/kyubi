@@ -3789,7 +3789,9 @@ What M6 built is under Done. What is left of the rules in
       independent check. Done when somebody of neither Verus role who
       has not read them has written the expected values anew from D1350,
       D1351 and the section's prose, or gone through the test's tables
-      against these, and the row says so.
+      against these, and the row says so. *Also open:* the mutation pass
+      of `tor_circuit` by an agent of neither role (D84); the specifier
+      only tried its own wrong versions. Done when the ledger has it.
 
 - [ ] **The property test of the log button's badge** (LU-1 to LU-5,
       [verification.md §151](docs/verification.md#151-the-badge-of-the-logs-button)),
