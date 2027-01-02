@@ -114,6 +114,19 @@ pub enum FocusMark {
     Off,
 }
 
+/// When the names in a change of a room have their identity colours (D1407).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChangeNames {
+    /// While the pointer is on the line, or the selection rests on it.
+    #[default]
+    AtHand,
+    /// At all times.
+    Always,
+    /// At no time: the names are muted as the words around them are.
+    Never,
+}
+
 /// The face emoji are drawn in (D133, D212): the system's, which is the
 /// default, and then the bundled sets by name.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1494,6 +1507,13 @@ pub struct IdentityColours {
     /// The pills of @-mentions in messages.
     #[setting(max_scope = "profile", keywords = ["mention", "pill", "colour"])]
     pub timeline_mentions: bool,
+    /// The names of people, rooms and spaces in the lines that say what
+    /// changed in a room, such as who joined or which space it was put in.
+    /// `at-hand` colours them while the pointer is on the line or the
+    /// selection rests on it, so that they don't draw the eye away from the
+    /// messages.
+    #[setting(max_scope = "profile", keywords = ["event", "change", "join", "name", "hover", "colour"])]
+    pub change_names: ChangeNames,
     /// The swatch beside an account's tag or ID in lists and headers.
     #[setting(max_scope = "profile", keywords = ["account", "marker", "swatch", "colour"])]
     pub account_marker: bool,
@@ -1524,6 +1544,7 @@ impl Default for IdentityColours {
             composer_room_alias: false,
             timeline_names: true,
             timeline_mentions: true,
+            change_names: ChangeNames::default(),
             account_marker: true,
             expand_palette: true,
         }

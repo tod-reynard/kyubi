@@ -418,7 +418,7 @@ attempt, successful or not, is recorded in
 | 231 | The same file again | `kyubi-core::same_file` | SF-1 to SF-4 | A message to another room names the address and key of a received file only if the same account received it and sends it, the file is encrypted, on a server and not known to be altered, the setting is on for both rooms, the room it goes to is known to be encrypted and does not refuse what was not found clean; the permit is for one account, one room and one file, and is spent; and the review opens on the file itself only where this holds for every room it goes to ([D1372](architecture.md#decision-records)); specified and proved 2027-01-02 |
 | 233 | Spell checking | `kyubi-core::spelling` | SP-1 to SP-9 | Of a draft exactly the runs of letters are checked that are written as a word is, and none that lies in a mention, a link, code or markup, touches a digit or a sign of names, or is still being typed; a word is marked only if a dictionary reads its alphabet, none has it and the user did not add it; which marked word a caret means, and the next one; which dictionaries a setting means, each once; and suggestions come in turn from each, none twice and none left out while there is room ([D1384 to D1386](architecture.md#decision-records)); verified 2027-01-02 |
 | 234 | VPN exits | `kyubi-core::vpn_exits` | VX-1 to VX-10 | A list of exits holds only addresses inside its provider's VPN, and the user's own only private and loopback ones; an exit is drawn only from entries that are up and in an allowed country, never the one the account has nor one that another account has, and none exactly when nothing fits; one that no other account had comes first, then, where that is preferred, one in a country without another account's exit, and each of those alike can be drawn; an exit changes without a press exactly when its profile is activated and the setting says so; a list is fetched only after a press, by the proxy inside that VPN and under a permit for a third party by a proxy; and one that is too large or has no usable entry changes nothing ([D1390, D1391](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-02 |
-| 236 | What a change names | `kyubi-core::event_lines` | EL-1 to EL-10 | The names in a change of the room have their colours always, never, or while the pointer or the selection is on the line; a link between a space and a room is told as added only where none is known to have stood, so one that is sent again with another `suggested` or `order` is told as recommended or moved; a server is asked about a room that is named exactly where the account is neither in it nor invited nor asking to join, and its information opens exactly where it is in it ([D1406 to D1408](architecture.md#decision-records)); specified 2027-01-02, not proved |
+| 236 | What a change names | `kyubi-core::event_lines` | EL-1 to EL-10 | The names in a change of the room have their colours always, never, or while the pointer or the selection is on the line; a link between a space and a room is told as added only where none is known to have stood, so one that is sent again with another `suggested` or `order` is told as recommended or moved; a server is asked about a room that is named exactly where the account is neither in it nor invited nor asking to join, and its information opens exactly where it is in it ([D1406 to D1408](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -61218,13 +61218,16 @@ something that did not happen, as today an `m.space.child` that is sent
 again with another `suggested` or `order` reads "put a room in the
 space", or it asks a homeserver about a room unasked.
 
-**Status.** Specified on 2027-01-02 (ledger entry "What a change names,
-not verified"). The bodies are stubs; not audited and not proved.
+**Status.** Specified, audited and proved on 2027-01-02 with no
+assumption (ledger entries "What a change names, not verified" and "What
+a change names, verified"). The audit (D89) found no wrong clause; three
+comments, D1407 and D1408 changed after it. The independent mutants have
+not run (D84), and the property test is not written.
 
 *Sketch (signatures as frozen; each has the clauses below too):*
 
 ```rust
-pub enum Colours { Always, AtHand, Never }              // timeline.change_colours
+pub enum Colours { Always, AtHand, Never }              // appearance.identity_colours.change_names
 pub fn coloured(setting: Colours, pointed: bool, chosen: bool) -> (coloured: bool);
 
 pub struct SpaceLink { pub linked: bool, pub suggested: bool, pub main: bool, pub order: u64 }
@@ -61271,8 +61274,9 @@ v1.19, read 2027-01-02):
   of `link_deed` on `StillNone` and `Removed`; `lemma_el4_back_again`;
   `lemma_el4_in_values`.
 - EL-3. A link is told as added exactly where one stands now and none is
-  known to have stood before. So one that is sent again is never told as
-  added. Second statements: the clause on `Added`, and the two lemmas.
+  known to have stood before. So one that is sent again is not told as
+  added, unless the homeserver left out what it was. Second statements:
+  the clause on `Added`, and the two lemmas.
 - EL-4. A link that stood and stands. The first of these that differs is
   told, and which way: whether the space recommends the room, whether it
   is the room's main one, its place in the order. Where none differs, it
@@ -61326,14 +61330,15 @@ v1.19, read 2027-01-02):
 
 - That the shell reads the contents as assumed above, and tells how the
   account stands at the time of the press.
-- That names have no colours where identity colours are off for names
-  (D1407): the shell asks that setting beside `coloured`.
+- That the shell reads the setting that `coloured` is asked with. It is
+  the one switch of these names among the identity colours (D116,
+  D1407).
 - That nothing else asks a server: neither drawing a line nor pointing
   at it (D1406), nor what opens on the other answers; and that only the
   preview's button joins. What the preview asks is component
   [143](#143-previews-of-rooms-not-joined)'s.
-- What opens on a server, an address or an entry of a ban list. Those
-  are no `Named`.
+- That a server, an address, a pattern and a room on a ban list open
+  nothing (D1408). Those are no `Named`.
 
 **Effort.** The ledger entry gives it.
 

@@ -1578,13 +1578,19 @@ impl Workspace {
                 shown,
                 readers: Some(row_readers::at_row(rows, places, ix)),
                 select: Box::new(accounts::SelectRow { row: r.key.0 }),
+                workspace: cx.weak_entity(),
             };
             return self.render_change(frame, rows, ix, place);
         }
         let drawn_kind = drawn_rows.stood.get(ix).map(|stood| stood.kind);
         let (mut label, body) = if let Some(line) = deletion {
             let label = labels::row_head(accounts::sender_label(r), r.time, &line.label);
-            (label, self.render_deleted(&line))
+            let at = ("timeline", format!("row-{p}"), p);
+            let chosen = selected && shown;
+            (
+                label,
+                self.render_deleted(at, (account, room), (r, chosen), &line, cx),
+            )
         } else if r.content.is_dispatched() || drawn_kind == Some(RowKind::Module) {
             let setting = drawn_rows.setting;
             let resolutions = self.features.resolutions(account, Some(room));

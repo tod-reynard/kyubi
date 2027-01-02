@@ -1521,7 +1521,7 @@ impl Workspace {
         if let Some(label) = run {
             items.on_chosen("fold", label, ToggleFold::default());
         }
-        let deleted = super::changes::deletion(row).is_some();
+        let deleted = super::changes::is_deletion(row);
         if let Some(failed) = Self::failed_of(row) {
             items.on_chosen("send_again", "Send again", unsent::SendAgain);
             items.on_chosen("give_up", failed, unsent::GiveUp);
@@ -1538,6 +1538,11 @@ impl Workspace {
                 "Show what changed"
             };
             items.on_chosen("details", label, ToggleDetails::default());
+        }
+        let found = self.message_row(Some(at.panel.raw()), Some(row.key.0));
+        let named = found.ok().and_then(|found| self.named_at(found, cx));
+        if named.is_some_and(|named| !named.is_empty()) {
+            items.on_chosen("links", "Named in this line", accounts::ShowLinks);
         }
         items.line();
         items.on_chosen(

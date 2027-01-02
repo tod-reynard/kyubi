@@ -12970,6 +12970,24 @@ Backfilled on 2026-12-19 (issue 2).
   with `pipefail`, `orca-linux.sh` had the pattern too, and was changed.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, what a change names, test defects
+
+- **Check**: unit tests of `kyubi-matrix` and `kyubi-ui`, as they were
+  first run.
+- **Change under test**: names in the lines of a room's changes (D1406
+  to D1409).
+- **What failed**: links to a person expected with `%40` and `%3A`,
+  where the link has `@` and `:`; the servers of a link that was taken
+  away, expected from after and not from before; "and 1 other", where
+  the core names the last one; and the flag of encrypted state told in a
+  room's history alone, which a homeserver tells as its state as well.
+- **Cause**: the tests, each written from memory of another component's
+  rule.
+- **Bug**: none.
+- **Follow-up**: the expectations are those of the components that
+  decide.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, clippy on the media limits, slip
 
 - **Check**: `cargo clippy` of the workspace, in a cloud thread.
@@ -13116,3 +13134,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1872.
 - **Follow-up**: the commit of this entry.
 - **Model**: `claude-opus-5-6`, Claude Code, a cloud thread.
+
+### 2027-01-02, `the_workspace_holds_under_a_random_walk`, older bug
+
+- **Check**: the random walk of `kyubi-ui`, in a cloud thread's run of
+  all tests.
+- **Change under test**: the names in the lines of a room's changes
+  (D1406 to D1409), joined with the features that waited before it.
+- **What failed**: "ctrl-w leads no window keys", two steps long: a
+  press that opens the quick switcher, then `navigator::FindRoom`.
+- **Cause**: the action left the switcher open and put the keys behind
+  it. The joined features add actions, which give the walk other steps.
+- **Bug**: B1791.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6.

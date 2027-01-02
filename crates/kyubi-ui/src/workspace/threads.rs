@@ -3246,6 +3246,7 @@ impl Workspace {
             label.push_str(", ");
             label.push_str(&text);
         }
+        let shown = self.selection_shown(p) || self.threads.points_out(p);
         let frame = RowFrame {
             view: THREAD_VIEW,
             id: format!("thread-row-{p}"),
@@ -3255,7 +3256,7 @@ impl Workspace {
             row: r,
             at: Some((at, loaded)),
             selected: is_selected,
-            shown: self.selection_shown(p) || self.threads.points_out(p),
+            shown,
             label,
             readers: Some(row_readers::at_row(rows, places, ix)),
             run,
@@ -3264,7 +3265,9 @@ impl Workspace {
         // A message's formatted body is drawn as the timeline draws it, and
         // its links and spoilers act (D382).
         let body = if let Some(line) = super::changes::deletion(r) {
-            self.render_deleted(&line)
+            let at = (THREAD_VIEW, format!("thread-row-{p}"), p);
+            let chosen = is_selected && shown;
+            self.render_deleted(at, (account, room), (r, chosen), &line, cx)
         } else if matches!(r.content, RowContent::Message { .. }) {
             self.render_panel_body(THREAD_VIEW, (p, ix), (account, room), r, text, cx)
         } else {

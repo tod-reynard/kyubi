@@ -1354,6 +1354,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("enter", search::LeaveField, FIELD),
             all("down", search::LeaveField, FIELD),
             all("escape", search::ClearField, FIELD),
+            bare("enter", info::GoTo, INFO),
             bare("y", info::CopyAddress, INFO),
             bare("shift-y", info::CopyId, INFO),
             bare("/", search::InRoom, INFO),

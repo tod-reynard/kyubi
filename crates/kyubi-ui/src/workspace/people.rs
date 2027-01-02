@@ -59,6 +59,24 @@ impl Naming {
         self.text.push_str(words);
     }
 
+    /// The text so far.
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// How long it is, in bytes.
+    pub(super) const fn len(&self) -> usize {
+        self.text.len()
+    }
+
+    /// Goes on with `other`.
+    pub(super) fn join(&mut self, other: Self) {
+        let by = self.text.len();
+        self.text.push_str(&other.text);
+        let moved = other.ids.into_iter().map(|id| id.start + by..id.end + by);
+        self.ids.extend(moved);
+    }
+
     pub(super) fn id(&mut self, id: &str) {
         let from = self.text.len();
         self.text.push_str(id);
