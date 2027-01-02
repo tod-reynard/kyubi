@@ -36,7 +36,7 @@ use crate::theme::{RADIUS_CONTROL, scaled};
 pub(crate) const NOTIFY_ON_REPLY: &str = "writing.composer.notify_on_reply";
 
 /// What the status line says of a bell or a reply that is not there.
-const NO_REPLY: &str = "Refused: you are not replying to a message";
+pub(super) const NO_REPLY: &str = "Refused: you are not replying to a message";
 
 /// The same, of a reply that a question about sending holds as it is.
 const ON_ITS_WAY: &str = "Refused: this reply is already being sent";

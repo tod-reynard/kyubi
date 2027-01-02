@@ -251,7 +251,7 @@ fn a_notch_scrolls_the_settings_as_far_as_a_room(cx: &mut TestAppContext) {
     let row = |cx: &mut VisualTestContext| {
         drawn(cx, ".setting.controls.mouse.fast_scroll").expect("the row is drawn")
     };
-    click(cx, ".section.mouse");
+    click(cx, ".section.controls.mouse");
     let before = row(cx);
     let position = over_the_rows(cx);
     cx.simulate_event(ScrollEvent {

@@ -446,6 +446,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     } else {
         "alt-i"
     };
+    let answered = if matches!(os, OperatingSystem::Mac) {
+        "ctrl-alt-o"
+    } else {
+        "alt-o"
+    };
     let mut rows = Vec::new();
     rows.extend([
         all("secondary-shift-p", actions::palette::Open, "Workspace"),
@@ -806,6 +811,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("secondary-e", accounts::composer::PickEmoji, "Composer"),
         all("secondary-l", accounts::composer::TogglePoll, "Composer"),
         all(bell, accounts::composer::ToggleReplyBell, "Composer"),
+        all(answered, accounts::composer::GoToReplied, "Composer"),
         // The composer's completion menu (D410).
         all("up", accounts::composer::PrevCompletion, COMPLETING),
         all("down", accounts::composer::NextCompletion, COMPLETING),

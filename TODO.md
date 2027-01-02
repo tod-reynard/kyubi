@@ -3309,6 +3309,31 @@ What M6 built is under Done. What is left of the rules in
       server, in `kyubi-matrix`. Done when they fail on the frozen
       spec's stubs and pass on the proved bodies, and that test passes.
 
+- [ ] The mutation pass of an account's line
+      ([verification.md §229](docs/verification.md#229-an-accounts-line),
+      TQ-1 to TQ-10; [D1361](docs/architecture.md#decision-records)).
+      `kyubi-core::task_line` is specified, audited and proved since
+      2027-01-01, and `account/steer.rs` asks it since 2027-01-02. Done
+      when the planned mutants of the ledger entry "An account's line,
+      not verified" are rejected or answered by an agent of neither role
+      (D84).
+
+- [ ] The property test of an account's line
+      ([verification.md §229](docs/verification.md#229-an-accounts-line)),
+      by neither Verus role and by an agent that has not read
+      `task_line`'s specification functions (D77). What it covers is in
+      verification.md, *Property tests in the shell*, "An account's
+      line". What no proof says of the shell is tested in
+      `account/steer.rs`: that two accounts have two lines, that a
+      dropped step gives its place back, and that a job paused while it
+      waits does so too. That a command goes before the fetching with
+      all its steps is tested on a started account
+      (`tests/fetching.rs`). Nothing tests yet that a started account
+      gives the sharing of history ahead its rank and has what loads on
+      screen hold it back. Done when the property test stands in
+      `kyubi-matrix`, fails on the frozen spec's stubs and passes on the
+      proved bodies.
+
 - [ ] The property test of image packs
       ([verification.md](docs/verification.md#118-image-packs)), by
       neither Verus role and by an agent that has not read
@@ -6119,15 +6144,10 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       saved files and slow images in it, with pause, go on, cancel and
       try again. Built 2026-12-25: a command that a quit cut off is
       offered again at the next start and sends nothing before the
-      answer (`kept_tasks_tests.rs`). *Left:*
+      answer (`kept_tasks_tests.rs`). Built 2026-12-26: the fetching of
+      old messages for the local search, one task for each account
+      (`view_tests/fetching.rs`). *Left:*
 
-      - the fetching of old messages for the local search, when that is
-        built: one task for each account that fetches, which goes on by
-        itself after a restart and leaves the list with its account. It
-        needs a new kind whose steps, the rooms, can be partly done with
-        a text of their own ("back to March 2025"), can come late and be
-        thousands, and whose own waiting shows as running; no "Try
-        again"; and a way to open the view at one task;
       - uploads, larger downloads, the upload of the key backup, key
         export and import, account removal and the start of Tor. An
         upload can tell how far it is; matrix-sdk 0.20.1 gives a
@@ -6737,9 +6757,10 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       fetched in the background to a depth the user chooses, limits on
       age and disk space, and finding by meaning on this computer. The
       index is built (D891, 2026-12-25), and so is the search over all
-      accounts (D892, 2026-12-26), the fetching (D893, 2026-12-26) and
-      the deletion by age and for space (D894, 2026-12-27); the other
-      two are not, nor that one account fetches a shared room for all.
+      accounts (D892, 2026-12-26), the fetching (D893, 2026-12-26) with
+      its row among the tasks (D685, 2027-01-01), the deletion by age
+      and for space (D894, 2026-12-27), and that one account fetches a
+      shared room for all (D895, 2026-12-27); the other two are not.
       *Done when* the steps are built and tested, and the fourth, a
       measurement on the owner's accounts, has said whether the fifth is
       needed.

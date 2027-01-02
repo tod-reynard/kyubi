@@ -924,6 +924,44 @@ async fn what_is_tried_again_can_be_stopped_or_goes_on_after_a_pause() {
     }
 }
 
+/// A pause while the file is uploaded gives the account's turn back. The
+/// message with its key takes a turn of its own then, and keeps it until it
+/// went (B1720).
+#[tokio::test(flavor = "multi_thread")]
+async fn after_a_pause_a_message_goes_in_a_turn_of_its_own() {
+    let mut house_ = House::new().await;
+    let waits = Duration::from_millis(1_500);
+    let asked = slow_claims(&house_.server, &house_.hana.client, waits).await;
+    let slow = json!({ "errcode": "M_LIMIT_EXCEEDED", "error": "", "retry_after_ms": 500 });
+    let slow = ResponseTemplate::new(429).set_body_json(slow);
+    *house_.refusals.lock().expect("no panic") = vec![slow];
+    house_.invite(&[tea()], AfterJoin::Ask).await;
+    let AheadRun {
+        stopper, mut steps, ..
+    } = house_.run().await;
+    let stopper = Arc::new(stopper);
+    let pauses = Arc::clone(&stopper);
+    *house_.meanwhile.lock().expect("no panic") = Some(Box::new(move || pauses.hold()));
+    house_.wait_went((1, 0)).await;
+
+    let (_controls, stop) = self::stopper();
+    let mut other = stop.at(&house_.hana.turns);
+    let turn = tokio::time::timeout(WAIT, other.turn()).await;
+    drop(turn.expect("what is paused holds nobody up"));
+    stopper.go_on();
+    let claims = async {
+        while asked.load(Ordering::Relaxed) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let claims = tokio::time::timeout(WAIT, claims).await;
+    claims.expect("a key is asked for");
+    let beside = tokio::time::timeout(waits / 3, other.turn()).await;
+    assert!(beside.is_err(), "two of the account's requests at once");
+    let step = tokio::time::timeout(WAIT, steps.recv()).await;
+    assert_eq!(step.expect("in time"), Some((0, AheadStep::Shared(1))));
+}
+
 /// An invitation to a room whose history is closed gives nobody anything, so
 /// what they lack is spoken of once it is open again.
 #[tokio::test(flavor = "multi_thread")]

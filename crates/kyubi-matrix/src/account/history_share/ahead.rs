@@ -683,9 +683,11 @@ impl Shared {
             }
             let mut went = Vec::new();
             for note in going {
-                if stop.turn().await.is_err() {
+                // Held to the end of this person's message: after a pause the
+                // room's own turn is gone (B1720).
+                let Ok((_turn, _paused)) = stop.turn().await else {
                     break;
-                }
+                };
                 let sent = match self.judge(note, &known, occasion, count).await {
                     Ok(permit) => {
                         let file = uploaded.file.clone();
