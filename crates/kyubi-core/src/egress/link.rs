@@ -8,7 +8,7 @@
 //! `https://matrix.to/#/` links. It passes the scheme, whether that parser
 //! accepted the link, and whether the link is a UNC path as [`LinkFacts`],
 //! calls [`link_action`] with the account's network policy and the resolved
-//! `network.require_tor`, and carries out the answer: it navigates in the
+//! `network.tor.required`, and carries out the answer: it navigates in the
 //! app, shows the confirmation with the full URL, copies the link, or does
 //! nothing.
 //!
@@ -22,7 +22,7 @@
 //!    (LA-2, LA-5, LA-6);
 //! 5. a link of any other scheme is refused (LA-5).
 //!
-//! The policy and `network.require_tor` are read in row 4 alone, so they
+//! The policy and `network.tor.required` are read in row 4 alone, so they
 //! only ever turn a confirmation into a copy.
 use super::NetworkPolicy;
 #[cfg(verus_only)]
@@ -70,7 +70,7 @@ pub closed spec fn confirmable_scheme(scheme: Seq<u8>) -> bool {
 }
 
 /// LA-2, LA-6. Whether an account may hand a link to the operating system:
-/// its policy is `proxy` or `direct`, and `network.require_tor` is off.
+/// its policy is `proxy` or `direct`, and `network.tor.required` is off.
 pub closed spec fn may_reach_browser(policy: NetworkPolicy, require_tor: bool) -> bool {
     (policy is Proxy || policy is Direct) && !require_tor
 }
@@ -192,7 +192,7 @@ pub(crate) fn is_mailto(scheme: &[u8]) -> (r: bool)
 }
 
 /// Decides what a click on a link does, for an account with network policy
-/// `policy` while the resolved `network.require_tor` is `require_tor`.
+/// `policy` while the resolved `network.tor.required` is `require_tor`.
 ///
 /// The first row that fits decides:
 ///
@@ -239,7 +239,7 @@ pub fn link_action(link: &LinkFacts, policy: NetworkPolicy, require_tor: bool) -
             // LA-2. Tor accounts never reach the browser.
             &&& policy is Tor || policy is TorExternal ==> !(
             r is Confirm)
-            // LA-6. Nor does any account while `network.require_tor` is on.
+            // LA-6. Nor does any account while `network.tor.required` is on.
             &&& require_tor ==> !(r is Confirm)
         }),
 {
@@ -308,7 +308,7 @@ proof fn lemma_la5_scheme_words_are_distinct(scheme: Seq<u8>)
 }
 
 /// LA-1. Matrix links stay in the app: a link the Matrix URI parser accepted
-/// is opened in the app under every policy and whatever `network.require_tor`
+/// is opened in the app under every policy and whatever `network.tor.required`
 /// says, and no other link is. Opening in the app is not a confirmation, so
 /// nothing is handed to the operating system.
 pub proof fn lemma_la1_matrix_links_stay_in_the_app(
@@ -347,7 +347,7 @@ pub proof fn lemma_la2_tor_accounts_never_reach_the_browser(
 }
 
 /// LA-3. `magnet:` is copied: a `magnet` link that is no Matrix link and no
-/// UNC path is copied under every policy and whatever `network.require_tor`
+/// UNC path is copied under every policy and whatever `network.tor.required`
 /// says.
 pub proof fn lemma_la3_magnet_is_copied(link: LinkModel, policy: NetworkPolicy, require_tor: bool)
     requires
@@ -362,7 +362,7 @@ pub proof fn lemma_la3_magnet_is_copied(link: LinkModel, policy: NetworkPolicy, 
 
 /// LA-4. Local paths are refused: a `file` URL or a UNC path that LA-1 does
 /// not open in the app is refused under every policy and whatever
-/// `network.require_tor` says. A `file` URL is refused on its scheme alone,
+/// `network.tor.required` says. A `file` URL is refused on its scheme alone,
 /// whether or not the shell set the flag.
 pub proof fn lemma_la4_local_paths_are_refused(
     link: LinkModel,
@@ -378,7 +378,7 @@ pub proof fn lemma_la4_local_paths_are_refused(
 }
 
 /// LA-5. Known schemes are confirmed: under `proxy` and `direct`, with
-/// `network.require_tor` off, a link whose scheme is `https`, `http`, `ftp`
+/// `network.tor.required` off, a link whose scheme is `https`, `http`, `ftp`
 /// or `mailto` is confirmed, with `bypasses_proxy` set exactly under `proxy`.
 /// A `magnet` link is copied (LA-3), and a link of every other scheme is
 /// refused.
@@ -410,7 +410,7 @@ pub proof fn lemma_la5_known_schemes_are_confirmed(
 }
 
 /// LA-5. Every other scheme is refused, under every policy and whatever
-/// `network.require_tor` says: a link that is no Matrix link and whose scheme
+/// `network.tor.required` says: a link that is no Matrix link and whose scheme
 /// is none of `https`, `http`, `ftp`, `mailto` and `magnet` gets `Refuse`. So
 /// `Refuse` is a function of the link alone.
 pub proof fn lemma_la5_other_schemes_are_refused(
@@ -471,7 +471,7 @@ pub proof fn lemma_la5_schemes_compare_case_insensitively(
 /// LA-6. Agreement with the route. `Confirm` hands the link to the operating
 /// system, so `link_action` returns it only where `route` allows an
 /// `OperatingSystem(Browser)` destination over `Tcp` for the same policy and
-/// the same `network.require_tor`, at either stage and whatever the user
+/// the same `network.tor.required`, at either stage and whatever the user
 /// action and the other settings are. For a link of one of the four known
 /// schemes the two agree exactly: it is confirmed when `route` allows the
 /// browser and copied when `route` denies it. The `bypasses_proxy` flag of
@@ -516,7 +516,7 @@ pub proof fn lemma_la6_confirm_agrees_with_the_route(
     lemma_la5_scheme_words_are_distinct(link.scheme);
 }
 
-/// LA-6. While `network.require_tor` is on, no link is confirmed under any
+/// LA-6. While `network.tor.required` is on, no link is confirmed under any
 /// policy: a link that LA-1 does not open in the app is copied when it is no
 /// local path and its scheme is `magnet` or one of the four known ones, and
 /// refused otherwise, exactly as for a `tor` account.

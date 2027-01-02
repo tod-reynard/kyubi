@@ -125,7 +125,7 @@ What a change to the interface is asked, before it is done:
 
 | What someone with a mouse expects | State on 2026-12-23 |
 |---|---|
-| A click shows a room in the same place as the last | built; a room that was written in stays as a tab, by decision (D99), unless `tabs.keep_previews` says that only asking makes one (D960), beside a room too (D961) |
+| A click shows a room in the same place as the last | built; a room that was written in stays as a tab, by decision (D99), unless `interface.tabs.keep_previews` says that only asking makes one (D960), beside a room too (D961) |
 | Typing after a click on a room writes in its composer | built (D205) |
 | Settings and accounts open in that same place | built (D205): each is a preview, and a view alone in the centre has a header, not a tab bar. After a room that was written in, it is a second tab, as another room is |
 | A right click opens a menu of what can be done | built (D161, [the table of gestures](#mouse-gestures-and-their-keyboard-equivalents)) |
@@ -195,7 +195,7 @@ document and are **proposed**. The properties to prove belong in
 | Mention ranges in the draft under edits; the order in which `escape` unwinds composer state | the draft's edits and ranges; the composer's state | [The composer](#the-composer) |
 | What `enter` does in the composer: accept the selected completion while a completion menu is open (`completing`), otherwise send; `secondary-enter` always sends | the key pressed, whether a completion menu is open and which entry is selected | [Composer](#composer), [The composer](#the-composer) |
 | Whether a receipt or typing notice is sent, and from which account (D11) | focus, composer focus and draft state, tail state, window activity | [Focus rules](#focus-rules) |
-| The theme mode | `appearance.mode` and the OS appearance, both as enums | [Following the OS](#following-the-os) |
+| The theme mode | `appearance.colours.mode` and the OS appearance, both as enums | [Following the OS](#following-the-os) |
 | Theme contrast checks | 8-bit colour channels, with an integer linearization table | [Themes and appearance](#themes-and-appearance) |
 | Announcements: which events, coalescing, rate and politeness | events for the focused panel, the clock | [Accessibility](#accessibility) |
 
@@ -393,10 +393,10 @@ chat client is links between panels, and links are `kyubi-core` data.
   centre group" for the default target, or "opens in: right dock" or
   "opens in: group 3" for an explicit one; on a timeline, "threads:
   beside" while it has a thread place and "threads: tab" under
-  `threads.open_in = "tab"`; on a filtered panel, the driver and its
-  current value. A target link names a tab group, not a panel, so the
-  named group's tab bar carries the incoming chips: "← Rooms" for a
-  navigation panel that opens there, "← threads of #room" for a thread
+  `messages.threads.open_in = "tab"`; on a filtered panel, the driver
+  and its current value. A target link names a tab group, not a panel,
+  so the named group's tab bar carries the incoming chips: "← Rooms" for
+  a navigation panel that opens there, "← threads of #room" for a thread
   place. Someone about to close, merge or fill that group can see what
   depends on it. While a panel with a target has focus, its target
   group's frame is also marked.
@@ -468,8 +468,8 @@ open (D15):
    group, the open lands there, in a dock too.
 3. **Default target.** Otherwise it lands in the default target above,
    which is always a centre group. With
-   `tabs.keep_previews = "when-asked"` a view that belongs beside a room
-   goes to the one place there instead, before rule 2 too
+   `interface.tabs.keep_previews = "when-asked"` a view that belongs
+   beside a room goes to the one place there instead, before rule 2 too
    ([Preview panels](#preview-panels)).
 4. **A preview replaces a preview.** If the opening panel already has a
    preview open, a new preview takes its place, in its group and at its
@@ -543,15 +543,15 @@ Until 2026-12-17 focus did, so reading one room after another left a tab
 for each.
 
 **Only when asked** ([D960](architecture.md#decision-records), built
-2026-12-25). With `tabs.keep_previews = "when-asked"` nothing done in a
-preview keeps it: of the list above only the double click, `shift-enter`
-and `shift-p` or "Keep open", pinning, a move and a changed target link
-do. A room that a link, a notification, a search or the inbox leads to
-takes the preview's place too. What was written waits: a draft in its
-room, an unsent edit and unsaved changes of a room's settings for the
-next panel of the room, a shown recovery key for the account's next
-verification panel. Closing the panel ends the last three, as it does a
-tab's.
+2026-12-25). With `interface.tabs.keep_previews = "when-asked"` nothing
+done in a preview keeps it: of the list above only the double click,
+`shift-enter` and `shift-p` or "Keep open", pinning, a move and a
+changed target link do. A room that a link, a notification, a search or
+the inbox leads to takes the preview's place too. What was written
+waits: a draft in its room, an unsent edit and unsaved changes of a
+room's settings for the next panel of the room, a shown recovery key for
+the account's next verification panel. Closing the panel ends the last
+three, as it does a tab's.
 
 **One view beside a room** ([D961](architecture.md#decision-records),
 built 2026-12-26). With `when-asked` a room's info, search, members, a
@@ -585,10 +585,10 @@ out.
 place. **Proposed** mechanics: each timeline panel has a *thread place*,
 a target link of its own. Opening a thread (`t`) from a timeline in the
 centre lands in the group its thread place names. If it names none, and
-`threads.open_in` is `split` ([configuration.md](configuration.md)), the
-thread opens in the split that is there
-([D615](architecture.md#decision-records), 2026-12-25; until then it
-always made a new one):
+`messages.threads.open_in` is `split`
+([configuration.md](configuration.md)), the thread opens in the split
+that is there ([D615](architecture.md#decision-records), 2026-12-25;
+until then it always made a new one):
 
 1. in the most recently used other centre group that holds a timeline's
    thread panel, so that the threads of several rooms gather (a thread
@@ -634,10 +634,10 @@ cleared, so the next `t` looks for a place as the first one did, and
 makes the split again where the centre is not split
 ([Repair](#navigation-panels-and-links)).
 
-With `threads.open_in = "tab"`, the thread opens as a tab in the
-timeline's own group and no thread place is set, because a target link
-never names its source's own group. Whether it replaces the timeline's
-earlier thread tab is `threads.tab_replaces`
+With `messages.threads.open_in = "tab"`, the thread opens as a tab in
+the timeline's own group and no thread place is set, because a target
+link never names its source's own group. Whether it replaces the
+timeline's earlier thread tab is `messages.threads.tab_replaces`
 ([D60](architecture.md#decision-records), default `true`): with it on,
 the core's `open_thread_tab` (LT-43) puts the thread at the earlier
 thread tab's index and closes that tab, and with it off the thread is
@@ -645,7 +645,7 @@ another tab after the active one, by the same edit, and the earlier one
 stays. A timeline in a dock has no thread place unless the user links
 one, so its threads open in the default centre target, keeping opened
 content out of docks; `open_thread_tab` does the same for a docked
-timeline (LT-16), whatever `threads.tab_replaces` says.
+timeline (LT-16), whatever `messages.threads.tab_replaces` says.
 
 ### Button tooltips
 
@@ -737,7 +737,8 @@ tabs as in the status bar. The menu of all tabs shows the same.
 ### When tabs don't fit
 
 [D962](architecture.md#decision-records), built 2026-12-26. What the
-tabs of a group do when there are more than fit is `tabs.overflow`:
+tabs of a group do when there are more than fit is
+`interface.tabs.overflow`:
 
 | Value | One row or more | A tab's width |
 |---|---|---|
@@ -776,8 +777,8 @@ palette (`panel::TogglePin`). A pinned tab:
   pinned or dragged them. One dropped among the others goes back.
 - **Shows its avatar only**, or the icon of its view where it has none,
   with its unread mark. Its name is its tooltip. With
-  `tabs.pinned_names` it shows its name, and a small pin in place of the
-  X. It has its tab bar also when it is the only tab.
+  `interface.tabs.pinned_names` it shows its name, and a small pin in
+  place of the X. It has its tab bar also when it is the only tab.
 - **Does not close easily.** The close key and a middle click leave it
   and say so in the status bar, and it has no X. "Close other tabs",
   "Close other groups" and "Close group" leave it and say how many
@@ -1175,7 +1176,7 @@ each row:
 | `focus_dock(dock)`, `toggle_dock_focus()` | `focus_dock` focuses the dock's first group in `mru`, else its first group in reading order, showing the dock if hidden. It fails with `EmptyDock` on a dock with no panels. The toggle goes from the centre to the dock whose group comes first in `mru`; with none in `mru`, to the first non-empty dock in the order left, right, bottom; with every dock empty it fails with `NoDock`. From a dock it goes back to the centre's first group in `mru`, else the centre's first in reading order. |
 | `set_dock_visibility(dock, visibility)`, `resize_dock(dock, delta)` | Change a dock's visibility, or its size clamped to between its minimum and `DOCK_MAX`. Neither touches any tree. Hiding the dock that holds focus moves focus to the centre's most recent group. |
 | `link(link)`, `unlink(link)`, `clear_links(panel)`, `clear_incoming(group)` | Edit the link graph. A `Target` link replaces its source's previous one and fails with `NotNavigation` unless the source is a navigation panel or a timeline (whose target is its thread place), and with `SelfTarget` when `to` is the group that holds the source. Changing a navigation panel's target ends its preview. A `Filter` link fails with `Cycle` when it would close a cycle and with `Incompatible` for a pair the views do not support, an account-list link to a one-account panel included. `space l f` on an existing filter link calls `unlink`. `clear_incoming` removes the target links that name `group` (`space l shift-c`). |
-| `pin_preview(panel)` | Ends a panel's preview, or its thread mark (`panel::KeepOpen`). Nothing else but a move, a draft, a sent message, something done in a verification panel (D811) or a changed target link ends a preview (D99); with `tabs.keep_previews = "when-asked"` only a move and a changed target link do (D960), and the mark is on each view beside a room, not on threads alone (D961). |
+| `pin_preview(panel)` | Ends a panel's preview, or its thread mark (`panel::KeepOpen`). Nothing else but a move, a draft, a sent message, something done in a verification panel (D811) or a changed target link ends a preview (D99); with `interface.tabs.keep_previews = "when-asked"` only a move and a changed target link do (D960), and the mark is on each view beside a room, not on threads alone (D961). |
 | `reopen_closed()` | Takes the front of `closed` and opens it again: open-existing first, else as a tab at its old index in its old group if that group is still live, else in the default target. Fails with `NothingClosed` when the list is empty. |
 | `jump(back)`, `jump(forward)` | Walks `jumps`, which records each room, thread or space panel that receives focus, dropping the entries after `jump_at` as vim's jump list does. Back goes to the current entry when no tab group has it in front, and otherwise to the one before it; forward goes to the one after it. The entry's panel is focused when it is open. Otherwise a new panel takes the place of a preview, the first preview tab of the most recently focused centre group that holds one, and is the same navigation panel's preview; with no such preview it opens in the centre's most recent group (D205, both rules for back proposed). |
 | `undo()`, `redo()` | Restore the arrangement on top of `undo` (or `redo`) and push the current one onto the other stack. Every restored node gets a generation higher than any its slot has had, so a `NodeId` the shell held before the restore never resolves to a restored node, and `next_panel` keeps its current value, so no `PanelId` is reused. Panels the restored arrangement lacks are closed; panels it brings back are re-created by `kyubi-ui` from the specs it keeps for every key an undo entry names. |
@@ -1233,8 +1234,9 @@ The other directions are symmetric. Choosing by `mru` first means that
 `ctrl-w l` then `ctrl-w h` returns to the group you came from, even when
 the left side is split into several groups. A move between two centre
 groups never stops in a dock, because step 3 runs only when the centre
-has no candidate. The setting `keyboard.focus_enters_docks` (proposed
-default `true`) turns step 3 off, so focus stays at a region's edge.
+has no candidate. The setting `controls.keyboard.focus_enters_docks`
+(proposed default `true`) turns step 3 off, so focus stays at a region's
+edge.
 
 Collapsed groups are candidates like any other. Focusing one draws it in
 full at its weight until focus leaves it, when it is drawn as a strip
@@ -1924,7 +1926,8 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   are public before it accepts a typed name, and offers a neutral name
   from the verified generator instead (decided by D23). A typed name is
   checked for the MXID localpart, the server name and the OS host and
-  user names, and the chosen name is the account's `privacy.device_name`
+  user names, and the chosen name is the account's
+  `accounts.names.device`
   ([privacy-and-security.md](privacy-and-security.md#user-agent-and-device-display-names)).
   That the dialog lives in the account manager is proposed.
   *Built, 2026-12-07:* in context `AccountManager`, `j` / `k` (and
@@ -1949,7 +1952,7 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   was typed. The status bar says whether the device now has no name or a
   blank one, or what to do if it has the old one still. The account's
   own actor checks the name; the chosen name is not kept as
-  `privacy.device_name` yet ([TODO.md](../TODO.md)).
+  `accounts.names.device` yet ([TODO.md](../TODO.md)).
 
 - **Adding an account** happens in the account manager
   ([accounts-and-crypto.md](accounts-and-crypto.md#adding-an-account)).
@@ -1970,7 +1973,7 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
     "Proxy", with a sentence on what the chosen one shows to whom, a
     field for the address where it needs one, and the core's warnings
     about that address (AA-9). `alt-c` takes the next one. The first
-    choice is `network.default_policy`'s.
+    choice is `network.connections.default_policy`'s.
   - *Logging in.* "Log in" with the password, or "Log in with the
     browser" (`alt-b`, `add_account::SubmitBrowser`), which needs only
     the server. Where the server's browser login is OAuth, the form asks
@@ -2056,7 +2059,7 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
     IP address and network as dots; a press on any of them, or `i`
     (`account::ToggleCircuitAddresses`), shows or hides them for the
     whole page, and they are hidden again when the window loses the
-    focus or the page is left. [`privacy.tor_circuit`](configuration.md)
+    focus or the page is left. [`network.tor.circuit`](configuration.md)
     says what is drawn without a press. The user's own bridge never has
     an address here. Of an onion homeserver's own relays the page says
     that nobody here can see them. Where there is no circuit to draw, it
@@ -2076,12 +2079,12 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
     then the status line says so, and a second press within 30 seconds
     pauses it all the same. The page says why an account rests: because
     the user paused it, because its start mode does so
-    ([`accounts.start_mode`](configuration.md)), or because its settings
-    can't be read. One on `on-demand` connects when the user moves into
-    one of its panels, opens one or chooses it in the navigator or a
-    switcher; a window that comes to the front, a notification and the
-    pointer connect nothing. The keys that step along the rail don't
-    either: they pass accounts on their way.
+    ([`accounts.connection.start_mode`](configuration.md)), or because
+    its settings can't be read. One on `on-demand` connects when the
+    user moves into one of its panels, opens one or chooses it in the
+    navigator or a switcher; a window that comes to the front, a
+    notification and the pointer connect nothing. The keys that step
+    along the rail don't either: they pass accounts on their way.
   - *Kyubi's own Tor gave up.* The page of an account that uses it says
     so and has "Restart Tor" (`.restart_tor`, `tor::Restart`), which is
     in the palette then too. The account connects no other way.
@@ -2119,10 +2122,11 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 
 - **Settings that name kyubi to the homeserver.** Turning on a setting
   whose data sits in kyubi's own namespace, such as
-  `accounts.settings_sync` ([Q18](open-questions.md#for-the-user)),
-  opens a confirmation dialog that says the homeserver will learn the
-  client's name ([D23](architecture.md#decision-records), decided). The
-  settings editor also shows that note beside the setting (proposed).
+  `accounts.connection.settings_sync`
+  ([Q18](open-questions.md#for-the-user)), opens a confirmation dialog
+  that says the homeserver will learn the client's name
+  ([D23](architecture.md#decision-records), decided). The settings
+  editor also shows that note beside the setting (proposed).
 
 - **Media viewer, dialogs and pickers** are overlays, not panels. They
   take GPUI focus and restore it on close, and they never change the
@@ -2302,9 +2306,9 @@ it there and puts it away again.
   "Mark all read" cover it, send nothing for it, and ask nothing first
   where nothing else is unread; marking the room read from its timeline
   leaves it. "Next unread" passes it by. It shows no deletion in a room
-  where `timeline.show_deleted_messages` is `none`, none of a message
-  this computer had no copy of, and one from while kyubi was closed only
-  as far back as kyubi looks through the room after a start.
+  where `messages.timeline.show_deleted_messages` is `none`, none of a
+  message this computer had no copy of, and one from while kyubi was
+  closed only as far back as kyubi looks through the room after a start.
 - **Order.** Rooms with an unread mention, then the other rooms with
   unread messages, then those listed only for read messages; the latest
   first in each, by the newest message listed, and in a room the newest
@@ -2387,7 +2391,7 @@ them, and opens the dashboard with those listed.
   from no known VPN marks that network (`privacy::MarkHomeNetwork`), and
   "Not my home network" takes the mark off. An account seen from a
   marked network is a High finding. So is one seen from no known VPN
-  while `privacy.expect_vpn` is on for it.
+  while `network.connections.expect_vpn` is on for it.
 - **Older photos** (D584). Under an account's line stands how many of
   the user's own pictures nobody has looked at because they are not on
   this computer, with *Download and check* (`media::CheckOlderPhotos`).
@@ -2546,10 +2550,10 @@ all of them, whose steps are the rooms. Built 2026-12-26 in
   thirty seconds, drawn at random, before the first request, since "Go
   on with all" may reach several accounts.
 - **A cancel** takes the task off the list, keeps what was fetched, and
-  sets `search.history` of the account to `arriving`. The status line
-  says so, or that the setting could not be written, as where a policy
-  or the command line holds it. The cancel holds then too, over
-  restarts, until that setting is changed.
+  sets `messages.search.history` of the account to `arriving`. The
+  status line says so, or that the setting could not be written, as
+  where a policy or the command line holds it. The cancel holds then
+  too, over restarts, until that setting is changed.
 - **A room that is finished and has more to fetch again**, as after a
   sync that left messages out, comes in the next task, which begins when
   this one is over.
@@ -2628,7 +2632,7 @@ means a user who never learns the bare keys can still drive everything
 from the palette.
 
 The keys come in three presets, each complete by itself
-(`keymap.preset`, [D566](architecture.md#decision-records)):
+(`controls.keyboard.preset`, [D566](architecture.md#decision-records)):
 
 - `kyubi`, the default ([D101](architecture.md#decision-records)): bare
   keys on what has focus, and one chord for each app-wide action.
@@ -2836,7 +2840,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | none; the palette | open the room of the latest desktop notification, through the account it names first (`notifications::Open`, built 2026-12-05, D62); activating a notification dispatches the same action with its number (`id`) | |
 | `space n f` | go to the user's newest message whose file gives something away, and show what (`media::ShowExposed`, D581; [Metadata of files](#metadata-of-files)) | yes |
 | `space n p` / `n shift-p` | check the user's own older photos for what they give away, downloading those that are not here (`media::CheckOlderPhotos`, D584) / start no further download (`media::StopCheckingPhotos`) | yes |
-| `space n d` | turn "do not disturb" on until kyubi exits, or off again (`notifications::DoNotDisturb`, built 2026-12-05: the session toggle of `notifications.enabled`; the timed form `{ "minutes": n }`, through the palette or `kyubi-ctl do`, built 2026-12-07, ends by itself when the core's `dnd_holds` says it no longer holds, and since 2026-12-13 says so in the status line) | yes |
+| `space n d` | turn "do not disturb" on until kyubi exits, or off again (`notifications::DoNotDisturb`, built 2026-12-05: the session toggle of `notifications.messages.enabled`; the timed form `{ "minutes": n }`, through the palette or `kyubi-ctl do`, built 2026-12-07, ends by itself when the core's `dnd_holds` says it no longer holds, and since 2026-12-13 says so in the status line) | yes |
 | `space q m` / `q u` | `notifications::Mute` / `notifications::Unmute`: mute the room for a while, or take the mute off ([Quiet](#quiet), built 2026-12-22); `standard` and `kyubi` reach them through menus and the palette | yes |
 | `space q n` | `notifications::Levels`: choose how much the room notifies ([Quiet](#quiet), D500, built 2026-12-23); `standard` and `kyubi` reach it through menus and the palette | yes |
 | `space q e` | `notifications::SetRoomMentions`: have `@room` count as a mention in the room, or no longer ([Quiet](#quiet), D506, built 2026-12-26); `standard` and `kyubi` reach it through menus and the palette | yes |
@@ -3031,19 +3035,20 @@ rooms are a tree.
   `kyubi_core::room_order::ordered_rows`, over the account's rooms and
   the direct children of its spaces, which the actor sends from the
   store (`AccountEvent::SpaceChildren`): nothing is asked of the server.
-- **The order** of the rooms is `navigator.sort`: by latest activity, by
-  name, or as each space orders them (D175, built 2026-12-21). The
-  button in the tree's head goes on to the next one, and its right-click
-  menu names them. While a space is shown, a change is for that space
-  alone, which keeps it, and the button's label says whose the order is.
-  On the other tabs it changes the usual order, which every space
-  without its own follows. "Use the usual order" in the menu of the
-  button or of the space's tab is the way back (D450, built 2026-12-22).
-- **The rows** are `navigator.rows` (D175, built 2026-12-21): one line
-  for each room, or a larger picture with the room's latest message, cut
-  to fit, under its name. The button beside the last one changes them.
-  The snapshot's entries carry the line as `latest`, redacted like any
-  message.
+- **The order** of the rooms is `interface.navigator.sort`: by latest
+  activity, by name, or as each space orders them (D175, built
+  2026-12-21). The button in the tree's head goes on to the next one,
+  and its right-click menu names them. While a space is shown, a change
+  is for that space alone, which keeps it, and the button's label says
+  whose the order is. On the other tabs it changes the usual order,
+  which every space without its own follows. "Use the usual order" in
+  the menu of the button or of the space's tab is the way back (D450,
+  built 2026-12-22).
+- **The rows** are `interface.navigator.rows` (D175, built 2026-12-21):
+  one line for each room, or a larger picture with the room's latest
+  message, cut to fit, under its name. The button beside the last one
+  changes them. The snapshot's entries carry the line as `latest`,
+  redacted like any message.
 - **A space has one line** among them (D454, built 2026-12-26). A
   message that somebody wrote in the space itself, and that is unread,
   stands faded after the space's name, cut to fit, with its sender in
@@ -3065,8 +3070,8 @@ rooms are a tree.
   replies in threads with them (D1240). It has the mentions' colour
   while one of them is a mention. Otherwise it has the colour of the dot
   that would stand there, or always the mentions' with
-  `appearance.unread_counts` at `mention` (D1146). A room with nothing
-  but other unread messages has a dot, in the room's colour
+  `appearance.colours.unread_counts` at `mention` (D1146). A room with
+  nothing but other unread messages has a dot, in the room's colour
   (`room_list_unread`), unless its level is "Mentions and keywords, no
   unread dot". A room at "Mute" has neither.
 - **The icon for how much a room notifies** (D507, built 2026-12-26)
@@ -3103,9 +3108,9 @@ rooms are a tree.
   takes the first that holds it otherwise, unfolds what is above it and
   selects it. Focus does not move. Of several rows of the room it
   selects the one nearest to the selection.
-- **Always show the open room** (`navigator.follow_open_room`, off by
-  default; D453, built 2026-12-25; D1321, built 2027-01-01) does the
-  same by itself whenever the focus comes to a panel of a room, also
+- **Always show the open room** (`interface.navigator.follow_open_room`,
+  off by default; D453, built 2026-12-25; D1321, built 2027-01-01) does
+  the same by itself whenever the focus comes to a panel of a room, also
   from the navigator. Who browses in the navigator is left alone until
   then. It keeps the tree it shows where that has the room, waits while
   there is text in the filter or the form that creates or joins is open,
@@ -3189,9 +3194,10 @@ heading names the browsed account, so its entries carry no marker.
   A subspace is then only in the list of the space that holds it, and a
   top-level space is a folded row of the Rooms tab, with its rooms under
   it. The number or the dot on that tab counts them too.
-- **The account rail at the bottom** (`navigator.account_rail`) is under
-  the rooms and the space rail, with the mark of the browsed account on
-  its upper edge. The menu of an account changes it.
+- **The account rail at the bottom**
+  (`interface.navigator.account_rail`) is under the rooms and the space
+  rail, with the mark of the browsed account on its upper edge. The menu
+  of an account changes it.
 - **What is kept** is in D940 and D941. The rail changes at once. A move
   that could not be kept goes back, and the status line says why.
 
@@ -3466,10 +3472,11 @@ status bar says so. Under what it asks stands a ticked box, "Also share
 the older messages of 6 rooms", the button "Choose rooms", which lists
 them with a box each, and below it what happens to messages written
 until the person joins, one of four: ask me, with my next message there,
-as soon as they join, never. It starts at `encryption.share_after_join`.
-The sending is a [background task](#tasks) with a step for each room.
-`/invite --yes` ticks all rooms and takes the setting's choice. The
-snapshot has it as `ahead` in `acting`.
+as soon as they join, never. It starts at
+`security.encryption.share_after_join`. The sending is a
+[background task](#tasks) with a step for each room. `/invite --yes`
+ticks all rooms and takes the setting's choice. The snapshot has it as
+`ahead` in `acting`.
 
 **Who lacks keys** is a card over the composer: "Carol, whom you invited
 to Garden, has no keys from you to messages since 3 May", with *Share*
@@ -3547,16 +3554,22 @@ rail's order. The tabs go on in further lines where they need to, and
 scroll past four. The editor opens on the profile. Below them is one
 scrolling list of every registered setting under a heading for each
 section, and at its left, where the panel is at least 640 px wide, the
-sections. The one in view is marked there as the settings are scrolled,
-and the selected setting's after a move or a press
-([D661](architecture.md#decision-records)). The list keeps the selected
-setting in view. A row has the setting's title, description, widget and
-key, and notes in plain words: whom a change applies to where that is
-not the tab's scope, the default, and what overrides, limits or manages
-it, on the first two tabs each account of the profile that has a value
-of its own among them, from `inspect`, `occurrences` and the core's
-`permits`. A bar at its left edge and a reset button mark a setting the
-edited file sets. The widget follows the value's type
+sections, each group of related ones under a bold heading (its area,
+[D1190](architecture.md#decision-records)). A press on that heading
+folds the area, so that its sections leave the list at the left, and
+another unfolds it ([D1192](architecture.md#decision-records)); the
+settings have the same headings and never fold. While a search is on,
+every section with a hit is shown. The section in view is marked as the
+settings are scrolled, and the selected setting's after a move or a
+press ([D661](architecture.md#decision-records)); in a folded area its
+heading is marked. The list keeps the selected setting in view. A row
+has the setting's title, description, widget and key, and notes in plain
+words: whom a change applies to where that is not the tab's scope, the
+default, and what overrides, limits or manages it, on the first two tabs
+each account of the profile that has a value of its own among them, from
+`inspect`, `occurrences` and the core's `permits`. A bar at its left
+edge and a reset button mark a setting the edited file sets. The widget
+follows the value's type
 ([configuration.md](configuration.md#the-settings-ui)). The search's
 words and filters are D150's, and the core decides which settings it
 lists (SE-1 to SE-8).
@@ -3572,20 +3585,24 @@ changes a setting. A feature module's settings name it; an
 `Experimental` module's come last, under "Labs"
 (`kyubi.panel.settings.<p>.heading.labs`); a setting read when an
 account's client is built says that it takes effect at the account's
-next start; `network.direct.ipv4_only`, read when kyubi starts, that it
-takes effect when kyubi is restarted; and `network.require_tor`, which
-stops the accounts it rules out as soon as it is on, that turning it off
-waits for a restart. On an account's tab a module whose gate is closed
-for the account marks its settings "inactive here"
+next start; `network.connections.ipv4_only`, read when kyubi starts,
+that it takes effect when kyubi is restarted; and
+`network.tor.required`, which stops the accounts it rules out as soon as
+it is on, that turning it off waits for a restart. On an account's tab a
+module whose gate is closed for the account marks its settings "inactive
+here"
 ([features-and-mscs.md](features-and-mscs.md#settings-contributions)).
 
-`network.key_exchange` has the same note as `network.direct.ipv4_only`.
+`network.connections.key_exchange` has the same note as
+`network.connections.ipv4_only`.
 
 | Keys | Action | Not in text |
 |---|---|---|
 | `j` / `down`, `k` / `up` | next / previous setting, or choice while a list of choices is open (`settings_editor::SelectNext`, `SelectPrev`); `settings_editor::Select {key}` selects one by key | letters only |
 | `g g` / `home`, `shift-g` / `end` | first / last (`settings_editor::SelectFirst`, `SelectLast`) | letters only |
 | `}` / `pagedown`, `{` / `pageup` | the first setting of the section after / before the marked one (`settings_editor::NextSection`, `PrevSection`); `settings_editor::SelectSection {section}` goes to one by name, as a click in the list of sections does | brackets only |
+| `z` | fold the area of the marked section in the list of sections, or unfold it (`settings_editor::FoldArea`); `settings_editor::ToggleArea {area}` does it to one by name, as a click on its heading does | yes |
+| `shift-z` | fold every area, or unfold them all where none is open (`settings_editor::FoldAreas`) | yes |
 | `]` / `right`, `[` / `left` | the next / previous scope tab (`settings_editor::NextTarget`, `PrevTarget`; the arrow keys since 2026-12-23, B661); `settings_editor::SetTarget {scope, account}` picks `application`, `profile`, or `account` with the account's place on the rail, which may be left out where there is only one | brackets only |
 | `enter`, `e` | change the selected setting (`settings_editor::Edit`): turn a checkbox over, open a list of choices, or open the value field; `settings_editor::Set {key, value}` gives a setting a value by its text | `e` only |
 | `x` / `delete` | remove the setting from the edited file, so that broader scopes show through (`settings_editor::Reset`) | `x` only |
@@ -3756,7 +3773,7 @@ on, they go on from the first selected one left.
 | `/` | edit the query; there `escape` clears it and `enter` keeps it | yes |
 | `1` … `5` | keep `error` … `trace` and above | yes |
 | `a` | keep the account of the panel focused before | yes |
-| `shift-l`, `shift-x` | set / reset the session's `log.filter` | yes |
+| `shift-l`, `shift-x` | set / reset the session's `advanced.logs.filter` | yes |
 
 With Vim keys `f` and `shift-f` stay hint mode's. The rows are a
 `uniform_list` (`kyubi.panel.log.<p>.list`) whose items are labelled
@@ -4036,8 +4053,8 @@ identifier read first by the core's parser. Those are servers of the
 room's addresses and of its other members, never the homeserver of one
 of the user's accounts where another will do. Where only that one is
 left, a question in the panel says so before anything is copied
-(`links.own_server`). The status line says "Permalink copied" only when
-the clipboard took it
+(`privacy.links.own_server`). The status line says "Permalink copied"
+only when the clipboard took it
 ([privacy-and-security.md](privacy-and-security.md#clipboard)), and
 never shows the link. `link::OpenUri` (an argument, no binding;
 `kyubi-ctl do`) opens a `matrix:` URI given as text in the focused
@@ -4104,12 +4121,13 @@ that ends the reply and leaves the text (`.reply.cancel`,
 `composer::CancelReply`). A click or `alt-i` turns the bell
 (`composer::ToggleReplyBell`), as do the composer's menu and the
 palette; struck through and faint it is off. It belongs to that reply
-and starts as `composer.notify_on_reply` says for the room. There is
-none on an answer to one's own message, in a thread, or while the
-message is still looked for ([D695](architecture.md#decision-records)).
-The snapshot's `reply_bell` is `notifies`, `silent` or nothing (protocol
-85). *Built (2026-12-05):* a message, reply or reaction the account's
-actor answers with "confirm first" (`composer.confirm_send`,
+and starts as `writing.composer.notify_on_reply` says for the room.
+There is none on an answer to one's own message, in a thread, or while
+the message is still looked for
+([D695](architecture.md#decision-records)). The snapshot's `reply_bell`
+is `notifies`, `silent` or nothing (protocol 85). *Built (2026-12-05):*
+a message, reply or reaction the account's actor answers with "confirm
+first" (`writing.composer.confirm_send`,
 [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account))
 waits in the panel, which adds `send_confirming` to its context and
 takes focus from the composer; the `AlertDialog`
@@ -4353,7 +4371,8 @@ answered by a test on 2026-12-14;
 
 | Keys | Predicate | Action |
 |---|---|---|
-| `enter` | `Composer > Input` | send; with `completing`, accept the completion |
+| `enter` | `(Composer && (completing \|\| !enter_breaks)) > Input` | send; with `completing`, accept the completion |
+| `enter` | `Input` (gpui-base default), with `writing.composer.send_key` at `ctrl-enter` and no menu open | new line ([D1193](architecture.md#decision-records)) |
 | `shift-enter` | `Input` (gpui-base default) | new line |
 | `secondary-enter` | `Composer > Input` | send |
 | `escape` | `Composer > Input` | in order: close the completion menu, cancel the edit, cancel the reply, leave the composer for the newest event on screen, scrolling nothing (D863); with Vim keys [the modes](#modes) come first and it never leaves, nor does it in [`standard`](#the-arrow-keys-and-the-composer) (`composer::Cancel`) |
@@ -4474,13 +4493,13 @@ list, and `shift-m` and `shift-t` (`timeline::FocusMembers`,
 `threads::FocusList`) send the keys to it, showing it first. In the
 threads, every key of the thread list works; `shift-enter`
 (`threads::OpenOther`) opens the selected thread in a tab where
-`threads.open_in` says a split, and in the split where it says a tab;
-`shift-t` hides the list and `escape` goes back to the messages. A
-thread opens where `threads.open_in` says, and the list stays, with the
-thread marked. A new split gives the thread less than half where that
-keeps the list beside the messages and leaves the thread 320 px
-([D613](architecture.md#decision-records)). In a panel too narrow for
-both, a list lies over the messages while it has the keys, and hides
+`messages.threads.open_in` says a split, and in the split where it says
+a tab; `shift-t` hides the list and `escape` goes back to the messages.
+A thread opens where `messages.threads.open_in` says, and the list
+stays, with the thread marked. A new split gives the thread less than
+half where that keeps the list beside the messages and leaves the thread
+320 px ([D613](architecture.md#decision-records)). In a panel too narrow
+for both, a list lies over the messages while it has the keys, and hides
 once a thread is opened from it or the messages get them. Which list a
 timeline shows is saved with the window and with a layout. What is drawn
 and what a press leaves is `kyubi_core::room_sidebar`
@@ -4697,11 +4716,12 @@ there narrows a longer one. A server with people here says how many they
 are, and how many of them are creators, admins and moderators. By mouse
 every value, box and button is a control of its own.
 
-The topic is written as Markdown, whatever `composer.markdown` says of
-the room's messages (D950). Its field starts from the Markdown that
-gives the topic again; where no Markdown does, a line under the field
-says that saving a change loses the rest of the formatting. A topic that
-hides something and is too long to be sent with formatting is not sent.
+The topic is written as Markdown, whatever `writing.composer.markdown`
+says of the room's messages (D950). Its field starts from the Markdown
+that gives the topic again; where no Markdown does, a line under the
+field says that saving a change loses the rest of the formatting. A
+topic that hides something and is too long to be sent with formatting is
+not sent.
 
 A changed line has a dot, and a bar at the foot counts the changes. A
 save asks the account what each would do first: if the core refuses one,
@@ -4866,13 +4886,14 @@ of the profile ([D892](architecture.md#decision-records), built
   do that.
 - **It asks how far back to fetch old messages**, once for each profile
   ([D893](architecture.md#decision-records), built 2026-12-26), while
-  `search.history` is `ask`. The question stands under the field and
-  holds nothing up: what is typed is searched meanwhile. Its answers are
-  everything, 5 years, 1 year, 90 days, and only what arrives, which
-  asks the homeservers for nothing older than that moment, only for what
-  came while kyubi was not connected. The answer goes to the profile's
-  settings, and each account and room can have its own there. A policy
-  or the command line that holds the setting is said in the status line.
+  `messages.search.history` is `ask`. The question stands under the
+  field and holds nothing up: what is typed is searched meanwhile. Its
+  answers are everything, 5 years, 1 year, 90 days, and only what
+  arrives, which asks the homeservers for nothing older than that
+  moment, only for what came while kyubi was not connected. The answer
+  goes to the profile's settings, and each account and room can have its
+  own there. A policy or the command line that holds the setting is said
+  in the status line.
 - **It says since when nothing is missing** in the rooms it looked
   through, once all of them were, and which rooms that is not said of:
   those that the settings leave out, and those whose homeserver gives no
@@ -5257,7 +5278,7 @@ because its labels change every time it opens.
 
 #### The kyubi preset
 
-The default (`keymap.preset = kyubi`,
+The default (`controls.keyboard.preset = kyubi`,
 [D101](architecture.md#decision-records)), built on 2026-12-17, its
 chords since 2026-12-20 D119's
 ([D119](architecture.md#decision-records), which supersedes D101's and
@@ -5387,7 +5408,7 @@ open: its context then holds `confirming`, `send_confirming`,
 
 #### The standard preset
 
-The `standard` preset (`keymap.preset = standard`, opt-in by
+The `standard` preset (`controls.keyboard.preset = standard`, opt-in by
 [D50](architecture.md#decision-records)) is what somebody expects who
 knows desktop apps and a web browser and has read nothing about Kyubi
 ([D568](architecture.md#decision-records), 2026-12-26):
@@ -5514,18 +5535,19 @@ or the reply, one at a press, and then does nothing
 
 #### A keymap that changes
 
-A change of `keymap.preset` counts at once, from the settings and from
-an edited file ([D565](architecture.md#decision-records)): the default
-keymap and the feature modules' keys are bound again, open menus and
-hints show the new keys, and a composer gets its modes or loses them
+A change of `controls.keyboard.preset` counts at once, from the settings
+and from an edited file ([D565](architecture.md#decision-records)): the
+default keymap and the feature modules' keys are bound again, open menus
+and hints show the new keys, and a composer gets its modes or loses them
 with its draft as it was. The entries of the
 [user's keymap file](#user-keymap-files) stay bound after them. In the
 `vim` preset it then starts in Insert.
 
-Whoever had `keymap.modal = "vim"` has `keymap.preset = "vim"` since
-2026-12-26: at the first start the old keys `keymap.modal` and
-`keymap.modal_scope` are taken out of the settings file, which is
-otherwise left as it is ([D566](architecture.md#decision-records)).
+Whoever had `keymap.modal = "vim"` has
+`controls.keyboard.preset = "vim"` since 2026-12-26: at the first start
+the old keys `keymap.modal` and `keymap.modal_scope` are taken out of
+the settings file, which is otherwise left as it is
+([D566](architecture.md#decision-records)).
 
 #### Ctrl+C for Escape
 
@@ -5587,9 +5609,9 @@ count as presses.
 **Proposed.** The `Workspace` entity subscribes with
 `cx.observe_pending_input(window, …)`. When
 `Window::pending_input_keystrokes()` returns a non-empty sequence that
-is still pending after `keyboard.which_key_delay` (proposed default 300
-ms, a setting in [configuration.md](configuration.md)), the overlay
-appears at the bottom of the focused tab group:
+is still pending after `controls.keyboard.which_key_delay` (proposed
+default 300 ms, a setting in [configuration.md](configuration.md)), the
+overlay appears at the bottom of the focused tab group:
 
 - Its entries come from `Window::possible_bindings_for_input(pending)`,
   grouped by the next keystroke. An entry says what the command palette
@@ -5733,11 +5755,11 @@ join" in the palette ([TODO.md](../TODO.md)).
 ### Key badges
 
 Holding `ctrl`, `alt` or `cmd`, alone or together, for
-`keyboard.key_badges_delay_ms` (default 500) shows on every control on
-screen the rest of its key: with `alt` held, `b` on the bottom dock's
-button and `1` to `9` on the tabs
-([D861](architecture.md#decision-records)). `keyboard.key_badges` turns
-them off.
+`controls.keyboard.key_badges_delay_ms` (default 500) shows on every
+control on screen the rest of its key: with `alt` held, `b` on the
+bottom dock's button and `1` to `9` on the tabs
+([D861](architecture.md#decision-records)).
+`controls.keyboard.key_badges` turns them off.
 
 - **What has a badge.** Every element whose tooltip names a key, since
   `kyubi-ui`'s `badge_tip` with `key_tipped` gives both, and the tabs,
@@ -5809,7 +5831,7 @@ text too, so it starts from the composer; Vim keys have `f` and
   still labelled
   ([TODO.md](../TODO.md#planned-features-and-exploratory-plans), "Hint
   mode in the shell").
-- **Labels.** Drawn from `keyboard.hint_alphabet` (default
+- **Labels.** Drawn from `controls.keyboard.hint_alphabet` (default
   `asdfghjklqwertyuiop`, D122). With `n` targets and an alphabet of `k`
   distinct letters, `k` at least 2, every label has length
   `max(1, ceil(log_k n))`, so a single target still gets a one-letter
@@ -5892,7 +5914,7 @@ mouse must reach by itself, is in
 | Click a timeline's search or info button | `/` or `secondary-f`; `space o i`, or the palette |
 | Click a message a search found | `enter`, `o` or `l` on it |
 | Scroll the timeline | `j`/`k`, `ctrl-down`/`ctrl-up`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
-| Scroll anything with `alt` held, `mouse.fast_scroll` times as far (D862) | `ctrl-d`/`ctrl-u`, `pageup`/`pagedown` |
+| Scroll anything with `alt` held, `controls.mouse.fast_scroll` times as far (D862) | `ctrl-d`/`ctrl-u`, `pageup`/`pagedown` |
 | Scroll with `secondary` held, to zoom the interface (D862) | `secondary-+` and `secondary--` |
 | Drag over a message's text to select it, double-click a word, triple-click a line ([Selecting text](#selecting-text)) | `shift-v` opens the text read-only; select with `shift`+arrows, and `y` or `enter` copies |
 | Point at a message for its buttons | Select it with `j` and `k`: the selected message shows them, each with its key |
@@ -6117,9 +6139,9 @@ In the navigator the same keys are `navigator::Mark`, `MarkNext`,
   and sends a receipt only for those with something unread, muted or not
   ([D1022](architecture.md#decision-records)). It is a background task
   that can be paused, cancelled and tried again. What arrives in a room
-  while the task waits stays unread. Where `privacy.receipts.send` is
-  `none` for a room, how far it was read is kept on this computer and
-  nothing is sent (D522).
+  while the task waits stays unread. Where
+  `privacy.activity.read_receipts` is `none` for a room, how far it was
+  read is kept on this computer and nothing is sent (D522).
 - **Leaving** opens the question of `/leave` in the navigator
   ([The composer](#the-composer)), with every ticked room and space and
   what leaving it loses. Nothing is sent to leave a room before the user
@@ -6237,19 +6259,19 @@ built.
   three are 100, as in a browser, in every view
   ([D1310](architecture.md#decision-records), 2027-01-01). It grows with
   the zoom and the rest of what makes text larger, and
-  `mouse.wheel_speed` changes it. How many lines a notch is, or that it
-  is a screen, is the system's. A notch takes 150 ms, in everything that
-  scrolls. The network map and the image viewer count notches and get
-  them whole. Notches add up, and turning back answers at once. A key, a
-  mouse button and leaving the panel end it. Buttons that lie over the
-  messages do not stop it. What a touchpad and a wheel of high
-  resolution send is smooth already and passes as it comes.
+  `controls.mouse.wheel_speed` changes it. How many lines a notch is, or
+  that it is a screen, is the system's. A notch takes 150 ms, in
+  everything that scrolls. The network map and the image viewer count
+  notches and get them whole. Notches add up, and turning back answers
+  at once. A key, a mouse button and leaving the panel end it. Buttons
+  that lie over the messages do not stop it. What a touchpad and a wheel
+  of high resolution send is smooth already and passes as it comes.
 - **Jumps.** The keys and buttons that lead to a message of a room, a
   thread or an event panel slide there: the last screenful of the way at
   most. A key that repeats does not wait for the slide. Where messages
   on the way were never drawn, their heights are not known and the list
   jumps as before.
-- **Off** with `appearance.smooth_scrolling`, and by itself while
+- **Off** with `controls.mouse.smooth_scrolling`, and by itself while
   [less motion is asked for](#what-the-system-asks-for).
 
 ## Quiet
@@ -6310,8 +6332,8 @@ selected in the navigator.
   window the user is in, focused or beside it in a split, with nothing
   over the messages. After five minutes without a key, a click or a
   movement of the pointer in the window it notifies again. "Did this
-  notify?" says so, and its button opens `notifications.when_on_screen`,
-  which notifies all the same.
+  notify?" says so, and its button opens
+  `notifications.messages.when_on_screen`, which notifies all the same.
 - **One thing at a time.** The dialog, a context menu and the palette
   close one another, and the focus goes back to the panel that had it.
 
@@ -6358,8 +6380,8 @@ selected in the navigator.
   ([Directional focus](#directional-focus), [Zoom](#zoom)).
 - **Focus moves only on user action.** Incoming messages, notifications
   and sync never move focus. Opening a room focuses its composer
-  (setting `ui.focus_composer_on_open`, proposed default on); with the
-  setting off, it focuses the newest event.
+  (setting `writing.composer.focus_on_open`, proposed default on); with
+  the setting off, it focuses the newest event.
 - **Closing** a panel moves focus as the `close` edit defines (the most
   recent live group of its region in `mru`, or the most recent group
   when a dock empties).
@@ -6831,11 +6853,12 @@ a picker, in the attachment review and in the
 [media viewer](#media-viewer). Avatars and a person's picture stand
 still, but in the viewer.
 
-- **When it plays.** `timeline.animated_images` says so, for a room or
-  wider: `hover` (the default) plays what the pointer is on and the
-  selected message while its list has the keys, `always` what is on the
-  screen, `never` nothing. Custom emoji in a text play while the pointer
-  is anywhere on that text. The viewer plays whatever the setting is.
+- **When it plays.** `messages.media.animated_images` says so, for a
+  room or wider: `hover` (the default) plays what the pointer is on and
+  the selected message while its list has the keys, `always` what is on
+  the screen, `never` nothing. Custom emoji in a text play while the
+  pointer is anywhere on that text. The viewer plays whatever the
+  setting is.
 - **Playing and pausing by hand.** A picture that stands still and is
   known to move has a badge, *GIF*, in its corner. A click on it, or
   `g shift-p` for the selected message, plays the picture; the message's
@@ -7358,7 +7381,8 @@ a reply or a reaction, is refused with a word on why.
 
 **Which are shown** is up to two settings, for everything or for a
 profile, an account, a space or a room:
-`timeline.show_membership_events` and `timeline.event_visibility`
+`messages.timeline.show_membership_events` and
+`messages.timeline.event_visibility`
 ([configuration.md](configuration.md#the-initial-set)). Hiding a type
 moves no message: the rows above and below stay where they are.
 
@@ -7371,12 +7395,12 @@ ID: they say "an identifier" in its place.
 
 *Built 2026-12-26 ([D1033](architecture.md#decision-records)).*
 
-`timeline.show_deleted_messages` says which leave a line, for everything
-or for a profile, an account, a space or a room: every one, only one's
-own that somebody else deleted (the default), or none. The line stands
-where the message stood, under its sender's name and time, with a bin
-before it and in the muted colour. What was written is gone; Kyubi keeps
-and shows none of it.
+`messages.timeline.show_deleted_messages` says which leave a line, for
+everything or for a profile, an account, a space or a room: every one,
+only one's own that somebody else deleted (the default), or none. The
+line stands where the message stood, under its sender's name and time,
+with a bin before it and in the muted colour. What was written is gone;
+Kyubi keeps and shows none of it.
 
 | Who deleted it | The line |
 |---|---|
@@ -7671,11 +7695,11 @@ click on it in the message does: a link to a person opens their profile
 ### Links from outside
 
 *Built (2026-12-26, [D711, D712](architecture.md#decision-records)).*
-Where the user turns on `links.system.matrix` or `links.system.kyubi`,
-the system starts Kyubi for such a link on a web page, in a mail or in
-another program. A Kyubi that runs already gets it from the one that was
-started. No such link opens anything by itself. A card over the window
-asks:
+Where the user turns on `general.outside_links.matrix` or
+`general.outside_links.kyubi`, the system starts Kyubi for such a link
+on a web page, in a mail or in another program. A Kyubi that runs
+already gets it from the one that was started. No such link opens
+anything by itself. A card over the window asks:
 
 - **A Matrix link** is shown whole, with what it leads to in words, and
   a button for each account of the profile in the window, since the link
@@ -7747,10 +7771,10 @@ and the snapshot have them joined.
 ### Quick reactions
 
 *Built (2026-12-25, [D515, D516](architecture.md#decision-records)).*
-`timeline.quick_reactions` lists the reactions that are one press away,
+`messages.reactions.quick` lists the reactions that are one press away,
 each an emoji or its name: `["👍", ":heart:", ":fox:"]`. Behind them
 stand as many of the account's most used ones as
-`timeline.most_used_reactions` says, from 0 to 6.
+`messages.reactions.most_used` says, from 0 to 6.
 
 - **Where.** At the top of a message's menu, in a room and in a thread:
   a click sends one, and one the account has sent is marked and taken
@@ -7797,7 +7821,7 @@ a reply…", after the people
   `Status` that is not announced, with display names alone in its label.
   The snapshot has the number as `typing`.
 - Showing it sends nothing. The user's own notices follow
-  `privacy.typing.send` and the [focus rules](#focus-rules).
+  `privacy.activity.typing_notices` and the [focus rules](#focus-rules).
 
 *Built (2026-12-21):* `workspace/typing.rs`, from the account's
 `AccountEvent::Typing`.
@@ -7872,13 +7896,14 @@ handling, and stable accessibility IDs.
   the core's `decide`
   ([verification.md §158](verification.md#158-which-browser-a-link-opens-in))
   with the panel's policy: the workspace keeps the policy each account
-  was started under and reads the resolved `network.require_tor` for it,
-  and where that cannot be read the policy is not known. A Matrix link
-  opens in the app. A web link opens at once where `links.open_with`
-  names a browser and `links.leave_unasked` covers what that leaves
-  behind, and the status line then says "Opened in Firefox without
-  asking" with *Ask again* beside it. Otherwise the panel at the link
-  asks. A refused link opens nothing and the status line says so.
+  was started under and reads the resolved `network.tor.required` for
+  it, and where that cannot be read the policy is not known. A Matrix
+  link opens in the app. A web link opens at once where
+  `general.links.open_with` names a browser and
+  `general.links.leave_unasked` covers what that leaves behind, and the
+  status line then says "Opened in Firefox without asking" with
+  *Ask again* beside it. Otherwise the panel at the link asks. A refused
+  link opens nothing and the status line says so.
 
   *The panel at a link* (`workspace/link_panel.rs`, an `AlertDialog`
   named `kyubi.link`) stands at the pointer, or at the link where a key
@@ -7904,15 +7929,15 @@ handling, and stable accessibility IDs.
   | `escape` | open nothing (`link::Cancel`) |
 
   The letters are not in the standard preset. "Don't ask again" writes
-  `links.open_with`, and where the panel warned `links.leave_unasked`
-  too, for the place that is chosen; what a narrower place had of its
-  own changes with it, so that the room it was said in does not go on
-  asking. While Kyubi cannot tell how the account connects, it is not
-  offered (D904). *Ask again* in the status line, or `link::AskAgain`
-  from the palette, takes both back. `shift-o` on a message
-  (`shift-enter` in the standard preset), `secondary` with a click on
-  the link, and "Open link with…" in its context menu bring the panel
-  whatever is set.
+  `general.links.open_with`, and where the panel warned
+  `general.links.leave_unasked` too, for the place that is chosen; what
+  a narrower place had of its own changes with it, so that the room it
+  was said in does not go on asking. While Kyubi cannot tell how the
+  account connects, it is not offered (D904). *Ask again* in the status
+  line, or `link::AskAgain` from the palette, takes both back. `shift-o`
+  on a message (`shift-enter` in the standard preset), `secondary` with
+  a click on the link, and "Open link with…" in its context menu bring
+  the panel whatever is set.
 
   A Tor Browser that already runs and was not started to take links gets
   none: the link is copied, the panel says so, and `backspace`
@@ -7926,15 +7951,15 @@ handling, and stable accessibility IDs.
 
   The browsers are looked for when the first link or the settings need
   them, and again after ten minutes or on request
-  (`link::FindBrowsers`). `links.browsers` has their order, which are
-  offered and which open a private window; its row in the settings
-  editor is a list with a line for each browser, and "Add a browser…"
-  (`link::AddBrowser`) adds a program by its path. Where links go to the
-  system's browser and the list has it open private windows, Kyubi
-  starts it itself, since the system can't be asked for one. After a
-  setting has changed, a room's rules count for a link once its account
-  has said what they are now, and until then a link asks: an account
-  that is paused says it when it runs again.
+  (`link::FindBrowsers`). `general.links.browsers` has their order,
+  which are offered and which open a private window; its row in the
+  settings editor is a list with a line for each browser, and "Add a
+  browser…" (`link::AddBrowser`) adds a program by its path. Where links
+  go to the system's browser and the list has it open private windows,
+  Kyubi starts it itself, since the system can't be asked for one. After
+  a setting has changed, a room's rules count for a link once its
+  account has said what they are now, and until then a link asks: an
+  account that is paused says it when it runs again.
 
   A `magnet:` link waits in the panel of messages as a question that
   offers "Copy link" alone, and `enter` copies. A Matrix link to a room
@@ -8145,12 +8170,12 @@ handling, and stable accessibility IDs.
   typed in `body`, or, when it hides something, the text with
   `[Spoiler]` in each hidden place. If the Markdown produces no
   formatting, only `body` is sent. Both composers colour the draft as it
-  is typed, from the same parse. The setting `composer.markdown` turns
-  both off for a room. A web address, a `matrix:` link, a room alias and
-  a user ID are coloured as links in either case
+  is typed, from the same parse. The setting `writing.composer.markdown`
+  turns both off for a room. A web address, a `matrix:` link, a room
+  alias and a user ID are coloured as links in either case
   ([D269](architecture.md#decision-records), built 2026-12-23), since
   the message will show them as links.
-- **A read-only room** (`composer.read_only`,
+- **A read-only room** (`writing.composer.read_only`,
   [D350](architecture.md#decision-records), proposed; built 2026-12-22).
   A line stands in place of either composer, with the account's avatar,
   an eye and "Read-only as" the account
@@ -8161,7 +8186,7 @@ handling, and stable accessibility IDs.
   attachment, dropped files included, each say in the status line why
   nothing happens. A draft written before is kept and comes back with
   the composer.
-- **A paste as another account** (`composer.paste_check`,
+- **A paste as another account** (`writing.composer.paste_check`,
   [D351](architecture.md#decision-records), proposed; built 2026-12-22).
   A timeline or thread panel that asks adds `paste_asking` to its
   context and takes the focus from the field. The `AlertDialog`
@@ -8382,9 +8407,9 @@ question or not at all is
 file is called and holds is in D670.
 
 **The question** stands in the panel, in the place of the question that
-`composer.confirm_send` asks, so one send waits a panel. It says how
-long the message is, not what it says. The text stays in the composer
-until it is sent.
+`writing.composer.confirm_send` asks, so one send waits a panel. It says
+how long the message is, not what it says. The text stays in the
+composer until it is sent.
 
 | Key, in `(Timeline \|\| ThreadPanel) && long_asking` | Button | Action |
 |---|---|---|
@@ -8394,7 +8419,7 @@ until it is sent.
 | `escape` | *Cancel* | `send_as::Cancel` |
 
 The box is empty at first. With it ticked, *Send as a file* sets
-`composer.long_messages.send_as_file` to `automatic`, and
+`writing.long_messages.send_as_file` to `automatic`, and
 *Send as a message* sets it to `off`, for the profile, account or room
 it names; the status line says so, or why it could not be saved.
 *Cancel* changes nothing, whatever the box says. There is no box where
@@ -8455,17 +8480,17 @@ message there whatever the picker says. A room listed twice is one
 checkbox, and ticking it under a second account moves it there.
 
 **A room can be kept out** of such messages
-([D237](architecture.md#decision-records)) with `broadcast.keep_out`, in
-its own settings or those of an account, or of a space for every room
-the space lists. Its row cannot be ticked and says "kept out by its
-settings", by a space it is in, or by another account's: a room that one
-account of the profile keeps out is out for all. A tick on several rooms
-at once, by a flag, a key or a parent's checkbox, passes over it, and
-the picker, the question and the status bar at the end name the rooms
-that were passed over. When an account of the profile does not answer in
-time, the message always asks first, and the question says that a room
-kept out there may not be shown as such. Forwarding to that room alone
-still works.
+([D237](architecture.md#decision-records)) with
+`writing.several_rooms.keep_out`, in its own settings or those of an
+account, or of a space for every room the space lists. Its row cannot be
+ticked and says "kept out by its settings", by a space it is in, or by
+another account's: a room that one account of the profile keeps out is
+out for all. A tick on several rooms at once, by a flag, a key or a
+parent's checkbox, passes over it, and the picker, the question and the
+status bar at the end name the rooms that were passed over. When an
+account of the profile does not answer in time, the message always asks
+first, and the question says that a room kept out there may not be shown
+as such. Forwarding to that room alone still works.
 
 A press on a row ticks it, and a press on its triangle folds it. The
 summary names each account that would send, with its number of rooms.
@@ -8494,11 +8519,11 @@ sends many.
 **The question** comes when more than one account would send, when a
 flag picks a room of another account than the composer's, when the
 message notifies somebody the picker did not say, or when a room's
-`composer.confirm_send` asks. The third is so after a flag and when
-trying again, which show no picker, and when `@room` notifies more rooms
-by now than was said. It shows the text, or the file with its name,
-type, size and small picture, names every account with its number of
-rooms and their names, and says what gives the accounts away as one
+`writing.composer.confirm_send` asks. The third is so after a flag and
+when trying again, which show no picker, and when `@room` notifies more
+rooms by now than was said. It shows the text, or the file with its
+name, type, size and small picture, names every account with its number
+of rooms and their names, and says what gives the accounts away as one
 person's. `ctrl-enter` sends (`broadcast::Confirm`) and `escape` goes
 back (`broadcast::Decline`), to the picker with its ticks or to the
 composer.
@@ -8523,11 +8548,11 @@ run's counts. It holds no name and no text. The rows'
 **Design, 2026-12-23**
 ([D560 to D563](architecture.md#decision-records)); a preset of its own
 since 2026-12-26 ([D566](architecture.md#decision-records)).
-`keymap.preset = "vim"` has Vim's keys everywhere: modes in the composer
-and in a message's text, and Vim's keys in lists, messages and for
-windows, with the chords of [the kyubi preset](#the-kyubi-preset) beside
-them. A chord that would keep a Vim key waiting or do something else
-gives way.
+`controls.keyboard.preset = "vim"` has Vim's keys everywhere: modes in
+the composer and in a message's text, and Vim's keys in lists, messages
+and for windows, with the chords of
+[the kyubi preset](#the-kyubi-preset) beside them. A chord that would
+keep a Vim key waiting or do something else gives way.
 
 ### Modes
 
@@ -8548,9 +8573,9 @@ in Insert ([Other text fields](#other-text-fields)).
   file and `ctrl-w` closes the tab, which the buttons and the palette
   still do.
 - **`enter` in Insert sends**, with `shift-enter` for a new line, as
-  without Vim's keys. `composer.send_key`, once it is built
-  ([Q318](open-questions.md)), says so there too.
-  **`enter` in Normal sends**, whatever the setting.
+  without Vim's keys. With `writing.composer.send_key` at `ctrl-enter`
+  it starts a new line there too (D1193). **`enter` in Normal sends**,
+  whatever the setting.
 - **`escape`** leads from Insert and Replace to Normal, whether a
   completion menu is open or not, and closes the menu; it drops a
   command that is not complete; it leads from Visual to Normal. In
@@ -8827,7 +8852,7 @@ documents is the message in it, the text an action leaves.
 - **How long a message stays.** 60 ms for each character, at least 6 s
   and at most 20 s. The time runs while the window is active and starts
   again when it becomes active. A failure has no time limit, and neither
-  has any message with `appearance.status_bar.keep_messages`. A message
+  has any message with `interface.status_bar.keep_messages`. A message
   that leaves uncovers the notice it stood before, whose own time then
   starts. The next action that succeeds still clears it at once, as
   before.
@@ -8868,7 +8893,7 @@ documents is the message in it, the text an action leaves.
   the log, the tasks, the inbox and the accounts stay.
 - **The tasks' button** shows and hides its view as those of the inbox
   and the log do. A right click on the bar offers to hide it too
-  (`appearance.status_bar.tasks`).
+  (`interface.status_bar.tasks`).
 
 ## Themes and appearance
 
@@ -8881,7 +8906,7 @@ says which of the theme's schemes is drawn; `theme` says which theme
 ([configuration.md](configuration.md)):
 
 ```toml
-[appearance]
+[appearance.colours]
 mode = "system"          # "system" | "light" | "dark"; default "system"
 theme = "kyubi"          # a bundled theme or a folder of <config>/themes
 ```
@@ -8889,7 +8914,7 @@ theme = "kyubi"          # a bundled theme or a folder of <config>/themes
 The default is `system`, so R3 holds with no configuration.
 gpui-component's `Theme` is an app-wide `Global` with
 `ThemeMode::{Light, Dark}` and no system variant (gpui-component 0.11.0
-`src/theme/mod.rs`). `appearance.mode` has max scope `profile`
+`src/theme/mod.rs`). `appearance.colours.mode` has max scope `profile`
 ([D145](architecture.md#decision-records)), and a window applies its own
 profile's. kyubi's own colours are each window's, but the components
 follow the window that applied its mode last, until
@@ -8965,11 +8990,12 @@ window under a light native title bar.
 ### Interface zoom
 
 *Built 2026-12-21* ([D170](architecture.md#decision-records)).
-`appearance.zoom` is a percentage from 50 to 300. The window's text size
-is 16 logical pixels times it, and text, icons, avatars, spacing, rows,
-docks, the frame and the window's own buttons in it are measured in that
-text size, so they grow and shrink together. One-pixel lines stay one
-pixel. The display's own scale factor applies on top, and so does the
+`appearance.size.zoom` is a percentage from 50 to 300. The window's text
+size is 16 logical pixels times it, and text, icons, avatars, spacing,
+rows, docks, the frame and the window's own buttons in it are measured
+in that text size, so they grow and shrink together. One-pixel lines
+stay one pixel. The display's own scale factor applies on top, and so
+does the
 [system's text size](#what-the-system-asks-for).
 
 - `secondary-+` (or `secondary-=`) goes to the next larger of 50, 60,
@@ -8979,7 +9005,7 @@ pixel. The display's own scale factor applies on top, and so does the
 - Scrolling with `secondary` held does the same, a step for each notch
   of the wheel, wherever the pointer is, over an open image too
   (*built 2026-12-23*, [D862](architecture.md#decision-records)).
-  `mouse.wheel_zoom` turns that off.
+  `controls.mouse.wheel_zoom` turns that off.
 - A press changes the zoom where it is set (*built 2027-01-01*,
   [D1311](architecture.md#decision-records)): in the application's
   settings, so that every profile follows, or in the profile that has
@@ -9051,7 +9077,7 @@ bundled theme is used in its place. The file has:
 | `[palette]` | Colours by name, which the schemes may use |
 | `[light]`, `[dark]`, `[light_high_contrast]`, `[dark_high_contrast]` | The tokens below for each scheme, and `identity`, 1 to 24 colours for people, rooms and spaces |
 | `[identity]` | How the identity colours grow into more: `grow`, `lightness_band`, `chroma_band`, `gap`, in OKLab |
-| `[shape]` | `corners`, `panel_corners`, `round_people`, `spacing`, `gaps`, `message_cards`, `message_gaps`, `lines`, `focus_line`, `shadows`, `panel_shadows`, `raised`, `focus_mark`, as the settings `appearance.shape.*` and `appearance.focus_mark` have them |
+| `[shape]` | `corners`, `panel_corners`, `round_people`, `spacing`, `gaps`, `message_cards`, `message_gaps`, `lines`, `focus_line`, `shadows`, `panel_shadows`, `raised`, `focus_mark`, as the settings `appearance.shape.*` and `interface.panels.focus_mark` have them |
 | `[fonts]` | `interface`, `messages` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system; `messages` is `interface`, the interface's own, where it is left out |
 | `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
 | `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `overlays_opacity`, `keep_readable`, `in_high_contrast`, `system_accent`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
@@ -9073,12 +9099,13 @@ palette. An OKLCH colour a screen cannot show loses chroma until it can.
 **Which value wins.** For each token: the user's own colour
 (`appearance.custom.<scheme>.<token>`), then the theme the part is taken
 from (`appearance.from.light_colours` or `.dark_colours`, where set)
-with what that extends, then the chosen theme (`appearance.theme`) with
-what that extends, then Kyubi's own. So the light colours of one theme
-go with the dark ones of another. What a theme gives of shape, fonts and
-icons takes the place of a setting's default, so the user's own setting
-wins over it, and `appearance.from.shape`, `.fonts`, `.icons` and
-`.window` take each from another theme (D886).
+with what that extends, then the chosen theme
+(`appearance.colours.theme`) with what that extends, then Kyubi's own.
+So the light colours of one theme go with the dark ones of another. What
+a theme gives of shape, fonts and icons takes the place of a setting's
+default, so the user's own setting wins over it, and
+`appearance.from.shape`, `.fonts`, `.icons` and `.window` take each from
+another theme (D886).
 
 **A see-through window (D884, D1000, D1008).** `effect` is `solid`,
 `wallpaper` (Mica on Windows 11), `blur`, `glass` (a blur until Kyubi
@@ -9247,7 +9274,7 @@ most of their text below 4.5:1.
 
 | Do this | With |
 |---|---|
-| Choose a theme | "Theme: …" in the palette, or `appearance.theme` in the settings, which lists every theme found |
+| Choose a theme | "Theme: …" in the palette, or `appearance.colours.theme` in the settings, which lists every theme found |
 | Go back to Kyubi's | "Use Kyubi's own theme"; own colours stay |
 | Drop own colours | "Remove your own colours" |
 | Change one and see it at once | "Edit the theme" ([The theme editor](#the-theme-editor)) |
@@ -9262,8 +9289,8 @@ may be in any of R7's three formats.
 ### High contrast
 
 *Built (2026-12-22, [D400 and D401](architecture.md#decision-records)):*
-`appearance.contrast` is `system`, `normal` or `high`. `system`, the
-default, follows the operating system: a contrast theme on Windows,
+`appearance.colours.contrast` is `system`, `normal` or `high`. `system`,
+the default, follows the operating system: a contrast theme on Windows,
 "Increase contrast" on macOS, the settings portal's `contrast` on Linux.
 None of `gpui` 0.3.0, its platform crates, `gpui-component` 1.0.0 and
 `gpui-base` 1.0.0 reads that setting (a search of all of them on
@@ -9271,8 +9298,8 @@ None of `gpui` 0.3.0, its platform crates, `gpui-component` 1.0.0 and
 tells of each change, and elsewhere kyubi asks again when a window
 becomes active or turns light or dark. The settings offer all three, and
 the palette the contrast that is not in use and the system's
-(`appearance::SetContrast`). `appearance.mode` still chooses light or
-dark. Under a high-contrast theme:
+(`appearance::SetContrast`). `appearance.colours.mode` still chooses
+light or dark. Under a high-contrast theme:
 
 - text has 7:1 or more against what it is on, and a control's outline
   4.5:1;
@@ -9318,7 +9345,7 @@ parts:
    account's place in the list: `accounts.marker_color`, its `auto`
    choice by position and the theme tokens `account_1` … `account_8`
    were removed on 2026-12-21.
-3. **The tag**: the account-scope setting `accounts.marker_tag`, a text
+3. **The tag**: the account-scope setting `accounts.names.tag`, a text
    of up to three characters, empty by default. Tabs, room-list entries
    and chips show the tag where one is set and the name otherwise.
 4. **The avatar**, fetched through that account's own HTTP client
@@ -9333,13 +9360,13 @@ or written into a device name
 ([privacy-and-security.md](privacy-and-security.md)).
 
 *As built (M3, 2026-12-01; colour since 2026-12-21, D140):* `kyubi-ui`
-reads `accounts.marker_tag` through the settings store for each
-account's own context, after the account starts and after every settings
-write. A marker is a swatch beside its text, in the account's identity
-colour (`account_marker`) or the muted text colour: the tag or the label
-on the rail and on entries, the label in timeline and composer headers.
-The semantic snapshot's rail carries each account's `tag`; its `colour`,
-a palette place, went with automation protocol 33.
+reads `accounts.names.tag` through the settings store for each account's
+own context, after the account starts and after every settings write. A
+marker is a swatch beside its text, in the account's identity colour
+(`account_marker`) or the muted text colour: the tag or the label on the
+rail and on entries, the label in timeline and composer headers. The
+semantic snapshot's rail carries each account's `tag`; its `colour`, a
+palette place, went with automation protocol 33.
 
 *Built (2026-12-13):* the marker's encryption states. On the rail, in a
 timeline's header and in its composer's header the marker is followed by
@@ -9481,12 +9508,12 @@ a room's dot in the room list follows the same rule (D451), and since
 too, no larger dot (D501), and a room's tab has the marks of its row, by
 the same switch (D505). While the centre is split, the focused group's
 frame, one solid pixel (D141), takes the colour of the room its active
-tab shows, or the accent where it shows none (`appearance.focus_mark`,
-`room` by default; `accent` or a neutral grey instead, D117; or no
-frame, with `dim` or `off`, D493, D414), mixed 40% into the theme's
-`border` (D141). Round avatars, a person's, carry no ring. The semantic
-snapshot lists the switches that are on (`identity_colours`) and
-`focus_mark`.
+tab shows, or the accent where it shows none
+(`interface.panels.focus_mark`, `room` by default; `accent` or a neutral
+grey instead, D117; or no frame, with `dim` or `off`, D493, D414), mixed
+40% into the theme's `border` (D141). Round avatars, a person's, carry
+no ring. The semantic snapshot lists the switches that are on
+(`identity_colours`) and `focus_mark`.
 
 Since 2026-12-23 one switch, `avatars`, stands for every fallback
 avatar, a person's, room's, space's or account's, wherever it is drawn,
@@ -9505,12 +9532,13 @@ and chroma within 0.05 of the anchors' at a colour's hue, 0.04 apart in
 OKLab); `kyubi_core::palette::expand_palette` grows it once per theme
 and switch, to 76 colours in `kyubi-light`, 80 in `kyubi-dark` and 57
 and 64 in the high-contrast light and dark themes, where
-`appearance.expand_palette` is on (the default); off, the anchors are
-the palette. A theme file gives the anchors as `identity` and the bounds
-as `[identity]`. `kyubi_core::identity::identity_colour` picks a seed's
-colour: the nearest point, hue counting most, in a grown palette, and
-the nearest hue in the anchors alone. The core also decides whether an
-element takes its colour (`element_paint`) and the focused group's frame
+`appearance.identity_colours.expand_palette` is on (the default); off,
+the anchors are the palette. A theme file gives the anchors as
+`identity` and the bounds as `[identity]`.
+`kyubi_core::identity::identity_colour` picks a seed's colour: the
+nearest point, hue counting most, in a grown palette, and the nearest
+hue in the anchors alone. The core also decides whether an element takes
+its colour (`element_paint`) and the focused group's frame
 (`focus_frame`), which the shell draws. Own accounts keep their identity
 colour in the account rail; no account is assigned one (D120).
 

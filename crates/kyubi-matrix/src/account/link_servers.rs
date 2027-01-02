@@ -33,7 +33,7 @@ use crate::fault;
 use crate::storage::AcctId;
 
 /// Whether a link may name a server of the user's own.
-const OWN_SERVER: &str = "links.own_server";
+const OWN_SERVER: &str = "privacy.links.own_server";
 
 /// How long a link that is copied waits for the member list.
 const MEMBERS_LIMIT: Duration = Duration::from_secs(20);
@@ -156,7 +156,7 @@ impl LinkServers {
         }
     }
 
-    /// `links.own_server` for `room`; `ask` where it can't be read.
+    /// `privacy.links.own_server` for `room`; `ask` where it can't be read.
     async fn own_server(&self, room: &Room) -> OwnServer {
         let told = self.told();
         let (Some(acct), Some(settings)) = (told.acct, told.settings) else {

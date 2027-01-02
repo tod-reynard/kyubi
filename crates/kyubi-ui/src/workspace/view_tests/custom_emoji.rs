@@ -790,7 +790,7 @@ fn a_sticker_brings_the_view_to_the_end(cx: &mut TestAppContext) {
     assert!(at_tail(&mut w));
 }
 
-/// `composer.confirm_send` asks about a sticker as about a message, in a
+/// `writing.composer.confirm_send` asks about a sticker as about a message, in a
 /// room and in a thread; one sent meanwhile is refused.
 #[gpui::test]
 fn a_sticker_waits_for_its_confirmation(cx: &mut TestAppContext) {
@@ -817,7 +817,7 @@ fn a_sticker_waits_for_its_confirmation(cx: &mut TestAppContext) {
 }
 
 /// In a thread whose root another account's keys decrypted, the user is
-/// asked first, and then `composer.confirm_send` asks.
+/// asked first, and then `writing.composer.confirm_send` asks.
 #[gpui::test]
 fn a_sticker_in_a_thread_asks_for_its_root(cx: &mut TestAppContext) {
     let mut w = Window::with_packs(cx);
@@ -868,11 +868,11 @@ pub(super) fn quick_settings(list: &[&str], most: u8) -> AccountEvent {
     use kyubi_matrix::account::room_settings::RoomSettingValues;
     let values = RoomSettingValues(vec![
         (
-            "timeline.quick_reactions".to_owned(),
+            "messages.reactions.quick".to_owned(),
             Some(serde_json::json!(list)),
         ),
         (
-            "timeline.most_used_reactions".to_owned(),
+            "messages.reactions.most_used".to_owned(),
             Some(serde_json::json!(most)),
         ),
     ]);

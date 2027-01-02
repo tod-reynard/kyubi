@@ -655,6 +655,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             error,
             rows,
             text_edit,
+            folded,
         } => {
             let mut scopes = Node::new("tablist", "scopes");
             for target in targets {
@@ -688,6 +689,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .flag("refused", edit.refused)
                         .attr("notes", edit.notes.to_string()),
                 );
+            }
+            for area in folded {
+                panel = panel.child(Node::new("folded", area.clone()));
             }
             let mut grid = Node::new("grid", "settings");
             for row in rows {

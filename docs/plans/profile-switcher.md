@@ -123,7 +123,7 @@ profiles up:
 | **Quit** | Every active profile stops in the same instant, at every quit | The windows close at once; the process unloads the profiles one at a time in the background, with gaps from the core's schedule, within a bounded total, and then exits (Q414). An OS shutdown or a killed process stops all at once, and nothing can prevent that |
 | **Resume from sleep, network change** (D111) | Every active profile reconnects together | One independent delay per profile within the startup bounds, then each account's own wake delay (SY-1 to SY-10) |
 | **Tor helper restart** | Every `tor` account of every active profile waits on one helper | `gate_open_delay` per account, as today; its bounds must not be turned off by a profile's choice to drop its own delays (see below) |
-| **Cross-verifying two own accounts** | The two accounts query each other | Only within one profile: `accounts.cross_verify` refuses a pair across profiles |
+| **Cross-verifying two own accounts** | The two accounts query each other | Only within one profile: `security.encryption.cross_verify` refuses a pair across profiles |
 | **Settings sync, key pool, broadcast** | Uploads, decryptions or sends for several accounts | Each stays within one profile: the key pool already does (D46), a broadcast reaches the window's profile only (D132), and settings-sync uploads are scheduled per profile |
 | **Moving an account to another profile** | The account's past is already linked to its old profile's accounts | A registry edit, as D37 says; the dialog says that the move does not undo what was seen before |
 
@@ -258,10 +258,10 @@ unless the owner asks for it.
   apart. The default palette has more colours than most users have
   profiles, and the override settles the collisions XEP-0392 warns of.
 - **Names** stay the file-name keys; a profile may carry a display label
-  (`profile.label`, any text) shown in the switcher, so the key's
-  restrictions do not limit what the user reads (Q356).
+  (`general.profile.label`, any text) shown in the switcher, so the
+  key's restrictions do not limit what the user reads (Q356).
 - **Launch** takes, in order: `kyubi --profile <name>`, then
-  `application.start_profile` (`last` by default; a profile's name; or
+  `general.start.profile` (`last` by default; a profile's name; or
   `ask`, which shows the picker before anything connects), then
   `default` (Q412). The last activated profile's name is kept sealed in
   `session/windows.enc` (D32), since a profile's name can say what it is
@@ -303,7 +303,7 @@ label "Profile: work", and an `accessibility_id`
   D73's "every enabled account starts at launch" with "every enabled
   account of the launch profile", and supersedes configuration.md's
   `profile::Switch` paragraph and its `window.default_profile`, which
-  `application.start_profile` replaces.
+  `general.start.profile` replaces.
 - D132 (accepted, landed 2026-12-21 as an exception to D11) no longer
   needs that exception under D134: a broadcast stays within the window's
   profile, and within a profile D134 promises nothing about timing. Its

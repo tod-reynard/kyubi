@@ -689,7 +689,7 @@ pub(crate) fn names() -> Vec<&'static str> {
 }
 
 /// The setting that offers the commands [`silly`] names.
-pub(super) const SILLY_COMMANDS: &str = "composer.silly_commands";
+pub(super) const SILLY_COMMANDS: &str = "writing.composer.silly_commands";
 
 /// Whether `command` is one of those that only put a face behind the
 /// message, which stay away until the user asks for them (D469).

@@ -4,7 +4,7 @@
 //! T0 tests of the gate of a read-only room or account
 //! (`kyubi_matrix::account::read_only`, D350) against matrix-sdk's
 //! `MatrixMockServer`: which commands it refuses, what it answers them,
-//! where it reads `composer.read_only` for each, and what it does when the
+//! where it reads `writing.composer.read_only` for each, and what it does when the
 //! setting cannot be read. What each act may do is the core's `act_check`
 //! (WA-1 to WA-4). `actor_timelines` checks that a started actor asks it.
 //! Every identifier is synthetic.
@@ -110,7 +110,7 @@ async fn rooms() -> Rooms {
     }
 }
 
-/// What the settings route answers for `composer.read_only`: by the room
+/// What the settings route answers for `writing.composer.read_only`: by the room
 /// asked about, `""` for a lookup outside any room.
 type Values = HashMap<&'static str, Value>;
 

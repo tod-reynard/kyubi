@@ -346,7 +346,7 @@ pub open spec fn spec_device(name: Seq<u8>) -> bool {
 }
 
 /// PF-13. A name a new profile never gets: `last` and `ask`, which
-/// `application.start_profile` gives a meaning, `default`, which every kyubi
+/// `general.start.profile` gives a meaning, `default`, which every kyubi
 /// has, `private`, the built-in profile whose settings it would get, and the
 /// device names of Windows.
 pub open spec fn spec_reserved(name: Seq<u8>) -> bool {
@@ -524,7 +524,7 @@ pub enum Wanted {
     Known(ProfileRef),
 }
 
-/// The value of `application.start_profile` (D241).
+/// The value of `general.start.profile` (D241).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Start {
     /// The profile last shown.
@@ -652,7 +652,7 @@ impl View for Profiles {
 /// PF-1. Decides which profile launch activates.
 ///
 /// `flag` is the name given with `--profile`, `start` the value of
-/// `application.start_profile`, `last` the profile last shown as the last
+/// `general.start.profile`, `last` the profile last shown as the last
 /// session recorded it, and `default` the profile `default`.
 ///
 /// The answer is the profile named, and never another in its place: a
