@@ -241,7 +241,7 @@ pub(super) fn paint_map(
         layer(window, |window| frame.rims(window, cx));
         layer(window, |window| frame.people(window, cx));
         layer(window, |window| {
-            frame.each(NodeKind::Room, |node| frame.room(node, window))
+            frame.each(NodeKind::Room, |node| frame.room(node, window));
         });
         layer(window, |window| {
             frame.each(NodeKind::Space, |node| {
