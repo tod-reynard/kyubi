@@ -12668,3 +12668,19 @@ Backfilled on 2026-12-19 (issue 2).
   and `the_controls_of_the_network_map_are_painted_in_order` hold it.
   The walk passed with its own seed and with the seeds 2 to 9.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, the test of the HTTP/2 pings fails on macOS, wrong test
+
+- **Check**: `test` of `ci-macos.yml`, nightly run 53244744252, on
+  master; also run 53242060511, on a branch.
+- **Change under test**: matrix-sdk 0.21 (D1170).
+- **What failed**:
+  `an_idle_connection_is_pinged_and_closed_once_it_is_dead`, with pings
+  at 10, 46.864 and 83.728 seconds in one run and a single one at 45.056
+  in the other.
+- **Cause**: the paused clock of the test ran ahead of the socket. The
+  steps are multiples of 4.096 seconds, where tokio's timers have a
+  boundary, and not times at which anything was sent.
+- **Bug**: B1523.
+- **Follow-up**: the test runs by the real clock.
+- **Model**: Claude Opus 5.6 in Claude Code.
