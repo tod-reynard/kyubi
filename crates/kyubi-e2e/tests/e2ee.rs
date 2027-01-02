@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eyeball_im::Vector;
@@ -48,13 +48,16 @@ use kyubi_matrix::account::identities::{IdentityChange, IdentityNotice};
 use kyubi_matrix::account::identity_reset::{
     Cause, Outcome, ResetMove, ResetReport, ResetStage, Said,
 };
+use kyubi_matrix::account::key_export::{KeyFileCommand, LoadedKeys, SavedKeys};
 use kyubi_matrix::account::links::{LinkCommand, LinkOutcome};
 use kyubi_matrix::account::members::{MembersCommand, Membership};
 use kyubi_matrix::account::moderation::{self, Answer, Batch, ModerationCommand};
 use kyubi_matrix::account::own_users::{EveryAccount, OwnUsers};
 use kyubi_matrix::account::pins::{PinCommand, PinError, PinOutcome};
 use kyubi_matrix::account::read_only::HeldBack;
+use kyubi_matrix::account::removal::KeyLossFacts;
 use kyubi_matrix::account::reporting::{ReportCommand, ReportError, ReportOutcome, Subject};
+use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{
     RoomEntry, RoomKey, RowContent, RowKey, RowPool, SendFailure, SendState, TimelineRow,
 };
@@ -67,6 +70,7 @@ use kyubi_matrix::account::{
 use kyubi_matrix::key_pool::{KeyLookup, KeyPool};
 use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
+use kyubi_settings::Registry;
 use matrix_sdk::encryption::identities::Device;
 use matrix_sdk::encryption::verification::{SasVerification, Verification, VerificationRequest};
 use matrix_sdk::ruma::events::room::member::MembershipState;
@@ -198,6 +202,7 @@ impl Account {
             name,
             How {
                 backup,
+                kept: Some(Kept::default()),
                 ..How::default()
             },
         )
@@ -235,25 +240,24 @@ impl Account {
             threading: kyubi_matrix::account::Threading::Off,
             versions: kyubi_matrix::account::Versions::Discover,
         };
-        let (mut client, session) =
-            login_password(&spec, &user.localpart, &user.password, &|_host| {})
-                .await
-                .expect("kyubi logs in to the harness through its own constructors");
+        let (client, session) = login_password(&spec, &user.localpart, &user.password, &|_host| {})
+            .await
+            .expect("kyubi logs in to the harness through its own constructors");
+        // As the account manager does it: sharing and the key backup need the
+        // store that the client holds.
+        drop(client);
+        let (client, beside) = restore(&spec, session).await.expect("the session restores");
         let mut history = None;
         let mut own_users = None;
         if how.shares_history {
-            // As the account manager does it: sharing needs the store that
-            // the client holds, and the list of the user's own accounts.
-            drop(client);
-            let restored = restore(&spec, session).await.expect("the session restores");
-            client = restored.0;
+            // And the list of the user's own accounts.
             // Of the accounts in this test each kyubi holds its own alone.
             let held = vec![user.user_id.clone()];
             let every = EveryAccount::new(move || {
                 let held = held.clone();
                 async move { Some(held) }
             });
-            history = Some(restored.1.history.with_accounts(every));
+            history = Some(beside.history.with_accounts(every));
             let users = OwnUsers::new();
             users.record(acct, "own", &user.user_id);
             own_users = Some(users.profile("own"));
@@ -273,19 +277,21 @@ impl Account {
             receive_from: how.receive_from,
             backup_download: how.backup,
             send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
-            room_settings: how.confirm_send.map(|value| {
-                settings_route(vec![
+            room_settings: match (how.confirm_send, how.kept) {
+                (Some(value), _) => Some(settings_route(vec![
                     ("writing.composer.confirm_send", json!(value)),
                     ("writing.composer.markdown", json!(true)),
-                ])
-            }),
+                ])),
+                (None, Some(kept)) => Some(kept.route()),
+                (None, None) => None,
+            },
             notify: None,
             facts_timer: None,
             own_users,
             linked: None,
             index: None,
             sharing: history,
-            backup: None,
+            backup: Some(beside.backup),
             indexes: None,
             restart_bounds: None,
             history_times: None,
@@ -717,6 +723,47 @@ struct How {
     confirm_send: Option<&'static str>,
     /// Whether it can share a room's older messages and take them (D1100).
     shares_history: bool,
+    /// The rooms whose keys stay out of the backup, every other room's going;
+    /// none, and without `confirm_send` no setting can be read, so that no key
+    /// goes (D1421).
+    kept: Option<Kept>,
+}
+
+/// The rooms for which `security.encryption.backup_upload` is off.
+#[derive(Clone, Default)]
+struct Kept(Arc<Mutex<Vec<OwnedRoomId>>>);
+
+impl Kept {
+    fn set(&self, rooms: &[&OwnedRoomId]) {
+        *self.0.lock().expect("no holder panics") = rooms.iter().copied().cloned().collect();
+    }
+
+    /// Answers as the settings store would with nothing set but these rooms,
+    /// and no question before a send, which a test would have to answer.
+    fn route(self) -> RoomSettingsLookups {
+        let registry = Registry::collect().expect("the settings are well formed");
+        let defaults = registry.defaults().expect("every default is a value");
+        let (lookups, mut asked) = RoomSettingsLookups::channel();
+        tokio::spawn(async move {
+            while let Some(request) = asked.recv().await {
+                let Some(lookup) = request.into_lookup() else {
+                    continue;
+                };
+                let goes = {
+                    let kept = self.0.lock().expect("no holder panics");
+                    lookup.room_id.is_none_or(|room| !kept.contains(&room))
+                };
+                let value = |key: &String| match key.as_str() {
+                    "security.encryption.backup_upload" => Some(json!(goes)),
+                    "writing.composer.confirm_send" => Some(json!("never")),
+                    key => defaults.get(key).cloned(),
+                };
+                let answer = lookup.keys.iter().map(value).collect();
+                let _answered = lookup.reply.send(answer);
+            }
+        });
+        lookups
+    }
 }
 
 impl How {
@@ -794,7 +841,7 @@ async fn announce_devices(fixture: &Fixture, user: &User) {
 /// The device of `user`'s that is not the peer's own, once the peer knows it.
 async fn other_device(peer: &Peer, user: &User) -> Device {
     let own = peer.client().device_id().expect("a device").to_owned();
-    let other = std::sync::Mutex::new(None);
+    let other = Mutex::new(None);
     peer_until(peer, "the user's other device", async || {
         let devices = peer
             .client()
@@ -1200,7 +1247,7 @@ async fn verify_each_other(
     kyubi
         .flow_command(|done| Command::StartSas { flow, done })
         .await;
-    let peer_sas = std::sync::Mutex::new(None);
+    let peer_sas = Mutex::new(None);
     peer_until(peer, "kyubi's SAS start at the peer", async || {
         let sas = peer
             .client()
@@ -1427,7 +1474,7 @@ async fn a_ready_that_comes_before_its_key_is_read_again() {
     kyubi
         .flow_command(|done| Command::StartSas { flow, done })
         .await;
-    let sas = std::sync::Mutex::new(None);
+    let sas = Mutex::new(None);
     peer_until(&peer, "kyubi's SAS start at the peer", async || {
         let verification = peer
             .client()
@@ -1885,6 +1932,97 @@ async fn a_second_device_recovers_and_reads_old_messages_from_the_backup() {
             bodies.iter().all(|b| a.shows(b))
         })
         .await;
+}
+
+/// `security.encryption.backup_upload` off for one room (D1421): a device that
+/// recovers reads the other room and not this one, while the first device is
+/// gone. Before that, the first device says that it holds keys nothing brings
+/// back. A file with the room's keys does, and then they go to the backup from
+/// the second device, where the setting is on.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_room_left_out_of_the_backup_is_read_from_a_file_alone() {
+    let fixture = fixture();
+    let hs = &fixture.homeserver;
+    let user = new_user(&fixture, "keep").await;
+    let kept = Kept::default();
+    let how = |kept: &Kept| How {
+        kept: Some(kept.clone()),
+        ..How::default()
+    };
+    let mut first = Account::login_with(hs, &user, "keep-1", how(&kept)).await;
+    let (stays, goes) = (
+        format!("stays here {}", fixture.run_id),
+        format!("goes up {}", fixture.run_id),
+    );
+    let (_a, stays_id, stays_room) =
+        room_with_history(&fixture, &mut first, &user, "keep-stays", &[&stays]).await;
+    let _goes = room_with_history(&fixture, &mut first, &user, "keep-goes", &[&goes]).await;
+    kept.set(&[&stays_id]);
+    let key: Result<RecoveryKey, CryptoError> =
+        first.ask(|done| Command::EnableRecovery { done }).await;
+    let key = key.expect("recovery is set up");
+    let facts: KeyLossFacts = first.ask(|done| Command::ReadKeyLoss { done }).await;
+    assert_eq!(
+        (facts.recovery_set_up, facts.only_here),
+        (Some(false), true)
+    );
+
+    let folder = TempRoot(std::env::temp_dir().join(format!("kyubi-keys-{}", random_tag())));
+    let path = folder.0.join("keys.txt");
+    let passphrase = || SecretString::from("a long passphrase".to_owned());
+    let saved: SavedKeys = first
+        .ask(|done| {
+            Command::KeyFile(KeyFileCommand::Save {
+                room: Some(stays_room),
+                passphrase: passphrase(),
+                path: path.clone(),
+                done,
+            })
+        })
+        .await;
+    assert_eq!(saved, Ok(1));
+    // Or it would give the second device the key itself.
+    first.stop().await;
+
+    let mut second = Account::login_with(hs, &user, "keep-2", how(&Kept::default())).await;
+    let recovered: CryptoOutcome = second
+        .ask(|done| Command::Recover {
+            key: SecretString::from(key.expose().to_owned()),
+            done,
+        })
+        .await;
+    recovered.expect("the second device recovers with the key");
+    for name in ["keep-stays", "keep-goes"] {
+        let room = second.room(name).await;
+        second.open(room);
+    }
+    let room = second.room("keep-stays").await;
+    second
+        .until("the other room to decrypt, and this one not", |a| {
+            let rows = a.rows.get(&room);
+            a.shows(&goes)
+                && rows
+                    .is_some_and(|rows| rows.iter().any(|r| r.content == RowContent::Undecryptable))
+        })
+        .await;
+    assert!(!second.shows(&stays));
+
+    let loaded: LoadedKeys = second
+        .ask(|done| {
+            Command::KeyFile(KeyFileCommand::Load {
+                passphrase: passphrase(),
+                path: path.clone(),
+                done,
+            })
+        })
+        .await;
+    assert_eq!(loaded.map(|l| (l.new, l.all)), Ok((1, 1)));
+    second
+        .until("the file's key to open the message", |a| a.shows(&stays))
+        .await;
+    let facts: KeyLossFacts = second.ask(|done| Command::ReadKeyLoss { done }).await;
+    assert_eq!(facts.recovery_set_up, Some(true), "every key is backed up");
 }
 
 /// `security.encryption.backup_download`: a second device recovers while the server
