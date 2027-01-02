@@ -38490,7 +38490,9 @@ pub fn answer_step(room: u64, user: u64, act: Act, own: Own, needs: Needs, perso
             /* MO-24 again */;
 
 pub enum History { World, Shared, Invited, Joined, Other }
-pub enum Edit { Name, Topic, Encrypt, Join(JoinRule), History(History), Listed(bool) }
+pub enum Edit {
+    Name, Topic, Picture, Addresses, Encrypt, Join(JoinRule), History(History), Listed(bool),
+}
 pub struct RoomNow { pub encrypted: bool, pub join: JoinRule, pub history: History, pub listed: bool }
 pub enum EditRefusal { NotInRoom, Level(i64), Unchanged }
 pub enum Warning { CannotUndo, AnyoneJoins, AnyoneReads }

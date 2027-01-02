@@ -713,7 +713,7 @@ async fn decoded_apart(pictures: &Pictures, bytes: Vec<u8>) -> (Vec<u8>, Option<
 /// shows what is sent and not the file it was made from. `None` for what
 /// kyubi does not decode, and for a picture too large to.
 #[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
-fn picture(prepared: &Prepared) -> Option<Arc<PreviewPixels>> {
+pub(super) fn picture(prepared: &Prepared) -> Option<Arc<PreviewPixels>> {
     prepared.dimensions()?;
     let image = kyubi_media::sized::preview(prepared.bytes(), PICTURE_SIDE).ok()?;
     Some(Arc::new(PreviewPixels {
@@ -891,10 +891,11 @@ pub async fn upload(
 const OWN_PICTURE_SIDE: u32 = 1024;
 
 /// How long the upload of such a picture may take.
-const OWN_PICTURE_WAITS: Duration = Duration::from_secs(120);
+pub(super) const OWN_PICTURE_WAITS: Duration = Duration::from_secs(120);
 
-/// Why a picture the account is to be shown with was not uploaded.
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+/// Why a picture that the account or a room is to be shown with was not
+/// uploaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PictureError {
     /// It is no JPEG, PNG, WebP or GIF.
     #[error("that file is not a JPEG, PNG, WebP or GIF picture")]
@@ -910,8 +911,8 @@ pub enum PictureError {
     NotTaken,
 }
 
-/// Cleans a picture the account is to be shown with. Everybody can fetch it
-/// from the homeserver, without a key and for as long as the server keeps
+/// Cleans a picture the account or a room is to be shown with. Everybody can
+/// fetch it from the homeserver, without a key and for as long as the server keeps
 /// it, so it is always cleaned as an attachment is by default, whatever the
 /// settings let a file in a message keep, and nobody is asked about what
 /// stays: it does not go out then.
@@ -947,8 +948,9 @@ pub(super) async fn own_picture(
     .map_err(|_stopped| PictureError::Unreadable)?
 }
 
-/// Uploads a cleaned picture the account is to be shown with, under the
-/// core's permit, and gives its address. It has no name there.
+/// Uploads a cleaned picture that the account or a room is to be shown with,
+/// as `dest` says, under the core's permit, and gives its address. It has no
+/// name there.
 #[expect(
     clippy::disallowed_methods,
     reason = "the one upload of such a picture, under its AttachmentPermit (verification.md §17, AT-7)"
@@ -956,11 +958,12 @@ pub(super) async fn own_picture(
 pub(super) async fn upload_own(
     client: &Client,
     acct: AcctId,
-    item: Prepared,
+    dest: UploadDest,
+    item: &Prepared,
 ) -> Result<OwnedMxcUri, PictureError> {
     let upload = Upload {
         acct: core_acct(acct),
-        dest: UploadDest::ProfileAvatar,
+        dest,
         item: item.item(),
         sniffed: item.sniffed(),
         caption: None,
@@ -968,7 +971,7 @@ pub(super) async fn upload_own(
     };
     let permit = attachment_permit(&upload, item.inventory(), &[], Unstrippable::Refuse)
         .map_err(|_unclean| PictureError::Unclean)?;
-    if permit.item() != item.item() || permit.dest() != UploadDest::ProfileAvatar {
+    if permit.item() != item.item() || permit.dest() != dest {
         return Err(PictureError::NotTaken);
     }
     let mime = item.mime_type().parse();
@@ -978,7 +981,7 @@ pub(super) async fn upload_own(
         .timeout(OWN_PICTURE_WAITS);
     let answer = client
         .media()
-        .upload(&mime, item.into_bytes(), Some(once))
+        .upload(&mime, item.bytes().to_vec(), Some(once))
         .await;
     answer
         .map(|taken| taken.content_uri)

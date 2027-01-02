@@ -14,7 +14,8 @@
 //! The view is a list of lines, one for each thing that can be set, in
 //! sections. `j` and `k` select a line, `h` and `l` choose the previous or
 //! next value, `enter` edits or toggles it, `x` takes an entry off the
-//! server list or keeps a server out, and `u` takes the line's change back.
+//! server list, keeps a server out or takes the picture away, `p` chooses a
+//! picture, and `u` takes the line's change back.
 //! By mouse each value is a control of its own.
 //!
 //! A change waits, marked where it was made, until `manage::Save`
@@ -59,6 +60,7 @@ use kyubi_matrix::account::rows::{RoomKey, may_hold_spoiler};
 
 use super::acting::{ROLES, counted};
 use super::create_join::ENCRYPTED_STATE;
+use super::manage_picture::{PictureChange, value as picture_value};
 use super::people::listed;
 use super::room_commands::SPOILER_TOO_LONG;
 use super::several::Side;
@@ -78,7 +80,7 @@ pub(super) const MANAGE_VIEW: &str = "manage";
 pub mod actions {
     #![expect(
         clippy::unsafe_derive_deserialize,
-        reason = "the unsafe is in the impls gpui's Action derive generates; the argument structs hold integers"
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument structs hold integers and a path"
     )]
 
     gpui::actions!(
@@ -115,7 +117,8 @@ pub mod actions {
             /// matches.
             LetIn,
             /// Take the selected entry off the server list, or put it back;
-            /// keep the selected server out, or let it in again.
+            /// keep the selected server out, or let it in again; take the
+            /// selected picture away.
             TakeOff,
             /// Take the change of the selected line back.
             Revert,
@@ -158,6 +161,19 @@ pub mod actions {
         /// The value's place among the line's, from 0.
         pub value: usize,
     }
+
+    /// Choose a picture for the room or space of the focused Manage view:
+    /// the platform's file dialog asks for it, or `path` names it (how
+    /// `kyubi-ctl` chooses one). It waits there until the changes are saved.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, Default, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[action(namespace = manage)]
+    pub struct SetPicture {
+        /// The file; none asks the platform's file dialog.
+        #[serde(default)]
+        pub path: Option<String>,
+    }
 }
 
 /// Listens to the actions above on the workspace's root.
@@ -199,6 +215,9 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
     .on_action(cx.listener(|this, a: &actions::Choose, w, cx| {
         this.select_line(a.line, cx);
         this.choose_value(a.value, w, cx);
+    }))
+    .on_action(cx.listener(|this, a: &actions::SetPicture, w, cx| {
+        this.set_picture(a.path.clone(), w, cx);
     }))
     .on_action(cx.listener(|this, _: &actions::NextValue, w, cx| {
         this.step_value(Step::Next, w, cx);
@@ -285,6 +304,7 @@ impl Section {
 /// One thing the view sets, a line of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Line {
+    Picture,
     Name,
     Topic,
     Encrypt,
@@ -309,7 +329,9 @@ pub(super) enum Line {
 impl Line {
     pub(super) const fn section(&self) -> Section {
         match self {
-            Self::Name | Self::Topic | Self::Encrypt | Self::EncryptState => Section::Overview,
+            Self::Picture | Self::Name | Self::Topic | Self::Encrypt | Self::EncryptState => {
+                Section::Overview
+            }
             Self::Join | Self::History | Self::Listed => Section::Access,
             Self::Level(_) => Section::Permissions,
             Self::NewEntry | Self::Server(_) | Self::Entry(..) | Self::IpLiterals | Self::Rooms => {
@@ -321,6 +343,7 @@ impl Line {
     /// What an edit of it is.
     pub(super) const fn kind(&self) -> EditKind {
         match self {
+            Self::Picture => EditKind::Picture,
             Self::Name => EditKind::Name,
             Self::Topic => EditKind::Topic,
             Self::Encrypt => EditKind::Encrypt,
@@ -340,6 +363,7 @@ impl Line {
     /// no words for go by their place `at`.
     pub(super) fn id(&self, at: usize) -> String {
         match self {
+            Self::Picture => "picture".to_owned(),
             Self::Name => "name".to_owned(),
             Self::Topic => "topic".to_owned(),
             Self::Encrypt => "encrypt".to_owned(),
@@ -601,6 +625,7 @@ const SHOWN: usize = 60;
 /// The changes that wait to be saved, beside what the fields hold.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Draft {
+    pub(super) picture: Option<PictureChange>,
     pub(super) encrypt: bool,
     /// The name, the topic and the rest of the state, and the messages with
     /// them where they are not encrypted yet.
@@ -720,6 +745,8 @@ pub(super) struct PanelState {
     /// Whether the keys go to the topic's field once the room was read.
     writes_topic: bool,
     pub(super) draft: Draft,
+    /// The picture the account is cleaning, by its number.
+    pub(super) cleaning: Option<u64>,
     /// What was saved and not heard back from the room yet: shown as it was
     /// saved, and no change any more.
     saved: Vec<EditKind>,
@@ -750,7 +777,8 @@ pub(super) struct ManageUi {
     aside: HashMap<(usize, RoomKey), PanelState>,
     /// Counts saves, and never starts again.
     runs: u64,
-    /// Saves whose answers are not all in, for the idle signal.
+    /// Saves whose answers are not all in and pictures being cleaned, for
+    /// the idle signal.
     pending: usize,
 }
 
@@ -827,6 +855,24 @@ impl ManageUi {
             state.saving.take_if(|s| s.stage != Stage::Saving);
             self.aside.insert(state.at, state);
         }
+    }
+
+    /// Panel `panel` has a picture cleaned: its number.
+    pub(super) fn cleans_picture(&mut self, panel: u64) -> Option<u64> {
+        let state = self.panels.get_mut(&panel)?;
+        self.runs += 1;
+        self.pending += 1;
+        state.cleaning = Some(self.runs);
+        state.problems.clear();
+        state.cleaning
+    }
+
+    /// Picture `asked` is cleaned, or could not be: whether panel `panel`
+    /// still wants it for the room `at`.
+    pub(super) fn picture_came(&mut self, panel: u64, at: (usize, RoomKey), asked: u64) -> bool {
+        self.pending = self.pending.saturating_sub(1);
+        let state = self.panels.get_mut(&panel).filter(|state| state.at == at);
+        state.is_some_and(|state| state.cleaning.take_if(|now| *now == asked).is_some())
     }
 
     /// The save that is run `run`, in a panel or set aside.
@@ -922,6 +968,7 @@ const fn setting_name(kind: EditKind) -> &'static str {
     match kind {
         EditKind::Name => "The name",
         EditKind::Topic => "The topic",
+        EditKind::Picture => "The picture",
         EditKind::Encrypt => "Encryption",
         EditKind::EncryptState => "Encryption of the name and topic",
         EditKind::Join => "Who can join",
@@ -966,6 +1013,7 @@ fn answer_text(kind: EditKind, answer: &EditAnswer, admin: &RoomAdmin) -> Option
         EditAnswer::SpoilerTooLong => {
             return Some(format!("{what} is not saved: {SPOILER_TOO_LONG}."));
         }
+        EditAnswer::Picture(why) => return Some(format!("{what} is not saved: {why}.")),
         // Nothing was changed, and what is to be done stands in the room.
         EditAnswer::Failed(Failure::HeldBack(why)) if kind == EditKind::EncryptState => {
             return Some(format!(
@@ -1248,6 +1296,7 @@ impl Workspace {
         let draft = &mut state.draft;
         for kind in state.saved.drain(..) {
             match kind {
+                EditKind::Picture => draft.picture = None,
                 EditKind::Encrypt => draft.encrypt = false,
                 EditKind::EncryptState => {
                     draft.encrypt = false;
@@ -1408,7 +1457,7 @@ impl Workspace {
         }
     }
 
-    fn select_line(&mut self, line: usize, cx: &mut Context<'_, Self>) {
+    pub(super) fn select_line(&mut self, line: usize, cx: &mut Context<'_, Self>) {
         let Some((panel, ..)) = self.managed() else {
             self.refuse("Refused: go to a room's Manage view first", cx);
             return;
@@ -1430,7 +1479,7 @@ impl Workspace {
 
     /// The selected line of the focused Manage view, if this account may
     /// edit it and no save is under way; the status line says otherwise.
-    fn editable_line(&mut self, cx: &mut Context<'_, Self>) -> Option<(u64, Line)> {
+    pub(super) fn editable_line(&mut self, cx: &mut Context<'_, Self>) -> Option<(u64, Line)> {
         let (panel, account, room) = self.managed()?;
         let state = self.manage.panels.get(&panel)?;
         let line = self.manage_lines(panel).get(state.selected)?.clone();
@@ -1451,7 +1500,7 @@ impl Workspace {
 
     /// Changes panel `panel`'s draft, which makes what was saved of that
     /// kind a change again.
-    fn change(
+    pub(super) fn change(
         &mut self,
         panel: u64,
         kind: EditKind,
@@ -1491,6 +1540,7 @@ impl Workspace {
         };
         match line {
             Line::Join | Line::History | Line::Level(_) => self.set_value(panel, &line, value, cx),
+            Line::Picture if value > 0 => self.take_picture_off(panel, cx),
             _ => self.edit_line(window, cx),
         }
     }
@@ -1581,6 +1631,10 @@ impl Workspace {
             return;
         };
         let handle = match &line {
+            Line::Picture => {
+                self.choose_picture(None, window, cx);
+                return;
+            }
             Line::Name => state.name.read(cx).focus_handle(cx),
             Line::Topic => state.topic.read(cx).focus_handle(cx),
             Line::NewEntry => state.entry.read(cx).focus_handle(cx),
@@ -1739,12 +1793,14 @@ impl Workspace {
     }
 
     /// `manage::TakeOff`: takes the selected entry off the list; keeps the
-    /// selected server out, or takes off the entry that names it.
+    /// selected server out, or takes off the entry that names it; takes the
+    /// picture away.
     fn take_off(&mut self, cx: &mut Context<'_, Self>) {
         let Some((panel, line)) = self.editable_line(cx) else {
             return;
         };
         match line {
+            Line::Picture => self.take_picture_off(panel, cx),
             Line::Entry(half, text) => {
                 let off = self
                     .manage
@@ -1772,7 +1828,10 @@ impl Workspace {
                     });
                 }
             }
-            _ => self.refuse("Refused: the selected line is no server and no entry", cx),
+            _ => self.refuse(
+                "Refused: the selected line is no server, no entry and no picture",
+                cx,
+            ),
         }
     }
 
@@ -1810,6 +1869,7 @@ impl Workspace {
             _ => None,
         };
         self.change(panel, line.kind(), cx, |draft, admin| match &line {
+            Line::Picture => draft.picture = None,
             Line::Encrypt => {
                 draft.encrypt = false;
                 draft.encrypt_state &= admin.now.encrypted;
@@ -1888,6 +1948,12 @@ impl Workspace {
         if topic != was_topic.trim() {
             edits.push(RoomEdit::Topic(topic));
         }
+        edits.extend(
+            draft
+                .picture
+                .as_ref()
+                .map(|change| RoomEdit::Picture(change.picture())),
+        );
         if draft.encrypt && !draft.encrypt_state {
             edits.push(RoomEdit::Encrypt);
         }
@@ -1971,6 +2037,14 @@ impl Workspace {
             .is_some_and(|s| s.saving.is_some())
         {
             self.refuse("Refused: the changes are being saved", cx);
+            return;
+        }
+        if self
+            .manage
+            .panel(panel)
+            .is_some_and(|s| s.cleaning.is_some())
+        {
+            self.refuse("Refused: the picture is not ready yet", cx);
             return;
         }
         let changes = self.manage_changes(panel, cx);
@@ -2059,6 +2133,7 @@ impl Workspace {
             return;
         }
         state.draft = Draft::default();
+        state.cleaning = None;
         state.saved.clear();
         state.problems.clear();
         state.numbering = None;
@@ -2310,6 +2385,7 @@ impl Workspace {
             .filter(|_| state.saving.is_none());
         let takes = |line: &Line| match line {
             Line::Entry(..) => true,
+            Line::Picture => admin.picture || state.draft.picture.is_some(),
             Line::Server(at) => self
                 .server_now(panel, *at)
                 .is_some_and(|(_, own, now)| !own && (now.by_name || !now.out)),
@@ -2319,6 +2395,7 @@ impl Workspace {
             save: state.saving.is_none() && self.manage_count(panel, cx) > 0,
             revert: line.is_some_and(|line| self.line_changed(panel, line, cx)),
             take_off: line.is_some_and(takes),
+            picture: state.saving.is_none() && admin.refuses(room, EditKind::Picture).is_none(),
             resend: admin.state_encrypted && state.saving.is_none(),
         }
     }
@@ -2397,6 +2474,7 @@ impl Workspace {
         let draft = &state.draft;
         let on = |on: bool| if on { "on" } else { "off" }.to_owned();
         match line {
+            Line::Picture => picture_value(draft.picture.as_ref(), admin.picture).to_owned(),
             Line::Name => format!("{} chars", state.name.read(cx).value().chars().count()),
             Line::Topic => format!("{} chars", state.topic.read(cx).value().chars().count()),
             Line::NewEntry => format!("{} chars", state.entry.read(cx).value().chars().count()),
@@ -2445,6 +2523,7 @@ impl Workspace {
         }
         let draft = &state.draft;
         match line {
+            Line::Picture => draft.picture.is_some(),
             Line::Name => state
                 .filled
                 .as_ref()
@@ -2487,8 +2566,11 @@ pub(super) struct Offers {
     pub(super) save: bool,
     /// The selected line was changed.
     pub(super) revert: bool,
-    /// The selected line is an entry or a server `TakeOff` works on.
+    /// The selected line is an entry, a server or a picture `TakeOff` works
+    /// on.
     pub(super) take_off: bool,
+    /// The account may give the room a picture.
+    pub(super) picture: bool,
     /// The room has an encrypted name, topic and so on to send again.
     pub(super) resend: bool,
 }
@@ -2630,6 +2712,9 @@ fn histories(admin: &RoomAdmin) -> Vec<History> {
 
 /// Drops the changes that change nothing.
 fn settle(draft: &mut Draft, admin: &RoomAdmin) {
+    draft
+        .picture
+        .take_if(|change| *change == PictureChange::Off && !admin.picture);
     draft.encrypt &= !admin.now.encrypted;
     draft.encrypt_state &= !admin.state_encrypted;
     draft.join = draft.join.filter(|join| *join != admin.now.join);
@@ -2661,7 +2746,7 @@ fn settle(draft: &mut Draft, admin: &RoomAdmin) {
 /// `offered` is whether the account may turn encryption on for the name and
 /// the topic too; where it is on it has its line in any case.
 fn lines(admin: &RoomAdmin, draft: &Draft, part: &str, offered: bool) -> (Vec<Line>, usize) {
-    let mut lines = vec![Line::Name, Line::Topic];
+    let mut lines = vec![Line::Picture, Line::Name, Line::Topic];
     if !admin.space {
         // A space has no messages to encrypt.
         lines.push(Line::Encrypt);
@@ -2844,6 +2929,7 @@ fn new_panel(
         topic_whole: true,
         writes_topic: false,
         draft: Draft::default(),
+        cleaning: None,
         saved: Vec::new(),
         saving: None,
         problems: Vec::new(),

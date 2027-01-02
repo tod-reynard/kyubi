@@ -9643,6 +9643,8 @@ impl fmt::Debug for crate::moderation::Edit {
         match self {
             Self::Name => f.write_str("Name"),
             Self::Topic => f.write_str("Topic"),
+            Self::Picture => f.write_str("Picture"),
+            Self::Addresses => f.write_str("Addresses"),
             Self::Encrypt => f.write_str("Encrypt"),
             Self::Join(rule) => f.debug_tuple("Join").field(rule).finish(),
             Self::History(history) => f.debug_tuple("History").field(history).finish(),

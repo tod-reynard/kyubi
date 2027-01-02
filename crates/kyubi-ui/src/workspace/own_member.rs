@@ -28,7 +28,7 @@ use super::typed_in::TypedIn;
 const LARGEST: u64 = 64 * 1024 * 1024;
 
 /// The file at `path`, if it is one of a picture's size.
-fn read(path: &std::path::Path) -> Option<Vec<u8>> {
+pub(super) fn read(path: &std::path::Path) -> Option<Vec<u8>> {
     let size = std::fs::metadata(path).ok()?.len();
     (size <= LARGEST)
         .then(|| std::fs::read(path).ok())

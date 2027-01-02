@@ -18,6 +18,7 @@
 //! account, with nothing between them; a picture is cleaned and uploaded
 //! before.
 
+use kyubi_core::attachment::UploadDest;
 use kyubi_core::own_member::{Refusal, Step, Wanted, Which, carries, step};
 use matrix_sdk::Client;
 use matrix_sdk::ruma::api::client::profile::get_profile;
@@ -285,7 +286,9 @@ pub async fn change_own(
                 // the room would take one.
                 own.change(Wanted::This("mxc://"), true, &stop).await?;
                 let picture = attachments::own_picture(bytes, pictures).await?;
-                let address = attachments::upload_own(client, acct, picture).await?;
+                let address =
+                    attachments::upload_own(client, acct, UploadDest::ProfileAvatar, &picture)
+                        .await?;
                 own.change(Wanted::This(address.as_str()), false, &stop)
                     .await
             }

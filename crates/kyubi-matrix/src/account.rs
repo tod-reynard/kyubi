@@ -109,6 +109,7 @@ pub mod resend_state;
 pub mod restart;
 pub mod room_admin;
 pub mod room_info;
+pub mod room_picture;
 pub mod room_preview;
 pub mod room_settings;
 pub mod rows;

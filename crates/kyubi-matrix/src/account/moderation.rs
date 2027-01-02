@@ -53,6 +53,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy};
+use super::attachments::PictureError;
 use super::deleting;
 use super::encrypted_state::{self, Inside};
 use super::history_share::ahead::{AheadChoice, AheadNote, AheadNotes};
@@ -63,6 +64,7 @@ use super::reach::{OwnAsked, ReachStep, Reaches};
 use super::read_only::{HeldBack, ReadOnly};
 use super::resend_state::{self, Invited, ResendOutcome};
 use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
+use super::room_picture::{self, NewPicture};
 use super::rows::{Keys, RoomKey, UserKey};
 use super::several_rooms::{self, Again, LineAnswer, Names, RoomRun, SeveralRead};
 use super::state_writes::{Seals, StateError, not_sent, send_plain_state, send_state};
@@ -394,6 +396,14 @@ pub enum ModerationCommand {
     Unfollow {
         /// The room.
         room: RoomKey,
+    },
+    /// Cleans a picture the user chose for a room or a space, and gives it
+    /// as it would be uploaded. Nothing leaves this machine.
+    CleanPicture {
+        /// The file.
+        bytes: Vec<u8>,
+        /// Answered with the picture.
+        done: oneshot::Sender<Result<NewPicture, PictureError>>,
     },
     /// Changes what rooms are set to, one after the other, in the order
     /// given except that a room's permissions go last. With `dry` nothing is
@@ -1715,6 +1725,13 @@ impl Moderation {
                 let stop = stop.at(&self.turns);
                 self.spawn(async move {
                     let _gone = done.send(parts.asked(room, &stop).await);
+                });
+            }
+            ModerationCommand::CleanPicture { bytes, done } => {
+                let (pictures, acct) = (self.pictures.clone(), self.acct);
+                self.spawn(async move {
+                    let cleaned = room_picture::clean(&pictures, acct, bytes).await;
+                    let _gone = done.send(cleaned);
                 });
             }
             ModerationCommand::Edit {

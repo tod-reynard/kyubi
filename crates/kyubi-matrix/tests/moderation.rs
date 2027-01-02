@@ -12,16 +12,20 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kyubi_core::moderation::{Act, ActQuestion, EditRefusal, LevelRefusal, Refusal};
+use kyubi_decoder::Decoder;
 use kyubi_matrix::account::actor::Busy;
+use kyubi_matrix::account::attachments::PictureError;
 use kyubi_matrix::account::moderation::{
     Answer, Batch, Failure, Moderation, ModerationCommand, Pair, Way, run_batch, stopper,
 };
 use kyubi_matrix::account::own_users::OwnUsers;
+use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::reach::{OwnAsked, ReachStep, Reaches};
 use kyubi_matrix::account::read_only::{HeldBack, ReadOnly};
 use kyubi_matrix::account::room_admin::{
     EditAnswer, LevelChange, LevelName, Question, RoomChange, RoomEdit, ServersEdit, run_edits,
 };
+use kyubi_matrix::account::room_picture::{NewPicture, clean};
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomKey, UserKey};
 use kyubi_matrix::account::steer::Turns;
@@ -1173,4 +1177,101 @@ async fn a_name_is_not_sent_in_the_clear_before_a_sync_says_so() {
     let edit = f.edit(RoomEdit::Name("The den".into()), None).await;
     assert_eq!(edit, EditAnswer::Failed(Failure::NotEncrypted));
     assert_eq!(f.held.sent(), []);
+}
+
+/// Cleans `file` as the actor does for a room's picture.
+async fn cleaned(file: Vec<u8>) -> Result<NewPicture, PictureError> {
+    let pictures = Pictures::new(Decoder::in_process_with(|_| None));
+    clean(&pictures, AcctId::new_random(), file).await
+}
+
+/// A small PNG.
+fn png() -> Vec<u8> {
+    let mut file = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([30, 120, 60, 255]))
+        .write_to(&mut file, image::ImageFormat::Png)
+        .expect("a picture");
+    file.into_inner()
+}
+
+/// Has the homeserver answer uploads with `answer`.
+async fn takes_uploads(f: &Fixture, answer: ResponseTemplate) {
+    Mock::given(path_regex(r"^/_matrix/client/v1/media/config$"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "m.upload.size": 1_000_000 })),
+        )
+        .mount(f.server.server())
+        .await;
+    Mock::given(path_regex(r"^/_matrix/media/[^/]+/upload"))
+        .respond_with(answer)
+        .mount(f.server.server())
+        .await;
+}
+
+/// How often something was uploaded.
+async fn uploads(f: &Fixture) -> usize {
+    let requests = f.server.server().received_requests().await;
+    let requests = requests.expect("they are recorded");
+    let uploads = requests
+        .iter()
+        .filter(|r| r.url.path().starts_with("/_matrix/media/"));
+    uploads.count()
+}
+
+/// A room gets a picture, which is uploaded once whatever pause the
+/// homeserver asks for, and loses it again. What the event said of the
+/// picture before goes, and what Kyubi does not know stays.
+#[tokio::test]
+async fn a_room_gets_a_picture_and_loses_it() {
+    let f = fixture_with(|held| {
+        let info = json!({ "w": 1, "h": 1 });
+        let old = json!({ "url": "mxc://a.example/old", "info": info, "org.kept": true });
+        held.set("m.room.avatar", "", old);
+    })
+    .await;
+    let taken = json!({ "content_uri": "mxc://a.example/new" });
+    takes_uploads(&f, ResponseTemplate::new(200).set_body_json(taken)).await;
+    *f.held.pauses.lock().expect("lock") = 1;
+    let picture = cleaned(png()).await.expect("a picture");
+    assert!(picture.shown().is_some(), "it can be looked at before");
+    let edit = f.edit(RoomEdit::Picture(Some(picture)), None).await;
+    assert_eq!(edit, EditAnswer::Done);
+    let new = json!({ "url": "mxc://a.example/new", "org.kept": true });
+    assert_eq!(f.held.sent(), [("m.room.avatar".to_owned(), new)]);
+    assert_eq!(uploads(&f).await, 1);
+
+    let edit = f.edit(RoomEdit::Picture(None), None).await;
+    assert_eq!(edit, EditAnswer::Done);
+    let none = json!({ "org.kept": true });
+    assert_eq!(f.held.sent(), [("m.room.avatar".to_owned(), none)]);
+    assert_eq!(uploads(&f).await, 1);
+}
+
+/// An upload stays on the homeserver. So nothing is uploaded for a room that
+/// takes no picture from this account, and nothing is written where the
+/// homeserver does not take the picture.
+#[tokio::test]
+async fn a_picture_is_uploaded_only_for_a_room_that_takes_it() {
+    let f = fixture_with(|held| {
+        let mut levels = held.get("m.room.power_levels");
+        levels["events"]["m.room.avatar"] = json!(100);
+        held.set("m.room.power_levels", "", levels);
+    })
+    .await;
+    let taken = json!({ "content_uri": "mxc://a.example/new" });
+    takes_uploads(&f, ResponseTemplate::new(200).set_body_json(taken)).await;
+    let picture = cleaned(png()).await.expect("a picture");
+    let edit = f.edit(RoomEdit::Picture(Some(picture)), None).await;
+    assert_eq!(edit, EditAnswer::Refused(EditRefusal::Level(100)));
+    assert_eq!(uploads(&f).await, 0);
+
+    let f = fixture().await;
+    takes_uploads(&f, ResponseTemplate::new(413)).await;
+    let picture = cleaned(png()).await.expect("a picture");
+    let edit = f.edit(RoomEdit::Picture(Some(picture)), None).await;
+    assert_eq!(edit, EditAnswer::Picture(PictureError::NotTaken));
+    assert_eq!(f.held.sent(), []);
+
+    let none = cleaned(b"%PDF-1.7 hello".to_vec()).await;
+    assert_eq!(none.err(), Some(PictureError::NotAPicture));
 }

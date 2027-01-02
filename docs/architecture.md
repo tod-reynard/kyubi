@@ -23123,6 +23123,36 @@ only names and patterns.
 Reason: the moderators of public rooms name this as what they do first
 in a wave, and no Matrix client has it.
 
+### D1264. A room's picture is cleaned when it is chosen and uploaded when it is saved (accepted; the choices listed as proposed are proposed)
+
+2027-01-02. "Manage room" could change everything of a room but its
+picture, for which one had to open another client.
+
+- **The picture is the first line of "Manage room" and "Manage space"**,
+  drawn as it is, with "Choose a picture" and "Take it off". Like every
+  other line it waits until the changes are saved.
+- **What is drawn is what goes out.** The file is cleaned as soon as it
+  is chosen, as the account's own pictures are (D469): without what it
+  says of a place, a camera or a time, at most 1024 pixels a side, and
+  not sent at all where something stays in it. The picture in the page
+  is made of those cleaned bytes.
+- **It is uploaded at the save, and only for a room that takes it.** An
+  upload is there for whoever has its address, and stays. So the room's
+  power levels are read first, and a homeserver that puts the change off
+  gets the same upload, not another one.
+- **The picture itself is never encrypted**, as Matrix has it, also
+  where the room's messages are. The page says so beside a new one. In a
+  room that encrypts its name (D1092), the address of the picture is
+  encrypted with it.
+- **What the event said of the old picture goes** (`info`, its size and
+  type). Kyubi writes no such thing for the new one, since nothing needs
+  it (**proposed**).
+- **A direct chat without a picture of its own** is drawn as its person
+  (D1380), and the page says that it has none.
+
+Reason: every other client has it, and it is the one setting here whose
+preparation leaves something behind on a server.
+
 ### D1300. The mark of a device says who vouches for it, and only a device that somebody vouches for has a green one (accepted; the choices listed as proposed are proposed)
 
 The owner found on 2027-01-01 that the person panel draws a green lock

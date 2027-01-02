@@ -249,6 +249,7 @@ fn heard(answer: &LineAnswer) -> (Told, Item) {
             EditAnswer::SpoilerTooLong => {
                 not(format!("Not changed: {SPOILER_TOO_LONG}"), Item::Refused)
             }
+            EditAnswer::Picture(why) => not(format!("Not changed: {why}"), Item::Failed),
             EditAnswer::Ready
             | EditAnswer::Entry(..)
             | EditAnswer::ShutsOutOwn

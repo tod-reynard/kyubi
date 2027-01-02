@@ -228,6 +228,7 @@ mod log_tip;
 mod log_view;
 mod long_message;
 mod manage;
+mod manage_picture;
 mod manage_view;
 mod media;
 mod media_viewer;
