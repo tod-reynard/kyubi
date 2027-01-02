@@ -309,8 +309,9 @@ impl Page {
     }
 
     /// Takes over what there is to show now. Whether that is something else
-    /// than before.
-    pub(super) fn look(&mut self, window: &mut Window) -> bool {
+    /// than before. Time is the executor's, which stands still in a test.
+    pub(super) fn look(&mut self, window: &mut Window, cx: &App) -> bool {
+        let now = cx.background_executor().now();
         let shown = self.playback.shown();
         let mut news = false;
         if let Some(picture) = shown.picture.and_then(frame) {
@@ -326,7 +327,7 @@ impl Page {
             let _gone = window.drop_image(old);
         }
         if shown.waits && shown.failed.is_none() {
-            self.stands.get_or_insert_with(Instant::now);
+            self.stands.get_or_insert(now);
         } else {
             self.stands = None;
             self.back = None;
@@ -340,7 +341,9 @@ impl Page {
             tenths: shown.position / 100_000,
             plays: shown.plays && !shown.done,
             done: shown.done,
-            loads: self.stands.is_some_and(|from| from.elapsed() >= PATIENCE),
+            loads: self
+                .stands
+                .is_some_and(|from| now.saturating_duration_since(from) >= PATIENCE),
             here: (self.here)() / 100_000,
             lost: shown.lost,
             failed: shown.failed,
@@ -511,7 +514,7 @@ impl MediaViewer {
             return;
         };
         let name = page.name();
-        let news = page.look(window);
+        let news = page.look(window, cx);
         let moves = page.moves();
         let again = moves && !std::mem::replace(&mut page.looking, moves);
         let renamed = page.name() != name;

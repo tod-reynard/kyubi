@@ -606,9 +606,10 @@ fn an_action_not_offered_is_reached_otherwise() {
     assert_eq!(problems, Vec::<String>::new());
 }
 
-/// Actions that a key runs in more places than they work in, where they are
-/// refused.
-const BOUND_WIDER: &[&str] = &["timeline::ToggleMembers"];
+/// Actions that a key runs in more places than the palette offers them in:
+/// the members where they are refused, and the plain copy where it copies
+/// what is selected there, which an open palette takes the keys from.
+const BOUND_WIDER: &[&str] = &["timeline::ToggleMembers", "timeline::CopyPlain"];
 
 /// The media viewer closes as the palette opens, so the palette is never
 /// asked what works in it.
@@ -904,6 +905,7 @@ const REFUSED: &[(&str, &str)] = &[
         "timeline::CopyPermalink",
         "the fixture's actor answers nothing",
     ),
+    ("composer::PastePlain", "the fixture's clipboard is empty"),
     (
         "notifications::Levels.0",
         "the fixture has no report of a room's settings; `quiet_tests` has",

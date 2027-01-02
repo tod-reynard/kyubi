@@ -102,10 +102,8 @@ impl Workspace {
     fn node_sought(&self, sought: Sought) -> Option<NodeRef> {
         let nm = &self.network_map;
         let own = |user: u64| {
-            let of = |(_, snap): &(_, kyubi_matrix::account::network_map::NetworkMapSnapshot)| {
-                snap.own_user_id == user
-            };
-            let (index, _) = nm.snapshots.iter().find(|(_, read)| of(read))?;
+            let mut read = nm.snapshots.iter();
+            let (index, _) = read.find(|(_, (_, told))| told.own_user_id == user)?;
             u64::try_from(*index).ok()
         };
         let fits = |kind: NodeKind, id: u64| match sought {
@@ -133,6 +131,7 @@ impl Workspace {
             self.network_map.wanted = None;
             self.select_network_node(Some(node), true, cx);
             self.network_map.followed = Some(node);
+            self.network_map.fitted_once = true;
             self.follow_network_node();
             self.network_map_acted(cx);
             return;
