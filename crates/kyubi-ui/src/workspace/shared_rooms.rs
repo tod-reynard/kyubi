@@ -28,16 +28,18 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
+    Action, AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement as _,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement, Styled as _, Window, div,
 };
 use kyubi_core::account_state::AccountState;
-use kyubi_core::person::{self, Cause, In, Local, Through};
+use kyubi_core::person::{self, Cause, In, Local, OthersAsk, Through};
 use kyubi_matrix::account::person::{
     Asked, DeviceOf, PersonCommand, PersonDetails, PersonRef, RoleThere, Seen, SeenRoom, Turn,
 };
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::spaces::SpaceRef;
+use kyubi_settings::groups::{OthersAskAboutPeople, People};
+use kyubi_settings::store::Context as SettingsContext;
 
 use super::Workspace;
 use super::acting::role_words;
@@ -48,6 +50,7 @@ use super::switcher::{Destination, How};
 use super::timeline_list::Ask;
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text};
+use crate::settings::SettingsGlobal;
 use crate::theme::{MARK, RADIUS_CONTROL, scaled, spaced};
 
 /// The side of an account's badge, in design pixels.
@@ -59,6 +62,13 @@ const UNNAMED_ROOM: &str = "A room without a name";
 /// What is said where only the view's own account was asked.
 const STRANGER: &str = "This account knew of no room it shares with them when you opened this, so \
                         your other accounts were not asked. Refresh asks them too";
+/// What is said where the profile's setting has the others ask only on a
+/// refresh (D1204).
+const UNASKED: &str = "For your other accounts, this lists the rooms this computer knows of. \
+                       Refresh asks their homeservers too";
+/// The same where the setting has them never ask.
+const NEVER_ASKED: &str =
+    "For your other accounts, this lists the rooms this computer knows of. They ask nothing";
 
 /// A room or a space the person shares with accounts of the profile.
 pub(super) struct Shared {
@@ -362,13 +372,26 @@ impl Workspace {
     /// What the view of `whom` says of the rooms shared with them: that the
     /// other accounts were not asked, or [`Self::shared_note`]. How asking
     /// through the view's own account went comes first.
-    pub(super) fn rooms_note(&self, whom: Whom, details: &PersonDetails) -> Option<String> {
+    pub(super) fn rooms_note(
+        &self,
+        whom: Whom,
+        details: &PersonDetails,
+        cx: &App,
+    ) -> Option<String> {
         let asking = matches!(details.mutual_asked, Asked::Running | Asked::Failed);
         let others = !self.looked_through(whom, details).rooms.is_empty();
-        if !asking && others && self.opened_unmet(whom) {
-            return Some(STRANGER.to_owned());
+        let acts = self.through.acts.get(&whom);
+        let asked = acts.is_some_and(|acts| acts.asked.is_some());
+        if asking || asked || !others {
+            return self.shared_note(whom, details);
         }
-        self.shared_note(whom, details)
+        // By the setting as it is now, which says what "Refresh" would do.
+        match self.others_ask(cx) {
+            OthersAsk::Never => Some(NEVER_ASKED.to_owned()),
+            OthersAsk::OnRefresh => Some(UNASKED.to_owned()),
+            OthersAsk::Always if self.opened_unmet(whom) => Some(STRANGER.to_owned()),
+            OthersAsk::Always => self.shared_note(whom, details),
+        }
     }
 
     /// Puts together again what the accounts share with every followed person.
@@ -454,6 +477,27 @@ impl Workspace {
         self.through.shared.get(&whom)
     }
 
+    /// When the profile's other accounts ask about a person, as its setting
+    /// says now (D1204).
+    fn others_ask(&self, cx: &App) -> OthersAsk {
+        let profile = self.window_profile();
+        let set = cx.try_global::<SettingsGlobal>().map(|settings| {
+            let stack = settings.0.stack(&SettingsContext::Window { profile });
+            stack.and_then(|stack| stack.group::<People>())
+        });
+        let set = match set {
+            None => OthersAskAboutPeople::default(),
+            Some(Ok(people)) => people.other_accounts,
+            // What can't be read may have been "never".
+            Some(Err(_)) => OthersAskAboutPeople::Never,
+        };
+        match set {
+            OthersAskAboutPeople::Never => OthersAsk::Never,
+            OthersAskAboutPeople::OnRefresh => OthersAsk::OnRefresh,
+            OthersAskAboutPeople::Always => OthersAsk::Always,
+        }
+    }
+
     /// The user opened `whom`'s view or refreshed it, or the devices they asked
     /// for have come (`Cause::KeysAsked`): each account looked through now
     /// takes one turn, or for the devices the one the names come through, where
@@ -470,10 +514,15 @@ impl Workspace {
         // Whoever wrote the link can bring the person into a room of the
         // reader's after the click, so what the view opened with stands.
         let late = cause == Cause::KeysAsked && self.opened_unmet(whom);
-        if !person::others_asked(cause, met(details) && !late) {
-            if cause == Cause::Opened {
+        let met = met(details) && !late;
+        let others = self.others_ask(cx);
+        if !person::others_asked(cause, met, others) {
+            // Turns that an earlier act began go on, as far as the setting
+            // lets them: the user asked for those.
+            if cause == Cause::Opened && !met {
                 self.through.acts.entry(whom).or_default().unmet = true;
             }
+            cx.notify();
             return;
         }
         let through = self.looked_through(whom, details);
@@ -527,6 +576,11 @@ impl Workspace {
         // Whatever comes of it, the view says no more that it is waited for.
         self.data_revision += 1;
         cx.notify();
+        // The setting may be another since the user's act. Whether the person
+        // was met was judged then.
+        if !person::others_asked(cause, true, self.others_ask(cx)) {
+            return;
+        }
         let Some(Followed::Read(details)) = self.person.people.get(&whom) else {
             return;
         };

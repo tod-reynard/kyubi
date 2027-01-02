@@ -8,11 +8,12 @@ OS accessibility settings by default (with explicit opt-outs). Written
 on **2026-12-28** from the research in
 [2026-12-28-native-platform-design.md](../research/2026-12-28-native-platform-design.md).
 
-Everything in this document is **proposed**: no code depends on it yet,
-no accepted `D`-record in
-[architecture.md](../architecture.md#decision-records) is amended, and
-its candidate questions wait for promotion to
-[open-questions.md](../open-questions.md). It builds on
+**Being built since 2027-01-01**, in the phases of section 5, with the
+recommended answers of section 6 as defaults that can be changed. Phase
+1 is D1220 and phase 2 is D1221 and D1222 in
+[architecture.md](../architecture.md#decision-records); where they
+differ from this document, they win. The rest is **proposed**, and no
+code depends on it yet. It builds on
 [runtime-theming.md](runtime-theming.md), D880–D889, D1000–D1008, D25,
 D137, D170, D200, D400–D401, and D885.
 
@@ -243,7 +244,7 @@ on_accent = "system(on-highlight, #ffffff)"
 border = "system(text, #000000)"
 ```
 
-3. **User-level override setting (`appearance.system_colours`):**
+3. **User-level override setting (`appearance.colours.system`):**
    Replaces `appearance.window.system_accent` outright (no legacy alias
    needed pre-alpha):
    - `theme` (**default**): resolve `system(...)` keywords as written by
@@ -632,7 +633,7 @@ per D71, audited per D89, checked on Linux/Windows/macOS CI):
 - **Phase 2 — Theme schema, `ColourSpec`, `[platform.*]`, and explicit
   materials.** Extend `Colour` to `ColourSpec` (alpha literals +
   `system(<role>, <fallback>)` + `alpha()`/`mix()`); replace
-  `appearance.window.system_accent` with `appearance.system_colours`;
+  `appearance.window.system_accent` with `appearance.colours.system`;
   add `[platform.<target>]` tables and Verus-verified lookup; replace
   `WindowEffect` with explicit material names (`mica`, `mica-alt`,
   `acrylic`, `vibrancy`, `liquid-glass`, `blur`, `clear`, `solid`) with
