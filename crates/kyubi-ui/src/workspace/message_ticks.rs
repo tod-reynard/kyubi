@@ -479,14 +479,13 @@ impl Workspace {
     }
 
     /// The box in the margin of message `row`, `label`, of timeline panel
-    /// `panel`, beside the line whose middle is `line` below the row's top.
+    /// `panel`, in the middle of the message (D1401).
     pub(super) fn message_tick(
         &self,
         panel: u64,
         row: u64,
         group: gpui::SharedString,
         label: &str,
-        line: f32,
     ) -> AnyElement {
         self.row_tick(RowTick {
             panel: Some(panel),
@@ -499,7 +498,7 @@ impl Workspace {
             draw: Box::new(actions::MarkTo { row }),
             place: TickPlace {
                 width: MESSAGE_MARGIN,
-                line: Some(line),
+                in_sight: true,
             },
         })
     }

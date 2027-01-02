@@ -24,22 +24,29 @@
 //! not open yet asks for when it opens. The row is read when the room is
 //! chosen, not when it was asked for, so that a message deleted meanwhile
 //! is not forwarded. A file is fetched by the account it is shown to, and
-//! sent by the account of the chosen room.
+//! sent by the account of the chosen room, as a new copy. Where the user has
+//! turned that on, an encrypted file goes to encrypted rooms of the same
+//! account as it is instead (D1372): it is not fetched, and its review says
+//! so (`attachment_review.rs`).
+
+use std::sync::Arc;
 
 use gpui::{Context, SharedString, Task, Window};
 use kyubi_core::composer::{Draft, split_draft};
 use kyubi_core::message_edit::{Forwarded, Placed, forwarded_as, place_forward};
 use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::downloads::{NotFetched, ReceivedFile};
+use kyubi_matrix::account::downloads::{FileKey, NotFetched, ReceivedFile};
 use kyubi_matrix::account::mentions::{DraftText, ReadAs};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, RowPool, TimelineRow, may_hold_spoiler,
 };
+use kyubi_matrix::account::same_file::SameFileAsk;
 use tokio::sync::oneshot;
 
 use super::Workspace;
+use super::attachment_review::Same;
 use super::broadcast::ForwardRoom;
 use super::focused_row::MessagePanel;
 use super::media::file_of;
@@ -96,14 +103,16 @@ const GONE: &str = "Refused: the message to forward is gone";
 const CHANGED: &str =
     "Refused: the message was changed meanwhile. Look at it, then forward it again";
 
-/// A file being fetched, to be put into another room's review.
+/// A file on its way into another room's review: its account was asked
+/// whether it may go as it is, or fetches it.
 struct Fetching {
-    /// The index of the account that fetches it.
+    /// The index of that account.
     from: usize,
     /// The rooms it goes to; none for its review's own.
     rooms: Vec<ForwardRoom>,
     /// Its number among the background tasks.
-    listed: u64,
+    /// None while the account is only asked whether it may go as it is.
+    listed: Option<u64>,
     _task: Task<()>,
 }
 
@@ -125,6 +134,13 @@ pub(super) struct Picked {
     pub(super) at: MessagePanel,
     /// In the room's order.
     rows: Vec<RowKey>,
+}
+
+/// The file of a message that is forwarded.
+struct Forwardable {
+    key: FileKey,
+    name: Arc<str>,
+    bytes: Option<u64>,
 }
 
 /// The window's forward.
@@ -540,9 +556,15 @@ impl Workspace {
             }
             Placed::Draft => self.wait_to_forward(from.account, at, rows, window, cx),
             Placed::Review => {
-                if let Some(row) = rows.first() {
-                    self.fetch_to_forward((from, row), at, caption, rooms, window, cx);
-                }
+                let file = rows.first().and_then(file_of).map(|file| Forwardable {
+                    key: file.file,
+                    name: Arc::clone(&file.name),
+                    bytes: file.bytes,
+                });
+                let Some(file) = file else {
+                    return self.say(NOTHING, cx);
+                };
+                self.ask_for_same((from, file), at, caption, rooms, window, cx);
             }
             refused => self.say_not_placed(refused, cx),
         }
@@ -704,22 +726,97 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Has the account of `from` fetch `row`'s file, to be reviewed in `to`
-    /// with `caption`, for `rooms` or, with none, for the review's own.
-    fn fetch_to_forward(
+    /// Asks the account of `from` whether `file` may go to `rooms`, or with
+    /// none to the review's own in `to`, as it is (D1372). If so its review
+    /// opens there at once, with `caption`, and nothing is fetched; else the
+    /// file is fetched for a new copy.
+    fn ask_for_same(
         &mut self,
-        (from, row): (MessagePanel, &TimelineRow),
+        (from, file): (MessagePanel, Forwardable),
         to: MessagePanel,
         caption: Option<String>,
         rooms: Vec<ForwardRoom>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some((file, name, bytes)) =
-            file_of(row).map(|file| (file.file, file.name.to_string(), file.bytes))
-        else {
-            return self.say(NOTHING, cx);
+        let acct = |account: usize| self.accounts.get(account).map(|model| model.handle.acct());
+        let first = (to.account, to.room);
+        let others = rooms.iter().map(|room| (room.account, room.room));
+        let all = std::iter::once(first).chain(others.filter(|room| *room != first));
+        let asked: Option<Vec<_>> = all.map(|(at, room)| Some((acct(at)?, room))).collect();
+        let (done, answer) = oneshot::channel();
+        let key = file.key;
+        let handle = self
+            .accounts
+            .get(from.account)
+            .filter(|model| !model.removed)
+            .map(|model| Arc::clone(&model.handle));
+        let sent = asked.zip(handle).filter(|(asked, handle)| {
+            let ask = SameFileAsk {
+                file: key,
+                from: from.room,
+                to: asked.clone(),
+                done,
+            };
+            handle.command(Command::SameFile(ask)).is_ok()
+        });
+        let Some((_, handle)) = sent else {
+            return self.say("Refused: the account is not connected", cx);
         };
+        let task = cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await.ok().flatten();
+            let item = answer.as_ref().map(|review| review.file.item());
+            let opened = this.in_place(cx, |this, window, cx| {
+                // The task this runs in: it is over when this returns.
+                let done = this.forwards.fetching.take();
+                let rooms = done.map_or_else(Vec::new, |asked| asked.rooms);
+                let Some(review) = answer else {
+                    this.fetch_to_forward((from, file), to, caption, rooms, window, cx);
+                    return true;
+                };
+                if !this.may_review(caption.is_some(), to, cx) {
+                    return false;
+                }
+                let same = Same {
+                    review,
+                    file: key,
+                    from: from.room,
+                    fetching: None,
+                };
+                this.open_same_review(to.panel, same, window, cx);
+                this.finish_review(to.panel, caption, rooms, window, cx);
+                true
+            });
+            if !opened.unwrap_or(false)
+                && let Some(item) = item
+            {
+                let _sent = handle.command(Command::DiscardAttachment { item });
+            }
+        });
+        self.fetch_no_more(cx);
+        self.forwards.fetching = Some(Fetching {
+            from: from.account,
+            rooms,
+            listed: None,
+            _task: task,
+        });
+        // Another room must not take the panel's place before the answer is
+        // there.
+        self.keep_used(to.panel, cx);
+    }
+
+    /// Has the account of `from` fetch `file`, to be reviewed in `to` with
+    /// `caption`, for `rooms` or, with none, for the review's own.
+    fn fetch_to_forward(
+        &mut self,
+        (from, file): (MessagePanel, Forwardable),
+        to: MessagePanel,
+        caption: Option<String>,
+        rooms: Vec<ForwardRoom>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Forwardable { key, name, bytes } = file;
         let (done, answer) = oneshot::channel();
         let room = from.room;
         let asked = self
@@ -727,7 +824,11 @@ impl Workspace {
             .get(from.account)
             .filter(|model| !model.removed)
             .is_some_and(|model| {
-                let fetch = Command::FetchFile { file, room, done };
+                let fetch = Command::FetchFile {
+                    file: key,
+                    room,
+                    done,
+                };
                 model.handle.command(fetch).is_ok()
             });
         if !asked {
@@ -739,12 +840,9 @@ impl Workspace {
                 this.fetched_to_forward(to, caption, answer, window, cx);
             });
         });
-        // One that is fetched already is given up for it.
-        if let Some(before) = self.forwards.fetching.as_ref().map(|f| f.listed) {
-            self.end_task(before, cx);
-        }
+        self.fetch_no_more(cx);
         let what = What::Save {
-            name,
+            name: name.to_string(),
             bytes,
             forward: true,
         };
@@ -752,7 +850,7 @@ impl Workspace {
         self.forwards.fetching = Some(Fetching {
             from: from.account,
             rooms,
-            listed,
+            listed: Some(listed),
             _task: task,
         });
         // Another room must not take the panel's place before the file is
@@ -761,11 +859,18 @@ impl Workspace {
         self.say("Fetching the file to forward", cx);
     }
 
+    /// Gives up a file that is fetched, for another that takes its place.
+    fn fetch_no_more(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(before) = self.forwards.fetching.as_ref().and_then(|f| f.listed) {
+            self.end_task(before, cx);
+        }
+    }
+
     /// Fetches the file of background task `listed` no more.
     pub(super) fn give_up_forward(&mut self, listed: u64, cx: &mut Context<'_, Self>) {
         self.forwards
             .fetching
-            .take_if(|fetching| fetching.listed == listed);
+            .take_if(|fetching| fetching.listed == Some(listed));
         self.task_heard(listed, 0, Item::NotSent, None, cx);
         self.say("The file is no longer being fetched", cx);
     }
@@ -782,13 +887,13 @@ impl Workspace {
     ) {
         // The task this runs in: it is over when this returns.
         let done = self.forwards.fetching.take();
-        if let Some(done) = &done {
+        if let Some(listed) = done.as_ref().and_then(|done| done.listed) {
             let (item, why) = match &answer {
                 Ok(Ok(_file)) => (Item::Done, None),
                 Ok(Err(why)) => (Item::Failed, Some(why.to_string())),
                 Err(_stopped) => (Item::Failed, None),
             };
-            self.task_heard(done.listed, 0, item, why, cx);
+            self.task_heard(listed, 0, item, why, cx);
         }
         let rooms = done.map_or_else(Vec::new, |fetched| fetched.rooms);
         let failed = |why: &dyn std::fmt::Display| {
@@ -799,31 +904,55 @@ impl Workspace {
             Ok(Err(why)) => return self.say(failed(&why), cx),
             Err(_stopped) => return self.say(failed(&"the account is not connected"), cx),
         };
-        if !self.still_at(to) {
-            return self.say(failed(&"its room is no longer open"), cx);
-        }
-        if self.only_reads(to, cx) {
+        if !self.may_review(caption.is_some(), to, cx) {
             return;
-        }
-        let what = Forwarded::File {
-            caption: caption.is_some(),
-        };
-        match self.place(what, to) {
-            Placed::Review => {}
-            refused => return self.say_not_placed(refused, cx),
         }
         let (bytes, name) = match file.into_parts() {
             Ok(parts) => parts,
             Err(why) => return self.say(failed(&why), cx),
         };
         self.open_review(to.panel, bytes, name, window, cx);
-        let review = self.review_dialogs.dialogs.get_mut(&to.panel);
+        self.finish_review(to.panel, caption, rooms, window, cx);
+    }
+
+    /// Whether a forwarded file can be reviewed in `to` now, with a caption or
+    /// without, or says why not: that panel is still there, sends, and has no
+    /// other review open.
+    fn may_review(&mut self, caption: bool, to: MessagePanel, cx: &mut Context<'_, Self>) -> bool {
+        if !self.still_at(to) {
+            let why = "The file was not forwarded: its room is no longer open";
+            self.say(StatusLine::failed(why), cx);
+            return false;
+        }
+        if self.only_reads(to, cx) {
+            return false;
+        }
+        match self.place(Forwarded::File { caption }, to) {
+            Placed::Review => true,
+            refused => {
+                self.say_not_placed(refused, cx);
+                false
+            }
+        }
+    }
+
+    /// Gives the review just opened in `panel` the rooms and the caption of
+    /// the message that is forwarded.
+    fn finish_review(
+        &mut self,
+        panel: u64,
+        caption: Option<String>,
+        rooms: Vec<ForwardRoom>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let review = self.review_dialogs.dialogs.get_mut(&panel);
         if let Some(review) = review {
             review.rooms = rooms;
             review.forwarded = true;
         }
         if let Some(caption) = caption
-            && let Some(review) = self.review_dialogs.dialogs.get(&to.panel)
+            && let Some(review) = self.review_dialogs.dialogs.get(&panel)
         {
             review.caption.clone().update(cx, |field, cx| {
                 let end = caption.len();

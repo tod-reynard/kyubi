@@ -149,9 +149,8 @@ fn add_rooms(account: &Told, rooms: &mut Vec<RoomObs>, room_meta: &mut HashMap<u
         meta.is_direct |= room.is_direct;
         meta.encrypted |= room.encrypted;
         meta.seen_by_accounts.insert(account.index);
-        if room.members_synced {
-            meta.members_synced_by.insert(account.index);
-        }
+        meta.lists.insert(account.index, room.coverage);
+        meta.members = meta.members.max(room.members);
         meta.keys.insert(account.index, room.room_key);
 
         let (msgs_in_window, observed_span_days) = if account.same_window {

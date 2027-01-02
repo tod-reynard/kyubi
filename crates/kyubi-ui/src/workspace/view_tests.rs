@@ -2038,6 +2038,7 @@ mod watched;
 /// The 2D profile network map (`view_tests/network_map.rs`, D1070).
 mod network_map;
 mod network_map_controls;
+mod network_members;
 /// The privacy dashboard (`view_tests/privacy.rs`, D590 to D593).
 mod privacy;
 

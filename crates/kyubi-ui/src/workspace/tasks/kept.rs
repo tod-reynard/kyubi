@@ -75,8 +75,10 @@ pub(super) struct Keeping {
 
 impl Task {
     fn is_kept(&self) -> bool {
-        // What is unread is still unread at the next start (D1082).
-        !matches!(self.what, What::Read) && kept(self.what.kind(), self.steps.len(), self.phase())
+        // What is unread is still unread at the next start (D1082), and a
+        // list that is not there can be asked for again (D1270).
+        !matches!(self.what, What::Read | What::Members)
+            && kept(self.what.kind(), self.steps.len(), self.phase())
     }
 
     /// The step that is read back at `at`, which the account has not answered
@@ -305,7 +307,7 @@ impl Workspace {
             | What::Images(_)
             | What::Watched(_)
             | What::Waits(_)
-            | What::NetworkMembers
+            | What::Members
             | What::Fetch(_)
             // The send queue keeps it.
             | What::Upload(_)

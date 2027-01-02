@@ -385,7 +385,11 @@ impl Rest {
                 self.kept().await;
                 "whole"
             }
-            Loading::Altered => "altered",
+            Loading::Altered => {
+                let uri = uri(&self.request.source);
+                self.loader.keys.note_altered(uri, true);
+                "altered"
+            }
             Loading::TooLarge => "too_large",
             Loading::Lost | Loading::Coming => "lost",
         }

@@ -139,9 +139,10 @@ Each lands by itself.
        D1361 (`account/downloads.rs`). Left: a file that is saved, a
        room's images and a message to several rooms get `run_job`, so
        that the end of their code ends them.
-6. [ ] The fetching of member lists, once the work on it has landed.
-       That of old messages takes its turns in the line, behind the rest
-       (2027-01-02, `Turns::behind`).
+6. [x] The fetching of member lists and of old messages. The first is a
+       job (2027-01-02, D1270: `workspace/network_map/members.rs`), and
+       the second takes its turns in the line, behind the rest
+       (`Turns::behind`).
 7. [x] What is awaited and turns out to be slow: messages, a search
        further back and a join (2027-01-02: `account/waits.rs`,
        `tasks/waits.rs`, D1367).

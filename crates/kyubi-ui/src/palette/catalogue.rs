@@ -748,6 +748,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         NETWORK_MAP,
         IN_NETWORK_MAP,
+        "network_map::FetchSelectedMembers",
+        "Fetch the member list of the selected room",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
         "network_map::CancelSyncMembers",
         "Cancel fetching room member lists",
     ),
@@ -899,6 +905,12 @@ pub(crate) const ROWS: &[Row] = &[
     each(APP, ANYWHERE, "verification::Open", verify),
     each(APP, ANYWHERE, "account::OpenSettings", account_settings),
     one(APP, ANYWHERE, "workspace::OpenLog", "Open the log"),
+    one(
+        APP,
+        ANYWHERE,
+        "log::OpenReports",
+        "Show the reports of freezes and crashes",
+    ),
     one(
         APP,
         ANYWHERE,

@@ -11,10 +11,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_core::attachment::NameMode;
 use kyubi_core::layout::{OpenKind, PanelId};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, SendError};
-use kyubi_matrix::account::downloads::{FileKey, NotFetched, ReceivedFile};
+use kyubi_matrix::account::downloads::{FileKey, NotFetched, ReceivedFile, SentFile};
 use kyubi_matrix::account::drafts::{Draft, DraftCommand, DraftPlace, Drafts};
 use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
@@ -23,10 +24,13 @@ use kyubi_matrix::account::rows::{
     FileKind, Membership, RoomKey, RowContent, RowFile, RowKey, RowPool, Shield, TimelineRow,
     UserKey,
 };
+use kyubi_matrix::account::same_file::{Said, SameFile, SameFileAsk, SameReview};
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
+use matrix_sdk::ruma::events::room::message::FileInfo;
 use tokio::sync::oneshot;
 
+use super::super::attachment_review::ReviewSnap;
 use super::super::context_menu_tests::{drawn, pick, right_click};
 use super::super::read_only::REFUSED;
 use super::super::send_as::PendingSend;
@@ -47,6 +51,13 @@ type Done<T, E> = oneshot::Sender<Result<T, E>>;
 #[derive(Default)]
 struct Asked {
     files: Vec<Fetch>,
+    /// What it was asked about files that may go as they are, where it does
+    /// not say no at once.
+    weighs: bool,
+    same: Vec<SameFileAsk>,
+    /// The items it was to forget, and the one it was to send last.
+    discarded: Vec<u64>,
+    item: Option<(u64, Option<String>)>,
     /// The sizes of the files it was to prepare, with their names and room.
     prepared: Vec<(RoomKey, usize, String)>,
     /// Whether it holds back what its store has for the drafts, and who
@@ -90,7 +101,13 @@ impl AccountHandle for Recording {
             Command::Drafts(DraftCommand::Load { done }) if asked.holds_drafts => {
                 asked.drafts = Some(done);
             }
-            Command::SendReply { .. } | Command::SendAttachment { .. } => asked.sends += 1,
+            Command::SameFile(ask) if asked.weighs => asked.same.push(ask),
+            Command::DiscardAttachment { item } => asked.discarded.push(item),
+            Command::SendAttachment { send, .. } => {
+                asked.sends += 1;
+                asked.item = Some((send.item, send.caption));
+            }
+            Command::SendReply { .. } => asked.sends += 1,
             _ => {}
         }
         Ok(())
@@ -296,6 +313,27 @@ impl Two<'_> {
         self.settle();
     }
 
+    /// Answers the last question whether a file may go as it is with yes, and
+    /// gives the number of the file under review.
+    fn may_go(&mut self, account: usize) -> u64 {
+        let ask = self.log(account, |a| a.same.pop()).expect("it was asked");
+        let acct = self
+            .workspace
+            .read_with(self.cx, |ws, _| ws.accounts[account].handle.acct());
+        let review = same(acct, "notes.txt");
+        let item = review.file.item();
+        ask.done.send(Some(review)).expect("somebody waits for it");
+        self.settle();
+        item
+    }
+
+    /// The focused panel's review.
+    fn review(&mut self) -> Option<ReviewSnap> {
+        let panel = self.focused().raw();
+        let ws = &self.workspace;
+        ws.read_with(self.cx, |ws, cx| ws.review_snap(panel, cx))
+    }
+
     /// The caption field's text of the focused panel's review.
     fn caption(&mut self) -> Option<String> {
         let panel = self.focused().raw();
@@ -359,6 +397,36 @@ pub(super) fn file(key: u64, name: &str, caption: Option<&str>, html: Option<&st
         });
     }
     row
+}
+
+/// What an account answers where its file may go as it is.
+pub(super) fn same(acct: AcctId, name: &str) -> SameReview {
+    let sealed = serde_json::json!({ "file": {
+        "url": "mxc://hs.test/a",
+        "v": "v2",
+        "key": {
+            "kty": "oct", "alg": "A256CTR", "ext": true, "key_ops": ["decrypt", "encrypt"],
+            "k": "qcHVMSgYg-71CauWBezXI5qkaRb0LuIy-Wx5kIaHMIA",
+        },
+        "iv": "X85+XgHN+HEAAAAAAAAAAA",
+        "hashes": { "sha256": "5qG4fFnbbVdlAB1Q72JDKwCagV6Dbkx9uds4rSak37c" },
+    } });
+    let mut info = FileInfo::new();
+    info.mimetype = Some("text/plain".to_owned());
+    let file = SentFile {
+        source: serde_json::from_value(sealed).expect("an encrypted file"),
+        name: name.to_owned(),
+        bytes: Some(3),
+        pending: false,
+        own: false,
+        picture: false,
+        said: Some(Said::File(info)),
+    };
+    SameReview {
+        file: SameFile::new(acct, RoomKey(1), Arc::new(file)).expect("a media message"),
+        filename_mode: NameMode::Hash,
+        drawn: None,
+    }
 }
 
 fn received() -> ReceivedFile {
@@ -1055,4 +1123,135 @@ fn a_read_only_room_takes_no_forward(cx: &mut TestAppContext) {
     }
     assert_eq!(two.log(0, |a| a.files.len()), 0);
     assert_eq!((two.sends(), two.draft()), (0, String::new()));
+}
+
+/// Where the account says that the file may go as it is, its review opens
+/// without fetching it, says so, and sends that file. Its hash is no name it
+/// can have, since nobody has its bytes, and no other room is offered, which
+/// was not asked about.
+#[gpui::test]
+fn a_file_that_may_go_as_it_is_is_not_fetched(cx: &mut TestAppContext) {
+    let mut two = two(cx, vec![file(5, "notes.txt", Some("for you"), None)]);
+    two.log(0, |a| a.weighs = true);
+    two.forward("lake");
+    assert_eq!(two.room(), Some((0, 2)));
+    let acct = two.log(0, |a| {
+        let ask = &a.same[0];
+        assert_eq!((ask.file, ask.from), (FileKey(5), RoomKey(1)));
+        assert_eq!(ask.to.len(), 1);
+        assert_eq!(ask.to[0].1, RoomKey(2));
+        ask.to[0].0
+    });
+    let own = two
+        .workspace
+        .read_with(two.cx, |ws, _| ws.accounts[0].handle.acct());
+    assert_eq!(acct, own);
+    assert_eq!(two.review(), None, "the account has not answered");
+
+    let item = two.may_go(0);
+    let review = two.review().expect("the review is open");
+    assert_eq!((review.stage, review.naming), ("same", "neutral"));
+    assert_eq!(review.name.as_deref(), Some("file.txt"));
+    assert_eq!(two.caption().as_deref(), Some("for you"));
+    let fetched = two.log(0, |a| (a.files.len(), a.prepared.len()));
+    assert_eq!(fetched, (0, 0));
+    two.keys("alt-3");
+    assert_eq!(two.review().expect("open").naming, "neutral");
+    two.keys("alt-4");
+    assert_eq!(two.review().expect("open").naming, "original");
+
+    two.keys("secondary-shift-enter");
+    assert!(two.status().starts_with("Refused"), "{}", two.status());
+    assert_eq!(two.sends(), 0);
+    two.cx.simulate_input("!");
+    two.settle();
+    two.keys("enter");
+    let sent = two.log(0, |a| a.item.clone());
+    assert_eq!(sent, Some((item, Some("for you!".to_owned()))));
+}
+
+/// The button, or its key, makes a new copy of it instead: the file is
+/// fetched and looked through in the same dialog, which keeps the caption and
+/// forgets the received file. One that cannot be fetched changes nothing.
+#[gpui::test]
+fn a_new_copy_can_be_made_instead(cx: &mut TestAppContext) {
+    let mut two = two(cx, vec![file(5, "notes.txt", Some("for you"), None)]);
+    two.log(0, |a| a.weighs = true);
+    two.forward("lake");
+    let item = two.may_go(0);
+    two.keys("alt-m");
+    assert_eq!(two.review().expect("open").stage, "fetching");
+    two.keys("alt-m");
+    two.keys("enter");
+    assert_eq!(two.sends(), 0, "not while it is fetched");
+    assert_eq!(two.log(0, |a| a.files.len()), 1);
+    two.answer(0, Err(NotFetched::Failed));
+    assert!(two.status().contains("No new copy"), "{}", two.status());
+    assert_eq!(two.review().expect("open").stage, "same");
+
+    super::click(two.cx, ".attachment.copy");
+    two.answer(0, Ok(received()));
+    // This account answers no step that prepares a file.
+    assert_eq!(two.review().expect("open").stage, "failed");
+    let prepared = two.log(0, |a| a.prepared.clone());
+    assert_eq!(prepared, [(RoomKey(2), 3, "notes.txt".to_owned())]);
+    assert_eq!(two.log(0, |a| a.discarded.clone()), [item]);
+    assert_eq!(two.caption().as_deref(), Some("for you"));
+    two.keys("alt-m");
+    assert!(
+        two.status().contains("new copy already"),
+        "{}",
+        two.status()
+    );
+}
+
+/// Nothing else that the dialog can do loses the file, which is not there yet
+/// to be processed, and one that turns out to be altered is not sent as it is
+/// either.
+#[gpui::test]
+fn an_altered_file_is_not_sent_as_it_is(cx: &mut TestAppContext) {
+    let mut two = two(cx, vec![file(5, "notes.txt", None, None)]);
+    two.log(0, |a| a.weighs = true);
+    two.forward("lake");
+    let item = two.may_go(0);
+    for stage in ["same", "fetching"] {
+        for key in ["alt-q", "alt-c", "alt-i", "alt-p", "alt-3", "alt-n"] {
+            two.keys(key);
+            assert_eq!(two.review().expect("open").stage, stage, "{key}");
+        }
+        two.keys("alt-q");
+        assert!(two.status().contains("new copy first"), "{}", two.status());
+        assert_eq!(two.log(0, |a| a.prepared.len()), 0);
+        assert!(two.log(0, |a| a.discarded.is_empty()));
+        two.keys("alt-m");
+    }
+    two.answer(0, Err(NotFetched::Altered));
+    assert_eq!(two.review().expect("open").stage, "failed");
+    assert_eq!(two.log(0, |a| a.discarded.clone()), [item]);
+    two.keys("enter");
+    two.keys("alt-m");
+    assert_eq!(two.sends(), 0);
+    assert_eq!(two.log(0, |a| a.files.len()), 0, "nor asked for again");
+}
+
+/// The account forgets a file that is kept for a review which does not open
+/// any more, and one whose review is closed, also while it is fetched.
+#[gpui::test]
+fn a_file_without_a_review_is_forgotten(cx: &mut TestAppContext) {
+    let mut two = two(cx, vec![file(5, "notes.txt", None, None)]);
+    two.log(0, |a| a.weighs = true);
+    two.forward("lake");
+    two.cx.dispatch_action(crate::actions::Close);
+    two.settle();
+    let unopened = two.may_go(0);
+    assert!(two.status().contains("no longer open"), "{}", two.status());
+    back(&mut two, 5);
+    two.forward("lake");
+    let closed = two.may_go(0);
+    two.keys("alt-m");
+    two.keys("escape");
+    assert_eq!(two.review(), None);
+    assert_eq!(two.log(0, |a| a.discarded.clone()), [unopened, closed]);
+    let waits = two.log(0, |a| a.files.pop()).expect("it was asked for").2;
+    assert!(waits.is_closed(), "nobody waits for the file");
 }

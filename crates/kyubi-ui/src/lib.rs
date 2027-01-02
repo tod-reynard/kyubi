@@ -81,6 +81,7 @@ pub mod platform;
 mod profiles_tests;
 #[cfg(test)]
 mod reading_tests;
+pub mod reports;
 #[cfg(test)]
 mod rich_text_tests;
 mod scroll;
