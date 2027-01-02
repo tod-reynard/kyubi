@@ -2457,6 +2457,24 @@ pub enum LeaveUnasked {
     Tor,
 }
 
+/// Whether a link may name a homeserver of the user's own (D1320). Variants
+/// are listed from the safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum OwnServerInLinks {
+    /// Never. Where nobody else's server is in the room, the link names none
+    /// and opens only for those who are in the room already.
+    Never,
+    /// Only where the room's own address is on it, or where no other server is
+    /// in the room and you agree.
+    #[default]
+    Ask,
+    /// Like any other server.
+    Allow,
+}
+
 /// One browser of `general.links.browsers`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(inline)]
@@ -2475,6 +2493,19 @@ pub struct LinkBrowser {
 /// A browser is offered unless its entry says otherwise.
 fn shown() -> bool {
     true
+}
+
+/// What a link you copy or write says of you.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "privacy.links")]
+pub struct SharedLinks {
+    /// # Your homeserver in links
+    /// A link to a message names servers that others can join the room
+    /// through, and a homeserver of yours among them can tell who you are.
+    /// Kyubi takes the servers of the room's address and of its other
+    /// members. Choose what it does with yours.
+    #[setting(safe = "variants", tags = ["privacy"], keywords = ["permalink", "copy", "via", "matrix.to", "homeserver", "server", "leak", "share"])]
+    pub own_server: OwnServerInLinks,
 }
 
 /// Which browser opens a link in a message.

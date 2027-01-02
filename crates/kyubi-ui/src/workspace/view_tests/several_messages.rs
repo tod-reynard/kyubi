@@ -17,7 +17,7 @@ use gpui::{Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
 use kyubi_feature_api::host::HostRequest;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
 use kyubi_matrix::account::downloads::{FileKey, NotFetched, ReceivedFile};
-use kyubi_matrix::account::links::LinkCommand;
+use kyubi_matrix::account::links::{LinkCommand, Permalink, Through};
 use kyubi_matrix::account::message_acts::MessagesAct;
 use kyubi_matrix::account::moderation::{Failure, ModerationCommand, Stop};
 use kyubi_matrix::account::pins::{PinChange, PinCommand};
@@ -535,7 +535,10 @@ fn several_are_pinned_linked_and_forwarded(cx: &mut TestAppContext) {
             panic!("only links are asked for");
         };
         asked.push(row.0);
-        let _sent = done.send(Ok(format!("https://example.org/{}", row.0)));
+        let _sent = done.send(Ok(Permalink {
+            link: format!("https://example.org/{}", row.0),
+            through: Through::Servers,
+        }));
     }
     assert_eq!(asked, [3, 2, 1]);
     w.settle();
@@ -551,6 +554,43 @@ fn several_are_pinned_linked_and_forwarded(cx: &mut TestAppContext) {
             .map(|palette| palette.read(cx).listing())
     });
     assert!(listing == Some(Listing::Forward));
+}
+
+/// Where one of several links names the user's own server alone, nothing is
+/// copied before the yes, whichever it is: the room's members can become known
+/// between two answers (D1320).
+#[gpui::test]
+fn several_links_ask_where_one_of_them_has_to(cx: &mut TestAppContext) {
+    for own in [1, 3] {
+        let mut w = Shown::new(cx, vec![text(1), text(2), text(3)]);
+        let before = gpui::ClipboardItem::new_string("before".to_owned());
+        w.cx.write_to_clipboard(before);
+        w.keys("secondary-a");
+        let at = w.beside(1);
+        right_click(w.cx, at);
+        pick(w.cx, "link");
+        w.settle();
+        let links = std::mem::take(&mut lock(&w.asked).links);
+        for link in links {
+            let LinkCommand::Permalink { row, done, .. } = link else {
+                panic!("only links are asked for");
+            };
+            let _sent = done.send(Ok(Permalink {
+                link: format!("https://example.org/{}", row.0),
+                through: if row.0 == own {
+                    Through::OwnOnly
+                } else {
+                    Through::Servers
+                },
+            }));
+        }
+        w.settle();
+        let all = "https://example.org/1\nhttps://example.org/2\nhttps://example.org/3";
+        assert_eq!(w.clipboard().as_deref(), Some("before"), "{own}");
+        w.cx.dispatch_action(super::super::link_opener::actions::Confirm);
+        w.settle();
+        assert_eq!(w.clipboard().as_deref(), Some(all), "{own}");
+    }
 }
 
 /// A reaction goes to the messages that lack it, and is taken back once all

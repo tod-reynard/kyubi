@@ -4249,6 +4249,15 @@ What M6 built is under Done. What is left of the rules in
       surviving mutant. Done when each planned mutant is killed by Verus
       or explained.
 
+- [ ] **The test of which servers a link names** (component 221, VS-1 to
+      VS-8), by neither Verus role (D77), since 2027-01-01. Outcome: a
+      property test in `kyubi-matrix` over random rooms, written from
+      [D1320](docs/architecture.md#decision-records) and the prose of
+      [§221](docs/verification.md#221-which-servers-a-link-names). Done
+      when it passes and a few wrong bodies of `choose` each fail it.
+      The mutants planned in the ledger entry wait for the next
+      independent pass (D84).
+
 ## Testing and automation
 
 - [ ] Two account tests that fail on a busy machine. *Problem:* seen on

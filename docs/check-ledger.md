@@ -11788,6 +11788,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: it expects the name, in this entry's commit.
 - **Model**: Claude Opus 5.6 in a Claude cloud thread.
 
+### 2027-01-01, a thread's latest reply taken by value, slip
+
+- **Check**: `cargo clippy` of the workspace, run by another agent on
+  the commit of a landing that held this change.
+- **Change under test**: a thread's latest reply as a quote's line
+  (D1250).
+- **What failed**: `clippy::needless_pass_by_value` on the argument of
+  `Quotes::latest_reply`.
+- **Cause**: the author had run clippy by hand before the landing and
+  read its exit code, which is 0 with warnings unless
+  `CARGO_BUILD_WARNINGS` is `deny`, as `just` and CI set it.
+- **Bug**: none.
+- **Follow-up**: the type is `Copy`, as it only borrows.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, a core method that returns its own type, slip
 
 - **Check**: clippy of `kyubi-core` in `just check`.

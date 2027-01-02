@@ -116,6 +116,7 @@ pub const RENAMED: &[(&str, &str)] = &[
     ("links.browsers", "general.links.browsers"),
     ("links.leave_unasked", "general.links.leave_unasked"),
     ("links.open_with", "general.links.open_with"),
+    ("links.own_server", "privacy.links.own_server"),
     ("links.system.kyubi", "general.outside_links.kyubi"),
     ("links.system.matrix", "general.outside_links.matrix"),
     ("log.filter", "advanced.logs.filter"),

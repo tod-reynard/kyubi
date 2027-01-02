@@ -434,6 +434,8 @@ pub mod levels;
 
 pub mod link_browser;
 
+pub mod link_servers;
+
 pub mod log_badge;
 
 pub mod link_command;

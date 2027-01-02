@@ -2315,6 +2315,11 @@ pub async fn start_prepared(
         previewed,
     } = table;
     links.look_up_with(acct, options.room_settings.clone());
+    keys.link_servers().tell(
+        acct,
+        options.room_settings.clone(),
+        options.own_users.clone(),
+    );
     if let Some(own) = client.user_id() {
         keys.set_own(own);
     }
@@ -4192,7 +4197,8 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let result = space_edits::edit(&actor.client, &space, &child, edit).await;
+                let result =
+                    space_edits::edit(&actor.client, &actor.keys, &space, &child, edit).await;
                 let _answered = done.send(result);
             }
             Command::Polls(command) => {
@@ -4508,6 +4514,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 done,
             }) => {
                 actor.join_listed(href, reason, stop, done);
+            }
+            Command::Links(LinkCommand::Permalink { room, row, done }) => {
+                actor.permalink(room, row, done);
             }
             Command::Links(command) => {
                 let _busy = actor.busy.raise();
@@ -5292,6 +5301,31 @@ impl Actor {
                 let of = (&client, &keys, &read_only);
                 let joined = links::join_told(of, &href, why, &stop, joins.as_ref());
                 let _gone = done.send(joined.await);
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`LinkCommand::Permalink`], on a task of its own, since the homeserver
+    /// may have to be asked who is in the room (D1320).
+    fn permalink(
+        &mut self,
+        room: RoomKey,
+        row: RowKey,
+        done: oneshot::Sender<links::PermalinkOutcome>,
+    ) {
+        let client = self.client.clone();
+        let keys = self.keys.clone();
+        let live = self
+            .timelines
+            .get(&room)
+            .map(|open| (Arc::clone(&open.timeline), open.generation));
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                links::permalink_told(&client, &keys, live, (room, row), done).await;
                 drop(busy);
             }
             .in_current_span(),

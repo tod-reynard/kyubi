@@ -131,6 +131,7 @@ pub const AREAS: &[Area] = &[
             section("activity", "Receipts and typing"),
             section("media", "Loading media and avatars"),
             section("tooltips", "Tooltips of links"),
+            section("links", "Links you share"),
             section("attachments", "What attachments give away"),
             section("screen_capture", "Screen capture"),
             section("clipboard", "Clipboard"),

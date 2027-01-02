@@ -195,6 +195,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [192. Which account keeps a shared room](#192-which-account-keeps-a-shared-room)
   - [195. The settings outline](#195-the-settings-outline)
   - [201. What the system says of looks](#201-what-the-system-says-of-looks)
+  - [221. Which servers a link names](#221-which-servers-a-link-names)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -375,6 +376,7 @@ attempt, successful or not, is recorded in
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
 | 195 | The settings outline | `kyubi-core::settings_outline` | OU-1 to OU-7 | In the settings editor's list of sections each area with a section listed has one heading, right before the first of them, folded or not; its sections are in the list, in their order, exactly where it is not folded or a search is on, and a section that is all of its area, as Labs, always and without a heading; the section in view is marked, or its area's heading where it is not in the list; one press turns one area's fold over and no other's, and the key for all folds every area listed, or unfolds them where none is open ([D1192](architecture.md#decision-records)); specified and frozen 2027-01-01, proved 2027-01-02, the run inside the crate pending |
 | 201 | What the system says of looks | `kyubi-core::system_looks` | OW-1 to OW-9 | A setting that follows the system holds exactly where the system says yes, and one that is on or off decides alone; less transparency that was asked for in Kyubi is not got round by an effect of the user's own, and nor by a picture, and refused it is as if the system allowed it; the zoom times the system's text size stays from 50 to 300 percent; the first font of a list that is installed is taken; of a theme's `[platform.*]` tables exactly those for this desktop count, the narrower one first; a colour of the system's is taken as it is, only where there is one, the setting allows it and it fits high contrast, and else the theme's fallback; and a mix lies between its two colours ([D1220, D1221](architecture.md#decision-records)); specified and proved 2027-01-01 |
+| 221 | Which servers a link names | `kyubi-core::link_servers` | VS-1 to VS-10 | A link names at most three servers that can let somebody in: those of the room's addresses first, then that of its most powerful member and those with the most; one of the user's own only where the room's address is on it, where the user allows it, or alone and after a question; and where it names another, nothing about the user's own changes it ([D1320](architecture.md#decision-records)) |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -740,6 +742,7 @@ existing one:
 | What an account may do to a person in a room, why not, and whether it asks first; whether somebody who asked to join is still let in | [115. Moderation](#115-moderation), MO-1 to MO-10 and MO-24 | [D470](architecture.md#decision-records), [D473](architecture.md#decision-records), [D1080](architecture.md#decision-records) |
 | How far back a deletion of many messages reads a room, which events it deletes, in which order, and when it has read enough; whether one message of the list is deleted, asked about first or left | [176. Deleting many messages](#176-deleting-many-messages) | [D467, D468](architecture.md#decision-records) |
 | Whether the account's own name or picture in one room is written, as what, and which fields of its member event go along | [182. The account's own name and picture in one room](#182-the-accounts-own-name-and-picture-in-one-room) | [D469](architecture.md#decision-records) |
+| Which servers a link to a room or a message names, whether the user is asked first, and whether the member list is read for it | [221. Which servers a link names](#221-which-servers-a-link-names) | [D1320](architecture.md#decision-records) |
 | Which nodes, directed canonical/listed space edges, dual scores, people caps, canonical hulls, keyboard steps and multi-account room-open decisions the active profile's network map shows | [183. The profile network map](#183-the-profile-network-map) | [D1070](architecture.md#decision-records), [plans/network-map.md](plans/network-map.md) |
 | When the network map reads an account again, and when it builds its graph again | [211. One run at a time](#211-one-run-at-a-time) | [D1274](architecture.md#decision-records) |
 | Whether an edit of a room's settings or permissions may be sent, and what it asks first | [115. Moderation](#115-moderation), MO-11 to MO-15 and MO-22 | [D471](architecture.md#decision-records) |
@@ -57731,6 +57734,115 @@ seen.
 **Not proved**: what the system was asked, and that the shell asks again
 when the answer changes.
 
+### 221. Which servers a link names
+
+**Purpose.** A link to a room or to a message of a room without an
+address has to name servers that whoever follows it can join through.
+Which ones is a choice over plain data, and a wrong one tells strangers
+where the user has an account
+([D1320](architecture.md#decision-records)), so under D15 the core makes
+it: `kyubi-core::link_servers`.
+
+**Status.** Specified and proved with its first bodies on 2027-01-01,
+with no assumption. It decides what is said of the user to others, so it
+is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
+
+*Sketch:*
+
+```rust
+pub enum OwnServer { Never, Ask, Allow }
+pub enum Whose { Others, User, Asked }
+pub struct Server { address: Option<u32>, power: i64, people: u32, whose: Whose, open: bool }
+pub struct Choice { servers: Vec<usize>, asks: bool, unsure: bool }
+pub fn choose(servers: &[Server], complete: bool, own: OwnServer) -> Choice;
+pub fn by_address(whose: Whose, own: OwnServer) -> bool;
+pub fn in_message(choice: Choice, another: bool) -> Vec<usize>;
+```
+
+**What the shell supplies.**
+
+- One entry for each server that is on an address of the room or has a
+  joined member whom the client knows, in the order of their names, so
+  that equal ones come out the same everywhere. `address` counts the
+  main address as 0 and the others after it.
+- `power` is the highest level of these members, the most there is for a
+  creator of a room of version 12. `people` counts them. The account
+  that is asked is always counted, since it is in the room.
+- `whose` goes by the accounts of every profile whose user ID Kyubi
+  could read.
+- `open` is that the room's `m.room.server_acl` lets the server in and
+  that its name is no IP address.
+- `complete` is that the client has the whole member list. For `unsure`
+  the shell reads it and asks once more; if it can't be read, the answer
+  it has stands.
+- `own` is `privacy.links.own_server` for the room, and `Ask` where that
+  can't be read.
+- A link that is copied waits for the user's yes where `asks` is set; of
+  several that are copied at once, where it is set for one. A link in a
+  message goes through `in_message`, with `another` for a message to
+  several rooms.
+- For a room's entry in a space `own` is always `Ask`, and the entry
+  does not wait for a yes.
+
+**Properties** (**proposed**):
+
+- VS-1. At most three servers, none twice. Second statement: the literal
+  clauses of `choose`.
+- VS-2. Each can let somebody in, as far as is known: the room does not
+  shut it out, it has a name, and a member is on it. While the member
+  list is not known, the room's addresses are taken at their word.
+  Second statements: the literal clause, and `lemma_vs3_examples`.
+- VS-3. A server of the user's own is named only under `allow`; or under
+  `ask` where an address of the room is on it, or alone and after a
+  question. Where the link names another server too, it says nothing of
+  the user's own: it stays the same whatever becomes of the members
+  there. Second statements: the literal clause, and
+  `lemma_vs3_own_servers_change_nothing`.
+- VS-4. The best come first, and none that is left out is better: the
+  servers of the room's addresses in their order, then that of the most
+  powerful member from level 50, then by the number of members. The most
+  powerful is looked for among all servers the link may name; where an
+  address names theirs, the others go by their members alone. There is
+  one answer (`lemma_vs4_one_answer`). Second statement:
+  `lemma_vs3_examples`.
+- VS-5. Where nothing else is left, and the setting is `ask`, the link
+  names the server of the account that is asked, and no other of the
+  user's. Second statement: `lemma_vs3_examples`.
+- VS-6. The user is asked exactly where the setting is `ask` and the
+  link names nothing but servers of the user's own. Second statement:
+  the literal clause.
+- VS-7. The member list is wanted exactly where it is not known and the
+  link names a server on which nobody is known, or nothing but the
+  user's own servers was found; under `allow`, where nothing was. Second
+  statement: the literal clause.
+- VS-8. Totality. The functions have no precondition and never panic.
+- VS-9. `by_address`: a link in a message may name a room by its main
+  address, but for one on a server of the user's own under `never`.
+  Second statement: the four literal clauses.
+- VS-10. `in_message`: a link in a message names the servers of the
+  choice. Where the user would have had to agree, and an account may
+  send the message that isn't the one that was asked, it names none.
+  Second statement: the three literal clauses.
+
+VS-9 and VS-10 came on 2027-01-01 from the review of the shell, which
+had decided both by itself, and wrongly.
+
+**Readings chosen**, where D1320 is silent:
+
+1. **The question comes also where an address is on the user's server**
+   and no other server is there. The link is then the one that everybody
+   would make, but the user is to see that it names theirs.
+2. **Under `never` an address on the user's server is left out** too.
+3. **Three addresses on three servers** leave no place for the server of
+   the most powerful member.
+
+**Not proved.** Everything under *What the shell supplies*. And what
+somebody can conclude who knows both the rule and the room: a server
+with most of its members that a link leaves out may be the sender's.
+
+**Cost.** At most four passes over the servers.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -58002,6 +58114,7 @@ island lands.
 | How a sum is spelled | `kyubi-ui` | Built 2026-12-26 in `tests/core/sums.rs`, by the session that built the two commands and neither Verus role ([D77](architecture.md#decision-records)), from D464, D465 and the prose of section 164: a reader over a list of tokens, not of bytes, against `spelled` and `asked` for every text of three pieces out of 41 (numbers, units, brackets, operators, `%`, quotation marks, spaces, letters outside ASCII, `in`, `to`, `as`, `per`, `fl` and `oz`), with and without spaces between, and for random texts of up to thirteen; every prefix of each text for `asked`; numbers of three groups by the length of each; every offset at the start of a character; and any bytes at all. Sums of section 164 go through `fend-core` itself, with the edits written in, in the tests of `workspace/sums.rs` |
 | Deleting many messages | `kyubi-matrix` | Built 2026-12-26 (`tests/sweep_properties.rs`), by the session that built `/delete`, which holds neither Verus role ([D77](architecture.md#decision-records)). Of 27 wrong bodies of `sweep`, at least two for each of its functions, each failed a test. It checks, from D467, D468 and the prose of section 176. `span_ms` over every text of up to five characters out of the five units, a few digits, a space, a sign and a capital, and over random longer ones, against a reader written with `char::to_digit` and a table of units; `range` over every combination of the three flags with good and bad values; random rooms of messages, edits, reactions and settings by several people, with times around the span, some dated back, read with a random `--last` and without, against a plain filter over the list that takes the first ones; a run of 199, 200 and 201 old events, broken by one in the span; an edit dated before the span, of a message in it and of one that is not; `listed` over random finds, with edits before and behind their messages, of nothing, of each other and of what was left, against a filter and a stable sort; and `delete_step` over all 32 combinations of its flags, each without an agreement and with one to lists of one place less, as many and one more, against a table |
 | The account's own name and picture in one room | `kyubi-matrix` | Built 2026-12-26 (`tests/own_member_properties.rs`, and `tests/own_member.rs` for what is sent), by the session that built the two commands, which holds neither Verus role ([D77](architecture.md#decision-records)). Of 10 wrong bodies of `own_member` each failed a test. It checks, from D469 and the prose of section 182. `step` over every membership and none, built through a `match` with no wildcard, times the field missing, empty, equal and other, times a text that is empty, blank, equal, other and equal but for case or a space at the end, and the account's own value missing, empty, blank, equal and other; `carries` over the fields that the Matrix specification has for `m.room.member` and some that it does not have; and against the mock homeserver the content that is sent: of an event with every field, for either command, and nothing sent for an account that is invited, left or banned |
+| Which servers a link names | `kyubi-matrix` | Owed since 2027-01-01, by neither Verus role (D77): random rooms with addresses, members, an ACL and own accounts, and the link's servers told from D1320 and the prose of VS-1 to VS-7. What the shell supplies is tested in `tests/permalink.rs` |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
 | The move of the data folder | `kyubi` | Built 2026-12-23 by the shell's implementer, by neither Verus role ([D77](architecture.md#decision-records)), from D792 and the prose of DM-1 to DM-7 and DM-9, without reading the bodies of the specification functions: `data_move/tests.rs`. `next_step` over all 125 inputs, the list checked by a `match` with no wildcard arm, against a table written by hand; with real folders, a move on one volume and one made to go through ASIDE, each stopped before or in the middle of every change, twice in a row, after which a start finds every file as it was; an older version's new OLD; a move that fails because OLD is in use, after which OLD is used and the next start moves it; a copy that fails; a NEW that is not ASIDE's copy; and a key file, a sealed file and an encrypted database that open after the move |
 | Smooth scrolling | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of smooth scrolling"), by neither Verus role ([D77](architecture.md#decision-records)), from D1040 and D1041 without reading the specification functions |
