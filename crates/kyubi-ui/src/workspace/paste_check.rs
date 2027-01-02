@@ -18,12 +18,15 @@
 //! One question waits a window, in the panel the paste was made in: another
 //! paste that asks takes its place.
 
-use gpui::{AnyElement, App, Context, FocusHandle, Window};
+use gpui::{AnyElement, App, Context, FocusHandle, Focusable as _, Window};
 use gpui_base::input;
 use kyubi_core::layout::PanelId;
+use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::vim;
 use kyubi_matrix::account::room_settings::LookupFor;
 
+use super::button_form::ButtonForm;
+use super::poll_dialog::PollDraft;
 use super::questions::Answer;
 use super::{PanelKind, Workspace};
 use crate::accounts::{Reader, Text, paste};
@@ -32,6 +35,9 @@ use crate::paste_check::{self, Asked, Origin, PASTE_CHECK};
 /// What the status line says when the clipboard changed under the question.
 const CHANGED: &str = "Refused: the clipboard has changed since the question";
 
+/// What it says when the field the paste was made in has gone.
+const GONE: &str = "Refused: the field you were pasting into is closed";
+
 /// The paste that waits for the user.
 struct Ask {
     /// The panel it was made in, and what the panel showed.
@@ -39,10 +45,34 @@ struct Ask {
     kind: PanelKind,
     /// The copy it is of.
     asked: Asked,
-    /// The field it was made in.
+    /// The field it was made in, and whether that is in the panel's member
+    /// sidebar.
     field: Option<FocusHandle>,
     /// What puts the text, where Vim's keys do and not the field.
     command: Option<vim::Command>,
+    sidebar: bool,
+}
+
+/// Whether the field a question came from can take the keys again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Back {
+    Drawn,
+    /// It is there, and drawn again with the next frame.
+    NextFrame,
+    Gone,
+}
+
+/// Pastes in `field` once a frame has drawn it again, since an action goes
+/// only to what the last frame drew: at the start of the frame after. Does
+/// nothing if the keys have gone elsewhere by then.
+fn paste_once_drawn(field: Option<FocusHandle>, window: &Window) {
+    window.on_next_frame(move |window, _| {
+        window.on_next_frame(move |window, cx| {
+            if field.is_some_and(|field| field.is_focused(window)) {
+                window.dispatch_action(Box::new(input::Paste), cx);
+            }
+        });
+    });
 }
 
 /// The window's one question.
@@ -70,22 +100,91 @@ impl Workspace {
             .and_then(|account| self.origin(account))
     }
 
-    /// A field of `panel` is about to copy or cut. The field writes the
-    /// clipboard itself, so what it holds once the action is over is noted,
-    /// unless nothing was selected and it holds what it did, or the window's
-    /// text selection was copied instead, whose note says whose it is.
-    pub(super) fn field_copies(&self, panel: PanelId, cx: &mut Context<'_, Self>) {
+    /// A field of `panel` is about to copy, or to `cut`. The field writes the
+    /// clipboard itself, so what it holds once the action is over is noted.
+    /// Where it holds what it held before, a field may have taken the action
+    /// and written nothing (a cut with nothing selected, a masked field), so
+    /// the text is noted again only if it is what a field had selected
+    /// ([`Self::field_gives`]). The window's text selection, copied instead, has
+    /// a note of its own that says whose it is.
+    pub(super) fn field_copies(
+        &self,
+        panel: PanelId,
+        cut: bool,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let (before, noted) = (held(cx), paste_check::noted(cx));
         let from = self.panel_account(panel).and_then(|a| self.origin(a));
+        let again = before
+            .as_ref()
+            .is_some_and(|text| self.field_gives(panel, text, cut, window, cx));
         // Runs once the field has handled the action.
         cx.defer(move |cx| {
             if paste_check::noted(cx) != noted {
                 return;
             }
-            if let Some(text) = held(cx).filter(|text| before.as_ref() != Some(text)) {
+            if let Some(text) = held(cx).filter(|text| again || before.as_ref() != Some(text)) {
                 paste_check::note(&text, from.as_ref(), cx);
             }
         });
+    }
+
+    /// Whether the field of `panel` that has the focus gives `text` to a copy
+    /// or a `cut`: it is what is selected there, and neither masked nor, for a
+    /// cut, only to be read. It knows the fields whose text is written to be
+    /// sent, those of the Manage view among them, and the one a message's text
+    /// is read in, and not the filters.
+    fn field_gives(
+        &self,
+        panel: PanelId,
+        text: &str,
+        cut: bool,
+        window: &Window,
+        cx: &App,
+    ) -> bool {
+        macro_rules! gives {
+            ($field:expr) => {{
+                let field = $field.read(cx);
+                field.focus_handle(cx).is_focused(window)
+                    && field.is_copyable()
+                    && *field.selected_value() == *text
+            }};
+        }
+        let p = panel.raw();
+        let acting = self.acting.question(p);
+        let poll = self.poll_dialogs.dialogs.get(&p);
+        let form = self.buttons.forms.get(&p);
+        let knock = self.knocking.question(p);
+        let (report, invite) = (self.reason_input(p), self.invite_input(p));
+        let why = self.invite_reason(p);
+        let manage = self.manage.panel(p);
+        let lines = [
+            acting.map(|asked| &asked.reason),
+            acting.map(|asked| &asked.level),
+            knock.map(|asked| &asked.reason),
+            self.shown_reason(panel),
+            report.as_ref(),
+            invite.as_ref(),
+            why.as_ref(),
+            manage.map(|state| &state.name),
+            manage.map(|state| &state.entry),
+            manage.map(|state| &state.number),
+        ];
+        let review = self.review_dialogs.dialogs.get(&p);
+        let thread = self.thread_composer(panel);
+        let areas = [
+            self.composers.get(&p),
+            thread.as_ref(),
+            review.map(|review| &review.caption),
+            manage.map(|state| &state.topic),
+            self.text_dialogs.field(p).filter(|_| !cut),
+        ];
+        let rows = poll.into_iter().flat_map(PollDraft::inputs);
+        let values = form.into_iter().flat_map(ButtonForm::inputs);
+        let lines = lines.into_iter().flatten().chain(rows).chain(values);
+        lines.into_iter().any(|field| gives!(field))
+            || areas.into_iter().flatten().any(|field| gives!(field))
     }
 
     /// A field of `panel` is about to paste: asks first where the core says
@@ -133,11 +232,15 @@ impl Workspace {
             asked,
             field: window.focused(cx),
             command,
+            sidebar: self.active_sidebar(panel.raw()).is_some(),
         });
         self.status = None;
         self.data_revision += 1;
-        // The question takes the keys: focus leaves the field for the panel.
-        self.sync_focus(window, cx);
+        // The question takes the keys: focus leaves the field for the panel
+        // itself, also from the member sidebar and the emoji picker.
+        self.activate_sidebar(panel.raw(), false);
+        let own = self.handle_for(panel, cx);
+        window.focus(&own, cx);
         cx.notify();
         true
     }
@@ -171,12 +274,43 @@ impl Workspace {
         self.pastes.0.take()
     }
 
+    /// Gives the field `ask` came from its focus back. [`Back::Gone`] when it
+    /// went meanwhile, such as with the dialog it was in: the keys then go
+    /// where the panel's rule puts them. A member sidebar without the keys is
+    /// not drawn in a narrow panel (RB-1), so its field counts as there while
+    /// the panel holds the list.
+    fn back_to_field(
+        &mut self,
+        ask: &Ask,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Back {
+        self.activate_sidebar(ask.panel, ask.sidebar);
+        let members = ask.sidebar && self.active_list(ask.panel) == Some(SidebarList::Members);
+        let filter = self.member_filter(ask.panel).filter(|_| members);
+        let filter = filter.map(|filter| filter.read(cx).focus_handle(cx));
+        let back = match &ask.field {
+            Some(field) if field.is_rendered(window) => Back::Drawn,
+            Some(field) if filter.as_ref() == Some(field) => Back::NextFrame,
+            _ => Back::Gone,
+        };
+        match &ask.field {
+            Some(field) if back != Back::Gone => window.focus(field, cx),
+            _ => self.sync_focus(window, cx),
+        }
+        back
+    }
+
     /// `paste::Confirm`: pastes in the field the question came from, and the
     /// core asks no more about this copy for this account.
     pub(super) fn paste_confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(ask) = self.take_paste(cx) else {
             return;
         };
+        let back = self.back_to_field(&ask, window, cx);
+        if back == Back::Gone {
+            return self.refuse(GONE, cx);
+        }
         let into = match ask.kind {
             PanelKind::Timeline(account, _) | PanelKind::Thread(account, ..) => {
                 self.origin(account)
@@ -186,13 +320,11 @@ impl Workspace {
         let allowed = held(cx)
             .zip(into)
             .is_some_and(|(text, into)| paste_check::allow(&text, ask.asked, &into, cx));
-        if let Some(field) = &ask.field {
-            window.focus(field, cx);
-        }
         if allowed {
             match ask.command {
                 Some(command) => self.vim_put(ask.panel, command, window, cx),
-                None => window.dispatch_action(Box::new(input::Paste), cx),
+                None if back == Back::Drawn => window.dispatch_action(Box::new(input::Paste), cx),
+                None => paste_once_drawn(ask.field, window),
             }
         } else {
             self.refuse(CHANGED, cx);
@@ -201,8 +333,8 @@ impl Workspace {
 
     /// `paste::Cancel`: pastes nothing.
     pub(super) fn paste_cancel(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if let Some(field) = self.take_paste(cx).and_then(|ask| ask.field) {
-            window.focus(&field, cx);
+        if let Some(ask) = self.take_paste(cx) {
+            let _there = self.back_to_field(&ask, window, cx);
         }
     }
 
