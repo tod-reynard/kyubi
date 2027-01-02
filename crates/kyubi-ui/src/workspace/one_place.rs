@@ -16,9 +16,11 @@
 use gpui::{App, Context, Window};
 use kyubi_core::layout::{OpenKind, PanelFacts, PanelId, Settled, SidePlace};
 use kyubi_matrix::account::rows::RoomKey;
+use kyubi_settings::Setting;
 use kyubi_settings::groups::{KeepPreviews, Tabs};
 
 use super::message_edit::Of;
+use super::page_turns::AskedBy;
 use super::row_actions::TimelineUi;
 use super::{PanelKind, Workspace};
 use crate::settings::SettingsGlobal;
@@ -52,13 +54,19 @@ impl Workspace {
     /// The window's settings of tabs. Those that cannot be read are their
     /// defaults.
     fn tab_settings(&self, cx: &App) -> Tabs {
+        self.profile_group(cx)
+    }
+
+    /// A group of settings of the window's profile. Those that cannot be
+    /// read are their defaults.
+    pub(super) fn profile_group<G: Setting + Default>(&self, cx: &App) -> G {
         let profile = self.window_profile();
         cx.try_global::<SettingsGlobal>()
             .and_then(|settings| {
                 settings
                     .0
                     .stack(&kyubi_settings::store::Context::Window { profile })
-                    .and_then(|stack| stack.group::<Tabs>())
+                    .and_then(|stack| stack.group::<G>())
                     .ok()
             })
             .unwrap_or_default()
@@ -80,7 +88,9 @@ impl Workspace {
     /// Goes to (`account`, `room`) for something that asked for the room
     /// and not for a tab, such as a link or a notification: by the core's
     /// rules for where an open lands, or as the preview where only asking
-    /// makes a tab. A window without a navigator has no preview.
+    /// makes a tab. A window without a navigator has no preview. Only the
+    /// handler of a key press or a click calls it: the homeserver is asked at
+    /// once.
     pub(super) fn show_room(
         &mut self,
         account: usize,
@@ -88,8 +98,31 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        self.show_room_by(AskedBy::Press, account, room, window, cx);
+    }
+
+    /// As [`Self::show_room`], once an answer has come: the homeserver is
+    /// asked in the account's turn (`page_turns.rs`).
+    pub(super) fn show_room_later(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.show_room_by(AskedBy::Later, account, room, window, cx);
+    }
+
+    fn show_room_by(
+        &mut self,
+        by: AskedBy,
+        account: usize,
+        room: RoomKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         if !self.tabs_only_when_asked(cx) {
-            return self.open_room(account, room, OpenKind::Target, window, cx);
+            return self.open_room_by(by, account, room, OpenKind::Target, window, cx);
         }
         let Some(facts) = self.room_facts(account, room) else {
             return cx.notify();
@@ -97,7 +130,7 @@ impl Workspace {
         let context = facts.context;
         self.open_in_preview(facts, window, cx);
         if self.layout.find(context).is_some() {
-            self.ask_timeline(account, room, cx);
+            self.ask_timeline_by(account, room, by, cx);
         }
     }
 

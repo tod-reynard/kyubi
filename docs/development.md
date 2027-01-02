@@ -193,9 +193,11 @@ checks (D25), are in
 - `just privacy` looks for what names a person or a computer in every
   tracked and staged file, and has git's hooks refuse it from then on,
   in all worktrees of the clone (D1142). Put further words that nobody
-  may read into `.git/privacy/words`, one a line. `just privacy-test`
-  tries to get one past it. `just gh` asks it about what GitHub would
-  publish (D1402). Commits have to be made in UTC, with `TZ=UTC`, unless
+  may read into `.git/privacy/words`, one a line. Where one file has to
+  hold such a word all the same, `allow PATH: LINE` there lets that file
+  hold that whole line, and no other. `just privacy-test` tries to get
+  one past it. `just gh` asks it about what GitHub would publish
+  (D1402). Commits have to be made in UTC, with `TZ=UTC`, unless
   `git config kyubi.anyTimeZone true` is set.
 - `just github-setup` says where the GitHub repository's settings differ
   from `.github/repository.json`, and `--apply` sets them. Change a

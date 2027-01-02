@@ -14,7 +14,7 @@ use gpui::{AppContext as _, Context, PathPromptOptions, Window};
 use kyubi_feature_api::command_line::Parsed;
 use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::mentions::DraftText;
-use kyubi_matrix::account::moderation::{ModerationCommand, stopper};
+use kyubi_matrix::account::moderation::ModerationCommand;
 use kyubi_matrix::account::own_member::{OwnChange, OwnChanged};
 use kyubi_matrix::account::rows::RoomKey;
 
@@ -22,6 +22,7 @@ use super::Workspace;
 use super::command_table::CLEAR;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::tasks::job::unlisted;
 use super::typed_in::TypedIn;
 
 /// The largest file that is read for a picture, in bytes.
@@ -179,7 +180,7 @@ impl Workspace {
         };
         let (answer, came) = tokio::sync::oneshot::channel();
         // Nothing stops it: it is one request, or an upload and one.
-        let (stopper, stop) = stopper();
+        let (stopper, stop) = unlisted();
         let asked = handle.command(Command::Moderation(ModerationCommand::Own {
             room,
             change,

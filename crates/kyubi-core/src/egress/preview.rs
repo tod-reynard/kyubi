@@ -4,7 +4,7 @@
 //! large that file may be.
 //!
 //! Component 82 of [verification.md](../../../../docs/verification.md),
-//! "Image previews", properties PI-1 to PI-10, for
+//! "Image previews", properties PI-1 to PI-11, for
 //! [plans/media.md](../../../../docs/plans/media.md), "Image previews", and
 //! for D931 of [architecture.md](../../../../docs/architecture.md#decision-records),
 //! which has rules of its own for a *drawing*, an SVG picture (PI-10). The
@@ -28,39 +28,32 @@
 //! shell remembers the length of a body it refused, and gives it from then on
 //! as the size of the file it came of, the image's or its sender's
 //! thumbnail's, so that body is not downloaded again only to be refused
-//! again. The account's client gives a fetch 60 seconds, so on a slow route a
-//! file these functions answer with may never arrive.
+//! again. The account's client gives a fetch 60 seconds, and five minutes where
+//! the user clicked, so on a slow route a file these functions answer with may
+//! never arrive.
 //!
-//! The two byte limits are proposed values, the subject of Q355, which the
-//! owner has not answered.
+//! How large a file may be is the user's setting, which each of the three takes as
+//! a [`MediaLimits`] (component 197, D1202): the same value for one preview, from
+//! the question to its refusal. Below, the *auto limit* is its
+//! [`MediaLimits::auto_bytes`] and the *click limit* its
+//! [`MediaLimits::largest_bytes`].
 use vstd::prelude::*;
 
-use crate::decoding::drawing::MOST_DRAWING_BYTES;
+use crate::media_limits::MediaLimits;
+#[cfg(verus_only)]
+use crate::media_limits::{lemma_bl4_the_defaults_in_values, spec_default_limits};
 
 verus! {
-
-/// PI-6. The most bytes a preview is made from without a click, and the most
-/// a homeserver's thumbnail may have at all: 8 MiB. A larger declared size is
-/// not fetched without a click, and a larger body is refused after its
-/// download. A proposed value (Q355).
-pub const PREVIEW_AUTO_BYTES: u64 = 8 * 1024 * 1024;
-
-/// PI-6. The most bytes a preview is made from at all: of an encrypted image
-/// the user clicked, from its sender's thumbnail or from the image itself, or
-/// of an upload read from the account's own store: 64 MiB. No file *declared*
-/// larger is fetched. One of undeclared or falsely declared size is downloaded
-/// whole, and refused before it is kept or decoded. A proposed value (Q355).
-pub const PREVIEW_CLICK_BYTES: u64 = 64 * 1024 * 1024;
 
 /// PI-2. Whether the preview is the sender's thumbnail, clicked or not: the
 /// image is no pending upload and is encrypted, and its thumbnail is
 /// encrypted too and not declared larger than a preview may be without a
 /// click.
-pub closed spec fn spec_sender_thumbnail_used(image: PreviewImage) -> bool {
+pub closed spec fn spec_sender_thumbnail_used(image: PreviewImage, limits: MediaLimits) -> bool {
     !image.pending && image.encrypted && match image.thumbnail {
         SenderThumbnail::Absent | SenderThumbnail::Plain => false,
         SenderThumbnail::Encrypted { size: None } => true,
-        SenderThumbnail::Encrypted { size: Some(bytes) } => bytes <= PREVIEW_AUTO_BYTES,
+        SenderThumbnail::Encrypted { size: Some(bytes) } => bytes <= limits.spec_auto_bytes(),
     }
 }
 
@@ -69,15 +62,15 @@ pub closed spec fn spec_sender_thumbnail_used(image: PreviewImage) -> bool {
 /// too and declared larger than a preview may be without a click, but not
 /// than one may be on it, and the image itself is not known to be small
 /// enough to need none.
-pub closed spec fn spec_sender_thumbnail_waits(image: PreviewImage) -> bool {
+pub closed spec fn spec_sender_thumbnail_waits(image: PreviewImage, limits: MediaLimits) -> bool {
     !image.pending && image.encrypted && match image.thumbnail {
-        SenderThumbnail::Encrypted { size: Some(bytes) } => PREVIEW_AUTO_BYTES < bytes
-            <= PREVIEW_CLICK_BYTES,
+        SenderThumbnail::Encrypted { size: Some(bytes) } => limits.spec_auto_bytes() < bytes
+            <= limits.spec_largest_bytes(),
         SenderThumbnail::Absent
         | SenderThumbnail::Plain
         | SenderThumbnail::Encrypted { size: None } => false,
     } && match image.size {
-        Some(bytes) => bytes > PREVIEW_AUTO_BYTES,
+        Some(bytes) => bytes > limits.spec_auto_bytes(),
         None => true,
     }
 }
@@ -88,14 +81,14 @@ pub closed spec fn spec_sender_thumbnail_waits(image: PreviewImage) -> bool {
 /// encrypted one, where it is used, or on a click where it waits for one; and
 /// otherwise the encrypted image itself, by its declared size, if it has one,
 /// and the click.
-pub closed spec fn spec_picture_fetch(image: PreviewImage) -> PreviewFetch {
+pub closed spec fn spec_picture_fetch(image: PreviewImage, limits: MediaLimits) -> PreviewFetch {
     if image.pending {
         PreviewFetch::Stored
     } else if !image.encrypted {
         PreviewFetch::Fetch(PreviewFile::ServerThumbnail)
-    } else if spec_sender_thumbnail_used(image) {
+    } else if spec_sender_thumbnail_used(image, limits) {
         PreviewFetch::Fetch(PreviewFile::SenderThumbnail)
-    } else if spec_sender_thumbnail_waits(image) {
+    } else if spec_sender_thumbnail_waits(image, limits) {
         if image.clicked {
             PreviewFetch::Fetch(PreviewFile::SenderThumbnail)
         } else {
@@ -103,9 +96,9 @@ pub closed spec fn spec_picture_fetch(image: PreviewImage) -> PreviewFetch {
         }
     } else {
         match image.size {
-            Some(bytes) => if bytes > PREVIEW_CLICK_BYTES {
+            Some(bytes) => if bytes > limits.spec_largest_bytes() {
                 PreviewFetch::TooLarge
-            } else if bytes <= PREVIEW_AUTO_BYTES || image.clicked {
+            } else if bytes <= limits.spec_auto_bytes() || image.clicked {
                 PreviewFetch::Fetch(PreviewFile::Image)
             } else {
                 PreviewFetch::NeedsClick
@@ -117,9 +110,9 @@ pub closed spec fn spec_picture_fetch(image: PreviewImage) -> PreviewFetch {
 
 /// PI-10. What the preview of a drawing that is no pending upload is made
 /// from: the drawing itself, unless it is declared larger than one may be.
-pub closed spec fn spec_drawing_fetch(image: PreviewImage) -> PreviewFetch {
+pub closed spec fn spec_drawing_fetch(image: PreviewImage, limits: MediaLimits) -> PreviewFetch {
     match image.size {
-        Some(bytes) => if bytes <= MOST_DRAWING_BYTES {
+        Some(bytes) => if bytes <= limits.spec_svg_bytes() {
             PreviewFetch::Fetch(PreviewFile::Drawing)
         } else {
             PreviewFetch::TooLarge
@@ -130,28 +123,40 @@ pub closed spec fn spec_drawing_fetch(image: PreviewImage) -> PreviewFetch {
 
 /// PI-1 to PI-4, PI-8 and PI-10. What a preview is made from. A drawing has a
 /// rule of its own, except while it is being sent.
-pub closed spec fn spec_preview_fetch(image: PreviewImage) -> PreviewFetch {
+pub closed spec fn spec_preview_fetch(image: PreviewImage, limits: MediaLimits) -> PreviewFetch {
     if image.drawing && !image.pending {
-        spec_drawing_fetch(image)
+        spec_drawing_fetch(image, limits)
     } else {
-        spec_picture_fetch(image)
+        spec_picture_fetch(image, limits)
     }
 }
 
+/// The most bytes that the homeserver's own small copy of an image may have,
+/// whatever the user's limits are: one that has more is no small copy.
+pub(crate) const MOST_SERVED_BYTES: u64 = 8_388_608;
+
 /// PI-6 and PI-10. How many bytes of the body that came of an answer are
 /// accepted.
-pub closed spec fn spec_preview_limit(fetch: PreviewFetch, clicked: bool) -> u64 {
+pub closed spec fn spec_preview_limit(
+    fetch: PreviewFetch,
+    clicked: bool,
+    limits: MediaLimits,
+) -> u64 {
     match fetch {
         PreviewFetch::Fetch(file) => match file {
-            PreviewFile::ServerThumbnail => PREVIEW_AUTO_BYTES,
-            PreviewFile::SenderThumbnail | PreviewFile::Image => if clicked {
-                PREVIEW_CLICK_BYTES
+            PreviewFile::ServerThumbnail => if limits.spec_auto_bytes() <= MOST_SERVED_BYTES {
+                limits.spec_auto_bytes()
             } else {
-                PREVIEW_AUTO_BYTES
+                MOST_SERVED_BYTES
             },
-            PreviewFile::Drawing => MOST_DRAWING_BYTES,
+            PreviewFile::SenderThumbnail | PreviewFile::Image => if clicked {
+                limits.spec_largest_bytes()
+            } else {
+                limits.spec_auto_bytes()
+            },
+            PreviewFile::Drawing => limits.spec_svg_bytes(),
         },
-        PreviewFetch::Stored => PREVIEW_CLICK_BYTES,
+        PreviewFetch::Stored => limits.spec_largest_bytes(),
         PreviewFetch::NeedsClick | PreviewFetch::TooLarge => 0,
     }
 }
@@ -159,9 +164,17 @@ pub closed spec fn spec_preview_limit(fetch: PreviewFetch, clicked: bool) -> u64
 /// PI-9. What a preview is whose body, of `body` bytes, was over its limit:
 /// it waits for a click where a click is still to come, would raise the limit
 /// and would then accept the body.
-pub closed spec fn spec_preview_over(fetch: PreviewFetch, clicked: bool, body: u64) -> PreviewOver {
-    if !clicked && spec_preview_limit(fetch, true) > spec_preview_limit(fetch, false) && body
-        <= spec_preview_limit(fetch, true) {
+pub closed spec fn spec_preview_over(
+    fetch: PreviewFetch,
+    clicked: bool,
+    body: u64,
+    limits: MediaLimits,
+) -> PreviewOver {
+    if !clicked && spec_preview_limit(fetch, true, limits) > spec_preview_limit(
+        fetch,
+        false,
+        limits,
+    ) && body <= spec_preview_limit(fetch, true, limits) {
         PreviewOver::NeedsClick
     } else {
         PreviewOver::TooLarge
@@ -266,7 +279,7 @@ pub enum PreviewOver {
 ///   store, whatever else the event says and clicked or not, and only a
 ///   pending upload's is. The other properties are about every other image.
 /// - PI-10: the preview of a drawing is the drawing itself, encrypted or not,
-///   exactly when its size is not known or at most [`MOST_DRAWING_BYTES`], and
+///   exactly when its size is not known or at most [`MediaLimits::svg_bytes`], and
 ///   else it is `TooLarge`. Neither a thumbnail nor a click changes anything.
 ///   PI-1 to PI-4 are about images that are no drawings.
 /// - PI-1: the preview of an image that is not encrypted is the homeserver's
@@ -274,22 +287,22 @@ pub enum PreviewOver {
 ///   size the event declares, and only such an image's is.
 /// - PI-2: the preview of an encrypted image is the sender's thumbnail
 ///   exactly when that is encrypted too and its declared size is absent or at
-///   most [`PREVIEW_AUTO_BYTES`], or, on a click, at most
-///   [`PREVIEW_CLICK_BYTES`] beside an image that is not known to have
-///   [`PREVIEW_AUTO_BYTES`] or fewer. A thumbnail that is not encrypted is
+///   most [`MediaLimits::auto_bytes`], or, on a click, at most
+///   [`MediaLimits::largest_bytes`] beside an image that is not known to have
+///   [`MediaLimits::auto_bytes`] or fewer. A thumbnail that is not encrypted is
 ///   never used.
 /// - PI-3: otherwise it is the encrypted image itself: when its size is known
-///   and at most [`PREVIEW_AUTO_BYTES`], clicked or not; and where there is
-///   no encrypted thumbnail of at most [`PREVIEW_CLICK_BYTES`] either, when
+///   and at most [`MediaLimits::auto_bytes`], clicked or not; and where there is
+///   no encrypted thumbnail of at most [`MediaLimits::largest_bytes`] either, when
 ///   its size is not known, clicked or not, and on a click when that is at
-///   most [`PREVIEW_CLICK_BYTES`].
+///   most [`MediaLimits::largest_bytes`].
 /// - PI-4: an encrypted image left over is `NeedsClick` when a click would
 ///   fetch its thumbnail or the image itself, and otherwise `TooLarge`,
 ///   clicked or not.
 /// - PI-7: the function has no precondition and never panics.
-pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
+pub fn preview_fetch(image: &PreviewImage, limits: &MediaLimits) -> (answer: PreviewFetch)
     ensures
-        answer == spec_preview_fetch(*image),
+        answer == spec_preview_fetch(*image, *limits),
         // PI-8. The account's own store, exactly for a pending upload.
         answer == PreviewFetch::Stored <==> image.pending,
         // PI-1, PI-10. The homeserver's thumbnail, exactly for a plain image
@@ -297,12 +310,12 @@ pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
         answer == PreviewFetch::Fetch(PreviewFile::ServerThumbnail) <==> !image.pending
             && !image.encrypted && !image.drawing,
         // PI-10. The drawing itself, exactly when it is not known to have more
-        // than 1 MiB. Neither the encryption, a thumbnail nor the click is in
-        // it.
+        // than a drawing may. Neither the encryption, a thumbnail nor the click is
+        // in it.
         answer == PreviewFetch::Fetch(PreviewFile::Drawing) <==> {
             &&& image.drawing
             &&& !image.pending
-            &&& image.size is None || image.size->0 <= 1_048_576
+            &&& image.size is None || image.size->0 <= limits.spec_svg_bytes()
         },
         // PI-2. The sender's thumbnail, exactly when both are encrypted and
         // the thumbnail is not declared too large: for a preview without a
@@ -315,11 +328,11 @@ pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
             &&& image.thumbnail is Encrypted
             &&& {
                 ||| image.thumbnail->size is None
-                ||| image.thumbnail->size->0 <= PREVIEW_AUTO_BYTES
+                ||| image.thumbnail->size->0 <= limits.spec_auto_bytes()
                 ||| {
                     &&& image.clicked
-                    &&& image.thumbnail->size->0 <= PREVIEW_CLICK_BYTES
-                    &&& (image.size is None || image.size->0 > PREVIEW_AUTO_BYTES)
+                    &&& image.thumbnail->size->0 <= limits.spec_largest_bytes()
+                    &&& (image.size is None || image.size->0 > limits.spec_auto_bytes())
                 }
             }
         },
@@ -333,18 +346,18 @@ pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
             &&& {
                 ||| {
                     &&& image.size is Some
-                    &&& image.size->0 <= PREVIEW_AUTO_BYTES
+                    &&& image.size->0 <= limits.spec_auto_bytes()
                     &&& image.thumbnail is Encrypted ==> {
                         &&& image.thumbnail->size is Some
-                        &&& image.thumbnail->size->0 > PREVIEW_AUTO_BYTES
+                        &&& image.thumbnail->size->0 > limits.spec_auto_bytes()
                     }
                 }
                 ||| {
                     &&& (image.size is None || image.clicked)
-                    &&& (image.size is None || image.size->0 <= PREVIEW_CLICK_BYTES)
+                    &&& (image.size is None || image.size->0 <= limits.spec_largest_bytes())
                     &&& image.thumbnail is Encrypted ==> {
                         &&& image.thumbnail->size is Some
-                        &&& image.thumbnail->size->0 > PREVIEW_CLICK_BYTES
+                        &&& image.thumbnail->size->0 > limits.spec_largest_bytes()
                     }
                 }
             }
@@ -357,19 +370,19 @@ pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
             &&& !image.drawing
             &&& image.encrypted
             &&& !image.clicked
-            &&& (image.size is None || image.size->0 > PREVIEW_AUTO_BYTES)
+            &&& (image.size is None || image.size->0 > limits.spec_auto_bytes())
             &&& image.thumbnail is Encrypted ==> {
                 &&& image.thumbnail->size is Some
-                &&& image.thumbnail->size->0 > PREVIEW_AUTO_BYTES
+                &&& image.thumbnail->size->0 > limits.spec_auto_bytes()
             }
             &&& {
                 ||| {
                     &&& image.thumbnail is Encrypted
-                    &&& image.thumbnail->size->0 <= PREVIEW_CLICK_BYTES
+                    &&& image.thumbnail->size->0 <= limits.spec_largest_bytes()
                 }
                 ||| {
                     &&& image.size is Some
-                    &&& image.size->0 <= PREVIEW_CLICK_BYTES
+                    &&& image.size->0 <= limits.spec_largest_bytes()
                 }
             }
         },
@@ -379,25 +392,27 @@ pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
             &&& !image.pending
             &&& image.encrypted
             &&& image.size is Some
-            &&& image.size->0 > PREVIEW_CLICK_BYTES
+            &&& image.size->0 > limits.spec_largest_bytes()
             &&& image.thumbnail is Encrypted ==> {
                 &&& image.thumbnail->size is Some
-                &&& image.thumbnail->size->0 > PREVIEW_CLICK_BYTES
+                &&& image.thumbnail->size->0 > limits.spec_largest_bytes()
             }
         }),
-        // PI-10. A drawing is too large above 1 MiB, clicked or not.
+        // PI-10. A drawing is too large above its own limit, clicked or not.
         image.drawing ==> (answer == PreviewFetch::TooLarge <==> {
             &&& !image.pending
             &&& image.size is Some
-            &&& image.size->0 > 1_048_576
+            &&& image.size->0 > limits.spec_svg_bytes()
         }),
 {
+    let auto = limits.auto_bytes();
+    let largest = limits.largest_bytes();
     if image.pending {
         return PreviewFetch::Stored;
     }
     if image.drawing {
         return match image.size {
-            Some(bytes) => if bytes <= MOST_DRAWING_BYTES {
+            Some(bytes) => if bytes <= limits.svg_bytes() {
                 PreviewFetch::Fetch(PreviewFile::Drawing)
             } else {
                 PreviewFetch::TooLarge
@@ -411,7 +426,7 @@ pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
     let thumbnail_used = match image.thumbnail {
         SenderThumbnail::Absent | SenderThumbnail::Plain => false,
         SenderThumbnail::Encrypted { size: None } => true,
-        SenderThumbnail::Encrypted { size: Some(bytes) } => bytes <= PREVIEW_AUTO_BYTES,
+        SenderThumbnail::Encrypted { size: Some(bytes) } => bytes <= auto,
     };
     if thumbnail_used {
         return PreviewFetch::Fetch(PreviewFile::SenderThumbnail);
@@ -420,13 +435,13 @@ pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
     // and not before an image that needs none.
 
     let thumbnail_on_a_click = match image.thumbnail {
-        SenderThumbnail::Encrypted { size: Some(bytes) } => bytes <= PREVIEW_CLICK_BYTES,
+        SenderThumbnail::Encrypted { size: Some(bytes) } => bytes <= largest,
         SenderThumbnail::Absent
         | SenderThumbnail::Plain
         | SenderThumbnail::Encrypted { size: None } => false,
     };
     let small_image = match image.size {
-        Some(bytes) => bytes <= PREVIEW_AUTO_BYTES,
+        Some(bytes) => bytes <= auto,
         None => false,
     };
     if thumbnail_on_a_click && !small_image {
@@ -436,9 +451,9 @@ pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
         return PreviewFetch::NeedsClick;
     }
     match image.size {
-        Some(bytes) => if bytes > PREVIEW_CLICK_BYTES {
+        Some(bytes) => if bytes > largest {
             PreviewFetch::TooLarge
-        } else if bytes <= PREVIEW_AUTO_BYTES || image.clicked {
+        } else if bytes <= auto || image.clicked {
             PreviewFetch::Fetch(PreviewFile::Image)
         } else {
             PreviewFetch::NeedsClick
@@ -454,38 +469,51 @@ pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
 /// size is accepted. The limit does not stop the download, which the SDK
 /// finishes before the body can be measured.
 ///
-/// PI-6: [`PREVIEW_CLICK_BYTES`] for the sender's thumbnail and for the image
+/// PI-6: [`MediaLimits::largest_bytes`] for the sender's thumbnail and for the image
 /// itself on a click, and for an upload read from the account's own store,
-/// clicked or not; [`PREVIEW_AUTO_BYTES`] for those two without a click and
-/// for the homeserver's thumbnail, clicked or not; and 0 for an answer that
-/// fetches nothing. PI-10: [`MOST_DRAWING_BYTES`] for a drawing itself, clicked
+/// clicked or not; [`MediaLimits::auto_bytes`] for those two without a click and
+/// for the homeserver's thumbnail, clicked or not, which never has more than
+/// `MOST_SERVED_BYTES`; and 0 for an answer that
+/// fetches nothing. PI-10: [`MediaLimits::svg_bytes`] for a drawing itself, clicked
 /// or not. PI-7: the function has no precondition and never panics.
-pub fn preview_limit(fetch: PreviewFetch, clicked: bool) -> (limit: u64)
+pub fn preview_limit(fetch: PreviewFetch, clicked: bool, limits: &MediaLimits) -> (limit: u64)
     ensures
-        limit == spec_preview_limit(fetch, clicked),
-        fetch is Stored ==> limit == PREVIEW_CLICK_BYTES,
+        limit == spec_preview_limit(fetch, clicked, *limits),
+        fetch is Stored ==> limit == limits.spec_largest_bytes(),
         fetch == PreviewFetch::Fetch(PreviewFile::SenderThumbnail) && clicked ==> limit
-            == PREVIEW_CLICK_BYTES,
+            == limits.spec_largest_bytes(),
         fetch == PreviewFetch::Fetch(PreviewFile::Image) && clicked ==> limit
-            == PREVIEW_CLICK_BYTES,
-        fetch is Fetch && fetch != PreviewFetch::Fetch(PreviewFile::Drawing) && !clicked ==> limit
-            == PREVIEW_AUTO_BYTES,
-        // PI-10. 1 MiB, and the click is not in it.
-        fetch == PreviewFetch::Fetch(PreviewFile::Drawing) ==> limit == 1_048_576,
-        fetch == PreviewFetch::Fetch(PreviewFile::ServerThumbnail) ==> limit == PREVIEW_AUTO_BYTES,
+            == limits.spec_largest_bytes(),
+        fetch == PreviewFetch::Fetch(PreviewFile::SenderThumbnail) && !clicked ==> limit
+            == limits.spec_auto_bytes(),
+        fetch == PreviewFetch::Fetch(PreviewFile::Image) && !clicked ==> limit
+            == limits.spec_auto_bytes(),
+        // PI-10. The click is not in it.
+        fetch == PreviewFetch::Fetch(PreviewFile::Drawing) ==> limit == limits.spec_svg_bytes(),
+        fetch == PreviewFetch::Fetch(PreviewFile::ServerThumbnail) ==> {
+            &&& limit <= 8_388_608
+            &&& limit <= limits.spec_auto_bytes()
+            &&& limit == 8_388_608 || limit == limits.spec_auto_bytes()
+        },
         fetch is NeedsClick || fetch is TooLarge ==> limit == 0,
 {
+    let auto = limits.auto_bytes();
+    let largest = limits.largest_bytes();
     match fetch {
         PreviewFetch::Fetch(file) => match file {
-            PreviewFile::ServerThumbnail => PREVIEW_AUTO_BYTES,
-            PreviewFile::SenderThumbnail | PreviewFile::Image => if clicked {
-                PREVIEW_CLICK_BYTES
+            PreviewFile::ServerThumbnail => if auto <= MOST_SERVED_BYTES {
+                auto
             } else {
-                PREVIEW_AUTO_BYTES
+                MOST_SERVED_BYTES
             },
-            PreviewFile::Drawing => MOST_DRAWING_BYTES,
+            PreviewFile::SenderThumbnail | PreviewFile::Image => if clicked {
+                largest
+            } else {
+                auto
+            },
+            PreviewFile::Drawing => limits.svg_bytes(),
         },
-        PreviewFetch::Stored => PREVIEW_CLICK_BYTES,
+        PreviewFetch::Stored => largest,
         PreviewFetch::NeedsClick | PreviewFetch::TooLarge => 0,
     }
 }
@@ -496,21 +524,24 @@ pub fn preview_limit(fetch: PreviewFetch, clicked: bool) -> (limit: u64)
 ///
 /// PI-9: it waits for a click exactly when it was not clicked, the body is
 /// the sender's thumbnail or the encrypted image itself, and the body is at
-/// most the click limit, [`PREVIEW_CLICK_BYTES`]; otherwise it is too large.
-/// So a click is never answered with a wait for another, and none is asked
-/// for that could only be refused. PI-10: a drawing itself is always too large
+/// most the click limit, [`MediaLimits::largest_bytes`], where that is over the
+/// limit without a click; otherwise it is too large. So a click is never
+/// answered with a wait for another, and none is asked for that could only be
+/// refused. PI-10: a drawing itself is always too large
 /// then, clicked or not. PI-7: the function has no precondition and
 /// never panics.
-pub fn preview_over(fetch: PreviewFetch, clicked: bool, body: u64) -> (over: PreviewOver)
+pub fn preview_over(fetch: PreviewFetch, clicked: bool, body: u64, limits: &MediaLimits) -> (over:
+    PreviewOver)
     ensures
-        over == spec_preview_over(fetch, clicked, body),
+        over == spec_preview_over(fetch, clicked, body, *limits),
         over == PreviewOver::NeedsClick <==> {
             &&& !clicked
             &&& {
                 ||| fetch == PreviewFetch::Fetch(PreviewFile::SenderThumbnail)
                 ||| fetch == PreviewFetch::Fetch(PreviewFile::Image)
             }
-            &&& body <= PREVIEW_CLICK_BYTES
+            &&& body <= limits.spec_largest_bytes()
+            &&& limits.spec_auto_bytes() < limits.spec_largest_bytes()
         },
         over == PreviewOver::TooLarge <==> {
             ||| clicked
@@ -518,15 +549,16 @@ pub fn preview_over(fetch: PreviewFetch, clicked: bool, body: u64) -> (over: Pre
                 &&& fetch != PreviewFetch::Fetch(PreviewFile::SenderThumbnail)
                 &&& fetch != PreviewFetch::Fetch(PreviewFile::Image)
             }
-            ||| body > PREVIEW_CLICK_BYTES
+            ||| body > limits.spec_largest_bytes()
+            ||| limits.spec_auto_bytes() >= limits.spec_largest_bytes()
         },
         // PI-10. No click brings a drawing that is over its limit.
         fetch == PreviewFetch::Fetch(PreviewFile::Drawing) ==> over == PreviewOver::TooLarge,
 {
     // Only the sender's thumbnail and the image itself have a higher limit on
     // a click than without one.
-    let on_a_click = preview_limit(fetch, true);
-    if !clicked && on_a_click > preview_limit(fetch, false) && body <= on_a_click {
+    let on_a_click = preview_limit(fetch, true, limits);
+    if !clicked && on_a_click > preview_limit(fetch, false, limits) && body <= on_a_click {
         PreviewOver::NeedsClick
     } else {
         PreviewOver::TooLarge
@@ -537,12 +569,16 @@ pub fn preview_over(fetch: PreviewFetch, clicked: bool, body: u64) -> (over: Pre
 /// encrypted, no pending upload and no drawing: two such images, with any
 /// thumbnails, sizes and clicks, are previewed from the same file, and that is
 /// neither the image itself nor a drawing.
-pub proof fn lemma_pi1_a_plain_image_is_never_fetched_whole(a: PreviewImage, b: PreviewImage)
+pub proof fn lemma_pi1_a_plain_image_is_never_fetched_whole(
+    a: PreviewImage,
+    b: PreviewImage,
+    limits: MediaLimits,
+)
     ensures
         !a.pending && !b.pending && !a.encrypted && !b.encrypted && !a.drawing && !b.drawing
-            ==> spec_preview_fetch(a) == spec_preview_fetch(b),
-        !a.encrypted ==> spec_preview_fetch(a) != PreviewFetch::Fetch(PreviewFile::Image),
-        !a.drawing ==> spec_preview_fetch(a) != PreviewFetch::Fetch(PreviewFile::Drawing),
+            ==> spec_preview_fetch(a, limits) == spec_preview_fetch(b, limits),
+        !a.encrypted ==> spec_preview_fetch(a, limits) != PreviewFetch::Fetch(PreviewFile::Image),
+        !a.drawing ==> spec_preview_fetch(a, limits) != PreviewFetch::Fetch(PreviewFile::Drawing),
 {
 }
 
@@ -550,15 +586,23 @@ pub proof fn lemma_pi1_a_plain_image_is_never_fetched_whole(a: PreviewImage, b: 
 /// carries one is answered as the same image without a thumbnail. And what
 /// an encrypted image is previewed from is always an encrypted file: the
 /// image or the drawing itself, or a thumbnail that is encrypted.
-pub proof fn lemma_pi2_a_plain_thumbnail_counts_for_nothing(image: PreviewImage)
+pub proof fn lemma_pi2_a_plain_thumbnail_counts_for_nothing(
+    image: PreviewImage,
+    limits: MediaLimits,
+)
     ensures
-        spec_preview_fetch(PreviewImage { thumbnail: SenderThumbnail::Plain, ..image })
-            == spec_preview_fetch(PreviewImage { thumbnail: SenderThumbnail::Absent, ..image }),
-        image.encrypted && spec_preview_fetch(image) is Fetch ==> {
-            ||| spec_preview_fetch(image) == PreviewFetch::Fetch(PreviewFile::Image)
-            ||| spec_preview_fetch(image) == PreviewFetch::Fetch(PreviewFile::Drawing)
+        spec_preview_fetch(PreviewImage { thumbnail: SenderThumbnail::Plain, ..image }, limits)
+            == spec_preview_fetch(
+            PreviewImage { thumbnail: SenderThumbnail::Absent, ..image },
+            limits,
+        ),
+        image.encrypted && spec_preview_fetch(image, limits) is Fetch ==> {
+            ||| spec_preview_fetch(image, limits) == PreviewFetch::Fetch(PreviewFile::Image)
+            ||| spec_preview_fetch(image, limits) == PreviewFetch::Fetch(PreviewFile::Drawing)
             ||| {
-                &&& spec_preview_fetch(image) == PreviewFetch::Fetch(PreviewFile::SenderThumbnail)
+                &&& spec_preview_fetch(image, limits) == PreviewFetch::Fetch(
+                    PreviewFile::SenderThumbnail,
+                )
                 &&& image.thumbnail is Encrypted
             }
         },
@@ -569,18 +613,23 @@ pub proof fn lemma_pi2_a_plain_thumbnail_counts_for_nothing(image: PreviewImage)
 /// only where it is the smaller by what is declared, clicked or not; and the
 /// preview of an image that is no drawing is too large only where such a
 /// thumbnail is as well.
-pub proof fn lemma_pi2_the_image_is_never_the_larger_download(image: PreviewImage)
+pub proof fn lemma_pi2_the_image_is_never_the_larger_download(
+    image: PreviewImage,
+    limits: MediaLimits,
+)
     ensures
-        image.thumbnail is Encrypted && spec_preview_fetch(image) == PreviewFetch::Fetch(
+        image.thumbnail is Encrypted && spec_preview_fetch(image, limits) == PreviewFetch::Fetch(
             PreviewFile::Image,
         ) ==> {
             &&& image.thumbnail->size is Some
             &&& image.size is Some ==> image.size->0 < image.thumbnail->size->0
         },
-        !image.drawing && image.thumbnail is Encrypted && spec_preview_fetch(image) is TooLarge
-            ==> {
+        !image.drawing && image.thumbnail is Encrypted && spec_preview_fetch(
+            image,
+            limits,
+        ) is TooLarge ==> {
             &&& image.thumbnail->size is Some
-            &&& image.thumbnail->size->0 > PREVIEW_CLICK_BYTES
+            &&& image.thumbnail->size->0 > limits.spec_largest_bytes()
         },
 {
 }
@@ -591,11 +640,11 @@ pub proof fn lemma_pi2_the_image_is_never_the_larger_download(image: PreviewImag
 /// thumbnail where an encrypted one is small enough for a click, and else as
 /// the image itself; what is too large stays so; and a clicked preview never
 /// waits for a click.
-pub proof fn lemma_pi5_a_click_only_adds(image: PreviewImage)
+pub proof fn lemma_pi5_a_click_only_adds(image: PreviewImage, limits: MediaLimits)
     ensures
         ({
-            let before = spec_preview_fetch(PreviewImage { clicked: false, ..image });
-            let after = spec_preview_fetch(PreviewImage { clicked: true, ..image });
+            let before = spec_preview_fetch(PreviewImage { clicked: false, ..image }, limits);
+            let after = spec_preview_fetch(PreviewImage { clicked: true, ..image }, limits);
             &&& before is Fetch ==> after == before
             &&& before is Stored <==> after is Stored
             &&& before is NeedsClick ==> {
@@ -603,7 +652,7 @@ pub proof fn lemma_pi5_a_click_only_adds(image: PreviewImage)
                 ||| {
                     &&& after == PreviewFetch::Fetch(PreviewFile::Image)
                     &&& image.thumbnail is Encrypted ==> image.thumbnail->size->0
-                        > PREVIEW_CLICK_BYTES
+                        > limits.spec_largest_bytes()
                 }
             }
             &&& before is TooLarge <==> after is TooLarge
@@ -616,18 +665,33 @@ pub proof fn lemma_pi5_a_click_only_adds(image: PreviewImage)
 /// fetched and whose size the sender declared truly is within the limit its
 /// body is held to, so an honest sender's preview of a declared size is never
 /// refused after its fetch. And a click never lowers a limit.
-pub proof fn lemma_pi6_a_declared_size_is_within_the_limit(image: PreviewImage, fetch: PreviewFetch)
+pub proof fn lemma_pi6_a_declared_size_is_within_the_limit(
+    image: PreviewImage,
+    fetch: PreviewFetch,
+    limits: MediaLimits,
+)
+    requires
+        limits.spec_in_bounds(),
     ensures
-        spec_preview_fetch(image) == PreviewFetch::Fetch(PreviewFile::Image) && image.size is Some
-            ==> image.size->0 <= spec_preview_limit(spec_preview_fetch(image), image.clicked),
-        spec_preview_fetch(image) == PreviewFetch::Fetch(PreviewFile::SenderThumbnail)
-            && image.thumbnail->size is Some ==> image.thumbnail->size->0 <= spec_preview_limit(
-            spec_preview_fetch(image),
+        spec_preview_fetch(image, limits) == PreviewFetch::Fetch(PreviewFile::Image)
+            && image.size is Some ==> image.size->0 <= spec_preview_limit(
+            spec_preview_fetch(image, limits),
             image.clicked,
+            limits,
         ),
-        spec_preview_fetch(image) == PreviewFetch::Fetch(PreviewFile::Drawing) && image.size is Some
-            ==> image.size->0 <= spec_preview_limit(spec_preview_fetch(image), image.clicked),
-        spec_preview_limit(fetch, false) <= spec_preview_limit(fetch, true),
+        spec_preview_fetch(image, limits) == PreviewFetch::Fetch(PreviewFile::SenderThumbnail)
+            && image.thumbnail->size is Some ==> image.thumbnail->size->0 <= spec_preview_limit(
+            spec_preview_fetch(image, limits),
+            image.clicked,
+            limits,
+        ),
+        spec_preview_fetch(image, limits) == PreviewFetch::Fetch(PreviewFile::Drawing)
+            && image.size is Some ==> image.size->0 <= spec_preview_limit(
+            spec_preview_fetch(image, limits),
+            image.clicked,
+            limits,
+        ),
+        spec_preview_limit(fetch, false, limits) <= spec_preview_limit(fetch, true, limits),
 {
 }
 
@@ -639,21 +703,17 @@ pub proof fn lemma_pi8_a_pending_upload_is_read_from_the_store(
     a: PreviewImage,
     b: PreviewImage,
     body: u64,
+    limits: MediaLimits,
 )
     ensures
         a.pending && b.pending ==> {
-            &&& spec_preview_fetch(a) == spec_preview_fetch(b)
-            &&& spec_preview_limit(spec_preview_fetch(a), a.clicked) == spec_preview_limit(
-                spec_preview_fetch(b),
-                b.clicked,
-            )
-            &&& spec_preview_over(spec_preview_fetch(a), a.clicked, body) == spec_preview_over(
-                spec_preview_fetch(b),
-                b.clicked,
-                body,
-            )
+            &&& spec_preview_fetch(a, limits) == spec_preview_fetch(b, limits)
+            &&& spec_preview_limit(spec_preview_fetch(a, limits), a.clicked, limits)
+                == spec_preview_limit(spec_preview_fetch(b, limits), b.clicked, limits)
+            &&& spec_preview_over(spec_preview_fetch(a, limits), a.clicked, body, limits)
+                == spec_preview_over(spec_preview_fetch(b, limits), b.clicked, body, limits)
         },
-        a.pending && !b.pending ==> spec_preview_fetch(a) != spec_preview_fetch(b),
+        a.pending && !b.pending ==> spec_preview_fetch(a, limits) != spec_preview_fetch(b, limits),
 {
 }
 
@@ -664,15 +724,25 @@ pub proof fn lemma_pi9_a_click_is_asked_for_once(
     image: PreviewImage,
     fetch: PreviewFetch,
     body: u64,
+    limits: MediaLimits,
 )
     ensures
-        spec_preview_over(fetch, true, body) is TooLarge,
-        spec_preview_over(spec_preview_fetch(image), image.clicked, body) is NeedsClick ==> {
-            let clicked = spec_preview_fetch(PreviewImage { clicked: true, ..image });
+        spec_preview_over(fetch, true, body, limits) is TooLarge,
+        spec_preview_over(
+            spec_preview_fetch(image, limits),
+            image.clicked,
+            body,
+            limits,
+        ) is NeedsClick ==> {
+            let clicked = spec_preview_fetch(PreviewImage { clicked: true, ..image }, limits);
             &&& !image.clicked
-            &&& clicked == spec_preview_fetch(image)
-            &&& spec_preview_limit(clicked, true) > spec_preview_limit(clicked, false)
-            &&& body <= spec_preview_limit(clicked, true)
+            &&& clicked == spec_preview_fetch(image, limits)
+            &&& spec_preview_limit(clicked, true, limits) > spec_preview_limit(
+                clicked,
+                false,
+                limits,
+            )
+            &&& body <= spec_preview_limit(clicked, true, limits)
         },
 {
 }
@@ -687,16 +757,25 @@ pub proof fn lemma_pi9_a_click_is_asked_for_once(
 /// for a click, and on one is previewed from the thumbnail. So the shell may
 /// give the length it measured as the image's size the next time, and is
 /// answered with no fetch of the image.
-pub proof fn lemma_pi9_a_refused_body_is_answered_as_if_declared(image: PreviewImage, body: u64)
+pub proof fn lemma_pi9_a_refused_body_is_answered_as_if_declared(
+    image: PreviewImage,
+    body: u64,
+    limits: MediaLimits,
+)
     ensures
-        spec_preview_fetch(image) == PreviewFetch::Fetch(PreviewFile::Image) && body
-            > spec_preview_limit(spec_preview_fetch(image), image.clicked) ==> {
-            let over = spec_preview_over(spec_preview_fetch(image), image.clicked, body);
-            let declared = spec_preview_fetch(PreviewImage { size: Some(body), ..image });
+        spec_preview_fetch(image, limits) == PreviewFetch::Fetch(PreviewFile::Image) && body
+            > spec_preview_limit(spec_preview_fetch(image, limits), image.clicked, limits) ==> {
+            let over = spec_preview_over(
+                spec_preview_fetch(image, limits),
+                image.clicked,
+                body,
+                limits,
+            );
+            let declared = spec_preview_fetch(PreviewImage { size: Some(body), ..image }, limits);
             let spared = {
-                &&& body > PREVIEW_CLICK_BYTES
+                &&& body > limits.spec_largest_bytes()
                 &&& image.thumbnail is Encrypted
-                &&& image.thumbnail->size->0 <= PREVIEW_CLICK_BYTES
+                &&& image.thumbnail->size->0 <= limits.spec_largest_bytes()
             };
             &&& !spared ==> (over is NeedsClick <==> declared is NeedsClick)
             &&& !spared ==> (over is TooLarge <==> declared is TooLarge)
@@ -714,6 +793,7 @@ pub proof fn lemma_pi9_a_refused_body_is_answered_as_if_declared(image: PreviewI
 pub proof fn lemma_pi3_previews_in_values()
     ensures
         ({
+            let limits = spec_default_limits();
             // An encrypted image of a known, small size, with no thumbnail.
             let small = PreviewImage {
                 pending: false,
@@ -728,39 +808,46 @@ pub proof fn lemma_pi3_previews_in_values()
             let served = PreviewFetch::Fetch(PreviewFile::ServerThumbnail);
             let thumb = |size: Option<u64>| SenderThumbnail::Encrypted { size };
             // Without a click: up to 8 MiB, and when the size is unknown.
-            &&& spec_preview_fetch(small) == whole
-            &&& spec_preview_fetch(PreviewImage { size: Some(8_388_608u64), ..small }) == whole
-            &&& spec_preview_fetch(PreviewImage { size: Some(8_388_609u64), ..small })
+            &&& spec_preview_fetch(small, limits) == whole
+            &&& spec_preview_fetch(PreviewImage { size: Some(8_388_608u64), ..small }, limits)
+                == whole
+            &&& spec_preview_fetch(PreviewImage { size: Some(8_388_609u64), ..small }, limits)
                 == PreviewFetch::NeedsClick
-            &&& spec_preview_fetch(PreviewImage { size: None, ..small }) == whole
-            &&& spec_preview_fetch(PreviewImage { size: Some(67_108_864u64), ..small })
+            &&& spec_preview_fetch(PreviewImage { size: None, ..small }, limits) == whole
+            &&& spec_preview_fetch(PreviewImage { size: Some(67_108_864u64), ..small }, limits)
                 == PreviewFetch::NeedsClick
-            &&& spec_preview_fetch(PreviewImage { size: Some(67_108_865u64), ..small })
+            &&& spec_preview_fetch(PreviewImage { size: Some(67_108_865u64), ..small }, limits)
                 == PreviewFetch::TooLarge
             // On a click: up to 64 MiB, and when the size is unknown.
             &&& spec_preview_fetch(
                 PreviewImage { size: Some(8_388_609u64), clicked: true, ..small },
+                limits,
             ) == whole
-            &&& spec_preview_fetch(PreviewImage { size: None, clicked: true, ..small }) == whole
+            &&& spec_preview_fetch(PreviewImage { size: None, clicked: true, ..small }, limits)
+                == whole
             &&& spec_preview_fetch(
                 PreviewImage { size: Some(67_108_864u64), clicked: true, ..small },
+                limits,
             ) == whole
             &&& spec_preview_fetch(
                 PreviewImage { size: Some(67_108_865u64), clicked: true, ..small },
+                limits,
             )
                 == PreviewFetch::TooLarge
             // The sender's encrypted thumbnail, also of an image too large
             // to be fetched itself, and before a small image.
-            &&& spec_preview_fetch(PreviewImage { thumbnail: thumb(None), ..small }) == sent
+            &&& spec_preview_fetch(PreviewImage { thumbnail: thumb(None), ..small }, limits) == sent
             &&& spec_preview_fetch(
                 PreviewImage {
                     thumbnail: thumb(Some(8_388_608u64)),
                     size: Some(67_108_865u64),
                     ..small
                 },
+                limits,
             ) == sent
             &&& spec_preview_fetch(
                 PreviewImage { thumbnail: thumb(Some(8_388_609u64)), size: None, ..small },
+                limits,
             ) == PreviewFetch::NeedsClick
             &&& spec_preview_fetch(
                 PreviewImage {
@@ -768,15 +855,20 @@ pub proof fn lemma_pi3_previews_in_values()
                     size: Some(8_388_609u64),
                     ..small
                 },
+                limits,
             ) == PreviewFetch::NeedsClick
             &&& spec_preview_fetch(
                 PreviewImage { thumbnail: thumb(Some(8_388_609u64)), clicked: true, ..small },
+                limits,
             ) == whole
             // A plain thumbnail of an encrypted image.
-            &&& spec_preview_fetch(PreviewImage { thumbnail: SenderThumbnail::Plain, ..small })
-                == whole
+            &&& spec_preview_fetch(
+                PreviewImage { thumbnail: SenderThumbnail::Plain, ..small },
+                limits,
+            ) == whole
             &&& spec_preview_fetch(
                 PreviewImage { thumbnail: SenderThumbnail::Plain, size: None, ..small },
+                limits,
             ) == whole
             &&& spec_preview_fetch(
                 PreviewImage {
@@ -784,12 +876,14 @@ pub proof fn lemma_pi3_previews_in_values()
                     size: Some(8_388_609u64),
                     ..small
                 },
+                limits,
             )
                 == PreviewFetch::NeedsClick
             // An image that is not encrypted.
-            &&& spec_preview_fetch(PreviewImage { encrypted: false, ..small }) == served
+            &&& spec_preview_fetch(PreviewImage { encrypted: false, ..small }, limits) == served
             &&& spec_preview_fetch(
                 PreviewImage { encrypted: false, size: Some(67_108_865u64), ..small },
+                limits,
             ) == served
             &&& spec_preview_fetch(
                 PreviewImage {
@@ -800,20 +894,28 @@ pub proof fn lemma_pi3_previews_in_values()
                     size: None,
                     clicked: true,
                 },
+                limits,
             ) == served
             // The same images as uploads still being sent.
-            &&& spec_preview_fetch(PreviewImage { pending: true, encrypted: false, ..small })
-                == PreviewFetch::Stored
-            &&& spec_preview_fetch(PreviewImage { pending: true, thumbnail: thumb(None), ..small })
-                == PreviewFetch::Stored
+            &&& spec_preview_fetch(
+                PreviewImage { pending: true, encrypted: false, ..small },
+                limits,
+            ) == PreviewFetch::Stored
+            &&& spec_preview_fetch(
+                PreviewImage { pending: true, thumbnail: thumb(None), ..small },
+                limits,
+            ) == PreviewFetch::Stored
             &&& spec_preview_fetch(
                 PreviewImage { pending: true, size: Some(67_108_865u64), ..small },
+                limits,
             ) == PreviewFetch::Stored
             &&& spec_preview_fetch(
                 PreviewImage { pending: true, size: Some(8_388_609u64), clicked: true, ..small },
+                limits,
             ) == PreviewFetch::Stored
         }),
 {
+    lemma_bl4_the_defaults_in_values();
 }
 
 /// PI-2 to PI-4, in values: an encrypted thumbnail of one byte over 8 MiB, of
@@ -823,6 +925,7 @@ pub proof fn lemma_pi3_previews_in_values()
 pub proof fn lemma_pi2_large_thumbnails_in_values()
     ensures
         ({
+            let limits = spec_default_limits();
             let answer = |thumbnail: u64, size: Option<u64>, clicked: bool|
                 spec_preview_fetch(
                     PreviewImage {
@@ -833,6 +936,7 @@ pub proof fn lemma_pi2_large_thumbnails_in_values()
                         size,
                         clicked,
                     },
+                    limits,
                 );
             let whole = PreviewFetch::Fetch(PreviewFile::Image);
             let sent = PreviewFetch::Fetch(PreviewFile::SenderThumbnail);
@@ -874,6 +978,7 @@ pub proof fn lemma_pi2_large_thumbnails_in_values()
             &&& answer(67_108_865, Some(67_108_865u64), true) == refused
         }),
 {
+    lemma_bl4_the_defaults_in_values();
 }
 
 /// PI-6 and PI-9, in values: the limit of each file with and without a
@@ -882,43 +987,51 @@ pub proof fn lemma_pi2_large_thumbnails_in_values()
 pub proof fn lemma_pi6_limits_in_values()
     ensures
         ({
+            let limits = spec_default_limits();
             let whole = PreviewFetch::Fetch(PreviewFile::Image);
             let sent = PreviewFetch::Fetch(PreviewFile::SenderThumbnail);
             let served = PreviewFetch::Fetch(PreviewFile::ServerThumbnail);
-            &&& spec_preview_limit(whole, false) == 8_388_608
-            &&& spec_preview_limit(whole, true) == 67_108_864
-            &&& spec_preview_limit(sent, false) == 8_388_608
-            &&& spec_preview_limit(sent, true) == 67_108_864
-            &&& spec_preview_limit(served, false) == 8_388_608
-            &&& spec_preview_limit(served, true) == 8_388_608
-            &&& spec_preview_limit(PreviewFetch::Stored, false) == 67_108_864
-            &&& spec_preview_limit(PreviewFetch::Stored, true) == 67_108_864
-            &&& spec_preview_over(whole, false, 8_388_609) == PreviewOver::NeedsClick
-            &&& spec_preview_over(whole, false, 67_108_864) == PreviewOver::NeedsClick
-            &&& spec_preview_over(whole, false, 67_108_865) == PreviewOver::TooLarge
-            &&& spec_preview_over(whole, true, 67_108_865) == PreviewOver::TooLarge
-            &&& spec_preview_over(sent, false, 8_388_609) == PreviewOver::NeedsClick
-            &&& spec_preview_over(sent, false, 67_108_864) == PreviewOver::NeedsClick
-            &&& spec_preview_over(sent, false, 67_108_865) == PreviewOver::TooLarge
-            &&& spec_preview_over(sent, true, 67_108_865) == PreviewOver::TooLarge
-            &&& spec_preview_over(served, false, 8_388_609) == PreviewOver::TooLarge
-            &&& spec_preview_over(served, true, 8_388_609) == PreviewOver::TooLarge
-            &&& spec_preview_over(PreviewFetch::Stored, false, 67_108_865) == PreviewOver::TooLarge
-            &&& spec_preview_over(PreviewFetch::Stored, true, 67_108_865) == PreviewOver::TooLarge
+            &&& spec_preview_limit(whole, false, limits) == 8_388_608
+            &&& spec_preview_limit(whole, true, limits) == 67_108_864
+            &&& spec_preview_limit(sent, false, limits) == 8_388_608
+            &&& spec_preview_limit(sent, true, limits) == 67_108_864
+            &&& spec_preview_limit(served, false, limits) == 8_388_608
+            &&& spec_preview_limit(served, true, limits) == 8_388_608
+            &&& spec_preview_limit(PreviewFetch::Stored, false, limits) == 67_108_864
+            &&& spec_preview_limit(PreviewFetch::Stored, true, limits) == 67_108_864
+            &&& spec_preview_over(whole, false, 8_388_609, limits) == PreviewOver::NeedsClick
+            &&& spec_preview_over(whole, false, 67_108_864, limits) == PreviewOver::NeedsClick
+            &&& spec_preview_over(whole, false, 67_108_865, limits) == PreviewOver::TooLarge
+            &&& spec_preview_over(whole, true, 67_108_865, limits) == PreviewOver::TooLarge
+            &&& spec_preview_over(sent, false, 8_388_609, limits) == PreviewOver::NeedsClick
+            &&& spec_preview_over(sent, false, 67_108_864, limits) == PreviewOver::NeedsClick
+            &&& spec_preview_over(sent, false, 67_108_865, limits) == PreviewOver::TooLarge
+            &&& spec_preview_over(sent, true, 67_108_865, limits) == PreviewOver::TooLarge
+            &&& spec_preview_over(served, false, 8_388_609, limits) == PreviewOver::TooLarge
+            &&& spec_preview_over(served, true, 8_388_609, limits) == PreviewOver::TooLarge
+            &&& spec_preview_over(PreviewFetch::Stored, false, 67_108_865, limits)
+                == PreviewOver::TooLarge
+            &&& spec_preview_over(PreviewFetch::Stored, true, 67_108_865, limits)
+                == PreviewOver::TooLarge
         }),
 {
+    lemma_bl4_the_defaults_in_values();
 }
 
 /// PI-10. Nothing but its size matters to a drawing that is no pending upload:
 /// two of one size, encrypted or not, with any thumbnails and clicks, have one
 /// answer. That is the drawing itself or `TooLarge`, so none waits for a click,
 /// and a thumbnail is never fetched for one.
-pub proof fn lemma_pi10_only_the_size_of_a_drawing_counts(a: PreviewImage, b: PreviewImage)
+pub proof fn lemma_pi10_only_the_size_of_a_drawing_counts(
+    a: PreviewImage,
+    b: PreviewImage,
+    limits: MediaLimits,
+)
     ensures
         a.drawing && b.drawing && !a.pending && !b.pending && a.size == b.size ==> {
-            &&& spec_preview_fetch(a) == spec_preview_fetch(b)
-            &&& spec_preview_fetch(a) == PreviewFetch::Fetch(PreviewFile::Drawing)
-                || spec_preview_fetch(a) is TooLarge
+            &&& spec_preview_fetch(a, limits) == spec_preview_fetch(b, limits)
+            &&& spec_preview_fetch(a, limits) == PreviewFetch::Fetch(PreviewFile::Drawing)
+                || spec_preview_fetch(a, limits) is TooLarge
         },
 {
 }
@@ -926,12 +1039,21 @@ pub proof fn lemma_pi10_only_the_size_of_a_drawing_counts(a: PreviewImage, b: Pr
 /// PI-10. A refused body of a drawing is answered as if its length had been
 /// declared: too large, clicked or not. So the shell may give the length it
 /// measured as the drawing's size the next time, and nothing is fetched again.
-pub proof fn lemma_pi10_a_refused_body_is_answered_as_if_declared(image: PreviewImage, body: u64)
+pub proof fn lemma_pi10_a_refused_body_is_answered_as_if_declared(
+    image: PreviewImage,
+    body: u64,
+    limits: MediaLimits,
+)
     ensures
-        spec_preview_fetch(image) == PreviewFetch::Fetch(PreviewFile::Drawing) && body
-            > spec_preview_limit(spec_preview_fetch(image), image.clicked) ==> {
-            &&& spec_preview_over(spec_preview_fetch(image), image.clicked, body) is TooLarge
-            &&& spec_preview_fetch(PreviewImage { size: Some(body), ..image }) is TooLarge
+        spec_preview_fetch(image, limits) == PreviewFetch::Fetch(PreviewFile::Drawing) && body
+            > spec_preview_limit(spec_preview_fetch(image, limits), image.clicked, limits) ==> {
+            &&& spec_preview_over(
+                spec_preview_fetch(image, limits),
+                image.clicked,
+                body,
+                limits,
+            ) is TooLarge
+            &&& spec_preview_fetch(PreviewImage { size: Some(body), ..image }, limits) is TooLarge
         },
 {
 }
@@ -942,6 +1064,7 @@ pub proof fn lemma_pi10_a_refused_body_is_answered_as_if_declared(image: Preview
 pub proof fn lemma_pi10_drawings_in_values(clicked: bool)
     ensures
         ({
+            let limits = spec_default_limits();
             // A drawing that is not encrypted, or is, by its thumbnail and size.
             let open = |thumbnail: SenderThumbnail, size: Option<u64>|
                 spec_preview_fetch(
@@ -953,6 +1076,7 @@ pub proof fn lemma_pi10_drawings_in_values(clicked: bool)
                         size,
                         clicked,
                     },
+                    limits,
                 );
             let sealed = |thumbnail: SenderThumbnail, size: Option<u64>|
                 spec_preview_fetch(
@@ -964,6 +1088,7 @@ pub proof fn lemma_pi10_drawings_in_values(clicked: bool)
                         size,
                         clicked,
                     },
+                    limits,
                 );
             let none = SenderThumbnail::Absent;
             let plain = SenderThumbnail::Plain;
@@ -1003,11 +1128,98 @@ pub proof fn lemma_pi10_drawings_in_values(clicked: bool)
                     size: Some(5_242_880u64),
                     clicked,
                 },
+                limits,
             ) == PreviewFetch::Stored
             // The body.
-            &&& spec_preview_limit(drawn, clicked) == 1_048_576
-            &&& spec_preview_over(drawn, clicked, 1_048_577) == PreviewOver::TooLarge
-            &&& spec_preview_over(drawn, clicked, 8_388_608) == PreviewOver::TooLarge
+            &&& spec_preview_limit(drawn, clicked, limits) == 1_048_576
+            &&& spec_preview_over(drawn, clicked, 1_048_577, limits) == PreviewOver::TooLarge
+            &&& spec_preview_over(drawn, clicked, 8_388_608, limits) == PreviewOver::TooLarge
+        }),
+{
+    lemma_bl4_the_defaults_in_values();
+}
+
+/// PI-11. Raising a limit turns nothing that is fetched into something that is
+/// too large. What is fetched under the lower limits is fetched under the higher
+/// ones too, or read from the store, but for one case, without a click: an
+/// encrypted image of unknown size whose encrypted thumbnail was over every limit
+/// and now may be fetched on a click. It waits for that click (PI-2). And no body
+/// that was accepted of the same answer is refused.
+pub proof fn lemma_pi11_a_higher_limit_refuses_nothing_more(
+    image: PreviewImage,
+    fetch: PreviewFetch,
+    clicked: bool,
+    lower: MediaLimits,
+    higher: MediaLimits,
+)
+    requires
+        lower.spec_nowhere_over(higher),
+    ensures
+        ({
+            let before = spec_preview_fetch(image, lower);
+            let after = spec_preview_fetch(image, higher);
+            &&& after is TooLarge ==> before is TooLarge
+            &&& before is Stored <==> after is Stored
+            &&& before is Fetch ==> after is Fetch || {
+                &&& after is NeedsClick
+                &&& !image.clicked
+                &&& image.size is None
+                &&& image.thumbnail is Encrypted
+                &&& image.thumbnail->size->0 > lower.spec_largest_bytes()
+            }
+        }),
+        spec_preview_limit(fetch, clicked, lower) <= spec_preview_limit(fetch, clicked, higher),
+{
+}
+
+/// PI-11, in values: a user who has 20 MiB load by themselves and 100 MiB on a
+/// click, and one who has every picture over 1 MiB wait and none come over 2 MiB,
+/// each with drawings of up to 3 MiB; and where both limits are one, nothing waits.
+pub proof fn lemma_pi11_limits_of_ones_own_in_values(limits: MediaLimits)
+    requires
+        limits.spec_svg_bytes() == 3_145_728,
+    ensures
+        ({
+            let answer = |drawing: bool, size: u64, clicked: bool|
+                spec_preview_fetch(
+                    PreviewImage {
+                        pending: false,
+                        encrypted: true,
+                        drawing,
+                        thumbnail: SenderThumbnail::Absent,
+                        size: Some(size),
+                        clicked,
+                    },
+                    limits,
+                );
+            let whole = PreviewFetch::Fetch(PreviewFile::Image);
+            let served = PreviewFetch::Fetch(PreviewFile::ServerThumbnail);
+            let drawn = PreviewFetch::Fetch(PreviewFile::Drawing);
+            &&& limits.spec_auto_bytes() == 20_971_520 && limits.spec_largest_bytes() == 104_857_600
+                ==> {
+                &&& answer(false, 20_971_520, false) == whole
+                &&& answer(false, 20_971_521, false) == PreviewFetch::NeedsClick
+                &&& answer(false, 104_857_600, true) == whole
+                &&& answer(false, 104_857_601, true) == PreviewFetch::TooLarge
+                &&& spec_preview_limit(served, true, limits) == 8_388_608
+                &&& spec_preview_over(whole, false, 104_857_600, limits) == PreviewOver::NeedsClick
+            }
+            &&& limits.spec_auto_bytes() == 1_048_576 && limits.spec_largest_bytes() == 2_097_152
+                ==> {
+                &&& answer(false, 1_048_576, false) == whole
+                &&& answer(false, 1_048_577, false) == PreviewFetch::NeedsClick
+                &&& answer(false, 2_097_152, true) == whole
+                &&& answer(false, 2_097_153, false) == PreviewFetch::TooLarge
+                &&& spec_preview_limit(served, true, limits) == 1_048_576
+            }
+            &&& limits.spec_auto_bytes() == limits.spec_largest_bytes() ==> !(answer(
+                false,
+                5_000_000,
+                false,
+            ) is NeedsClick)
+            &&& answer(true, 3_145_728, false) == drawn
+            &&& answer(true, 3_145_729, true) == PreviewFetch::TooLarge
+            &&& spec_preview_limit(drawn, false, limits) == 3_145_728
         }),
 {
 }

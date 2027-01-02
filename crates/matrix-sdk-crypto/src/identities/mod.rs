@@ -56,8 +56,8 @@ pub use device::{Device, DeviceData, LocalTrust, UserDevices};
 pub(crate) use manager::IdentityManager;
 use serde::{Deserialize, Deserializer, Serializer};
 pub use user::{
-    OtherUserIdentity, OtherUserIdentityData, OwnUserIdentity, OwnUserIdentityData, UserIdentity,
-    UserIdentityData,
+    OtherUserIdentity, OtherUserIdentityData, OwnUserIdentity, OwnUserIdentityData, PersonBlocks,
+    UserIdentity, UserIdentityData,
 };
 
 // These methods are only here because Serialize and Deserialize don't seem to
