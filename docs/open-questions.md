@@ -6415,6 +6415,20 @@ document in brackets at the end of an entry is the one that raised it.
   button of its own for it. Recommended: (a). Raised 2027-01-01 by the
   audit of component 217. [accounts-and-crypto.md, verification.md]
 
+- **Q1610. Whether Kyubi builds post-quantum sessions of its own before
+  Matrix has PQXDH.** (a) In steps: a formal model and the key backup
+  first, then the account's own devices, and a look at upstream before
+  anybody else is involved. (b) The model and the backup alone, and
+  PQXDH when it is out. (c) Nothing until then. Recommended: (a), since
+  its first two steps are (b). Nothing is built until this is answered.
+  Raised 2027-01-02.
+  [plans/post-quantum-sessions.md](plans/post-quantum-sessions.md#steps-each-with-a-place-to-stop)
+
+- **Q1611. Who is asked to review that protocol, and under which name.**
+  Needed before it is ever on by default, and only if Q1610 is (a).
+  Raised 2027-01-02.
+  [plans/post-quantum-sessions.md](plans/post-quantum-sessions.md#before-it-is-ever-on-by-default)
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
@@ -7902,6 +7916,13 @@ document in brackets at the end of an entry is the one that raised it.
   does a connection live long enough through a sleep for it to matter?
   Inferred 2027-01-01, not seen. If so: end the connections on sleep, or
   have the core's schedule open them again. [privacy-and-security.md]
+
+- **Q1612. What other clients do with an unknown event inside Olm.** The
+  [plan for post-quantum sessions](plans/post-quantum-sessions.md) sends
+  one small such message to each of the account's devices, and expects
+  Element Web, Element X and Sable to drop it without a word. Inferred
+  2027-01-02, not seen. Test: send one to each on the local server and
+  read their logs.
 
 ## Waiting on upstream
 

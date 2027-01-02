@@ -6023,11 +6023,13 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and Olm's part
       [matrix-spec#2492](https://github.com/matrix-org/matrix-spec/issues/2492)
       (both opened 2026-12-04; upstream wait `matrix-post-quantum`).
-      Kyubi follows matrix-sdk there. (b) `tor/` keeps rustls 0.23.46:
-      it prefers the hybrid already, but a newer one sends a P-384 share
-      instead of an X25519 one, which changes how the helper looks to
-      relays and to whoever watches the line, so it moves with arti
-      (upstream wait `arti-rustls`). (c) *Proposal:* a third value of
+      Kyubi follows matrix-sdk there, unless the owner accepts the
+      [plan](docs/plans/post-quantum-sessions.md) for sessions between
+      Kyubi devices (Q1610). (b) `tor/` keeps rustls 0.23.46: it prefers
+      the hybrid already, but a newer one sends a P-384 share instead of
+      an X25519 one, which changes how the helper looks to relays and to
+      whoever watches the line, so it moves with arti (upstream wait
+      `arti-rustls`). (c) *Proposal:* a third value of
       `network.connections.key_exchange` that refuses a server without
       the hybrid. Done when each has its decision, (a) with a matrix-sdk
       release that has it, (b) with an arti release that takes a newer
