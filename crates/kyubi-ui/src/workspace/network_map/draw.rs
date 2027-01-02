@@ -19,7 +19,7 @@
 
 mod ink;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -202,6 +202,21 @@ fn seg_visible(ax: f32, ay: f32, bx: f32, by: f32, width: f32, height: f32) -> b
 /// Labels of the frame before, which win ties so that labels don't flicker.
 pub(super) type ShownLabels = Rc<RefCell<HashSet<(u8, u64)>>>;
 
+thread_local! {
+    /// Whether this thread is drawing a layer.
+    static IN_LAYER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Draws a layer over those before it. GPUI draws a layer that is begun
+/// inside another one after all of that other one, whatever the order of the
+/// calls (B1646), so a development build stops at one.
+fn layer(window: &mut Window, draw: impl FnOnce(&mut Window)) {
+    let inside = IN_LAYER.replace(true);
+    debug_assert!(!inside, "a layer of the map inside another");
+    window.paint_layer(draw);
+    IN_LAYER.set(inside);
+}
+
 /// Draws the map into `bounds`.
 pub(super) fn paint_map(
     workspace: &WeakEntity<Workspace>,
@@ -217,30 +232,34 @@ pub(super) fn paint_map(
         let ws = workspace.read(cx);
         ws.network_map.canvas_bounds.set(bounds);
         let frame = Frame::new(ws, bounds, window);
-        window.paint_layer(|window| frame.hulls(window));
+        layer(window, |window| frame.hulls(window));
         frame.memberships(window, cx);
-        window.paint_layer(|window| frame.hierarchy(window));
-        window.paint_layer(|window| frame.signals(window));
+        layer(window, |window| frame.hierarchy(window));
+        layer(window, |window| frame.signals(window));
         let mut letters = Vec::new();
-        window.paint_layer(|window| frame.people(window, cx));
-        window.paint_layer(|window| frame.each(NodeKind::Room, |node| frame.room(node, window)));
-        window.paint_layer(|window| {
+        // A rim is a sprite as a person is, so it needs a layer before theirs.
+        layer(window, |window| frame.rims(window, cx));
+        layer(window, |window| frame.people(window, cx));
+        layer(window, |window| {
+            frame.each(NodeKind::Room, |node| frame.room(node, window))
+        });
+        layer(window, |window| {
             frame.each(NodeKind::Space, |node| {
                 frame.space(node, &mut letters, window);
             });
         });
-        window.paint_layer(|window| {
+        layer(window, |window| {
             frame.each(NodeKind::Account, |node| {
                 frame.account(node, &mut letters, window);
             });
         });
-        window.paint_layer(|window| frame.marks(window));
+        layer(window, |window| frame.marks(window));
         (letters, frame.labels(shown_labels, window))
     };
     // Text is painted with the whole app in hand, so after the workspace was
     // read.
     for texts in [letters, labels] {
-        window.paint_layer(|window| {
+        layer(window, |window| {
             for text in texts {
                 text.paint(window, cx);
             }
@@ -481,7 +500,7 @@ impl<'a> Frame<'a> {
         };
         let colour = self.t.divider.opacity(alpha);
         let width = if self.focus.is_some() { 0.85 } else { 0.95 };
-        window.paint_layer(|window| {
+        layer(window, |window| {
             let lines = links.iter().filter(|link| !focused(link)).filter_map(ends);
             for (from, to) in lines.take(self.nm.max_lines) {
                 self.ink.line(from, to, width, colour, window, cx);
@@ -491,7 +510,7 @@ impl<'a> Frame<'a> {
             return;
         }
         let alpha = if self.t.high_contrast { 0.95 } else { 0.68 };
-        window.paint_layer(|window| {
+        layer(window, |window| {
             for link in links.iter().filter(|link| focused(link)) {
                 if let Some((from, to)) = ends(link) {
                     let colour = self.colour(link.source as usize).opacity(alpha);
@@ -669,17 +688,18 @@ impl<'a> Frame<'a> {
         }
     }
 
-    fn people(&self, window: &mut Window, cx: &App) {
-        // A rim keeps a person apart from the lines behind it, where there is
-        // room for one. It is a sprite as well, so it comes first.
-        window.paint_layer(|window| {
-            self.each(NodeKind::Person, |seen| {
-                if seen.r >= 4.0 {
-                    let rim = self.t.surface.opacity(seen.alpha);
-                    self.ink.dot(seen.center, seen.r, rim, window, cx);
-                }
-            });
+    /// A rim keeps a person apart from the lines behind it, where there is
+    /// room for one.
+    fn rims(&self, window: &mut Window, cx: &App) {
+        self.each(NodeKind::Person, |seen| {
+            if seen.r >= 4.0 {
+                let rim = self.t.surface.opacity(seen.alpha);
+                self.ink.dot(seen.center, seen.r, rim, window, cx);
+            }
         });
+    }
+
+    fn people(&self, window: &mut Window, cx: &App) {
         self.each(NodeKind::Person, |seen| {
             let colour = seen
                 .colour

@@ -18840,3 +18840,23 @@ found is answered under I or V, which would have come before it.
   is built, `what_is_known_of_members_follows_every_sync` for what is
   kept. None of the time; `network_map::a_large_account` measures it.
 - **Fixed by**: this entry's commit (D1282).
+
+### B1646. 2027-01-02, people on the faster network map are discs without their colour
+
+- **Found by**: an agent that drew the map to pictures while it worked
+  on the map's looks. Never on master.
+- **Where**: `workspace/network_map/draw.rs`, unverified shell.
+- **What goes wrong**: the rim behind each person was painted in a layer
+  of its own inside the layer of the people. GPUI 0.3 draws a layer that
+  is begun inside another after all of that one, so the rims, in the
+  colour of the background, covered the people.
+- **Since**: the map's lines and people became sprites (D1281), on that
+  change's own branch.
+- **Would have caught it first**: a check of every frame any view test
+  draws that no two sprites at one place are drawn in another order than
+  they were painted. It does not exist; a picture of each view to look
+  at would do as well.
+- **Regression test**: every test that draws the map. Its layers are
+  begun by `layer`, which stops a development build at one inside
+  another.
+- **Fixed by**: this entry's commit.
