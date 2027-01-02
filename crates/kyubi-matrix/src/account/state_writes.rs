@@ -101,6 +101,25 @@ pub(super) async fn send_state(
     Ok(send(room, at, content, leaves, config).await?)
 }
 
+/// Whether a state of type `kind` would leave `room` now, as [`send_state`]
+/// has it, without sending one: for what has to go out before it and can't be
+/// taken back.
+///
+/// # Errors
+///
+/// As those of [`send_state`].
+pub(super) async fn would_leave(
+    room: &Room,
+    kind: &StateEventType,
+    seals: Seals<'_>,
+) -> Result<(), StateError> {
+    match form(room, kind, Some(seals.on)) {
+        Sending::Plain => Ok(()),
+        Sending::Sealed => Ok(seals.gate.check_sealed_state(room).await?),
+        Sending::Refused => Err(Error::InsufficientData.into()),
+    }
+}
+
 /// Sends the state `(kind, key)` of `room` where it is one that leaves in the
 /// clear in every room, and else nothing.
 ///

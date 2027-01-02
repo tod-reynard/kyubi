@@ -14,6 +14,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use super::exits::ExitMark;
 use super::keys::StateKey;
 use super::sealed::{Purpose, SealError, read_sealed, write_sealed};
 use super::secrets::AcctId;
@@ -35,6 +36,9 @@ pub enum NetworkPolicy {
     Proxy {
         /// `network.proxy.url`.
         url: String,
+        /// Which exit of a kept list it is, for one that was drawn (D1390).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit: Option<ExitMark>,
     },
     /// The embedded Tor helper.
     Tor,
@@ -54,6 +58,26 @@ impl NetworkPolicy {
             Self::Proxy { .. } => kyubi_core::egress::NetworkPolicy::Proxy,
             Self::Tor => kyubi_core::egress::NetworkPolicy::Tor,
             Self::TorExternal { .. } => kyubi_core::egress::NetworkPolicy::TorExternal,
+        }
+    }
+}
+
+impl NetworkPolicy {
+    /// A proxy by its address, which is no exit of a list.
+    #[must_use]
+    pub fn proxy(url: impl Into<String>) -> Self {
+        Self::Proxy {
+            url: url.into(),
+            exit: None,
+        }
+    }
+
+    /// The exit it is, where it was drawn from a kept list.
+    #[must_use]
+    pub fn exit(&self) -> Option<&ExitMark> {
+        match self {
+            Self::Proxy { exit, .. } => exit.as_ref(),
+            _ => None,
         }
     }
 }
