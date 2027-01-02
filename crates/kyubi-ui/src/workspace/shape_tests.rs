@@ -8,13 +8,20 @@
 
 use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px, size};
 use kyubi_core::layout::{NodeView, Region};
+use kyubi_core::settings::DEFAULT_PROFILE;
+use kyubi_core::system_looks::Desktop;
 use kyubi_core::window_chrome::Stands;
 
 use super::Workspace;
 use super::drag_tests::{press, rooms, run, two_and_one};
+use super::stage_tests::Config;
 use super::tab_row_tests::set;
 use crate::a11y::Pressables;
 use crate::actions;
+use crate::os_window::pretend_desktop;
+use crate::settings::SettingsGlobal;
+use crate::theme::Wanted;
+use crate::theme::draft::Draft;
 
 /// Has `text` as the profile's settings and draws the window by them.
 fn with(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, text: &str) {
@@ -42,6 +49,36 @@ fn first(workspace: &Entity<Workspace>, cx: &VisualTestContext) -> (u64, String)
         };
         (panels[0].raw(), super::node_name(group))
     })
+}
+
+/// The theme "System" shapes the window on each desktop as the theme of that
+/// system does, and another way than Kyubi's (D1224).
+#[gpui::test]
+fn the_system_theme_has_the_desktops_own_shape(cx: &mut TestAppContext) {
+    for (desktop, id) in [
+        (Desktop::Windows, "fluent"),
+        (Desktop::MacOs, "macos"),
+        (Desktop::Gnome, "adwaita"),
+        (Desktop::Kde, "breeze"),
+        (Desktop::Linux, "adwaita"),
+    ] {
+        pretend_desktop(desktop);
+        let [system, own, kyubis] = ["system", id, "kyubi"].map(|theme| {
+            let config = Config::new(&[]);
+            let text = format!(r#"{{ "appearance.colours.theme": "{theme}" }}"#);
+            config.write("settings.jsonc", &text);
+            let settings = config.load();
+            cx.update(|cx| {
+                cx.set_global(SettingsGlobal(settings));
+                let (wanted, faults) = Wanted::with_theme(DEFAULT_PROFILE, &Draft::default(), cx);
+                assert_eq!(faults, []);
+                let Wanted { shape, window, .. } = wanted;
+                (shape, window, wanted.fonts, wanted.icons, wanted.panels)
+            })
+        });
+        assert_eq!(system, own, "{id}");
+        assert_ne!(system, kyubis, "{id}");
+    }
 }
 
 /// A tab closes at the end asked for, in every look, and by default where

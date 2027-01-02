@@ -22132,6 +22132,36 @@ What decides is component 202
 Reason: these are what tells a Windows, a macOS, a GNOME and a KDE
 application apart at a glance, and each is a matter of taste (D1008).
 
+### D1224. A theme for each system, and one that picks among them (accepted; the choices listed as proposed are proposed)
+
+The fourth phase of
+[the plan for native looks](plans/native-platform-looks.md). Four themes
+are bundled that look as the applications of one system do: `fluent`,
+`macos`, `adwaita` and `breeze`. Each can be chosen on every system.
+
+- **`system` is one of the four**, by its `[platform.*]` tables (D1221):
+  `fluent` on Windows, `macos` on macOS, `breeze` on KDE Plasma and
+  `adwaita` on any other desktop, which needs nothing of a compositor.
+  It has no colours or settings of its own. The theme of that name from
+  before, Kyubi's greys with the system's accent, is gone.
+- **The colours** are those that each system documents or publishes, and
+  the source stands in the file. Where one has less contrast than every
+  bundled theme must have (4.5:1, and 7:1 in high contrast), it keeps
+  its hue and is made lighter or darker. Where the system gives its
+  colour at run time, that one is used (D1221).
+- **Proposed:** Kyubi's own theme stays the default. `fluent` keeps to
+  `mica` whether tabs are shown or not. `macos` marks the focused panel
+  by dimming the others, `breeze` by the accent, and the other two by
+  the tab bar alone. On KDE the window's frame stays Kyubi's, with
+  Breeze's buttons. `macos` and `adwaita` put the header of a room that
+  is alone into the window's bar.
+- A theme cannot hide the status bar, as the plan wanted for the four:
+  what it shows is no matter of looks.
+
+Reason: the owner asked for native looks. Parts that fit together save
+the user from choosing thirty settings, and any one of them still beats
+the theme (D886).
+
 ### D1009. Matrix IDs follow the code font (accepted)
 
 Supersedes the third point of D888, and what D123 asks of a face that is

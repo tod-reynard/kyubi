@@ -9500,7 +9500,11 @@ needs no more than `[light]` and `[dark]`.
 | Catppuccin (Latte and Mocha), Dracula (with Alucard), Gruvbox, Nord, Rosé Pine (with Dawn), Solarized, Tokyo Night | Ports of editor themes |
 | Iron 98 | Grey and square, with raised buttons, sunken fields and square pictures, as desktops were in 1998 |
 | Terminal | Green phosphor, square, dense, in one width of letters |
-| System | The system's accent colour, and the wallpaper behind the navigator |
+| Fluent | As Windows 11 apps look: Mica, rounded sheets, a short bar at what is chosen |
+| macOS | As Mac apps look: glass behind a floating sidebar, filled rows, round window buttons at the left |
+| Adwaita | As GNOME apps look: flat greys without lines, round buttons, the room's header in the window bar |
+| Breeze | As KDE Plasma apps look: thin lines around everything, and the accent around what has the keys |
+| System | The one of these four that is at home on your system; on another Linux desktop, Adwaita |
 | Washi | Warm paper with its grain |
 | Clear Sight | 7:1 in the ordinary schemes too, thick lines, more room, and blue for what went well with orange-red for what failed |
 | Dusk | Low glare, without white or black |
@@ -9509,6 +9513,11 @@ needs no more than `[light]` and `[dark]`.
 | Tideline | Neighbouring hues, from moss to deep water |
 | Trine | Three hues a third of the circle apart, on grey |
 | Sumi | Greys |
+
+The four take their colours from the system where it gives them, and
+each can be chosen on any system: what a system cannot draw is drawn as
+the nearest thing it has, as the settings say
+([D1224](architecture.md#decision-records)).
 
 A port uses its original's colours where they have the contrast above,
 and otherwise the same hue, lighter or darker: Nord and Solarized set

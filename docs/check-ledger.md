@@ -12902,6 +12902,23 @@ Backfilled on 2026-12-19 (issue 2).
   editor lists, they belong to the local run.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, two tests looked for a theme where the list had it, test defect
+
+- **Check**: `walk_tests::a_theme_with_gaps_is_arranged_too` and
+  `theme_editor_tests::a_theme_is_chosen_from_a_list`, in the thread's
+  own test runs.
+- **Change under test**: four more bundled themes (D1224).
+- **What failed**: the first chose a theme without gaps, and the second
+  found no Nord to press.
+- **Cause**: the first, taken from a walk, pressed at a place of the
+  window, and the list had moved on under it. In the second the longer
+  list had pushed Nord out of what is drawn of it.
+- **Bug**: none.
+- **Follow-up**: the first chooses its theme by an action, as another
+  change had it do meanwhile, and the second presses one near the list's
+  start.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, packages tried with a newer commit's trials, wrong check
 
 - **Check**: `try-linux` and `try-windows` of `packages.yml`,

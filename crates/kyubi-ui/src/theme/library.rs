@@ -50,14 +50,18 @@ macro_rules! bundled {
 /// The bundled themes, by id. Kyubi's is first.
 const BUNDLED: &[(&str, &str)] = bundled![
     "kyubi",
+    "adwaita",
     "aizome",
+    "breeze",
     "catppuccin",
     "clear-sight",
     "dracula",
     "dusk",
     "floating-cards",
+    "fluent",
     "gruvbox",
     "iron-98",
+    "macos",
     "nord",
     "rose-pine",
     "solarized",

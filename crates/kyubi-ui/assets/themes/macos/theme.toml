@@ -1,0 +1,190 @@
+# SPDX-FileCopyrightText: 2027 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# After macOS: the colours AppKit gives a window, its content, its text and its
+# states, glass behind the navigator alone, and the accent colour of the system.
+# Each colour was moved as far as its contrast asks.
+
+name = "macOS"
+description = "As Mac apps look: glass behind the navigator, capsule tabs, and the three lights."
+author = "The Kyubi contributors"
+licence = "GPL-3.0-or-later"
+
+[light]
+background = "#ececec"
+surface = "#ffffff"
+surface_raised = "#ffffff"
+overlay = "#f6f6f6"
+border = "#7b7b7e"
+divider = "#e6e6e6"
+text = "#262626"
+text_muted = "#606065"
+text_disabled = "#a9a9ad"
+link = "system(link, #025dc4)"
+code_background = "#f7f7f7"
+accent = "system(accent, #0371ec)"
+on_accent = "#ffffff"
+focus_ring = "system(accent, #0077f8)"
+selection = "#dcdcdd"
+hover = "#f0f0f1"
+danger = "#c30408"
+warning = "#8e5104"
+success = "#08701c"
+mention_highlight = "#fff2e0"
+unread_badge = "#e8e8e8"
+highlight_badge = "system(accent, #0371ec)"
+own_message = "#f5f5f5"
+spoiler = "#d1d1d1"
+hint_label_background = "#262626"
+hint_label_text = "#ffffff"
+identity = [
+  "#923a37",
+  "#8b4501",
+  "#6e5602",
+  "#406306",
+  "#016642",
+  "#016465",
+  "#38569d",
+  "#7b407f",
+]
+
+[dark]
+background = "#323232"
+surface = "#1e1e1e"
+surface_raised = "#2a2a2a"
+overlay = "#303032"
+border = "#939398"
+divider = "#3a3a3c"
+text = "#dedede"
+text_muted = "#b5b5ba"
+text_disabled = "#6a6a6e"
+link = "system(link, #7fb9fd)"
+code_background = "#252525"
+accent = "system(accent, #0a84ff)"
+on_accent = "#000000"
+focus_ring = "system(accent, #3f94fe)"
+selection = "#464648"
+hover = "#2a2a2c"
+danger = "#fe9b8e"
+warning = "#ff9f0a"
+success = "#32d74b"
+mention_highlight = "#392d1c"
+unread_badge = "#323232"
+highlight_badge = "system(accent, #0a84ff)"
+own_message = "#272727"
+spoiler = "#464646"
+hint_label_background = "#dedede"
+hint_label_text = "#1e1e1e"
+identity = [
+  "#f79d95",
+  "#eea470",
+  "#d0b25e",
+  "#9dc276",
+  "#70ca9c",
+  "#4bcaca",
+  "#93b4fc",
+  "#dda1e0",
+]
+
+[light_high_contrast]
+background = "#ffffff"
+surface = "#ffffff"
+surface_raised = "#ffffff"
+overlay = "#ffffff"
+border = "#505050"
+divider = "#9a9a9a"
+text = "#000000"
+text_muted = "#303030"
+text_disabled = "#6a6a6a"
+link = "#024fa9"
+code_background = "#f7f7f7"
+accent = "#0040a0"
+on_accent = "#ffffff"
+focus_ring = "#0040a0"
+selection = "#eef5fc"
+hover = "#f6f6f6"
+danger = "#a80708"
+warning = "#7b4501"
+success = "#036015"
+mention_highlight = "#fff8ed"
+unread_badge = "#e8e8e8"
+highlight_badge = "#0040a0"
+own_message = "#f5f5f5"
+spoiler = "#e0e0e0"
+hint_label_background = "#000000"
+hint_label_text = "#ffffff"
+identity = [
+  "#8d3533",
+  "#823f00",
+  "#654f02",
+  "#3a5b01",
+  "#035e3d",
+  "#035c5d",
+  "#324f95",
+  "#763b7a",
+]
+
+[dark_high_contrast]
+background = "#000000"
+surface = "#000000"
+surface_raised = "#0d0d0d"
+overlay = "#0d0d0d"
+border = "#b0b0b0"
+divider = "#5a5a5a"
+text = "#ffffff"
+text_muted = "#e0e0e0"
+text_disabled = "#a0a0a0"
+link = "#7cb8fe"
+code_background = "#080808"
+accent = "#70b8ff"
+on_accent = "#000000"
+focus_ring = "#70b8ff"
+selection = "#1f2a33"
+hover = "#1a1a1a"
+danger = "#fe9b8e"
+warning = "#ff9f0a"
+success = "#32d74b"
+mention_highlight = "#120b01"
+unread_badge = "#171717"
+highlight_badge = "#70b8ff"
+own_message = "#0a0a0a"
+spoiler = "#1f1f1f"
+hint_label_background = "#ffffff"
+hint_label_text = "#000000"
+identity = [
+  "#f79d95",
+  "#eea470",
+  "#d0b25e",
+  "#9dc276",
+  "#70ca9c",
+  "#4bcaca",
+  "#93b4fc",
+  "#dda1e0",
+]
+
+[shape]
+corners = 6
+panel_corners = 10
+card_borders = "none"
+navigator_style = "floating"
+selection_style = "fill"
+focus_line = 3
+window_bar_line = false
+tab_style = "macos"
+dim_style = "shade"
+dim_strength = 14
+dialog_shade = 15
+focus_mark = "dim"
+
+[fonts]
+interface = "system"
+code = "system"
+
+[window]
+effect = "liquid-glass"
+opacity = 70
+navigator_opacity = 45
+messages_opacity = 100
+controls_style = "macos"
+header_merge = "unified"
+show_app_name = false
