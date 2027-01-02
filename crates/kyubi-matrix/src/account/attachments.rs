@@ -87,6 +87,7 @@ use tokio::sync::Semaphore;
 
 use super::actor::SendError;
 use super::long_messages::{self, TooLarge};
+use super::moderation::{Failure, Sent, Tries};
 use super::pictures::Pictures;
 use super::previews::PreviewPixels;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
@@ -776,7 +777,7 @@ async fn decoded_apart(pictures: &Pictures, bytes: Vec<u8>) -> (Vec<u8>, Option<
 /// shows what is sent and not the file it was made from. `None` for what
 /// kyubi does not decode, and for a picture too large to.
 #[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
-fn picture(prepared: &Prepared) -> Option<Arc<PreviewPixels>> {
+pub(super) fn picture(prepared: &Prepared) -> Option<Arc<PreviewPixels>> {
     prepared.dimensions()?;
     let image = kyubi_media::sized::preview(prepared.bytes(), PICTURE_SIDE).ok()?;
     Some(Arc::new(PreviewPixels {
@@ -978,8 +979,9 @@ const OWN_PICTURE_SIDE: u32 = 1024;
 /// How long the upload of such a picture may take.
 const OWN_PICTURE_WAITS: Duration = Duration::from_secs(120);
 
-/// Why a picture the account is to be shown with was not uploaded.
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+/// Why a picture that the account or a room is to be shown with was not
+/// uploaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PictureError {
     /// It is no JPEG, PNG, WebP or GIF.
     #[error("that file is not a JPEG, PNG, WebP or GIF picture")]
@@ -990,13 +992,25 @@ pub enum PictureError {
     /// Something in it could not be removed.
     #[error("the picture holds details that could not be removed")]
     Unclean,
+    /// It moves, and is larger than such a picture may be.
+    #[error("a picture that moves may be at most 1024 pixels wide and high")]
+    MovesTooLarge,
     /// The homeserver did not take it.
     #[error("the homeserver did not take the picture")]
     NotTaken,
 }
 
-/// Cleans a picture the account is to be shown with. Everybody can fetch it
-/// from the homeserver, without a key and for as long as the server keeps
+/// Why [`upload_own`] gave no address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NotUploaded {
+    /// For the picture's sake.
+    Picture(PictureError),
+    /// The user stopped, or the homeserver wanted too many pauses.
+    Failed(Failure),
+}
+
+/// Cleans a picture the account or a room is to be shown with. Everybody can
+/// fetch it from the homeserver, without a key and for as long as the server keeps
 /// it, so it is always cleaned as an attachment is by default, whatever the
 /// settings let a file in a message keep, and nobody is asked about what
 /// stays: it does not go out then.
@@ -1015,7 +1029,7 @@ pub(super) async fn own_picture(
     let (bytes, pixels) = decoded_apart(pictures, bytes).await;
     let turn = STEP.acquire().await;
     let turn = turn.map_err(|_closed| PictureError::Unreadable)?;
-    tokio::task::spawn_blocking(move || {
+    let item = tokio::task::spawn_blocking(move || {
         let _turns = (own, turn);
         let is_picture = |mime| ImageFormat::of(mime).is_some();
         let given = kyubi_media::sniff(&bytes).mime;
@@ -1029,11 +1043,22 @@ pub(super) async fn own_picture(
             .ok_or(PictureError::Unreadable)
     })
     .await
-    .map_err(|_stopped| PictureError::Unreadable)?
+    .map_err(|_stopped| PictureError::Unreadable)??;
+    // One that moves is never made smaller (AT-9).
+    let fits = |(width, height): (u32, u32)| width.max(height) <= OWN_PICTURE_SIDE;
+    if item.dimensions().is_some_and(fits) {
+        Ok(item)
+    } else if item.animated() {
+        Err(PictureError::MovesTooLarge)
+    } else {
+        Err(PictureError::Unreadable)
+    }
 }
 
-/// Uploads a cleaned picture the account is to be shown with, under the
-/// core's permit, and gives its address. It has no name there.
+/// Uploads a cleaned picture that the account or a room is to be shown with,
+/// as `dest` says, under the core's permit, and gives its address. It has no
+/// name there. It goes out in the account's turn, and not after a pause,
+/// which may have changed whether it is wanted ([`Tries::upload`]).
 #[expect(
     clippy::disallowed_methods,
     reason = "the one upload of such a picture, under its AttachmentPermit (verification.md §17, AT-7)"
@@ -1041,33 +1066,38 @@ pub(super) async fn own_picture(
 pub(super) async fn upload_own(
     client: &Client,
     acct: AcctId,
-    item: Prepared,
-) -> Result<OwnedMxcUri, PictureError> {
+    dest: UploadDest,
+    item: &Prepared,
+    tries: &mut Tries,
+) -> Result<Sent<OwnedMxcUri>, NotUploaded> {
     let upload = Upload {
         acct: core_acct(acct),
-        dest: UploadDest::ProfileAvatar,
+        dest,
         item: item.item(),
         sniffed: item.sniffed(),
         caption: None,
         naming: Naming::Neutral,
     };
     let permit = attachment_permit(&upload, item.inventory(), &[], Unstrippable::Refuse)
-        .map_err(|_unclean| PictureError::Unclean)?;
-    if permit.item() != item.item() || permit.dest() != UploadDest::ProfileAvatar {
-        return Err(PictureError::NotTaken);
+        .map_err(|_unclean| NotUploaded::Picture(PictureError::Unclean))?;
+    if permit.item() != item.item() || permit.dest() != dest {
+        return Err(NotUploaded::Picture(PictureError::NotTaken));
     }
     let mime = item.mime_type().parse();
-    let mime = mime.map_err(|_unparsable| PictureError::NotAPicture)?;
+    let mime = mime.map_err(|_unparsable| NotUploaded::Picture(PictureError::NotAPicture))?;
     let once = RequestConfig::new()
         .disable_retry()
         .timeout(OWN_PICTURE_WAITS);
-    let answer = client
-        .media()
-        .upload(&mime, item.into_bytes(), Some(once))
-        .await;
-    answer
-        .map(|taken| taken.content_uri)
-        .map_err(|_refused| PictureError::NotTaken)
+    let media = client.media();
+    let upload = async {
+        let taken = media.upload(&mime, item.bytes().to_vec(), Some(once));
+        taken.await.map(|taken| taken.content_uri)
+    };
+    let sent = tries.upload(OWN_PICTURE_WAITS, upload).await;
+    sent.map_err(|failure| match failure {
+        Failure::Stopped | Failure::TooManyTries => NotUploaded::Failed(failure),
+        _ => NotUploaded::Picture(PictureError::NotTaken),
+    })
 }
 
 #[cfg(test)]

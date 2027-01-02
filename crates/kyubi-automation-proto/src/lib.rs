@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 96;
+pub const PROTOCOL_VERSION: u32 = 97;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1197,18 +1197,18 @@ pub enum PanelModel {
         /// `msg:<k>`: the selected row.
         selected: Option<String>,
         /// `msg:<k>`: the message of the thread that the next one replies to
-        /// (protocol 96).
+        /// (protocol 97).
         #[serde(default)]
         reply_to: Option<String>,
         /// What the bell on the reply says, while one is shown: `notifies`
-        /// or `silent` (protocol 96).
+        /// or `silent` (protocol 97).
         #[serde(default)]
         reply_bell: Option<String>,
-        /// The report dialog, while it is open (protocol 96).
+        /// The report dialog, while it is open (protocol 97).
         #[serde(default)]
         report: Option<ReportSnapshot>,
         /// The confirmation before acting on a row decrypted with another
-        /// account's keys, while it waits (D46, protocol 96).
+        /// account's keys, while it waits (D46, protocol 97).
         #[serde(default)]
         confirm: Option<ConfirmSnapshot>,
         /// `unavailable`, `unknown`, `unsubscribed` or `subscribed`.
@@ -1607,6 +1607,13 @@ pub enum PanelModel {
         /// account, while it is open (protocol 63).
         #[serde(default)]
         deed: Option<DeedSnapshot>,
+        /// The lists of VPN exits, while they are open (protocol 96).
+        #[serde(default)]
+        exits: Option<ExitsSnapshot>,
+        /// Whether the selected account has a VPN exit of its own
+        /// (protocol 96).
+        #[serde(default)]
+        exit: bool,
         /// Whether the selected account is being reconnected (protocol 63).
         #[serde(default)]
         reconnecting: bool,
@@ -2197,6 +2204,9 @@ pub struct AddAccountSnapshot {
     /// system resolver learns it) and `clear_hop` (the way there is not
     /// encrypted).
     pub warnings: Vec<String>,
+    /// Whether that address is a VPN exit picked from a list (protocol 96).
+    #[serde(default)]
+    pub exit: bool,
     /// `here` when an account here is the user typed, `unknown` when that
     /// cannot be told.
     pub signed_in: Option<String>,
@@ -2354,8 +2364,40 @@ pub struct ConnectionSnapshot {
     /// What the form warns of about that address: `resolves_name` and
     /// `clear_hop`.
     pub warnings: Vec<String>,
+    /// Whether that address is a VPN exit picked from a list (protocol 96).
+    #[serde(default)]
+    pub exit: bool,
     /// Whether the last try changed nothing.
     pub problem: bool,
+}
+
+/// The account manager's lists of VPN exits. It tells how many each holds,
+/// and names none (protocol 96).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ExitsSnapshot {
+    /// The lists that are kept; none until they were read.
+    pub lists: Option<Vec<ExitListSnapshot>>,
+    /// `fetching` or `changing`, while something is done to them.
+    pub busy: Option<String>,
+    /// Why the last of that failed: `not_allowed`, `no_tunnel`,
+    /// `no_answer`, `too_large`, `nothing_usable`, `unreadable`, `no_file`
+    /// or `not_kept`.
+    pub problem: Option<String>,
+    /// Whether providers may be asked for their lists.
+    pub may_fetch: bool,
+}
+
+/// One list of VPN exits (protocol 96).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ExitListSnapshot {
+    /// `mullvad`, `ivpn` or `own`.
+    pub list: String,
+    /// How many exits it has.
+    pub exits: usize,
+    /// How many of them are in service.
+    pub up: usize,
+    /// In how many countries they stand.
+    pub countries: usize,
 }
 
 /// The account manager's list of an account's devices, without their names,

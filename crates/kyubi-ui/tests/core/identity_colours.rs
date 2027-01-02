@@ -11,7 +11,8 @@
 //! difference of the two arithmetics.
 
 use kyubi_core::identity::{
-    FocusMark, Frame, Paint, Palette, element_paint, focus_frame, identity_colour,
+    FocusMark, Frame, Paint, Palette, can_frame, element_paint, focus_frame, identity_colour,
+    mark_drawn,
 };
 use kyubi_core::palette::{Expansion, expand_palette};
 use kyubi_core::rich_text::Rgb;
@@ -217,6 +218,7 @@ fn the_frame_of_every_case() {
         FocusMark::Neutral,
         FocusMark::Off,
         FocusMark::Dim,
+        FocusMark::TabOnly,
     ];
     // Every combination of two facts, a mark and a room, for each count.
     for (facts, mark) in (0..4_u8).flat_map(|f| marks.map(|m| (f, m))) {
@@ -225,8 +227,9 @@ fn the_frame_of_every_case() {
             let split = in_centre && groups >= 2;
             let want = match (mark, room) {
                 (FocusMark::Dim, _) if in_centre && !focused => Frame::Dimmed,
+                (FocusMark::TabOnly, _) if in_centre && !focused => Frame::Muted,
                 _ if !split => Frame::Clear,
-                (FocusMark::Off | FocusMark::Dim, _) => Frame::Clear,
+                (FocusMark::Off | FocusMark::Dim | FocusMark::TabOnly, _) => Frame::Clear,
                 _ if !focused => Frame::Clear,
                 (FocusMark::Accent, _) | (FocusMark::Room, None) => Frame::Accent,
                 (FocusMark::Neutral, _) => Frame::Neutral,
@@ -234,7 +237,33 @@ fn the_frame_of_every_case() {
             };
             let got = focus_frame(in_centre, groups, focused, mark, room);
             assert!(got == want, "{facts:02b} {groups} {room:?}");
+            let framed = !matches!(got, Frame::Clear | Frame::Dimmed | Frame::Muted);
+            if in_centre && focused {
+                assert_eq!(can_frame(mark, groups), framed, "{groups}");
+            }
         }
+    }
+}
+
+/// UC-14 in high contrast: a paler bar is no mark there (D400), dimming is
+/// (D414), and every other mark is what it was.
+#[test]
+fn a_paler_bar_gives_way_to_a_frame() {
+    for mark in [
+        FocusMark::Room,
+        FocusMark::Accent,
+        FocusMark::Neutral,
+        FocusMark::Off,
+        FocusMark::Dim,
+        FocusMark::TabOnly,
+    ] {
+        assert!(mark_drawn(mark, false) == mark);
+        let high = if mark == FocusMark::TabOnly {
+            FocusMark::Accent
+        } else {
+            mark
+        };
+        assert!(mark_drawn(mark, true) == high);
     }
 }
 

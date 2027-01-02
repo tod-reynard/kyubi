@@ -413,9 +413,11 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::Moderation(
             ModerationCommand::Act { .. }
             | ModerationCommand::Plan { .. }
+            | ModerationCommand::CleanPicture { .. }
             | ModerationCommand::Edit { .. }
             | ModerationCommand::ResendState { .. }
             | ModerationCommand::FindMessages { .. }
+            | ModerationCommand::FindArrivals { .. }
             | ModerationCommand::DeleteMessages { .. }
             | ModerationCommand::Own { .. }
             | ModerationCommand::EditSeveral { .. }

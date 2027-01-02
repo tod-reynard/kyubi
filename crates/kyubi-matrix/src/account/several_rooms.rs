@@ -1081,6 +1081,7 @@ impl Run {
                 }
                 EditKind::History => read.history = Some(held_history(held.as_ref())),
                 EditKind::Name
+                | EditKind::Picture
                 | EditKind::EncryptState
                 | EditKind::Listed
                 | EditKind::Levels
@@ -1192,7 +1193,9 @@ impl Run {
                 content.insert("history_visibility".to_owned(), word.into());
                 (EditKind::History, content)
             }
-            Edit::Name => return Err(EditAnswer::Failed(Failure::Refused)),
+            Edit::Name | Edit::Picture | Edit::Addresses => {
+                return Err(EditAnswer::Failed(Failure::Refused));
+            }
         };
         // As on the page of one room: a topic leaves encrypted where the
         // room's state is, and is held back then like a message (D1097).

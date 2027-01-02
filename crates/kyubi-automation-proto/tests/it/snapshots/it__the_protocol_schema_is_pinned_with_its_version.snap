@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 96,
+  "protocol_version": 97,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1556,7 +1556,7 @@ expression: schema
                 ]
               },
               "reply_to": {
-                "description": "`msg:<k>`: the message of the thread that the next one replies to\n(protocol 96).",
+                "description": "`msg:<k>`: the message of the thread that the next one replies to\n(protocol 97).",
                 "type": [
                   "string",
                   "null"
@@ -1564,7 +1564,7 @@ expression: schema
                 "default": null
               },
               "reply_bell": {
-                "description": "What the bell on the reply says, while one is shown: `notifies`\nor `silent` (protocol 96).",
+                "description": "What the bell on the reply says, while one is shown: `notifies`\nor `silent` (protocol 97).",
                 "type": [
                   "string",
                   "null"
@@ -1572,7 +1572,7 @@ expression: schema
                 "default": null
               },
               "report": {
-                "description": "The report dialog, while it is open (protocol 96).",
+                "description": "The report dialog, while it is open (protocol 97).",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/ReportSnapshot"
@@ -1584,7 +1584,7 @@ expression: schema
                 "default": null
               },
               "confirm": {
-                "description": "The confirmation before acting on a row decrypted with another\naccount's keys, while it waits (D46, protocol 96).",
+                "description": "The confirmation before acting on a row decrypted with another\naccount's keys, while it waits (D46, protocol 97).",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/ConfirmSnapshot"
@@ -2851,6 +2851,23 @@ expression: schema
                   }
                 ],
                 "default": null
+              },
+              "exits": {
+                "description": "The lists of VPN exits, while they are open (protocol 96).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ExitsSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "exit": {
+                "description": "Whether the selected account has a VPN exit of its own\n(protocol 96).",
+                "type": "boolean",
+                "default": false
               },
               "reconnecting": {
                 "description": "Whether the selected account is being reconnected (protocol 63).",
@@ -6222,6 +6239,11 @@ expression: schema
               "type": "string"
             }
           },
+          "exit": {
+            "description": "Whether that address is a VPN exit picked from a list (protocol 96).",
+            "type": "boolean",
+            "default": false
+          },
           "signed_in": {
             "description": "`here` when an account here is the user typed, `unknown` when that\ncannot be told.",
             "type": [
@@ -6312,6 +6334,11 @@ expression: schema
             "items": {
               "type": "string"
             }
+          },
+          "exit": {
+            "description": "Whether that address is a VPN exit picked from a list (protocol 96).",
+            "type": "boolean",
+            "default": false
           },
           "problem": {
             "description": "Whether the last try changed nothing.",
@@ -6457,6 +6484,77 @@ expression: schema
           "stage",
           "erase",
           "warnings"
+        ]
+      },
+      "ExitsSnapshot": {
+        "description": "The account manager's lists of VPN exits. It tells how many each holds,\nand names none (protocol 96).",
+        "type": "object",
+        "properties": {
+          "lists": {
+            "description": "The lists that are kept; none until they were read.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/$defs/ExitListSnapshot"
+            }
+          },
+          "busy": {
+            "description": "`fetching` or `changing`, while something is done to them.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "problem": {
+            "description": "Why the last of that failed: `not_allowed`, `no_tunnel`,\n`no_answer`, `too_large`, `nothing_usable`, `unreadable`, `no_file`\nor `not_kept`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "may_fetch": {
+            "description": "Whether providers may be asked for their lists.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "may_fetch"
+        ]
+      },
+      "ExitListSnapshot": {
+        "description": "One list of VPN exits (protocol 96).",
+        "type": "object",
+        "properties": {
+          "list": {
+            "description": "`mullvad`, `ivpn` or `own`.",
+            "type": "string"
+          },
+          "exits": {
+            "description": "How many exits it has.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "up": {
+            "description": "How many of them are in service.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "countries": {
+            "description": "In how many countries they stand.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "list",
+          "exits",
+          "up",
+          "countries"
         ]
       },
       "CircuitSnapshot": {

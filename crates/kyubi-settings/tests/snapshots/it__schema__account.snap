@@ -62,8 +62,8 @@ expression: s
     "accounts.names.device": {
       "type": "string",
       "title": "Device name",
-      "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
-      "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+      "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
+      "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
       "default": "",
       "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
@@ -722,6 +722,88 @@ expression: s
         ]
       }
     },
+    "network.vpn_exits.avoid_countries": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z]{2}$"
+      },
+      "title": "Countries without a VPN exit",
+      "description": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+      "markdownDescription": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+      "default": [],
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
+    "network.vpn_exits.change": {
+      "description": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+      "type": "string",
+      "enum": [
+        "by-hand",
+        "when-connecting"
+      ],
+      "enumDescriptions": [
+        "When you ask for it. The homeserver sees one address until then.",
+        "Also each time the account's profile connects."
+      ],
+      "markdownEnumDescriptions": [
+        "When you ask for it. The homeserver sees one address until then.",
+        "Also each time the account's profile connects."
+      ],
+      "title": "When an account gets another VPN exit",
+      "markdownDescription": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+      "default": "by-hand",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "by-hand",
+          "when-connecting"
+        ]
+      }
+    },
+    "network.vpn_exits.countries": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z]{2}$"
+      },
+      "title": "Countries of VPN exits",
+      "description": "The countries an exit may stand in, by their two letters, such as\nSE. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+      "markdownDescription": "The countries an exit may stand in, by their two letters, such as\n`SE`. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+      "default": [],
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
+    "network.vpn_exits.different_countries": {
+      "type": "boolean",
+      "title": "Prefer a VPN exit in a country of its own",
+      "description": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+      "markdownDescription": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+      "default": true,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
     "notifications.details.content": {
       "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
       "type": "string",
@@ -1192,7 +1274,7 @@ expression: s
       }
     },
     "privacy.attachments.review": {
-      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
       "type": "string",
       "enum": [
         "always",
@@ -1207,7 +1289,7 @@ expression: s
         "Only for an attachment in which Kyubi found something it could not\nremove."
       ],
       "title": "Show the review",
-      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
       "default": "always",
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -1788,8 +1870,8 @@ expression: s
       "minimum": 1,
       "maximum": 100,
       "title": "JPEG quality",
-      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
       "default": 85,
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -1803,8 +1885,8 @@ expression: s
       "minimum": 1,
       "maximum": 16384,
       "title": "Largest image size",
-      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
       "default": 2048,
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -1972,8 +2054,8 @@ expression: s
         "names.device": {
           "type": "string",
           "title": "Device name",
-          "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
-          "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+          "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
+          "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
           "default": "",
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
@@ -2057,8 +2139,8 @@ expression: s
             "device": {
               "type": "string",
               "title": "Device name",
-              "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
-              "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+              "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
+              "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
               "default": "",
               "x-kyubi-max-scope": "account",
               "x-kyubi-merge": "replace",
@@ -3308,6 +3390,88 @@ expression: s
             ]
           }
         },
+        "vpn_exits.avoid_countries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$"
+          },
+          "title": "Countries without a VPN exit",
+          "description": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+          "markdownDescription": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+          "default": [],
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
+        "vpn_exits.change": {
+          "description": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+          "type": "string",
+          "enum": [
+            "by-hand",
+            "when-connecting"
+          ],
+          "enumDescriptions": [
+            "When you ask for it. The homeserver sees one address until then.",
+            "Also each time the account's profile connects."
+          ],
+          "markdownEnumDescriptions": [
+            "When you ask for it. The homeserver sees one address until then.",
+            "Also each time the account's profile connects."
+          ],
+          "title": "When an account gets another VPN exit",
+          "markdownDescription": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+          "default": "by-hand",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "by-hand",
+              "when-connecting"
+            ]
+          }
+        },
+        "vpn_exits.countries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$"
+          },
+          "title": "Countries of VPN exits",
+          "description": "The countries an exit may stand in, by their two letters, such as\nSE. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+          "markdownDescription": "The countries an exit may stand in, by their two letters, such as\n`SE`. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+          "default": [],
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
+        "vpn_exits.different_countries": {
+          "type": "boolean",
+          "title": "Prefer a VPN exit in a country of its own",
+          "description": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+          "markdownDescription": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+          "default": true,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
         "connections": {
           "type": "object",
           "properties": {
@@ -3415,6 +3579,94 @@ expression: s
                   "addresses"
                 ]
               }
+            }
+          },
+          "additionalProperties": false
+        },
+        "vpn_exits": {
+          "type": "object",
+          "properties": {
+            "avoid_countries": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2}$"
+              },
+              "title": "Countries without a VPN exit",
+              "description": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+              "markdownDescription": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+              "default": [],
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
+            },
+            "change": {
+              "description": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+              "type": "string",
+              "enum": [
+                "by-hand",
+                "when-connecting"
+              ],
+              "enumDescriptions": [
+                "When you ask for it. The homeserver sees one address until then.",
+                "Also each time the account's profile connects."
+              ],
+              "markdownEnumDescriptions": [
+                "When you ask for it. The homeserver sees one address until then.",
+                "Also each time the account's profile connects."
+              ],
+              "title": "When an account gets another VPN exit",
+              "markdownDescription": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+              "default": "by-hand",
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "by-hand",
+                  "when-connecting"
+                ]
+              }
+            },
+            "countries": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2}$"
+              },
+              "title": "Countries of VPN exits",
+              "description": "The countries an exit may stand in, by their two letters, such as\nSE. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+              "markdownDescription": "The countries an exit may stand in, by their two letters, such as\n`SE`. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+              "default": [],
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
+            },
+            "different_countries": {
+              "type": "boolean",
+              "title": "Prefer a VPN exit in a country of its own",
+              "description": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+              "markdownDescription": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+              "default": true,
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
             }
           },
           "additionalProperties": false
@@ -4266,7 +4518,7 @@ expression: s
           }
         },
         "attachments.review": {
-          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "type": "string",
           "enum": [
             "always",
@@ -4281,7 +4533,7 @@ expression: s
             "Only for an attachment in which Kyubi found something it could not\nremove."
           ],
           "title": "Show the review",
-          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "default": "always",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -4720,7 +4972,7 @@ expression: s
               }
             },
             "review": {
-              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "type": "string",
               "enum": [
                 "always",
@@ -4735,7 +4987,7 @@ expression: s
                 "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
-              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "default": "always",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -5520,8 +5772,8 @@ expression: s
           "minimum": 1,
           "maximum": 100,
           "title": "JPEG quality",
-          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
           "default": 85,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -5535,8 +5787,8 @@ expression: s
           "minimum": 1,
           "maximum": 16384,
           "title": "Largest image size",
-          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
           "default": 2048,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -5788,8 +6040,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -5803,8 +6055,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -6788,7 +7040,7 @@ expression: s
           }
         },
         "privacy.attachments.review": {
-          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "type": "string",
           "enum": [
             "always",
@@ -6803,7 +7055,7 @@ expression: s
             "Only for an attachment in which Kyubi found something it could not\nremove."
           ],
           "title": "Show the review",
-          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "default": "always",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -7198,8 +7450,8 @@ expression: s
           "minimum": 1,
           "maximum": 100,
           "title": "JPEG quality",
-          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
           "default": 85,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -7213,8 +7465,8 @@ expression: s
           "minimum": 1,
           "maximum": 16384,
           "title": "Largest image size",
-          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
           "default": 2048,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -8894,7 +9146,7 @@ expression: s
               }
             },
             "attachments.review": {
-              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "type": "string",
               "enum": [
                 "always",
@@ -8909,7 +9161,7 @@ expression: s
                 "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
-              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "default": "always",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -9313,7 +9565,7 @@ expression: s
                   }
                 },
                 "review": {
-                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "type": "string",
                   "enum": [
                     "always",
@@ -9328,7 +9580,7 @@ expression: s
                     "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "title": "Show the review",
-                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "default": "always",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -9762,8 +10014,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -9777,8 +10029,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -10020,8 +10272,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 100,
                   "title": "JPEG quality",
-                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
                   "default": 85,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -10035,8 +10287,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 16384,
                   "title": "Largest image size",
-                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
                   "default": 2048,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -10988,7 +11240,7 @@ expression: s
           }
         },
         "privacy.attachments.review": {
-          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "type": "string",
           "enum": [
             "always",
@@ -11003,7 +11255,7 @@ expression: s
             "Only for an attachment in which Kyubi found something it could not\nremove."
           ],
           "title": "Show the review",
-          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "default": "always",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -11398,8 +11650,8 @@ expression: s
           "minimum": 1,
           "maximum": 100,
           "title": "JPEG quality",
-          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
           "default": 85,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -11413,8 +11665,8 @@ expression: s
           "minimum": 1,
           "maximum": 16384,
           "title": "Largest image size",
-          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
           "default": 2048,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -13093,7 +13345,7 @@ expression: s
               }
             },
             "attachments.review": {
-              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "type": "string",
               "enum": [
                 "always",
@@ -13108,7 +13360,7 @@ expression: s
                 "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
-              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "default": "always",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -13512,7 +13764,7 @@ expression: s
                   }
                 },
                 "review": {
-                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "type": "string",
                   "enum": [
                     "always",
@@ -13527,7 +13779,7 @@ expression: s
                     "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "title": "Show the review",
-                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "default": "always",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -13961,8 +14213,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -13976,8 +14228,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -14219,8 +14471,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 100,
                   "title": "JPEG quality",
-                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
                   "default": 85,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -14234,8 +14486,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 16384,
                   "title": "Largest image size",
-                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
                   "default": 2048,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -15199,7 +15451,7 @@ expression: s
               }
             },
             "privacy.attachments.review": {
-              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "type": "string",
               "enum": [
                 "always",
@@ -15214,7 +15466,7 @@ expression: s
                 "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
-              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "default": "always",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -15609,8 +15861,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -15624,8 +15876,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -17304,7 +17556,7 @@ expression: s
                   }
                 },
                 "attachments.review": {
-                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "type": "string",
                   "enum": [
                     "always",
@@ -17319,7 +17571,7 @@ expression: s
                     "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "title": "Show the review",
-                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "default": "always",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -17723,7 +17975,7 @@ expression: s
                       }
                     },
                     "review": {
-                      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                       "type": "string",
                       "enum": [
                         "always",
@@ -17738,7 +17990,7 @@ expression: s
                         "Only for an attachment in which Kyubi found something it could not\nremove."
                       ],
                       "title": "Show the review",
-                      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                       "default": "always",
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -18172,8 +18424,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 100,
                   "title": "JPEG quality",
-                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
                   "default": 85,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -18187,8 +18439,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 16384,
                   "title": "Largest image size",
-                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
                   "default": 2048,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -18430,8 +18682,8 @@ expression: s
                       "minimum": 1,
                       "maximum": 100,
                       "title": "JPEG quality",
-                      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-                      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+                      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
                       "default": 85,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -18445,8 +18697,8 @@ expression: s
                       "minimum": 1,
                       "maximum": 16384,
                       "title": "Largest image size",
-                      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-                      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+                      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
                       "default": 2048,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -19458,7 +19710,7 @@ expression: s
           }
         },
         "privacy.attachments.review": {
-          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "type": "string",
           "enum": [
             "always",
@@ -19473,7 +19725,7 @@ expression: s
             "Only for an attachment in which Kyubi found something it could not\nremove."
           ],
           "title": "Show the review",
-          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "default": "always",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -19868,8 +20120,8 @@ expression: s
           "minimum": 1,
           "maximum": 100,
           "title": "JPEG quality",
-          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
           "default": 85,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -19883,8 +20135,8 @@ expression: s
           "minimum": 1,
           "maximum": 16384,
           "title": "Largest image size",
-          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
           "default": 2048,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -21695,7 +21947,7 @@ expression: s
               }
             },
             "attachments.review": {
-              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "type": "string",
               "enum": [
                 "always",
@@ -21710,7 +21962,7 @@ expression: s
                 "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
-              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "default": "always",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -22114,7 +22366,7 @@ expression: s
                   }
                 },
                 "review": {
-                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "type": "string",
                   "enum": [
                     "always",
@@ -22129,7 +22381,7 @@ expression: s
                     "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "title": "Show the review",
-                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "default": "always",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -22563,8 +22815,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -22578,8 +22830,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -22821,8 +23073,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 100,
                   "title": "JPEG quality",
-                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
                   "default": 85,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -22836,8 +23088,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 16384,
                   "title": "Largest image size",
-                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
                   "default": 2048,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -23801,7 +24053,7 @@ expression: s
               }
             },
             "privacy.attachments.review": {
-              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "type": "string",
               "enum": [
                 "always",
@@ -23816,7 +24068,7 @@ expression: s
                 "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
-              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "default": "always",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -24211,8 +24463,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -24226,8 +24478,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -25906,7 +26158,7 @@ expression: s
                   }
                 },
                 "attachments.review": {
-                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "type": "string",
                   "enum": [
                     "always",
@@ -25921,7 +26173,7 @@ expression: s
                     "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "title": "Show the review",
-                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "default": "always",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -26325,7 +26577,7 @@ expression: s
                       }
                     },
                     "review": {
-                      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                       "type": "string",
                       "enum": [
                         "always",
@@ -26340,7 +26592,7 @@ expression: s
                         "Only for an attachment in which Kyubi found something it could not\nremove."
                       ],
                       "title": "Show the review",
-                      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                       "default": "always",
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -26774,8 +27026,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 100,
                   "title": "JPEG quality",
-                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
                   "default": 85,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -26789,8 +27041,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 16384,
                   "title": "Largest image size",
-                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
                   "default": 2048,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -27032,8 +27284,8 @@ expression: s
                       "minimum": 1,
                       "maximum": 100,
                       "title": "JPEG quality",
-                      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-                      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+                      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
                       "default": 85,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -27047,8 +27299,8 @@ expression: s
                       "minimum": 1,
                       "maximum": 16384,
                       "title": "Largest image size",
-                      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-                      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+                      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
                       "default": 2048,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",

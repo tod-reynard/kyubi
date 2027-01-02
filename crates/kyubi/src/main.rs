@@ -580,6 +580,9 @@ fn restore_inputs(settings: &Settings, accounts: &[String]) -> Result<RestoreInp
         }
         modes.insert(id, kyubi_ui::start_mode(settings, acct));
         inputs
+            .exits
+            .insert(id, kyubi_ui::exit_settings(settings, acct));
+        inputs
             .accounts
             .insert(id, client_settings(settings, &context)?);
     }

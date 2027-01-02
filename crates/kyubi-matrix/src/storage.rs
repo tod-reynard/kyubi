@@ -18,6 +18,7 @@
 //! - [`registry`]: the sealed account registry, `<data>/accounts.enc`;
 //! - [`book`]: the state key and the registry opened at startup, written
 //!   when an account is added;
+//! - [`exits`]: the lists of VPN exits, `<data>/exits.enc` (D1391);
 //! - [`session`]: the serialized session, in the keyring or, when it does
 //!   not fit, in `<data>/accounts/<acct-id>/session.enc`;
 //! - [`rooms`]: an account's own room settings,
@@ -32,6 +33,7 @@
 
 pub mod account_settings;
 pub mod book;
+pub mod exits;
 pub mod key_file;
 pub mod key_move;
 pub mod keys;

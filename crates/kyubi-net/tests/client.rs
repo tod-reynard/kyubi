@@ -52,6 +52,7 @@ fn direct_inputs() -> ClientInputs<'static> {
         gate: None,
         proxy: None,
         key_exchange: KeyExchange::default(),
+        no_redirects: false,
     }
 }
 
