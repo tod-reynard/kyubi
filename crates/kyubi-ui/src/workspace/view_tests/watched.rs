@@ -101,11 +101,11 @@ impl<'a> Shown<'a> {
     }
 }
 
-const fn starting(percent: u8) -> Option<TorStatus> {
-    Some(TorStatus::Waiting {
+const fn starting(percent: u8) -> TorStatus {
+    TorStatus::Waiting {
         percent: Some(percent),
         blocked: false,
-    })
+    }
 }
 
 /// Tor that starts is listed once it is slow, with how far it is and nothing
@@ -113,24 +113,24 @@ const fn starting(percent: u8) -> Option<TorStatus> {
 #[gpui::test]
 fn tor_that_starts_is_listed(cx: &mut TestAppContext) {
     let mut w = Shown::new(cx);
-    w.tor(starting(10));
+    w.tor(Some(starting(10)));
     w.wait(6);
     assert_eq!(w.listed(), [""; 0], "no account of the window needs it");
 
     w.workspace.update(w.cx, |ws, _| {
         ws.accounts[0].policy = NetworkPolicy::Tor;
     });
-    w.tor(starting(10));
+    w.tor(Some(starting(10)));
     assert_eq!(w.listed(), [""; 0], "not at once");
     w.wait(6);
-    w.tor(starting(45));
+    w.tor(Some(starting(45)));
     assert_eq!(w.listed(), ["tor running: Start Tor: 45% []"]);
     w.tor(Some(TorStatus::Ready { port: 9 }));
     w.wait(3);
     assert_eq!(w.listed(), [""; 0], "gone soon after it is done");
 
     // It starts again by itself after the helper ended, and gives up.
-    w.tor(starting(5));
+    w.tor(Some(starting(5)));
     w.wait(6);
     assert!(w.listed()[0].starts_with("tor running:"));
     w.tor(Some(TorStatus::GaveUp {

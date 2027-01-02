@@ -2645,21 +2645,21 @@ mod tests {
     }
 
     /// The leave question starts with the space alone chosen; a room can
-    /// be chosen and unchosen, the space never; and only the chosen rooms
-    /// but the space are sent, as the space is always left.
+    /// be chosen and unchosen, the space never; and what is left is the
+    /// chosen rooms and then the space.
     #[test]
     fn the_leave_question_keeps_the_space_chosen() {
         let mut leave = LeaveUi::listing(vec![room(1, false), room(2, false), room(9, true)]);
         assert_eq!(leave.chosen, [false, false, true]);
-        assert_eq!(leave.to_leave(), Vec::<RoomKey>::new());
+        assert_eq!(leave.to_leave(), [RoomKey(9)]);
         assert!(leave.toggle(), "the first room");
         leave.cursor = 2;
         assert!(!leave.toggle(), "the space stays chosen");
         assert_eq!(leave.chosen, [true, false, true]);
-        assert_eq!(leave.to_leave(), [RoomKey(1)]);
+        assert_eq!(leave.to_leave(), [RoomKey(1), RoomKey(9)]);
         leave.cursor = 0;
         assert!(leave.toggle());
-        assert_eq!(leave.to_leave(), Vec::<RoomKey>::new());
+        assert_eq!(leave.to_leave(), [RoomKey(9)]);
         leave.cursor = 7;
         assert!(!leave.toggle(), "no room there");
     }

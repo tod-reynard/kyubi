@@ -8,7 +8,6 @@
 //! anything.
 
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
@@ -672,8 +671,8 @@ fn a_file_opens_in_the_review_of_the_chosen_room(cx: &mut TestAppContext) {
 }
 
 /// The fetch is a task of the account that fetches. It can be cancelled
-/// there, and then no review opens; a second file takes its place. Only one
-/// that failed after a while stays listed, as with a file that is saved.
+/// there, and then no review opens; a second file takes its place. What is
+/// over leaves the list, as a file that is saved does.
 #[gpui::test]
 fn a_fetched_file_is_among_the_tasks(cx: &mut TestAppContext) {
     let mut two = two(cx, vec![file(5, "notes.txt", None, None)]);
@@ -731,12 +730,10 @@ fn a_fetched_file_is_among_the_tasks(cx: &mut TestAppContext) {
     two.settle();
     assert_eq!(two.caption(), None);
 
-    // A failure is listed once the fetch was slow enough to be.
     again(&mut two);
-    let clock = two.cx.executor();
-    clock.advance_clock(Duration::from_secs(10));
     two.answer(0, Err(NotFetched::Held));
-    assert_eq!(tasks(&mut two), [one("missed")]);
+    assert!(two.status().contains("settings hold"), "{}", two.status());
+    assert_eq!(tasks(&mut two), []);
 }
 
 /// A file without a caption has an empty field, never its name; one whose

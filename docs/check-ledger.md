@@ -12568,3 +12568,31 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: formatted. `just fmt-check` runs as the last step
   before a request.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy over the workspace after two new events, slip
+
+- **Check**: `cargo clippy --workspace --all-targets --all-features`,
+  before a landing.
+- **Change under test**: uploads and watched work among the tasks
+  (D1365, D1366), with two new kinds of `AccountEvent`.
+- **What failed**: two end to end tests of `kyubi-e2e` match the events
+  of an account without a catch-all and did not name the new ones, and a
+  helper of a new view test always answered `Some`.
+- **Cause**: only the changed crates had been compiled.
+- **Bug**: none.
+- **Follow-up**: both are named, and the helper answers the status.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `the_leave_question_keeps_the_space_chosen`, slip
+
+- **Check**: the unit test of that name in `kyubi-ui`, in the run of the
+  whole crate.
+- **Change under test**: a space that is left with its rooms is one
+  task, whose last step is the space itself.
+- **What failed**: the test wanted the list of what is left without the
+  space, which the account used to add.
+- **Cause**: the test says how it was before. Only the view tests of the
+  feature had run.
+- **Bug**: none.
+- **Follow-up**: the test wants the space last.
+- **Model**: Claude Opus 5.6 in Claude Code.
