@@ -1118,7 +1118,7 @@ What M6 built is under Done. What is left of the rules in
   in the ledger.
   - What the fourth pass of 2026-12-15 left: its survivor and the
     misreadings it names, against the statements that answered them, and
-    AT-30 and AT-31, should they land.
+    AT-30 and AT-31, on `master` since 2027-01-01.
   - Component 2, "Settings resolver (what could not be read)", SR-23 and
     SR-24.
   - The layout's drops and previews since D99, and the group drops of
@@ -3760,20 +3760,14 @@ What M6 built is under Done. What is left of the rules in
       stays, and that an invitation's failed sending is tried with the
       next message. Done when each is built with a test.
 
-- [ ] **An encrypted change of the room in the timeline says what it
-      changed** (D1090, D1030). Seen in the running app 2026-12-26: the
-      line reads "changed m.room.encrypted", and has the red mark of a
-      message that wasn't encrypted, since matrix-sdk-ui gives it to
-      every state event of an encrypted room. The packed state key names
-      the type. Done when, once D1030 is on master, the line says what
-      was changed (the name, the topic, the pins), an encrypted one has
-      no such mark, and both have a test.
-
-- [ ] **A test that a change of the room which came encrypted, though
-      its type belongs in the clear, has no line of its own** (D1095,
-      `encrypted_state::counts`). Rows don't say what a change of the
-      room is yet, so nothing can tell. Done when a page of history with
-      an encrypted `m.room.member` is tested, once D1030 is on master.
+- [ ] **The message index hears of shared keys** (D893, D1103). Keys
+      that come with a history somebody shared are told on a channel of
+      Kyubi's own, and `account/message_index.rs` listens only to
+      matrix-sdk's (read in the code 2027-01-01, not tried). Messages
+      that such keys open would then be searchable only after the index
+      tries its locked events again. `history_share::keys_received`
+      joins both. Done when the index uses it, with a test that takes an
+      offered history and finds one of its messages.
 
 - [ ] **matrix-sdk-base from crates.io again** (D1095). Kyubi builds
       with a copy, `crates/matrix-sdk-base`, because the feature that
@@ -3983,6 +3977,21 @@ What M6 built is under Done. What is left of the rules in
       role. The specifier tried its planned mutants itself (2026-12-26).
       Done when an independent run has killed or explained each.
 
+- [ ] The test of the avatars' queue (AV-1 to AV-9, component 180).
+      *Problem:* the specification of which avatars load and are kept
+      was written by the author of the shell, and nothing checks it
+      apart from that author
+      ([D77](docs/architecture.md#decision-records)).
+      *Intended outcome:* random runs of batches, ready loads, ends and
+      late answers, against a model of the test's own that keeps every
+      want with the time it was last drawn, and random sets of images
+      for `lets_go`, written from
+      [D1155](docs/architecture.md#decision-records) alone. *Done when:*
+      the test is in `kyubi-matrix`, by an agent that has not read the
+      specification functions, and the row in
+      [verification.md](docs/verification.md#property-tests-in-the-shell)
+      says so.
+
 - [ ] The test of a press on a dock's button (LT-59,
       [D491](docs/architecture.md#decision-records)), by neither Verus
       role and by an agent that has not read LT-59's specification
@@ -4093,6 +4102,27 @@ What M6 built is under Done. What is left of the rules in
       stubs of `d484f439`, `a92921d7` and `dea3ac06` and passes on the
       proved bodies, and each surviving mutant is fixed or explained.
 
+- [ ] The property test of what the system says of looks, component 201
+      (OW-1 to OW-9;
+      [verification.md §201](docs/verification.md#201-what-the-system-says-of-looks),
+      [D1220, D1221](docs/architecture.md#decision-records)), and its
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Verified and
+      audited since 2027-01-01. Left: the test, by neither Verus role
+      and by somebody who has not read the specification functions
+      (D77), and the mutants. Done when the test passes on the proved
+      bodies and fails on bodies that answer a constant, and each
+      surviving mutant is fixed or explained.
+
+- [ ] See the system's wishes followed on real desktops
+      ([D1220](docs/architecture.md#decision-records)). Tests hold what
+      Kyubi does with each answer, and nobody has yet changed the
+      settings of Windows 11, macOS, GNOME or KDE Plasma and watched an
+      open window (2027-01-01). Done when less motion, less
+      transparency, the text size, scroll bars and the font `system`
+      were each seen to change on Windows 11, and on the others as
+      machines can be had, with what was wrong fixed.
+
 - [ ] The property test of the fonts a theme brings, component 173 (FT-1
       to FT-6;
       [verification.md §173](docs/verification.md#173-fonts-a-theme-brings),
@@ -4202,6 +4232,13 @@ What M6 built is under Done. What is left of the rules in
       fail on the frozen spec's stub and pass on the proved body, and
       the last passes on the shell that keeps the time of arrival.
 
+- [ ] The property test of one run at a time, component 211
+      ([verification.md §211](docs/verification.md#211-one-run-at-a-time)),
+      by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), from D1274 and the
+      prose of RU-1 to RU-6. Done when it fails on a state that starts a
+      second run or loses a change, and passes on the core's.
+
 - [ ] The independent mutation pass of the profile network map,
       component 183 (NM-1 to NM-13;
       [verification.md §183](docs/verification.md#183-the-profile-network-map),
@@ -4213,6 +4250,15 @@ What M6 built is under Done. What is left of the rules in
       "The profile network map, not verified" and fix or explain any
       surviving mutant. Done when each planned mutant is killed by Verus
       or explained.
+
+- [ ] **The test of which servers a link names** (component 221, VS-1 to
+      VS-8), by neither Verus role (D77), since 2027-01-01. Outcome: a
+      property test in `kyubi-matrix` over random rooms, written from
+      [D1320](docs/architecture.md#decision-records) and the prose of
+      [§221](docs/verification.md#221-which-servers-a-link-names). Done
+      when it passes and a few wrong bodies of `choose` each fail it.
+      The mutants planned in the ledger entry wait for the next
+      independent pass (D84).
 
 ## Testing and automation
 
@@ -7305,6 +7351,27 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] An encrypted change of the room in the timeline says what it
+      changed ([D1098](docs/architecture.md#decision-records)), done
+      2027-01-01. The line, the difference and the source are those of
+      the event inside, also of what was there before, and it has no
+      mark of a message that wasn't encrypted. Evidence, in
+      `tests/sealed_changes.rs` of `kyubi-matrix`:
+      `an_encrypted_change_says_what_it_changed` (a name, a topic and
+      pins from a sync), `a_change_whose_key_comes_late_is_read_then`
+      and `a_page_of_history_says_what_changed`. The last one also shows
+      that an encrypted `m.room.member` has no line of its own (D1095),
+      which was an item here.
+      `a_timeline_around_an_event_says_what_changed` has the event
+      panel, and `a_change_under_another_name_than_its_keys_has_no_line`
+      what somebody else's key wrote.
+
+- [x] A shared history opens a room's encrypted name too
+      ([B1490](docs/bug-ledger.md#b1490-2027-01-01-a-rooms-encrypted-name-stays-locked-after-its-keys-came-with-a-shared-history),
+      D1103), done 2027-01-01. Evidence:
+      `an_encrypted_room_name_is_read_with_the_shared_keys`, with two
+      accounts and the bundle one of them sends.
 
 - [x] The shared CI runs stay
       ([D1175](docs/architecture.md#decision-records)), decided

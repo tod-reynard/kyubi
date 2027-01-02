@@ -39,8 +39,8 @@ use kyubi_core::encrypted_state::{
 use kyubi_core::timing::delay_in;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::deserialized_responses::{
-    RawAnySyncOrStrippedState, TimelineEvent, TimelineEventKind, UnableToDecryptReason,
-    VerificationLevel, VerificationState,
+    EncryptionInfo, RawAnySyncOrStrippedState, TimelineEvent, TimelineEventKind,
+    UnableToDecryptReason, VerificationLevel, VerificationState,
 };
 use matrix_sdk::ruma::api::client::sync::sync_events::msc4186;
 use matrix_sdk::ruma::events::room::encrypted::OriginalSyncRoomEncryptedEvent;
@@ -61,6 +61,7 @@ use tokio::time::Instant;
 use tracing::Instrument as _;
 
 use super::actor::Busy;
+use super::history_share::{ImportedKeys, keys_received};
 use super::previews::locked;
 use super::rows::Keys;
 use crate::fault::{self, Cause};
@@ -120,6 +121,22 @@ pub(super) struct SealedState {
     news: Arc<Notify>,
     /// Told when a room shows something else of itself than before.
     shown: watch::Sender<()>,
+    /// Told which rooms' keys came, `None` where some were missed, once the
+    /// rooms themselves have been read with them.
+    keys: KeyNews,
+}
+
+/// Tells of the rooms whose keys came.
+#[derive(Clone)]
+struct KeyNews(broadcast::Sender<KeysCame>);
+
+/// The rooms whose keys came together; `None` where some were missed.
+pub(super) type KeysCame = Option<Arc<[OwnedRoomId]>>;
+
+impl Default for KeyNews {
+    fn default() -> Self {
+        Self(broadcast::channel(16).0)
+    }
 }
 
 /// By room, who waits for its state.
@@ -153,6 +170,11 @@ impl SealedState {
     /// Changes whenever some room shows something else of itself.
     pub(super) fn changes(&self) -> watch::Receiver<()> {
         self.shown.subscribe()
+    }
+
+    /// The rooms whose keys come from now on.
+    pub(super) fn keys(&self) -> broadcast::Receiver<KeysCame> {
+        self.keys.0.subscribe()
     }
 
     /// Whether the account has ever seen that the state of `room` is
@@ -346,6 +368,9 @@ pub(super) struct Parts {
     /// The account's store key.
     pub(super) key: Arc<StoreKey>,
     pub(super) busy: Busy,
+    /// Tells of keys that came with a shared history (D1103), where the
+    /// account can take one.
+    pub(super) imported: Option<ImportedKeys>,
 }
 
 /// Follows the account's rooms with encrypted state for as long as it runs.
@@ -385,7 +410,7 @@ impl Reader {
     /// Goes on until the client is gone. `updates` was subscribed to before
     /// the account syncs.
     pub(super) async fn run(mut self, mut updates: broadcast::Receiver<RoomUpdates>) {
-        let mut keys = came(&self.parts.client).await;
+        let mut keys = came(&self.parts).await;
         let sealed = self.parts.keys.sealed_state().clone();
         let mut asking: Option<BoxFuture<'static, Answer>> = None;
         loop {
@@ -537,6 +562,9 @@ impl Reader {
                 self.read(&room).await;
             }
         }
+        // Nobody listens while no room is open.
+        let sealed = self.parts.keys.sealed_state();
+        let _nobody = sealed.keys.0.send(rooms.map(Into::into));
     }
 
     /// The time, in milliseconds since the account started.
@@ -790,14 +818,12 @@ async fn read_kept(parts: &Parts) -> Kept {
         .unwrap_or_default()
 }
 
-/// The rooms whose keys come, together; `None` where some were missed.
-async fn came(client: &Client) -> BoxStream<'static, Option<Vec<OwnedRoomId>>> {
-    match client.encryption().room_keys_received_stream().await {
+/// The rooms whose keys come, together, from their senders, the key backup
+/// or a shared history; `None` where some were missed.
+async fn came(parts: &Parts) -> BoxStream<'static, Option<Vec<OwnedRoomId>>> {
+    match keys_received(&parts.client, parts.imported.as_ref()).await {
         Some(keys) => keys
-            .map(|keys| {
-                let keys = keys.ok()?;
-                Some(keys.into_iter().map(|key| key.room_id).collect())
-            })
+            .map(|keys| Some(keys?.into_iter().map(|(room, _)| room).collect()))
             .boxed(),
         None => stream::pending().boxed(),
     }
@@ -971,20 +997,28 @@ fn nothing(
 }
 
 /// Whether a row may show what `event` says: not a change of the room that
-/// came encrypted and belongs in the clear (ST-2). The SDK decrypts those that
-/// it reads from a room's history by itself.
+/// came encrypted and belongs in the clear (ST-2), whether matrix-sdk has
+/// decrypted it, as it does with a room's history, or left it as it came.
 pub(super) fn counts(event: &EventTimelineItem) -> bool {
-    let kind = match event.content() {
+    let (kind, key) = match event.content() {
         TimelineItemContent::MembershipChange(_) | TimelineItemContent::ProfileChange(_) => {
-            StateEventType::RoomMember
+            (StateEventType::RoomMember, "")
         }
-        TimelineItemContent::OtherState(state) => state.content().event_type(),
-        TimelineItemContent::FailedToParseState { event_type, .. } => event_type.clone(),
+        TimelineItemContent::OtherState(state) => (state.content().event_type(), state.state_key()),
+        TimelineItemContent::FailedToParseState {
+            event_type,
+            state_key,
+            ..
+        } => (event_type.clone(), &**state_key),
         TimelineItemContent::MsgLike(_)
         | TimelineItemContent::CallInvite
         | TimelineItemContent::RtcNotification { .. }
         | TimelineItemContent::FailedToParseMessageLike { .. } => return true,
     };
+    if kind == StateEventType::RoomEncrypted {
+        let packed = key.split_once(':');
+        return packed.is_some_and(|(kind, _)| is_sealed(kind));
+    }
     event.encryption_info().is_none() || is_sealed(&kind.to_string())
 }
 
@@ -1019,28 +1053,85 @@ pub(super) async fn inside(room: &Room, raw: &Raw<AnySyncStateEvent>) -> Inside 
     }
 }
 
-/// Decrypts an encrypted state event, whose packed key names `named`.
+/// Opens an encrypted state event, whose packed key names `named`, for the
+/// SDK's store.
 async fn open_event(
     room: &Room,
     raw: &Raw<AnySyncStateEvent>,
     head: &Head,
     named: (&str, &str),
 ) -> Opened {
-    let without = |sealed| Opened {
+    let (sealed, inner) = match decrypted(room, raw, head, named).await {
+        Ok(inside) => match under_own_id(&inside.event, &head.event_id) {
+            Some(inner) => (Sealed::Open, Some(inner)),
+            None => (Sealed::Void, None),
+        },
+        Err(sealed) => (sealed, None),
+    };
+    Opened {
         event_id: head.event_id.clone(),
         at: head.origin_server_ts,
         sealed,
-        inner: None,
-    };
+        inner,
+    }
+}
+
+/// What was inside an encrypted state event, where it counts.
+pub(super) struct Decrypted {
+    /// The event, under the ID of the one it was in.
+    pub(super) event: Raw<AnySyncStateEvent>,
+    /// How it was encrypted.
+    pub(super) info: Arc<EncryptionInfo>,
+}
+
+/// Decrypts an encrypted state event that stands by itself, as a timeline
+/// has it. Without a key the answer is [`Sealed::Locked`], and for one that
+/// doesn't count [`Sealed::Void`].
+pub(super) async fn decrypt(
+    room: &Room,
+    raw: &Raw<AnySyncStateEvent>,
+) -> Result<Decrypted, Sealed> {
+    let head = Head::of(raw).ok_or(Sealed::Void)?;
+    let named = head.state_key.split_once(':').ok_or(Sealed::Void)?;
+    decrypted(room, raw, &head, named).await
+}
+
+/// Whether the change of the room `event`, which matrix-sdk has decrypted
+/// with `info`, is its sender's and of the state it names (ST-2). The SDK has
+/// compared what is inside with the packed key.
+pub(super) fn is_taken(event: &Raw<AnySyncStateEvent>, info: &EncryptionInfo) -> bool {
+    let key: Option<String> = event.get_field("state_key").ok().flatten();
+    let kind = kind_of(event);
+    let inside = kind.as_deref().zip(key.as_deref());
+    kind.as_deref().is_some_and(is_sealed)
+        && matches!(reading(by_sender(info), inside, inside), Reading::Taken)
+}
+
+/// Whether the key of an event is that of whom the homeserver names as its
+/// sender, as far as the account can tell.
+fn by_sender(info: &EncryptionInfo) -> bool {
+    !matches!(
+        info.verification_state,
+        VerificationState::Unverified(VerificationLevel::MismatchedSender)
+    )
+}
+
+/// Decrypts an encrypted state event, whose packed key names `named`.
+async fn decrypted(
+    room: &Room,
+    raw: &Raw<AnySyncStateEvent>,
+    head: &Head,
+    named: (&str, &str),
+) -> Result<Decrypted, Sealed> {
     let refused = |read| {
         tracing::warn!(
             name: log_events::ACCOUNT_ENCRYPTED_STATE_REFUSED,
             reason = refusal(read)
         );
-        without(Sealed::Void)
+        Err(Sealed::Void)
     };
     if !head.has_content() {
-        return without(Sealed::Void);
+        return Err(Sealed::Void);
     }
     if !is_sealed(named.0) {
         return refused(Reading::StaysPlain);
@@ -1049,37 +1140,38 @@ async fn open_event(
     // Without an answer it is the account's database that failed, not the
     // event.
     let Some(event) = read_own_state(room, event).await else {
-        return without(Sealed::Locked);
+        return Err(Sealed::Locked);
     };
     // With the feature that sending needs, the SDK compares what is inside
     // with the packed key too.
-    if let TimelineEventKind::UnableToDecrypt { utd_info, .. } = &event.kind
-        && utd_info.reason == UnableToDecryptReason::StateKeyVerificationFailed
-    {
-        return refused(Reading::OtherState);
+    if let TimelineEventKind::UnableToDecrypt { utd_info, .. } = &event.kind {
+        match utd_info.reason {
+            UnableToDecryptReason::StateKeyVerificationFailed => {
+                return refused(Reading::OtherState);
+            }
+            // As `by_sender` below, where the account reads only what a
+            // signed device wrote.
+            UnableToDecryptReason::SenderIdentityNotTrusted(
+                VerificationLevel::MismatchedSender,
+            ) => return refused(reading(false, Some(named), Some(named))),
+            _ => {}
+        }
     }
     let Some(info) = event.encryption_info() else {
-        return without(Sealed::Locked);
+        return Err(Sealed::Locked);
     };
-    let by_sender = !matches!(
-        info.verification_state,
-        VerificationState::Unverified(VerificationLevel::MismatchedSender)
-    );
     let inner = event.raw().cast_ref_unchecked::<AnySyncStateEvent>();
     let kind = kind_of(inner);
     let key: Option<String> = inner.get_field("state_key").ok().flatten();
     let inside = kind.as_deref().zip(key.as_deref());
-    let read = reading(by_sender, Some(named), inside);
+    let read = reading(by_sender(info), Some(named), inside);
     if !matches!(read, Reading::Taken) {
         return refused(read);
     }
-    match under_own_id(inner, &head.event_id) {
-        Some(inner) => Opened {
-            inner: Some(inner),
-            ..without(Sealed::Open)
-        },
-        None => without(Sealed::Void),
-    }
+    Ok(Decrypted {
+        event: inner.clone(),
+        info: Arc::clone(info),
+    })
 }
 
 /// `inner`, which was inside the event `outer`, under its own event ID.

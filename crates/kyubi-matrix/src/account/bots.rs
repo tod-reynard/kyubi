@@ -52,10 +52,12 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, Busy, SendError};
 use super::buttons::Pressed;
 use super::image_packs::label;
+use super::link_servers::Purpose;
 use super::previews::locked;
 use super::rows::{Keys, RoomKey, SendFailure, UserKey};
 use super::send_as::{SendAs, Target};
 use super::threads::ThreadKey;
+use crate::fault::{self, Cause};
 use crate::log_events;
 
 /// A command's state event, by the name the proposal gives it once it is
@@ -540,18 +542,18 @@ async fn sent(client: &Client, keys: &Keys, argument: &Argument) -> Option<Value
         Argument::RoomAlias(Named::Typed(text)) => room_alias(text).map(|alias| json!(alias)),
         Argument::Room(Named::Key(room)) => {
             let id = keys.room_id(*room)?;
-            let via = route(client, &id).await;
+            let via = route(client, keys, &id).await;
             Some(json!({ "type": "room_id", "id": id, "via": via }))
         }
         Argument::Room(Named::Typed(text)) => {
             let named = place(text).filter(|place| place.event.is_none())?;
-            let via = named.route(client).await;
+            let via = named.route(client, keys).await;
             Some(json!({ "type": "room_id", "id": named.room, "via": via }))
         }
         Argument::Event(text) => {
             let named = place(text)?;
             let event = named.event.as_ref()?;
-            let via = named.route(client).await;
+            let via = named.route(client, keys).await;
             Some(json!({ "type": "event_id", "id": named.room, "event_id": event, "via": via }))
         }
         // A list holds no list.
@@ -562,24 +564,25 @@ async fn sent(client: &Client, keys: &Keys, argument: &Argument) -> Option<Value
 impl Place {
     /// The servers that know the room: the link's, or else the account's own
     /// answer.
-    async fn route(&self, client: &Client) -> Vec<String> {
+    async fn route(&self, client: &Client, keys: &Keys) -> Vec<String> {
         if !self.via.is_empty() {
             return self.via.clone();
         }
         match <&RoomId>::try_from(self.room.as_str()) {
-            Ok(room) => route(client, room).await,
+            Ok(room) => route(client, keys, room).await,
             Err(_) => Vec::new(),
         }
     }
 }
 
-/// The servers `room` can be joined through, as the SDK reads them from the
-/// store; none for a room the account is not in.
-async fn route(client: &Client, room: &RoomId) -> Vec<String> {
+/// The servers `room` can be joined through, as a link to it names them
+/// (D1320), from the store; none for a room the account is not in.
+async fn route(client: &Client, keys: &Keys, room: &RoomId) -> Vec<String> {
     let Some(room) = client.get_room(room) else {
         return Vec::new();
     };
-    let servers = room.route().await.unwrap_or_default();
+    let named = keys.link_servers().of_room(&room, Purpose::Sent).await;
+    let servers = named.unwrap_or_default().servers;
     servers.iter().map(ToString::to_string).collect()
 }
 
@@ -1412,10 +1415,16 @@ impl Reader {
             .send(request(room, wanted))
             .with_request_config(config)
             .await;
-        tracing::debug!(
+        let fault = answer.as_ref().err().map(|error| fault::cause(error));
+        let Cause { why, status, code } = fault.unwrap_or_default();
+        log_events::ended!(
+            answer.is_ok(), debug | warn,
             name: log_events::ACCOUNT_BOT_COMMANDS_ASKED,
             bots,
-            ok = answer.is_ok()
+            ok = answer.is_ok(),
+            why,
+            status,
+            code
         );
         let answer = answer.ok()?;
         let events = answer.rooms.get(room).into_iter();

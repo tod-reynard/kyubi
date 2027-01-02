@@ -50,6 +50,8 @@
 //! ([`log_repeat`]). For
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
+//! For a view that reads what keeps changing: when it is read again
+//! ([`reruns`]).
 //! For every text the window draws through its own text elements: which
 //! clusters are drawn as emoji, and in which face ([`emoji`]), and which of
 //! them a short code finds, also a mistyped one ([`emoji_search`]). For the
@@ -170,7 +172,9 @@
 //! panel: whether its room's members or threads are drawn, beside the messages
 //! or over them, and what the lists' buttons and keys leave of it
 //! ([`room_sidebar`]). For going to another tab: which part of it gets the keys
-//! ([`tab_keys`]). For image packs: which are listed and in which order,
+//! ([`tab_keys`]). For avatars: which an account loads next, how many wait,
+//! and which images a window drops ([`avatar_queue`]). For image packs: which
+//! are listed and in which order,
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
@@ -337,6 +341,8 @@ pub mod appearance;
 
 pub mod attachment;
 
+pub mod avatar_queue;
+
 pub mod bot_button;
 
 pub mod bot_command;
@@ -433,6 +439,8 @@ pub mod levels;
 
 pub mod link_browser;
 
+pub mod link_servers;
+
 pub mod log_badge;
 
 pub mod link_command;
@@ -521,6 +529,8 @@ pub mod renderer;
 
 pub mod replied;
 
+pub mod reruns;
+
 pub mod rich_line;
 
 pub mod rich_text;
@@ -574,6 +584,8 @@ pub mod sweep;
 pub mod switcher;
 
 pub mod sync_restart;
+
+pub mod system_looks;
 
 pub mod tasks;
 

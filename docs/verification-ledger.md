@@ -89488,3 +89488,444 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   them. Outside the tree, 50,000 random batches and 50,000 random
   histories of up to ten events agreed with a plain search through the
   lists, written by the prover from the clauses and so no second check.
+
+### 2027-01-01, One run at a time, verified
+
+- **Component and properties**:
+  [211. One run at a time](verification.md#211-one-run-at-a-time), a new
+  component, RU-1 to RU-7, for
+  [D1274](architecture.md#decision-records), in a new module,
+  `kyubi-core::reruns`. Specified and proved: all of them. Specification
+  and bodies are in one commit, which is also the frozen spec.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, a cloud
+  machine, Verus run there, at a reasoning-effort setting of 8), in the
+  session that writes the shell, for the specification, the bodies and
+  the proof: all from one mind. No switch of model.
+- **Size**: `reruns.rs` has 405 lines, by `wc`, documentation included.
+  The seven exec functions need no hint; two of the seven lemmas are
+  inductions over a history.
+- **Effort**: one session. The module, alone in a file, verified on its
+  first run, and again with the audit's two lemmas: 19 verified, 0
+  errors, in 1.5 s.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: named under each property in verification.md.
+- **Mutants**: planned for the independent pass (D84), not run:
+  - RU-1: (1) `asked` starts a run while one is on its way; (2) a view
+    that closed forgets the run. `lemma_ru1_never_two_runs`.
+  - RU-2: (3) a change during a run is not noted; (4) the end of a run
+    after which a pause is owed leads to `Idle`.
+    `lemma_ru2_no_change_is_lost`.
+  - RU-3: (5) each change starts the pause again. The clauses of
+    `changed` and `lemma_ru3_changes_put_nothing_off`.
+  - RU-4: (6) a wish during a run is followed by a pause. The clauses of
+    `ended`.
+  - RU-5: (7) the end of a run starts a pause where nothing changed.
+- **Second check**: none yet: TODO.md, "The property test of one run at
+  a time".
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: `claude-fable-5-2` as the verus-auditor, the same
+  day. No clause was wrong. (1) Nothing said that a closed view tells no
+  change, and the shell told some where another profile was shown: the
+  section says it now, and the shell asks in one place. (2) Whether an
+  answer is shown is the shell's to decide, and D1274 read as if it were
+  the core's: reworded. (3) While member lists are fetched, all accounts
+  were read for the progress of one: only that one is now. It also found
+  that a run at once after a change, and a closed view that still owes,
+  broke a single clause each and no lemma:
+  `lemma_ru3_only_a_change_waits` and `lemma_ru6_a_closed_view_ends_it`
+  were added.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 211 lists under *Not proved*.
+- **Notes**: none.
+
+### 2027-01-01, Attachment decisions (a video always needs a confirmation), verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  AT-30 (a video gets a permit only when its inventory holds a finding
+  and every finding is confirmed) and AT-31 (the action of a video is
+  never `AsIs`), both proved. They amend AT-6, AT-9 and AT-10. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+
+  - First specification, 2026-12-13: `claude-fable-5-2`, as the
+    verus-specifier, reasoning effort 10.
+  - First proof, the same day: `claude-opus-5-5`, as the verus-prover,
+    reasoning effort 15. Both were held on a branch of their own until
+    the owner answered Q295, and never landed.
+  - Carried over to the code as it is since D583 and D855, 2027-01-01:
+    `claude-opus-5-6` in Claude Code, one session, which also wrote the
+    tests. The roles of D71 were not split for this, and the
+    specification was audited.
+
+- **Size**: by `git diff --numstat`, the specification 202 lines added
+  and 20 removed in `attachment.rs` and 103 and 23 in
+  `attachment/action.rs`; the bodies and the proof 72 added in
+  `attachment.rs` and 4 added and 1 removed in `attachment/action.rs`.
+  Of these about 16 are exec lines (`is_video`, one guard, one match).
+
+- **Effort**: on 2026-12-13 the proof took about 30 minutes and three
+  focused runs: a witness that the list of confirmed IDs is not empty, a
+  lemma for the first finding not confirmed, and the value `[7]` in the
+  lemma in values. On 2027-01-01 most hunks applied; the module's words,
+  the two `ensures` of `attachment_action` and one proof block were
+  written again by hand, since the spec now speaks of the strip setting
+  and the parse where it spoke of ffmpeg. The first run of Verus on the
+  result, `check-verus` 53208747597 on CI (`--no-cheating`, 14 minutes
+  with the build), gave 14,745 verified and 0 errors.
+
+- **Exec bugs a failed proof exposed**: none. That a video with nothing
+  listed got a permit was the old rule.
+
+- **Second statements**: AT-30 is `spec_permitted`, stated again by four
+  clauses of `attachment_permit` that read the arguments' own fields, by
+  `lemma_at30_no_video_without_a_confirmation`, by
+  `lemma_at30_videos_in_values` and by the lemma of AT-6. AT-31 is
+  `spec_unprocessed`, stated again by the literal clauses of
+  `attachment_action`, by `lemma_at31_a_video_is_never_sent_as_it_is`
+  and by the lemma of AT-10.
+
+- **Mutants**: planned by the specifier on 2026-12-13, not run (D84).
+  Slips: (1) the permit does not read the type; (2) it reads the sniffed
+  type and not the stem; (3) it leaves out WebM; (4) it refuses a video
+  with nothing listed under `Refuse` alone; (5) it answers `Refused` for
+  one, not `ParseFailed`; (6) the action answers `Ask` for a video in
+  which nothing was found; (7) the action tests for a video only among
+  the types it never rewrites. Misreadings: (8) under `Ask` a video with
+  nothing listed is permitted; (9) a video is told by its sniffed type
+  alone; (10) by its stem alone; (11) any confirmed ID is enough; (12)
+  an M4A file is a video; (13) the action of a video in which nothing
+  was found is `Ask`; (14) with `privacy.attachments.strip` off such a
+  video is `AsIs`. The mutation pass of the component has them
+  ([TODO.md](../TODO.md)).
+
+- **Second check**: in `kyubi-media`, the test
+  `a_video_is_never_permitted_without_a_confirmation`, and
+  `tests/processing.rs`, which now asks the permit with the type the
+  action was asked with. Both are written from D80 and D840.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `claude-fable-5-2` at `high`, as the verus-auditor,
+  before the proof was run. It found no wrong rule, and:
+
+  1. The permit takes any finding of a video, not the `Pictures` one,
+     while component 17 said that a video without that finding is
+     refused. D840 asks only that something be listed, so the sentence
+     was corrected and not the spec.
+  2. The documents disagree on WebM: privacy-and-security.md says that
+     none is sent, and D80 that it has an `Unknown` finding the user may
+     confirm. As built none is sent. The spec follows D80 and holds
+     under both; which one is meant is the owner's to say.
+  3. The refusal of a video with nothing listed said that the file could
+     not be read. It says now that it could not be checked, as D840
+     asks.
+
+  The owner answered Q295 (D840). That the owner has read the two
+  `ensures` themselves is not recorded.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that `kyubi-media` lists a finding for every
+  video, and that the sniffed type is the file's (both tested).
+
+- **Notes**: since D855 `kyubi-media` lists a finding for every video it
+  can read, so no file is treated differently today. What changes is
+  that the rule no longer rests on the shell.
+
+### 2027-01-01, Which avatars load and are kept, not verified
+
+- **Component and properties**:
+  [180. Which avatars load, and which are kept](verification.md#180-which-avatars-load-and-which-are-kept),
+  AV-1 to AV-10, in `kyubi-core::avatar_queue`. Specified and frozen
+  with stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, by the
+  session that writes the shell (Claude Code harness, cloud container),
+  at a reasoning-effort setting of 8.
+
+- **Size**: some 450 lines, all specification and its documentation.
+
+- **Effort**: one session, the wall-clock time not measured. Verus
+  accepts the text; the stubs fail their contracts, as they should.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: in section 180, beside each property.
+
+- **Mutants**: planned. Misreadings, in the body and the specification
+  function together: (1) a batch goes behind the line:
+  `spec_named_stand_first`; (2) a want that waits and is named keeps its
+  place: the same; (3) what is put off is taken from the front:
+  `lemma_av3_a_batch_in_values` does not reach it,
+  `spec_named_stand_first` does where the batch is smaller than the
+  line; (4) a want that is back begins a load: `spec_none_is_lost`.
+  Slips, the body alone: (5) `next` with five under way; (6) `next`
+  takes the last that was ready; (7) `ended` forgets `came`; (8)
+  `lets_go` with `<=`; (9) `tell` with a gap of one.
+
+- **Second check**: missing; a `TODO.md` item, "The test of the avatars'
+  queue".
+
+- **Human help**: none.
+
+- **Unsupported features met**: `final(self,)` with a trailing comma
+  does not parse, so long clauses bind `final(self)@` first.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the `verus-auditor` (`claude-fable-5-2`) on the
+  frozen text, seven findings. (1) An avatar that stayed on the screen
+  ranked behind ones that were scrolled past, since a frame named only
+  what was new or came back: changed, so each frame now names all that
+  it draws and lacks, and `tell` has lost its case for a gap. (2) Two
+  accounts scrolled alike ask for what was scrolled past in one order:
+  so it was before, and the design no longer claims otherwise. (3)
+  `ready` did not say that a load was put off: it does. (4) A batch that
+  names a want twice, anew first, forgot that it was anew: changed from
+  the batch's number to the load's, with a case in values. (5) More than
+  256 on the screen were replaced in turns in each frame: with (1) the
+  same ones are put off each time, and no load begins for them. (6) With
+  which frame an image counts that none drew yet was not said: it is, in
+  the contract's text and in the assumptions. (7) An avatar with and
+  without `asks` is two wants: kept, as the shell had it. Specified
+  again and frozen with these changes. The component is not on the
+  high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 180 lists under *Not proved*.
+
+### 2027-01-01, Which avatars load and are kept, verified
+
+- **Component and properties**:
+  [180. Which avatars load, and which are kept](verification.md#180-which-avatars-load-and-which-are-kept),
+  AV-1 to AV-10, in `kyubi-core::avatar_queue`, as frozen. The bodies
+  and proofs are new, and no contract changed. Added beside them: a
+  `Default` that is an empty queue, with its contract.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, by the session that wrote the
+  specification and writes the shell (Claude Code harness, cloud
+  container), at a reasoning-effort setting of 8. The roles of D71 were
+  split only for the audit.
+
+- **Size**: 1,557 lines with specification and comments, of which the
+  bodies and proofs are some 1,000.
+
+- **Effort**: one session, the wall-clock time not measured. Each run
+  was of the module by itself, with `--no-cheating`. The first with
+  bodies had 2 errors, in the lemma of the cut line, which lacked a
+  precondition, and in the values; the second 1, in the values; the
+  third none, 37 verified in 17 s. Then an edit of one assertion
+  elsewhere in the module made two lemmas run out of their resource
+  limit. The larger of them, one named want, proved seven things at
+  once. It is six lemmas now, no limit was raised, and the module has 43
+  verified in 9 s.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: in section 180, beside each property.
+
+- **Mutants**: the nine planned ones and a tenth, that a load is known
+  by its batch's number and not its own, each run against the proved
+  module. Verus rejected all ten with failed assertions or contracts,
+  none by a resource limit. The author ran them, so the independent pass
+  of D84 is open.
+
+- **Second check**: missing; a `TODO.md` item, "The test of the avatars'
+  queue". Tests of both shells use the queue:
+  `the_newest_avatars_are_fetched_first`,
+  `avatars_beyond_the_limit_are_put_off_and_named`,
+  `an_avatar_asked_for_anew_is_tried_once_more`,
+  `stored_avatars_keep_to_the_order_and_the_limit`,
+  `avatars_that_fail_make_way_in_an_order_of_their_own`,
+  `a_dropped_load_lets_the_next_one_go`,
+  `what_enters_late_goes_behind_the_screen`,
+  `a_frame_names_all_the_avatars_it_lacks` and
+  `the_avatar_drawn_longest_ago_is_dropped`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none beyond the entry above.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: see the entry above.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 180 lists under *Not proved*.
+
+- **Notes**: hints were not trimmed one by one.
+
+## 2027-01-01: component 201, what the system says of looks (D1220, D1221)
+
+- **Component and properties**: 201, OW-1 to OW-9, and one lemma in
+  component 171 (`lemma_tw1_and_tw16_off_is_solid`) that restates TW-1
+  and TW-16 for the crate.
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies and proofs by
+  `claude-opus-5-6`, one session. The roles of D71 were not split: every
+  function is a table or one line of arithmetic.
+
+- **Size**: about 800 lines in `system_looks.rs`, comments included.
+
+- **Effort**: the first specification verified on its first full run (24
+  verified, 0 errors). The amended one failed to compile once: a name
+  bound by `matches` in an `&&` chain with a part in parentheses is not
+  in scope behind `==>`. Written as nested implications it verified (175
+  with component 171, 0 errors, `--verify-only-module`).
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses of every function,
+  `lemma_ow2_less_is_nothing`, `lemma_ow3_in_values`,
+  `lemma_ow3_more_is_never_less`, `lemma_ow9_in_values`.
+
+- **Mutants**: none run.
+
+- **Second check**: none by somebody else yet; `TODO.md` says so.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a parameter named `has` read as `!has`,
+  which is the operator `hasnt`. Renamed.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `claude-fable-5-2`, as the verus-auditor, the same
+  day, on the first specification. No wrong rule, five weak ones and
+  five doubts:
+  1. `accent` was the same as `theme` to `takes`, and nothing said that
+     an accent of the user's own wins. `gives_accent` says both.
+  2. High contrast was no input, so D1008's `in_high_contrast` was left
+     to the shell. It is now.
+  3. Asked-for less transparency left a picture behind the window.
+     `Seen` has the picture now, and OW-2 says there is none.
+  4. Joining the user's own choice with the answer was left to the
+     shell. `transparency` takes it, and a lemma goes through to what
+     `see_through` draws.
+  5. The fallback of `system(..)` and the mix had no contract. They have
+     (`takes`, OW-9).
+  6. A system without a text size had to be told as 100. It is `None`.
+  7. Scroll bars that go came back with scrolling on Windows too, where
+     the system's come back under the pointer. Changed.
+  8. Colours of a contrast theme counted outside high contrast. They
+     don't.
+  9. A zoom press can change nothing that is seen, and a failed question
+     counts as no. Both kept and written down as readings.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the system was asked, and that the shell
+  asks again when the answer changes.
+
+- **Notes**: none.
+
+### 2027-01-01, Which servers a link names, verified
+
+- **Component and properties**:
+  [221. Which servers a link names](verification.md#221-which-servers-a-link-names),
+  a new component, VS-1 to VS-8, for
+  [D1320](architecture.md#decision-records), in a new module,
+  `kyubi-core::link_servers` (`choose`). Specified and proved: all of
+  them. VS-9 (`by_address`) and VS-10 (`in_message`) came later that
+  day, after the `shell-reviewer` (`claude-opus-5-6`) found that the
+  shell decided both, and wrongly: 27 items verified with them, on the
+  first run. Specification and bodies are in one commit.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, a cloud
+  container, Verus run there), at a reasoning-effort setting of 8, in
+  the session that writes the shell. The roles of D71 were not split, so
+  spec and code come from one mind.
+
+- **Size**: `link_servers.rs` has about 970 lines, documentation
+  included: nine exec functions, twelve specification functions and six
+  lemmas.
+
+- **Effort**: one session, with the module alone in a file outside the
+  crate, 3 to 5 s a run. The bodies verified on the first run that
+  compiled; the lemmas took four more.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses of `choose`,
+  `lemma_vs3_own_servers_change_nothing`, `lemma_vs4_one_answer` and
+  `lemma_vs3_examples`.
+
+- **Mutants**: planned, for the independent pass (D84). Misreadings, in
+  the body and the specification function together: (1) under `ask` an
+  address on the user's server does not count; (2) under `never` it
+  does; (3) the most powerful member's server comes before the
+  addresses; (4) level 50 itself does not count; (5) another own server
+  than the asked account's is the last resort; (6) an address whose
+  server nobody is on any more is named although the member list is
+  known. *Slips*: the setting is not read for the most powerful member;
+  `asks` also for an empty answer; `unsure` with the whole list known.
+
+- **Second check**: none yet. The row "Which servers a link names" in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  says what is owed, by neither Verus role (D77), and
+  [TODO.md](../TODO.md) has the item.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor (D89), the same day, in a context
+  of its own. It found no wrong rule, and:
+  1. An address that nobody checked could push out servers that are
+     known to be in the room, and the member list was not read for it.
+     VS-7 now wants the list then, and VS-2 drops the server if nobody
+     is on it.
+  2. The most powerful member was looked for only on servers without an
+     address, so that a moderator alone on a server came before one with
+     500 members, which the specification does not recommend. Changed.
+  3. D1320 said that only the asked account's server is named where the
+     user's own are all there is; where an address is on another one of
+     theirs, that is. D1320 says so now.
+  4. The comment of `lemma_vs3_own_servers_change_nothing` claimed more
+     than the lemma. Changed.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 221 lists under *Not proved*, above
+  all what the shell says of each server.
+
+- **Notes**: a second element of `decreases` may not be a `bool`: Verus
+  calls it an internal error.

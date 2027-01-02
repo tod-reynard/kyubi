@@ -28,6 +28,7 @@ use kyubi_matrix::account::rows::{RootSummary, RowKey, RowThread, TimelineRow};
 use kyubi_matrix::account::threads::ThreadKey;
 
 use super::page_turns::AskedBy;
+use super::quotes::{sender_said, words};
 use super::threads::{badge_text, mark_name};
 use super::timeline_view::{RowButton, THREADS};
 use super::{PanelKind, Workspace};
@@ -61,8 +62,12 @@ pub(super) fn replies_text(replies: u32) -> String {
 /// reply, and its badge where the facts are read and something is unread.
 pub(super) fn root_text(summary: &RootSummary, setting: RoomMentions) -> String {
     let mut text = replies_text(summary.replies);
-    if let (Some(sender), Some(body)) = (&summary.latest_sender, &summary.latest_body) {
-        let _written = write!(text, ", latest {sender}: {body}");
+    if let Some(latest) = &summary.latest {
+        text.push_str(", latest ");
+        if let Some(sender) = sender_said(latest) {
+            let _written = write!(text, "{sender}: ");
+        }
+        text.push_str(&words(latest));
     }
     if let Some(badge) = root_badge(summary, setting)
         && !matches!(badge.mark, ThreadMark::None)
@@ -91,9 +96,9 @@ pub(super) fn snap(thread: &RowThread, setting: RoomMentions) -> RowThreadSnap {
                 role: "root",
                 replies: Some(summary.replies),
                 latest: summary
-                    .latest_sender
-                    .clone()
-                    .zip(summary.latest_body.clone()),
+                    .latest
+                    .as_ref()
+                    .map(|latest| (sender_said(latest).unwrap_or_default(), words(latest))),
                 mark: badge.map(|b| mark_name(b.mark)),
                 count: badge.map(|b| b.count),
                 mentions: badge.map(|b| b.mentions),
@@ -169,6 +174,7 @@ impl Workspace {
                     self.room_mentions(at.account, at.room)
                 });
                 let text = root_text(summary, setting);
+                let line = format!("thread-{p}-{key}");
                 let opens = place.is_some_and(|at| {
                     self.features.account_active(at.account, THREADS) == Some(true)
                 });
@@ -221,19 +227,10 @@ impl Workspace {
                             .text_color(said)
                             .child(replies_text(summary.replies)),
                     )
-                    .children(
-                        summary
-                            .latest_sender
-                            .as_ref()
-                            .zip(summary.latest_body.as_ref())
-                            .map(|(sender, body)| {
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_color(t.text_muted)
-                                    .child(crate::emoji::text(format!("{sender}: {body}")))
-                            }),
-                    )
+                    .children(summary.latest.as_ref().zip(place).map(|(latest, at)| {
+                        self.latest_line((at.account, at.room), latest, &line)
+                            .text_color(t.text_muted)
+                    }))
                     .into_any_element()
             }
             RowThread::Reply { .. } => {
@@ -313,7 +310,9 @@ mod tests {
     use std::sync::Arc;
 
     use kyubi_core::thread_rules::{Subscription, UnreadCounts};
-    use kyubi_matrix::account::rows::{RowContent, SendState, SentAs};
+    use kyubi_matrix::account::rows::{
+        QuoteShown, QuoteText, ReplyPreview, RowContent, SendState, SentAs,
+    };
     use kyubi_matrix::account::threads::{Counts, ThreadInfo};
 
     use super::*;
@@ -348,12 +347,48 @@ mod tests {
         }
     }
 
+    /// A reply by `name` that says `text`.
+    fn said(name: &str, text: &str) -> ReplyPreview {
+        ReplyPreview {
+            shown: QuoteShown::Own,
+            sender_name: name.to_owned(),
+            text: Some(QuoteText::Said(text.to_owned())),
+            ..ReplyPreview::default()
+        }
+    }
+
+    /// A latest reply that may not be read, or whose sender has no display
+    /// name, is told of without what may not be said.
+    #[test]
+    fn a_roots_part_says_no_more_than_a_quote() {
+        let told = |latest: ReplyPreview| {
+            let mut root = summary(None);
+            root.latest = Some(latest);
+            root_text(&root, RoomMentions::Mention)
+        };
+        let ignored = ReplyPreview {
+            shown: QuoteShown::Ignored,
+            ..ReplyPreview::default()
+        };
+        assert_eq!(
+            told(ignored),
+            "2 replies, latest A message from someone you ignore"
+        );
+        let unnamed = ReplyPreview {
+            named_by_id: true,
+            ..said("@bob:example.org", "hello")
+        };
+        assert_eq!(
+            told(unnamed),
+            "2 replies, latest A sender without a display name: hello"
+        );
+    }
+
     fn summary(info: Option<ThreadInfo>) -> RootSummary {
         RootSummary {
             thread: ThreadKey(7),
             replies: 2,
-            latest_sender: Some("Bob".to_owned()),
-            latest_body: Some("a reply".to_owned()),
+            latest: Some(said("Bob", "a\n\n reply")),
             info,
         }
     }
@@ -431,7 +466,7 @@ mod tests {
         );
         let mut one = summary(None);
         one.replies = 1;
-        one.latest_body = None;
+        one.latest = None;
         assert_eq!(root_text(&one, RoomMentions::Mention), "1 reply");
     }
 
