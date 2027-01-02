@@ -91,9 +91,7 @@ pub fn first_ask(limit: usize, kept: usize) -> (asks: usize)
         asks == spec_least(limit + kept, usize::MAX as int),
         asks >= limit,
 {
-    // The frozen spec's stub.
-    let _ = kept;
-    limit
+    limit.saturating_add(kept)
 }
 
 /// Picks the keys to hand out from the `answers` for the keys that the store
@@ -151,9 +149,86 @@ pub fn batch(answers: &[Answer], asked: usize, limit: usize) -> (next: Batch)
             &&& reads >= limit
         },
 {
-    // The frozen spec's stub.
-    let _ = (answers, asked, limit);
-    Batch::Nothing { again: false }
+    let mut places: Vec<usize> = Vec::new();
+    let mut unread = false;
+    let mut i = 0;
+    while i < answers.len() && places.len() < limit
+        invariant
+            0 <= i <= answers@.len(),
+            places@.len() <= limit,
+            places@.len() == spec_going(answers@.take(i as int)),
+            places@.len() == spec_places(answers@.take(i as int)).len(),
+            forall|j: int|
+                0 <= j < places@.len() ==> #[trigger] places@[j] == spec_places(
+                    answers@.take(i as int),
+                )[j],
+            forall|j: int|
+                0 <= j < places@.len() ==> (#[trigger] places@[j]) < i
+                    && answers@[places@[j] as int] is Goes,
+            forall|j: int, k: int|
+                0 <= j < k < places@.len() ==> #[trigger] places@[j] < #[trigger] places@[k],
+            forall|k: int|
+                0 <= k < i && (#[trigger] answers@[k]) is Goes ==> places@.contains(k as usize),
+            unread <==> exists|k: int| 0 <= k < i && (#[trigger] answers@[k]) is Unread,
+        decreases answers@.len() - i,
+    {
+        proof {
+            let now = answers@.take(i + 1);
+            assert(now.drop_last() =~= answers@.take(i as int));
+            assert(now.last() == answers@[i as int]);
+        }
+        match answers[i] {
+            Answer::Goes => {
+                let ghost before = places@;
+                places.push(i);
+                proof {
+                    assert(places@.last() == i);
+                    assert forall|k: int|
+                        0 <= k < i + 1 && (#[trigger] answers@[k]) is Goes implies places@.contains(
+                        k as usize,
+                    ) by {
+                        if k < i {
+                            let at = choose|at: int|
+                                0 <= at < before.len() && before[at] == k as usize;
+                            assert(places@[at] == k as usize);
+                        }
+                    }
+                }
+            },
+            Answer::Stays => {},
+            Answer::Unread => {
+                unread = true;
+                assert(answers@[i as int] is Unread);
+            },
+        }
+        i += 1;
+    }
+    proof {
+        lemma_places_of_a_beginning(answers@, i as int);
+        assert(i == answers@.len() ==> answers@.take(i as int) =~= answers@);
+    }
+    if places.len() > 0 {
+        assert(answers@[places@[0] as int] is Goes);
+        return Batch::Take(places);
+    }
+    if limit == 0 {
+        return Batch::Nothing { again: true };
+    }
+    if answers.len() < asked {
+        proof {
+            if !unread {
+                assert forall|k: int| 0 <= k < answers@.len() implies (
+                #[trigger] answers@[k]) is Stays by {
+                    assert(!(answers@[k] is Goes) && !(answers@[k] is Unread));
+                }
+            }
+        }
+        return Batch::Nothing { again: unread };
+    }
+    if asked == usize::MAX {
+        return Batch::Nothing { again: true };
+    }
+    Batch::More(more(asked, limit))
 }
 
 /// How many keys are read after `asked` were not enough.
@@ -172,9 +247,12 @@ fn more(asked: usize, limit: usize) -> (reads: usize)
     ensures
         reads == spec_more(asked as int, limit as int),
 {
-    // The frozen spec's stub.
-    let _ = limit;
-    asked
+    let twice = asked.saturating_mul(2);
+    if twice <= limit {
+        limit
+    } else {
+        twice
+    }
 }
 
 /// What is picked from a beginning of the keys is the beginning of what is
@@ -431,8 +509,7 @@ impl Quiet {
             new.spec_found_none() is None,
             new.spec_follows(Seq::empty()),
     {
-        // The frozen spec's stub.
-        Self { changes: 0, found_none: Some(0) }
+        Self { changes: 0, found_none: None }
     }
 
     /// Counts a change. It has to be called after the change is there to be
@@ -445,7 +522,7 @@ impl Quiet {
             ),
             final(self).spec_found_none() == old(self).spec_found_none(),
     {
-        // The frozen spec's stub.
+        self.changes = self.changes.saturating_add(1);
     }
 
     /// Begins a look, before anything is read.
@@ -453,8 +530,7 @@ impl Quiet {
         ensures
             look.spec_at() == self.spec_changes(),
     {
-        // The frozen spec's stub.
-        Look { at: 0 }
+        Look { at: self.changes }
     }
 
     /// A look ended with `next`. It is remembered only where it settled that
@@ -469,8 +545,9 @@ impl Quiet {
                 old(self).spec_found_none()
             },
     {
-        // The frozen spec's stub.
-        let _ = (look, next);
+        if look.at == self.changes && matches!(next, Batch::Nothing { again: false }) {
+            self.found_none = Some(look.at);
+        }
     }
 
     /// Whether a look can be saved.
@@ -481,8 +558,7 @@ impl Quiet {
         ensures
             quiet == self.spec_quiet(),
     {
-        // The frozen spec's stub.
-        true
+        self.changes < u64::MAX && matches!(self.found_none, Some(at) if at == self.changes)
     }
 }
 
@@ -546,9 +622,16 @@ pub fn told(
         says matches Told::Stays { earlier: known } ==> known == earlier,
         says matches Told::Waits { earlier: known } ==> known == earlier,
 {
-    // The frozen spec's stub.
-    let _ = (encrypted, backing_up, answer, earlier);
-    Told::Unknown
+    match (encrypted, backing_up) {
+        (Some(false), _) => Told::Unencrypted,
+        (None, _) | (Some(true), None) => Told::Unknown,
+        (Some(true), Some(false)) => Told::NoBackup { earlier },
+        (Some(true), Some(true)) => match answer {
+            Answer::Goes => Told::Goes,
+            Answer::Stays => Told::Stays { earlier },
+            Answer::Unread => Told::Waits { earlier },
+        },
+    }
 }
 
 /// Whether the recovery key brings back every message this device can read,
@@ -572,9 +655,11 @@ pub fn brings_back(
         brings == Some(false) <==> recovery == Some(false) || backing_up == Some(false) || some_here
             == Some(true),
 {
-    // The frozen spec's stub.
-    let _ = (recovery, backing_up, some_here);
-    Some(true)
+    match (recovery, backing_up, some_here) {
+        (Some(false), _, _) | (_, Some(false), _) | (_, _, Some(true)) => Some(false),
+        (Some(true), Some(true), Some(false)) => Some(true),
+        _ => None,
+    }
 }
 
 /// BK-6. What [`Quiet`] says after any events is what the events say: a look is

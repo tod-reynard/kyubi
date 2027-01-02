@@ -95611,3 +95611,39 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Left unverified**: every body, and what the section lists under
   *Not proved*.
+
+### 2027-01-02, Which room keys go to the key backup, verified
+
+- **Component and properties**: 251, `kyubi-core::key_backup`, BK-1 to
+  BK-9
+  ([verification.md §251](verification.md#251-which-room-keys-go-to-the-key-backup)).
+
+- **Kind**: proof of the frozen specification. No clause changed.
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, the one that wrote the
+  specification, and not a verus-prover of its own as D71 has it: the
+  bodies with which the specification was tried passed as they were.
+
+- **Size**: about 780 lines, comments included.
+
+- **Effort**: about ten runs of the `verus` binary on a copy of the
+  module, a few seconds each, while the specification was written. What
+  took more than one: the whole look (BK-4), until its contract said
+  what is handed out as a beginning of one sequence and not key by key,
+  and a case of `batch` where everything was asked for. Then 25
+  verified, 0 errors. The whole crate is verified by CI before it lands.
+
+- **Exec bugs a failed proof exposed**: none that had left the trial.
+
+- **Second statements, mutants, second check, spec review**: as in the
+  entry above. The property test is not written.
+
+- **Human help**: none. **Unsupported features met**: none.
+  **Trusted assumptions added**: none. **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the section lists under *Not proved*.
+
+- **Notes**: nothing in the app calls these functions yet.

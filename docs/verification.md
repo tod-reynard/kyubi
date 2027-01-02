@@ -429,7 +429,7 @@ attempt, successful or not, is recorded in
 | 236 | What a change names | `kyubi-core::event_lines` | EL-1 to EL-10 | The names in a change of the room have their colours always, never, or while the pointer or the selection is on the line; a link between a space and a room is told as added only where none is known to have stood, so one that is sent again with another `suggested` or `order` is told as recommended or moved; a server is asked about a room that is named exactly where the account is neither in it nor invited nor asking to join, and its information opens exactly where it is in it ([D1406 to D1408](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
 | 240 | The post-quantum upgrade of a session | `kyubi-core::pq_session` | PQ-1 to PQ-9 | Once two devices use an upgraded session, no message and no order of messages sends a key through another, only the user can allow it, and a key needs a permit that names the session and is checked again when it is used; a session is installed only for an answer with a right tag to the offer that waits; no offer gets two keys; the one that answered keeps the session until it is used or a newer one replaces it; of two offers at once one counts; starting over after a lost session asks first; a device with the secret of own devices insists on it ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
 | 241 | What is said of post-quantum protection | `kyubi-core::pq_claim` | PQ-10 to PQ-13 | A message is called protected exactly where this device sent it, every device that got its key got it through an upgraded session, none is dehydrated, and no backup that Kyubi knows or has to expect holds it; else the first reason is named ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
-| 251 | Which room keys go to the key backup | `kyubi-core::key_backup` | BK-1 to BK-9 | A room key is handed out for the backup only where the settings were read for it and say that it goes; however many stay, they hold up none that goes; a look for keys is saved only where nothing changed since one found none; room info never says that keys stay without saying whether some went before; the recovery key counts as enough only where every key is in the backup ([D1421](architecture.md#decision-records)); specified 2027-01-02 |
+| 251 | Which room keys go to the key backup | `kyubi-core::key_backup` | BK-1 to BK-9 | A room key is handed out for the backup only where the settings were read for it and say that it goes; however many stay, they hold up none that goes; a look for keys is saved only where nothing changed since one found none; room info never says that keys stay without saying whether some went before; the recovery key counts as enough only where every key is in the backup ([D1421](architecture.md#decision-records)); verified 2027-01-02 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -62290,8 +62290,8 @@ decisions over plain data (D15): `kyubi-core::key_backup`. How it is
 used is in
 [accounts-and-crypto.md](accounts-and-crypto.md#rooms-left-out-of-the-backup).
 
-**Status.** Specified and audited on 2027-01-02, not proved yet. Nothing
-calls it.
+**Status.** Specified, audited and proved on 2027-01-02 (ledger entry
+"Which room keys go to the key backup, verified"). Nothing calls it yet.
 
 *Sketch (as specified):*
 
