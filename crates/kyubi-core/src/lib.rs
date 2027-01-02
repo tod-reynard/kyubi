@@ -407,6 +407,8 @@ pub mod exposure;
 
 pub mod formatted_copy;
 
+pub mod freeze;
+
 pub mod gate;
 
 pub mod history_ahead;

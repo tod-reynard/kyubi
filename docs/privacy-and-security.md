@@ -4092,13 +4092,33 @@ and `kyubi-tor` call first thing in a release build. The event
 - **macOS.** No core dump, and no debugger may attach. The system crash
   reporter writes a backtrace report, not a memory image (inferred).
   Such a report can contain panic messages, so kyubi's panic messages
-  are redacted (below).
+  are fixed texts ([rust.md](implementation/rust.md#errors-and-panics)).
 - What none of this stops: a program that runs as the user and waits for
   the keys to be typed, replaces kyubi's files, or attached before kyubi
   asked.
-- **kyubi's panic hook** writes a local crash report: the redacted panic
-  message and a symbolized backtrace, with no memory contents. The
-  report is never uploaded. The user can export it from the log view.
+
+### Reports of freezes and crashes
+
+**Decided** ([D1160](architecture.md#decision-records)). When the window
+answers nothing for five seconds, and when kyubi's code panics, kyubi
+writes a report under `<cache>/reports/`. It is encrypted as a log file
+is (D635), named by the time alone, and one of at most ten.
+
+| A report holds | It never holds |
+|---|---|
+| the time and how long the window was silent | a value of a log record |
+| the functions the thread was in, with the source files' names and lines, and the program files' names and offsets | a path, which may hold the user's name |
+| time, level, name and module of the last 100 log records | which account a record belongs to |
+| a panic's message, if it is a fixed text in the source | a message made from values, which may quote anything |
+| kyubi's version, the system and the processor's kind | the machine's name, or contents of memory |
+
+- Nothing sends a report. The user reads, copies and deletes them in the
+  log view; `kyubi reports` prints them.
+- On Windows the stack of the window's thread is copied for the moment
+  it takes to walk it. That copy may hold message text and keys. It is
+  wiped before the function that made it returns.
+- `privacy.logs.reports` turns reports off. Those already written stay
+  until they are deleted.
 
 ### Logs and the verified redactor
 
@@ -4665,6 +4685,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.at_rest.lock_on_screen_lock` | `false` | application | replace | D636 |
 | `privacy.at_rest.lock_on_sleep` | `true` | application | replace | D636 |
 | `privacy.logs.to_file` | `false`; when `true`, encrypted redacted JSON Lines files under `<cache>/logs/` | application | replace | D22 (P), D74, D635 |
+| `privacy.logs.reports` | `true`; when `false`, no reports of freezes and panics under `<cache>/reports/` | application | replace | D1160 |
 | Fixed: log redaction | Always on. Every string value passes the verified redactor before a record is stored; the value in the clear is kept beside it in memory for the log view alone (D155), and the former `privacy.logs.redact` switch is dropped; `kyubi logs` shows names and types, and values only by name with permission | n/a | n/a | D22 (P) |
 | `privacy.screen_capture.exclude` | `true` on Windows, `false` elsewhere; `true` in the built-in "private" profile | profile | replace | D42 |
 | `privacy.clipboard.mark_messages` | `false`; secrets are always marked | room | replace\* | P |

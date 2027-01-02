@@ -7897,6 +7897,17 @@ document in brackets at the end of an entry is the one that raised it.
   Inferred 2027-01-01, not seen. If so: end the connections on sleep, or
   have the core's schedule open them again. [privacy-and-security.md]
 
+- **Q1350. A report of an end without a panic.** (Raised 2027-01-01 with
+  [D1160](architecture.md#decision-records).) An access violation, a
+  full stack and an abort end the process without the panic hook, and
+  leave no report. Can a handler (`SetUnhandledExceptionFilter` and a
+  stack of its own on Windows, a signal handler on Unix) write the
+  addresses of the calls into a file that was opened and encrypted
+  beforehand, without allocating and without weakening D632? Or is it
+  enough that the next start sees that the last run did not end in
+  order, and says so? Recommended: the second first, since it also finds
+  an end that no handler sees.
+
 ## Waiting on upstream
 
 - **Q6. arti in process.** arti 0.49.0 of 2026-12-01 takes `rusqlite`

@@ -58,7 +58,7 @@ kyubi-feature-threads = { workspace = true, optional = true }
 kyubi-matrix.workspace = true
 kyubi-media.workspace = true
 kyubi-net.workspace = true
-kyubi-platform.workspace = true
+kyubi-platform = { workspace = true, features = ["stack"] }
 # The process that plays videos and sounds, and the way to the speakers (D851,
 # D853).
 kyubi-player.workspace = true
