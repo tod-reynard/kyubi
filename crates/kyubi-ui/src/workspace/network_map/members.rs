@@ -17,22 +17,22 @@
 
 use std::time::Duration;
 
-use gpui::Context;
+use gpui::{AsyncApp, Context, WeakEntity};
 use kyubi_core::gate::SyncPhase;
 use kyubi_core::member_lists::{Coverage, Holder, Reach, Room, of_room, to_fetch};
 use kyubi_core::reruns::Told;
 use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::moderation::stopper;
 use kyubi_matrix::account::network_members::{FetchMembers, Fetched, NotFetched};
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_matrix::account::steer::{Stop, Ways};
+use kyubi_matrix::account::steer::Stop;
 use tokio::sync::{mpsc, oneshot};
 
 use super::super::Workspace;
 use super::super::acting::counted;
 use super::super::status::StatusLine;
-use super::super::tasks::{About, RESTS, What, with_ways};
+use super::super::tasks::job::{Doing, Job, Ready};
+use super::super::tasks::{About, RESTS, What};
 use super::RoomMeta;
 
 /// Why no other lists are fetched meanwhile.
@@ -268,7 +268,7 @@ impl Workspace {
                 None => accounts.push((room.account, vec![room])),
             }
         }
-        let (mut stopper, stop) = stopper();
+        let (ready, stop) = Ready::new();
         let alone = accounts.len() == 1;
         let mut shares: Vec<Share> = Vec::new();
         let mut steps: Vec<About> = Vec::new();
@@ -310,108 +310,105 @@ impl Workspace {
         if shares.is_empty() {
             return false;
         }
-        let ways = stopper.ways();
-        let task = self.begin_task(None, What::Members, steps, Some(stopper), cx);
-        Self::follow_member_lists(task, shares, ways, stop, cx);
+        let job = Job {
+            account: None,
+            what: What::Members,
+            steps,
+            ready,
+        };
+        self.run_job(job, cx, async move |doing, this, cx| {
+            Self::follow_member_lists(doing, this, shares, stop, cx).await;
+        });
         true
     }
 
     /// Lets the accounts ask one after another, and takes their answers.
-    fn follow_member_lists(
-        task: u64,
+    async fn follow_member_lists(
+        doing: &mut Doing,
+        this: WeakEntity<Self>,
         shares: Vec<Share>,
-        mut ways: Option<Ways>,
         mut stop: Stop,
-        cx: &mut Context<'_, Self>,
+        cx: &mut AsyncApp,
     ) {
-        cx.spawn(async move |this, cx| {
-            let all: usize = shares.iter().map(|share| share.rooms.len()).sum();
-            let mut got = 0;
-            for mut share in shares {
-                let account = share.account;
-                if let Some((wait, go)) = share.turn.take() {
-                    let gap = Duration::from_millis(u64::from(wait));
-                    if !stop.asked() {
-                        cx.background_executor().timer(gap).await;
-                    }
-                    let goes = stop.may_go().await;
-                    let runs = this.update(cx, |ws, _| ws.network_account_runs(account));
-                    match runs {
-                        // The window is gone: what waits is called off.
-                        Err(_) => return,
-                        // Untold, the account answers that it was called off.
-                        Ok(runs) if !goes || !runs => drop(go),
-                        Ok(_) => drop(go.send(())),
-                    }
+        let all: usize = shares.iter().map(|share| share.rooms.len()).sum();
+        let mut got = 0;
+        for mut share in shares {
+            let account = share.account;
+            if let Some((wait, go)) = share.turn.take() {
+                let gap = Duration::from_millis(u64::from(wait));
+                if !stop.asked() {
+                    cx.background_executor().timer(gap).await;
                 }
-                let mut left = share.rooms.clone();
-                let mut unread = 0;
-                loop {
-                    let next = match &mut ways {
-                        Some(ways) => {
-                            with_ways(ways, share.answers.recv(), |new| {
-                                let _told = this.update(cx, |ws, cx| ws.task_ways(task, &new, cx));
-                            })
-                            .await
-                        }
-                        None => share.answers.recv().await,
-                    };
-                    let Some(Fetched { room, list }) = next else {
-                        break;
-                    };
-                    left.retain(|other| *other != room);
-                    if list.is_ok() {
-                        got += 1;
-                        unread += 1;
-                    }
-                    let reads = unread >= READ_AFTER;
-                    if reads {
-                        unread = 0;
-                    }
-                    let at = share.rooms.iter().position(|other| *other == room);
-                    let _told = this.update(cx, |ws, cx| {
-                        if let Some(at) = at {
-                            ws.list_heard(task, share.first + at, list.err(), cx);
-                        }
-                        if reads {
-                            ws.network_map_told(account, Told::Changed, cx);
-                        }
-                    });
+                let goes = stop.may_go().await;
+                let runs = this.update(cx, |ws, _| ws.network_account_runs(account));
+                match runs {
+                    // The window is gone: what waits is called off.
+                    Err(_) => return,
+                    // Untold, the account answers that it was called off.
+                    Ok(runs) if !goes || !runs => drop(go),
+                    Ok(_) => drop(go.send(())),
                 }
+            }
+            let mut left = share.rooms.clone();
+            let mut unread = 0;
+            while let Some(Fetched { room, list }) = doing.wait(share.answers.recv(), cx).await {
+                left.retain(|other| *other != room);
+                if list.is_ok() {
+                    got += 1;
+                    unread += 1;
+                }
+                let reads = unread >= READ_AFTER;
+                if reads {
+                    unread = 0;
+                }
+                let at = share.rooms.iter().position(|other| *other == room);
                 let _told = this.update(cx, |ws, cx| {
-                    // An actor that stopped answers nothing more.
-                    for (at, room) in share.rooms.iter().enumerate() {
-                        if left.contains(room) {
-                            ws.list_heard(task, share.first + at, Some(NotFetched::Stopped), cx);
-                        }
+                    if let Some(at) = at {
+                        Self::list_heard(doing, ws, share.first + at, list.err(), cx);
                     }
-                    if unread > 0 {
-                        ws.network_map_told(account, Told::Asked, cx);
+                    if reads {
+                        ws.network_map_told(account, Told::Changed, cx);
                     }
                 });
             }
             let _told = this.update(cx, |ws, cx| {
-                ws.task_gone(task, cx);
-                let lists = counted(all, "member list", "member lists");
-                if got == all {
-                    ws.notice = Some(format!("Fetched {lists}").into());
-                } else if stop.asked() {
-                    ws.notice = Some(format!("Fetched {got} of {lists}").into());
-                } else {
-                    let missed = counted(all - got, "member list", "member lists");
-                    let said = format!("{missed} could not be fetched");
-                    ws.status = Some(StatusLine::failed(said));
+                // An actor that stopped answers nothing more.
+                for (at, room) in share.rooms.iter().enumerate() {
+                    if left.contains(room) {
+                        Self::list_heard(
+                            doing,
+                            ws,
+                            share.first + at,
+                            Some(NotFetched::Stopped),
+                            cx,
+                        );
+                    }
                 }
-                cx.notify();
+                if unread > 0 {
+                    ws.network_map_told(account, Told::Asked, cx);
+                }
             });
-        })
-        .detach();
+        }
+        let _told = this.update(cx, |ws, cx| {
+            doing.over(ws, cx);
+            let lists = counted(all, "member list", "member lists");
+            if got == all {
+                ws.notice = Some(format!("Fetched {lists}").into());
+            } else if stop.asked() {
+                ws.notice = Some(format!("Fetched {got} of {lists}").into());
+            } else {
+                let missed = counted(all - got, "member list", "member lists");
+                let said = format!("{missed} could not be fetched");
+                ws.status = Some(StatusLine::failed(said));
+            }
+            cx.notify();
+        });
     }
 
-    /// What became of the list at `at` of task `task`.
+    /// What became of the list at `at` of the task `doing`.
     fn list_heard(
-        &mut self,
-        task: u64,
+        doing: &Doing,
+        ws: &mut Self,
         at: usize,
         not: Option<NotFetched>,
         cx: &mut Context<'_, Self>,
@@ -427,12 +424,12 @@ impl Workspace {
             ) => Item::Failed,
             Some(NotFetched::Stopped) => {
                 // One that was out was dropped, and did nothing either.
-                self.task_heard(task, at, Item::Waiting, None, cx);
+                doing.heard(ws, at, (Item::Waiting, None), cx);
                 Item::NotSent
             }
         };
         let why = not.and_then(why).map(ToOwned::to_owned);
-        self.task_heard(task, at, item, why, cx);
+        doing.heard(ws, at, (item, why), cx);
     }
 
     /// Fetches those of `rooms` that task `task` left. That takes the task's

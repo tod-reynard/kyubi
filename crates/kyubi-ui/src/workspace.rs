@@ -1198,6 +1198,7 @@ impl Workspace {
             this.privacy_settings_changed(cx);
             this.look_at_uses(cx);
             this.tabs_changed(cx);
+            this.task_limits_changed(cx);
         });
         let keymap = cx.observe_global::<crate::keymap::user::UserKeymap>(Self::keymap_read);
         let files = cx.observe_global_in::<crate::live_files::FilesRead>(window, Self::files_read);
@@ -1388,6 +1389,7 @@ impl Workspace {
         this.say_unread_settings(cx);
         this.say_lost(cx);
         this.tabs_changed(cx);
+        this.task_limits_changed(cx);
         this.say_keymap_problems(cx);
         this
     }
