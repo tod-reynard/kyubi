@@ -1390,10 +1390,9 @@ def test_local_master() -> None:
             (0, landed, "b2\n", "theirs\n", False))
 
 
-TESTS = (test_attention, test_landing, test_a_session_link_stays_out, test_a_threads_name_stays_out,
-         test_what_the_guard_refuses_stays_behind,
-         test_local_master, test_failure, test_unanswered,
+TESTS = (test_attention, test_landing, test_a_session_link_stays_out, test_local_master, test_failure, test_unanswered,
          test_lock, test_free, test_refusals, test_two_commits, test_records, test_batch, test_place, test_unblocks,
+         test_a_threads_name_stays_out, test_what_the_guard_refuses_stays_behind,
          test_prepared, test_lock_deleted, test_hurry, test_batch_of_others, test_forgotten_failure, test_leases,
          test_shared_entry, test_additions, test_protocol, test_removals, test_install, test_urls)
 
