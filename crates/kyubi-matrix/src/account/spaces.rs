@@ -440,7 +440,7 @@ impl std::fmt::Debug for Hierarchies {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Hierarchies")
             .field("open", &self.open.len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -539,7 +539,7 @@ impl Hierarchies {
 
     /// Opens browser `browser` on `target` for the context (account and
     /// space) the UI's layout gave it, tells the UI what the account holds of
-    /// the space ([`Listing`]), and goes on telling it what changes, as
+    /// the space (`Listing`), and goes on telling it what changes, as
     /// [`AccountEvent::Hierarchy`]. Nothing is requested yet: the first page
     /// waits for a permit. A browser already open under the number is closed
     /// first.
@@ -616,6 +616,10 @@ impl Hierarchies {
     /// [`HierarchyError::NotOpen`], [`HierarchyError::WrongPermit`], or
     /// [`HierarchyError::Failed`] when the request failed; the UI then sees
     /// [`Paging::Failed`].
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "a permit is spent on the page it allows"
+    )]
     pub fn page(
         &self,
         events: &mpsc::UnboundedSender<AccountEvent>,

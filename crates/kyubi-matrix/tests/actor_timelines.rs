@@ -2111,7 +2111,7 @@ async fn a_slow_space_holds_no_other_command_up() {
     account.served().await;
     account.stop().await;
     assert!(joined.await.is_err(), "the one who asked hears of the end");
-    assert!(previewed.await.is_err());
+    previewed.await.expect_err("and so does the other");
 }
 
 /// The actor hears of the deletions of its syncs, and of what the user has

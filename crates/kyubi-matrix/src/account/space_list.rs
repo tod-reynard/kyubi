@@ -501,6 +501,7 @@ fn place(key: &StoreKey, space: &RoomId) -> (Vec<u8>, Purpose) {
 }
 
 /// Who says something of a room.
+#[derive(Clone, Copy)]
 enum Said<'a> {
     Named(&'a Named),
     Paged(&'a Fact),
