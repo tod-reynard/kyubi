@@ -8174,9 +8174,11 @@ handling, and stable accessibility IDs.
   Over a reply's head stands the message it answers, its sender in their
   colour and its text, on one small faint line, with a thin curve from
   the replier's avatar up to it
-  ([D693](architecture.md#decision-records), built 2026-12-25). The text
-  keeps what of its formatting fits on a line: custom emoji as pictures,
-  bold, italic and struck-through text, code and mentions
+  ([D693](architecture.md#decision-records), built 2026-12-25). The line
+  stands in a box, so that it is not taken for the sender's line below
+  it (D1252, built 2027-01-01). The text keeps what of its formatting
+  fits on a line: custom emoji as pictures, bold, italic and
+  struck-through text, code and mentions
   ([D696](architecture.md#decision-records), built 2026-12-26). A
   spoiler in it is covered and stays so, whatever is revealed in the
   message; what the message quotes itself or folds away is left out, and
