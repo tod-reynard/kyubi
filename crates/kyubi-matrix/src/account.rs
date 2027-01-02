@@ -116,6 +116,7 @@ pub mod room_preview;
 pub mod room_settings;
 pub mod rows;
 mod runtime;
+pub mod same_file;
 pub mod saved;
 mod sealed_changes;
 pub mod search;

@@ -289,6 +289,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::FetchSentEvent { .. }
         | Command::LookForKey { .. }
         | Command::PrepareAttachment { .. }
+        | Command::SameFile(_)
         | Command::DiscardAttachment { .. }
         | Command::PlayAttachment { .. }
         | Command::LoadAvatars { .. }

@@ -69,7 +69,7 @@ another value, or when its code is touched anyway.
 | Compromise | Why it is no option |
 |---|---|
 | Every received file has a confined process of its own, which is slower than one for all | It is what keeps a crafted file away from everything else, other files among them ([D841, D850](../architecture.md#decision-records)). With processes that wait ready (D1201) hardly any of the difference is left |
-| Decoding on the processor, never on the graphics card | The graphics driver would have to be reachable from the confined process, and a fault in a driver is a fault in the system (D841). 4K at 60 pictures a second plays without it, for about two processor cores ([D1206](../architecture.md#decision-records)). Whether it becomes an option is [Q1390](../open-questions.md#for-the-user) |
+| Decoding on the processor, never on the graphics card | The graphics driver would have to be reachable from the confined process, and a fault in a driver is a fault in the system (D841). 4K at 60 pictures a second plays without it, for about two processor cores ([D1206](../architecture.md#decision-records)). An option waits until 4K proves too slow ([Q1390](../open-questions.md#for-the-user), answered 2027-01-02) |
 | What a decoding process may take: 768 MB of memory, and 8 or 15 seconds for a picture | The limits hold what a hostile file can take from the computer (D850). They are also why a picture's file ends at 256 MB |
 | No decoded or decrypted media on the disk unencrypted | D841. Saving or opening a file is the user's own act |
 | The homeserver's small copy of a picture, 8 MB at most | One that is larger is no small copy, and a fault or a trick of the server (D1202) |

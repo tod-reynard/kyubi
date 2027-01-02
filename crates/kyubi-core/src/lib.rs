@@ -312,7 +312,9 @@
 //!
 //! For the settings of several rooms together: whether the rooms agree and
 //! which has what, the list of changes the user agrees to, and what may still
-//! be sent just before each request ([`several_rooms`]).
+//! be sent just before each request ([`several_rooms`]). For a forwarded
+//! file: whether the message may name the file it came in, without a new
+//! copy ([`same_file`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -422,6 +424,8 @@ pub mod emoji_search;
 pub mod exposure;
 
 pub mod formatted_copy;
+
+pub mod freeze;
 
 pub mod gate;
 
@@ -586,6 +590,8 @@ pub mod room_preview;
 pub mod room_sidebar;
 
 pub mod room_tree;
+
+pub mod same_file;
 
 pub mod saved_layouts;
 

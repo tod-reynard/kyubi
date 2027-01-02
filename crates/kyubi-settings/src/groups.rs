@@ -44,6 +44,15 @@ pub struct Log {
     /// memory and gone when Kyubi quits.
     #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["log", "debug", "file", "disk"])]
     pub to_file: bool,
+
+    /// # Keep reports of freezes and crashes
+    /// When the window stops answering for 5 seconds, or a part of Kyubi
+    /// fails, keep an encrypted report on this computer: how long it was,
+    /// which functions it was in, and the names of the last log events. It
+    /// holds no messages, names, rooms or addresses, and is never sent. The
+    /// newest ten are kept. The log view shows them.
+    #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["log", "debug", "freeze", "hang", "crash", "disk"])]
+    pub reports: bool,
 }
 
 impl Default for Log {
@@ -51,6 +60,7 @@ impl Default for Log {
         Self {
             filter: "warn,kyubi=info".to_owned(),
             to_file: false,
+            reports: true,
         }
     }
 }
@@ -3450,12 +3460,26 @@ pub struct Attachments {
     /// yet: the panel appears for every file, whatever this says.
     #[setting(max_scope = "room", safe = "variants", tags = ["privacy"], keywords = ["review", "confirm", "preview"])]
     pub review: AttachmentReview,
+
+    /// # Forward encrypted files without copying
+    /// Off, an encrypted file you forward is downloaded, checked for metadata
+    /// and uploaded again with a new key, so nothing ties the two copies
+    /// together. On, forwarding it into an encrypted room of the same account
+    /// sends the same file and key, at once. Whoever is in both rooms can then
+    /// tell that it is the same file, everyone there can tell which server it
+    /// came from, and the servers can see both rooms fetch it. Kyubi does not
+    /// look at its metadata, and it is gone from both rooms if it is deleted
+    /// from that server. Both rooms need this on. Another account, and a room
+    /// that is not encrypted, always get a new copy.
+    #[setting(max_scope = "room", safe = false, tags = ["privacy"], keywords = ["forward", "copy", "reuse", "upload", "download", "key"])]
+    pub forward_without_copying: bool,
 }
 
 impl Default for Attachments {
     /// Metadata removed, images re-encoded, neutral names, `ask` for what
-    /// cannot be removed, the review for every file, a long edge of 2048
-    /// pixels at JPEG quality 85 (D85)
+    /// cannot be removed, the review for every file, a new copy of each
+    /// forwarded one (D1372), a long edge of 2048 pixels at JPEG quality 85
+    /// (D85)
     /// ([privacy-and-security.md, Defaults](../../../docs/privacy-and-security.md#defaults)).
     fn default() -> Self {
         Self {
@@ -3464,6 +3488,7 @@ impl Default for Attachments {
             filename_mode: FilenameMode::Neutral,
             unstrippable: Unstrippable::Ask,
             review: AttachmentReview::Always,
+            forward_without_copying: false,
         }
     }
 }

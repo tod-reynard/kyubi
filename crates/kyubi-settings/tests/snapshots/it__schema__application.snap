@@ -130,6 +130,22 @@ expression: s
       "x-kyubi-sync": "never",
       "x-kyubi-session": true
     },
+    "advanced.logs.reports": {
+      "type": "boolean",
+      "title": "Keep reports of freezes and crashes",
+      "description": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+      "markdownDescription": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+      "default": true,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
     "advanced.logs.to_file": {
       "type": "boolean",
       "title": "Write log files",
@@ -3030,6 +3046,41 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "interface.network_map.count_space_rooms": {
+      "type": "boolean",
+      "title": "Count rooms in a space's size",
+      "description": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
+      "markdownDescription": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
+      "default": false,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "interface.network_map.direct_chats": {
+      "description": "Whether a direct chat is a line between the people in it (lines), a\nroom like any other (rooms), or left out (hidden).",
+      "type": "string",
+      "enum": [
+        "lines",
+        "rooms",
+        "hidden"
+      ],
+      "enumDescriptions": [
+        "As a line between the people in them. A chat of more than four people\nis a room.",
+        "As rooms.",
+        "Not at all."
+      ],
+      "markdownEnumDescriptions": [
+        "As a line between the people in them. A chat of more than four people\nis a room.",
+        "As rooms.",
+        "Not at all."
+      ],
+      "title": "Direct chats",
+      "markdownDescription": "Whether a direct chat is a line between the people in it (`lines`), a\nroom like any other (`rooms`), or left out (`hidden`).",
+      "default": "lines",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "interface.network_map.labels": {
       "description": "Which node labels are shown on the canvas (auto, all, or none).",
       "type": "string",
@@ -3101,6 +3152,60 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "interface.network_map.node_colour": {
+      "description": "Whether a node's colour says which one it is (own) or what it is\n(type).",
+      "type": "string",
+      "enum": [
+        "own",
+        "type"
+      ],
+      "enumDescriptions": [
+        "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
+        "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
+      ],
+      "markdownEnumDescriptions": [
+        "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
+        "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
+      ],
+      "title": "Colours of nodes",
+      "markdownDescription": "Whether a node's colour says which one it is (`own`) or what it is\n(`type`).",
+      "default": "own",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "interface.network_map.node_shape": {
+      "description": "Whether each type of node has a shape of its own (type), or all are\ncircles (circle).",
+      "type": "string",
+      "enum": [
+        "type",
+        "circle"
+      ],
+      "enumDescriptions": [
+        "What it is: a space is a hexagon, a room a square, a person a circle.",
+        "Nothing: every node is a circle."
+      ],
+      "markdownEnumDescriptions": [
+        "What it is: a space is a hexagon, a room a square, a person a circle.",
+        "Nothing: every node is a circle."
+      ],
+      "title": "Shapes of nodes",
+      "markdownDescription": "Whether each type of node has a shape of its own (`type`), or all are\ncircles (`circle`).",
+      "default": "type",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "interface.network_map.pictures": {
+      "type": "boolean",
+      "title": "Pictures",
+      "description": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
+      "markdownDescription": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "interface.network_map.show_hierarchy": {
       "type": "boolean",
       "title": "Show space hierarchy",
@@ -3113,9 +3218,9 @@ expression: s
     },
     "interface.network_map.show_hulls": {
       "type": "boolean",
-      "title": "Show space hulls",
-      "description": "Draw soft enclosures around each space's canonical children.",
-      "markdownDescription": "Draw soft enclosures around each space's canonical children.",
+      "title": "Show outlines of spaces",
+      "description": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
+      "markdownDescription": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -3152,6 +3257,16 @@ expression: s
       "title": "Room sizing",
       "markdownDescription": "Whether rooms show memberships and message activity together\n(`dual`), memberships alone (`members`), or activity alone\n(`activity`).",
       "default": "dual",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "interface.network_map.talk_lines": {
+      "type": "boolean",
+      "title": "Replies and mentions as lines",
+      "description": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
+      "markdownDescription": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
+      "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -4465,6 +4580,22 @@ expression: s
         ]
       }
     },
+    "privacy.attachments.forward_without_copying": {
+      "type": "boolean",
+      "title": "Forward encrypted files without copying",
+      "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+      "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
     "privacy.attachments.original_quality": {
       "type": "boolean",
       "title": "Keep original quality",
@@ -5714,6 +5845,22 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-session": true
         },
+        "logs.reports": {
+          "type": "boolean",
+          "title": "Keep reports of freezes and crashes",
+          "description": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+          "markdownDescription": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+          "default": true,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "logs.to_file": {
           "type": "boolean",
           "title": "Write log files",
@@ -5785,6 +5932,22 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
+            },
+            "reports": {
+              "type": "boolean",
+              "title": "Keep reports of freezes and crashes",
+              "description": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+              "markdownDescription": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+              "default": true,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
             },
             "to_file": {
               "type": "boolean",
@@ -11526,6 +11689,41 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "network_map.count_space_rooms": {
+          "type": "boolean",
+          "title": "Count rooms in a space's size",
+          "description": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
+          "markdownDescription": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "network_map.direct_chats": {
+          "description": "Whether a direct chat is a line between the people in it (lines), a\nroom like any other (rooms), or left out (hidden).",
+          "type": "string",
+          "enum": [
+            "lines",
+            "rooms",
+            "hidden"
+          ],
+          "enumDescriptions": [
+            "As a line between the people in them. A chat of more than four people\nis a room.",
+            "As rooms.",
+            "Not at all."
+          ],
+          "markdownEnumDescriptions": [
+            "As a line between the people in them. A chat of more than four people\nis a room.",
+            "As rooms.",
+            "Not at all."
+          ],
+          "title": "Direct chats",
+          "markdownDescription": "Whether a direct chat is a line between the people in it (`lines`), a\nroom like any other (`rooms`), or left out (`hidden`).",
+          "default": "lines",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "network_map.labels": {
           "description": "Which node labels are shown on the canvas (auto, all, or none).",
           "type": "string",
@@ -11597,6 +11795,60 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "network_map.node_colour": {
+          "description": "Whether a node's colour says which one it is (own) or what it is\n(type).",
+          "type": "string",
+          "enum": [
+            "own",
+            "type"
+          ],
+          "enumDescriptions": [
+            "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
+            "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
+          ],
+          "markdownEnumDescriptions": [
+            "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
+            "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
+          ],
+          "title": "Colours of nodes",
+          "markdownDescription": "Whether a node's colour says which one it is (`own`) or what it is\n(`type`).",
+          "default": "own",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "network_map.node_shape": {
+          "description": "Whether each type of node has a shape of its own (type), or all are\ncircles (circle).",
+          "type": "string",
+          "enum": [
+            "type",
+            "circle"
+          ],
+          "enumDescriptions": [
+            "What it is: a space is a hexagon, a room a square, a person a circle.",
+            "Nothing: every node is a circle."
+          ],
+          "markdownEnumDescriptions": [
+            "What it is: a space is a hexagon, a room a square, a person a circle.",
+            "Nothing: every node is a circle."
+          ],
+          "title": "Shapes of nodes",
+          "markdownDescription": "Whether each type of node has a shape of its own (`type`), or all are\ncircles (`circle`).",
+          "default": "type",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "network_map.pictures": {
+          "type": "boolean",
+          "title": "Pictures",
+          "description": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
+          "markdownDescription": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "network_map.show_hierarchy": {
           "type": "boolean",
           "title": "Show space hierarchy",
@@ -11609,9 +11861,9 @@ expression: s
         },
         "network_map.show_hulls": {
           "type": "boolean",
-          "title": "Show space hulls",
-          "description": "Draw soft enclosures around each space's canonical children.",
-          "markdownDescription": "Draw soft enclosures around each space's canonical children.",
+          "title": "Show outlines of spaces",
+          "description": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
+          "markdownDescription": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -11648,6 +11900,16 @@ expression: s
           "title": "Room sizing",
           "markdownDescription": "Whether rooms show memberships and message activity together\n(`dual`), memberships alone (`members`), or activity alone\n(`activity`).",
           "default": "dual",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "network_map.talk_lines": {
+          "type": "boolean",
+          "title": "Replies and mentions as lines",
+          "description": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
+          "markdownDescription": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
+          "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -12069,6 +12331,41 @@ expression: s
         "network_map": {
           "type": "object",
           "properties": {
+            "count_space_rooms": {
+              "type": "boolean",
+              "title": "Count rooms in a space's size",
+              "description": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
+              "markdownDescription": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
+              "default": false,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "direct_chats": {
+              "description": "Whether a direct chat is a line between the people in it (lines), a\nroom like any other (rooms), or left out (hidden).",
+              "type": "string",
+              "enum": [
+                "lines",
+                "rooms",
+                "hidden"
+              ],
+              "enumDescriptions": [
+                "As a line between the people in them. A chat of more than four people\nis a room.",
+                "As rooms.",
+                "Not at all."
+              ],
+              "markdownEnumDescriptions": [
+                "As a line between the people in them. A chat of more than four people\nis a room.",
+                "As rooms.",
+                "Not at all."
+              ],
+              "title": "Direct chats",
+              "markdownDescription": "Whether a direct chat is a line between the people in it (`lines`), a\nroom like any other (`rooms`), or left out (`hidden`).",
+              "default": "lines",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "labels": {
               "description": "Which node labels are shown on the canvas (auto, all, or none).",
               "type": "string",
@@ -12140,6 +12437,60 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "node_colour": {
+              "description": "Whether a node's colour says which one it is (own) or what it is\n(type).",
+              "type": "string",
+              "enum": [
+                "own",
+                "type"
+              ],
+              "enumDescriptions": [
+                "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
+                "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
+              ],
+              "markdownEnumDescriptions": [
+                "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
+                "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
+              ],
+              "title": "Colours of nodes",
+              "markdownDescription": "Whether a node's colour says which one it is (`own`) or what it is\n(`type`).",
+              "default": "own",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "node_shape": {
+              "description": "Whether each type of node has a shape of its own (type), or all are\ncircles (circle).",
+              "type": "string",
+              "enum": [
+                "type",
+                "circle"
+              ],
+              "enumDescriptions": [
+                "What it is: a space is a hexagon, a room a square, a person a circle.",
+                "Nothing: every node is a circle."
+              ],
+              "markdownEnumDescriptions": [
+                "What it is: a space is a hexagon, a room a square, a person a circle.",
+                "Nothing: every node is a circle."
+              ],
+              "title": "Shapes of nodes",
+              "markdownDescription": "Whether each type of node has a shape of its own (`type`), or all are\ncircles (`circle`).",
+              "default": "type",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "pictures": {
+              "type": "boolean",
+              "title": "Pictures",
+              "description": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
+              "markdownDescription": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "show_hierarchy": {
               "type": "boolean",
               "title": "Show space hierarchy",
@@ -12152,9 +12503,9 @@ expression: s
             },
             "show_hulls": {
               "type": "boolean",
-              "title": "Show space hulls",
-              "description": "Draw soft enclosures around each space's canonical children.",
-              "markdownDescription": "Draw soft enclosures around each space's canonical children.",
+              "title": "Show outlines of spaces",
+              "description": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
+              "markdownDescription": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -12191,6 +12542,16 @@ expression: s
               "title": "Room sizing",
               "markdownDescription": "Whether rooms show memberships and message activity together\n(`dual`), memberships alone (`members`), or activity alone\n(`activity`).",
               "default": "dual",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "talk_lines": {
+              "type": "boolean",
+              "title": "Replies and mentions as lines",
+              "description": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
+              "markdownDescription": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
+              "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -14581,6 +14942,22 @@ expression: s
             ]
           }
         },
+        "attachments.forward_without_copying": {
+          "type": "boolean",
+          "title": "Forward encrypted files without copying",
+          "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "attachments.original_quality": {
           "type": "boolean",
           "title": "Keep original quality",
@@ -15166,6 +15543,22 @@ expression: s
                   "hash",
                   "original"
                 ]
+              }
+            },
+            "forward_without_copying": {
+              "type": "boolean",
+              "title": "Forward encrypted files without copying",
+              "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
               }
             },
             "original_quality": {
@@ -17655,6 +18048,22 @@ expression: s
             ]
           }
         },
+        "privacy.attachments.forward_without_copying": {
+          "type": "boolean",
+          "title": "Forward encrypted files without copying",
+          "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "privacy.attachments.original_quality": {
           "type": "boolean",
           "title": "Keep original quality",
@@ -19745,6 +20154,22 @@ expression: s
                 ]
               }
             },
+            "attachments.forward_without_copying": {
+              "type": "boolean",
+              "title": "Forward encrypted files without copying",
+              "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
             "attachments.original_quality": {
               "type": "boolean",
               "title": "Keep original quality",
@@ -20146,6 +20571,22 @@ expression: s
                       "hash",
                       "original"
                     ]
+                  }
+                },
+                "forward_without_copying": {
+                  "type": "boolean",
+                  "title": "Forward encrypted files without copying",
+                  "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                  "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
                   }
                 },
                 "original_quality": {

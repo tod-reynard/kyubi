@@ -79,6 +79,8 @@ mod file_facts;
 mod file_replies;
 #[path = "../filter.rs"]
 mod filter;
+#[path = "../first_screen_rule.rs"]
+mod first_screen_rule;
 #[path = "../focused.rs"]
 mod focused;
 #[path = "../held_by.rs"]
@@ -225,6 +227,8 @@ mod room_list;
 mod room_list_whole;
 #[path = "../room_settings.rs"]
 mod room_settings;
+#[path = "../same_file.rs"]
+mod same_file;
 #[path = "../saved_find.rs"]
 mod saved_find;
 #[path = "../sealed_changes.rs"]

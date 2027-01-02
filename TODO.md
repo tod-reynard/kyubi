@@ -1052,18 +1052,6 @@ What M6 built is under Done. What is left of the rules in
       Done when they fail on the frozen specs' stub bodies and pass on
       the proved ones.
 
-- [ ] A list given again is not a list cut short (B687, EF-10;
-      [verification.md §30](docs/verification.md#30-timeline-filter)).
-      `refills_first_screen` answers yes for every reset, also for the
-      one eyeball-im gives a reader that fell behind, which holds every
-      row, and the account asks its homeserver for a page nobody needs.
-      The rule needs how many rows are left: a list replaced by one that
-      still fills the first screen asks for nothing, and one cut below
-      it is filled again, whichever diff said so. Done when EF-10 says
-      so, audited and proved, `Forward` passes the number, and
-      `opening_and_closing_ask_nothing_until_told_to_fetch` counts pages
-      with no allowance.
-
 - [ ] The property test of the settings outline (OU-1 to OU-6, component
       195;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -1275,6 +1263,13 @@ What M6 built is under Done. What is left of the rules in
       forty commands have come or changed since, so it has to be fitted
       to those of today. Done when `read_only_requests` is in
       `kyubi-matrix`'s tests.
+
+- [ ] The mutation pass of EF-12 (component 30,
+      [D84](docs/architecture.md#decision-records)), by an agent that is
+      neither its specifier nor its prover. The ledger entry of
+      2026-12-25 plans eight mutants. Its specifier ran 1, 2, 3 and 5,
+      and its prover 5 to 8, and Verus refused each; nobody has run 4.
+      Done when all eight are refused or explained.
 
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
@@ -4312,6 +4307,16 @@ What M6 built is under Done. What is left of the rules in
       fails on the stubs of the frozen specs and passes on the proved
       bodies, and each surviving mutant is fixed or explained.
 
+- [ ] The independent check of the same file again, component 231 (SF-1
+      to SF-4;
+      [verification.md §231](docs/verification.md#231-the-same-file-again),
+      [D1372](docs/architecture.md#decision-records)). *Problem:* the
+      test over every combination and the ten mutants are by the author
+      of the specification. *Intended outcome:* a test from D1372's
+      words alone, by neither Verus role (D77), and a mutation pass by
+      somebody else (D84). *Done when:* that test passes and fails on
+      each of the eight conditions left out.
+
 - [ ] The property test of strengthened colour schemes, component 172
       (HC-1 to HC-7;
       [verification.md §172](docs/verification.md#172-strengthened-colour-schemes),
@@ -4483,6 +4488,30 @@ What M6 built is under Done. What is left of the rules in
       *Done when* each is rejected by Verus or explained.
 
 ## Testing and automation
+
+- [ ] Names of functions in a report from a package. A report of a
+      freeze or a panic (D1160) takes the functions' names from the
+      build's symbols. The packages have none, so a report from one
+      gives each program file and the offset in it. Outcome: whoever
+      holds the release's symbols can turn such a report into names.
+      *Done when:* each release keeps its symbols as a file beside the
+      packages, and a command in `scripts/` prints a report's offsets as
+      names, tried on a report from an installed package.
+
+- [ ] A freeze in which the window waits for another thread. A report
+      (D1160) shows the functions of the window's thread alone. If that
+      thread waits for a lock or an answer, the report says where it
+      waits and not for whom. Outcome: a report names the functions of
+      every thread of kyubi's own. *Done when:* a test in which the
+      window's thread waits for a lock finds the function that holds it
+      in the report, on Windows and Linux.
+
+- [ ] A quit that hangs leaves no report. The recorder stops with the
+      window (`Recording::end`, D1160), so a process that stays after
+      its window closed says nothing. Outcome: an end that takes more
+      than five seconds gets a report as a freeze does. *Done when:*
+      `kyubi-ctl` can block the end of a session and a report names the
+      function.
 
 - [ ] Two account tests that fail on a busy machine. *Problem:* seen on
       2026-12-25 ([docs/check-ledger.md](docs/check-ledger.md)).
@@ -6156,6 +6185,37 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       refused: today a failed handshake looks like a server out of
       reach.
 
+- [ ] A second check on encryption trust
+      ([plan](docs/plans/trust-check.md), D1414 to D1416; Q1605 and
+      Q1606). *Problem:* who is verified and who gets a room key is
+      matrix-sdk-crypto's word alone, and four flaws in that were fixed
+      on 2026-12-17. *Intended outcome:* the core decides it again from
+      keys and signatures, and where the two differ nothing is trusted
+      or sent. Steps 1 to 3 are approved (Q1604) and none is built. Done
+      when steps 1 to 3 of the plan are built, components 238 and 239
+      are proved, and the old behaviour of each flaw that the plan says
+      is caught fails a test.
+
+- [ ] Encryption under random input
+      ([plan](docs/plans/trust-check.md#fuzzing-and-libolm)). *Problem:*
+      no fuzz target or property test of Kyubi's reaches the encryption.
+      *Proposal:* (a) a property test that plays a hostile homeserver
+      against an `OlmMachine`, with the rules of components 238 and 239
+      as its judge, so after them; (b) a fuzz target for vodozemac's
+      readers of keys and messages. Not proposed: a comparison with
+      libolm. Done when both run in CI.
+
+- [ ] Build with the curve code that is proved
+      ([research](docs/research/2027-01-02-verified-and-post-quantum-crypto.md#the-curve-most-of-the-proved-code-already-runs)).
+      *Proposal.* *Problem:* curve25519-dalek 5.1.0 has Lean proofs of
+      its `serial` code. On x86-64 key agreement and signing run it
+      already, but checking a signature runs AVX2 code without proofs.
+      *Intended outcome:* `--cfg curve25519_dalek_backend="serial"` in
+      every build of both workspaces, beside the flags that
+      `scripts/release_build.py` and `ci-macos.yml` pass. Measured on
+      2027-01-02: a check takes 33.2 µs instead of 31.1. *Done* when a
+      test fails in a build without the flag.
+
 - [ ] Other protocols as apps inside the window, IRC first
       ([plan](docs/plans/protocol-apps.md),
       [research](docs/research/2026-12-26-other-protocols.md), D1140 and
@@ -7669,6 +7729,20 @@ to a verified rule begins with the verus-specifier.
       [the ledger](docs/verification-ledger.md), "Mutation pass of the
       network map".
 
+- [x] An encrypted file can be forwarded as it is
+      ([D1372](docs/architecture.md#decision-records)), done 2027-01-02,
+      asked for by the owner. With
+      `privacy.attachments.forward_without_copying` on for both rooms, a
+      file the same account forwards into an encrypted room is sent with
+      the address and key it has, to one room or several; off, the
+      default, and everywhere else each room gets a new copy. Evidence:
+      component 231 is verified; `kyubi-matrix`'s `tests/same_file.rs`
+      looks at the message sent and at the settings and rooms that
+      refuse; `kyubi-ui`'s `view_tests/forward.rs` and
+      `forward_several.rs` have the review that opens without a
+      download, and *Make a new copy*. Not tried against a real
+      homeserver.
+
 - [x] 2027-01-02: The composer's send key setting
       ([D1193](docs/architecture.md#decision-records)). With
       `writing.composer.send_key` at `ctrl-enter`, `enter` starts a new
@@ -7699,6 +7773,18 @@ to a verified rule begins with the verus-specifier.
       `a_timeline_around_an_event_says_what_changed` has the event
       panel, and `a_change_under_another_name_than_its_keys_has_no_line`
       what somebody else's key wrote.
+
+- [x] A list given again is not a list cut short (B687, EF-12;
+      [verification.md §30](docs/verification.md#30-timeline-filter)),
+      done 2027-01-02. A list the SDK replaced asks for a page when
+      fewer rows than a first screen are left in it and the account's
+      turn has come (`asks_for_first_screen`), and not for every reset.
+      Specified, audited and proved; `Forward` in `kyubi-matrix`'s
+      `account/actor.rs` asks it after each batch. Tested by every batch
+      of up to three diffs with 0 to 31 rows (`first_screen_rule.rs`, by
+      neither Verus role, D77), and by
+      `opening_and_closing_ask_nothing_until_told_to_fetch`, which
+      counts pages with no allowance.
 
 - [x] A shared history opens a room's encrypted name too
       ([B1490](docs/bug-ledger.md#b1490-2027-01-01-a-rooms-encrypted-name-stays-locked-after-its-keys-came-with-a-shared-history),
