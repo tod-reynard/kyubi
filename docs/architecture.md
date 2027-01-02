@@ -17109,6 +17109,27 @@ Reason: a button that comes and goes by profile looks broken, and its
 neighbours move to another place under the pointer. One that only
 refuses would be no better (D200).
 
+### D1212. Messages can have a font of their own (accepted as a feature; the choices listed as proposed are proposed)
+
+2027-01-02, asked for by the user: a font for messages apart from the
+interface's, and the same one by default.
+
+- **`appearance.fonts.messages`** is `interface` by default, which means
+  the font of the interface, whichever that is. So whoever changes the
+  interface's font changes both, until they name one for messages. A
+  theme can give it as it gives the other two (D888).
+- **It draws what people write**: the text of messages, captions and
+  notices, and the field they are written in (**proposed**). Code in
+  them keeps the font of code (D1009).
+- **What stands on one line with a name keeps the interface's**: the
+  quote above a reply, the latest reply of a thread, previews in lists
+  (**proposed**). Two fonts on one line don't share a height, and a list
+  is read as part of the interface.
+
+Reason: long text and short labels ask different things of a font. A
+serif or a font for dyslexic readers can suit messages where it would
+make buttons and lists too wide.
+
 ### D790. One kyubi per data directory, by the system's lock on a file (accepted; the choices listed as proposed are proposed)
 
 Nothing kept a second kyubi off the data directory of a running one. It

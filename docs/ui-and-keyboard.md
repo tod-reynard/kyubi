@@ -8904,6 +8904,12 @@ forward again, which it does after a visit to the settings.
   Segoe UI and Cascadia Mono on Windows, San Francisco and SF Mono or
   Menlo on macOS. Where none is installed, Kyubi's own is drawn.
 
+**Messages can have a font of their own**, `appearance.fonts.messages`,
+which also draws the field they are written in. It is the interface's
+until one is named. What stands on a line with a name, as the quote
+above a reply and the previews in lists do, keeps the interface's font
+([D1212](architecture.md#decision-records)).
+
 ### Theme files and tokens
 
 *Built 2026-12-25 for colours, and 2026-12-26 for shape, icons, fonts
@@ -8925,7 +8931,7 @@ bundled theme is used in its place. The file has:
 | `[light]`, `[dark]`, `[light_high_contrast]`, `[dark_high_contrast]` | The tokens below for each scheme, and `identity`, 1 to 24 colours for people, rooms and spaces |
 | `[identity]` | How the identity colours grow into more: `grow`, `lightness_band`, `chroma_band`, `gap`, in OKLab |
 | `[shape]` | `corners`, `panel_corners`, `round_people`, `spacing`, `gaps`, `message_cards`, `message_gaps`, `lines`, `focus_line`, `shadows`, `panel_shadows`, `raised`, `focus_mark`, as the settings `appearance.shape.*` and `appearance.focus_mark` have them |
-| `[fonts]` | `interface` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system |
+| `[fonts]` | `interface`, `messages` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system; `messages` is `interface`, the interface's own, where it is left out |
 | `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
 | `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `overlays_opacity`, `keep_readable`, `in_high_contrast`, `system_accent`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
 | `icons/<name>.svg`, beside the file | Icons in the place of Kyubi's own, by the names of the files in `crates/kyubi-ui/assets/icons` |

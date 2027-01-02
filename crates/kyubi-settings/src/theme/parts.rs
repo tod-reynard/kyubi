@@ -105,6 +105,7 @@ impl Given {
         given(Part::Shape, "raised", "appearance.shape.raised"),
         given(Part::Shape, "focus_mark", "appearance.focus_mark"),
         given(Part::Fonts, "interface", "appearance.fonts.interface"),
+        given(Part::Fonts, "messages", "appearance.fonts.messages"),
         given(Part::Fonts, "code", "appearance.fonts.code"),
         given(Part::Icons, "lines", "appearance.icon_stroke"),
         given(Part::Icons, "emoji", "appearance.emoji"),

@@ -562,12 +562,14 @@ fn a_themes_icons_lie_beside_its_file() {
 /// A theme names its fonts, one visible line each.
 #[test]
 fn a_theme_names_its_fonts() {
-    let read =
-        toml("name = \"Mine\"\n[fonts]\ninterface = \"Atkinson Hyperlegible\"\ncode = \"\"\n");
+    let read = toml(
+        "name = \"Mine\"\n[fonts]\ninterface = \"Atkinson Hyperlegible\"\nmessages = \"Example Serif\"\ncode = \"\"\n",
+    );
     assert_eq!(mistakes(&read).len(), 1);
     let settings = read.theme.expect("a theme").settings;
     let interface = ("appearance.fonts.interface", json!("Atkinson Hyperlegible"));
-    assert_eq!(settings, [interface].into_iter().collect());
+    let messages = ("appearance.fonts.messages", json!("Example Serif"));
+    assert_eq!(settings, [interface, messages].into_iter().collect());
 }
 
 /// An edit in the theme editor changes the lines of its values and nothing
@@ -698,13 +700,15 @@ fn whatever_is_saved_passes_the_schema() {
             let file = config.join(format!("themes/mine/theme.{}", format.name()));
             let text = std::fs::read_to_string(file).expect("the file");
             std::fs::remove_dir_all(&config).expect("removed");
-            let (root, _) = parse(&text, format).ok().expect("the file is read");
+            let Ok((root, _)) = parse(&text, format) else {
+                panic!("the file is not read: {text}");
+            };
             let value = root.to_json();
             let wrong: Vec<String> = validator
                 .iter_errors(&value)
                 .map(|e| format!("{}: {e}", e.instance_path()))
                 .collect();
-            assert_eq!(wrong, [String::new(); 0], "{text}");
+            assert!(wrong.is_empty(), "{wrong:?} in {text}");
         }
     }
 }

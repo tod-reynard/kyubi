@@ -931,6 +931,18 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.fonts.messages": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "title": "Messages font",
+      "description": "The font of messages and of the field you write them in. interface\nis the interface font, whichever that is.",
+      "markdownDescription": "The font of messages and of the field you write them in. `interface`\nis the interface font, whichever that is.",
+      "default": "interface",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.from.dark_colours": {
       "type": "string",
       "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
@@ -4845,6 +4857,18 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "fonts.messages": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "title": "Messages font",
+          "description": "The font of messages and of the field you write them in. interface\nis the interface font, whichever that is.",
+          "markdownDescription": "The font of messages and of the field you write them in. `interface`\nis the interface font, whichever that is.",
+          "default": "interface",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "from.dark_colours": {
           "type": "string",
           "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
@@ -6394,6 +6418,18 @@ expression: s
               "description": "The font of everything but code and Matrix IDs.",
               "markdownDescription": "The font of everything but code and Matrix IDs.",
               "default": "Source Sans 3",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "messages": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Messages font",
+              "description": "The font of messages and of the field you write them in. interface\nis the interface font, whichever that is.",
+              "markdownDescription": "The font of messages and of the field you write them in. `interface`\nis the interface font, whichever that is.",
+              "default": "interface",
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
