@@ -89700,6 +89700,81 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   by an induction over `spec_ahead`. Until the bodies are there, `been`
   and `stays` count as unused in a plain build.
 
+### 2027-01-02, Background tasks (what is listed is a setting), verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), in
+  `kyubi-core::tasks`: BT-9 to BT-14, BT-16, BT-20 and BT-21 as amended
+  for [D1362](architecture.md#decision-records). Proved: all of them,
+  and the rest of BT-1 to BT-21 with them, against the second freeze,
+  unchanged. The entry of the freeze is the one before this. The five
+  stubs have bodies: `shows`, `on_list`, `turn`, `outlived` and
+  `spoken`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as in the entry before.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that writes the shell (Claude Code harness, a cloud machine,
+    Verus run there, D1147), at a reasoning-effort setting of 8.
+  - Nothing went back to the specifier, and no model was switched.
+
+- **Size**: 177 lines more and 10 fewer in `tasks.rs`, by
+  `git diff --numstat`: the five bodies, one private function
+  (`behind`), and one private lemma of 12 lines (`lemma_ahead_grows`,
+  one induction). `shows`, `on_list`, `turn` and `spoken` need no hint.
+
+- **Effort**: one session, two runs to the proof, on the module in a
+  file of its own (12 s each).
+  1. 133 verified and 1 error: in `behind` the lemma's bound on the
+     number of entries was not known, since nothing had named the
+     slice's own length. One `assert` names it.
+  2. 134 verified and 0 errors, with `--no-cheating`.
+
+  Five runs more, each without one hint or with one hint simpler, each
+  failed, so all of them stay. The gate on the whole crate with
+  `--no-cheating`: 15,035 verified and 0 errors, in 16 min 19 s with the
+  build. (The freeze counted 14,928 before the branch stood on newer
+  commits of other modules.) `outlived` takes 0.36 million of the 30
+  million units of the solver, and each other new body less than 0.05
+  million. verusfmt, the API scan and clippy on the crate pass.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  entry before.
+
+- **Second check**: missing, as in the entry before: the item of
+  `TODO.md`, "The tests of background tasks and of a broadcast that is
+  held".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover found no gap. The second freeze is not
+  audited, and the owner has not read the top-level statements, as in
+  the entry before.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: no body. What the shell supplies and does is
+  listed in the section: that the limits are the profile's and that
+  `shows` is asked again with the end above all.
+
+- **Notes**: `on_list` adds `after_ms` to the beginning only once the
+  task's end is known to lie that far after it, so the sum is on the
+  clock. `turn` adds with a check, and a sum past the end of the clock
+  is a moment that never comes. The last clause of `outlived`, on which
+  of two goes, rests on `lemma_ahead_grows`: no fewer stand before the
+  later of two.
+
 ### 2027-01-01, One run at a time, verified
 
 - **Component and properties**:

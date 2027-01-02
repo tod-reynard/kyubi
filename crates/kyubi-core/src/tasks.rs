@@ -1668,8 +1668,27 @@ pub fn shows(does: Does, over: Option<Over>, limits: Limits) -> (shows: Shows)
             }
         },
 {
-    // The body is the verus-prover's.
-    Shows::OnceSlow
+    match does.kind {
+        Kind::Save => match does.bytes {
+            Some(bytes) if bytes < limits.files_from => Shows::Never,
+            _ => Shows::OnceSlow,
+        },
+        Kind::Images | Kind::Fetch => Shows::OnceSlow,
+        Kind::People | Kind::Rooms | Kind::Settings | Kind::Messages | Kind::Broadcast => {
+            let from = if does.reads {
+                limits.marked_read_from
+            } else {
+                limits.at_once_from
+            };
+            let failed = matches!(over, Some(Over::Missed | Over::Cut));
+            if (does.steps >= 1 && does.steps >= from) || (failed && !does.reads && does.steps
+                >= 2) {
+                Shows::AtOnce
+            } else {
+                Shows::OnceSlow
+            }
+        },
+    }
 }
 
 /// Whether a task is written to the session file, from its kind, how many
@@ -1807,8 +1826,19 @@ pub fn on_list(entry: Entry, limits: Limits, now_ms: u64) -> (listed: bool)
             - entry.began_ms >= limits.after_ms && now_ms - entry.began_ms - limits.after_ms
             < 2_000),
 {
-    // The body is the verus-prover's.
-    false
+    match entry.shows {
+        Shows::AtOnce => true,
+        Shows::Never => false,
+        Shows::OnceSlow => match entry.over {
+            None => been(entry.began_ms, now_ms, limits.after_ms),
+            // It came on the list by its end, so that moment is on the clock.
+            Some((over_ms, _)) => been(entry.began_ms, over_ms, limits.after_ms) && !been(
+                entry.began_ms + limits.after_ms,
+                now_ms,
+                LINGER_MS,
+            ),
+        },
+    }
 }
 
 /// BT-9. Whether so many milliseconds have passed from one time to another,
@@ -1965,8 +1995,24 @@ fn turn(entry: Entry, limits: Limits, now_ms: u64) -> (turns: Option<u64>)
         ) == Some(now_ms + after),
         turns is None ==> (spec_turn(entry, limits, now_ms) matches Some(ms) ==> ms > u64::MAX),
 {
-    // The body is the verus-prover's.
-    None
+    if !matches!(entry.shows, Shows::OnceSlow) {
+        return None;
+    }
+    // A moment past the end of the clock never comes.
+
+    let comes_ms = entry.began_ms.checked_add(limits.after_ms);
+    let turns_ms = match (comes_ms, entry.over) {
+        (Some(comes_ms), Some((over_ms, _))) => if comes_ms <= over_ms {
+            comes_ms.checked_add(LINGER_MS)
+        } else {
+            None
+        },
+        _ => comes_ms,
+    };
+    match turns_ms {
+        Some(ms) if ms > now_ms => Some(ms - now_ms),
+        _ => None,
+    }
 }
 
 /// How many milliseconds from now the list changes though nothing is reported,
@@ -2095,8 +2141,112 @@ pub fn outlived(entries: &[Entry], limits: Limits, now_ms: u64) -> (gone: Vec<us
             entries@[b as int].over->0).1 is Missed ==> (entries@[a as int].over->0).1 is Missed)
                 ==> (entries@[a as int].over->0).0 <= (entries@[b as int].over->0).0,
 {
-    // The body is the verus-prover's.
-    Vec::new()
+    // The places of those of which so many are kept, the last ended first.
+    let mut stay: Vec<usize> = Vec::new();
+    let mut at: usize = 0;
+    while at < entries.len()
+        invariant
+            at <= entries@.len(),
+            spec_ranked(entries@, stay@),
+            forall|place: usize| #[trigger]
+                stay@.contains(place) <==> place < at && spec_stays(entries@[place as int]),
+        decreases entries.len() - at,
+    {
+        if stays(entries[at]) {
+            put_in(entries, &mut stay, at);
+        }
+        at += 1;
+    }
+    let mut gone: Vec<usize> = Vec::new();
+    let mut at: usize = 0;
+    while at < entries.len()
+        invariant
+            at <= entries@.len(),
+            spec_ranked(entries@, stay@),
+            forall|place: usize| #[trigger]
+                stay@.contains(place) <==> place < entries@.len() && spec_stays(
+                    entries@[place as int],
+                ),
+            forall|i: int| 0 <= i < gone@.len() ==> #[trigger] gone@[i] < at,
+            forall|i: int, j: int|
+                #![trigger gone@[i], gone@[j]]
+                0 <= i < j < gone@.len() ==> gone@[i] < gone@[j],
+            forall|place: usize| #[trigger]
+                gone@.contains(place) <==> place < at && spec_outlived(
+                    entries@,
+                    limits,
+                    place as int,
+                    now_ms as int,
+                ),
+        decreases entries.len() - at,
+    {
+        let entry = entries[at];
+        let goes = if !matches!(entry.shows, Shows::AtOnce) {
+            entry.over.is_some() && !on_list(entry, limits, now_ms)
+        } else if stays(entry) {
+            let keep = if matches!(entry.over, Some((_, Over::Missed))) && limits.keep_ended
+                < KEPT_MISSED {
+                KEPT_MISSED
+            } else {
+                limits.keep_ended
+            };
+            behind(entries, &stay, keep, at)
+        } else {
+            false
+        };
+        proof {
+            broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+        }
+        if goes {
+            gone.push(at);
+        }
+        at += 1;
+    }
+    proof {
+        let all = entries@.len() as int;
+        assert forall|at: usize| #[trigger]
+            gone@.contains(at) && entries@[at as int].shows is AtOnce implies entries@.len()
+            > limits.keep_ended && ((entries@[at as int].over->0).1 is Missed ==> entries@.len()
+            > 50) by {
+            lemma_ahead_of_few(entries@, at as int, all, all);
+        }
+        assert forall|a: usize, b: usize|
+            #![trigger gone@.contains(a), gone@.contains(b)]
+            gone@.contains(a) && b < entries@.len() && !gone@.contains(b)
+                && entries@[a as int].shows is AtOnce && entries@[b as int].shows is AtOnce
+                && entries@[b as int].over is Some && !((entries@[b as int].over->0).1 is Cut) && ((
+            entries@[b as int].over->0).1 is Missed ==> (
+            entries@[a as int].over->0).1 is Missed) implies (entries@[a as int].over->0).0 <= (
+        entries@[b as int].over->0).0 by {
+            if spec_before(entries@, a as int, b as int) {
+                lemma_ahead_grows(entries@, a as int, b as int, all);
+            }
+        }
+    }
+    gone
+}
+
+/// BT-12. Whether so many or more of those that are kept stand before one of
+/// them. `stay` holds the places of them all, in the list's order.
+fn behind(entries: &[Entry], stay: &[usize], keep: usize, at: usize) -> (behind: bool)
+    requires
+        spec_ranked(entries@, stay@),
+        forall|place: usize| #[trigger]
+            stay@.contains(place) <==> place < entries@.len() && spec_stays(entries@[place as int]),
+        at < entries@.len(),
+        spec_stays(entries@[at as int]),
+    ensures
+        behind == (spec_ahead(entries@, at as int, entries@.len() as int) >= keep),
+{
+    if keep == 0 {
+        return true;
+    }
+    proof {
+        assert(entries.len() == entries@.len());
+        lemma_behind_the_last(entries@, stay@, keep as int, at);
+    }
+    stay.len() >= keep && before(entries, stay[keep - 1], at)
 }
 
 /// BT-12. Whether an entry is one of those of which so many are kept.
@@ -2193,8 +2343,12 @@ pub fn spoken(before: Entry, after: Shows, limits: Limits, now_ms: u64, over: Ov
             &&& !(after is AtOnce) && !(before.shows is OnceSlow) ==> !said
         },
 {
-    // The body is the verus-prover's.
-    false
+    before.over.is_none() && (matches!(after, Shows::AtOnce) || (
+    matches!(
+        before.shows,
+        Shows::OnceSlow
+    ) && on_list(before, limits, now_ms)
+        && !matches!(over, Over::Done)))
 }
 
 /// BT-1, in values: where a step may go from each state.
@@ -4085,6 +4239,19 @@ proof fn lemma_ahead_of_few(entries: Seq<Entry>, at: int, few: int, n: int)
 {
     if n > 0 {
         lemma_ahead_of_few(entries, at, few, n - 1);
+    }
+}
+
+/// BT-12. No fewer stand before the later of two entries.
+proof fn lemma_ahead_grows(entries: Seq<Entry>, a: int, b: int, n: int)
+    requires
+        spec_before(entries, a, b),
+    ensures
+        spec_ahead(entries, a, n) <= spec_ahead(entries, b, n),
+    decreases n,
+{
+    if 0 < n <= entries.len() {
+        lemma_ahead_grows(entries, a, b, n - 1);
     }
 }
 
