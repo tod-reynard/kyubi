@@ -89278,6 +89278,53 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2027-01-01, Notification levels (which number looks like a mention's), verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-15, new, for D1245. NL-4, NL-5 and NL-8 pass on the new field of a
+  room's marks, and so do TH-6 and HN-2; the inbox
+  ([110](verification.md#110-the-inbox)) has `direct_waits`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies, proofs and shell by
+  `claude-opus-5-6` in Claude Code, a cloud thread, one session.
+
+- **Size**: about 110 changed lines.
+
+- **Effort**: two runs. `room_number` failed in the first: what nothing
+  heard gives is stated as `level_marks`'s closed answer, and that did
+  not say how its number looks. It does now.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses of `direct_marks`,
+  `total_marks` and `direct_waits`; the values of NL-15, where a direct
+  chat and another room are summed.
+
+- **Mutants**: none run.
+
+- **Second check**: `a_direct_chat_s_number_looks_like_a_mention` in
+  `kyubi-ui`, by the same author.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not audited yet.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: which colour the shell draws for it.
+
+- **Notes**: none.
+
 ### 2027-01-01, A room's number, and the sums made of it, verified
 
 - **Component and properties**:

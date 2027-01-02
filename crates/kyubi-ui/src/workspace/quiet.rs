@@ -34,6 +34,7 @@ use gpui::{App, AppContext as _, Context, Entity, Task, Window};
 use kyubi_core::account_state::sync_phase;
 use kyubi_core::gate::SyncPhase;
 use kyubi_core::levels::everyone::RoomMentions;
+use kyubi_core::levels::total_marks;
 use kyubi_core::notify::{AccountCounts, NotifySettings, SharedEvent, badge_total};
 use kyubi_core::quiet::{
     Length, LocalTime, MessageFacts, Mute, Outcome, QuietFacts, QuietHours, RoomCount, Weekday,
@@ -450,7 +451,8 @@ impl Workspace {
     pub(super) fn has_unread(&self, account: usize) -> bool {
         self.accounts.get(account).is_some_and(|model| {
             model.rooms.iter().any(|entry| {
-                labels::entry_marks(model, entry).unread && !self.is_hushed(account, entry.room)
+                labels::entry_marks(model, entry, self.direct_counts).unread
+                    && !self.is_hushed(account, entry.room)
             })
         })
     }
@@ -459,21 +461,6 @@ impl Workspace {
     /// rooms show (D1145) without the muted ones (QT-7), and whether the account
     /// is muted for a while.
     pub(super) fn quiet_counts(&self, account: usize) -> AccountCounts {
-        self.quiet_counts_of(account, |badge| badge.count)
-    }
-
-    /// The number on an account's avatar: [`Self::quiet_counts`], and none
-    /// while the account is muted for a while.
-    pub(super) fn account_count(&self, account: usize) -> u64 {
-        badge_total(&[self.quiet_counts(account)])
-    }
-
-    /// [`Self::quiet_counts`] of the mentions among them alone.
-    pub(super) fn quiet_mentions(&self, account: usize) -> AccountCounts {
-        self.quiet_counts_of(account, |badge| badge.mentions)
-    }
-
-    fn quiet_counts_of(&self, account: usize, number: fn(RoomBadge) -> u64) -> AccountCounts {
         let looked = self.quiet.looked;
         let Some(model) = self.accounts.get(account) else {
             return notifier::account_counts(std::iter::empty(), false);
@@ -482,7 +469,7 @@ impl Workspace {
             .rooms
             .iter()
             .map(|entry| RoomCount {
-                highlights: number(labels::entry_badge(model, entry)),
+                highlights: labels::entry_badge(model, entry, self.direct_counts).count,
                 mute: self.mute_of(Subject {
                     account,
                     room: Some(entry.room),
@@ -493,6 +480,30 @@ impl Workspace {
             counted_highlights(&rooms, looked).into_iter(),
             self.account_mute_holds(account),
         )
+    }
+
+    /// The number on an account's avatar: [`Self::quiet_counts`], and none
+    /// while the account is muted for a while.
+    pub(super) fn account_count(&self, account: usize) -> u64 {
+        badge_total(&[self.quiet_counts(account)])
+    }
+
+    /// Whether the number on an account's avatar has a mention's look: one of
+    /// the rooms it counts has (NL-15).
+    pub(super) fn account_looks_called(&self, account: usize) -> bool {
+        let Some(model) = self.accounts.get(account) else {
+            return false;
+        };
+        let counted: Vec<(u64, RoomBadge)> = model
+            .rooms
+            .iter()
+            .filter(|entry| !self.is_hushed(account, entry.room))
+            .map(|entry| {
+                let marks = labels::entry_badge(model, entry, self.direct_counts);
+                (entry.room.0, marks)
+            })
+            .collect();
+        total_marks(&counted).called
     }
 
     /// How many unread messages that notify the profile has (D830): the
@@ -521,7 +532,7 @@ impl Workspace {
                 if entry.space || entry.membership != Membership::Joined {
                     continue;
                 }
-                let marks = labels::entry_badge(model, entry);
+                let marks = labels::entry_badge(model, entry, self.direct_counts);
                 if !marks.unread {
                     continue;
                 }

@@ -859,6 +859,18 @@ pub enum UnreadCounts {
     Mention,
 }
 
+/// What a direct chat's count of unread messages is drawn in (D1245).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DirectCounts {
+    /// The colour of a count with a mention among it, in every place that
+    /// counts the chat.
+    #[default]
+    Mention,
+    /// That of other rooms' counts (`appearance.unread_counts`).
+    Same,
+}
+
 /// # Appearance
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance", order = 100)]
@@ -923,6 +935,19 @@ pub struct Appearance {
     /// have.
     #[setting(max_scope = "profile", keywords = ["badge", "counter", "number", "unread", "mention", "colour", "dot"])]
     pub unread_counts: UnreadCounts,
+
+    /// # Direct chats' unread counts
+    /// Whether the count of a direct chat always has the colour of a count
+    /// with a mention, or that of other rooms. It changes nothing about what
+    /// notifies you.
+    #[setting(max_scope = "profile", keywords = ["badge", "counter", "number", "unread", "mention", "colour", "direct", "dm", "private"])]
+    pub direct_counts: DirectCounts,
+
+    /// # Dot on open accounts
+    /// Mark the accounts in the account rail that have a room or another view
+    /// open.
+    #[setting(max_scope = "profile", keywords = ["account", "rail", "open", "tab", "panel", "dot", "indicator", "presence"])]
+    pub open_account_dot: bool,
 }
 
 impl Default for Appearance {
@@ -940,6 +965,8 @@ impl Default for Appearance {
             icon_stroke: IconStroke::default(),
             smooth_scrolling: true,
             unread_counts: UnreadCounts::default(),
+            direct_counts: DirectCounts::default(),
+            open_account_dot: false,
         }
     }
 }
@@ -1005,7 +1032,7 @@ pub struct IdentityColours {
     #[setting(max_scope = "profile", keywords = ["avatar", "initials", "person", "room", "space", "account", "colour"])]
     pub avatars: bool,
     /// The dot on an account that has a room or another view open, in the
-    /// account rail.
+    /// account rail, where `appearance.open_account_dot` shows it.
     #[setting(max_scope = "profile", keywords = ["account", "open", "panel", "dot", "colour"])]
     pub account_rail_open_panel: bool,
     /// The mark under the chosen account in the account rail.

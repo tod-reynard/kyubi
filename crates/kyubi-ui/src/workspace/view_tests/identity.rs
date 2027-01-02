@@ -182,6 +182,7 @@ fn timeline(workspace: &gpui::Entity<Workspace>, cx: &mut VisualTestContext, roo
 fn opened(cx: &mut TestAppContext) -> (gpui::Entity<Workspace>, &mut VisualTestContext) {
     let (handle, _) = hearing();
     let (workspace, cx) = browsing(cx, handle);
+    workspace.update(cx, |ws, _| ws.open_account_dot = true);
     seed(&workspace, cx);
     for room in [2, 1] {
         cx.dispatch_action(crate::actions::OpenNavigator);
@@ -1273,6 +1274,7 @@ fn no_account_takes_a_colour_from_its_place(cx: &mut TestAppContext) {
     let handles = (0..3).map(|_| hearing().0).collect();
     let (workspace, cx) = super::workspace_of(cx, handles);
     workspace.update_in(cx, |ws, window, cx| {
+        ws.open_account_dot = true;
         ws.open_view(ViewKind::Navigator, window, cx);
     });
     draw(cx);

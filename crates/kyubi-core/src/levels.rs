@@ -177,23 +177,31 @@ pub closed spec fn spec_number(badge: RoomBadge) -> u64 {
 /// NL-4. The marks a room shows under a level, given its badge.
 pub closed spec fn spec_level_marks(level: Level, badge: RoomBadge) -> RoomBadge {
     match level {
-        Level::Mute => RoomBadge { unread: false, count: 0, mentions: 0 },
+        Level::Mute => RoomBadge { unread: false, count: 0, mentions: 0, called: false },
         Level::Quiet => RoomBadge {
             unread: badge.mentions > 0,
             count: badge.mentions,
             mentions: badge.mentions,
+            called: badge.mentions > 0,
         },
         Level::Mentions => RoomBadge {
             unread: badge.unread || badge.mentions > 0,
             count: badge.mentions,
             mentions: badge.mentions,
+            called: badge.mentions > 0,
         },
         Level::All => RoomBadge {
             unread: badge.unread || spec_number(badge) > 0,
             count: spec_number(badge),
             mentions: badge.mentions,
+            called: badge.mentions > 0,
         },
     }
+}
+
+/// NL-15. Whether a number has a mention's look.
+pub open spec fn spec_called(badge: RoomBadge, direct: bool, wanted: bool) -> bool {
+    badge.mentions > 0 || badge.count > 0 && direct && wanted
 }
 
 /// NL-5. Whether the room at place `i` stands nowhere before it.
@@ -248,6 +256,7 @@ pub closed spec fn spec_total_marks(rooms: Seq<(u64, RoomBadge)>) -> RoomBadge {
         unread: exists|i: int| 0 <= i < rooms.len() && (#[trigger] rooms[i]).1.unread,
         count: spec_held(spec_numbers(rooms, rooms.len())),
         mentions: spec_held(spec_mentions(rooms, rooms.len())),
+        called: exists|i: int| 0 <= i < rooms.len() && (#[trigger] rooms[i]).1.called,
     }
 }
 
@@ -508,6 +517,7 @@ pub fn level_marks(level: Level, badge: RoomBadge) -> (shown: RoomBadge)
         level is All && badge.count < badge.mentions ==> shown.count == badge.mentions,
         !(level is All) ==> shown.count == shown.mentions,
         !(level is Mute) ==> shown.mentions == badge.mentions,
+        shown.called <==> shown.mentions > 0,
         shown.count >= shown.mentions,
         // NL-4. No number without its dot, and the dot where nothing notifies.
         shown.count > 0 ==> shown.unread,
@@ -521,16 +531,22 @@ pub fn level_marks(level: Level, badge: RoomBadge) -> (shown: RoomBadge)
 {
     let mentions = badge.mentions;
     match level {
-        Level::Mute => RoomBadge { unread: false, count: 0, mentions: 0 },
-        Level::Quiet => RoomBadge { unread: mentions > 0, count: mentions, mentions },
+        Level::Mute => RoomBadge { unread: false, count: 0, mentions: 0, called: false },
+        Level::Quiet => RoomBadge {
+            unread: mentions > 0,
+            count: mentions,
+            mentions,
+            called: mentions > 0,
+        },
         Level::Mentions => RoomBadge {
             unread: badge.unread || mentions > 0,
             count: mentions,
             mentions,
+            called: mentions > 0,
         },
         Level::All => {
             let count = number(badge);
-            RoomBadge { unread: badge.unread || count > 0, count, mentions }
+            RoomBadge { unread: badge.unread || count > 0, count, mentions, called: mentions > 0 }
         },
     }
 }
@@ -547,6 +563,25 @@ fn number(badge: RoomBadge) -> (n: u64)
     }
 }
 
+/// Decides whether a room's number has a mention's look, over the marks that it
+/// shows. `direct` is whether it is a direct chat, and `wanted` whether the
+/// user wants these to look so (`appearance.direct_counts`).
+///
+/// NL-15: where a mention is among the number, and in a direct chat with any
+/// number while that is wanted; so never without a number, and nowhere in a
+/// muted room. Nothing else about the marks changes. The function has no
+/// precondition and never panics.
+pub fn direct_marks(badge: RoomBadge, direct: bool, wanted: bool) -> (shown: RoomBadge)
+    ensures
+        shown == (RoomBadge { called: spec_called(badge, direct, wanted), ..badge }),
+        badge.mentions > 0 ==> shown.called,
+        badge.mentions == 0 && !(direct && wanted) ==> !shown.called,
+        badge.mentions == 0 && badge.count == 0 ==> !shown.called,
+        direct && wanted && badge.count > 0 ==> shown.called,
+{
+    RoomBadge { called: badge.mentions > 0 || direct && wanted && badge.count > 0, ..badge }
+}
+
 /// Decides the marks of several rooms together, for the space or the tab that
 /// lists them. `rooms` has each row's room, as an interned key, and the marks
 /// that room shows; a room may stand in several rows, with the same marks in
@@ -560,6 +595,8 @@ pub fn total_marks(rooms: &[(u64, RoomBadge)]) -> (shown: RoomBadge)
         shown == spec_total_marks(rooms@),
         shown.count >= shown.mentions,
         shown.unread <==> exists|i: int| 0 <= i < rooms@.len() && (#[trigger] rooms@[i]).1.unread,
+        // NL-15. Its number is a mention's look where one of theirs is.
+        shown.called <==> exists|i: int| 0 <= i < rooms@.len() && (#[trigger] rooms@[i]).1.called,
         // NL-5. No room's number and no room's mentions are lost.
         forall|i: int|
             0 <= i < rooms@.len() && spec_first(rooms@, i) ==> shown.count >= (
@@ -567,6 +604,7 @@ pub fn total_marks(rooms: &[(u64, RoomBadge)]) -> (shown: RoomBadge)
         rooms@.len() == 0 ==> !shown.unread && shown.count == 0,
 {
     let mut unread = false;
+    let mut called = false;
     let mut count: u64 = 0;
     let mut mentions: u64 = 0;
     let mut i: usize = 0;
@@ -574,6 +612,7 @@ pub fn total_marks(rooms: &[(u64, RoomBadge)]) -> (shown: RoomBadge)
         invariant
             i <= rooms@.len(),
             unread <==> exists|k: int| 0 <= k < i && (#[trigger] rooms@[k]).1.unread,
+            called <==> exists|k: int| 0 <= k < i && (#[trigger] rooms@[k]).1.called,
             count == spec_held(spec_numbers(rooms@, i as nat)),
             mentions == spec_held(spec_mentions(rooms@, i as nat)),
             count >= mentions,
@@ -586,6 +625,9 @@ pub fn total_marks(rooms: &[(u64, RoomBadge)]) -> (shown: RoomBadge)
         if badge.unread {
             unread = true;
         }
+        if badge.called {
+            called = true;
+        }
         // Only a room with a number is looked for among the rows before it.
 
         let own = number(badge);
@@ -595,7 +637,7 @@ pub fn total_marks(rooms: &[(u64, RoomBadge)]) -> (shown: RoomBadge)
         }
         i += 1;
     }
-    RoomBadge { unread, count, mentions }
+    RoomBadge { unread, count, mentions, called }
 }
 
 /// Whether the room `key`, at place `at`, stands nowhere before it.
@@ -859,12 +901,12 @@ pub proof fn lemma_nl3_lower_levels_let_less_through(m: Matched, in_thread: bool
 pub proof fn lemma_nl4_the_marks_in_values()
     ensures
         ({
-            let one = RoomBadge { unread: true, count: 5, mentions: 1 };
-            let none = RoomBadge { unread: true, count: 5, mentions: 0 };
-            let number = RoomBadge { unread: true, count: 1, mentions: 1 };
-            let counted = RoomBadge { unread: false, count: 5, mentions: 0 };
-            let dot = RoomBadge { unread: true, count: 0, mentions: 0 };
-            let nothing = RoomBadge { unread: false, count: 0, mentions: 0 };
+            let one = RoomBadge { unread: true, count: 5, mentions: 1, called: true };
+            let none = RoomBadge { unread: true, count: 5, mentions: 0, called: false };
+            let number = RoomBadge { unread: true, count: 1, mentions: 1, called: true };
+            let counted = RoomBadge { unread: false, count: 5, mentions: 0, called: false };
+            let dot = RoomBadge { unread: true, count: 0, mentions: 0, called: false };
+            let nothing = RoomBadge { unread: false, count: 0, mentions: 0, called: false };
             &&& spec_level_marks(Level::All, one) == one
             &&& spec_level_marks(Level::All, none) == none
             &&& spec_level_marks(Level::All, counted) == none
@@ -920,7 +962,7 @@ pub proof fn lemma_nl5_a_space_in_values(a: RoomBadge, b: RoomBadge)
     ensures
         ({
             let marks = |count: u64, mentions: u64, unread: bool|
-                RoomBadge { unread, count, mentions };
+                RoomBadge { unread, count, mentions, called: mentions > 0 };
             let two = (1u64, marks(4, 2, true));
             let dot = (2u64, marks(0, 0, true));
             let one = (3u64, marks(1, 1, true));
@@ -936,10 +978,10 @@ pub proof fn lemma_nl5_a_space_in_values(a: RoomBadge, b: RoomBadge)
 {
     reveal_with_fuel(spec_mentions, 4);
     reveal_with_fuel(spec_numbers, 4);
-    let two = (1u64, RoomBadge { unread: true, count: 4, mentions: 2 });
-    let dot = (2u64, RoomBadge { unread: true, count: 0, mentions: 0 });
-    let one = (3u64, RoomBadge { unread: true, count: 1, mentions: 1 });
-    let none = (4u64, RoomBadge { unread: false, count: 0, mentions: 0 });
+    let two = (1u64, RoomBadge { unread: true, count: 4, mentions: 2, called: true });
+    let dot = (2u64, RoomBadge { unread: true, count: 0, mentions: 0, called: false });
+    let one = (3u64, RoomBadge { unread: true, count: 1, mentions: 1, called: true });
+    let none = (4u64, RoomBadge { unread: false, count: 0, mentions: 0, called: false });
     assert(seq![two, dot, one][0].1.unread);
     let again = seq![two, one, two];
     assert(again[0].1.unread);
@@ -948,6 +990,31 @@ pub proof fn lemma_nl5_a_space_in_values(a: RoomBadge, b: RoomBadge)
     let ab = seq![(1u64, a), (2u64, b)];
     let ba = seq![(2u64, b), (1u64, a)];
     assert(ab[0] == ba[1] && ab[1] == ba[0]);
+}
+
+/// NL-15 in values. Two messages in a direct chat and five of which none is a
+/// mention in another room: the first number has a mention's look, the second
+/// has not, and that of both together has.
+pub proof fn lemma_nl15_a_direct_chat_in_values()
+    ensures
+        ({
+            let marks = |count: u64, called: bool|
+                RoomBadge { unread: true, count, mentions: 0, called };
+            let (two, five) = (marks(2, true), marks(5, false));
+            &&& spec_called(marks(2, false), true, true)
+            &&& !spec_called(marks(2, false), true, false)
+            &&& !spec_called(five, false, true)
+            &&& spec_total_marks(seq![(1u64, two), (2u64, five)]) == marks(7, true)
+            &&& spec_total_marks(seq![(2u64, five)]) == five
+        }),
+{
+    reveal_with_fuel(spec_mentions, 3);
+    reveal_with_fuel(spec_numbers, 3);
+    let two = (1u64, RoomBadge { unread: true, count: 2, mentions: 0, called: true });
+    let five = (2u64, RoomBadge { unread: true, count: 5, mentions: 0, called: false });
+    let both = seq![two, five];
+    assert(both[0].1.unread && both[0].1.called);
+    assert(seq![five][0].1.unread);
 }
 
 /// NL-8 in values, for a folded space. Something unread of its own and two
@@ -959,7 +1026,7 @@ pub proof fn lemma_nl8_a_folded_space_in_values()
     ensures
         ({
             let marks = |mentions: u64, unread: bool|
-                RoomBadge { unread, count: mentions, mentions };
+                RoomBadge { unread, count: mentions, mentions, called: mentions > 0 };
             let own = marks(0, true);
             let named = marks(1, true);
             let dot = (2u64, marks(0, true));
@@ -974,11 +1041,11 @@ pub proof fn lemma_nl8_a_folded_space_in_values()
 {
     reveal_with_fuel(spec_mentions, 4);
     reveal_with_fuel(spec_numbers, 4);
-    let own = (1u64, RoomBadge { unread: true, count: 0, mentions: 0 });
-    let named = (1u64, RoomBadge { unread: true, count: 1, mentions: 1 });
-    let quiet = (1u64, RoomBadge { unread: false, count: 0, mentions: 0 });
-    let dot = (2u64, RoomBadge { unread: true, count: 0, mentions: 0 });
-    let two = (3u64, RoomBadge { unread: true, count: 2, mentions: 2 });
+    let own = (1u64, RoomBadge { unread: true, count: 0, mentions: 0, called: false });
+    let named = (1u64, RoomBadge { unread: true, count: 1, mentions: 1, called: true });
+    let quiet = (1u64, RoomBadge { unread: false, count: 0, mentions: 0, called: false });
+    let dot = (2u64, RoomBadge { unread: true, count: 0, mentions: 0, called: false });
+    let two = (3u64, RoomBadge { unread: true, count: 2, mentions: 2, called: true });
     let a = seq![own] + seq![dot, two];
     assert(a =~= seq![own, dot, two]);
     assert(a[0].1.unread);

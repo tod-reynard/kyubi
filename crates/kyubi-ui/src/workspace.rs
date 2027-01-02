@@ -703,6 +703,11 @@ pub struct Workspace {
     /// The colour of counts without a mention (`appearance.unread_counts`,
     /// D1146).
     unread_counts: kyubi_settings::groups::UnreadCounts,
+    /// That of a direct chat's (`appearance.direct_counts`, D1245).
+    direct_counts: kyubi_settings::groups::DirectCounts,
+    /// Whether the account rail marks accounts with an open tab
+    /// (`appearance.open_account_dot`, D1246).
+    open_account_dot: bool,
     /// The picture behind the window, where there is one (D1004).
     behind: crate::theme::behind::BehindWindow,
     /// The fonts of a theme that the settings name (D1006).
@@ -1184,6 +1189,8 @@ impl Workspace {
             theme_faults: Vec::new(),
             focus_mark: kyubi_settings::groups::FocusMark::default(),
             unread_counts: kyubi_settings::groups::UnreadCounts::default(),
+            direct_counts: kyubi_settings::groups::DirectCounts::default(),
+            open_account_dot: false,
             behind: crate::theme::behind::BehindWindow::default(),
             brought_fonts: Vec::new(),
             zoom: kyubi_settings::groups::Zoom::default(),
@@ -1563,6 +1570,11 @@ impl Workspace {
         let setting = &wanted.appearance;
         self.focus_mark = setting.focus_mark;
         self.unread_counts = setting.unread_counts;
+        if self.direct_counts != setting.direct_counts {
+            self.direct_counts = setting.direct_counts;
+            self.inbox.rooms_changed();
+        }
+        self.open_account_dot = setting.open_account_dot;
         crate::emoji::set_style(setting.emoji);
         crate::assets::set_icon_stroke(setting.icon_stroke);
         let zoom = setting.zoom;

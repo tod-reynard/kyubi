@@ -211,6 +211,7 @@ impl Workspace {
         let t = &self.tokens;
         let (name, title) = tab_name(tab);
         let Waiting { count, mention } = self.inbox.waits_on(tab);
+        let called = mention || tab == Tab::Notifications && self.inbox.calls();
         let shown = self.inbox.tab() == tab;
         let label = match count {
             0 => title.to_owned(),
@@ -252,7 +253,7 @@ impl Workspace {
             .when(!shown, |d| d.hover(|d| d.bg(t.hover)))
             .child(title)
             .when(count > 0, |d| {
-                d.child(self.unread_pill(count as u64, mention, None))
+                d.child(self.unread_pill(count as u64, called, None))
             })
             .when(shown, |d| d.child(line))
     }
@@ -693,7 +694,7 @@ impl Workspace {
         if waits > 0 {
             let own = self.identity(Element::RoomListUnread, entry.face.seed);
             body.push(
-                self.unread_pill(waits as u64, false, own)
+                self.unread_pill(waits as u64, self.is_called(at, waits as u64, 0), own)
                     .into_any_element(),
             );
         }
@@ -1116,7 +1117,8 @@ impl Workspace {
         )
         .child(icon(Icon::Inbox, 13.).text_color(ink))
         .when(waiting > 0, |d| {
-            d.child(self.unread_pill(waiting as u64, mention, None))
+            let called = mention || self.inbox.calls();
+            d.child(self.unread_pill(waiting as u64, called, None))
         })
         .into_any_element()
     }

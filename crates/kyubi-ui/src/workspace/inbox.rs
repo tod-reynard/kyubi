@@ -62,6 +62,7 @@ use kyubi_matrix::account::notify::{NotifyFacts, ReadPart};
 use kyubi_matrix::account::put_out::OutOf;
 use kyubi_matrix::account::rows::{Membership, RoomActivity, RoomEntry, RoomKey, UserKey};
 use kyubi_matrix::account::steer::Stop;
+use kyubi_settings::groups::DirectCounts;
 use tokio::sync::{mpsc, oneshot};
 
 use super::inbox_requests::reason_of;
@@ -380,6 +381,9 @@ pub(super) struct InboxUi {
     messages: Waiting,
     /// How many invitations do.
     invites: Waiting,
+    /// Whether the number of the messages has a mention's look for a direct
+    /// chat among them (NL-15).
+    calls: bool,
     /// How many people ask to join a room.
     requests: Waiting,
     /// The rooms whose messages are all listed, as the user asked.
@@ -433,6 +437,7 @@ impl Default for InboxUi {
             receives: Vec::new(),
             messages: NONE_WAITS,
             invites: NONE_WAITS,
+            calls: false,
             requests: NONE_WAITS,
             whole: HashSet::new(),
             further: HashMap::new(),
@@ -700,6 +705,12 @@ impl InboxUi {
 
     pub(super) const fn selected(&self) -> Option<usize> {
         self.selected
+    }
+
+    /// Whether the number of messages has a mention's look, though none of them
+    /// needs to be one (D1245).
+    pub(super) const fn calls(&self) -> bool {
+        self.calls
     }
 
     /// How many messages, invitations and requests to join wait, and whether
@@ -1194,6 +1205,7 @@ impl Workspace {
         let bans = self.ban_lines(self.inbox.view);
         let (asking, requests) = self.request_lines();
         let (notes, standing) = self.notes_with_deletions();
+        let direct_calls = self.direct_counts == DirectCounts::Mention;
         let inbox = &mut self.inbox;
         inbox.standing = standing;
         inbox.stale = false;
@@ -1204,6 +1216,7 @@ impl Workspace {
         };
         let messages = inbox::inbox_groups(&rooms, &notes, Filter::All, false);
         inbox.messages = inbox::waiting(&messages);
+        inbox.calls = direct_calls && inbox::direct_waits(&rooms, &messages);
         let invites = inbox::inbox_groups(&rooms, &notes, Filter::Invites, false);
         inbox.invites = inbox::invites_waiting(&rooms, &invites);
         inbox.requests = inbox::requests_waiting(&asking);

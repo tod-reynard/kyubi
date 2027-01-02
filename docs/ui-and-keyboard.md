@@ -2970,8 +2970,9 @@ rooms are a tree.
   number counts the messages that notify at the room's level (D1145):
   all of them at "All messages", mentions and keywords otherwise, and
   replies in threads with them (D1240). It has the mentions' colour
-  while one of them is a mention. Otherwise it has the colour of the dot
-  that would stand there, or always the mentions' with
+  while one of them is a mention, and in a direct chat always, unless
+  `appearance.direct_counts` is `same` (D1245). Otherwise it has the
+  colour of the dot that would stand there, or always the mentions' with
   `appearance.unread_counts` at `mention` (D1146). A room with nothing
   but other unread messages has a dot, in the room's colour
   (`room_list_unread`), unless its level is "Mentions and keywords, no
@@ -2995,8 +2996,9 @@ rooms are a tree.
   room that is muted for a while is left out (D1240).
 - **An account on the rail** has the number of what notifies in all its
   rooms at the top right of its picture, or there a dot where only other
-  messages are unread (D1241). Its tooltip says the same. The dot of an
-  open tab is at the other corner.
+  messages are unread (D1241). Its tooltip says the same. With
+  `appearance.open_account_dot` an account with an open tab has a small
+  square on the left of its picture (D1246).
 - **Folds** are the user's, per account, and last until kyubi quits.
 - **Who wrote a room's latest message** stands before it, in a direct
   room too. The name takes at most two fifths of the line, and a list

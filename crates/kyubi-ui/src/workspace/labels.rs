@@ -24,11 +24,12 @@ use jiff::{Timestamp, tz::TimeZone};
 use kyubi_core::inbox::number::room_number;
 use kyubi_core::layout::PanelId;
 use kyubi_core::levels::everyone::RoomMentions;
-use kyubi_core::levels::{Level, level_marks, notifying, total_marks};
+use kyubi_core::levels::{Level, direct_marks, level_marks, notifying, total_marks};
 use kyubi_core::membership::offers;
 use kyubi_core::message_search::{Day, Narrowing, Stretch};
 use kyubi_core::thread_rules::{RoomBadge, UnreadCounts, room_badge, thread_badge};
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, TimelineRow};
+use kyubi_settings::groups::DirectCounts;
 
 use super::nav_style::LatestLine;
 use super::navigator::{MarkedRooms, NavRow};
@@ -221,6 +222,7 @@ const NOTHING: RoomBadge = RoomBadge {
     unread: false,
     count: 0,
     mentions: 0,
+    called: false,
 };
 
 /// How much a room of `model` notifies: as at the default level until the
@@ -231,13 +233,19 @@ pub(super) fn level_of(model: &AccountModel, room: RoomKey) -> Level {
 
 /// The marks of an entry of `model`: the core's, over the room list's
 /// counts, what the account has heard there and not read, which counts the
-/// replies in threads too, and the room's level (D501, D1240).
-pub(super) fn entry_badge(model: &AccountModel, entry: &RoomEntry) -> RoomBadge {
-    room_number(
+/// replies in threads too, and the room's level (D501, D1240). `counts` says
+/// how a direct chat's number looks (D1245).
+pub(super) fn entry_badge(
+    model: &AccountModel,
+    entry: &RoomEntry,
+    counts: DirectCounts,
+) -> RoomBadge {
+    let number = room_number(
         model.level(entry.room),
         counted(model, entry),
         model.heard.in_room(entry.room),
-    )
+    );
+    direct_marks(number, entry.direct, counts == DirectCounts::Mention)
 }
 
 /// What the room list counts as unread in `entry`, and what of it notifies at
@@ -268,8 +276,12 @@ pub(super) fn notifies(model: &AccountModel, entry: &RoomEntry) -> u64 {
 
 /// [`entry_badge`], and for an invitation that waits for an answer a dot,
 /// whatever its level.
-pub(super) fn entry_marks(model: &AccountModel, entry: &RoomEntry) -> RoomBadge {
-    let badge = entry_badge(model, entry);
+pub(super) fn entry_marks(
+    model: &AccountModel,
+    entry: &RoomEntry,
+    counts: DirectCounts,
+) -> RoomBadge {
+    let badge = entry_badge(model, entry, counts);
     RoomBadge {
         unread: badge.unread || offers(Some(entry.membership)).accept,
         ..badge
@@ -336,7 +348,9 @@ impl Workspace {
         let model = self.accounts.get(self.nav.account);
         model
             .zip(self.nav_entry(room))
-            .map_or(NOTHING, |(model, entry)| entry_badge(model, entry))
+            .map_or(NOTHING, |(model, entry)| {
+                entry_badge(model, entry, self.direct_counts)
+            })
     }
 
     /// The marks of a panel's tab (D505): a room's those of its row in the
@@ -355,8 +369,10 @@ impl Workspace {
                         unread: super::threads::wants_reading(badge),
                         count: badge.count,
                         mentions: badge.mentions,
+                        called: false,
                     };
-                    level_marks(level_of(model, room), own)
+                    let shown = level_marks(level_of(model, room), own);
+                    self.as_direct(account, room, shown)
                 })
             }
             _ => NOTHING,
@@ -381,8 +397,35 @@ impl Workspace {
     fn room_marks(&self, account: usize, room: RoomKey) -> RoomBadge {
         self.accounts.get(account).map_or(NOTHING, |model| {
             let entry = model.rooms.iter().find(|entry| entry.room == room);
-            entry.map_or(NOTHING, |entry| entry_marks(model, entry))
+            entry.map_or(NOTHING, |entry| {
+                entry_marks(model, entry, self.direct_counts)
+            })
         })
+    }
+
+    /// `marks` of a part of a room, as a direct chat's look (NL-15).
+    fn as_direct(&self, account: usize, room: RoomKey, marks: RoomBadge) -> RoomBadge {
+        let model = self.accounts.get(account);
+        let entry = model.and_then(|model| model.rooms.iter().find(|entry| entry.room == room));
+        let direct = entry.is_some_and(|entry| entry.direct);
+        direct_marks(marks, direct, self.direct_counts == DirectCounts::Mention)
+    }
+
+    /// Whether a number of `count` unread messages of a room, `mentions` among
+    /// them, has a mention's look (NL-15).
+    pub(super) fn is_called(
+        &self,
+        (account, room): (usize, RoomKey),
+        count: u64,
+        mentions: u64,
+    ) -> bool {
+        let marks = RoomBadge {
+            unread: true,
+            count,
+            mentions,
+            called: false,
+        };
+        self.as_direct(account, room, marks).called
     }
 
     /// The marks of a collapsed group of tabs together: each room and each
@@ -501,6 +544,7 @@ mod tests {
     use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
     use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
     use kyubi_matrix::account::search::narrowed;
+    use kyubi_settings::groups::DirectCounts;
 
     use super::super::preset_tests::account_one;
     use super::{
@@ -641,13 +685,13 @@ mod tests {
                 .into_iter()
                 .collect();
             let marks = [&read, &busy, &active].map(|entry| {
-                let badge = entry_badge(&model, entry);
+                let badge = entry_badge(&model, entry, DirectCounts::Mention);
                 (badge.unread, badge.count)
             });
             assert_eq!(marks, expected);
         }
         let label = |entry| {
-            let badge = entry_badge(&account_one(), entry);
+            let badge = entry_badge(&account_one(), entry, DirectCounts::Mention);
             entry_label("general", badge, None, "work")
         };
         assert_eq!(label(&read), "general, nothing unread, as work");
@@ -658,6 +702,7 @@ mod tests {
                 unread: true,
                 count,
                 mentions,
+                called: false,
             })
         };
         assert_eq!(says(7, 1), "7 unread, 1 mention");
@@ -673,8 +718,8 @@ mod tests {
         model.levels.insert(RoomKey(1), RoomLevel { level, from });
         let mut invited = entry(0, 0, 0);
         invited.membership = kyubi_matrix::account::rows::Membership::Invited;
-        assert!(!entry_badge(&model, &invited).unread);
-        let marks = entry_marks(&model, &invited);
+        assert!(!entry_badge(&model, &invited, DirectCounts::Mention).unread);
+        let marks = entry_marks(&model, &invited, DirectCounts::Mention);
         assert!(marks.unread && marks.count == 0);
     }
 }

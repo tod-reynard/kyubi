@@ -1973,6 +1973,38 @@ pub fn waiting(groups: &[Group]) -> (answer: Waiting)
     Waiting { count, mention }
 }
 
+/// Decides whether a message in a direct chat is among those that
+/// [`waiting`] counts, for the look of that number (NL-15). `rooms` are those
+/// that the groups were made from.
+///
+/// The function has no precondition and never panics.
+pub fn direct_waits(rooms: &[InboxRoom], groups: &[Group]) -> (waits: bool)
+    ensures
+        waits <==> exists|k: int|
+            0 <= k < groups@.len() && (#[trigger] groups@[k]).room < rooms@.len()
+                && rooms@[groups@[k].room as int].direct && groups@[k].notes@.len()
+                + groups@[k].more > 0,
+{
+    let mut at: usize = 0;
+    while at < groups.len()
+        invariant
+            at <= groups@.len(),
+            forall|k: int|
+                0 <= k < at ==> !((#[trigger] groups@[k]).room < rooms@.len()
+                    && rooms@[groups@[k].room as int].direct && groups@[k].notes@.len()
+                    + groups@[k].more > 0),
+        decreases groups@.len() - at,
+    {
+        let group = &groups[at];
+        if group.room < rooms.len() && rooms[group.room].direct && (!group.notes.is_empty()
+            || group.more > 0) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
 /// What the Invites tab says, for the groups of [`inbox_groups`] under
 /// [`Filter::Invites`].
 ///

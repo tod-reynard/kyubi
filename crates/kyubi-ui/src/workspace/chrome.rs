@@ -855,7 +855,7 @@ impl Workspace {
             let own = seed.and_then(|seed| self.identity(Element::RoomListUnread, seed));
             let name = format!("{of}-count");
             return Some(
-                self.unread_pill(marks.count, marks.mentions > 0, own)
+                self.unread_pill(marks.count, marks.called, own)
                     .debug_selector(|| name),
             );
         }

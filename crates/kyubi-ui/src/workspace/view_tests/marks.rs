@@ -12,9 +12,10 @@ use kyubi_core::layout::{Axis, OpenKind, PanelId, Region, Side, Visibility};
 use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
 use kyubi_core::thread_rules::{RoomBadge, Subscription, UnreadCounts};
 use kyubi_matrix::account::actor::AccountEvent;
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::actor::Tab as NavTab;
+use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadInfo, ThreadKey};
-use kyubi_settings::groups::FocusMark;
+use kyubi_settings::groups::{DirectCounts, FocusMark};
 
 use super::super::{Workspace, labels, node_name};
 use super::click;
@@ -513,7 +514,7 @@ fn pings_of_everyone_count_as_the_setting_says(cx: &mut TestAppContext) {
         let row = workspace.read_with(cx, |ws, _| {
             let model = &ws.accounts[0];
             let entry = model.rooms.iter().find(|e| e.room == room);
-            labels::entry_badge(model, entry.expect("listed")).mentions
+            labels::entry_badge(model, entry.expect("listed"), ws.direct_counts).mentions
         });
         assert_eq!(row, wanted.1.1, "the room list");
     }
@@ -693,6 +694,88 @@ fn the_account_rail_has_a_number_or_a_dot(cx: &mut TestAppContext) {
     }
 }
 
+/// The number of a direct chat has a mention's look wherever it is counted: on
+/// its row, its tab, the rail's tab of direct chats and the account. Not where
+/// the user wants it as other rooms', where the chat is muted, or for a room
+/// that is none (D1245). The numbers stay, and so does what is said of them.
+#[gpui::test]
+fn a_direct_chat_s_number_looks_like_a_mention(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    open(&workspace, cx, 1, OpenKind::Target);
+    let tab = workspace.read_with(cx, |ws, _| ws.layout.focused_panel());
+    for (direct, counts, level, count, called) in [
+        (true, DirectCounts::Mention, Level::All, 3, true),
+        (true, DirectCounts::Same, Level::All, 3, false),
+        (false, DirectCounts::Mention, Level::All, 3, false),
+        (true, DirectCounts::Mention, Level::Mentions, 0, false),
+        (true, DirectCounts::Mention, Level::Mute, 0, false),
+    ] {
+        workspace.update(cx, |ws, cx| {
+            ws.direct_counts = counts;
+            let model = ws.accounts.get_mut(0).expect("the account");
+            let marked = |mut entry: RoomEntry| {
+                entry.direct = direct && entry.room == RoomKey(1);
+                entry
+            };
+            model.rooms = model.rooms.iter().cloned().map(marked).collect();
+            cx.notify();
+        });
+        unread(&workspace, cx, 1, (3, 0), level);
+        unread(&workspace, cx, 2, (0, 0), level);
+        workspace.read_with(cx, |ws, _| {
+            let said = format!("{direct} {counts:?} {level:?}");
+            let model = &ws.accounts[0];
+            let entry = model.rooms.iter().find(|e| e.room == RoomKey(1));
+            let row = labels::entry_badge(model, entry.expect("listed"), ws.direct_counts);
+            let own = ws.panel_marks(tab);
+            let group = ws.group_marks(&[tab]);
+            for (place, marks) in [("row", row), ("tab", own), ("group", group)] {
+                let got = (marks.count, marks.mentions, marks.called);
+                assert_eq!(got, (count, 0, called), "{place}: {said}");
+            }
+            assert_eq!(ws.account_looks_called(0), called, "account: {said}");
+            assert_eq!(ws.account_count(0), count, "account: {said}");
+            if direct {
+                let marked = ws.marked_rooms(0);
+                let chats = ws.pinned_mark(0, &marked, NavTab::Direct);
+                assert_eq!((chats.count, chats.called), (count, called), "rail: {said}");
+            }
+        });
+    }
+}
+
+/// The account rail marks an account with an open tab only where the user
+/// wants it, and then on the other side than what is unread (D1246). Its name
+/// says it either way.
+#[gpui::test]
+fn the_rail_marks_open_accounts_where_asked_for(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    let panel = workspace.read_with(cx, |ws, _| ws.layout.focused_panel());
+    unread(&workspace, cx, 1, (5, 0), Level::Mentions);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(2), OpenKind::Target, window, cx);
+    });
+    draw(cx);
+    let part = |what: &str| -> &'static str { format!("rail-{}-1-{what}", panel.raw()).leak() };
+    for wanted in [false, true] {
+        workspace.update(cx, |ws, cx| {
+            ws.open_account_dot = wanted;
+            cx.notify();
+        });
+        draw(cx);
+        let open = cx.debug_bounds(part("presence"));
+        assert_eq!(open.is_some(), wanted);
+        let unread = cx
+            .debug_bounds(part("unread"))
+            .expect("something is unread");
+        if let Some(open) = open {
+            assert!(open.right() < unread.left(), "{open:?} {unread:?}");
+        }
+    }
+}
+
 /// A screen reader hears the marks after the tab's name, in the words of the
 /// room list.
 #[test]
@@ -702,6 +785,7 @@ fn a_tab_s_label_ends_with_its_marks() {
             unread,
             count: mentions,
             mentions,
+            called: mentions > 0,
         };
         Workspace::with_marks("general - bot".to_owned(), marks)
     };

@@ -4403,6 +4403,7 @@ impl fmt::Debug for crate::thread_rules::RoomBadge {
             .field("unread", &self.unread)
             .field("count", &self.count)
             .field("mentions", &self.mentions)
+            .field("called", &self.called)
             .finish()
     }
 }

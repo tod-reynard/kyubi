@@ -20292,7 +20292,7 @@ This amends D1145.
 2027-01-01, the same step. An account with unread messages of which none
 notifies looked like one without any. It now has the dot that an unread
 space has, at the top right of its picture, where the number would be.
-The dot of an open tab stays at the other corner. The account's label,
+What became of the dot of an open tab is in D1246. The account's label,
 its tooltip and the snapshot say "unread" too. Rooms that are muted,
 also for a while, give no dot.
 
@@ -20313,6 +20313,33 @@ another one is unread. A number wins over the dot, and with
 `notifications.badge` at `off` there is neither. The window's title
 counts what notifies alone. A Linux desktop is told a number and no dot
 (D832), so there the setting changes nothing.
+
+### D1245. A direct chat's number looks like a mention's (accepted)
+
+2027-01-01, the owner's request: most messages in a direct chat are to
+the user as a mention is.
+
+- **The number of a direct chat has the mentions' colour** on its row,
+  its tab, its threads, in the switcher and in the inbox, and so does
+  every number that it is part of: the tab of direct chats, a space, a
+  folded group of tabs, the account and the inbox's own.
+- **`appearance.direct_counts`** says `mention`, the default, or `same`:
+  as other rooms' (D1146).
+- **Only the look changes.** What notifies, the numbers, the count of
+  mentions, the inbox's filter for them and what a screen reader says
+  are as before. A direct chat with no number, since its level counts
+  mentions alone or it is muted, has a dot or nothing.
+- The core decides which number looks so (`levels::direct_marks`, NL-15)
+  and passes it on to the sums.
+
+### D1246. The mark of an open tab on the account rail is a choice, and off (accepted; its shape is proposed)
+
+2027-01-01, after the rail got its dot for unread messages (D1241). The
+owner doubted that the dot of an open tab is of use, and two dots on one
+picture are read as one thing. So it is drawn only with
+`appearance.open_account_dot`. It is a small square then, on the left,
+where the unread dot is round and on the right (**proposed**). The
+account's name still tells a screen reader of its open tabs.
 
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 

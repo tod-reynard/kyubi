@@ -125,6 +125,8 @@ fn defaults_are_the_documented_ones() {
         ("appearance.icon_stroke", json!(100)),
         ("appearance.smooth_scrolling", json!(true)),
         ("appearance.unread_counts", json!("dot")),
+        ("appearance.direct_counts", json!("mention")),
+        ("appearance.open_account_dot", json!(false)),
         ("appearance.status_bar.shown", json!(true)),
         ("appearance.status_bar.keys", json!(true)),
         ("appearance.status_bar.log", json!(true)),

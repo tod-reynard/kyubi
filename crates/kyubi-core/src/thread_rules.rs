@@ -147,6 +147,7 @@ pub closed spec fn spec_room_badge(main: UnreadCounts, threads: Seq<ThreadFacts>
             0 <= i < threads.len() && spec_thread_active(#[trigger] threads[i]),
         count: spec_saturate(spec_full_count(main) as nat + spec_count_sum(threads, threads.len())),
         mentions: spec_saturate(main.mentions as nat + spec_mention_sum(threads, threads.len())),
+        called: main.mentions as nat + spec_mention_sum(threads, threads.len()) > 0,
     }
 }
 
@@ -347,6 +348,9 @@ pub struct RoomBadge {
     pub count: u64,
     /// The room's unread mentions.
     pub mentions: u64,
+    /// Whether the count is drawn as one with a mention among it: it has one,
+    /// or it is a direct chat's ([`crate::levels::direct_marks`], NL-15).
+    pub called: bool,
 }
 
 /// The thread list's filter.
@@ -602,7 +606,7 @@ pub fn room_badge(main: UnreadCounts, threads: &[ThreadFacts]) -> (badge: RoomBa
             lemma_count_needs_active(threads@, n);
         }
     }
-    RoomBadge { unread, count, mentions }
+    RoomBadge { unread, count, mentions, called: mentions > 0 }
 }
 
 /// Decides whether a thread reply notifies, from the resolved
