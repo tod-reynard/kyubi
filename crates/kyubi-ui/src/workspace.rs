@@ -249,6 +249,7 @@ mod members;
 #[cfg(test)]
 mod membership_tests;
 mod membership_view;
+mod menu_window;
 mod message_edit;
 mod message_tasks;
 mod message_ticks;
@@ -1518,6 +1519,23 @@ impl Workspace {
                 default: kyubi_settings::groups::ScreenCapture::default().exclude,
             },
         }
+    }
+
+    /// Whether the window is hidden from pictures of the screen (D42).
+    fn hides_from_capture(&self, cx: &gpui::App) -> bool {
+        kyubi_core::capture::capture_exclusion(self.capture_read(cx))
+    }
+
+    /// The experiments that are on for the window's profile.
+    fn labs(&self, cx: &gpui::App) -> kyubi_settings::groups::Labs {
+        cx.try_global::<SettingsGlobal>()
+            .and_then(|settings| {
+                let window = kyubi_settings::store::Context::Window {
+                    profile: self.window_profile(),
+                };
+                settings.0.stack(&window).ok()?.group().ok()
+            })
+            .unwrap_or_default()
     }
 
     /// Applies `privacy.screen_capture.exclude` for the window's profile

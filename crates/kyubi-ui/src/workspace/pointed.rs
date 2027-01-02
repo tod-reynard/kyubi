@@ -200,6 +200,7 @@ pub(super) fn pointed(
         corner,
         fill: tokens.overlay,
         line: tokens.border,
+        tip: true,
         child: child.into_any_element(),
     }
 }
@@ -211,7 +212,16 @@ pub(super) struct Pointed {
     corner: Pixels,
     fill: gpui::Hsla,
     line: gpui::Hsla,
+    tip: bool,
     child: AnyElement,
+}
+
+impl Pointed {
+    /// The same, with no tip.
+    pub(super) const fn without_tip(mut self) -> Self {
+        self.tip = false;
+        self
+    }
 }
 
 impl Element for Pointed {
@@ -298,7 +308,7 @@ impl Element for Pointed {
         cx: &mut App,
     ) {
         self.child.paint(window, cx);
-        let Some((edge, foot)) = *tip else {
+        let Some((edge, foot)) = tip.filter(|_| self.tip) else {
             return;
         };
         let half = window.rem_size() / 16. * HALF;

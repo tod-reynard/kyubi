@@ -4114,6 +4114,14 @@ pub struct Labs {
     /// either way.
     #[setting(max_scope = "account", keywords = ["experiment", "encryption", "state", "name", "topic", "msc4362"])]
     pub encrypted_state: bool,
+
+    /// # Menus as Windows draws them
+    /// Open a right-click menu in a small window of its own, with the
+    /// corners, the shadow and the blur that Windows 11 gives its own menus.
+    /// It looks at your theme and at your system's transparency. It does
+    /// nothing on an older Windows, on macOS or on Linux.
+    #[setting(max_scope = "profile", keywords = ["experiment", "windows", "native", "acrylic", "blur", "context menu", "right-click", "popup"])]
+    pub native_menus: bool,
 }
 
 /// Reading, with the keys of your other accounts in this profile, messages
