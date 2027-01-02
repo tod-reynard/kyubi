@@ -2324,6 +2324,102 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "messages.media.picture_size": {
+      "type": "integer",
+      "minimum": 80,
+      "maximum": 640,
+      "title": "Size of pictures in messages",
+      "description": "How wide and how high a picture in a message gets at most, from 80 to\n640. Above 320, pictures can look soft on a display with a high\nresolution. A click shows a picture whole.",
+      "markdownDescription": "How wide and how high a picture in a message gets at most, from 80 to\n640. Above 320, pictures can look soft on a display with a high\nresolution. A click shows a picture whole.",
+      "default": 320,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "messages.media_limits.auto_mb": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 256,
+      "title": "Pictures that load by themselves (MB)",
+      "description": "A larger picture waits for a click where its message has no small\ncopy of it. A higher number costs data, and lets whoever writes in\nthe room have your computer fetch more.",
+      "markdownDescription": "A larger picture waits for a click where its message has no small\ncopy of it. A higher number costs data, and lets whoever writes in\nthe room have your computer fetch more.",
+      "default": 8,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network"
+      ]
+    },
+    "messages.media_limits.largest_mb": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 256,
+      "title": "Largest picture (MB)",
+      "description": "A larger picture is not shown, not even after a click. A picture\ntakes as much memory as its file has while it loads, and an animated\none for as long as it plays.",
+      "markdownDescription": "A larger picture is not shown, not even after a click. A picture\ntakes as much memory as its file has while it loads, and an animated\none for as long as it plays.",
+      "default": 64,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network"
+      ]
+    },
+    "messages.media_limits.svg_mb": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16,
+      "title": "Largest SVG drawing (MB)",
+      "description": "A larger drawing is shown as a file.",
+      "markdownDescription": "A larger drawing is shown as a file.",
+      "default": 1,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "messages.media_limits.svg_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30,
+      "title": "Time to draw an SVG (seconds)",
+      "description": "A drawing that takes longer is given up. One can be made to take for\never, and keeps a processor core busy and other pictures waiting\nuntil then.",
+      "markdownDescription": "A drawing that takes longer is given up. One can be made to take for\never, and keeps a processor core busy and other pictures waiting\nuntil then.",
+      "default": 2,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "messages.media_limits.text_mb": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 64,
+      "title": "Largest text file (MB)",
+      "description": "A larger one does not open in Kyubi. A very long text makes the\nviewer slow to open.",
+      "markdownDescription": "A larger one does not open in Kyubi. A very long text makes the\nviewer slow to open.",
+      "default": 4,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network"
+      ]
+    },
+    "messages.media_limits.text_preview_kb": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4096,
+      "title": "Text files that load by themselves (KB)",
+      "description": "The first lines of a smaller text file show under its message. A\nlarger one waits for a click.",
+      "markdownDescription": "The first lines of a smaller text file show under its message. A\nlarger one waits for a click.",
+      "default": 256,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network"
+      ]
+    },
     "messages.reactions.most_used": {
       "type": "integer",
       "minimum": 0,
@@ -3383,6 +3479,59 @@ expression: s
       ],
       "x-kyubi-safe-order": {
         "safe": false
+      }
+    },
+    "privacy.media.share_downloads": {
+      "type": "boolean",
+      "title": "Share downloads between accounts",
+      "description": "Where several of the profile's accounts get the same encrypted picture\nor file, download it once and let the others use that copy. It saves data and\ntime. The homeserver of an account that never downloads what it was\nsent can tell that you have it from another account, and somebody who\nsends a file to two accounts can find out that both are yours.",
+      "markdownDescription": "Where several of the profile's accounts get the same encrypted picture\nor file, download it once and let the others use that copy. It saves data and\ntime. The homeserver of an account that never downloads what it was\nsent can tell that you have it from another account, and somebody who\nsends a file to two accounts can find out that both are yours.",
+      "default": false,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "default",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "privacy.people.other_accounts": {
+      "description": "The panel of a person lists the rooms that each of your accounts\nshares with them. This computer knows nearly all of them. Your other\naccounts can also ask their homeservers, which gives the rest, and\nthe names of the person's devices. But a homeserver that sees two\naccounts look at the same person within seconds can tell that both\nare yours.",
+      "type": "string",
+      "enum": [
+        "always",
+        "on-refresh",
+        "never"
+      ],
+      "enumDescriptions": [
+        "Whenever you open the panel of somebody the account has met.",
+        "Only when you choose \"Refresh\" in the panel.",
+        "Never. The panel shows what this computer knows of their rooms."
+      ],
+      "markdownEnumDescriptions": [
+        "Whenever you open the panel of somebody the account has met.",
+        "Only when you choose \"Refresh\" in the panel.",
+        "Never. The panel shows what this computer knows of their rooms."
+      ],
+      "title": "Ask with your other accounts too",
+      "markdownDescription": "The panel of a person lists the rooms that each of your accounts\nshares with them. This computer knows nearly all of them. Your other\naccounts can also ask their homeservers, which gives the rest, and\nthe names of the person's devices. But a homeserver that sees two\naccounts look at the same person within seconds can tell that both\nare yours.",
+      "default": "on-refresh",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "never",
+          "on-refresh",
+          "always"
+        ]
       }
     },
     "privacy.screen_capture.exclude": {
@@ -8715,6 +8864,102 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "media.picture_size": {
+          "type": "integer",
+          "minimum": 80,
+          "maximum": 640,
+          "title": "Size of pictures in messages",
+          "description": "How wide and how high a picture in a message gets at most, from 80 to\n640. Above 320, pictures can look soft on a display with a high\nresolution. A click shows a picture whole.",
+          "markdownDescription": "How wide and how high a picture in a message gets at most, from 80 to\n640. Above 320, pictures can look soft on a display with a high\nresolution. A click shows a picture whole.",
+          "default": 320,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "media_limits.auto_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256,
+          "title": "Pictures that load by themselves (MB)",
+          "description": "A larger picture waits for a click where its message has no small\ncopy of it. A higher number costs data, and lets whoever writes in\nthe room have your computer fetch more.",
+          "markdownDescription": "A larger picture waits for a click where its message has no small\ncopy of it. A higher number costs data, and lets whoever writes in\nthe room have your computer fetch more.",
+          "default": 8,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network"
+          ]
+        },
+        "media_limits.largest_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256,
+          "title": "Largest picture (MB)",
+          "description": "A larger picture is not shown, not even after a click. A picture\ntakes as much memory as its file has while it loads, and an animated\none for as long as it plays.",
+          "markdownDescription": "A larger picture is not shown, not even after a click. A picture\ntakes as much memory as its file has while it loads, and an animated\none for as long as it plays.",
+          "default": 64,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network"
+          ]
+        },
+        "media_limits.svg_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "title": "Largest SVG drawing (MB)",
+          "description": "A larger drawing is shown as a file.",
+          "markdownDescription": "A larger drawing is shown as a file.",
+          "default": 1,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "media_limits.svg_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "title": "Time to draw an SVG (seconds)",
+          "description": "A drawing that takes longer is given up. One can be made to take for\never, and keeps a processor core busy and other pictures waiting\nuntil then.",
+          "markdownDescription": "A drawing that takes longer is given up. One can be made to take for\never, and keeps a processor core busy and other pictures waiting\nuntil then.",
+          "default": 2,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "media_limits.text_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64,
+          "title": "Largest text file (MB)",
+          "description": "A larger one does not open in Kyubi. A very long text makes the\nviewer slow to open.",
+          "markdownDescription": "A larger one does not open in Kyubi. A very long text makes the\nviewer slow to open.",
+          "default": 4,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network"
+          ]
+        },
+        "media_limits.text_preview_kb": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096,
+          "title": "Text files that load by themselves (KB)",
+          "description": "The first lines of a smaller text file show under its message. A\nlarger one waits for a click.",
+          "markdownDescription": "The first lines of a smaller text file show under its message. A\nlarger one waits for a click.",
+          "default": 256,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network"
+          ]
+        },
         "reactions.most_used": {
           "type": "integer",
           "minimum": 0,
@@ -8952,6 +9197,108 @@ expression: s
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
+            },
+            "picture_size": {
+              "type": "integer",
+              "minimum": 80,
+              "maximum": 640,
+              "title": "Size of pictures in messages",
+              "description": "How wide and how high a picture in a message gets at most, from 80 to\n640. Above 320, pictures can look soft on a display with a high\nresolution. A click shows a picture whole.",
+              "markdownDescription": "How wide and how high a picture in a message gets at most, from 80 to\n640. Above 320, pictures can look soft on a display with a high\nresolution. A click shows a picture whole.",
+              "default": 320,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        },
+        "media_limits": {
+          "type": "object",
+          "properties": {
+            "auto_mb": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256,
+              "title": "Pictures that load by themselves (MB)",
+              "description": "A larger picture waits for a click where its message has no small\ncopy of it. A higher number costs data, and lets whoever writes in\nthe room have your computer fetch more.",
+              "markdownDescription": "A larger picture waits for a click where its message has no small\ncopy of it. A higher number costs data, and lets whoever writes in\nthe room have your computer fetch more.",
+              "default": 8,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network"
+              ]
+            },
+            "largest_mb": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256,
+              "title": "Largest picture (MB)",
+              "description": "A larger picture is not shown, not even after a click. A picture\ntakes as much memory as its file has while it loads, and an animated\none for as long as it plays.",
+              "markdownDescription": "A larger picture is not shown, not even after a click. A picture\ntakes as much memory as its file has while it loads, and an animated\none for as long as it plays.",
+              "default": 64,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network"
+              ]
+            },
+            "svg_mb": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16,
+              "title": "Largest SVG drawing (MB)",
+              "description": "A larger drawing is shown as a file.",
+              "markdownDescription": "A larger drawing is shown as a file.",
+              "default": 1,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "svg_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30,
+              "title": "Time to draw an SVG (seconds)",
+              "description": "A drawing that takes longer is given up. One can be made to take for\never, and keeps a processor core busy and other pictures waiting\nuntil then.",
+              "markdownDescription": "A drawing that takes longer is given up. One can be made to take for\never, and keeps a processor core busy and other pictures waiting\nuntil then.",
+              "default": 2,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "text_mb": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64,
+              "title": "Largest text file (MB)",
+              "description": "A larger one does not open in Kyubi. A very long text makes the\nviewer slow to open.",
+              "markdownDescription": "A larger one does not open in Kyubi. A very long text makes the\nviewer slow to open.",
+              "default": 4,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network"
+              ]
+            },
+            "text_preview_kb": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096,
+              "title": "Text files that load by themselves (KB)",
+              "description": "The first lines of a smaller text file show under its message. A\nlarger one waits for a click.",
+              "markdownDescription": "The first lines of a smaller text file show under its message. A\nlarger one waits for a click.",
+              "default": 256,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network"
+              ]
             }
           },
           "additionalProperties": false
@@ -10579,6 +10926,59 @@ expression: s
             "safe": false
           }
         },
+        "media.share_downloads": {
+          "type": "boolean",
+          "title": "Share downloads between accounts",
+          "description": "Where several of the profile's accounts get the same encrypted picture\nor file, download it once and let the others use that copy. It saves data and\ntime. The homeserver of an account that never downloads what it was\nsent can tell that you have it from another account, and somebody who\nsends a file to two accounts can find out that both are yours.",
+          "markdownDescription": "Where several of the profile's accounts get the same encrypted picture\nor file, download it once and let the others use that copy. It saves data and\ntime. The homeserver of an account that never downloads what it was\nsent can tell that you have it from another account, and somebody who\nsends a file to two accounts can find out that both are yours.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "people.other_accounts": {
+          "description": "The panel of a person lists the rooms that each of your accounts\nshares with them. This computer knows nearly all of them. Your other\naccounts can also ask their homeservers, which gives the rest, and\nthe names of the person's devices. But a homeserver that sees two\naccounts look at the same person within seconds can tell that both\nare yours.",
+          "type": "string",
+          "enum": [
+            "always",
+            "on-refresh",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Whenever you open the panel of somebody the account has met.",
+            "Only when you choose \"Refresh\" in the panel.",
+            "Never. The panel shows what this computer knows of their rooms."
+          ],
+          "markdownEnumDescriptions": [
+            "Whenever you open the panel of somebody the account has met.",
+            "Only when you choose \"Refresh\" in the panel.",
+            "Never. The panel shows what this computer knows of their rooms."
+          ],
+          "title": "Ask with your other accounts too",
+          "markdownDescription": "The panel of a person lists the rooms that each of your accounts\nshares with them. This computer knows nearly all of them. Your other\naccounts can also ask their homeservers, which gives the rest, and\nthe names of the person's devices. But a homeserver that sees two\naccounts look at the same person within seconds can tell that both\nare yours.",
+          "default": "on-refresh",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "on-refresh",
+              "always"
+            ]
+          }
+        },
         "screen_capture.exclude": {
           "type": "boolean",
           "title": "Hide windows from screen capture",
@@ -11064,6 +11464,65 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": false
+              }
+            },
+            "share_downloads": {
+              "type": "boolean",
+              "title": "Share downloads between accounts",
+              "description": "Where several of the profile's accounts get the same encrypted picture\nor file, download it once and let the others use that copy. It saves data and\ntime. The homeserver of an account that never downloads what it was\nsent can tell that you have it from another account, and somebody who\nsends a file to two accounts can find out that both are yours.",
+              "markdownDescription": "Where several of the profile's accounts get the same encrypted picture\nor file, download it once and let the others use that copy. It saves data and\ntime. The homeserver of an account that never downloads what it was\nsent can tell that you have it from another account, and somebody who\nsends a file to two accounts can find out that both are yours.",
+              "default": false,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "people": {
+          "type": "object",
+          "properties": {
+            "other_accounts": {
+              "description": "The panel of a person lists the rooms that each of your accounts\nshares with them. This computer knows nearly all of them. Your other\naccounts can also ask their homeservers, which gives the rest, and\nthe names of the person's devices. But a homeserver that sees two\naccounts look at the same person within seconds can tell that both\nare yours.",
+              "type": "string",
+              "enum": [
+                "always",
+                "on-refresh",
+                "never"
+              ],
+              "enumDescriptions": [
+                "Whenever you open the panel of somebody the account has met.",
+                "Only when you choose \"Refresh\" in the panel.",
+                "Never. The panel shows what this computer knows of their rooms."
+              ],
+              "markdownEnumDescriptions": [
+                "Whenever you open the panel of somebody the account has met.",
+                "Only when you choose \"Refresh\" in the panel.",
+                "Never. The panel shows what this computer knows of their rooms."
+              ],
+              "title": "Ask with your other accounts too",
+              "markdownDescription": "The panel of a person lists the rooms that each of your accounts\nshares with them. This computer knows nearly all of them. Your other\naccounts can also ask their homeservers, which gives the rest, and\nthe names of the person's devices. But a homeserver that sees two\naccounts look at the same person within seconds can tell that both\nare yours.",
+              "default": "on-refresh",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "on-refresh",
+                  "always"
+                ]
               }
             }
           },
@@ -12344,6 +12803,90 @@ expression: s
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        },
+        "messages.media_limits.auto_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256,
+          "title": "Pictures that load by themselves (MB)",
+          "description": "A larger picture waits for a click where its message has no small\ncopy of it. A higher number costs data, and lets whoever writes in\nthe room have your computer fetch more.",
+          "markdownDescription": "A larger picture waits for a click where its message has no small\ncopy of it. A higher number costs data, and lets whoever writes in\nthe room have your computer fetch more.",
+          "default": 8,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network"
+          ]
+        },
+        "messages.media_limits.largest_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256,
+          "title": "Largest picture (MB)",
+          "description": "A larger picture is not shown, not even after a click. A picture\ntakes as much memory as its file has while it loads, and an animated\none for as long as it plays.",
+          "markdownDescription": "A larger picture is not shown, not even after a click. A picture\ntakes as much memory as its file has while it loads, and an animated\none for as long as it plays.",
+          "default": 64,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network"
+          ]
+        },
+        "messages.media_limits.svg_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "title": "Largest SVG drawing (MB)",
+          "description": "A larger drawing is shown as a file.",
+          "markdownDescription": "A larger drawing is shown as a file.",
+          "default": 1,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "messages.media_limits.svg_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "title": "Time to draw an SVG (seconds)",
+          "description": "A drawing that takes longer is given up. One can be made to take for\never, and keeps a processor core busy and other pictures waiting\nuntil then.",
+          "markdownDescription": "A drawing that takes longer is given up. One can be made to take for\never, and keeps a processor core busy and other pictures waiting\nuntil then.",
+          "default": 2,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "messages.media_limits.text_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64,
+          "title": "Largest text file (MB)",
+          "description": "A larger one does not open in Kyubi. A very long text makes the\nviewer slow to open.",
+          "markdownDescription": "A larger one does not open in Kyubi. A very long text makes the\nviewer slow to open.",
+          "default": 4,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network"
+          ]
+        },
+        "messages.media_limits.text_preview_kb": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096,
+          "title": "Text files that load by themselves (KB)",
+          "description": "The first lines of a smaller text file show under its message. A\nlarger one waits for a click.",
+          "markdownDescription": "The first lines of a smaller text file show under its message. A\nlarger one waits for a click.",
+          "default": 256,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network"
+          ]
         },
         "messages.reactions.most_used": {
           "type": "integer",
@@ -13688,6 +14231,90 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "media_limits.auto_mb": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256,
+              "title": "Pictures that load by themselves (MB)",
+              "description": "A larger picture waits for a click where its message has no small\ncopy of it. A higher number costs data, and lets whoever writes in\nthe room have your computer fetch more.",
+              "markdownDescription": "A larger picture waits for a click where its message has no small\ncopy of it. A higher number costs data, and lets whoever writes in\nthe room have your computer fetch more.",
+              "default": 8,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network"
+              ]
+            },
+            "media_limits.largest_mb": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256,
+              "title": "Largest picture (MB)",
+              "description": "A larger picture is not shown, not even after a click. A picture\ntakes as much memory as its file has while it loads, and an animated\none for as long as it plays.",
+              "markdownDescription": "A larger picture is not shown, not even after a click. A picture\ntakes as much memory as its file has while it loads, and an animated\none for as long as it plays.",
+              "default": 64,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network"
+              ]
+            },
+            "media_limits.svg_mb": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16,
+              "title": "Largest SVG drawing (MB)",
+              "description": "A larger drawing is shown as a file.",
+              "markdownDescription": "A larger drawing is shown as a file.",
+              "default": 1,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "media_limits.svg_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30,
+              "title": "Time to draw an SVG (seconds)",
+              "description": "A drawing that takes longer is given up. One can be made to take for\never, and keeps a processor core busy and other pictures waiting\nuntil then.",
+              "markdownDescription": "A drawing that takes longer is given up. One can be made to take for\never, and keeps a processor core busy and other pictures waiting\nuntil then.",
+              "default": 2,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "media_limits.text_mb": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64,
+              "title": "Largest text file (MB)",
+              "description": "A larger one does not open in Kyubi. A very long text makes the\nviewer slow to open.",
+              "markdownDescription": "A larger one does not open in Kyubi. A very long text makes the\nviewer slow to open.",
+              "default": 4,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network"
+              ]
+            },
+            "media_limits.text_preview_kb": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096,
+              "title": "Text files that load by themselves (KB)",
+              "description": "The first lines of a smaller text file show under its message. A\nlarger one waits for a click.",
+              "markdownDescription": "The first lines of a smaller text file show under its message. A\nlarger one waits for a click.",
+              "default": 256,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network"
+              ]
+            },
             "reactions.most_used": {
               "type": "integer",
               "minimum": 0,
@@ -13913,6 +14540,96 @@ expression: s
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"
+                }
+              },
+              "additionalProperties": false
+            },
+            "media_limits": {
+              "type": "object",
+              "properties": {
+                "auto_mb": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 256,
+                  "title": "Pictures that load by themselves (MB)",
+                  "description": "A larger picture waits for a click where its message has no small\ncopy of it. A higher number costs data, and lets whoever writes in\nthe room have your computer fetch more.",
+                  "markdownDescription": "A larger picture waits for a click where its message has no small\ncopy of it. A higher number costs data, and lets whoever writes in\nthe room have your computer fetch more.",
+                  "default": 8,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "network"
+                  ]
+                },
+                "largest_mb": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 256,
+                  "title": "Largest picture (MB)",
+                  "description": "A larger picture is not shown, not even after a click. A picture\ntakes as much memory as its file has while it loads, and an animated\none for as long as it plays.",
+                  "markdownDescription": "A larger picture is not shown, not even after a click. A picture\ntakes as much memory as its file has while it loads, and an animated\none for as long as it plays.",
+                  "default": 64,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "network"
+                  ]
+                },
+                "svg_mb": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16,
+                  "title": "Largest SVG drawing (MB)",
+                  "description": "A larger drawing is shown as a file.",
+                  "markdownDescription": "A larger drawing is shown as a file.",
+                  "default": 1,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "svg_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 30,
+                  "title": "Time to draw an SVG (seconds)",
+                  "description": "A drawing that takes longer is given up. One can be made to take for\never, and keeps a processor core busy and other pictures waiting\nuntil then.",
+                  "markdownDescription": "A drawing that takes longer is given up. One can be made to take for\never, and keeps a processor core busy and other pictures waiting\nuntil then.",
+                  "default": 2,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "text_mb": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 64,
+                  "title": "Largest text file (MB)",
+                  "description": "A larger one does not open in Kyubi. A very long text makes the\nviewer slow to open.",
+                  "markdownDescription": "A larger one does not open in Kyubi. A very long text makes the\nviewer slow to open.",
+                  "default": 4,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "network"
+                  ]
+                },
+                "text_preview_kb": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4096,
+                  "title": "Text files that load by themselves (KB)",
+                  "description": "The first lines of a smaller text file show under its message. A\nlarger one waits for a click.",
+                  "markdownDescription": "The first lines of a smaller text file show under its message. A\nlarger one waits for a click.",
+                  "default": 256,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "network"
+                  ]
                 }
               },
               "additionalProperties": false

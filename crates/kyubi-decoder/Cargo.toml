@@ -40,6 +40,7 @@ in-process = []
 moxcms.workspace = true
 
 [dependencies]
+flate2.workspace = true
 image.workspace = true
 kyubi-core.workspace = true
 kyubi-fonts.workspace = true

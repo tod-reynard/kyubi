@@ -17,6 +17,7 @@
 
 use kyubi_core::decoding::drawing::request_drawing;
 use kyubi_core::decoding::{ProcessReport, Starts, request, started};
+use kyubi_core::media_limits::MediaLimits;
 use kyubi_decoder::wire::{Head, Hello, Wanted, read_file, read_pixels};
 use kyubi_decoder::{Kind, Palette};
 use kyubi_platform::Reach;
@@ -51,7 +52,7 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let Some(bound) = wanted.bound() else {
-        let Some(asked) = request_drawing(permit, side, 1) else {
+        let Some(asked) = request_drawing(permit, side, 1, &MediaLimits::defaults()) else {
             return;
         };
         if let Head::Drawing(width, height, _) = head

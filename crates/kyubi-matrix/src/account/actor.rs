@@ -854,6 +854,8 @@ pub enum Command {
     ViewDrawing {
         /// The code.
         text: super::drawings::CodeText,
+        /// The room it is shown in.
+        room: RoomKey,
         /// The colours of the reader's theme.
         palette: Palette,
         /// Answered with its pixels, or with why there are none.
@@ -3019,7 +3021,8 @@ pub async fn start_prepared(
         events.clone(),
         options.room_settings.clone(),
         pictures.clone(),
-    );
+    )
+    .with_seat(seat.clone());
     let packs = Packs::new(
         client.clone(),
         keys.clone(),
@@ -3035,7 +3038,8 @@ pub async fn start_prepared(
         busy.clone(),
         options.room_settings.clone(),
         pictures.clone(),
-    );
+    )
+    .with_seat(seat.clone());
     let texts = Texts::new(
         client.clone(),
         acct,
@@ -3043,7 +3047,8 @@ pub async fn start_prepared(
         events.clone(),
         busy.clone(),
         options.room_settings.clone(),
-    );
+    )
+    .with_seat(seat.clone());
     let file_looks = FileLooks::new(
         client.clone(),
         acct,
@@ -3821,9 +3826,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             } => actor.downloads.view(file, room, palette, done),
             Command::ViewDrawing {
                 text,
+                room,
                 palette,
                 done,
-            } => actor.downloads.view_drawing(text, palette, done),
+            } => actor.downloads.view_drawing(text, room, palette, done),
             Command::PlayFile { file, room, done } => actor.downloads.play(file, room, done),
             Command::Join { room, done } => {
                 let _busy = actor.busy.raise();

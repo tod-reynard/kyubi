@@ -41,6 +41,7 @@ use super::previews::{len, locked};
 use super::received::{Body, keep, kept, waiting};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey};
+use crate::key_pool::Seat;
 use crate::log_events;
 use crate::storage::AcctId;
 use crate::storage::keys::random_seed;
@@ -167,6 +168,15 @@ impl Texts {
         }
     }
 
+    /// The same for an account that has `seat` beside the others of its
+    /// profile, which may share their downloads (D1205).
+    #[must_use]
+    pub(crate) fn with_seat(mut self, seat: Option<Seat>) -> Self {
+        let gate = self.loader.gate.clone();
+        self.loader.gate = gate.with_seat(seat);
+        self
+    }
+
     /// Starts loading the beginnings of `wants`, each answered with
     /// [`AccountEvent::TextPreview`].
     pub fn load(&mut self, wants: Vec<TextWant>) {
@@ -273,10 +283,11 @@ impl Loader {
     /// else for its card.
     async fn text(&self, key: FileKey, room: RoomKey, opened: bool) -> Result<Arc<str>, NoText> {
         let file = self.keys.sent_file(key).ok_or(NoText::Failed)?;
+        let limits = self.gate.limits(room).await.ok_or(NoText::Failed)?;
         let learnt = locked(&self.learnt).get(&key).copied();
         let request = whole(&file);
         let claimed = self.keys.claims_text(key);
-        let (bytes, fetched) = match text_fetch(&facts(&file, claimed, learnt, opened)) {
+        let (bytes, fetched) = match text_fetch(&facts(&file, claimed, learnt, opened), &limits) {
             TextFetch::NotText => return Err(NoText::NotText),
             TextFetch::TooLarge => return Err(NoText::TooLarge),
             TextFetch::NotLoaded => return Err(NoText::NotLoaded),
@@ -290,13 +301,15 @@ impl Loader {
             },
             TextFetch::Fetch => self.unasked(&file, room).await?,
         };
+        // The request may have waited long for its turn.
+        let limits = self.gate.limits(room).await.ok_or(NoText::Failed)?;
         let size = len(&bytes);
         let learn = |refused| {
             locked(&self.learnt).insert(key, Learnt { size, refused });
         };
-        if !text_kept(size, opened) {
+        if !text_kept(size, opened, &limits) {
             learn(false);
-            return Err(if text_kept(size, true) {
+            return Err(if text_kept(size, true, &limits) {
                 NoText::NotLoaded
             } else {
                 NoText::TooLarge

@@ -39,7 +39,7 @@ use kyubi_media::animation::Film;
 
 #[cfg(feature = "in-process")]
 pub use client::Stills;
-pub use client::{Decoder, NotDecoded, Program};
+pub use client::{Decoder, NotDecoded, Program, Tuning};
 pub use drawing::Drawing;
 pub use serve::{Answer, serve};
 pub use theme::{Palette, Rgb};
@@ -51,20 +51,21 @@ pub use wire::{Kind, Says};
 pub const MEMORY: u64 = 768 * 1024 * 1024;
 
 /// What the decoding process may take. The processor's time is more than any
-/// picture has until kyubi ends it, and an end where kyubi itself is gone.
+/// picture or drawing has until kyubi ends it, and an end where kyubi itself
+/// is gone.
 pub const ALLOWANCE: kyubi_platform::Allowance = kyubi_platform::Allowance {
     memory: MEMORY,
-    processor: std::time::Duration::from_secs(30),
+    processor: std::time::Duration::from_secs(60),
     threads: false,
 };
 
 /// The argument that starts the program for an animation ([`mod@film`]).
 pub const FILM: &str = "film";
 
-/// The memory the process of an animation may take: its file of up to 64 MiB,
+/// The memory the process of an animation may take: its file of up to 256 MiB,
 /// what laying the largest frames over each other takes, and the frame that
 /// is handed over. Many may play at once, so it is less than a picture's.
-pub const FILM_MEMORY: u64 = 384 * 1024 * 1024;
+pub const FILM_MEMORY: u64 = 576 * 1024 * 1024;
 
 /// What the process of an animation may take. One that plays all day in the
 /// corner of a window needs less of the processor's time; one that a crafted

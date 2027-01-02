@@ -91181,3 +91181,78 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and `PROTOCOL` stay as they are. The process may use 30 seconds of the
   processor (`ALLOWANCE`), which is meant to be more than any picture
   has, and is just what `svg_seconds` may be now.
+
+### 2027-01-01, The limits of received media, packed drawings and who asks about a person, verified
+
+- **Component and properties**: the five functions that the entry "The
+  limits of received media as settings, packed drawings and who asks
+  about a person, not verified" left open: `MediaLimits::of` and
+  `defaults` (BL-1 to BL-4 of
+  [component 197](verification.md#197-the-limits-of-received-media)),
+  `is_packed` (DS-14), `of_one_account` (DC-19) and `others_asked`
+  (PV-39).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in the Claude Code harness on
+  a cloud machine, one session, which also wrote the shell. The
+  specifier was another session.
+
+- **Size**: about 40 lines of bodies, a function that holds a number to
+  its range and one call of a lemma.
+
+- **Effort**: three focused runs. The first failed on the postcondition
+  of `is_packed`, which wanted `lemma_ds14_as_it_is_or_packed`, as the
+  entry before had said.
+
+- **Changed after freezing**: the ceiling of a picture went from 512 to
+  256 MB, in D1202, the constant and the lemmas' values. The process
+  that decodes one has 768 MiB and its decoder 512, so a file of 512 MB
+  could never have been decoded. A number, no clause. The copy of the
+  frozen spec that landed has this change and that of the audit's first
+  finding.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: those of the entry before.
+
+- **Mutants**: none run; the independent pass stays open (TODO.md).
+
+- **Second check**: `crates/kyubi-matrix/tests/limits_rules.rs`, over
+  any numbers, by the author of the bodies, so not independent (D77).
+  Its first run expected 8 MiB at most for the homeserver's small copy,
+  as D1202 says, and the core gives `auto_mb`: the 8 MiB are held by the
+  fetcher, which had them before, and the test says so now.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `claude-fable-5-2` at `high`, as the verus-auditor,
+  on 2027-01-01. Right but for:
+  1. WRONG: `preview_limit` accepted a homeserver's small copy up to the
+     auto limit, which may be 256 MiB, where D1202 says 8 MB at most.
+     The fetcher refused such a body already, so nothing could be seen
+     of it. The core says it now (`MOST_SERVED_BYTES`), in the clause,
+     the specification function and the values, and was proved again.
+  2. WEAK: no spec says how long a clicked file may take. It is one of
+     two constants by what the user did, and stays in the shell.
+  3. DOUBT: a drawing is held to neither limit of a picture. D1202 says
+     now that it goes by its own alone.
+  4. WEAK: PI-11's text promised the same file under higher limits. It
+     may be the thumbnail instead; the text says so now.
+  5. WEAK: which note the panel shows is the shell's choice. It stays
+     there: a word for each case of the setting.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the components' sections list under
+  *Not proved*, and that the shell hands on the room's own numbers,
+  which tests check.
+
+- **Notes**: none.

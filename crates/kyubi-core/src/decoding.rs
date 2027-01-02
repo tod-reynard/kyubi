@@ -693,9 +693,11 @@ pub fn of_one_account(at_once: u32) -> (most: u32)
         most + 1 >= at_once,
         at_once <= 1 ==> most == 1,
 {
-    // A stub, for the frozen spec.
-    let _ = at_once;
-    1
+    if at_once <= 2 {
+        1
+    } else {
+        at_once - 1
+    }
 }
 
 /// DC-19, in values: the default, where one account has two of three places as

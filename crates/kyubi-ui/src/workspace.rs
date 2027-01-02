@@ -716,6 +716,9 @@ pub struct Workspace {
     unread_counts: kyubi_settings::groups::UnreadCounts,
     /// How wide pages in panels get (`interface.panels.page_width`, D1260).
     page_width: crate::theme::PageWidth,
+    /// The longest a picture in a message is drawn on either side, in design
+    /// pixels (`messages.media.picture_size`, D1207).
+    picture_size: f32,
     /// Whether a count with a mention among it says so by more than its
     /// colour (D1220).
     without_colour: bool,
@@ -1206,6 +1209,7 @@ impl Workspace {
             focus_mark: kyubi_settings::groups::FocusMark::default(),
             unread_counts: kyubi_settings::groups::UnreadCounts::default(),
             page_width: crate::theme::PageWidth::default(),
+            picture_size: previews::MOST,
             without_colour: false,
             behind: crate::theme::behind::BehindWindow::default(),
             brought_fonts: Vec::new(),
@@ -1560,18 +1564,24 @@ impl Workspace {
             Wanted::with_theme(self.window_profile(), draft, cx)
         };
         self.identity_colours = wanted.identity_colours.clone();
-        self.status_bar = cx
-            .try_global::<SettingsGlobal>()
-            .and_then(|settings| {
-                settings
-                    .0
-                    .stack(&kyubi_settings::store::Context::Window {
-                        profile: self.window_profile(),
-                    })
-                    .ok()
-            })
+        let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
+            settings
+                .0
+                .stack(&kyubi_settings::store::Context::Window {
+                    profile: self.window_profile(),
+                })
+                .ok()
+        });
+        let stack = stack.as_ref();
+        self.status_bar = stack
             .and_then(|stack| stack.group().ok())
             .unwrap_or_default();
+        let media: kyubi_settings::groups::MessageMedia = stack
+            .and_then(|stack| stack.group().ok())
+            .unwrap_or_default();
+        let pictures = f32::from(u16::try_from(media.picture_size.get()).unwrap_or(u16::MAX));
+        let resized = (self.picture_size - pictures).abs() > f32::EPSILON;
+        self.picture_size = pictures;
         self.focus_mark = wanted.panels.focus_mark;
         self.unread_counts = wanted.appearance.unread_counts;
         self.page_width = crate::theme::PageWidth(wanted.panels.page_width.get());
@@ -1613,7 +1623,7 @@ impl Workspace {
         self.tell_theme_faults(faults);
         self.which_key
             .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));
-        if self.drawn_size != size || reshaped {
+        if self.drawn_size != size || reshaped || resized {
             self.drawn_size = size;
             // The lists keep each row's height, and every height changed.
             self.lists.remeasure();

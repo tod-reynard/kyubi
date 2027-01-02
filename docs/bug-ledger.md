@@ -19534,6 +19534,97 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: D1193 for the send key. Spell checking is being built.
   This entry's commit takes `mark_messages` out of the editor.
 
+### B1560. 2027-01-01, "Load the profile" has every account ask about the person
+
+- **Found by**: the `shell-reviewer`, before the landing of D1204.
+- **Where**: `kyubi_ui::workspace::person` (`refresh_person`),
+  unverified shell.
+- **What goes wrong**: a panel that came back with its window offers
+  "Load the profile". It was sent as a refresh, which by default has the
+  profile's other accounts ask their homeservers too, and the panel
+  didn't say that they had not been asked before.
+- **Since**: the change that made it a setting, which had not landed.
+  Before, every account asked in any case.
+- **Would have caught it first**: random runs of what a user can do with
+  a person panel (open, restore, load, refresh, ask for devices, change
+  the setting), judged by one rule: while nobody pressed "Refresh", no
+  other account sends anything ([E](#checks-the-entries-call-for)). It
+  doesn't exist.
+- **Regression test**:
+  `loading_a_restored_profile_has_no_other_account_ask`.
+- **Fixed by**: this entry's commit.
+
+### B1561. 2027-01-01, accounts go on asking about a person after the user forbade it
+
+- **Found by**: the `shell-reviewer`, before the landing of D1204.
+- **Where**: `kyubi_ui::workspace::shared_rooms` (`person_turn`),
+  unverified shell.
+- **What goes wrong**: the accounts take turns, seconds apart. Setting
+  `privacy.people.other_accounts` to `never` while some still waited
+  stopped none of them.
+- **Since**: the same change.
+- **Would have caught it first**: the runs of B1560, with the setting
+  changed between any two steps ([E](#checks-the-entries-call-for)).
+- **Regression test**: `never_counts_for_turns_that_wait`.
+- **Fixed by**: this entry's commit.
+
+### B1562. 2027-01-01, a raised limit does nothing for a picture that was too large
+
+- **Found by**: the `shell-reviewer`, before the landing of D1202.
+- **Where**: `kyubi_ui::workspace::previews` and `texts` (`ask_again`),
+  and `kyubi_matrix::account::previews`, unverified shell.
+- **What goes wrong**: "too large" was kept until Kyubi was started
+  again, since no setting could change it. With the limits as settings
+  one can. And a preview that waited for its turn went by the limits
+  from before the wait.
+- **Since**: the same change.
+- **Would have caught it first**: for every setting, a run that changes
+  it while a view is open, and compares the view with one opened after
+  the change ([E](#checks-the-entries-call-for)). It doesn't exist.
+- **Regression test**: `a_held_image_loads_when_asked_for`,
+  `the_limits_of_the_room_count` and
+  `limits_lowered_while_a_preview_waits_count`.
+- **Fixed by**: this entry's commit.
+
+### B1563. 2027-01-02, an event without encryption gets what another own account sent encrypted
+
+- **Found by**: the `shell-reviewer`, before the landing of D1205.
+- **Where**: `kyubi_matrix::account::received` (`lent`), unverified
+  shell.
+- **What goes wrong**: with `privacy.media.share_downloads` on, an
+  account that got an event without encryption, naming the address of an
+  encrypted file that another account of the profile had sent, was lent
+  that file in the clear and showed it under the name of whoever sent
+  the event. matrix-sdk keeps what an account sends under its bare
+  address, for a file with and without encryption alike.
+- **Since**: the same change; never on master.
+- **Would have caught it first**: a test that puts files in the store
+  the way the SDK's send queue does, and asks for each by every event
+  that can name its address ([E](#checks-the-entries-call-for)). It
+  doesn't exist.
+- **Regression test**:
+  `what_an_account_sent_encrypted_is_lent_to_no_plain_event`.
+- **Fixed by**: this entry's commit: only encrypted files are lent.
+
+### B1564. 2027-01-02, an event without encryption shows what the account itself sent encrypted
+
+- **Found by**: the `shell-reviewer`, in the review of D1205, next to
+  B1563.
+- **Where**: `kyubi_matrix::account::received` (`kept`), unverified
+  shell.
+- **What goes wrong**: the same within one account. Somebody who knows
+  the address of an encrypted file the account sent from this device can
+  send it an event without encryption with that address, and the account
+  shows its own file under that person's name, where its homeserver
+  would give only what can't be read. Nobody else gets to see it, unless
+  the user sends it on.
+- **Since**: text files and the viewer read the store before they ask
+  the homeserver (D300, D570).
+- **Would have caught it first**: the test of B1563.
+- **Regression test**: none yet.
+- **Fixed by**: open, in [TODO.md](../TODO.md) ("A file the account sent
+  encrypted answers for its bare address").
+
 ### B1570. 2026-12-26, a theme saved by Kyubi fails Kyubi's own schema
 
 - **Found by**: the owner, in an editor that checks theme files.
