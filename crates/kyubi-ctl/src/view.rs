@@ -1313,12 +1313,15 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             connection,
             devices,
             deed,
+            exits,
+            exit,
             reconnecting,
             left_stopped,
             circuit,
         } => {
             let panel = panel
                 .attr_opt("selected", selected.clone())
+                .flag("vpn_exit", *exit)
                 .flag("reconnecting", *reconnecting)
                 .flag("left_stopped", *left_stopped);
             let panel = match circuit {
@@ -1333,6 +1336,24 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     panel.child(list)
                 }
             };
+            let panel = match exits {
+                None => panel,
+                Some(exits) => {
+                    let mut lists = Node::new("list", "vpn exits")
+                        .attr_opt("busy", exits.busy.clone())
+                        .attr_opt("problem", exits.problem.clone())
+                        .flag("may_fetch", exits.may_fetch);
+                    for list in exits.lists.iter().flatten() {
+                        lists = lists.child(
+                            Node::new("listitem", list.list.clone())
+                                .attr("exits", list.exits.to_string())
+                                .attr("up", list.up.to_string())
+                                .attr("countries", list.countries.to_string()),
+                        );
+                    }
+                    panel.child(lists)
+                }
+            };
             let panel = match connection {
                 None => panel,
                 Some(form) => panel.child(
@@ -1341,6 +1362,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("now", form.now.clone())
                         .attr("chosen", form.connection.clone())
                         .attr_opt("address", form.endpoint_chars.map(|n| format!("{n} chars")))
+                        .flag("vpn_exit", form.exit)
                         .flag("problem", form.problem),
                 ),
             };
@@ -1386,6 +1408,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                             add.homeserver_chars.map(|n| format!("{n} chars")),
                         )
                         .flag("password", add.password)
+                        .flag("vpn_exit", add.exit)
                         .flag("sending", add.sending)
                         .attr_opt("problem", add.problem.clone()),
                 ),
