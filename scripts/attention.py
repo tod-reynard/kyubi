@@ -8,6 +8,7 @@
   (D1177), CodeQL, the app build, CI itself. A run that was cancelled, or
   whose jobs never got a runner, is no verdict. With it stand the landings
   since the workflow's last good run, one of which broke it;
+- each workflow with a schedule on which GitHub starts no run (D1179);
 - the open issues a workflow filed;
 - the open code scanning, Dependabot and secret scanning alerts.
 
@@ -26,9 +27,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -124,6 +127,37 @@ def workflow(env: dict[str, str], number: int, name: str) -> list[str]:
     return []
 
 
+def interval(text: str) -> timedelta | None:
+    """How often the schedule of a workflow's file starts it, or None."""
+    hours = [168 if day != "*" else int(hour.partition("/")[2] or 24)
+             for hour, day in re.findall(r'^ +- cron: "\S+ (\S+) \S+ \S+ (\S+)"', text, re.M)]
+    return timedelta(hours=min(hours)) if hours else None
+
+
+def overdue(every: timedelta, last: datetime, now: datetime) -> bool:
+    """Whether two runs in a row and some hours have gone by since `last`.
+    GitHub starts a run up to about an hour late, and may leave one out."""
+    return now - last > 2 * every + timedelta(hours=4)
+
+
+def unstarted(env: dict[str, str], number: int, name: str) -> list[str]:
+    """A line if GitHub starts no run on this workflow's schedule (D1179)."""
+    file = origin_repo.ROOT / ".github" / "workflows" / name
+    every = interval(file.read_text(encoding="utf-8")) if file.is_file() else None
+    if every is None:
+        return []
+    runs = gh(env, "run", "list", "--workflow", str(number), "--event", "schedule", "--limit", "1", "--json", "createdAt")
+    # A schedule that was changed since counts from then.
+    changed = subprocess.run(
+        ["git", "log", "-1", "--format=%cI", "-G", "^ +- cron:", "origin/master", "--", str(file)],
+        cwd=origin_repo.ROOT, capture_output=True, text=True, encoding="utf-8").stdout.strip()
+    times = [datetime.fromisoformat(time) for time in (*(run["createdAt"] for run in runs), changed) if time]
+    if not times or not overdue(every, max(times), datetime.now(timezone.utc)):
+        return []
+    return [f"{name} should start every {every // timedelta(hours=1)} hours, and GitHub has started none since"
+            f" {max(times):%Y-%m-%d %H:%M} UTC (docs/testing-and-automation.md, What the runs after a landing find)"]
+
+
 def issues(env: dict[str, str]) -> list[str]:
     found = gh(env, "issue", "list", "--state", "open", "--limit", "100", "--json", "number,title,author")
     return [f"issue {i['number']}, filed by a workflow: {i['title']} (just gh issue view {i['number']} --comments)"
@@ -159,7 +193,8 @@ def report(env: dict[str, str]) -> tuple[list[str], list[str]]:
     except Unreadable as err:
         known = []
         unread.append(f"workflows: {err}")
-    sources = [(name, lambda number=number, name=name: workflow(env, number, name)) for number, name in known] + sources
+    sources = [(name, lambda number=number, name=name: workflow(env, number, name) + unstarted(env, number, name))
+               for number, name in known] + sources
     with ThreadPoolExecutor(8) as pool:
         for name, answer in [(name, pool.submit(read)) for name, read in sources]:
             try:
