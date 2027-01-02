@@ -85,7 +85,7 @@ found is answered under I or V, which would have come before it.
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 4: B95, B171, B172, B689 | in part: `just land-test` makes up a refused deletion, a refused takeover, a refused push to master and a GitHub that gives no answer, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 11: B178, B340, B341, B342, B343, B348, B680, B1160, B1163, B1183, B1611 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
-| H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 12: B1030, B1207, B1243, B1250, B1460, B1461, B1631, B1641, B1642, B1643, B1644, B1645 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
+| H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 13: B1030, B1207, B1243, B1250, B1460, B1461, B1631, B1641, B1642, B1643, B1644, B1645, B1657 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
 | J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 6: B98, B651, B743, B1180, B1186, B1552 | in part, since 2026-12-26: a view test that hands the workspace a room's setting which no watch asks for stops (`only_asked_for`), and since 2027-01-02 a test that each setting has a reader (`readers.rs` in `kyubi-settings`); the rest: `TODO.md`, "A lint for settings read in too broad a place" |
 
 ## Entries
@@ -19983,6 +19983,21 @@ found is answered under I or V, which would have come before it.
 - **Would have caught it first**: a check over random graphs that come
   in two parts that no two nodes begin in one place.
 - **Regression test**: `many_new_nodes_do_not_start_in_one_place`.
+- **Fixed by**: this entry's commit.
+
+### B1657. 2027-01-02, the network map's outlines hold every frame up
+
+- **Found by**: measuring the map with a made-up large profile, and
+  `callgrind` on it.
+- **Where**: `kyubi_ui::workspace::network_map::draw` (`hulls`),
+  unverified shell.
+- **What goes wrong**: the outlines of all spaces were found anew in
+  each frame, also where only the pointer had moved. They were half of
+  what a frame cost, 22 ms with 25 spaces and 350 rooms.
+- **Since**: D1292, which hadn't landed.
+- **Would have caught it first**: family H.
+- **Regression test**: none; the ignored measurements in
+  `network_map/scale.rs` tell it.
 - **Fixed by**: this entry's commit.
 
 ### B1660. 2027-01-01, a green lock on every device of a person, signed or not

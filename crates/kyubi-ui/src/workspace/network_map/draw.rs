@@ -34,7 +34,6 @@ use kyubi_core::network_map::{GraphNode, LabelMode, NodeKind, NodeRef, SpaceEdge
 use self::ink::Ink;
 use super::NetworkMapUi;
 use super::look::Look;
-use super::regions::Nearest;
 use super::sim::{
     Camera, Link, eval_quad_bezier, quad_arc_control, quad_bezier_tangent, room_core_metrics,
 };
@@ -435,29 +434,8 @@ impl<'a> Frame<'a> {
         if !self.nm.show_hulls {
             return;
         }
-        let nodes = &self.nm.sim.nodes;
-        let mut places = Vec::new();
-        // Where each node lies in `places`, which hold only rooms and spaces.
-        let mut slots = vec![usize::MAX; nodes.len()];
-        for (slot, node) in slots.iter_mut().zip(nodes) {
-            if matches!(node.key.kind, NodeKind::Room | NodeKind::Space) {
-                *slot = places.len();
-                places.push((node.x, node.y, node.radius));
-            }
-        }
-        let nearest = Nearest::of(&places, (5.0 / self.nm.camera.zoom).clamp(7.0, 15.0));
-        let mut inside = vec![false; places.len()];
-        for (space_id, members) in &self.nm.outlines {
-            inside.fill(false);
-            for member in members {
-                let slot = self.nm.sim.index_of(*member);
-                let slot = slot.and_then(|at| slots.get(at));
-                if let Some(inside) = slot.and_then(|slot| inside.get_mut(*slot)) {
-                    *inside = true;
-                }
-            }
-            let rings: Vec<Vec<Point<Pixels>>> = nearest
-                .region(&inside)
+        for (space_id, rings) in self.nm.outlines_now().iter() {
+            let rings: Vec<Vec<Point<Pixels>>> = rings
                 .iter()
                 .map(|ring| ring.iter().map(|&(x, y)| self.at(self.on_canvas(x, y))))
                 .map(Iterator::collect)

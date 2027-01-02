@@ -393,6 +393,13 @@ now, the default of `interface.network_map.max_lines`; before, all were.
 
 What the drawing costs on a graphics card isn't in these numbers.
 
+With the outlines of D1292 a moving frame on the default limits held the
+interface for 22 ms, half of it for the outlines (2027-01-02, built with
+eight codegen units where the table had one). Since they are made with
+the layout's steps, with fewer points, it is 16 ms, and 9 ms of steps on
+the other thread. With a picture on every room and on 600 of 1,500
+people it is 21 ms. Resizing those pictures happens on other threads.
+
 Of what is left after closing, 21 MB is in use on the default limits and
 43 MB on the highest. All but 5 MB of that goes with the window: GPUI
 keeps its lists of what to draw as long as they ever were. The rest is

@@ -473,6 +473,11 @@ pub(super) struct Round {
 }
 
 impl Round {
+    /// Where the round has put node `at`.
+    pub(super) fn place(&self, at: usize) -> Option<(f32, f32)> {
+        Some((*self.layout.x.get(at)?, *self.layout.y.get(at)?))
+    }
+
     /// Computes the steps; fewer when the map comes to rest before.
     pub(super) fn run(mut self) -> Self {
         for _ in 0..self.steps {
@@ -509,6 +514,8 @@ pub(super) struct Simulation {
     epoch: u64,
     /// Whether the map was warmed up since the round that is away began.
     warmed: bool,
+    /// Counts up whenever a node moves or changes its size.
+    moves: u64,
     /// The map as it was left, until the whole graph is back.
     parked: Option<Parked>,
     whole: bool,
@@ -551,6 +558,7 @@ impl Simulation {
     pub(super) fn close(&mut self) {
         let old = std::mem::take(self);
         self.forces = old.forces;
+        self.moves = old.moves + 1;
         self.parked = old.parked.or_else(|| {
             (!old.nodes.is_empty()).then(|| Parked {
                 places: old
@@ -562,6 +570,11 @@ impl Simulation {
                 print: old.wiring.print,
             })
         });
+    }
+
+    /// A number that is another whenever a node has moved or changed its size.
+    pub(super) const fn moves(&self) -> u64 {
+        self.moves
     }
 
     /// Current force-directed tuning parameters.
@@ -666,6 +679,7 @@ impl Simulation {
         self.nodes = nodes;
         self.wiring = wiring;
         self.epoch += 1;
+        self.moves += 1;
         self.rebuild_layout();
         if self.nodes.is_empty() {
             self.alpha = 0.0;
@@ -799,6 +813,7 @@ impl Simulation {
             round.alpha
         };
         self.layout = Some(round.layout);
+        self.moves += 1;
         true
     }
 
@@ -814,6 +829,7 @@ impl Simulation {
                 self.nodes[idx].radius = node_radius(gn, sizes);
             }
         }
+        self.moves += 1;
         self.reheat(0.28);
     }
 
@@ -825,6 +841,7 @@ impl Simulation {
             }
         }
         self.epoch += 1;
+        self.moves += 1;
         self.rebuild_layout();
         self.reheat(1.0);
     }
@@ -891,6 +908,7 @@ impl Simulation {
             let n = &mut self.nodes[idx];
             (n.x, n.y) = (x, y);
             n.pin = Some((x, y));
+            self.moves += 1;
             self.reheat(0.35);
         }
     }

@@ -11,10 +11,15 @@
 //! whose corners differ (marching squares), and put where the two rooms are
 //! equally near.
 //!
+//! That takes some milliseconds on a map of hundreds of rooms, so it goes with
+//! the steps of the layout, away from the interface's thread ([`Outlining`]),
+//! and the lines are kept until a node moves or the zoom asks for finer ones.
+//!
 //! Lives in `kyubi-ui` under verification exception `EX-1` (floating-point
 //! pixel geometry). Which rooms are in a space is the core's to say.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// A room's place and how large it is drawn.
 pub(super) type Place = (f32, f32, f32);
@@ -30,6 +35,59 @@ const GAP: f32 = 2.5;
 const MOST_SQUARES: f32 = 700.0;
 /// No room is near.
 const NOBODY: u32 = u32::MAX;
+
+/// Which rooms and spaces lie in the outline of which space.
+#[derive(Default)]
+pub(super) struct Insides {
+    /// The index of each room and space among the map's nodes.
+    pub(super) places: Vec<usize>,
+    /// Each space with an outline, and which of `places` are in it.
+    pub(super) spaces: Vec<(u64, Vec<bool>)>,
+}
+
+/// The outline of each space, in world coordinates.
+pub(super) type Outlines = Vec<(u64, Vec<Ring>)>;
+
+/// How fine outlines are made for a zoom: how long a pixel is in the world, in
+/// steps of a quarter so that not every step of the zoom makes new ones.
+pub(super) fn fineness(zoom: f32) -> f32 {
+    let pixel = 1.0 / zoom.max(0.01);
+    1.25_f32.powf((pixel.ln() / 1.25_f32.ln()).round())
+}
+
+/// Everything the outlines are made from but where the nodes are.
+pub(super) struct Outlining {
+    pub(super) insides: Arc<Insides>,
+    /// How large each of the places is drawn.
+    pub(super) radii: Vec<f32>,
+    pub(super) fineness: f32,
+}
+
+impl Outlining {
+    /// The outlines with each node where `place` says it is.
+    pub(super) fn draw(&self, place: impl Fn(usize) -> Option<(f32, f32)>) -> Outlines {
+        let places: Option<Vec<Place>> = self
+            .insides
+            .places
+            .iter()
+            .zip(&self.radii)
+            .map(|(at, radius)| place(*at).map(|(x, y)| (x, y, *radius)))
+            .collect();
+        // Made for another graph than the nodes are of.
+        let Some(places) = places else {
+            return Outlines::new();
+        };
+        let nearest = Nearest::of(&places, (5.0 * self.fineness).clamp(7.0, 15.0));
+        let spaces = self.insides.spaces.iter();
+        spaces
+            .map(|(space, inside)| {
+                let rings = nearest.region(inside);
+                let rings = rings.iter().map(|ring| thinned(ring, self.fineness * 0.15));
+                (*space, rings.collect())
+            })
+            .collect()
+    }
+}
 
 /// The points of a grid, each with the room it is nearest to.
 pub(super) struct Nearest<'a> {
@@ -278,9 +336,76 @@ fn rounded(ring: &[(f32, f32)]) -> Ring {
     cut
 }
 
+/// Points in a row that [`thinned`] leaves out at most.
+const LEFT_OUT: usize = 12;
+
+/// The line without the points that lie within `slack` of it: each costs the
+/// painting of every frame.
+fn thinned(ring: &[(f32, f32)], slack: f32) -> Ring {
+    let off = |at: (f32, f32), from: (f32, f32), to: (f32, f32)| {
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        let length = dx.hypot(dy).max(1e-6);
+        ((at.0 - from.0) * dy - (at.1 - from.1) * dx).abs() / length
+    };
+    let mut kept = Ring::new();
+    let mut from = 0;
+    while let Some(start) = ring.get(from) {
+        kept.push(*start);
+        let fits = |to: &usize| {
+            let end = ring[to % ring.len()];
+            ring[from + 1..*to]
+                .iter()
+                .all(|at| off(*at, *start, end) <= slack)
+        };
+        let furthest = (from + LEFT_OUT + 1).min(ring.len());
+        from = (from + 2..=furthest)
+            .take_while(fits)
+            .last()
+            .unwrap_or(from + 1);
+    }
+    if kept.len() > 2 { kept } else { ring.to_vec() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Thinning takes points away and moves no border by more than it may.
+    #[test]
+    fn a_thinned_line_is_the_line() {
+        let places = crowd();
+        let nearest = Nearest::of(&places, 8.0);
+        let inside: Vec<bool> = (0..places.len()).map(|at| at % 3 == 0).collect();
+        let rings = nearest.region(&inside);
+        let slack = 0.15;
+        let (mut before, mut after) = (0, 0);
+        for ring in &rings {
+            let thin = thinned(ring, slack);
+            before += ring.len();
+            after += thin.len();
+            for at in ring {
+                let sides = (0..thin.len()).map(|i| (thin[i], thin[(i + 1) % thin.len()]));
+                let near = sides.map(|(a, b)| {
+                    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                    let along = ((at.0 - a.0) * dx + (at.1 - a.1) * dy) / dx.mul_add(dx, dy * dy);
+                    let along = along.clamp(0.0, 1.0);
+                    (at.0 - a.0 - dx * along).hypot(at.1 - a.1 - dy * along)
+                });
+                let near = near.fold(f32::MAX, f32::min);
+                assert!(near <= slack + 0.01, "{near} away");
+            }
+        }
+        assert!(
+            after * 3 < before * 2,
+            "{after} of {before} points are left"
+        );
+    }
+
+    #[test]
+    fn a_small_step_of_the_zoom_keeps_the_outlines() {
+        assert_eq!(fineness(1.0).to_bits(), fineness(1.05).to_bits());
+        assert!(fineness(1.0) > fineness(1.5));
+    }
 
     /// Whether `at` lies in the region that `rings` enclose.
     fn holds(rings: &[Ring], at: (f32, f32)) -> bool {

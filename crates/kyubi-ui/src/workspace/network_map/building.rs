@@ -23,6 +23,7 @@ use kyubi_matrix::account::network_map::NetworkMapSnapshot;
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::filter::{Chat, Choice, Drawn, Observed, PeopleLine, Spoken, graph_of};
+use super::regions::Insides;
 use super::sim::Wiring;
 use super::{PersonMeta, RoomMeta};
 
@@ -66,7 +67,7 @@ pub(super) struct Built {
     /// The members each space's size counts.
     pub(super) space_sizes: HashMap<u64, u64>,
     pub(super) room_kinds: HashMap<u64, NodeKind>,
-    pub(super) outlines: Vec<(u64, Vec<NodeRef>)>,
+    pub(super) outlines: Arc<Insides>,
     pub(super) observed_people: usize,
     pub(super) room_meta: HashMap<u64, RoomMeta>,
     /// Of the people in the graph alone.
@@ -133,7 +134,7 @@ impl Parts {
                 NodeKind::Account => {}
             }
         }
-        let outlines = outlines(&graph);
+        let outlines = Arc::new(outlines(&graph));
         let space_sizes = space_sizes(&graph, space_rooms);
         let own: HashSet<u64> = seen.accounts.iter().map(|own| own.user_id).collect();
         let is_there = |room| room_kinds.contains_key(room) || chats.contains_key(room);
@@ -228,17 +229,12 @@ fn spoken(told: &[Told], accounts: &[AccountObs]) -> Vec<Spoken> {
 
 /// What lies in the outline of each space that has anything in it: the space,
 /// the rooms and spaces in it, and what is in those.
-fn outlines(graph: &NetworkGraph) -> Vec<(u64, Vec<NodeRef>)> {
-    let places: Vec<NodeRef> = graph
-        .nodes
-        .iter()
-        .filter(|node| matches!(node.kind, NodeKind::Room | NodeKind::Space))
-        .map(|node| NodeRef {
-            kind: node.kind,
-            id: node.id,
-        })
-        .collect();
-    let at: HashMap<u64, u32> = (0..).zip(&places).map(|(at, node)| (node.id, at)).collect();
+fn outlines(graph: &NetworkGraph) -> Insides {
+    let nodes = graph.nodes.iter().enumerate();
+    let (places, rooms): (Vec<usize>, Vec<_>) = nodes
+        .filter(|(_, node)| matches!(node.kind, NodeKind::Room | NodeKind::Space))
+        .unzip();
+    let at: HashMap<u64, u32> = (0..).zip(&rooms).map(|(at, node)| (node.id, at)).collect();
     let links: Vec<Link> = graph
         .space_edges
         .iter()
@@ -251,21 +247,18 @@ fn outlines(graph: &NetworkGraph) -> Vec<(u64, Vec<NodeRef>)> {
         .collect();
     let all = vec![Pass::Through; places.len()];
     // No way down is longer than there are spaces.
-    let spaces = places.iter().filter(|node| node.kind == NodeKind::Space);
+    let spaces = rooms.iter().filter(|node| node.kind == NodeKind::Space);
     let steps = u32::try_from(spaces.count()).unwrap_or(u32::MAX);
-    (0_u32..)
-        .zip(&places)
+    let spaces = (0_u32..)
+        .zip(&rooms)
         .filter(|(_, node)| node.kind == NodeKind::Space)
         .filter_map(|(space, node)| {
             let inside = reached(&all, &links, &[space], false, steps);
-            let inside: Vec<NodeRef> = places
-                .iter()
-                .zip(inside)
-                .filter_map(|(place, inside)| inside.then_some(*place))
-                .collect();
-            (inside.len() > 1).then_some((node.id, inside))
+            let any = inside.iter().filter(|inside| **inside).count() > 1;
+            any.then_some((node.id, inside))
         })
-        .collect()
+        .collect();
+    Insides { places, spaces }
 }
 
 /// The members each space counts: its own, and those of the rooms in it where

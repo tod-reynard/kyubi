@@ -22356,6 +22356,9 @@ are more active in.
   So two outlines overlap exactly at the rooms that both hold, and none
   reaches over a room that isn't in its space. Where rooms of other
   spaces lie between those of a space, its outline is of several parts.
+  The outlines are made with the steps of the layout (D1280), away from
+  the interface's thread, and kept until a node moves or the zoom asks
+  for finer ones.
 - **A space holds all that is below it**: the rooms and spaces it lists
   or that name it as their parent, and what those hold in turn. That
   takes the place of D1070's direct canonical children, and

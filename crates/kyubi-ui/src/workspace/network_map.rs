@@ -67,7 +67,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use self::building::{Built, Parts};
 use self::paint::NetworkMapCanvas;
 use self::reading::AccountReading;
-use self::sim::{Camera, ForceConfig, MAX_PULSES, Pulse, Ripple, Simulation, Sizes};
+use self::regions::{Insides, Outlines, Outlining, fineness};
+use self::sim::{Camera, ForceConfig, MAX_PULSES, Pulse, Ripple, Round, Simulation, Sizes};
 use super::Workspace;
 use super::tasks::{About, What};
 use crate::accounts::Reader;
@@ -93,6 +94,38 @@ struct NodeColours {
     palette: Option<Arc<IdentityPalette>>,
     text: Hsla,
     nodes: Rc<[Hsla]>,
+}
+
+/// Steps of the layout and the outlines after them, to compute away from the
+/// interface's thread.
+struct Begun {
+    round: Round,
+    outlining: Option<Outlining>,
+}
+
+/// What came of a [`Begun`]: the round, and the outlines with their fineness.
+struct Done {
+    round: Round,
+    outlines: Option<(f32, Outlines)>,
+}
+
+impl Begun {
+    fn run(self) -> Done {
+        let round = self.round.run();
+        let outlines = self.outlining.map(|outlining| {
+            let outlines = outlining.draw(|at| round.place(at));
+            (outlining.fineness, outlines)
+        });
+        Done { round, outlines }
+    }
+}
+
+/// The outlines of spaces, and what they were made for.
+#[derive(Default)]
+struct DrawnOutlines {
+    /// [`Simulation::moves`] then, and the bits of the fineness.
+    made_for: Option<(u64, u32)>,
+    spaces: Rc<Outlines>,
 }
 
 /// UI metadata for a merged room or space node (never logged in `Debug`).
@@ -303,8 +336,10 @@ pub(super) struct NetworkMapUi {
     space_sizes: HashMap<u64, u64>,
     /// Precomputed `room_id -> NodeKind` (Room vs. Space) for `O(1)` painting.
     pub(super) room_kinds: HashMap<u64, NodeKind>,
-    /// Precomputed canonical space hull member lists for `O(1)` painting.
-    pub(super) outlines: Vec<(u64, Vec<NodeRef>)>,
+    /// What lies in the outline of each space.
+    outlines: Arc<Insides>,
+    /// The outlines as they were last made.
+    drawn_outlines: RefCell<DrawnOutlines>,
     /// What the nodes were last drawn in.
     colours: RefCell<NodeColours>,
     /// Total distinct non-own people observed across visible rooms before
@@ -380,6 +415,66 @@ impl NetworkMapUi {
         self.sim.update_radii(&self.graph, &sizes);
     }
 
+    /// What the outlines of spaces are made from, besides where the nodes
+    /// are; nothing where they aren't shown.
+    fn outlining(&self) -> Option<Outlining> {
+        let nodes = &self.sim.nodes;
+        let places = self.outlines.places.iter();
+        self.show_hulls.then(|| Outlining {
+            insides: Arc::clone(&self.outlines),
+            radii: places
+                .map_while(|at| nodes.get(*at).map(|node| node.radius))
+                .collect(),
+            fineness: fineness(self.camera.zoom),
+        })
+    }
+
+    /// Begins a round of the layout, and the outlines after it.
+    fn begin_round(&mut self, to_rest: bool) -> Option<Begun> {
+        let outlining = self.outlining();
+        let round = self.sim.begin_round(to_rest)?;
+        Some(Begun { round, outlining })
+    }
+
+    /// Keeps outlines that were made for where the nodes are now.
+    fn keep_outlines(&self, fineness: f32, spaces: Outlines) -> Rc<Outlines> {
+        let spaces = Rc::new(spaces);
+        *self.drawn_outlines.borrow_mut() = DrawnOutlines {
+            made_for: Some((self.sim.moves(), fineness.to_bits())),
+            spaces: Rc::clone(&spaces),
+        };
+        spaces
+    }
+
+    /// The outlines of spaces. Made here only where no round of the layout
+    /// has brought them along: after a zoom, or a node was dragged.
+    fn outlines_now(&self) -> Rc<Outlines> {
+        let fineness = fineness(self.camera.zoom);
+        let kept = self.drawn_outlines.borrow();
+        if kept.made_for == Some((self.sim.moves(), fineness.to_bits())) {
+            return Rc::clone(&kept.spaces);
+        }
+        drop(kept);
+        let Some(outlining) = self.outlining() else {
+            return Rc::default();
+        };
+        let nodes = &self.sim.nodes;
+        let spaces = outlining.draw(|at| nodes.get(at).map(|node| (node.x, node.y)));
+        self.keep_outlines(fineness, spaces)
+    }
+
+    /// Takes in a round of the layout and the outlines that came with it, and
+    /// says whether it did.
+    fn finish_round(&mut self, done: Done) -> bool {
+        let taken = self.sim.finish_round(done.round);
+        if let Some((fineness, spaces)) = done.outlines
+            && taken
+        {
+            self.keep_outlines(fineness, spaces);
+        }
+        taken
+    }
+
     /// Gives back everything the map only needs while it is shown: the graph,
     /// names, each account's answer, the layout and the canvas. Kept are the
     /// user's choices, the view and where the nodes were, so that it opens as
@@ -442,7 +537,8 @@ impl NetworkMapUi {
             || !self.room_meta.is_empty()
             || !self.person_meta.is_empty()
             || !self.account_meta.is_empty()
-            || !self.outlines.is_empty()
+            || !self.outlines.places.is_empty()
+            || !self.drawn_outlines.borrow().spaces.is_empty()
             || !self.lines_between.is_empty()
             || !self.chats.is_empty()
             || !self.room_kinds.is_empty()
@@ -517,7 +613,8 @@ impl Default for NetworkMapUi {
             lines_between: Vec::new(),
             chats: BTreeMap::new(),
             room_kinds: HashMap::new(),
-            outlines: Vec::new(),
+            outlines: Arc::default(),
+            drawn_outlines: RefCell::default(),
             space_sizes: HashMap::new(),
             look: look::Look {
                 pictures: true,
@@ -1928,7 +2025,7 @@ impl Workspace {
                         this.network_map.anim_task = None;
                     }
                     let reduced = this.network_map.reduced_motion;
-                    going.then(|| (this.network_map.sim.begin_round(reduced), reduced))
+                    going.then(|| (this.network_map.begin_round(reduced), reduced))
                 });
                 let Ok(Some((round, reduced))) = begun else {
                     break;
@@ -1943,7 +2040,7 @@ impl Workspace {
                 };
                 let shown = this.update(cx, |this, cx| {
                     if let Some(round) = round {
-                        let rests = this.network_map.sim.finish_round(round);
+                        let rests = this.network_map.finish_round(round);
                         this.follow_network_node();
                         if rests {
                             this.network_map.followed = None;
@@ -1970,11 +2067,11 @@ impl Workspace {
         &mut self,
         cx: &mut Context<'_, Self>,
     ) -> Option<Duration> {
-        let round = self.network_map.sim.begin_round(false)?;
+        let round = self.network_map.begin_round(false)?;
         let at = std::time::Instant::now();
         let round = round.run();
         let steps = at.elapsed();
-        self.network_map.sim.finish_round(round);
+        self.network_map.finish_round(round);
         self.fit_network_map_once();
         self.notify_network_canvas(cx);
         Some(steps)
