@@ -11752,6 +11752,49 @@ Backfilled on 2026-12-19 (issue 2).
   (`map_offers`), by the rule the actions themselves go by.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-01, `the_bars_field_covers_nothing_in_a_narrow_window`, bug
+
+- **Check**: `kyubi-ui`'s `workspace::zoom_tests`, a view test, in a
+  cloud thread's container.
+- **Change under test**: the window bar has every dock's button in every
+  profile (D1211).
+- **What failed**: at 800 pixels the field ends where the privacy button
+  has begun.
+- **Cause**: what stays free beside the field was a fixed 240 pixels,
+  less than the right end takes with all five buttons and the window's
+  own. Before the change that needed a panel in every dock, which the
+  test did not have.
+- **Bug**: B1573.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_theme_with_gaps_is_arranged_too`, wrong check
+
+- **Check**: `kyubi-ui`'s `workspace::walk_tests`, in a cloud thread's
+  container.
+- **Change under test**: the themes stand in a list that opens from one
+  line, merged with a test that landed the same night.
+- **What failed**: the theme had no gaps.
+- **Cause**: the test pressed the place where the theme's button was,
+  which is the list's head now.
+- **Bug**: none.
+- **Follow-up**: the test chooses the theme by its action.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on the theme file's tests, slip
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread's container.
+- **Change under test**: a theme's former names are read, and what is
+  saved passes the schema (B1570).
+- **What failed**: `ok_expect` and `zero_repeat_side_effects` in
+  `kyubi-settings`' tests.
+- **Cause**: clippy had run without `CARGO_BUILD_WARNINGS=deny` before,
+  where warnings end with success.
+- **Bug**: none.
+- **Follow-up**: both are written otherwise.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, `the_settings_editor_follows_the_zoom` holds that a zoom key writes to the profile, wrong check
 
 - **Check**: a view test of `kyubi-ui`, on a cloud thread's machine.

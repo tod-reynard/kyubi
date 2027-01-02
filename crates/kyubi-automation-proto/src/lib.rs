@@ -1685,7 +1685,7 @@ pub enum PanelModel {
         tab: String,
         /// The slider the keys move: `lightness`, `colourfulness` or `hue`.
         slider: String,
-        /// `field`, `choices` or `name`, while one is open.
+        /// `field`, `choices`, `themes` or `name`, while one is open.
         open: Option<String>,
         /// Whether a click in the window selects the colour drawn there.
         pointing: bool,

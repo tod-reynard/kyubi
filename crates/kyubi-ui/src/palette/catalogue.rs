@@ -767,6 +767,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         THEME,
         IN_THEME,
+        "theme_editor::ChooseTheme",
+        "Choose another theme from the list",
+    ),
+    one(
+        THEME,
+        IN_THEME,
         "theme_editor::Fix",
         "Make the selected colour readable",
     ),
