@@ -653,7 +653,7 @@ to that:
   but `job.rs` calls `stopper()` in shipping code. A place that has to,
   since nobody can pause what it does, is listed there with its reason.
   A question or a check that somebody waits for takes its two ends from
-  `unlisted()` in `job.rs`.
+  `unlisted()` in `job.rs`, and is listed there too.
 
 ### Sanctioned sites
 

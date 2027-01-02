@@ -919,33 +919,62 @@ const STEERED: [(&str, usize, &str); 7] = [
     ),
 ];
 
+/// What the interface runs without a line in Tasks, and why: `unlisted` of
+/// `job.rs`, by which a feature could go past the list.
+const UNLISTED: [(&str, usize, &str); 4] = [
+    (
+        "crates/kyubi-ui/src/workspace/deleting.rs",
+        1,
+        "the search for messages, whose question counts along and ends it",
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/own_member.rs",
+        1,
+        "the user's own name or picture in one room",
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/resend_state.rs",
+        1,
+        "one room's encrypted state, sent again in a few requests",
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/room_commands.rs",
+        2,
+        "what a command would change, for its question, and one room's change",
+    ),
+];
+
 /// Nothing else steers work of its own, past Tasks. With `Command::pace`,
 /// which asks a job for its `Stop`, this is what notices a job that Tasks
 /// does not run.
 #[test]
 fn only_tasks_steers_a_job() {
-    let mut found = Vec::new();
-    for (path, text) in sources() {
-        if is_for_tests(&path)
-            || path == "crates/kyubi-matrix/src/account/steer.rs"
-            || path == "crates/kyubi-ui/src/workspace/tasks/job.rs"
-        {
-            continue;
-        }
-        let calls = shipping_code(&text).matches("stopper()").count();
-        if calls > 0 {
-            found.push((path, calls));
-        }
-    }
-    let listed: Vec<_> = STEERED
+    let hint = "a job is run with `Workspace::run_job`, which lists it in Tasks; \
+                see docs/implementation/rust.md, \"Slow work goes through Tasks\"";
+    assert_eq!(calls_of("stopper()"), places(&STEERED), "{hint}");
+    assert_eq!(calls_of("unlisted()"), places(&UNLISTED), "{hint}");
+}
+
+fn places(listed: &[(&str, usize, &str)]) -> Vec<(String, usize)> {
+    listed
         .iter()
         .map(|(path, calls, _)| ((*path).to_owned(), *calls))
-        .collect();
-    assert_eq!(
-        found, listed,
-        "a job is run with `Workspace::run_job`, which lists it in Tasks; \
-         see docs/implementation/rust.md, \"Slow work goes through Tasks\""
-    );
+        .collect()
+}
+
+/// The files that ship and call `name`, with how often, but for the two that
+/// define what steers a job.
+fn calls_of(name: &str) -> Vec<(String, usize)> {
+    sources()
+        .into_iter()
+        .filter(|(path, _)| {
+            !is_for_tests(path)
+                && path != "crates/kyubi-matrix/src/account/steer.rs"
+                && path != "crates/kyubi-ui/src/workspace/tasks/job.rs"
+        })
+        .map(|(path, text)| (path, shipping_code(&text).matches(name).count()))
+        .filter(|(_, calls)| *calls > 0)
+        .collect()
 }
 
 /// The mock server, and matrix-sdk's feature that brings it, are named among

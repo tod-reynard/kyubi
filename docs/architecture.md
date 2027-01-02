@@ -15347,15 +15347,16 @@ simpler second check. It stands in the rest.
 - **`Command::pace` names one of six.** Beside the four there are a step
   of a job, for what Tasks asks for one by one, such as each file of
   several that are saved, and *not yet*, for what may take long and is
-  not in Tasks: uploads, the setting up of recovery and its key, the
-  check of older photos and the member lists of the network map. Nothing
-  new may say *not yet*, and each is an open item of `TODO.md`. What
-  follows the screen also covers what is told of it, such as that a
-  message was read.
+  not in Tasks: uploads, the setting up of recovery and its key, a space
+  that is left with its rooms, the check of older photos and the member
+  lists of the network map. Nothing new may say *not yet*, and each is
+  an open item of `TODO.md`. What follows the screen also covers what is
+  told of it, such as that a message was read.
 - **The inventory test alone looks for who makes a `Stopper`**, in the
-  code that ships, and names each place, how often and what for. Clippy
-  would refuse the same calls in some sixty tests that steer a job by
-  hand, and every one would need an exception of its own.
+  code that ships, and names each place, how often and what for. It does
+  the same for `unlisted`, by which the interface runs what Tasks does
+  not show. Clippy would refuse the same calls in some sixty tests that
+  steer a job by hand, and every one would need an exception of its own.
 - **What neither sees:** slow work that isn't a command of an account,
   such as the start of Tor. It is listed by hand.
 

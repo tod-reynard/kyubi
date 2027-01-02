@@ -77,19 +77,21 @@ const fn pace(command: &Command) -> Pace<'_> {
             | QuietCommand::Room { .. } => Pace::Here,
         },
 
-        // A file that is saved, each of several too, is listed.
+        // A file that is saved, each of several too, is listed. One that is
+        // fetched to be forwarded is not yet (`TODO.md`).
         Command::FetchFile { .. } => Pace::Step,
 
-        // An upload, the keys of a whole backup, and the member lists of
-        // many rooms. The last is listed, and steered apart from the others.
+        // An upload, the keys of a whole backup, a space that is left with
+        // its rooms, and the member lists of many rooms. The last is
+        // listed, and steered apart from the others.
         Command::SendAttachment { .. }
         | Command::EnableRecovery { .. }
         | Command::Recover { .. }
+        | Command::LeaveSpace { .. }
         | Command::SyncNetworkMembers { .. } => Pace::NotYet,
 
         // Read and written on this computer, and what begins or ends.
-        Command::OpenTimeline { .. }
-        | Command::CloseTimeline { .. }
+        Command::CloseTimeline { .. }
         | Command::PrepareAttachment { .. }
         | Command::DiscardAttachment { .. }
         | Command::PlayAttachment { .. }
@@ -147,6 +149,7 @@ const fn pace(command: &Command) -> Pace<'_> {
         | Command::Threads(_)
         | Command::Pins(_)
         // What the user opened or asked for.
+        | Command::OpenTimeline { .. }
         | Command::Paginate { .. }
         | Command::FetchSentEvent { .. }
         | Command::LookForKey { .. }
@@ -172,7 +175,6 @@ const fn pace(command: &Command) -> Pace<'_> {
         | Command::Join { .. }
         | Command::JoinChild { .. }
         | Command::Rejoin { .. }
-        | Command::LeaveSpace { .. }
         | Command::EditSpaceChild { .. }
         | Command::CreateRoom(_)
         | Command::ChangeMembership(_)
@@ -221,11 +223,12 @@ const fn moderation(command: &ModerationCommand) -> Pace<'_> {
         // A question waits for the first, and somebody for the others.
         ModerationCommand::Plan { .. }
         | ModerationCommand::Own { .. }
-        | ModerationCommand::ResendState { .. } => Pace::Awaited,
+        | ModerationCommand::ResendState { .. }
+        // Each asks the homeserver what the store lacks of a room.
+        | ModerationCommand::Follow { .. }
+        | ModerationCommand::FollowSeveral { .. } => Pace::Awaited,
         ModerationCommand::Person { .. }
         | ModerationCommand::Rights { .. }
-        | ModerationCommand::Follow { .. }
-        | ModerationCommand::FollowSeveral { .. }
         | ModerationCommand::Unfollow { .. } => Pace::Here,
     }
 }
