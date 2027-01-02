@@ -11765,6 +11765,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit gives a reaction one.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, clippy on the readers' branch after a merge, slip
+
+- **Check**: clippy of the workspace, in a cloud container.
+- **Change under test**: D1400 with the newest `origin/master` merged
+  in, which went without a conflict in the code.
+- **What failed**: a new view test named the field `others` of a
+  reaction, which master had renamed to `people`.
+- **Cause**: two features, one field; text that merges need not compile.
+- **Bug**: none in Kyubi.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, two tests of whole crates on a cloud thread's machine, environment
 
 - **Check**: all tests of `kyubi-settings` and of `kyubi-matrix`, one

@@ -150,7 +150,7 @@ fn the_readers_stand_on_the_last_line(cx: &mut TestAppContext) {
             count: 1,
             own: false,
             image: None,
-            others: Vec::new(),
+            people: Vec::new(),
         }];
         rows.push(reacted);
         rows
