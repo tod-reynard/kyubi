@@ -194,6 +194,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [189. Sharing a space's history ahead](#189-sharing-a-spaces-history-ahead)
   - [191. Letting go of old messages](#191-letting-go-of-old-messages)
   - [192. Which account keeps a shared room](#192-which-account-keeps-a-shared-room)
+  - [195. The settings outline](#195-the-settings-outline)
   - [197. The limits of received media](#197-the-limits-of-received-media)
   - [201. What the system says of looks](#201-what-the-system-says-of-looks)
   - [217. Device trust](#217-device-trust)
@@ -385,6 +386,7 @@ attempt, successful or not, is recorded in
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
 | 194 | When the window is frozen | `kyubi-core::freeze` | FZ-1 to FZ-5 | The window counts as frozen with the first tick at which it has been silent for five seconds, and a tick of more than two counts for nothing, so a computer's sleep adds nothing to it; a freeze is looked at after 5, 10, 20 and so on up to 640 seconds, eight times in all; over any run each freeze that began is over exactly once, unless it still lasts; a panic gets a report once for each place and five times a run at most ([D1160](architecture.md#decision-records)); specified, audited, frozen again and proved 2027-01-01 |
+| 195 | The settings outline | `kyubi-core::settings_outline` | OU-1 to OU-7 | In the settings editor's list of sections each area with a section listed has one heading, right before the first of them, folded or not; its sections are in the list, in their order, exactly where it is not folded or a search is on, and a section that is all of its area, as Labs, always and without a heading; the section in view is marked, or its area's heading where it is not in the list; one press turns one area's fold over and no other's, and the key for all folds every area listed, or unfolds them where none is open ([D1192](architecture.md#decision-records)); specified and frozen 2027-01-01, not proved |
 | 197 | The limits of received media | `kyubi-core::media_limits` | BL-1 to BL-7 | The six numbers of `messages.media_limits.*` become limits in bytes and milliseconds: each is held to its range first, whatever a file of settings says; what loads by itself is never over what loads on a click, nor a text's preview over what the viewer shows; a larger number lowers no limit; no limit is over what may be handed to a decoding process; and without settings they are 8 MiB, 64 MiB, 1 MiB, two seconds, 256 KiB and 4 MiB, which is what the components had before ([D1202](architecture.md#decision-records)); specified and proved 2027-01-01 |
 | 201 | What the system says of looks | `kyubi-core::system_looks` | OW-1 to OW-9 | A setting that follows the system holds exactly where the system says yes, and one that is on or off decides alone; less transparency that was asked for in Kyubi is not got round by an effect of the user's own, and nor by a picture, and refused it is as if the system allowed it; the zoom times the system's text size stays from 50 to 300 percent; the first font of a list that is installed is taken; of a theme's `[platform.*]` tables exactly those for this desktop count, the narrower one first; a colour of the system's is taken as it is, only where there is one, the setting allows it and it fits high contrast, and else the theme's fallback; and a mix lies between its two colours ([D1220, D1221](architecture.md#decision-records)); specified and proved 2027-01-01 |
 | 205 | A room's number | `kyubi-core::inbox::number` | HN-1 to HN-4 | What an account has heard in a room and not read is counted once each, outside of threads and in them, as a mention, another loud message or an ordinary one; a room's number is what its account counts at the level, never less than what was heard there, with the replies in threads and the messages that only a rule of the user's own names on top; so a room with an unread message in the inbox has a number, and a muted one has none; and one message more or less heard changes it by one at most, the right way ([D1240](architecture.md#decision-records)); specified and proved 2027-01-01, not audited |
@@ -725,6 +727,7 @@ existing one:
 | Which characters of an identifier the window draws escaped, and how an escape reads | [48. Identifier escapes](#48-identifier-escapes) | [D123, D124, D130](architecture.md#decision-records) |
 | Which grapheme clusters of a text are drawn as emoji, which face each takes from `appearance.emoji` and the platform, and the runs they are drawn in | [50. Emoji presentation](#50-emoji-presentation) | [D133](architecture.md#decision-records) |
 | Which settings the settings editor lists under a query, and which scope file a setting the edited one may not hold is set in | [55. Settings search](#55-settings-search) | [D150](architecture.md#decision-records) |
+| Which headings and sections the settings editor's list of sections has, which of them is marked, and what folding one area or all of them changes | [195. The settings outline](#195-the-settings-outline) | [D1192](architecture.md#decision-records), [D661](architecture.md#decision-records) |
 | In which order the log viewer's table draws its rows under a sort, and the sort a press on a header, a reversal or a step to the next column gives | [58. The log table's order](#58-the-log-tables-order) | [D155](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#logviewer) |
 | Which rows of the log viewer's table are chosen after a click, a key or a new listing, and from where a range is drawn | [59. The log table's selection](#59-the-log-tables-selection) | [D157](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#logviewer) |
 | Which things of a list are ticked after a click, a key or a new listing, and which of them an act takes; to which of several messages a reaction is added | [174. Ticks](#174-ticks) | [D1010, D1011](architecture.md#decision-records) |
@@ -57935,6 +57938,102 @@ asks anew. The panic hook asks `panic_is_written`.
 window, and that the stack is the right one. The tests of `reports.rs`
 and of `kyubi-platform`'s `stack.rs` block a thread and look.
 
+### 195. The settings outline
+
+**Purpose.** At the left of the settings stands a list of their
+sections, each group under the heading of its area, and an area folds
+([D1192](architecture.md#decision-records)). Which entries the list has,
+which one is marked ([D661](architecture.md#decision-records)) and what
+a fold changes are choices over plain data, so under D15 the core makes
+them: `kyubi-core::settings_outline`.
+
+**Status.** Specified and frozen on 2027-01-01 (ledger entry "The
+settings outline"), audited (D89) and revised the same day. Not proved
+yet.
+
+*Sketch (as frozen; the clauses are in the module):*
+
+```rust
+pub struct ListedSection { pub area: usize, pub alone: bool }
+pub enum OutlineEntry { Area { area: usize, open: bool }, Section { at: usize } }
+pub struct Outline { pub entries: Vec<OutlineEntry>, pub marked: Option<usize> }
+pub fn outline(sections: &Vec<ListedSection>, folded: &Vec<usize>, searching: bool,
+    here: Option<usize>) -> Outline;
+pub fn fold_toggled(folded: &Vec<usize>, area: usize, searching: bool) -> Vec<usize>;
+pub fn all_toggled(sections: &Vec<ListedSection>, folded: &Vec<usize>, searching: bool)
+    -> Vec<usize>;
+```
+
+**What the shell supplies** (`kyubi-ui`'s `settings_editor`):
+
+- `sections`: those with a setting under the query, sorted by area in
+  the order of `areas.rs`, and within an area by section, each with the
+  rank of its area. So the sections of an area are adjacent, and each
+  stands under its own heading. The core does not ask for it: the
+  readings say what happens otherwise. A test of the shell is to hold
+  the order;
+- `alone`: set for the one entry of an area that has no sections at all,
+  as Labs. An area with a single section, as Advanced with its "Logs",
+  is not meant, and has a heading;
+- `folded`: the areas that are folded, as the last toggle gave them.
+  Only which areas it has counts, not their order or how often;
+- `searching`: whether a search is on, the same for the list and for the
+  two toggles;
+- `here`: the place of the section in view among `sections`.
+
+**Properties.**
+
+- OU-1. Headings. An area with a section listed that is not alone has
+  exactly one heading, right before the first such section, or where
+  that would stand when folded. No other area has one. Second
+  statements: the literal clauses on the headings (which there are, no
+  two of one area, what stands before and after one, which of two comes
+  first), and `lemma_ou1_lists_in_values`.
+- OU-2. What is in the list. A section is, exactly when it is alone, its
+  area is not folded, or a search is on. A heading says `open` exactly
+  when its area is not folded or a search is on. Second statements: the
+  literal clauses, `lemma_ou1_lists_in_values`, and
+  `lemma_ou2_a_search_reads_no_folds`.
+- OU-3. Order. The sections in the list keep the order they were given
+  in, and none is there twice. Second statement: the literal clause on
+  rising places.
+- OU-4. The mark. It is on the section in view where that is in the
+  list, and else on the heading of its area. None is marked exactly when
+  `here` is none or past the end. Second statement: the last two
+  clauses, which go by what the list has and not by the folds.
+- OU-5. One area. `fold_toggled` folds the area if it was open, unfolds
+  it if it was folded, and leaves every other as it was; twice is as
+  never. While a search is on it changes no fold, so that the folds are
+  as they were once it ends. Second statements: the literal clauses and
+  `lemma_ou5_twice_is_never`.
+- OU-6. All areas. `all_toggled` folds every area that has a heading
+  where one of them is open, and unfolds them all where none is. Any
+  other area stays as it was, one without sections too. While a search
+  is on it changes no fold. Second statement: the four literal clauses,
+  one for each case.
+- OU-7. Totality. No function has a precondition and none panics.
+
+*Determinacy.* The literal clauses alone leave one list of entries and
+one mark. The answers of the toggles are fixed as sets; as lists they
+only name no area twice where `folded` names none twice. Stubs that list
+nothing or unfold everything fail.
+
+**Readings chosen**, where the design is silent:
+
+- Sections of one area that are not adjacent: the heading stands only
+  before the first of them, and a later one stands where it was given,
+  under another area's heading. So no area has two headings that fold
+  together. The shell sorts the sections, so it does not come to this.
+- An area with sections both alone and not has a heading for the latter.
+  An alone one of it is always in the list, also before the heading.
+  `areas.rs` has no such area.
+- A fold of an area without sections is kept and shows nowhere.
+- "Every area" of the key for all is every one that has a heading in the
+  list. Where there is none, nothing changes.
+
+**Not proved.** What the shell supplies, and that it draws the list it
+gets and keeps the folds.
+
 ### 197. The limits of received media
 
 **Purpose.** How large a received picture, drawing or text file may be
@@ -59687,6 +59786,7 @@ island lands.
 | The poll form | `kyubi-ui` | Not built: `kyubi-core::poll::form` is specified and proved (2026-12-26). An open item of [TODO.md](../TODO.md) ("The property test of the poll form"), by neither Verus role ([D77](architecture.md#decision-records)), from D1050 and the prose of PO-1 to PO-9 without reading the module's specification functions: random runs of all the calls against a plain list of texts, up to and past 20 rows |
 | The profile network map | `kyubi-matrix`, `kyubi-ui` | Built 2026-12-29 (`crates/kyubi-matrix/tests/network_map_properties.rs` for NM-1 to NM-13, `crates/kyubi-matrix/tests/network_map.rs` for zero-HTTP local collection against `MatrixMockServer`, `crates/kyubi-ui/src/workspace/view_tests/network_map.rs` for view actions and D11 multi-account chooser, and `#[cfg(kani)]` harnesses in `crates/kyubi-ui/src/workspace/network_map/sim.rs` for finite Bezier evaluation and camera clamping). Written by the shell's implementer from D1070, `plans/network-map.md` and the prose of NM-1 to NM-13 (not independent of the session that drove the feature; an independent D77/D84 mutation pass remains open): random multi-account profiles with inactive-account noise, own-account `PersonObs`, SR-6 space-parent/child graphs with 2-cycles, 3-cycles and self-loops, shared rooms, single-account filters, two-stage people caps, monotone integer scores across edge ceilings, multi-account open decisions, canonical hulls, keyboard wrap-around steps, and exhaustive toolbar mode cycles |
 | The numbers of the map's controls | `kyubi-ui` | Partial, built 2027-01-01 (`crates/kyubi-ui/src/workspace/view_tests/network_map_controls.rs`), by the author of the specification: each of typing, dragging, pressing and holding, with the mouse and with the keys, against numbers written out from D1293. Not built: one by neither Verus role ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md) |
+| The settings outline | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the settings outline"), by neither Verus role ([D77](architecture.md#decision-records)), from D1192, D661 and the prose of OU-1 to OU-6 without reading the specification functions: every list of up to four sections over three areas, alone and not, under every set of folds, searching and not, with every section in view and none, against a list put together with the standard library; each fold turned over on its own and all at once, against a `BTreeSet` |
 | One run at a time | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of one run at a time"), by neither Verus role ([D77](architecture.md#decision-records)), from D1274 and the prose of RU-1 to RU-6 without reading the specification functions: random runs of changes, wishes, pauses and ends against a model that keeps the time of each change and of each start |
 | Several rooms at once | `kyubi-ui` for the page and the list, `kyubi-matrix` for the requests | Not built: an open item of [TODO.md](../TODO.md) ("The property test of several rooms at once"), by neither Verus role ([D77](architecture.md#decision-records)), from D1020, D1021, the plan and the prose of MR-1 to MR-15 and not from the specification functions: random pages of up to six rooms, spaces among them, and every kind of setting, with few values, some not read, some unknown and some fields missing, against a model with the standard library's maps, for the agreement, the groups, the list, its order and both counts; the design's picture, with "Make 7 changes in 4 rooms", and "7 changes in 3 rooms and 1 space" where one is a space; spaces whose facts hold a value for what only rooms have; the changes of a room run to their end against a room the test keeps itself, whose values and spaces somebody else changes at random between the requests: after every reading what is done, what goes and what stops the room, each room left alone whole, no line lost or told twice, power levels in one request after everything else, and requests that are tried again; both rules for the members of its spaces in rooms in one, in none, and in others by the time of the request, with the old rule still and with the new one already; each pair of a change and a permit that differ in the room, the setting or the value alone, and permits for power levels with one entry too few, too many or out of place, and with another old level, the default level without an entry among them, after each of which the room's changes are all there still; two permissions of one room that open something to everyone only together, with the warning gone once either is left out and back once it is ticked again; and the actor against the mock homeserver: a value changed between the list and the first request sends nothing to that room, one changed between two requests stops the later ones and keeps the first, a power lost meanwhile, a room left meanwhile and a line left out each send nothing, an encryption state that is not known is not "off", the rooms a new join rule names are those that were shown, and the rest is sent |
 | A message on one line (OL-1 to OL-8) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a message on one line"), by neither Verus role and by somebody who has not read `rich_line`'s specification functions ([D77](architecture.md#decision-records)), from D696 and the prose of OL-1 to OL-8: random trees of every kind of element, spoilers in and around everything, through the real parser and `sanitize`, against a reference that walks the tree and not the tokens, hands each child what is around it and knows no stack; every text inside a spoiler element covered; `details` with no, one and several `summary`s, as children and further in; mentions side by side and with elements in them; messages with nothing to draw and with nothing left, told apart; code blocks with line feeds and `br`s in every place; and texts of characters of one to four bytes around 512 bytes, and parts around 128 |

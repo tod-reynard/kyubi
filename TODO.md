@@ -1086,6 +1086,18 @@ What M6 built is under Done. What is left of the rules in
       ([D77](docs/architecture.md#decision-records)). Done when it fails
       on the frozen spec's stub bodies and passes on the proved ones.
 
+- [ ] The property test of the settings outline (OU-1 to OU-6, component
+      195;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      in `kyubi-ui`, by neither Verus role and by somebody who has not
+      read the specification functions of `kyubi-core::settings_outline`
+      (D77), written from
+      [D1192, D661](docs/architecture.md#decision-records) and the prose
+      of section 195: every list of up to four sections over three
+      areas, with every set of folds, against the standard library. Done
+      when it fails on the frozen spec's stub bodies and passes on the
+      proved ones.
+
 - [ ] The property test of the poll form (PO-1 to PO-9, component 181;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       in `kyubi-ui`, by neither Verus role and by somebody who has not
