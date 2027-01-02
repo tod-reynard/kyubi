@@ -72981,12 +72981,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Unsupported features met**: none.
 - **Trusted assumptions added**: none.
 - **Spec review**: the `verus-auditor`, a subagent, on 2027-01-01, on
-  `bd48bc3fc`. Its findings reached the specifier through the agent that
-  ran it, without the auditor's model. (1) The answer did not say why
-  the takes ended. Answer: `stop`. (2) In a ring, the order of what the
-  themes extend depended on 8 modulo the ring's length. Answer: a theme
-  is asked once, and `lemma_tx7_a_ring_of_any_length`. D1210 was changed
-  for both. (3) Section 199 told the caller to move no row, but
+  `bd48bc3fc`, with `claude-fable-5-2` at `high`. Its findings reached
+  the specifier through the agent that ran it. (1) The answer did not
+  say why the takes ended. Answer: `stop`. (2) In a ring, the order of
+  what the themes extend depended on 8 modulo the ring's length. Answer:
+  a theme is asked once, and `lemma_tx7_a_ring_of_any_length`. D1210 was
+  changed for both. (3) Section 199 told the caller to move no row, but
   `Library::colours` moves Kyubi's own. Answer: the section says what
   the caller does and where that differs from D885 and TV-4, which have
   Kyubi's theme count where it stands; the code is the shell's to
@@ -73003,6 +73003,94 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: the body and the lemmas, the prover's; and what
   section 199 lists under "Not proved".
 - **Notes**: none.
+
+### 2027-01-01, Parts a theme takes from others, verified
+
+- **Component and properties**:
+  [199. Parts a theme takes from others](verification.md#199-parts-a-theme-takes-from-others),
+  in `kyubi-core::theme_parts`, against the specification frozen in
+  `fae64eca`. Attempted and proved: TX-1 to TX-8, with the eight lemmas
+  in values. Not proved: none. No public signature, specification
+  function, `ensures` or lemma statement of the frozen text changed, and
+  none of component 156.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6` at a reasoning-effort setting of 8,
+    as in the two entries before. Audit: `claude-fable-5-2` at `high`.
+  - Code and proof: `claude-opus-5-6`, as the verus-prover, a subagent
+    (Claude Code harness, in a cloud container), at a reasoning-effort
+    setting of 8. No switch of model; no escalation to the specifier.
+
+- **Size**: `theme_parts.rs` has 1,790 lines without blank and comment
+  lines, counted by a script: 108 of exec bodies, 62 of invariants and
+  proof steps in them, 108 of signatures and contracts of exec
+  functions, 319 of specification functions, 681 of the lemmas'
+  statements, 468 of their proofs, and 44 of types, imports and
+  attributes. New are seven private exec functions, five private
+  specification functions and 22 private lemmas. `theme_lookup.rs`
+  gained one exec function and five lemmas, and three of its private
+  items became `pub(crate)`.
+
+- **Effort**: one session, with Verus in the cloud container and not on
+  CI, as the task asked. The runs until the proof went through were of a
+  crate root of three modules outside the repository, 4 to 19 seconds
+  each: the new module, the part of `theme_lookup` on chains, and
+  `same_text`. By cause:
+  1. The code and the invariants, with the lemmas in values still empty:
+     five functions failed. `follow` lacked two facts that its opaque
+     invariant hides (no end so far, and how many ids were asked); that
+     the order of an empty list is empty was not said; and two lemmas
+     could not see what the closed `spec_of_chain` is.
+  2. 82 verified, 5 errors: the same two lemmas and `follow`, for which
+     `theme_lookup` got a lemma; the lemma of ten in a line lacked its
+     lists written out; and the one of two that take from each other ran
+     out of its rlimit, and got a lemma on a ring of two.
+  3. 89 verified, 0 errors.
+
+  A scripted trim pass took out 79 of 237 assertions and lemma calls. It
+  went by one seed only: with two of six others `lemma_what_is_laid_out`
+  then ran out of its rlimit. That lemma and the two on lines and rings
+  have all their hints back, and the text verified with eight seeds, the
+  largest proof at 9.7 of 30 million rlimit units
+  (`lemma_the_ring_from`). In the crate the two modules gave 134
+  verified, 0 errors, in 4 min 44 s. Clippy asked for one change of
+  form. The gate, `cargo verus verify -p kyubi-core` with
+  `--no-cheating`: 14,797 verified, 0 errors, in 19 min 40 s with two
+  threads. Clippy with warnings denied, rustdoc, `verusfmt --check` and
+  the API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. Every failed run lacked a
+  hint.
+
+- **Second statements**: as in the two entries before; all are proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: none yet; the open item of [TODO.md](../TODO.md)
+  ("The property test of the parts a theme takes from others"), for
+  neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry before. The proof found nothing to
+  change. What the audit had changed was not audited again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 199 lists under "Not proved".
+
+- **Notes**: the order is built beside the takes, in through each and
+  out again, as `spec_laid_out` says it; one invariant of the loop gives
+  that statement and `spec_part_order` both.
 
 ### 2026-12-23, Background tasks, not verified
 
