@@ -670,11 +670,13 @@ proptest! {
             .filter(|e| e.member_kind == NodeKind::Person)
             .map(|e| ((e.member, e.room), e.msgs_in_window))
             .collect();
-        // Everybody else whom an active account sees in an emitted room.
+        // Everybody else whom an active account that is shown sees in an
+        // emitted room.
         let seen_people: BTreeSet<u64> = people
             .iter()
             .filter(|po| {
-                acct_rooms.contains(&(po.account, po.room))
+                account_filter.is_none_or(|only| only == po.account)
+                    && acct_rooms.contains(&(po.account, po.room))
                     && emitted_rooms_set.contains(&po.room)
                     && !own_users.contains(&po.person)
             })
