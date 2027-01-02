@@ -12,7 +12,7 @@
 //!
 //! The store is made before the client, and the client holds it. So the
 //! settings are asked through a route that a task of the account serves
-//! ([`BackupRooms::serve`]) for as long as it runs. Without it nothing is
+//! (`BackupRooms::serve`) for as long as it runs. Without it nothing is
 //! uploaded.
 
 use std::collections::HashMap;

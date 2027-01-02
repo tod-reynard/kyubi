@@ -13798,3 +13798,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: this entry's commit leaves macOS out of those runs.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, clippy and the documentation on the key backup, slip
+
+- **Check**: `just check` and `cargo doc`, before the landing was asked
+  for.
+- **Change under test**: rooms left out of the key backup (D1421).
+- **What failed**: two lints in `backup_rooms_tests.rs`, a borrow that
+  isn't needed and a `use` after statements, and one in
+  `verification_tests.rs`, a clone by another name; the same file didn't
+  compile with the field that master had added to its account; and the
+  documentation of `backup_rooms` linked a private function.
+- **Cause**: while the code was repaired, only its tests and `just lint`
+  had run.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6.

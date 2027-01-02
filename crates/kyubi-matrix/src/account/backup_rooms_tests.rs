@@ -334,7 +334,7 @@ fn room(client: &Client, id: &str, own: bool, more: &[(&str, &str)]) -> JoinedRo
     let mut events = vec![state(me, "m.room.create", "", &create)];
     events.extend(own.then(|| state(me, "m.room.member", me, &json!({ "membership": "join" }))));
     events.extend(more.iter().map(|(kind, key)| state(me, kind, key, &via)));
-    JoinedRoomBuilder::new(&RoomId::parse(id).expect("a room ID")).add_state_bulk(events)
+    JoinedRoomBuilder::new(RoomId::parse(id).expect("a room ID")).add_state_bulk(events)
 }
 
 /// Settings by which the backup takes every room but those that name [`SPACE`]
@@ -376,6 +376,7 @@ fn all_but_the_space() -> RoomSettingsLookups {
 /// may be in the space that leaves it out.
 #[tokio::test]
 async fn a_room_goes_only_once_it_and_its_spaces_are_known() {
+    use Answer::{Goes, Stays, Unread};
     let server = MatrixMockServer::new().await;
     let client = server.client_builder().build().await;
     for (id, own, more) in [
@@ -414,7 +415,6 @@ async fn a_room_goes_only_once_it_and_its_spaces_are_known() {
             .collect();
         rooms.each_ref().map(|room| said.get(room).copied())
     };
-    use Answer::{Goes, Stays, Unread};
     assert_eq!(
         said(true).await,
         [Goes, Stays, Stays, Unread, Goes, Goes, Unread, Goes].map(Some)

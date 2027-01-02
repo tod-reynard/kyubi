@@ -845,6 +845,7 @@ fn keys_go_to_a_file_and_come_from_one(cx: &mut TestAppContext) {
         seen: Arc::clone(&sent),
         asked: Arc::default(),
         alone: false,
+        agreed: Arc::default(),
     });
     let (workspace, cx) = workspace(cx, handle);
     cx.dispatch_action(verification::Open::default());
@@ -920,7 +921,7 @@ fn keys_go_to_a_file_and_come_from_one(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(panel(&workspace, cx).key_file, Some("export_room"));
     let tree = cx.update(|window, _| window.debug_a11y_tree_json().expect("a tree"));
-    let name = workspace.read_with(cx, |ws, _| ws.accounts[0].room_name(RoomKey(1)).to_string());
+    let name = workspace.read_with(cx, |ws, _| ws.accounts[0].room_name(RoomKey(1)).clone());
     assert!(tree.contains(&format!("Export the message keys of {name}")));
     type_passphrases(&workspace, cx, &[KEY, KEY]);
     press(cx, ".submit_key_file");
