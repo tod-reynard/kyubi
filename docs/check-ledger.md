@@ -12452,6 +12452,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: both mended.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, the bar's field at the largest zoom on Windows, test defect
+
+- **Check**:
+  `zoom_tests::the_bars_field_keeps_its_room_at_the_largest_zoom` on
+  Windows, `on-ci.yml`, run 53235970290.
+- **Change under test**: the looks of D1223 to D1225, which do not reach
+  it.
+- **What failed**: the field was 810 px wide, where 630 was expected.
+- **Cause**: since every dock has its button (D1211) the right end of
+  the bar takes more room. Beside the window's own buttons on Windows
+  the field could no longer be centred in the test's window. No test of
+  the workspace was built on Windows when that landed.
+- **Bug**: none.
+- **Follow-up**: the window is as wide as it takes, and the field may be
+  wider than its least.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, packages tried with a newer commit's trials, wrong check
 
 - **Check**: `try-linux` and `try-windows` of `packages.yml`,

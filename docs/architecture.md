@@ -21748,7 +21748,7 @@ keeps what D1001 says of readability.
 - **No colour is see-through** (**proposed**), unlike in the plan. How
   much shows through is said for each part of the window (D1008), and
   that is what keeps text readable. A faint line is a `mix`.
-- **`appearance.system_colours`** is the user's: `theme` takes them
+- **`appearance.colours.system`** is the user's: `theme` takes them
   where the theme asks, `accent` also gives every theme the system's
   accent colour, and `off` takes none.
 - **The colours of a Windows contrast theme are taken as they are.** The
@@ -21769,6 +21769,45 @@ Reason: the accent was one switch for one colour. A contrast theme has
 eight, and a desktop such as KDE a whole scheme, and they differ between
 light, dark and high contrast, which a theme's tables already tell
 apart.
+
+### D1222. A window's material goes by its maker's name (accepted; the choices listed as proposed are proposed)
+
+Also of the second phase of
+[the plan for native looks](plans/native-platform-looks.md). It
+supersedes the names in D884 and D1001, and what D1000 says of `glass`,
+and keeps the rest of them.
+
+- **`appearance.window.effect` is `solid`, `mica`, `mica-alt`,
+  `acrylic`, `vibrancy`, `liquid-glass`, `blur` or `clear`.**
+  `wallpaper` is now `mica`, and `glass` is `liquid-glass`. Kyubi has
+  had no release, so the old names are not read any more: a file that
+  has one says so and is solid.
+
+- **Each is drawn as the nearest thing the system has**:
+
+  | Asked for | Windows 11 | macOS, KDE, newer GNOME on Wayland | Without any blur |
+  |---|---|---|---|
+  | `mica` | Mica | blur | solid |
+  | `mica-alt` | Mica Alt | blur | solid |
+  | `acrylic`, `blur` | Acrylic | blur | solid |
+  | `vibrancy`, `liquid-glass` | Mica | blur | solid |
+  | `clear` | clear | clear | clear where the desktop has a compositor |
+
+- **`vibrancy` is Mica on Windows, not Acrylic** (**proposed**). Both
+  belong behind a whole window, while Microsoft has Acrylic for menus
+  and other things that come and go.
+
+- **Liquid Glass is vibrancy for now.** GPUI can't ask macOS for it
+  (read in `gpui_platform_macos` 0.3.0 on 2027-01-01).
+
+- **The settings say what is drawn instead**, and why: a picture behind
+  the window, high contrast, transparency that is off in the system or
+  in Kyubi, or a system that can't draw it. They also say where Windows
+  itself puts one colour in the place of Mica or Acrylic.
+
+Reason: a theme's author knows the materials by these names, and a theme
+that is made after Windows or macOS has to be able to say which it
+means.
 
 ### D1009. Matrix IDs follow the code font (accepted)
 
