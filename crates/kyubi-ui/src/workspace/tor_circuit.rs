@@ -24,6 +24,7 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
     Window, div,
 };
+use kyubi_core::account_state::AccountState;
 use kyubi_core::tor_circuit::{self, Answer, Said, StopKind};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::tor_service::Hop;
@@ -49,6 +50,9 @@ const UNSEEN: &str = "Kyubi cannot show the circuit: the Tor you run tells it on
 
 /// What it says while the account has no connection to draw.
 const NOT_CONNECTED: &str = "There is no Tor circuit, because the account is not connected.";
+
+/// What it says instead while Tor is not ready.
+const WAITS: &str = "The Tor circuit is shown here once Tor is ready.";
 
 /// What it says until the first answer.
 const ASKING: &str = "Asking Kyubi's Tor which circuit is in use…";
@@ -492,7 +496,14 @@ impl Workspace {
         let words = match self.circuits_said(index, cx) {
             Said::Nothing => return None,
             Said::Unseen => UNSEEN,
-            Said::NotConnected => NOT_CONNECTED,
+            Said::NotConnected => {
+                let model = self.accounts.get(index);
+                if model.is_some_and(|model| model.state == AccountState::WaitingForTor) {
+                    WAITS
+                } else {
+                    NOT_CONNECTED
+                }
+            }
             Said::Asking if self.rests.is_active() => ASKING,
             Said::Asking => BEHIND,
             Said::NoneInUse => NONE_IN_USE,
@@ -680,8 +691,13 @@ impl Workspace {
                     .flex_wrap()
                     .items_center()
                     .gap_x(scaled(8.))
-                    .child(div().child(name))
-                    .children(beside.map(|beside| div().text_color(t.text_muted).child(beside)))
+                    .child(div().min_w(scaled(76.)).child(name))
+                    .children(beside.map(|beside| {
+                        div()
+                            .when(relay.is_some(), |d| d.min_w(scaled(84.)))
+                            .text_color(t.text_muted)
+                            .child(beside)
+                    }))
                     .children(chip),
             )
             .into_any_element()
