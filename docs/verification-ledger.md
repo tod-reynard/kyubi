@@ -93334,7 +93334,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none.
 
-- **Spec review**: not audited yet.
+- **Spec review**: read by the verus-auditor (`claude-opus-5-6`, a
+  subagent) on 2027-01-02, which found nothing to change.
 
 - **Upgrade breakage**: none yet.
 
@@ -93623,6 +93624,277 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   "Not proved".
 - **Notes**: `Debug` of the new types, which goes into `fmt` (D30), is
   not written.
+
+### 2027-01-01, Notification levels (which number looks like a mention's), verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-15, new, for D1245. NL-4, NL-5 and NL-8 pass on the new field of a
+  room's marks, and so do TH-6 and HN-2; the inbox
+  ([110](verification.md#110-the-inbox)) has `direct_waits`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies, proofs and shell by
+  `claude-opus-5-6` in Claude Code, a cloud thread, one session.
+
+- **Size**: about 110 changed lines.
+
+- **Effort**: two runs. `room_number` failed in the first: what nothing
+  heard gives is stated as `level_marks`'s closed answer, and that did
+  not say how its number looks. It does now.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses of `direct_marks`,
+  `total_marks` and `direct_waits`; the values of NL-15, where a direct
+  chat and another room are summed.
+
+- **Mutants**: none run.
+
+- **Second check**: `a_direct_chat_s_number_looks_like_a_mention` in
+  `kyubi-ui`, by the same author.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the change was read by the verus-auditor
+  (`claude-opus-5-6`, a subagent) on 2027-01-02, which found nothing to
+  change. It read neither the rest of `levels.rs` nor the callers.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: which colour the shell draws for it.
+
+- **Notes**: none.
+
+### 2027-01-02, The inbox (messages not loaded, and the Removals tab), verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox). For D1244: IB-6, IB-7
+  and IB-10 changed, IB-42 to IB-44 new. For D1247: IB-11, IB-23, IB-25
+  and IB-31 changed, IB-45 new.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies, proofs and shell by
+  `claude-opus-5-6` in Claude Code, a cloud thread, one session.
+
+- **Size**: about 600 changed lines, two new modules, `inbox::unloaded`
+  and `inbox::parts`.
+
+- **Effort**: runs of one module at a time, whose number was not kept.
+  The root module with its children, in the merged tree: 162 verified,
+  no errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: `lemma_ib42_the_number_is_both`, which goes by
+  way of the room's own number; the literal clauses of `not_loaded`,
+  `unchecked`, `notes_on` and `rooms_on`; the worked lists of
+  `inbox::cases`.
+
+- **Mutants**: none run.
+
+- **Second check**: the view tests of the inbox in `kyubi-ui`, which
+  state what each tab lists and counts, by the same author.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: read by the verus-auditor (`claude-opus-5-6`, a
+  subagent) on 2027-01-02, which found two gaps, both closed the same
+  day. IB-44 went by what is missing of any kind, so that under
+  `Mentions` a room that misses ordinary messages had neither a row nor
+  a part in the last line: it goes by the row now, and a clause says
+  that each room has one of the two. IB-42 left open how many mentions
+  are missing: a clause says it. Two mutants of IB-44, in the body alone
+  and in both, are rejected.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that an account's look tells each room's end once
+  (`account/look.rs`), which `looks.rs` tests.
+
+- **Notes**: none.
+
+### 2027-01-02, The inbox (a message read in one account and not in another), verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), IB-46, new.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: specification, body, proof and shell by
+  `claude-opus-5-6` in Claude Code, a cloud thread, one session.
+- **Size**: about 400 lines, a new module, `inbox::handed`.
+- **Effort**: one run of the module, which verified: 9 verified, no
+  errors.
+- **Exec bugs a failed proof exposed**: none. The property itself was
+  missing, which a walk of the running app showed (B1604).
+- **Second statements**: the literal clauses of `handed_on`, one a case;
+  `lemma_ib46_what_waits_is_unread`.
+- **Mutants**: five, each rejected: a mention not preferred, in the body
+  alone and in the body and the specification function together; an
+  entry that stands handed on, in each of the two alone; and a message
+  that takes another time.
+- **Second check**: `what_another_account_has_not_read_stays_listed` in
+  `kyubi-ui`, by the same author.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: read by the verus-auditor (`claude-opus-5-6`, a
+  subagent) on 2027-01-02, which found that the rule knew no mute: an
+  entry went under a muted account, which has nothing in the inbox,
+  though another counted it (B1605). It goes by what the inbox shows now
+  (`spec_shown`): 11 verified, no errors, and two mutants without the
+  mute, in the body alone and in both, are rejected.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: that the shell gives it what all accounts heard.
+- **Notes**: none.
+
+### 2027-01-02, Notification levels (another client's level, and the default), verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-1 changed and NL-16 new, for D1444.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: specification, body, proof and shell by
+  `claude-opus-5-6` in Claude Code, a cloud thread, one session.
+- **Size**: one field, one function and one lemma, about 110 lines.
+- **Effort**: three runs of the module, each of which verified: 37
+  verified, no errors; and 3 of `levels::sign`, whose lemma names the
+  new field.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: the literal clauses of `unset` and
+  `room_level`; `lemma_nl16_a_choice_brings_what_it_says`.
+- **Mutants**: four. Rejected: a default that keeps the other client's
+  level where it is followed, in the body alone, or always, in both; and
+  a level that applies though it isn't followed. Survived at first, and
+  rejected since a clause says it: nothing kept of the choice in a muted
+  account, in both, by which the other client's level would have come
+  back with the end of the mute.
+- **Second check**: `another_apps_level_is_not_the_default` and
+  `the_default_is_named_under_a_level_of_its_own` in `kyubi-ui`, and
+  `the_watch_reports_the_levels_as_they_change` in `kyubi-matrix`, by
+  the same author.
+- **Human help**: the owner's remark behind D1444.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not audited yet.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: that the shell reads the push rule and the
+  settings right.
+- **Notes**: none.
+
+### 2027-01-02, Notifications of invitations, verified
+
+- **Component and properties**:
+  [206. Notifications of invitations](verification.md#206-notifications-of-invitations),
+  IN-1 to IN-3, all new, for D1248.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies, proofs and shell by
+  `claude-opus-5-6` in Claude Code, a cloud thread, one session.
+
+- **Size**: one module, `kyubi-core::invite_notice`.
+
+- **Effort**: runs of the one module, whose number was not kept; 10
+  verified, no errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 206 lists them.
+
+- **Mutants**: none run.
+
+- **Second check**: the view tests `invited` in `kyubi-ui`, by the same
+  author.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: read by the verus-auditor (`claude-opus-5-6`, a
+  subagent) on 2027-01-02, which found nothing to change.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: whether the account knows who invites, which the
+  shell finds out.
+
+- **Notes**: none.
+
+### 2027-01-02, Reading a room (what another account has read), verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-17 to
+  RR-20, new, for D1249.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies, proofs and shell by
+  `claude-opus-5-6` in Claude Code, a cloud thread, one session.
+
+- **Size**: one module, `kyubi-core::read_together`, about 150 lines.
+
+- **Effort**: runs of the one module, whose number was not kept.
+  `follows` was stated anew once: it took the read-only gate apart from
+  the setting, and the shell has one answer from both. 7 verified, no
+  errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: `lemma_in_values`, and the literal clauses of
+  `caught_up`.
+
+- **Mutants**: none run.
+
+- **Second check**: `tests/read_together.rs` in `kyubi-matrix`, against
+  a plain model, by the same author.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: read by the verus-auditor (`claude-opus-5-6`, a
+  subagent) on 2027-01-02, which found two gaps, both closed the same
+  day. RR-19 said nothing of a room marked as unread, which only the
+  shell looked at: `follows` is told now, and two mutants that pass over
+  it are rejected. And what the shell gave as `counts` was what
+  matrix-sdk counts, so that a call that another account never got was
+  passed over (B1606).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that what the shell hands over is what was read.
+
+- **Notes**: none.
 
 ### 2027-01-01, The wish to choose a profile, verified
 

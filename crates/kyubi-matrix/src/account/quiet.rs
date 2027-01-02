@@ -32,7 +32,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kyubi_core::levels::everyone::RoomMentions;
-use kyubi_core::levels::{Level, RoomLevel, room_push, why_rule};
+use kyubi_core::levels::{Level, LevelFacts, RoomLevel, room_push, why_rule};
 use kyubi_core::notify::{NotifySettings, SharedEvent, thread_rules_apply};
 use kyubi_core::quiet::{
     KnownRule, Mute, PushRule, QuietHours, RoomPush, RuleFacts, RuleKind, mute_holds,
@@ -94,6 +94,14 @@ pub enum QuietCommand {
         /// Answered with the facts, or `None` where the account does not
         /// know the room.
         done: oneshot::Sender<Option<RoomNotifies>>,
+    },
+    /// What decides how much a room notifies, for its menu (D1444).
+    Level {
+        /// The room.
+        room: RoomKey,
+        /// Answered with the facts, or `None` where the account does not
+        /// know the room or could not read them.
+        done: oneshot::Sender<Option<LevelFacts>>,
     },
 }
 
@@ -451,6 +459,12 @@ impl Quiet {
             level,
             settings,
         })
+    }
+
+    /// What decides the level of a room now.
+    pub async fn level(&self, room: RoomKey) -> Option<LevelFacts> {
+        let room = self.client.get_room(&self.keys.room_id(room)?)?;
+        self.levels.facts(&room).await
     }
 
     /// Whether the account's master rule turns every notification off;

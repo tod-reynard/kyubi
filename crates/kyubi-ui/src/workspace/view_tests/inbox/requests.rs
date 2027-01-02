@@ -185,7 +185,7 @@ fn everybody_who_asks_is_listed_once(cx: &mut TestAppContext) {
     // The other tabs count them, and list none.
     act(cx, crate::notify::actions::NextTab);
     let snap = inbox(&workspace, cx);
-    assert_eq!((snap.tab, snap.requests), ("notifications", 3));
+    assert_eq!((snap.tab, snap.requests), ("removals", 3));
     assert!(snap.rows.is_empty());
     act(cx, crate::notify::actions::PrevTab);
     tell(&workspace, cx, 0, asking(2, &[], true));

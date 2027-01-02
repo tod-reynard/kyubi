@@ -76,8 +76,20 @@ pub(super) const fn room_mentions_name(counts: RoomMentions) -> &'static str {
     }
 }
 
-/// What the choice of no own level means where there is one now.
-pub(super) const UNSET: &str = "Follow the space, the account or the default.";
+/// What a level adds to what it means while another app set it for the room
+/// (D1444). The icon in the room list says the same.
+pub(super) const IN_ANOTHER_APP: &str = "Set for this room in another app.";
+
+/// What the choice of the default says: which level that is, and what becomes
+/// of the one that another app set.
+pub(super) fn default_says(default: Level, leaves: bool) -> String {
+    let label = level_label(default);
+    if leaves {
+        format!("{label}. Kyubi then leaves aside what another app set.")
+    } else {
+        label.to_owned()
+    }
+}
 
 /// A level as `notifications.messages.level` names it.
 pub(in crate::workspace) const fn level_name(level: Level) -> &'static str {
@@ -114,7 +126,7 @@ impl LevelArg {
     /// The level; none for the default.
     pub(super) const fn level(self) -> Option<Level> {
         match self {
-            Self::Default => None,
+            Self::Default | Self::OtherApp => None,
             Self::All => Some(Level::All),
             Self::Mentions => Some(Level::Mentions),
             Self::Quiet => Some(Level::Quiet),
@@ -141,6 +153,10 @@ pub(super) fn level(facts: &LevelFacts) -> Vec<String> {
                 "Another app set this room to: {level}. Kyubi follows that until you choose \
                  here."
             ),
+            LevelFrom::Direct | LevelFrom::Outer if facts.other.is_some() => {
+                let other = facts.other.map_or("", level_label);
+                format!("Another app set this room to: {other}. Here the default applies instead.")
+            }
             LevelFrom::Direct => {
                 "Nothing is set here, so your level for direct messages applies.".to_owned()
             }

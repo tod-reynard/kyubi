@@ -12629,6 +12629,101 @@ Backfilled on 2026-12-19 (issue 2).
   give the receipt that the homeserver would send.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, 22 notification tests had a store without the new setting, slip
+
+- **Check**: `kyubi-matrix`'s `notify::facts`, in a cloud thread's own
+  run.
+- **Change under test**: `notifications.messages.follow_other_apps`
+  (D1444).
+- **What failed**: every test in which something was to notify. The
+  tests' store answers from a table and panics for a key that it lacks.
+- **Cause**: the account asks for one more setting, and the table did
+  not have it. Two other stores of this kind answer every key.
+- **Bug**: none.
+- **Follow-up**: this entry's commit adds the key with its default.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, a job that Tasks did not run, caught
+
+- **Check**: `only_tasks_steers_a_job` in the inventory test, run by
+  another task on a shared landing's commit that held this branch.
+- **Change under test**: looking further back in the rooms the inbox
+  names (D1244), after the merge with `Workspace::run_job` (D1362).
+- **What failed**: `look_rooms.rs` made its own two halves to steer the
+  job and began the task itself.
+- **Cause**: both were right on their own branch. After the merge only
+  the tests that name the inbox were run here, not the inventory.
+- **Bug**: none that reached a build.
+- **Follow-up**: this entry's commit runs the look through `run_job`.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, clippy on a helper of the level dialog's test, slip
+
+- **Check**: clippy over the workspace with all targets, run by another
+  task on a shared landing's commit that held this branch.
+- **Change under test**: what a choice of the level dialog says it means
+  (D1444).
+- **What failed**: `option_option` on a helper of the tests, which told
+  a choice that isn't offered from one that says nothing.
+- **Cause**: the landing was filed after `cargo check` and the tests,
+  with clippy last run before this change.
+- **Bug**: none.
+- **Follow-up**: this entry's commit gives the helper one `Option`; no
+  test needed the difference.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, the palette offered what was then refused, caught
+
+- **Check**: `every_entry_does_something_from_the_navigator::part_2`, in
+  a cloud thread's own run.
+- **Change under test**: `notifications::SetLevel` with `other_app`
+  (D1444).
+- **What failed**: the palette listed "Notify in this room: as another
+  app set it" for every room, and in one where no other app set anything
+  it only led to a refusal.
+- **Cause**: the window doesn't know of a room whether another app set a
+  level for it; it asks the account when the dialog opens.
+- **Bug**: none that reached a build.
+- **Follow-up**: this entry's commit leaves the entry to the dialog,
+  which offers it only where there is something to follow.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, clippy refuses a list taken by value, slip
+
+- **Check**: `just clippy`, in a cloud thread's own run before the
+  landing.
+- **Change under test**: the entry that goes on to another account
+  (IB-46).
+- **What failed**: `needless_pass_by_value` on `handed_on`, which took
+  the list whole and only read it.
+- **Cause**: written like its neighbours, which change the list they are
+  given.
+- **Bug**: none.
+- **Follow-up**: this entry's commit borrows the list; the module was
+  verified again.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, five tests held what the inbox was before, slip
+
+- **Check**: view and integration tests of `kyubi-ui` and
+  `kyubi-matrix`, in the thread's own runs.
+- **Change under test**: steps 2 to 5 of the plan for the inbox (D1244,
+  D1247 to D1249).
+- **What failed**: `marking_messages_read_leaves_them` and
+  `everybody_who_asks_is_listed_once` counted and stepped over the tabs
+  of before; `what_can_be_gone_to_is_offered_by_name` looked for the
+  first tab's old title; `a_look_ends_once_the_user_reads_the_room`
+  expected no failed request, and there was one.
+  `a_mention_is_listed_under_the_account_it_mentions` expected a message
+  that one account has read to be gone, though the other has not read it
+  (B1604).
+- **Cause**: all but the fourth were not changed with the behaviour. The
+  fourth was right: a look that had nothing left to ask for was told as
+  failed to whoever waited for it.
+- **Bug**: none; none of it reached `master`.
+- **Follow-up**: this entry's commit mends the tests and the answer.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-01, `a_cold_store_answers_once_its_room_list_is_complete`, wrong check
 
 - **Check**: integration test of `kyubi-matrix`, in a cloud thread's own

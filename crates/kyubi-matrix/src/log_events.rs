@@ -577,6 +577,10 @@ pub const ACCOUNT_ROOM_MARKED_READ: &str = "account.room_marked_read";
 /// Marking a room read failed; `reason` is `request`, or `no_event` where
 /// the account holds no event of the room to name.
 pub const ACCOUNT_ROOM_MARK_FAILED: &str = "account.room_mark_failed";
+/// What another account of the profile has read could not be counted as read
+/// in this one (D1249); `reason` is `store` where it could not be kept here, or
+/// `request` where the homeserver was not told.
+pub const ACCOUNT_READ_TOGETHER_FAILED: &str = "account.read_together_failed";
 /// An avatar the UI asked for was loaded, held back or not loaded;
 /// `outcome` is `loaded`, `held`, `failed` or `refused` (bytes that are no
 /// image kyubi decodes).
@@ -1795,6 +1799,16 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_ROOM_MARK_FAILED,
+        level: "warn",
+        fields: &[
+            ("reason", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_READ_TOGETHER_FAILED,
         level: "warn",
         fields: &[
             ("reason", "string"),

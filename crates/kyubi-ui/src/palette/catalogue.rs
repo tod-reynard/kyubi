@@ -472,6 +472,18 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         INBOX,
         IN_INBOX,
+        "notifications::MarkReadAlone",
+        "Mark the selected room read for its account only",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::OpenAs",
+        "Open the selected message in another account",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
         "notifications::MarkAllRead",
         "Mark every room the inbox shows read",
     ),
@@ -498,6 +510,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_INBOX,
         "notifications::LookFurther",
         "Look for older unread messages of the selected room",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::CheckRooms",
+        "Look further back in the rooms not checked yet",
     ),
     one(
         INBOX,
@@ -3100,6 +3118,8 @@ fn set_level(offer: &Offer) -> Vec<Filled> {
     if !offer.mutable {
         return Vec::new();
     }
+    // Whether another app set a level for the room is the account's to say, so
+    // only the dialog offers to follow it.
     [
         (LevelArg::Default, "Notify in this room: the default"),
         (LevelArg::All, "Notify in this room: all messages"),
@@ -3175,9 +3195,10 @@ fn split_from_inbox(_: &Offer) -> Vec<Filled> {
 fn inbox_tabs(_: &Offer) -> Vec<Filled> {
     use crate::notify::actions::{SetTab, TabArg};
     [
-        (TabArg::Notifications, "Show the inbox's notifications"),
+        (TabArg::Messages, "Show the unread messages in the inbox"),
         (TabArg::Invites, "Show the invitations in the inbox"),
         (TabArg::Requests, "Show who asks to join, in the inbox"),
+        (TabArg::Removals, "Show removals and deletions in the inbox"),
     ]
     .into_iter()
     .map(|(tab, title)| filled(SetTab { tab }, title))

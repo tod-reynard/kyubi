@@ -77,7 +77,7 @@ impl Task {
     fn is_kept(&self) -> bool {
         // What is unread is still unread at the next start (D1082), and a
         // list that is not there can be asked for again (D1270).
-        !matches!(self.what, What::Read | What::Members)
+        !matches!(self.what, What::Read | What::Look | What::Members)
             && kept(self.what.kind(), self.steps.len(), self.phase())
     }
 
@@ -300,6 +300,7 @@ impl Workspace {
             | What::LookFor(_)
             | What::OnMessages { .. }
             | What::Read
+            | What::Look
             | What::Settings(_)
             | What::Several(_)
             | What::Broadcast { .. }

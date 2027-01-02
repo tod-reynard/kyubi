@@ -400,6 +400,7 @@ impl Kyubi {
                 | AccountEvent::RoomFacts { .. }
                 | AccountEvent::Notification(_)
                 | AccountEvent::ReadUpTo { .. }
+                | AccountEvent::ReadThere(_)
                 | AccountEvent::Deleted(_)
                 | AccountEvent::Arrived(_)
                 | AccountEvent::Activity(_)
@@ -440,6 +441,7 @@ impl Kyubi {
                 | AccountEvent::PutOut(_)
                 | AccountEvent::DeletedByOthers(_)
                 | AccountEvent::PutOutNotifies(_)
+                | AccountEvent::Invited(_)
                 | AccountEvent::NetworkPulse(_)
                 | AccountEvent::NetworkChanged
                 | AccountEvent::ServiceStatus { .. } => {}

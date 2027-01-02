@@ -467,6 +467,8 @@ pub mod inbox;
 
 pub mod invite;
 
+pub mod invite_notice;
+
 pub mod kept_read;
 
 pub mod key_pool;
@@ -572,6 +574,8 @@ pub mod reactions;
 pub mod readers;
 
 pub mod reading;
+
+pub mod read_together;
 
 pub mod received;
 

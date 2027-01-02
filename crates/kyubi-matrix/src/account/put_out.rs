@@ -61,10 +61,11 @@ use matrix_sdk_base::deserialized_responses::RawSyncOrStrippedState;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use tokio::sync::{Mutex, broadcast, mpsc};
+use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
 
 use super::actor::{self, AccountEvent};
 use super::encrypted_state::set_name;
+use super::invited;
 use super::levels::Levels;
 use super::membership::{shown, shown_name};
 use super::notify::{NotifyFacts, ProfileIds, not_after_now, now_ms, settings_of};
@@ -300,6 +301,10 @@ struct Session {
     list: ListState,
     /// Whether its first sync is through.
     settled: bool,
+    /// Whether an invitation that comes is a new one: the client knew of a
+    /// room before the session, or has the whole list since. The first syncs
+    /// of a new login bring every old invitation, some rooms at a time.
+    invites: bool,
     /// Whether the homeserver has to be asked which rooms the account is in:
     /// since a connection's first sync, until it answered.
     owed: bool,
@@ -386,10 +391,12 @@ impl PutOut {
 
     /// Follows the account's rooms until its sync ends. It is called before
     /// the sync starts, so that what the client's store has is what was
-    /// known before; the task it returns then runs beside the sync.
+    /// known before; the task it returns then runs beside the sync. `whole`
+    /// says that the client has every room of the list now.
     pub fn follow(
         self,
         states: impl Stream<Item = ListState> + Send + 'static,
+        whole: oneshot::Receiver<()>,
     ) -> impl Future<Output = ()> + Send + 'static {
         let mut updates = self.parts.client.subscribe_to_all_room_updates();
         let mut session = Session {
@@ -405,13 +412,16 @@ impl PutOut {
             started: now_ms(),
             list: ListState::Init,
             settled: false,
+            invites: false,
             owed: false,
             answered: false,
             asked: None,
             touched: HashSet::new(),
         };
+        session.invites = !session.known.is_empty();
         async move {
             let mut states = std::pin::pin!(states);
+            let mut whole = Some(whole);
             let (bring, mut found) = mpsc::unbounded_channel();
             let mut asking = None;
             if self.first {
@@ -432,6 +442,10 @@ impl PutOut {
                         }
                         Err(broadcast::error::RecvError::Closed) => break,
                     },
+                    said = async { whole.as_mut()?.await.ok() }, if whole.is_some() => {
+                        session.invites |= said.is_some();
+                        whole = None;
+                    }
                     Some(what) = found.recv() => self.found(&mut session, what).await,
                     () = async {
                         if let Some(asking) = asking.as_mut() {
@@ -512,6 +526,7 @@ impl PutOut {
         // The latest is heard last, to stand first.
         brought.sort_by_key(|(_, _, said)| said.as_ref().and_then(|said| said.origin_server_ts));
         let mut notifies = Vec::new();
+        let mut invited = Vec::new();
         for (room, state, said) in brought {
             let id = room.room_id();
             let now = actor::membership(state);
@@ -519,6 +534,9 @@ impl PutOut {
             let was = session.before(id, said.as_ref());
             if was == Some(now) {
                 continue;
+            }
+            if now == Membership::Invited && session.invites {
+                invited.push(room.clone());
             }
             let change = Change {
                 before: was,
@@ -540,6 +558,9 @@ impl PutOut {
         drop(stored);
         for room in notifies {
             self.notify(&room, &list).await;
+        }
+        for room in invited {
+            self.invited(&room).await;
         }
     }
 
@@ -939,6 +960,16 @@ impl PutOut {
         let _sent = parts.events.send(AccountEvent::PutOut(list));
     }
 
+    /// Tells the UI of a new invitation (D1248).
+    async fn invited(&self, room: &Room) {
+        let parts = &*self.parts;
+        let (client, lookups) = (&parts.client, parts.lookups.as_ref());
+        let names = (&parts.keys, parts.own_users.as_ref());
+        if let Some(read) = invited::read(client, parts.acct, lookups, names, room).await {
+            let _sent = parts.events.send(AccountEvent::Invited(Box::new(read)));
+        }
+    }
+
     /// Asks for a desktop notification of the room's entry, as for a
     /// mention, with the settings of the room. A room that is muted, for a
     /// while or by its level, gets none.
@@ -1112,6 +1143,7 @@ mod tests {
             started: Some(1_000),
             list: ListState::Init,
             settled: false,
+            invites: false,
             owed: false,
             answered: false,
             asked: None,

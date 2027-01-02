@@ -2736,6 +2736,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             waiting: inbox.waiting,
             invites: inbox.invites,
             requests: inbox.requests,
+            removals: inbox.removals,
             to_look: inbox.to_look,
             rows: inbox
                 .rows
