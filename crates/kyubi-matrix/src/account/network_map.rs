@@ -254,7 +254,6 @@ pub async fn collect_at(
         .filter(|room| room.state() == RoomState::Joined)
         .collect();
     joined.sort_by(|a, b| a.room_id().cmp(b.room_id()));
-    known.listen(client);
     known.keep_only(&joined);
 
     // Group per-room sender activity from the local index for fast lookup.

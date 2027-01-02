@@ -23032,11 +23032,10 @@ store, each unsealed and parsed.
 
 - **Read once, then only changes.** `account/network_map/known.rs` keeps
   the joined members of each room, as the profile's numbers, and each
-  person's name once. It is told of changed members by an event handler.
-  The SDK's own list of changes (`room_member_updates_sender`) names
-  single people only under `/v3/sync`, never under sliding sync (read in
-  `matrix-sdk-base` 0.20.1), so of that it uses only "all were fetched".
-  Where it can't tell, it reads the room again.
+  person's name once. The SDK says who changed
+  (`room_member_updates_sender`), which it does under sliding sync since
+  `matrix-sdk-base` 0.21, or that all were fetched. Where it can't tell,
+  the room is read again.
 - **Gone when the map closes**: `Command::LeaveNetworkMap`. Names of
   people are in memory for as long as somebody looks at them.
 - **A profile is enough for a name.** The reading takes the members'
