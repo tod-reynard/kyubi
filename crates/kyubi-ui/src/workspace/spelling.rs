@@ -812,12 +812,15 @@ impl Workspace {
     /// Says why no word is marked.
     fn no_misspelling(&mut self, composer: &Composer, checks: &Checks, cx: &mut Context<'_, Self>) {
         let usable = self.spelling.usable(&checks.dictionaries).count() > 0;
+        let settings = self.spelling_settings(composer.place(), cx);
         let said = if usable {
             "No misspelled words"
-        } else if self.spelling_settings(composer.place(), cx).enabled {
-            "Refused: there is no dictionary for the languages set here"
-        } else {
+        } else if !settings.enabled {
             "Refused: spell checking is off here"
+        } else if settings.languages.is_empty() {
+            "Refused: no spelling language is set, and there is no dictionary for your system's"
+        } else {
+            "Refused: there is no dictionary for the languages set here"
         };
         self.refuse(said, cx);
     }

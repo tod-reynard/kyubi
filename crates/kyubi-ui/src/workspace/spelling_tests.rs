@@ -464,6 +464,15 @@ fn the_rooms_settings_decide(cx: &mut TestAppContext) {
         },
     );
     assert!(entries(&workspace, cx).contains(&"no_dictionary"));
+    press(cx, "escape");
+    workspace.update(cx, |ws, _| ws.spelling.system.clear());
+    set(true, &[], cx);
+    press(cx, "f7");
+    let said = status(&workspace, cx).expect("it is said");
+    assert!(
+        said.starts_with("Refused: no spelling language is set"),
+        "{said}"
+    );
 }
 
 /// A thread's composer checks too, and another draft's words are forgotten
