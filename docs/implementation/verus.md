@@ -143,7 +143,8 @@ Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
 
-An account's line (component 229) is `task_line`'s.
+An account's line (component 229) is `task_line`'s. The rooms a space
+lists (component 248) are `space_list`'s.
 
 Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
 found (component 193) are `emoji_search`'s. Device trust (component 217)
@@ -399,6 +400,8 @@ From
   209).
 - **`TQ-`** is the prefix of an account's line (component 229, module
   `task_line`).
+- **`CH-`** is the prefix of the rooms a space lists (component 248,
+  module `space_list`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
   `reruns`).
 - **`OU-`** is the prefix of the settings outline (component 195, module

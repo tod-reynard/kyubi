@@ -92342,3 +92342,104 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the specifier's hint, an `assert` with an `exists`, did not
   carry the proof in either of the two forms above.
+
+### 2027-01-02, The rooms a space lists, not verified
+
+- **Component and properties**:
+  [248. The rooms a space lists](verification.md#248-the-rooms-a-space-lists),
+  a new component, CH-1 to CH-7, in a new module,
+  `kyubi-core::space_list` (`space_rows`, `kept_next`), for
+  [D1440](architecture.md#decision-records). The frozen specification,
+  with stub bodies; the functions are not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds D1440 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8.
+
+- **Size**: `space_list.rs`, 927 lines: 14 specification functions, 11
+  lemmas with their proofs, 3 of them public, and 2 exec functions, both
+  stubs. Four exec types and one ghost one.
+
+- **Effort**: one session. The lemmas went through on the second run,
+  after hints that a row's room is among the rows' rooms, and a named
+  predicate for the first entry of `held`, without which one lemma ran
+  out of resources. The two examples took four more runs, until each
+  list was written push by push. In the crate (`cargo verus focus`, the
+  module alone, 5.3 min with its build): 18 verified and 2 errors, which
+  are the two stubs, as expected. In a scratch file with `Membership`
+  copied, plain bodies verify against the same text, all 33 items in 7
+  s. They are not handed to the prover. What they needed: for each of
+  the three lists a loop whose invariant gives the rows of the first
+  rooms of all three in a row, `lemma_space_rows`, `lemma_without_row`
+  with the rooms of the rows as its set, and `lemma_first_entry_counts`
+  for each row.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: CH-1: the clause of `space_rows` over two rows.
+  CH-2: its four clauses by what the homeserver has said of a room;
+  `lemma_ch2_a_space_in_values`. CH-3: its clause over each row; the
+  last part of `lemma_ch4_a_page_moves_no_row`; the example. CH-4: the
+  clause with `spec_above`; `lemma_ch4_a_page_moves_no_row`; the
+  example. CH-5: the two clauses on `waiting`; the example. CH-6: the
+  clauses of `kept_next`; `lemma_ch6_pages_in_values`. CH-7: the
+  signatures.
+
+- **Mutants**: tried by the specifier on the scratch file; Verus refused
+  each. The independent pass (D84) is owed. Misreadings, applied to the
+  specification function and the body together, with what refused them:
+  (1) CH-2, a whole answer hides a joined room that it leaves out: the
+  clause for a whole answer, the example; (2) CH-2, a kept room that the
+  space names no longer stays: the clause for a state that counts,
+  `lemma_ch4_a_page_moves_no_row`, the example; (3) CH-2, the state of a
+  space that the account is only invited to counts: the clauses of CH-2
+  and CH-5 that name the membership; (4) CH-2, no state is taken for an
+  empty one: the clause for a state that does not count, both examples;
+  (5) CH-3, any entry of `held` that says joined counts:
+  `lemma_first_entry_counts`, which the clause of CH-3 rests on; (6)
+  CH-3, a page goes before the own store: the clause,
+  `lemma_ch4_a_page_moves_no_row`, the example; (7) CH-4, the rooms of
+  the pages come first: `lemma_space_rows`, which the clause rests on,
+  and the example; (8) CH-4, what was kept comes before the pages: the
+  same, and the example of CH-6; (9) CH-5, rooms are waited for after a
+  whole answer: the clause, the example; (10) CH-5, a room named twice
+  counts twice: `lemma_without_row`, which the clause rests on; (11)
+  CH-6, a whole answer leaves what was kept: the clauses and the
+  example; (12) CH-6, the cut is made from the front, and (13) CH-6, the
+  first page replaces all that was kept: the example, and the proof of
+  the body. Slips, the body alone: (14) CH-1, no look back for a room
+  that the state names twice; (15) CH-2, kept rows after a whole answer;
+  (16) CH-3, a kept room that the account is in is called kept; (17)
+  CH-5, the last room is not counted; (18) CH-6, no cut; (19) CH-4, a
+  room that only a page lists is put at the top.
+
+- **Second check**: missing. The row "The rooms a space lists" of
+  verification.md's *Property tests in the shell* says what it compares;
+  an open item of [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against the rules of D1440
+  as the session that builds it gave them, since the record was being
+  written at the same time; against D175; and against the callers'
+  sources: `account/spaces.rs` and `account/space_children.rs` as they
+  were before the change, and `SpaceRoomList` of matrix-sdk-ui 0.21.0.
+  Neither stub meets its contract: an empty list fails for every room
+  that a page lists. Not audited yet (D89). Not on the high-stakes list:
+  it sends nothing, and decides only what the account already holds.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the two bodies, the prover's; what section 248
+  lists under *Not proved*.
+
+- **Notes**: none.

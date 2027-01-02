@@ -4419,6 +4419,21 @@ What M6 built is under Done. What is left of the rules in
       The mutants planned in the ledger entry wait for the next
       independent pass (D84).
 
+- [ ] The rooms a space lists, component 248 (CH-1 to CH-7;
+      [verification.md §248](docs/verification.md#248-the-rooms-a-space-lists),
+      [D1440](docs/architecture.md#decision-records)). Specified on
+      2027-01-02 with stub bodies. Left: the audit of the specification
+      (D89), the bodies and their proof, and the mutation pass (D84).
+      Done when `kyubi-core` verifies with it and no mutant is left
+      unexplained.
+
+- [ ] The property test of the rooms a space lists (component 248), by
+      neither Verus role ([D77](docs/architecture.md#decision-records)),
+      in `kyubi-matrix`, as its row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes it. Done when it fails on the frozen stubs and on a few
+      wrong bodies, and passes on the proved ones.
+
 - [ ] Person block, component 218 (PB-1 to PB-6;
       [verification.md §218](docs/verification.md#218-person-block),
       [D1301](docs/architecture.md#decision-records)). Specified on
