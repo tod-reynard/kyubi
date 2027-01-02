@@ -21,8 +21,8 @@ job does, what its steps are and how one step is carried out.
 - `kyubi-core::tasks` (component 138) decides what a step may become,
   what a task offers, how long a pause is and what is listed.
 - `Stop`, `Stopper` and `Turns` (`account/steer.rs`) pause and cancel
-  between two requests. An account's bulk requests go one at a time,
-  first come, first served.
+  between two requests. An account's bulk requests went one at a time,
+  first come, first served, before step 1 below.
 - Thirteen places in `kyubi-ui` call `Workspace::begin_task`, each with
   a loop of its own that hears the steps and must not forget
   `task_gone`. Nothing notices a feature that does not call it.
@@ -115,8 +115,11 @@ see. A later step measures it while Kyubi runs, and lists it after
 
 Each lands by itself.
 
-1. [ ] The line (component 229), under the commands and the fetching as
-   they are.
+1. [x] The line (component 229), under the commands, the fetching of old
+       messages and the sharing of history ahead as they are
+       (2027-01-02: `account/steer.rs`; loading older messages, a place
+       in a room, a thread and a search are awaited). The second line,
+       for files, comes with the downloads in step 3.
 2. [ ] The settings of the list (component 138, amended).
 3. [ ] `run_job`, and the commands on it one by one: people, rooms,
    messages, a room's settings, several rooms, marking read, sharing

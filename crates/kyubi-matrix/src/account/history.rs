@@ -119,10 +119,17 @@ const SPREAD: u32 = 30;
 /// looked at once more.
 const STOOD_IN_LINE: Duration = Duration::from_millis(100);
 
+/// How long it stands in line at once before it looks whether something else
+/// is due, which the time alone may have made so.
+const STANDS_AT_MOST: Duration = Duration::from_mins(1);
+
 /// When the user loaded messages of the account's rooms: fetching old ones
-/// gives way to that.
+/// gives way to that, and so does all else that goes on behind (D1361).
 #[derive(Clone, Debug, Default)]
-pub struct Loads(Arc<Mutex<Loading>>);
+pub struct Loads {
+    loading: Arc<Mutex<Loading>>,
+    turns: Turns,
+}
 
 #[derive(Debug, Default)]
 struct Loading {
@@ -131,11 +138,22 @@ struct Loading {
 }
 
 impl Loads {
+    /// Those of the account whose turns `turns` are.
+    pub(super) fn at(turns: &Turns) -> Self {
+        Self {
+            loading: Arc::default(),
+            turns: turns.clone(),
+        }
+    }
+
     /// Loading begins, until what this returns is dropped.
     #[must_use]
     pub fn begin(&self) -> Load {
         self.with(|loading| loading.now += 1);
-        Load(self.clone())
+        Load {
+            loads: self.clone(),
+            _awaited: self.turns.awaited(),
+        }
     }
 
     fn user(&self) -> User {
@@ -147,7 +165,7 @@ impl Loads {
     }
 
     fn with<T>(&self, work: impl FnOnce(&mut Loading) -> T) -> T {
-        work(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
+        work(&mut self.loading.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
 
@@ -194,11 +212,14 @@ impl Clock {
 
 /// The user loads messages for as long as this lives.
 #[derive(Debug)]
-pub struct Load(Loads);
+pub struct Load {
+    loads: Loads,
+    _awaited: steer::Awaited,
+}
 
 impl Drop for Load {
     fn drop(&mut self) {
-        self.0.with(|loading| {
+        self.loads.with(|loading| {
             loading.now = loading.now.saturating_sub(1);
             loading.ended_ms = Some(now_ms());
         });
@@ -847,19 +868,34 @@ impl Fetcher {
     }
 
     /// Waits for the account's turn, unless something comes first that may
-    /// change what is asked for. A pause that the homeserver wants is waited
-    /// for here too; also whether there was one.
+    /// change what is asked for: that can take as long as a whole command
+    /// (D1361), and what needs no turn, such as deleting what is too old, is
+    /// not to wait for it. A pause that the homeserver wants is waited for
+    /// here too; also whether there was one.
     async fn turn(&mut self) -> Option<(steer::Turn, bool)> {
-        let command = tokio::select! {
+        tokio::select! {
             biased;
-            command = self.commanded.recv() => command?,
-            Ok(()) = self.changed.changed() => {
-                self.stale = true;
-                return None;
+            command = self.commanded.recv() => {
+                let command = command?;
+                self.command(command).await;
             }
+            Ok(()) = self.changed.changed() => self.stale = true,
+            Ok(()) = self.woken.changed() => {
+                self.woke = true;
+                let state = self.parts.answers.get();
+                self.answers(&state);
+            }
+            Ok(()) = self.direct.changed() => self.look_anew(),
+            Ok(()) = self.ignores.changed() => self.read_ignored().await,
+            update = self.updates.recv() => match update {
+                Ok(update) => self.rooms_changed(&touched(&update)).await,
+                Err(_lagged) => self.look_anew(),
+            },
+            Some(_state) = self.parts.sync.next() => {}
+            Some(state) = self.parts.answers.next() => self.answers(&state),
             turn = self.stop.turn() => return turn.ok(),
-        };
-        self.command(command).await;
+            () = tokio::time::sleep(STANDS_AT_MOST) => {}
+        }
         None
     }
 

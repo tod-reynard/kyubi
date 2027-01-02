@@ -385,7 +385,7 @@ attempt, successful or not, is recorded in
 | 220 | Where a zoom is saved | `kyubi-core::appearance` | ZW-1 to ZW-6 | A step leads to the next level, which is written into the file of the profile that sets the zoom, and else into the application's; a reset takes the profile's zoom away wherever a profile sets it, and else writes 100 for the application; nothing is written exactly at an end and for a reset that has nothing to do; resets in a row end at 100 ([D1311](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 221 | Which servers a link names | `kyubi-core::link_servers` | VS-1 to VS-10 | A link names at most three servers that can let somebody in: those of the room's addresses first, then that of its most powerful member and those with the most; one of the user's own only where the room's address is on it, where the user allows it, or alone and after a question; and where it names another, nothing about the user's own changes it ([D1320](architecture.md#decision-records)) |
 | 225 | The wish to choose a profile | `kyubi-core::choose_profile` | CP-1 to CP-5 | What a second start hands over is a link from outside, the one word `profiles`, or nothing that Kyubi takes, and no bytes are both; what is written for either reads back as the same; a start with the wish activates no profile, whatever else it was told, and one without it does what PF-1 says; and a Kyubi that runs opens the profile switcher where it is closed, leaves an open one as it is, and waits while the passphrase is asked for ([D1340](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
-| 229 | An account's line | `kyubi-core::task_line` | TQ-1 to TQ-10 | What the user waits for on screen is under way at once and is counted against nothing; of an account's commands and of what goes on behind no more than the line's width is under way together; a command goes before what goes on behind, and of one rank the one that stood first, so two commands take turns step by step; what goes on behind begins only once nothing awaited and no command has been in the line for half a second; the homeserver's pause holds for both, and never gets shorter; where there is room somebody is always next, at once or after exactly the time that is named, and nobody who left holds anybody up ([D1361](architecture.md#decision-records)); specified 2027-01-01, not audited, not proved |
+| 229 | An account's line | `kyubi-core::task_line` | TQ-1 to TQ-10 | What the user waits for on screen is under way at once and is counted against nothing; of an account's commands and of what goes on behind no more than the line's width is under way together; a command goes before what goes on behind, and of one rank the one that stood first, so two commands take turns step by step; what goes on behind begins only once nothing awaited and no command has been in the line for half a second; the homeserver's pause holds for both, and never gets shorter; where there is room somebody is always next, at once or after exactly the time that is named, and nobody who left holds anybody up ([D1361](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -58294,11 +58294,11 @@ behind neither ([D1361](architecture.md#decision-records)). Which
 request may begin now, which has to wait and for how long, and which
 stands behind another are choices over plain data, so under D15 the core
 makes them: `kyubi-core::task_line`. It is to replace the lock and the
-time in `kyubi-matrix`'s `account/steer.rs`. It is specified and not
-proved ([ledger](verification-ledger.md), "An account's line, not
-verified"). It decides when a request goes out and never whether, which
-stays with the gate of [138. Background tasks](#138-background-tasks),
-so it is not on the high-stakes list.
+time in `kyubi-matrix`'s `account/steer.rs`. TQ-1 to TQ-10 are proved
+([ledger](verification-ledger.md), "An account's line, verified"). It
+decides when a request goes out and never whether, which stays with the
+gate of [138. Background tasks](#138-background-tasks), so it is not on
+the high-stakes list.
 
 *Sketch (as frozen; each function also has the clauses below):*
 
@@ -58337,10 +58337,11 @@ command that takes a `Stop`. The core assumes, and does not prove:
   given back holds up what stands behind it for ever, and one of an
   awaited request all that goes on behind.
 - **What is awaited is told to the line** as it begins and as it ends,
-  and is one request that the shell wraps, with a time limit of its own.
-  A message in a send queue is not told: it can lie there for days, and
-  nothing would go on behind. Nor is the sync's own long request, which
-  is always under way. What matrix-sdk asks for by itself is not seen.
+  and as ended after a minute if it has not by then (D1361), since a
+  search is several requests and one may never end. A message in a send
+  queue is not told: it can lie there for days, and nothing would go on
+  behind. Nor is the sync's own long request, which is always under way.
+  What matrix-sdk asks for by itself is not seen.
 - **A job that is paused gives its place back**, whether its request is
   under way or it only waits. One that waited on while paused would hold
   up every command behind it.

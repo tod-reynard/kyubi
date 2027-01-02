@@ -20,11 +20,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kyubi_core::egress::Stage;
 use kyubi_core::history::Cover;
+use kyubi_core::moderation::Act;
 use kyubi_core::network::Environment;
 use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, Events, Options, SessionWriter,
 };
 use kyubi_matrix::account::history::{HistoryCommand, HistoryStands, ProfileIndexes, RoomHistory};
+use kyubi_matrix::account::moderation::{Batch, ModerationCommand, Pair, stopper};
+use kyubi_matrix::account::read_only::READ_ONLY;
 use kyubi_matrix::account::room_settings::{RoomRequest, RoomSettingsLookups, RoomsOwn};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::search::{
@@ -48,7 +51,7 @@ use matrix_sdk_base::crypto::vodozemac::megolm::{
     GroupSession, InboundGroupSession, SessionConfig,
 };
 use serde_json::{Map, Value, json};
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 
 const TEA: &str = "!tea:hs.test";
 const JAM: &str = "!jam:hs.test";
@@ -530,6 +533,7 @@ impl Home {
                     RoomRequest::Lookup(lookup) => {
                         let values = lookup.keys.iter().map(|key| match &**key {
                             "search.history" => Some(json!(locked(&chosen).history)),
+                            READ_ONLY => Some(json!(false)),
                             "search.max_disk" => locked(&chosen).max_disk.map(Value::from),
                             "search.delete_after" => locked(&chosen).delete_after.map(Value::from),
                             _ => None,
@@ -844,6 +848,72 @@ async fn nothing_is_fetched_before_somebody_chose() {
     run.until(HistoryStands::Done).await;
     let rest = [page(TEA, 245), page(TEA, 145), page(TEA, 45)];
     assert_eq!(home.asked()[1..], rest);
+    run.stop().await;
+}
+
+/// A command on several people goes before the fetching, and not only with
+/// the step that is under way: no page is asked for between two of its steps
+/// (D1361).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_goes_first_with_all_its_steps() {
+    let home = Home::new("everything").await;
+    home.room(TEA, 20);
+    home.sync(&[(TEA, 5, true)]);
+    let mut run = home.start().await;
+    run.until(HistoryStands::Fetches).await;
+    run.until(HistoryStands::Done).await;
+    let room = RoomKey(*run.rooms.keys().next().expect("a room that was fetched"));
+    let mut pairs = Vec::new();
+    for n in 0..5 {
+        let (done, person) = oneshot::channel();
+        let id = format!("@guest{n}:hs.test");
+        run.say(Command::Moderation(ModerationCommand::Person { id, done }));
+        let user = person.await.expect("an answer").expect("a user ID");
+        pairs.push(Pair {
+            room,
+            user,
+            agreed: None,
+            own: None,
+        });
+    }
+    Mock::given(method("GET"))
+        .and(path_regex("/rooms/[^/]+/state/"))
+        .respond_with(error(403, "M_FORBIDDEN").set_delay(Duration::from_millis(400)))
+        .mount(home.server.server())
+        .await;
+    let (answers, mut answered) = mpsc::unbounded_channel();
+    let (_stopper, stop) = stopper();
+    let batch = Batch {
+        act: Act::Remove,
+        pairs,
+        reason: None,
+        answers: false,
+        pattern: false,
+        yes: false,
+        unshared: false,
+        ahead: Vec::new(),
+    };
+    run.say(Command::Moderation(ModerationCommand::Act {
+        batch,
+        stop,
+        answers,
+    }));
+    home.room(JAM, 150);
+    home.sync(&[(JAM, 5, true)]);
+    let began = tokio::time::Instant::now();
+    let mut steps = Vec::new();
+    while let Some((_, answer)) = tokio::time::timeout(STEP, answered.recv())
+        .await
+        .expect("in time")
+    {
+        steps.push(answer);
+    }
+    assert_eq!(steps.len(), 5);
+    let took = began.elapsed();
+    assert!(took >= Duration::from_secs(2), "{steps:?} without asking");
+    assert_eq!(home.asked(), [page(TEA, 15)]);
+    run.found("jam", 150).await;
+    assert_eq!(home.asked()[1..], [page(JAM, 145), page(JAM, 45)]);
     run.stop().await;
 }
 

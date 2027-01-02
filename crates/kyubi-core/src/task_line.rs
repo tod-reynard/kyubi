@@ -22,6 +22,7 @@
 //! A place is a number. Whom or what a request is about stays in the shell.
 use vstd::prelude::*;
 
+use crate::tasks::put_off;
 #[cfg(verus_only)]
 use crate::tasks::{PutOff, spec_put_off};
 
@@ -405,8 +406,12 @@ impl Line {
             line@.until_ms is None,
             line@.left_ms is None,
     {
-        let _ = width;
-        Line { width: 1, next_ticket: 0, places: Vec::new(), until_ms: None, left_ms: None }
+        let width = if width == 0 {
+            1
+        } else {
+            width
+        };
+        Line { width, next_ticket: 0, places: Vec::new(), until_ms: None, left_ms: None }
     }
 
     /// Takes a place at the end of the line, and says its ticket.
@@ -436,8 +441,120 @@ impl Line {
             final(self)@.until_ms == old(self)@.until_ms,
             final(self)@.left_ms == old(self)@.left_ms,
     {
-        let _ = rank;
+        proof {
+            use_type_invariant(&*self);
+            lemma_what_holds_goes_on(self@, Act::Stand(rank));
+        }
+        if self.next_ticket == u64::MAX {
+            return None;
+        }
+        let ticket = self.next_ticket;
+        let mut places = self.take_places();
+        places.push(Place { ticket, rank, begun: matches!(rank, Rank::Awaited) });
+        self.next_ticket = ticket + 1;
+        self.places = places;
+        Some(ticket)
+    }
+
+    /// Takes the places out, to change them and put them back: what holds of a
+    /// line holds of one without places, too.
+    fn take_places(&mut self) -> (places: Vec<Place>)
+        ensures
+            places@ == old(self)@.places,
+            final(self)@ == (LineModel { places: Seq::empty(), ..old(self)@ }),
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut places: Vec<Place> = Vec::new();
+        core::mem::swap(&mut places, &mut self.places);
+        places
+    }
+
+    /// Where the place of a ticket is, if it has one.
+    fn find(&self, ticket: u64) -> (at: Option<usize>)
+        ensures
+            at is Some <==> spec_is_there(self@.places, ticket),
+            at matches Some(at) ==> {
+                &&& at < self@.places.len()
+                &&& self@.places[at as int].ticket == ticket
+                &&& spec_at(self@.places, ticket) == at
+            },
+    {
+        let mut at = 0;
+        while at < self.places.len()
+            invariant
+                at <= self@.places.len(),
+                forall|i: int| 0 <= i < at ==> (#[trigger] self@.places[i]).ticket != ticket,
+            decreases self@.places.len() - at,
+        {
+            if self.places[at].ticket == ticket {
+                proof {
+                    use_type_invariant(self);
+                }
+                return Some(at);
+            }
+            at += 1;
+        }
         None
+    }
+
+    /// Whether something has to end, to begin or to leave before the request at
+    /// a place may begin.
+    fn stands(&self, at: usize) -> (stands: bool)
+        requires
+            at < self@.places.len(),
+        ensures
+            stands == spec_stands(self@, self@.places[at as int]),
+    {
+        let me = self.places[at];
+        let mut under_way: usize = 0;
+        let mut held_up = false;
+        let mut i = 0;
+        while i < self.places.len()
+            invariant
+                i <= self@.places.len(),
+                under_way <= i,
+                under_way == spec_counted(self@.places, i as int),
+                held_up <==> exists|j: int|
+                    0 <= j < i && spec_holds_up(#[trigger] self@.places[j], me),
+            decreases self@.places.len() - i,
+        {
+            let other = self.places[i];
+            if other.begun && !matches!(other.rank, Rank::Awaited) {
+                under_way += 1;
+            }
+            if holds_up(other, me) {
+                held_up = true;
+            }
+            i += 1;
+        }
+        proof {
+            lemma_held_up_by_a_place(self@, me);
+        }
+        under_way >= self.width || held_up
+    }
+
+    /// The first moment from `now_ms` on in which no time holds a rank back.
+    fn opens(&self, rank: Rank, now_ms: u64) -> (opens_ms: u64)
+        ensures
+            opens_ms == spec_opens(self@, rank, now_ms as int),
+    {
+        let paused_ms = match self.until_ms {
+            Some(until_ms) if until_ms > now_ms => until_ms,
+            _ => now_ms,
+        };
+        match self.left_ms {
+            Some(left_ms) if matches!(rank, Rank::Behind) && left_ms <= paused_ms => {
+                let quiet_end_ms = left_ms.saturating_add(QUIET_MS);
+                if quiet_end_ms > paused_ms {
+                    quiet_end_ms
+                } else {
+                    paused_ms
+                }
+            },
+            _ => paused_ms,
+        }
     }
 
     /// Whether the request of a ticket may begin now, asked again after the time
@@ -459,8 +576,28 @@ impl Line {
             may == spec_may_begin(self@, ticket, now_ms as int),
             spec_says(self@, ticket, now_ms as int, may),
     {
-        let _ = (ticket, now_ms);
-        May::Gone
+        proof {
+            use_type_invariant(self);
+            lemma_tq7_the_answers_in_words(self@, ticket, now_ms);
+        }
+        match self.find(ticket) {
+            None => May::Gone,
+            Some(at) => {
+                let me = self.places[at];
+                if me.begun {
+                    May::Gone
+                } else if self.stands(at) {
+                    May::Stand
+                } else {
+                    let opens_ms = self.opens(me.rank, now_ms);
+                    if opens_ms > now_ms {
+                        May::Wait(opens_ms - now_ms)
+                    } else {
+                        May::Go
+                    }
+                }
+            },
+        }
     }
 
     /// Begins the request of a ticket, and says whether it may. Only then does it
@@ -491,8 +628,20 @@ impl Line {
             final(self)@.until_ms == old(self)@.until_ms,
             final(self)@.left_ms == old(self)@.left_ms,
     {
-        let _ = (ticket, now_ms);
-        false
+        proof {
+            use_type_invariant(&*self);
+            lemma_what_holds_goes_on(self@, Act::Begin(ticket, now_ms));
+        }
+        match self.find(ticket) {
+            Some(at) if matches!(self.may_begin(ticket, now_ms), May::Go) => {
+                let mut places = self.take_places();
+                let place = places[at];
+                places.set(at, Place { begun: true, ..place });
+                self.places = places;
+                true
+            },
+            _ => false,
+        }
     }
 
     /// Gives the place of a ticket back: its request ended, or it never began
@@ -525,7 +674,19 @@ impl Line {
             final(self)@.next_ticket == old(self)@.next_ticket,
             final(self)@.until_ms == old(self)@.until_ms,
     {
-        let _ = (ticket, now_ms);
+        proof {
+            use_type_invariant(&*self);
+            lemma_what_holds_goes_on(self@, Act::Leave(ticket, now_ms));
+            lemma_tq8_leaving_in_words(self@, ticket, now_ms);
+        }
+        if let Some(at) = self.find(ticket) {
+            let mut places = self.take_places();
+            let place = places.remove(at);
+            self.places = places;
+            if !matches!(place.rank, Rank::Behind) {
+                self.left_ms = Some(now_ms);
+            }
+        }
     }
 
     /// The homeserver put a request off, and says for how long if it named a
@@ -555,8 +716,12 @@ impl Line {
             final(self)@.places == old(self)@.places,
             final(self)@.left_ms == old(self)@.left_ms,
     {
-        let _ = (now_ms, asked_ms, had);
-        false
+        proof {
+            use_type_invariant(&*self);
+        }
+        let put = put_off(now_ms, self.until_ms, asked_ms, had);
+        self.until_ms = Some(put.until_ms);
+        put.again
     }
 
     /// Until when the homeserver's pause lasts, or none where it never asked for
@@ -569,7 +734,47 @@ impl Line {
         ensures
             until_ms == self@.until_ms,
     {
-        None
+        self.until_ms
+    }
+}
+
+/// TQ-4 and TQ-5. Whether another place is enough to keep one that waits from
+/// beginning.
+spec fn spec_holds_up(other: Place, me: Place) -> bool {
+    ||| !other.begun && spec_before(other, me)
+    ||| me.rank is Behind && !(other.rank is Behind)
+}
+
+/// Whether another place is enough to keep one that waits from beginning.
+fn holds_up(other: Place, me: Place) -> (holds_up: bool)
+    ensures
+        holds_up == spec_holds_up(other, me),
+{
+    let before = match (other.rank, me.rank) {
+        (Rank::Asked, Rank::Behind) => true,
+        (Rank::Behind, Rank::Asked) => false,
+        _ => other.ticket < me.ticket,
+    };
+    let in_front = matches!(me.rank, Rank::Behind) && !matches!(other.rank, Rank::Behind);
+    (!other.begun && before) || in_front
+}
+
+/// What stands in the way of a place, as one loop over the places finds it.
+proof fn lemma_held_up_by_a_place(line: LineModel, me: Place)
+    ensures
+        spec_stands(line, me) <==> spec_under_way(line) >= line.width || exists|j: int|
+            0 <= j < line.places.len() && spec_holds_up(#[trigger] line.places[j], me),
+{
+    if exists|j: int| 0 <= j < line.places.len() && spec_holds_up(#[trigger] line.places[j], me) {
+        let j = choose|j: int|
+            0 <= j < line.places.len() && spec_holds_up(#[trigger] line.places[j], me);
+        assert(line.places.contains(line.places[j]));
+    }
+    assert forall|other: Place| #[trigger]
+        line.places.contains(other) && spec_holds_up(other, me) implies exists|j: int|
+        0 <= j < line.places.len() && spec_holds_up(#[trigger] line.places[j], me) by {
+        let j = choose|j: int| 0 <= j < line.places.len() && line.places[j] == other;
+        assert(spec_holds_up(line.places[j], me));
     }
 }
 

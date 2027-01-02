@@ -15213,6 +15213,14 @@ what D681 and D683 say of taking turns where they differ.
   its start to its answer, which its own time limit bounds: older
   messages, a place in a room, a thread, a search. What matrix-sdk asks
   for by itself is not seen.
+- **After a minute it holds nothing back any more** (**proposed**),
+  though the user may still wait: a search can be ten requests over a
+  slow route, and one that never ends must not stop what goes on behind
+  for good. The fetching of old messages waits longer, for as long as
+  anything loads, by its own rule (D893).
+- **Only requests wait.** What the fetching does on this computer, such
+  as deleting what is older than the user keeps, goes on while it stands
+  in the line.
 
 Reason: a single line for everything would have the user wait behind
 their own bulk work, and none at all has each fetch slow down the

@@ -2779,7 +2779,8 @@ pub async fn start_prepared(
 
     let (settled, settling) = crypto::Settled::after_start(client.clone());
     tasks.push(tokio::spawn(settling.instrument(span.clone())));
-    let loads = Loads::default();
+    let turns = Turns::default();
+    let loads = Loads::at(&turns);
     // Before the first sync, so that the index hears of every one (D893).
     let index = options.index.clone().unwrap_or_else(MessageIndex::none);
     let following = index.follow(&client).await;
@@ -2846,7 +2847,6 @@ pub async fn start_prepared(
         Arc::clone(&thread_key),
     );
     let reaction_uses = ReactionUses::new(client.clone(), Arc::clone(&thread_key));
-    let turns = Turns::default();
     let pins = Pins::new(client.clone(), keys.clone(), events.clone()).at(&turns, &read_only);
     let reaches = Reaches::new(acct, options.own_users.clone(), keys.clone());
     let members = Members::new(
@@ -2882,7 +2882,7 @@ pub async fn start_prepared(
         Arc::clone(&thread_key),
         busy.clone(),
         read_only.clone(),
-        turns.clone(),
+        turns.behind(),
     );
     links.tell(sharing.own_joins());
     if let Some(sharing) = sharing_tasks {
@@ -2929,7 +2929,7 @@ pub async fn start_prepared(
             index: index.clone(),
             lookups: options.room_settings.clone(),
             indexes: options.indexes.clone(),
-            turns: turns.clone(),
+            turns: turns.behind(),
             loads: loads.clone(),
             sync: sync.state(),
             answers: sync.room_list_service().state(),
