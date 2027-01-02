@@ -4611,7 +4611,8 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 });
             }
             Command::Devices(command) => {
-                let resetting = actor.reset.under_way();
+                // A new recovery key that is not out yet counts like a reset.
+                let resetting = actor.reset.under_way() || actor.recovering.makes_key();
                 let work =
                     devices::command(actor.client.clone(), actor.keys.clone(), resetting, command);
                 actor.start(work);
@@ -4798,6 +4799,7 @@ async fn serve(mut actor: Actor) {
         () = halts.wait() => None,
         stopped = run(&mut actor) => stopped,
     };
+    actor.stop_recovery().await;
     // Each stop goes back to the commands at once: they outlive this
     // function when the account's runtime ends in the middle of it.
     let mut found = stopped.is_some();
@@ -5082,7 +5084,10 @@ struct Press {
 
 /// Logs a failed command by its name and its [`Fault`], and passes the
 /// result on.
-fn logged<T>(command: &'static str, result: Result<T, CryptoError>) -> Result<T, CryptoError> {
+pub(super) fn logged<T>(
+    command: &'static str,
+    result: Result<T, CryptoError>,
+) -> Result<T, CryptoError> {
     if let Err(error) = &result {
         fault::failed(command, error);
     }
@@ -5979,8 +5984,8 @@ impl Actor {
     }
 
     /// Begins `ask` beside the commands (D1368), unless it is refused
-    /// already. What may not cross it waits, a reset of the identity
-    /// included, so where that stands holds until the end.
+    /// already. No reset of the identity begins meanwhile, so where that
+    /// stands holds until the end.
     fn work_on_recovery(&mut self, ask: recovering::Ask) {
         let act = match &ask {
             recovering::Ask::SetUp(_) => RecoveryAct::SetUp,
@@ -5997,18 +6002,20 @@ impl Actor {
             ended: None,
             busy: Some(self.busy.raise()),
         };
-        self.recovering.begin();
-        self.start(async move {
-            // The SDK's own work at the start changes the recovery state, so
-            // it is waited for and the question asked again.
-            let may_begin = async {
-                now?;
-                settled.wait().await;
-                let recovery = client.encryption().recovery().state();
-                permits(crypto::recovery_status(recovery), act)
+        self.recovering.begin(ask, |ask| {
+            let work = async move {
+                // The SDK's own work at the start changes the recovery
+                // state, so it is waited for and the question asked again.
+                let may_begin = async {
+                    now?;
+                    settled.wait().await;
+                    let recovery = client.encryption().recovery().state();
+                    permits(crypto::recovery_status(recovery), act)
+                };
+                over.ended = Some(recovering::carry_out(&client, ask, may_begin, &events).await);
+                drop(over);
             };
-            over.ended = Some(recovering::carry_out(&client, ask, may_begin, &events).await);
-            drop(over);
+            tokio::spawn(work.in_current_span())
         });
     }
 
@@ -6018,23 +6025,23 @@ impl Actor {
         for command in self.recovering.over() {
             let _taken = self.put_off.again.send(command);
         }
-        match ended {
-            Some(recovering::Ended::SetUp(result, done)) => {
-                log_events::ended!(
-                    result.is_ok(), info | warn,
-                    name: log_events::ACCOUNT_RECOVERY_ENABLED,
-                    ok = result.is_ok()
-                );
-                let _answered = done.send(result);
-            }
-            Some(recovering::Ended::NewKey(result, done)) => {
-                let _answered = done.send(logged("renew_recovery_key", result));
-            }
-            Some(recovering::Ended::UseKey(result, done)) => {
+        if let Some(ended) = ended {
+            if matches!(ended, recovering::Ended::UseKey(..)) {
                 self.own_keys(OwnKeysInput::Read).await;
-                let _answered = done.send(logged("recover", result));
             }
-            None => {}
+            ended.answer();
+        }
+    }
+
+    /// Ends the work on the account's recovery at a stop, before anything
+    /// else ends, and gives out how it ended where it was done: nobody has
+    /// seen a recovery key that was made, and the one before it is of no use.
+    async fn stop_recovery(&mut self) {
+        self.recovering.stop().await;
+        while let Ok(incoming) = self.incoming_rx.try_recv() {
+            if let Incoming::RecoveryOver(Some(ended), _busy) = incoming {
+                ended.answer();
+            }
         }
     }
 
@@ -6042,7 +6049,8 @@ impl Actor {
     async fn reset_move(&mut self, by_user: ResetMove) -> CryptoOutcome {
         let user = self.client.user_id().ok_or(CryptoError::NoSession)?;
         let verifying = self.none_going_with(user).is_err();
-        let turn = self.reset.take(by_user, verifying)?;
+        let recovering = self.recovering.goes_on();
+        let turn = self.reset.take(by_user, verifying, recovering)?;
         self.reset_turn(turn).await;
         Ok(())
     }

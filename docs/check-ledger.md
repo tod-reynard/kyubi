@@ -12949,3 +12949,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit splits the block; clippy over the
   workspace runs on Windows before the landing is asked for again.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, the documentation in `clippy` on links to private items, slip
+
+- **Check**: `cargo doc` with warnings refused, in the job `clippy` of
+  `ci.yml`. Another agent ran it over a landing's run that held the
+  change and said so before CI did.
+- **Change under test**: what Tasks lists (D1365 to D1367).
+- **What failed**: two public modules, `uploads` and `waits`, linked to
+  private items in their documentation.
+- **Cause**: clippy, lint and the tests had run before the landing was
+  asked for, the documentation had not.
+- **Bug**: none.
+- **Follow-up**: the names stand without a link. The documentation is
+  built before the landing is asked for again.
+- **Model**: Claude Opus 5.6.

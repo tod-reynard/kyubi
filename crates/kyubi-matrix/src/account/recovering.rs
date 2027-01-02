@@ -8,17 +8,20 @@
 //! The first saves every room key and the last fetches the whole key backup,
 //! which takes minutes for an account with many. One of them goes on at a
 //! time, and what must not cross it waits until it is over ([`Work::holds`]):
-//! a reset of the account's identity, a verification of one of its devices, a
-//! sign-out and the question what a removal would lose.
+//! the start of a verification with one of the account's own devices, a
+//! sign-out and the question what a removal would lose. A reset of the
+//! account's identity is refused meanwhile (IR-1).
 
 use futures_util::StreamExt as _;
 use matrix_sdk::Client;
 use matrix_sdk::encryption::recovery::EnableProgress;
 use secrecy::{ExposeSecret as _, SecretString};
 use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
 
-use super::actor::{AccountEvent, BusyGuard, Command};
+use super::actor::{AccountEvent, BusyGuard, Command, logged};
 use super::crypto::{self, CryptoError, CryptoOutcome, Incoming, RecoveryOutcome};
+use crate::log_events;
 
 /// What is asked of the account's recovery.
 pub(super) enum Ask {
@@ -30,6 +33,14 @@ pub(super) enum Ask {
     UseKey(SecretString, oneshot::Sender<CryptoOutcome>),
 }
 
+impl Ask {
+    /// Whether it makes a recovery key that the user has not seen before it
+    /// is over.
+    const fn makes_key(&self) -> bool {
+        matches!(self, Self::SetUp(_) | Self::NewKey(_))
+    }
+}
+
 /// How what was asked ended, and who waits for the answer.
 pub(super) enum Ended {
     SetUp(RecoveryOutcome, oneshot::Sender<RecoveryOutcome>),
@@ -37,18 +48,46 @@ pub(super) enum Ended {
     UseKey(CryptoOutcome, oneshot::Sender<CryptoOutcome>),
 }
 
+struct Going {
+    makes_key: bool,
+    task: JoinHandle<()>,
+}
+
 /// The work on the account's recovery, of which one goes on at a time.
 #[derive(Default)]
 pub(super) struct Work {
-    goes_on: bool,
+    going: Option<Going>,
     /// The commands that wait for its end, in their order.
     waiting: Vec<Command>,
 }
 
 impl Work {
-    /// Notes that it begins.
-    pub(super) const fn begin(&mut self) {
-        self.goes_on = true;
+    /// Begins `ask`, which `task` carries out.
+    pub(super) fn begin(&mut self, ask: Ask, task: impl FnOnce(Ask) -> JoinHandle<()>) {
+        let makes_key = ask.makes_key();
+        let task = task(ask);
+        self.going = Some(Going { makes_key, task });
+    }
+
+    /// Whether it goes on.
+    pub(super) const fn goes_on(&self) -> bool {
+        self.going.is_some()
+    }
+
+    /// Whether a recovery key is being made that the user has not seen. The
+    /// SDK says that recovery is set up before every key is saved and the
+    /// recovery key is given out.
+    pub(super) fn makes_key(&self) -> bool {
+        self.going.as_ref().is_some_and(|going| going.makes_key)
+    }
+
+    /// Ends it where it stands, and waits for that: no request of it goes
+    /// out afterwards, and how it ended, if it did, is with the actor.
+    pub(super) async fn stop(&mut self) {
+        if let Some(going) = self.going.take() {
+            going.task.abort();
+            let _ended = going.task.await;
+        }
     }
 
     /// Keeps `command` where it must not cross work that goes on, and else
@@ -59,12 +98,11 @@ impl Work {
         command: Command,
         of_own_device: impl FnOnce(crypto::FlowKey) -> bool,
     ) -> Option<Command> {
-        let waits = self.goes_on
+        let waits = self.goes_on()
             && match &command {
                 Command::EnableRecovery { .. }
                 | Command::RenewRecoveryKey { .. }
                 | Command::Recover { .. }
-                | Command::ResetIdentity { .. }
                 | Command::RequestOwnVerification { .. }
                 | Command::ReadKeyLoss { .. }
                 | Command::SignOut { .. } => true,
@@ -80,7 +118,7 @@ impl Work {
 
     /// Notes that it is over, and gives what waited for that.
     pub(super) fn over(&mut self) -> Vec<Command> {
-        self.goes_on = false;
+        self.going = None;
         std::mem::take(&mut self.waiting)
     }
 }
@@ -98,6 +136,28 @@ impl Drop for Over {
     fn drop(&mut self) {
         let over = Incoming::RecoveryOver(self.ended.take().map(Box::new), self.busy.take());
         let _gone = self.incoming.send(over);
+    }
+}
+
+impl Ended {
+    /// Gives the answer to whoever waits for it.
+    pub(super) fn answer(self) {
+        match self {
+            Self::SetUp(result, done) => {
+                log_events::ended!(
+                    result.is_ok(), info | warn,
+                    name: log_events::ACCOUNT_RECOVERY_ENABLED,
+                    ok = result.is_ok()
+                );
+                let _answered = done.send(result);
+            }
+            Self::NewKey(result, done) => {
+                let _answered = done.send(logged("renew_recovery_key", result));
+            }
+            Self::UseKey(result, done) => {
+                let _answered = done.send(logged("recover", result));
+            }
+        }
     }
 }
 
@@ -186,7 +246,7 @@ async fn use_key(client: &Client, key: &SecretString) -> CryptoOutcome {
 mod tests {
     use super::*;
 
-    fn asks() -> [Command; 7] {
+    fn asks() -> [Command; 6] {
         [
             Command::EnableRecovery {
                 done: oneshot::channel().0,
@@ -196,10 +256,6 @@ mod tests {
             },
             Command::Recover {
                 key: SecretString::from("made up"),
-                done: oneshot::channel().0,
-            },
-            Command::ResetIdentity {
-                by_user: super::super::identity_reset::ResetMove::Confirm,
                 done: oneshot::channel().0,
             },
             Command::RequestOwnVerification {
@@ -214,22 +270,27 @@ mod tests {
         ]
     }
 
+    fn begin(work: &mut Work) {
+        let ask = Ask::SetUp(oneshot::channel().0);
+        work.begin(ask, |_ask| tokio::spawn(std::future::pending()));
+    }
+
     /// What must not cross it waits while it goes on, comes back in its
     /// order, and is held by nothing afterwards.
-    #[test]
-    fn what_must_not_cross_it_waits_for_its_end() {
+    #[tokio::test]
+    async fn what_must_not_cross_it_waits_for_its_end() {
         let mut work = Work::default();
         for ask in asks() {
             assert!(work.holds(ask, |_| true).is_some(), "nothing goes on");
         }
-        work.begin();
+        begin(&mut work);
         for ask in asks() {
             assert!(work.holds(ask, |_| true).is_none(), "it waits");
         }
         let waited = work.over();
-        assert_eq!(waited.len(), 7);
+        assert_eq!(waited.len(), 6);
         assert!(matches!(waited[0], Command::EnableRecovery { .. }));
-        assert!(matches!(waited[6], Command::SignOut { .. }));
+        assert!(matches!(waited[5], Command::SignOut { .. }));
         for ask in waited {
             assert!(work.holds(ask, |_| true).is_some(), "it is over");
         }
@@ -237,10 +298,10 @@ mod tests {
 
     /// Everything else goes on beside it, a verification with somebody else
     /// too.
-    #[test]
-    fn the_rest_does_not_wait() {
+    #[tokio::test]
+    async fn the_rest_does_not_wait() {
         let mut work = Work::default();
-        work.begin();
+        begin(&mut work);
         assert!(work.holds(Command::FetchTimelines, |_| true).is_some());
         let accept = || Command::AcceptVerification {
             flow: crypto::FlowKey(1),

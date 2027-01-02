@@ -9,7 +9,8 @@
 use std::time::Duration;
 
 use kyubi_matrix::account::actor::{Command, Options};
-use kyubi_matrix::account::crypto::{OtherUser, reply, secret_key};
+use kyubi_matrix::account::crypto::{CryptoError, OtherUser, reply, secret_key};
+use kyubi_matrix::account::identity_reset::ResetMove;
 use matrix_sdk::ruma::user_id;
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
@@ -65,9 +66,53 @@ async fn an_account_goes_on_while_its_recovery_is_set_up() {
 
     let ended = account.answer(set_up).await;
     assert!(ended.is_err(), "the homeserver holds a backup already");
-    let _facts = account.answer(loss).await;
     assert!(account.answer(used).await.is_err(), "the key is made up");
+    assert!(loss.try_recv().is_ok(), "it was asked before that");
     account.stop().await;
+}
+
+/// The identity is not reset meanwhile, nor once it is over: the user is told
+/// (IR-1).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reset_is_refused_meanwhile() {
+    let mut account = Account::start_with("recovery-reset", 10, 5, Options::default()).await;
+    account.settle().await;
+    slow_backup(&account, Duration::from_secs(2)).await;
+    let (done, mut set_up) = oneshot::channel();
+    account.command(Command::EnableRecovery { done });
+    let (done, reset) = reply();
+    let by_user = ResetMove::Confirm;
+    account.command(Command::ResetIdentity { by_user, done });
+    let refused = account.answer(reset).await;
+    assert!(matches!(refused, Err(CryptoError::Recovering)));
+    assert_eq!(set_up.try_recv().err(), Some(Empty), "it goes on");
+    account.stop().await;
+}
+
+/// Work that ended while the account was busy with something else is
+/// answered though the account stops before it heard of the end: the answer
+/// may hold a recovery key that nobody has seen.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_had_ended_at_a_stop_is_answered() {
+    let mut account = Account::start_with("recovery-ended", 10, 5, Options::default()).await;
+    account.settle().await;
+    slow_backup(&account, Duration::from_millis(500)).await;
+    Mock::given(method("POST"))
+        .and(path_regex("/keys/query$"))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(60)))
+        .with_priority(1)
+        .mount(account.server.server())
+        .await;
+    let (done, set_up) = oneshot::channel();
+    account.command(Command::EnableRecovery { done });
+    let (done, mut flow) = oneshot::channel();
+    let user = OtherUser(user_id!("@bob:hs.test").to_owned());
+    account.command(Command::RequestVerification { user, done });
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(flow.try_recv().err(), Some(Empty), "the account waits");
+    account.stop().await;
+    let ended = set_up.await.expect("it is answered");
+    assert!(ended.is_err(), "the homeserver holds a backup already");
 }
 
 /// A stop does not wait for it.

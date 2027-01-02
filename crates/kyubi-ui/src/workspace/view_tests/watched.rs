@@ -227,6 +227,26 @@ fn the_keys_a_recovery_key_opens_are_listed(cx: &mut TestAppContext) {
     let _heard = used.send(Ok(()));
     w.wait(3);
     assert_eq!(w.listed(), [""; 0], "gone soon after it is done");
+
+    // The field of the verification panel leads to the same.
+    w.workspace.update_in(w.cx, |ws, window, cx| {
+        let open = actions::Open { account: Some(1) };
+        ws.open_verification(&open, window, cx);
+        ws.enter_recovery_key(window, cx);
+        ws.submit_recovery_key(window, cx);
+    });
+    w.wait(6);
+    assert!(w.listed()[0].starts_with(line), "{:?}", w.listed());
+    let used = w.used.lock().expect("nobody panicked").take();
+    let _heard = used
+        .expect("it was asked")
+        .send(Err(CryptoError::NoSession));
+    w.cx.run_until_parked();
+    assert!(
+        w.listed()[0].starts_with("keys missed: "),
+        "{:?}",
+        w.listed()
+    );
 }
 
 /// The removal of an account is listed by the account's name, and stays when

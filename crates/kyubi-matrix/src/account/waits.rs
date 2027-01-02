@@ -6,7 +6,7 @@
 //!
 //! A page of older messages, a search further back and a join go out at once
 //! and take no turn (D1361). Most are over before anybody would look for
-//! them in Tasks. One that isn't after [`TOLD_AFTER`] is told as
+//! them in Tasks. One that isn't after `TOLD_AFTER` is told as
 //! [`AccountEvent::Waits`], and once more as it ends, so that Tasks can list
 //! it. Whether it went well is the answer's to say, where it was asked for.
 

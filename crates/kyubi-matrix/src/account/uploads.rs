@@ -16,7 +16,7 @@
 //! while it has a file on its way.
 //!
 //! What an earlier run left is found once the queues were switched on
-//! ([`Uploads::look`]), since reading a room's queue starts it (D320).
+//! (`Uploads::look`), since reading a room's queue starts it (D320).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;

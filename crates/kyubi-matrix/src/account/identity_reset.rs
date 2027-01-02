@@ -226,11 +226,13 @@ impl Reset {
     }
 
     /// Takes a move of the user's. `verifying` is whether a verification
-    /// between the account's own devices is going.
+    /// between the account's own devices is going, and `recovering` whether
+    /// recovery is being set up or used.
     pub(super) fn take(
         &mut self,
         by_user: ResetMove,
         verifying: bool,
+        recovering: bool,
     ) -> Result<Turn, CryptoError> {
         // A confirmation goes to the core all the same, which says why a
         // reset cannot begin.
@@ -239,12 +241,10 @@ impl Reset {
             return Err(CryptoError::NotAllowed);
         }
         let (input, password) = match by_user {
-            // A move waits while recovery is set up or used
-            // (`super::recovering`), so none is going while it is handled.
             ResetMove::Confirm => (
                 ResetInput::Confirm {
                     verifying,
-                    recovering: false,
+                    recovering,
                 },
                 None,
             ),
@@ -256,7 +256,8 @@ impl Reset {
         let (turn, refused) = self.step(input, password, None);
         match refused {
             Some(Why::Verifying) => Err(CryptoError::AlreadyVerifying),
-            Some(Why::Busy | Why::Recovering) => Err(CryptoError::Resetting),
+            Some(Why::Busy) => Err(CryptoError::Resetting),
+            Some(Why::Recovering) => Err(CryptoError::Recovering),
             None => Ok(turn),
         }
     }

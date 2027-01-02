@@ -1146,6 +1146,8 @@ impl Workspace {
                 };
                 this.watched_ended(task, ended, cx);
                 this.recovery_key_answered(account, outcome, "Recovery setup failed");
+                // Whether a sign-out loses keys was held for so meanwhile.
+                this.mark_devices(account, cx);
                 this.data_revision += 1;
                 cx.notify();
             });

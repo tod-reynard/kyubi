@@ -15557,14 +15557,20 @@ opened no room and sent nothing. They run beside its commands now
 (`account/recovering.rs`), as does the making of a new recovery key.
 
 - **One at a time.** What must not cross them waits for their end, in
-  its order, as it did before: another of the three, a reset of the
-  account's identity, a verification with one of its own devices, a
-  sign-out, and the question what a removal would lose. Everything else
-  goes on.
-- **They wait rather than being refused.** A refusal would need words
-  and a second try, and the core's rule of what a reset allows (IR-17)
-  holds as it is: no reset begins meanwhile.
-- **A stop ends them**, as it did, and what waited is not answered.
+  its order, as it did before: another of the three, the start of a
+  verification with one of the account's own devices, a sign-out, and
+  the question what a removal would lose. Everything else goes on.
+- **A reset of the identity is refused meanwhile** (IR-1). One that
+  waited would begin minutes later, when a recovery key may have made it
+  needless.
+- **A key that nobody has seen yet doesn't count.** matrix-sdk says that
+  recovery is set up before every room key is saved and before the
+  recovery key is given out. Until then the list of devices warns as it
+  does during a reset.
+- **A stop ends them before anything else**, so that no request of
+  theirs goes out later, and what waited is not answered. One that had
+  ended is: a recovery key that was made and not shown would lock the
+  user out.
 - **Tasks lists the fetching of the keys** like the setting up (D1366),
   without a count, since matrix-sdk gives none.
 - **The upload of the backup after a sign-in isn't listed.** matrix-sdk
