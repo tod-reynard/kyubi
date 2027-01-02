@@ -45,6 +45,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use gpui::{
     App, Context, InteractiveElement, ScrollStrategy, Task, UniformListScrollHandle, Window,
 };
+use kyubi_core::inbox::handed::handed_on;
 use kyubi_core::inbox::look::further_after;
 use kyubi_core::inbox::parts::{notes_on, rooms_on};
 use kyubi_core::inbox::unloaded::{not_loaded, unchecked};
@@ -1267,6 +1268,22 @@ impl Workspace {
         rooms
     }
 
+    /// Lists each message that is read where it is listed, and waits in another
+    /// account, under that one (IB-46).
+    fn hand_on_notes(&mut self, rooms: &[InboxRoom]) {
+        let accounts = self.live_accounts();
+        let heard: Vec<Note> = accounts
+            .into_iter()
+            .filter_map(|account| self.accounts.get(account))
+            .flat_map(|model| model.heard.notes().iter().filter(|note| !note.done))
+            .copied()
+            .collect();
+        if !heard.is_empty() {
+            let notes = std::mem::take(&mut self.inbox.notes);
+            self.inbox.notes = handed_on(rooms, notes, &heard);
+        }
+    }
+
     /// Makes the inbox's rows again if something they rest on changed, and
     /// moves the selection as the core says (IB-12).
     pub(super) fn refresh_inbox(&mut self) {
@@ -1279,6 +1296,7 @@ impl Workspace {
             return;
         }
         let rooms = self.inbox_rooms();
+        self.hand_on_notes(&rooms);
         let bans = self.ban_lines(self.inbox.view);
         let (asking, requests) = self.request_lines();
         let (all, standing) = self.notes_with_deletions();

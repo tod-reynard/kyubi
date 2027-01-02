@@ -82,6 +82,8 @@ mod cases;
 
 pub mod deletions;
 
+pub mod handed;
+
 pub mod look;
 
 pub mod other_bans;

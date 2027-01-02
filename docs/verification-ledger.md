@@ -90610,6 +90610,36 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2027-01-02, The inbox (a message read in one account and not in another), verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), IB-46, new.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: specification, body, proof and shell by
+  `claude-opus-5-6` in Claude Code, a cloud thread, one session.
+- **Size**: about 400 lines, a new module, `inbox::handed`.
+- **Effort**: one run of the module, which verified: 9 verified, no
+  errors.
+- **Exec bugs a failed proof exposed**: none. The property itself was
+  missing, which a walk of the running app showed (B1604).
+- **Second statements**: the literal clauses of `handed_on`, one a case;
+  `lemma_ib46_what_waits_is_unread`.
+- **Mutants**: five, each rejected: a mention not preferred, in the body
+  alone and in the body and the specification function together; an
+  entry that stands handed on, in each of the two alone; and a message
+  that takes another time.
+- **Second check**: `what_another_account_has_not_read_stays_listed` in
+  `kyubi-ui`, by the same author.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not audited yet.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: that the shell gives it what all accounts heard.
+- **Notes**: none.
+
 ### 2027-01-02, Notifications of invitations, verified
 
 - **Component and properties**:

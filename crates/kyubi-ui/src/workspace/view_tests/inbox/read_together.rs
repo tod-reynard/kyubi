@@ -17,6 +17,7 @@ use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
 use kyubi_matrix::storage::{AcctId, Added, NetworkPolicy};
 
 use super::super::super::AccountStart;
+use super::super::super::inbox::Line;
 use super::{
     NOON, accounts, act, arrive, inbox, list, message, room, rows, shown, status, tell,
     workspace_of,
@@ -198,4 +199,41 @@ fn what_is_read_leaves_the_desktop(cx: &mut TestAppContext) {
     assert_eq!(standing(cx), 1);
     act(cx, OpenInbox);
     assert_eq!(inbox(&workspace, cx).waiting, 1);
+}
+
+/// What one account has read, and another has not, is listed under the other,
+/// which counts it in its numbers, and is gone once that has read it too.
+#[gpui::test]
+fn what_another_account_has_not_read_stays_listed(cx: &mut TestAppContext) {
+    let (handles, _) = accounts(3);
+    let (workspace, cx) = workspace_of(cx, handles);
+    act(cx, OpenInbox);
+    for account in 0..3 {
+        list(&workspace, cx, account, vec![room(1, "general", 1, 0)]);
+        arrive(&workspace, cx, account, message(1, 10, "for all"));
+    }
+    let under = |cx: &mut gpui::VisualTestContext| {
+        cx.run_until_parked();
+        workspace.read_with(cx, |ws, _| {
+            let messages = ws.inbox.lines.iter().filter_map(|line| match line {
+                Line::Note { at, read, .. } => Some((at.0, *read)),
+                _ => None,
+            });
+            messages.collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(under(cx), [(0, false)]);
+    let read = || AccountEvent::ReadUpTo {
+        room: RoomKey(1),
+        part: ReadPart::Main,
+        at: NOON + 10,
+    };
+    tell(&workspace, cx, 0, read());
+    assert_eq!(under(cx), [(1, false)]);
+    assert_eq!(inbox(&workspace, cx).waiting, 1);
+    tell(&workspace, cx, 2, read());
+    assert_eq!(under(cx), [(1, false)]);
+    tell(&workspace, cx, 1, read());
+    assert_eq!(under(cx), []);
+    assert_eq!(inbox(&workspace, cx).waiting, 0);
 }

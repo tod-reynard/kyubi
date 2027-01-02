@@ -20866,6 +20866,11 @@ stayed unread in the second account after it was read in the first.
   it stays.
 - **An entry shows who else has the message**, and its menu opens it in
   each of them (`notifications::OpenAs`).
+- **What another account has not read stays listed.** Where the account
+  an entry is under has read it, and another counts it as unread, the
+  entry goes under that one (IB-46). So it is with `off`, after "Mark
+  read for this account only", and where an account stops before a
+  message that the others have not read.
 - **`notifications::MarkReadAlone`** marks a room read for its account
   only. Nothing up to there is handed over from then on, be it loaded
   then or later, and only what the account reads after it is. The others
