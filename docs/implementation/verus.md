@@ -140,7 +140,8 @@ Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
 
-An account's line (component 229) is `task_line`'s.
+An account's line (component 229) is `task_line`'s. What a change names
+(component 236) is `event_lines`'s.
 
 Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
 found (component 193) are `emoji_search`'s. Device trust (component 217)
@@ -389,6 +390,8 @@ From
 - **`RC-`** is the prefix of the redacted source (component 188).
 - **`TQ-`** is the prefix of an account's line (component 229, module
   `task_line`).
+- **`EL-`** is the prefix of what a change names (component 236, module
+  `event_lines`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
   `reruns`).
 - **A new property** goes into its component's section of
@@ -2193,6 +2196,9 @@ file is cleaned, drawn in or handed to the system without a yes.
 
 Component 225 (the wish to choose a profile) is on it too: CP-3, that a
 start with the wish connects nothing.
+
+Component 236 (what a change names) is on it too: EL-8, when a press
+asks a server about a room.
 
 Component 141 (app links) is on it too: KL-13 to KL-17, which answer
 opens a link that a stranger chose. Component 183 (the profile network

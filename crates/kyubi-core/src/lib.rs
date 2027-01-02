@@ -210,6 +210,10 @@
 //! are downloaded for that, which of the values found reach the window, and
 //! when the user is warned or a message marked ([`exposure`]).
 //!
+//! For the line of a change of the room: when its names have their colours, what
+//! became of a link between a space and a room, and what a press on a name
+//! opens ([`event_lines`]).
+//!
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
 //!
@@ -394,6 +398,8 @@ pub mod emoji;
 pub mod encrypted_state;
 
 pub mod emoji_search;
+
+pub mod event_lines;
 
 pub mod exposure;
 
