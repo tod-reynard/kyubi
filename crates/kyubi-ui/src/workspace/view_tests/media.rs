@@ -964,7 +964,7 @@ fn the_viewer_reacts_to_the_message_it_shows(cx: &mut TestAppContext) {
             key: "\u{2764}\u{fe0f}".to_owned(),
             count: 2,
             own: false,
-            others: Vec::new(),
+            people: Vec::new(),
         }];
     });
     assert!(shown.cx.debug_bounds("media-viewer-quick.2").is_none());

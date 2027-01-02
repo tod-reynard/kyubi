@@ -52,6 +52,9 @@ pub(super) struct Target {
     /// The root of the thread it is a reply in, where the account's client
     /// keeps threads apart.
     pub(super) root: Option<SharedEvent>,
+    /// Whether the user knows that it was deleted (D1081): where its room
+    /// draws no line for it, the message beside its place is what it goes to.
+    pub(super) deleted: bool,
 }
 
 /// How a landing leaves the panels.
@@ -149,6 +152,7 @@ impl Workspace {
             room,
             event,
             root,
+            deleted: _,
         } = target;
         let shows = PanelKind::Timeline(account, room);
         let focused = self.layout.focused_panel();
@@ -389,7 +393,9 @@ impl Workspace {
                 let rows = rows.and_then(|timelines| timelines.get(&room));
                 let here = rows.is_some_and(|rows| rows.iter().any(|held| held.key == row))
                     && self.lists.list(panel.raw()).is_some();
-                let landed = here && self.select_key(panel, row, AskedBy::Later, cx);
+                let landed = here
+                    && (self.select_key(panel, row, AskedBy::Later, cx)
+                        || target.deleted && self.select_beside(panel, row, AskedBy::Later, cx));
                 if landed {
                     self.readers.point_out(panel.raw(), true);
                 }

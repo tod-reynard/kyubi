@@ -76,7 +76,7 @@ use crate::clipboard;
 use crate::picture::{Cut, pictured_later};
 use crate::scroll::scrolled;
 use crate::snapshot::{ChatAskSnap, ModelSnap, PersonDeviceSnap, PersonRoomSnap};
-use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, fonts, mark_icon, scaled, spaced};
+use crate::theme::{Mark, OUTLINE, OnPage as _, RADIUS_CONTROL, fonts, mark_icon, scaled, spaced};
 use crate::views::ViewKind;
 
 /// Why a device of the user's own is not blocked.
@@ -89,8 +89,6 @@ pub(super) const PERSON_VIEW: &str = "person";
 const PICTURE: f32 = 168.;
 /// The height of the banner, in design pixels.
 const BANNER: f32 = 150.;
-/// How wide what the view says may be, in design pixels.
-const WIDTH: f32 = 640.;
 /// How many devices and how many rooms are drawn until all are asked for.
 const FIRST: usize = 12;
 
@@ -1439,7 +1437,7 @@ impl Workspace {
                 .p(scaled(12.))
                 .into_any_element();
         };
-        let column = || div().w_full().max_w(scaled(WIDTH)).px(scaled(16.));
+        let column = || div().w_full().on_page(self.page_width).px(scaled(16.));
         let view = self.person.views.get(&key);
         let top = div()
             .w_full()
@@ -1638,7 +1636,7 @@ impl Workspace {
         let button = |words: &'static str| {
             div()
                 .w_full()
-                .max_w(scaled(WIDTH))
+                .on_page(self.page_width)
                 .px(scaled(16.))
                 .pt(spaced(12.))
                 .flex()

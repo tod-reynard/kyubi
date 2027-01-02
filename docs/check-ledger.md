@@ -11762,3 +11762,71 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the attribute.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, opening an inbox entry whose message has no line, bug
+
+- **Check**: the view test
+  `opening_it_without_its_line_selects_the_message_after`, in a cloud
+  container.
+- **Change under test**: tests alone, for what the inbox's entries of
+  deleted messages (D1081) open at.
+- **What failed**: with `timeline.show_deleted_messages` at `none`
+  nothing was selected, and the status bar said "That message could not
+  be shown".
+- **Cause**: the way to a message ends without one where the selection
+  may not rest on its row. An earlier draft of the test passed: it
+  opened the entry while the line was still drawn, and the change of the
+  setting moved the selection.
+- **Bug**: B1510.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, two tests of whole crates on a cloud thread's machine, environment
+
+- **Check**: all tests of `kyubi-settings` and of `kyubi-matrix`, one
+  crate at a time, as "Cloud threads" in
+  [testing-and-automation.md](testing-and-automation.md#cloud-threads)
+  asks for before a landing.
+- **Change under test**: the reasons in two log events (B1500).
+- **What failed**: `schema::the_generated_schemas_are_pinned`, 1 of 287,
+  and `restore::each_account_keeps_to_ipv4_by_its_own_setting`, 1 of
+  1,777.
+- **Cause**: neither is about the change. Built alone, `kyubi-settings`
+  sorts the keys of its schemas, as in the entry "the pinned protocol
+  schema after a build of one crate". And the machine has no IPv6, whose
+  loopback address the second test opens.
+- **Bug**: none.
+- **Follow-up**: the first passes with
+  `--features serde_json/preserve_order,schemars/preserve_order`. The
+  second is left to CI.
+- **Model**: Claude Opus 5.6, in a cloud thread.
+
+### 2027-01-01, `readers::a_form_that_is_not_taken_back_is_shown_again` expects nobody's name, wrong check
+
+- **Check**: an integration test of `kyubi-matrix`, run with the whole
+  crate's on a cloud thread's machine before the landing.
+- **Change under test**: a reaction's people hold the account itself too
+  (D1230).
+- **What failed**: it waited 30 seconds for the account's own reaction
+  with an empty list of people, where the list now has the account's
+  name.
+- **Cause**: two of the file's three tests of that list were changed
+  with the code and this one was overlooked.
+- **Bug**: none.
+- **Follow-up**: it expects the name, in this entry's commit.
+- **Model**: Claude Opus 5.6 in a Claude cloud thread.
+
+### 2027-01-01, a thread's latest reply taken by value, slip
+
+- **Check**: `cargo clippy` of the workspace, run by another agent on
+  the commit of a landing that held this change.
+- **Change under test**: a thread's latest reply as a quote's line
+  (D1250).
+- **What failed**: `clippy::needless_pass_by_value` on the argument of
+  `Quotes::latest_reply`.
+- **Cause**: the author had run clippy by hand before the landing and
+  read its exit code, which is 0 with warnings unless
+  `CARGO_BUILD_WARNINGS` is `deny`, as `just` and CI set it.
+- **Bug**: none.
+- **Follow-up**: the type is `Copy`, as it only borrows.
+- **Model**: Claude Opus 5.6 in Claude Code.

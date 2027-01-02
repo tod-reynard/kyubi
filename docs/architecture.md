@@ -7078,7 +7078,7 @@ easiest to get wrong, and it moves words their writer meant for one room
 into another. Having it wait in the composer shows both before anything
 leaves.
 
-### D267. A reaction says who sent it, beside its emoji drawn large (accepted; how the people are listed superseded by D704; the choices listed as proposed are proposed)
+### D267. A reaction says who sent it, beside its emoji drawn large (accepted; how the people are listed superseded by D704; "You" superseded by D1230; the choices listed as proposed are proposed)
 
 Decided on 2026-12-22 at the owner's request: pointing at a reaction
 under a message shows its emoji larger, and who reacted.
@@ -7086,11 +7086,12 @@ under a message shows its emoji larger, and who reacted.
 - **The tooltip** has the emoji at 44 design pixels, four times its size
   in the reaction. A reaction that is words is drawn as text that wraps,
   in full, where the reaction under the message cuts it off. Beside it
-  stands a line for each person: "You" first where the account reacted,
-  then the others in the order their reactions came, each by display
-  name and user ID (D123). Past twenty people, and for anybody whose
-  name is not read yet, it ends with a count, so that names and count
-  always add up to the number on the reaction (**proposed**).
+  stands a line for each person: "You" first where the account reacted
+  (superseded by D1230: the account by its name, in its turn), then the
+  others in the order their reactions came, each by display name and
+  user ID (D123). Past twenty people, and for anybody whose name is not
+  read yet, it ends with a count, so that names and count always add up
+  to the number on the reaction (**proposed**).
 - **By key.** `timeline::ShowReactions` (`g +`, "Who reacted" in the
   message's menu, and the palette) shows the same for the selected
   message in a card under the rows: every reaction at once, each of the
@@ -15608,7 +15609,7 @@ Reason: the owner's request. Marks whose number differs from row to row
 cannot share one line and also stand in columns, so each goes to what it
 is about, and only the one that warns keeps a column.
 
-### D704. Who has read a message and who reacted are lists of people (accepted; the choices listed as proposed are proposed)
+### D704. Who has read a message and who reacted are lists of people (accepted; "You" superseded by D1230; the choices listed as proposed are proposed)
 
 The owner found the readers' tooltip hard on the eye on 2026-12-23 and
 asked for a richer one. It was one text with every name, user ID and
@@ -15619,7 +15620,8 @@ time in it.
   end when they read it, the newest first. A user ID that does not fit
   beside the name goes under it whole (D130).
 - **Ten people, then "and 4 more"** (**proposed**). A reaction's tooltip
-  has the same lines beside its large emoji, "You" first (D267).
+  has the same lines beside its large emoji, "You" first (D267;
+  superseded by D1230: the account by its name).
 - **The whole list** is a card under the rows, as that of who reacted: a
   press on the avatars, "Who has read it" in the message's menu, or
   `timeline::ShowReaders` (`g v`) for the selected message. It follows
@@ -20255,6 +20257,62 @@ day as a rule, not only in the days D220 was made for.
   no request, so others can't take it along. Merging `origin/master`
   into the branch ends that.
 
+### D1230. The user's own accounts are shown by name, like anybody else (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-01 that an own account is displayed like any
+other and not as "You", as the tooltip of a reaction had it. D452
+already said so of the line under a room's name; this record makes it
+the rule for the whole interface. It supersedes the "You" of D267 and
+D704 and the "your message" of D1033.
+
+- **The rule.** Wherever people are listed or named, an account of the
+  user's stands there by its display name in that room, with its avatar,
+  its identity colour and, where the others have one, its user ID. It
+  has the place in the order that anybody would have. This holds for
+  drawn text, labels for screen readers, notifications and mockups.
+- **Who reacted**: the account stands where its reaction came, no longer
+  first. Until its name is read from the store it is counted, as anybody
+  is. That the account reacted still shows in the reaction's look and in
+  what the tooltip's key does.
+- **A deleted message's line** says "Kenji deleted this message" of an
+  own one too, under the sender's name (**proposed**).
+- **A shared key's shield** says "which says it is from *sender*" of an
+  own message (**proposed**).
+- **Text that speaks to the user** keeps "you": "You can't send messages
+  here", "Mika invited you", "Take back your vote", and the inbox's
+  "Kenji deleted your message". It names nobody in a person's place.
+- **A check.** `just own-name-check` (`scripts/own-name-check.py`), part
+  of `just lint` and of CI, refuses the forms that stand in a person's
+  place, as "You" alone, "You: …", "You, Mika" and "Kai (you)", in the
+  code's texts and in the mockups. It can't find every wording.
+
+Reason: the owner's choice. Kyubi shows several accounts at once, so
+"You" does not say which one. Agents had kept writing it from D267, D704
+and the mockups, and from habit, so the rule is in `AGENTS.md` too.
+
+### D1250. A thread's latest reply is one line, shown as a quote shows a message (accepted; the choice listed as proposed is proposed)
+
+2027-01-01. The owner saw that the lines under a message with a thread
+go wrong where the latest reply has several lines. That line and the
+thread list's drew the plain body as it came, line ends and all.
+
+- **It is the line of a quote** ([D691, D696](#decision-records)): one
+  line, with what of the formatting fits on it, and a spoiler covers its
+  own words alone. This holds under a message and in the thread list.
+- **It says no more than a quote does** (**proposed**). A reply by
+  somebody the account ignores, a deleted one and one that could not be
+  decrypted are worded as quotes word them, and one that another
+  account's keys read is marked so (D46).
+- **Who wrote it** is named in a label and in a snapshot as a quote
+  names them: somebody without a display name is not named there, and
+  their user ID is only drawn ([D92](#decision-records)).
+- **The thread's first message**, where it is the name of a thread's
+  panel or of an entry in the list, is one line too.
+
+Reason: two places that show one message on a line differ only by
+mistake. The quote's rules had been thought through, and the thread's
+line had none.
+
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
 2026-12-25, for the third part of the privacy dashboard
@@ -21166,7 +21224,7 @@ a field that adds one by its type. A row that is set can be set back.
 The same field holds the scope's whole map as `name = value, …`, so that
 it can be typed too.
 
-### D1033. A deleted message can leave a line (accepted; the choices listed as proposed are proposed)
+### D1033. A deleted message can leave a line (accepted; "your message" superseded by D1230; the choices listed as proposed are proposed)
 
 2026-12-26. A deleted message vanished without a trace, also one of the
 user's own that a moderator had deleted, whose reason nobody saw then.
@@ -21178,9 +21236,10 @@ user's own that a moderator had deleted, whose reason nobody saw then.
   the user.
 - **The line stands where the message stood**, under its sender's name
   and time, muted and with an icon: "Message deleted", "Kenji deleted
-  this message: off topic", "Kenji deleted your message: off topic". The
-  reason is there in full wherever one was given. What the message said
-  is gone, and Kyubi neither keeps nor shows it.
+  this message: off topic", "Kenji deleted your message: off topic"
+  (superseded by D1230: "this message" for both). The reason is there in
+  full wherever one was given. What the message said is gone, and Kyubi
+  neither keeps nor shows it.
 - **One's own that somebody else deleted has a line by itself**, with
   `all` too. The others fold together with their neighbours like
   collapsed changes (D1030): "Mei deleted 12 messages".
@@ -22089,3 +22148,28 @@ with the next start.
 Reason: on 2026-12-26 the owner saw "Image could not be loaded. Try
 again" for a picture that nothing was wrong with (B1300). Only the log
 could have said why.
+
+### D1260. A page fills its panel, and how wide it may get is a setting (accepted)
+
+2027-01-01, the owner's request. "Manage room", room info and other
+pages stopped at 620 to 880 design pixels, each at a number of its own.
+In a wide panel that left a column at one side and nothing beside it,
+which does not fit a window that the user divides themselves.
+
+- **A page is as wide as its panel**: "Manage room" and "Manage space",
+  the page for several rooms, room info, a person, the privacy
+  dashboard, the theme editor, Labs and a new tab. Timelines have been
+  since D104.
+- **`appearance.page_width`** says how wide a page gets for whoever
+  wants a narrower column, one number for all of them, from 320 to 4000
+  design pixels. Its default, `auto`, is the panel's width.
+- **A setting's control stays near its words.** In "Manage room" the
+  words take a column of at most 320 design pixels (480 for a server's
+  name) and the controls begin after it, so that a wide panel does not
+  put them at its far side.
+- **What keeps a width of its own**: dialogs, menus and tooltips, which
+  lie over a panel and are as wide as what they hold; an invitation or a
+  form in the middle of its panel; and a text file opened to be read,
+  whose lines are hard to follow when they are long.
+- **A new page** calls `.on_page(self.page_width)` on each part that
+  runs across the panel, and has no width of its own.

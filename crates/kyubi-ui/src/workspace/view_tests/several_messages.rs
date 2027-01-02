@@ -152,7 +152,7 @@ fn reacted(key: u64, own: bool) -> TimelineRow {
         count: 1,
         own,
         image: None,
-        others: Vec::new(),
+        people: Vec::new(),
     }];
     row
 }

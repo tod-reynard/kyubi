@@ -892,6 +892,13 @@ pub struct Appearance {
     #[setting(max_scope = "profile", keywords = ["focus", "border", "frame", "colour"])]
     pub focus_mark: FocusMark,
 
+    /// # Width of pages
+    /// How wide settings, lists and facts run in a panel, such as where you
+    /// manage a room or look at a person, from 320 to 4000. `auto` fills the
+    /// panel. Messages always do.
+    #[setting(max_scope = "profile", keywords = ["width", "wide", "narrow", "column", "margin", "panel", "manage", "info"])]
+    pub page_width: OrAuto<320, 4000>,
+
     /// # More identity colours
     /// Whether the theme's few identity colours grow to as many as it
     /// allows, so that fewer people, rooms and spaces share one. Off, the
@@ -935,6 +942,7 @@ impl Default for Appearance {
             contrast: Contrast::default(),
             zoom: Zoom::default(),
             focus_mark: FocusMark::default(),
+            page_width: OrAuto::Auto,
             expand_palette: true,
             emoji: EmojiStyle::default(),
             icon_stroke: IconStroke::default(),

@@ -119,6 +119,7 @@ fn defaults_are_the_documented_ones() {
         ("appearance.contrast", json!("system")),
         ("appearance.zoom", json!(100)),
         ("appearance.focus_mark", json!("room")),
+        ("appearance.page_width", json!("auto")),
         ("appearance.expand_palette", json!(true)),
         ("appearance.emoji", json!("system")),
         ("appearance.icon_stroke", json!(100)),

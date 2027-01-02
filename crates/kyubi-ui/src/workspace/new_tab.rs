@@ -34,16 +34,11 @@ use crate::assets::{Icon, icon};
 use crate::live_region;
 use crate::scroll::scrolled;
 use crate::snapshot::{ModelSnap, NewTabEntrySnap};
-use crate::theme::{RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{OnPage as _, RADIUS_CONTROL, scaled, spaced};
 use crate::views::ViewKind;
 
 /// What the filter field says while it is empty.
 const PLACEHOLDER: &str = "Open a room or a view";
-
-/// The widest its field and list are drawn, in design pixels: across a wide
-/// window a room's name and its account would be too far apart to read as
-/// one row.
-const WIDTH: f32 = 720.;
 
 /// One thing a new-tab panel offers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -488,7 +483,7 @@ impl Workspace {
                     .flex_row()
                     .items_center()
                     .w_full()
-                    .max_w(scaled(WIDTH))
+                    .on_page(self.page_width)
                     .h(scaled(28.))
                     .px(scaled(9.))
                     .rounded(RADIUS_CONTROL)
@@ -515,7 +510,7 @@ impl Workspace {
                 .role(Role::Paragraph)
                 .aria_label("Nothing matches")
                 .w_full()
-                .max_w(scaled(WIDTH))
+                .on_page(self.page_width)
                 .px(scaled(9.))
                 .py(spaced(6.))
                 .text_color(t.text_muted)
@@ -610,7 +605,7 @@ impl Workspace {
                         .flex_col()
                         .gap(scaled(8.))
                         .w_full()
-                        .max_w(scaled(WIDTH))
+                        .on_page(self.page_width)
                         .child(field)
                         .children(show_all),
                 ),

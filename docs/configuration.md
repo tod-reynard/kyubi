@@ -1304,6 +1304,7 @@ security-ordered, with the safe end first.
 | `appearance.window.picture_fit` | **`fill`**, `tile` | profile | replace | whether the picture fills the window or is repeated |
 | `appearance.custom.<scheme>.<token>` | a colour, default unset | profile | deep-merge | the user's own colours over any theme's, for `light`, `dark`, `light_high_contrast` and `dark_high_contrast`, with the tokens of a theme file. Read since 2026-12-25 |
 | `appearance.focus_mark` | **`room`**, `accent`, `neutral`, `dim`, `off` | profile | replace | how the focused panel is marked. By a border while the centre is split: the colour of the room its active tab shows (the accent where it shows none), the theme's accent, or a neutral grey ([D117](architecture.md#decision-records)), drawn one solid pixel wide and mixed 40% into the theme's `border` ([D141](architecture.md#decision-records)). By no border (`off`), or by dimming every other panel of the centre instead (`dim`, in a high-contrast theme too, and all of them while a dock has the focus), both since 2026-12-23 ([D493, D414](architecture.md#decision-records)). Read since 2026-12-20. Called `appearance.focus_border` until 2026-12-26; a file may still say so |
+| `appearance.page_width` | whole number from 320 to 4000, or **`auto`** | profile | replace | how wide a page runs in its panel, in design pixels: "Manage room", the page for several rooms, room info, a person, the privacy dashboard, the theme editor, Labs and a new tab. `auto` fills the panel ([D1260](architecture.md#decision-records)). Messages and lists always fill it, and a document that is read and a form in the middle of a panel keep their own width. Read since 2027-01-01 |
 | `appearance.expand_palette` | **`true`**, `false` | profile | replace | whether the theme's identity palette grows from its anchors to as many colours as the theme allows (the built-in themes: about 80, at least 0.04 apart in OKLab), so that fewer people, rooms and spaces share one; off, the anchors are the palette ([D117, D120](architecture.md#decision-records)). Read since 2026-12-20 |
 | `appearance.smooth_scrolling` | **`true`**, `false` | profile | replace | whether the mouse wheel and jumps to a message glide instead of being there at once ([D1040](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#smooth-scrolling)); while the system asks for less motion nothing glides. Read since 2026-12-26 |
 | `appearance.unread_counts` | **`dot`**, `mention` | profile | replace | the colour of a count of unread messages while none of them is a mention: the unread dot's, or the one of counts with a mention ([D1146](architecture.md#decision-records)). Read since 2026-12-31 |
@@ -1981,7 +1982,8 @@ While kyubi runs, a saved settings or keymap file is in force at once
   linked file's target is watched too. The list is made again after each
   look, so a new profile's directory joins it. A directory that the
   system does not let kyubi watch leaves the others watched; the status
-  line says so, and the log has `config.files_not_watched`. When
+  line says so, and the log has `config.files_not_watched` with the
+  reason, such as `permission_denied` or `too_many_watches`. When
   `<config>` itself is a link, one that is turned to another directory
   is noticed at the next start.
 - **When it is looked at.** Once nothing was reported for 100 ms, or

@@ -785,7 +785,7 @@ fn window_at(
                     key: "\u{1f44d}".to_owned(),
                     count: 1,
                     own: false,
-                    others: Vec::new(),
+                    people: Vec::new(),
                     image: None,
                 });
             }

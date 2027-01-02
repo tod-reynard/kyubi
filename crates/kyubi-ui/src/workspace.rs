@@ -703,6 +703,8 @@ pub struct Workspace {
     /// The colour of counts without a mention (`appearance.unread_counts`,
     /// D1146).
     unread_counts: kyubi_settings::groups::UnreadCounts,
+    /// How wide pages in panels get (`appearance.page_width`, D1260).
+    page_width: crate::theme::PageWidth,
     /// The picture behind the window, where there is one (D1004).
     behind: crate::theme::behind::BehindWindow,
     /// The fonts of a theme that the settings name (D1006).
@@ -1184,6 +1186,7 @@ impl Workspace {
             theme_faults: Vec::new(),
             focus_mark: kyubi_settings::groups::FocusMark::default(),
             unread_counts: kyubi_settings::groups::UnreadCounts::default(),
+            page_width: crate::theme::PageWidth::default(),
             behind: crate::theme::behind::BehindWindow::default(),
             brought_fonts: Vec::new(),
             zoom: kyubi_settings::groups::Zoom::default(),
@@ -1563,6 +1566,7 @@ impl Workspace {
         let setting = &wanted.appearance;
         self.focus_mark = setting.focus_mark;
         self.unread_counts = setting.unread_counts;
+        self.page_width = crate::theme::PageWidth(setting.page_width.get());
         crate::emoji::set_style(setting.emoji);
         crate::assets::set_icon_stroke(setting.icon_stroke);
         let zoom = setting.zoom;
@@ -4397,7 +4401,7 @@ impl Workspace {
                 })
             })
             .collect();
-        crate::features::diagnostics::render(&accounts, panel.raw(), &self.tokens)
+        crate::features::diagnostics::render(&accounts, panel.raw(), self.page_width, &self.tokens)
     }
 
     /// The account manager: each account with its name and state.

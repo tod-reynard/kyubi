@@ -56991,7 +56991,11 @@ pub fn cut_to_fit(days: &[Day], most: u64) -> u64;
    answer. An account that is paused keeps what it has until it goes on.
    Where no setting answers, nothing is looked at: that includes a
    setting that a file may hold which could not be read, for which the
-   default or a broader layer would answer otherwise.
+   default or a broader layer would answer otherwise, and a room that
+   may be in a space of which the store failed to give the rooms or the
+   power levels, unless the room sets the value itself or no space sets
+   one. The store is asked again a minute later, and until then the
+   other accounts go by what was known of the room before (section 192).
 2. **The space.** `shrink_to` gets the sizes of the index files of all
    accounts of the profile. Where the account has to give way,
    `may_keep` and `cut_to_fit` turn the size into a moment, from the
