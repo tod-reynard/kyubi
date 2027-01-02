@@ -21,7 +21,7 @@ use kyubi_settings::store::AccountInfo;
 
 use super::Workspace;
 use super::account_page::actions as account;
-use super::account_page_tests::{keeping, panel, run, shows, snap, status, type_in};
+use super::account_page_tests::{Sent, keeping, panel, run, shows, snap, status, type_in};
 use super::add_account::actions as add;
 use super::add_account_tests::settings;
 use super::connection_form::actions as connection;
@@ -61,6 +61,8 @@ struct Kept {
     asked: Arc<AtomicUsize>,
     manager: Arc<Manager>,
     accts: Vec<AcctId>,
+    /// What each account's actor was told, until the test takes it.
+    sent: Vec<Sent>,
     _temp: Temp,
     _runtime: tokio::runtime::Runtime,
 }
@@ -112,7 +114,7 @@ fn window<'a>(
     let manager = Arc::new(manager);
     let global = Arc::clone(&manager);
     cx.update(|cx| cx.set_global(AccountsGlobal(global)));
-    let handles = accts.iter().map(|acct| keeping(*acct).0).collect();
+    let (handles, sent) = accts.iter().map(|acct| keeping(*acct)).unzip();
     let (workspace, cx) = workspace_of(cx, handles);
     workspace.update(cx, |ws, _| {
         for (model, network) in ws.accounts.iter_mut().zip(networks) {
@@ -124,6 +126,7 @@ fn window<'a>(
         asked,
         manager,
         accts,
+        sent,
         _temp: temp,
         _runtime: runtime,
     };
@@ -340,7 +343,11 @@ fn an_account_gets_another_exit(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("e");
     settle(&workspace, cx);
     let (manager, acct) = (Arc::clone(&kept.manager), kept.accts[0]);
-    wait_for(cx, || manager.network_of(acct) == Some(exit(2)));
+    wait_for(cx, || {
+        // The actor ends at once when it is told to stop.
+        kept.sent[0].lock().expect("no panic").clear();
+        manager.network_of(acct) == Some(exit(2))
+    });
 
     cx.simulate_keystrokes("j");
     assert!(!snap(&workspace, cx).exit);
