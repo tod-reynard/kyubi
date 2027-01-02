@@ -6178,6 +6178,17 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       readers of keys and messages. Not proposed: a comparison with
       libolm. Done when both run in CI.
 
+- [ ] Build with the curve code that is proved
+      ([research](docs/research/2027-01-02-verified-and-post-quantum-crypto.md#the-curve-most-of-the-proved-code-already-runs)).
+      *Proposal.* *Problem:* curve25519-dalek 5.1.0 has Lean proofs of
+      its `serial` code. On x86-64 key agreement and signing run it
+      already, but checking a signature runs AVX2 code without proofs.
+      *Intended outcome:* `--cfg curve25519_dalek_backend="serial"` in
+      every build of both workspaces, beside the flags that
+      `scripts/release_build.py` and `ci-macos.yml` pass. Measured on
+      2027-01-02: a check takes 33.2 µs instead of 31.1. *Done* when a
+      test fails in a build without the flag.
+
 - [ ] Other protocols as apps inside the window, IRC first
       ([plan](docs/plans/protocol-apps.md),
       [research](docs/research/2026-12-26-other-protocols.md), D1140 and
