@@ -89765,3 +89765,76 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what section 195 lists under *Not proved*.
 - **Notes**: none.
+
+### 2027-01-02, The settings outline, verified
+
+- **Component and properties**:
+  [195. The settings outline](verification.md#195-the-settings-outline),
+  OU-1 to OU-7, all proved, in `kyubi-core::settings_outline`, against
+  the specification frozen in commit `f020c84c` (the entry "The settings
+  outline, not verified"). No contract or specification function of it
+  changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as that
+  entry says. The bodies and proofs, `claude-opus-5-6`, as the
+  verus-prover, a subagent of the session that writes the shell (Claude
+  Code harness, a cloud machine, at a reasoning-effort setting of 8). No
+  escalation to the specifier and no switch of model.
+
+- **Size**: 726 lines in `settings_outline.rs` by `wc`, documentation
+  included, 333 more than frozen. By a script that leaves out blank
+  lines and comments: 145 exec lines and 419 of contracts,
+  specification, invariants and proof, 2.9 to one. Added: six private
+  exec helpers, two lemmas and one specification function.
+
+- **Effort**: one session. Each run was of the module alone in a file,
+  about two seconds. Failed runs:
+  1. Not compiled: a helper named `has` after a `!` reads as Verus's
+     operator `!has`. It is named `lists`.
+  2. 22 verified, 4 errors: `lemma_entries` did not carry what the
+     shorter list has over to the longer; `all_toggled` lacked the
+     witness that an area is open; two of the specifier's lemmas had no
+     proof yet (unfolding, and an induction).
+  3. 24 verified, 2 errors: a trigger in `lemma_entries`, and an
+     assertion on a literal sequence that was not needed.
+  4. After it had passed (26 verified), and passed trimmed (25), Clippy
+     asked for slices in the private helpers and for no proof block at
+     the end of `push`. `push` written anew lacked one equality: 24
+     verified, 1 error.
+
+  The final version: 25 verified, 0 errors with `--no-cheating`, and the
+  same with three other seeds of the solver. Clippy on `kyubi-core`,
+  `verusfmt` and the API scan pass. The run inside the crate
+  (`just verus kyubi-core`) is pending.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named under each property in verification.md.
+
+- **Mutants**: planned in the entry above, not run by the prover (D84).
+
+- **Second check**: none yet: TODO.md, "The property test of the
+  settings outline".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: see the entry above. Nothing in the proof spoke
+  against the specification.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 195 lists under *Not proved*.
+
+- **Notes**: the three public functions take `&Vec`, as frozen, where
+  Clippy asks for slices, so each has an `#[expect(clippy::ptr_arg)]`.
+  Hints were removed one by one and kept where the proof failed without
+  them.
