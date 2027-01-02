@@ -2366,11 +2366,10 @@ What M6 built is under Done. What is left of the rules in
     own room holds the rule. Pass the target row's context, or document
     `SendFacts.relation` as what it is given.
   - HS17-4: `kyubi-matrix`'s `account/attachments.rs` says Q141 "asks
-    the owner", and `kyubi-media`'s `inventory.rs` calls Q186 open; both
-    were answered on 2026-12-12. HS17-5: `kyubi-media`'s
-    `sniff::stem_of`, which decides what an item is sent as, is a
-    decision over plain data in the shell (D15), the one Q335 (f) turns
-    on.
+    the owner", which was answered on 2026-12-12. HS17-5:
+    `kyubi-media`'s `sniff::stem_of`, which decides what an item is sent
+    as, is a decision over plain data in the shell (D15), the one Q335
+    (f) turns on.
   - HS19-6: D26's record in architecture.md lacks the subject of "They"
     ("... is a `kyubi-core` decision. the file-backed fixture credential
     store ..."), as written on 2026-11-29. An accepted record is
@@ -3196,7 +3195,7 @@ What M6 built is under Done. What is left of the rules in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
 
-- [ ] The owner's answers to Q138, Q140, Q161, Q162, Q179, Q186 and Q187
+- [ ] The owner's answers to Q138, Q140, Q161, Q162, Q179 and Q187
   ([D80](docs/architecture.md#decision-records)). The core's part is
   proved, saved names are cleaned and a poll asks again when sync
   returns. Left:
@@ -3755,8 +3754,7 @@ What M6 built is under Done. What is left of the rules in
       with them (ledger entry "Text files, and opening one, verified").
       Left: the independent mutation pass
       ([D84](docs/architecture.md#decision-records)). Done when it has
-      run with each survivor fixed or explained. The limits wait for
-      [Q860](docs/open-questions.md#for-the-user), and the joiners and
+      run with each survivor fixed or explained. The joiners and
       variation selectors for
       [Q861](docs/open-questions.md#for-the-user).
 
@@ -7113,6 +7111,23 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       for, and a test in `kyubi-player` plays such a file with a card
       that is 200 ms behind.
 
+- [ ] A file the account sent encrypted answers for its bare address
+      ([B1564](docs/bug-ledger.md)). *Problem:* matrix-sdk keeps what an
+      account sends under its address, in the clear within the encrypted
+      store, and an event without encryption that names this address is
+      shown it. *Intended outcome:* such an event gets what the
+      homeserver has. *Done when* what was sent is known apart from what
+      was received without encryption, and a test puts a file in the
+      store as the send queue does and asks for it by an event without
+      encryption.
+
+- [ ] A test of shared downloads through the account's own actor
+      ([D1205](docs/architecture.md#decision-records)). *Problem:* the
+      tests ask the loader of files; that the actor hands each loader
+      its seat, and that a preview asks the same way, only reading
+      shows. *Done when* two running accounts of one profile show the
+      same encrypted picture and the homeserver sees one request.
+
 - [ ] Save a played file without fetching it again (D300, D851).
       *Problem:* a video that has just played is in memory, and saving
       it asks the homeserver for all of it once more, which costs the
@@ -7535,18 +7550,6 @@ to a verified rule begins with the verus-specifier.
       two accounts in one room sees one request, then the second after
       the focus moves.
 
-- [ ] Limits of image previews as settings (Q355). Not before 26
-      December 2026. *Problem:* the 8 MiB without a click, the 64 MiB on
-      one and the 60 seconds are fixed, and a large preview over a slow
-      route such as Tor fails each time, on a click too. *Outcome:*
-      settings for the two sizes and the time, with today's sizes as
-      defaults (proposed name of the first:
-      `privacy.media.preview_max_mib`), and a clicked preview gets
-      longer than 60 seconds. *Done when* the core's rules take the
-      sizes as values and are proved for each, and a test over a slow
-      server shows a clicked preview arriving after more than 60
-      seconds.
-
 - [ ] Verification while an account is locked (Q258 (2) to (4)).
       *Problem:* a locked account, and one not started yet, are left out
       of the list of own accounts, so a request to one of them goes
@@ -7598,6 +7601,15 @@ to a verified rule begins with the verus-specifier.
       line in a room's or a thread's composer and `secondary-enter`
       sends; the view test is
       `enter_starts_a_new_line_where_the_other_key_sends`.
+
+- [x] Limits of received media as settings (Q355, Q860;
+      [D1202](docs/architecture.md#decision-records)), done 2027-01-01.
+      Six settings of a room, `messages.media_limits.*`, with the sizes
+      there were as defaults, and five minutes instead of one for a
+      picture the user clicked. The core takes them as values (component
+      197, verified). Evidence: `limits_rules.rs`, and in
+      `media_rules.rs` `a_limit_is_read_from_its_own_setting`. Not
+      tested: a picture that takes more than a minute to come.
 
 - [x] An encrypted change of the room in the timeline says what it
       changed ([D1098](docs/architecture.md#decision-records)), done

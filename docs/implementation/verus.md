@@ -2217,11 +2217,11 @@ Component 153 (the decoding process) is on it too: DC-1, which process
 may be given a file, DC-3 and DC-11, what may be asked of it, and DC-4,
 DC-5, DC-12 and DC-13, which of its answers are believed.
 
-Component 221 (which servers a link names) is on it too: VS-3 and VS-5,
-when one of the user's own is named, and VS-6, when the user is asked.
 Component 197 (the limits of received media) is on it too: BL-1, BL-3
 and BL-4, how much may be downloaded that nobody asked for, whatever a
-file of settings says. Component 173 (fonts a theme brings) is on it
+file of settings says. Component 221 (which servers a link names) is on
+it too: VS-3 and VS-5, when one of the user's own is named, and VS-6,
+when the user is asked. Component 173 (fonts a theme brings) is on it
 too: FT-2, that no such file is cleaned, drawn in or handed to the
 system without a yes.
 

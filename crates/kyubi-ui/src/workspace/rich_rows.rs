@@ -61,6 +61,7 @@ use kyubi_core::app_link::{self, AppLink};
 use kyubi_core::copied::copied_pieces;
 use kyubi_core::egress::{LinkShows, link_shows};
 use kyubi_core::ids::{MatrixUri, UriKind};
+use kyubi_core::media_limits::MediaLimits;
 use kyubi_core::message_text::{looked_through, only_emoji};
 use kyubi_core::renderer::FallbackRow;
 use kyubi_core::rich_text::{HtmlAttr, HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sanitize};
@@ -1290,6 +1291,9 @@ fn prepare_tokens(
                     language,
                     done.text.as_bytes(),
                     counted,
+                    // An event has 64 KiB at most, which is less than any
+                    // limit there can be.
+                    &MediaLimits::defaults(),
                 ) {
                     done.drawing = Some(CodeDrawing::new(before, &done.text));
                 }

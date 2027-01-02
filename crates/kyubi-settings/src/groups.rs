@@ -12,6 +12,8 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use kyubi_core::appearance::{ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
+use kyubi_core::decoding::MOST_IN_HAND;
+use kyubi_core::media_limits as limits;
 use kyubi_core::wheel::{SPEED_DEFAULT, SPEED_MAX, SPEED_MIN};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
@@ -2456,12 +2458,20 @@ pub struct MessageMedia {
     /// less motion, nothing plays until you press play.
     #[setting(keywords = ["gif", "webp", "apng", "animation", "motion", "stickers", "autoplay"])]
     pub animated_images: AnimatedImages,
+
+    /// # Size of pictures in messages
+    /// How wide and how high a picture in a message gets at most, from 80 to
+    /// 640. Above 320, pictures can look soft on a display with a high
+    /// resolution. A click shows a picture whole.
+    #[setting(max_scope = "profile", keywords = ["image", "picture", "photo", "preview", "size", "large", "small", "width", "height"])]
+    pub picture_size: Within<80, 640, 320>,
 }
 
 impl Default for MessageMedia {
     fn default() -> Self {
         Self {
             animated_images: AnimatedImages::Hover,
+            picture_size: Within::default(),
         }
     }
 }
@@ -2770,6 +2780,15 @@ pub struct Media {
     /// are on this computer whole.
     #[setting(safe = false, sync = "default", tags = ["privacy"], keywords = ["exif", "metadata", "moderator", "location"])]
     pub mark_exposed: bool,
+
+    /// # Share downloads between accounts
+    /// Where several of the profile's accounts get the same encrypted picture
+    /// or file, download it once and let the others use that copy. It saves data and
+    /// time. The homeserver of an account that never downloads what it was
+    /// sent can tell that you have it from another account, and somebody who
+    /// sends a file to two accounts can find out that both are yours.
+    #[setting(safe = false, max_scope = "profile", sync = "default", tags = ["privacy", "network"], keywords = ["cache", "pictures", "files", "duplicate", "twice", "data", "bandwidth"])]
+    pub share_downloads: bool,
 }
 
 impl Default for Media {
@@ -2779,8 +2798,79 @@ impl Default for Media {
             autoload_other_servers: true,
             check_own: CheckOwnMedia::default(),
             mark_exposed: false,
+            share_downloads: false,
         }
     }
+}
+
+/// How large a received file may be to be shown in Kyubi. Every limit has a
+/// ceiling. Larger files can still be saved.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "messages.media_limits")]
+pub struct MediaLimits {
+    /// # Pictures that load by themselves (MB)
+    /// A larger picture waits for a click where its message has no small
+    /// copy of it. A higher number costs data, and lets whoever writes in
+    /// the room have your computer fetch more.
+    #[setting(tags = ["network"], keywords = ["image", "picture", "size", "limit", "preview", "megabytes", "data"])]
+    pub auto_mb: Within<1, { limits::MOST_PICTURE_MB }, { limits::AUTO_MB }>,
+
+    /// # Largest picture (MB)
+    /// A larger picture is not shown, not even after a click. A picture
+    /// takes as much memory as its file has while it loads, and an animated
+    /// one for as long as it plays.
+    #[setting(tags = ["network"], keywords = ["image", "picture", "gif", "animation", "size", "limit", "click", "viewer", "megabytes"])]
+    pub largest_mb: Within<1, { limits::MOST_PICTURE_MB }, { limits::LARGEST_MB }>,
+
+    /// # Largest SVG drawing (MB)
+    /// A larger drawing is shown as a file.
+    #[setting(keywords = ["svg", "svgz", "vector", "drawing", "diagram", "size", "limit", "megabytes"])]
+    pub svg_mb: Within<1, { limits::MOST_SVG_MB }, { limits::SVG_MB }>,
+
+    /// # Time to draw an SVG (seconds)
+    /// A drawing that takes longer is given up. One can be made to take for
+    /// ever, and keeps a processor core busy and other pictures waiting
+    /// until then.
+    #[setting(keywords = ["svg", "svgz", "vector", "drawing", "diagram", "time limit", "timeout"])]
+    pub svg_seconds: Within<1, { limits::MOST_SVG_SECONDS }, { limits::SVG_SECONDS }>,
+
+    /// # Text files that load by themselves (KB)
+    /// The first lines of a smaller text file show under its message. A
+    /// larger one waits for a click.
+    #[setting(tags = ["network"], keywords = ["text", "code", "file", "size", "limit", "preview", "kilobytes"])]
+    pub text_preview_kb: Within<1, { limits::MOST_TEXT_PREVIEW_KB }, { limits::TEXT_PREVIEW_KB }>,
+
+    /// # Largest text file (MB)
+    /// A larger one does not open in Kyubi. A very long text makes the
+    /// viewer slow to open.
+    #[setting(tags = ["network"], keywords = ["text", "code", "file", "size", "limit", "viewer", "megabytes"])]
+    pub text_mb: Within<1, { limits::MOST_TEXT_MB }, { limits::TEXT_MB }>,
+}
+
+/// Every picture you receive is decoded by a process of its own, which can
+/// reach nothing else on this computer and ends with the picture.
+#[derive(Setting, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[setting(group = "advanced.decoding")]
+pub struct Decoding {
+    /// # Pictures decoded at once
+    /// More is faster where many pictures load together and the computer has
+    /// the processor cores. Each can take up to 768 MB of memory while it
+    /// works, though most take far less.
+    #[setting(max_scope = "application", keywords = ["image", "picture", "process", "parallel", "speed", "cpu", "memory", "ram"])]
+    pub at_once: Within<1, 16, MOST_IN_HAND>,
+
+    /// # Processes that wait ready
+    /// A picture shows a few milliseconds sooner where a process waits for
+    /// it. One that waits takes about 1 MB of memory and none of the
+    /// processor. With 0, each starts when its picture comes.
+    #[setting(max_scope = "application", keywords = ["image", "picture", "process", "ready", "start", "speed", "memory", "ram"])]
+    pub ready: Within<0, 16, MOST_IN_HAND>,
+
+    /// # How long they wait (minutes)
+    /// They end this long after the last picture, and start again with the
+    /// next. 0 is for as long as Kyubi runs.
+    #[setting(max_scope = "application", keywords = ["image", "picture", "process", "ready", "idle", "time", "memory", "ram"])]
+    pub ready_minutes: Within<0, 1440, 0>,
 }
 
 /// Who learns how far you have read. Variants are listed from the safest to
@@ -2817,6 +2907,38 @@ pub enum LinkLookUp {
     /// Ask for links in encrypted messages too. Your homeserver then learns
     /// that one of them links to what is asked for.
     Always,
+}
+
+/// When your other accounts ask their homeservers about a person. Variants
+/// are listed from the safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(transform = crate::schema::off_last)]
+pub enum OthersAskAboutPeople {
+    /// Never. The panel shows what this computer knows of their rooms.
+    Never,
+    /// Only when you choose "Refresh" in the panel.
+    #[default]
+    OnRefresh,
+    /// Whenever you open the panel of somebody the account has met.
+    Always,
+}
+
+/// When the profile's other accounts ask about a person (D1204).
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "privacy.people")]
+pub struct People {
+    /// # Ask with your other accounts too
+    /// The panel of a person lists the rooms that each of your accounts
+    /// shares with them. This computer knows nearly all of them. Your other
+    /// accounts can also ask their homeservers, which gives the rest, and
+    /// the names of the person's devices. But a homeserver that sees two
+    /// accounts look at the same person within seconds can tell that both
+    /// are yours.
+    #[setting(max_scope = "profile", safe = "variants", tags = ["privacy", "network"], keywords = ["person", "panel", "profile", "shared rooms", "devices", "accounts", "linking"])]
+    pub other_accounts: OthersAskAboutPeople,
 }
 
 /// What the tooltip of a link asks a server for.
@@ -3488,6 +3610,14 @@ pub struct Tor {
     /// together. Nothing is asked over the network for it.
     #[setting(max_scope = "account", safe = "variants", tags = ["privacy"], keywords = ["tor", "circuit", "relay", "guard", "exit", "country", "address", "ip", "screenshot"])]
     pub circuit: TorCircuit,
+
+    /// # Keep Tor running (minutes)
+    /// How long Tor stays connected after the last account that uses it has
+    /// stopped. An account that starts meanwhile connects at once. Until
+    /// then Tor takes memory, and your network can see that it runs. Kyubi
+    /// reads this when it starts.
+    #[setting(max_scope = "application", tags = ["network"], keywords = ["stop", "helper", "linger", "wait", "idle", "minutes", "connect"])]
+    pub keep_running_minutes: Within<0, 1440, 1>,
 }
 
 impl Default for Tor {
@@ -3497,6 +3627,7 @@ impl Default for Tor {
             bridges: Vec::new(),
             required: false,
             circuit: TorCircuit::default(),
+            keep_running_minutes: Within::default(),
         }
     }
 }
