@@ -735,7 +735,11 @@ everything kyubi holds for the account.
    *Built, 2026-12-13 (M6 task 9B):*
    `account_removal::SetUpRecoveryFirst` (`alt-r`) closes the dialog and
    sets recovery up in the account's verification panel; the removal is
-   then run again.
+   then run again. *Built, 2027-01-02 (D1421):* where recovery is set up
+   and some keys are not in the backup, the dialog says that instead and
+   offers to save the keys to a file first
+   (`account_removal::ExportKeysFirst`, `alt-e`). Kyubi waits up to five
+   seconds for an upload under way before it counts them.
 2. `client.logout()` (client/mod.rs L1928). It uses the account's
    authentication API: matrix-auth logout, or OAuth token revocation.
 3. **Close the account's panels.** In every open window, `kyubi-ui` runs
@@ -2803,7 +2807,7 @@ writes nothing to any store, so nothing pooled reaches a backup, and
 
 #### Rooms left out of the backup
 
-**Status: decided (D1421), not built (2027-01-02).** With
+**Status: decided (D1421), built 2027-01-02.** With
 `security.encryption.backup_upload` off for a room, this device uploads
 none of the room's keys.
 
@@ -2854,6 +2858,32 @@ read. Where they stay, it says whether this device knows of earlier ones
 in the backup, and that there may be others: from the user's other
 clients, or from before the backup was set up anew. It never says that
 the keys are nowhere else.
+
+#### Message keys in a file
+
+**Status: built 2027-01-02 (D1422).** What keeps the messages of a room
+readable whose keys stay out of the backup is a file. The verification
+panel saves the account's keys to one and takes keys from one, and room
+info saves those of its room (`account/key_export.rs`).
+
+- **The format** is the one of the Matrix specification ("Key exports"),
+  which Element and other clients read and write: the keys as JSON,
+  encrypted with AES-CTR under a key that PBKDF2 makes of the passphrase
+  in 500,000 rounds, as matrix-sdk 0.21.0 does *[source]*. It uses no
+  public-key cryptography, so a quantum computer gains little against
+  it. Its weak side is the passphrase, and the form says so.
+- **Writing.** The passphrase is typed twice and may not be empty. The
+  file is written beside its place, readable by its owner alone, and
+  takes its place once it is whole. An older file is replaced only then.
+- **Reading.** A file is somebody's input. Before matrix-sdk reads it,
+  Kyubi refuses one of more than 256 MiB, and one that asks for more
+  than 10 million rounds: matrix-sdk takes the count from the file, and
+  nothing can stop the work once it runs. Keys the account has already
+  are not replaced by worse ones. Keys that are new go to the backup if
+  their room's setting says so.
+- **Whose keys they are** the file doesn't say, so Kyubi can't refuse
+  one of another own account. The form says to take only a file of this
+  account. Kyubi itself never moves keys between accounts (D46).
 
 #### Linkability and blast radius
 

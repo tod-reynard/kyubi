@@ -76,6 +76,7 @@ use super::attachments::{
     PrepareError, Review, RoomAttachments,
 };
 use super::avatars::{AvatarAsk, AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
+use super::backup_rooms::BackupParts;
 use super::bots::{BotCommandSend, Bots, ButtonPress, Invocation, Listing, RoomCommands};
 use super::broadcast::{
     self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
@@ -112,6 +113,7 @@ use super::history_share::{
 use super::identities::{Identities, IdentityCommand, IdentityNotice};
 use super::identity_reset::{self, RecoveryAct, ResetMove, ResetReport};
 use super::image_packs::{ImagePack, PackImage, Packs};
+use super::key_export::{self, KeyFileCommand, KeyFileError};
 use super::knocking::{self, KnockCommand, Place};
 use super::late;
 use super::levels::Levels;
@@ -1127,6 +1129,8 @@ pub enum Command {
         /// Answered with what was read.
         done: oneshot::Sender<KeyLossFacts>,
     },
+    /// Save the account's room keys to a file, or take some from one.
+    KeyFile(KeyFileCommand),
     /// Sign this device out (`Client::logout`): the first step of "Remove
     /// account", under its ticket (`super::removal::sign_out`).
     SignOut {
@@ -1246,6 +1250,9 @@ pub struct Options {
     /// What sharing history needs (D1103); none, and the account shares and
     /// takes none. The account manager gives every account one.
     pub sharing: Option<HistoryParts>,
+    /// Which rooms' keys go to the key backup (D1421), asked by the store the
+    /// account's client holds; none, and nothing is said of it.
+    pub backup: Option<BackupParts>,
     /// The index files of the profile's accounts, whose space one setting
     /// limits (D893); none, and they count as empty. The account manager
     /// gives every account those of its profile.
@@ -2897,6 +2904,13 @@ pub async fn start_prepared(
     let index = options.index.clone().unwrap_or_else(MessageIndex::none);
     let following = index.follow(&client).await;
     sync.tell(following.asks());
+    // And what says which room keys go to the backup, which a sync asks for.
+    if let Some(backup) = &options.backup {
+        let serving = backup
+            .rooms()
+            .serve(client.clone(), acct, options.room_settings.clone());
+        tasks.push(tokio::spawn(serving.instrument(span.clone())));
+    }
     // An account told to end while it started sends nothing: the command
     // loop hears the same signal first and stops the actor.
     if !halts.given() {
@@ -2969,7 +2983,8 @@ pub async fn start_prepared(
         events.clone(),
         busy.clone(),
     );
-    let room_infos = RoomInfos::new(client.clone(), keys.clone(), events.clone(), busy.clone());
+    let room_infos = RoomInfos::new(client.clone(), keys.clone(), events.clone(), busy.clone())
+        .with_backup(options.backup.clone());
     let room_previews =
         RoomPreviews::new(client.clone(), keys.clone(), events.clone(), busy.clone())
             .with_rooms(previewed);
@@ -3213,6 +3228,7 @@ pub async fn start_prepared(
             following: Some(following),
             join_requests,
             room_infos,
+            backup: options.backup.clone(),
             people,
             room_previews,
             searches,
@@ -3412,6 +3428,7 @@ struct Actor {
     join_requests: Requests,
     /// The rooms the room info views follow.
     room_infos: RoomInfos,
+    backup: Option<BackupParts>,
     /// The people the person panels follow.
     people: People,
     /// The open previews of rooms the account is not in.
@@ -4773,6 +4790,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(actor.read_key_loss().await);
             }
+            Command::KeyFile(command) => actor.key_file(command),
             Command::SignOut { done } => {
                 let _busy = actor.busy.raise();
                 let ok = tokio::time::timeout(SIGN_OUT_LIMIT, actor.client.logout())
@@ -5004,6 +5022,10 @@ const WHOLE_LIST: usize = usize::MAX;
 /// meanwhile.
 const SIGN_OUT_LIMIT: Duration = Duration::from_secs(60);
 
+/// How long the question whether keys are at stake waits for the ones that
+/// are on their way to the key backup.
+const KEYS_SENT_WITHIN: Duration = Duration::from_secs(5);
+
 /// Logs a failed send by its reason and what was beneath it, and passes the
 /// result on.
 fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
@@ -5226,6 +5248,9 @@ impl Actor {
         self.gate.refresh_room_settings();
         self.join_requests.settings_changed();
         self.history.settings_changed();
+        if let Some(backup) = &self.backup {
+            backup.rooms().settings_changed();
+        }
     }
 
     /// [`Command::ChangeRoomSettings`], [`Command::ResetRoomSettings`] and
@@ -5267,7 +5292,7 @@ impl Actor {
             }
         }
         if restored > 0 {
-            self.gate.refresh_room_settings();
+            self.settings_changed();
         }
         if spaces {
             self.gate.report_spaces().await;
@@ -6046,6 +6071,41 @@ impl Actor {
         sent
     }
 
+    /// [`Command::KeyFile`], beside the other commands: a file takes some
+    /// seconds.
+    fn key_file(&mut self, command: KeyFileCommand) {
+        let store = self.backup.as_ref().map(BackupParts::store);
+        let client = self.client.clone();
+        match command {
+            KeyFileCommand::Save {
+                room,
+                passphrase,
+                path,
+                done,
+            } => {
+                let room =
+                    room.map(|room| self.keys.room_id(room).ok_or(KeyFileError::UnknownRoom));
+                self.start(async move {
+                    let saved = match (store, room.transpose()) {
+                        (_, Err(why)) => Err(why),
+                        (None, _) => Err(KeyFileError::Store),
+                        (Some(store), Ok(room)) => {
+                            key_export::save(&*store, room, passphrase, path).await
+                        }
+                    };
+                    let _gone = done.send(saved);
+                });
+            }
+            KeyFileCommand::Load {
+                passphrase,
+                path,
+                done,
+            } => self.start(async move {
+                let _gone = done.send(key_export::load(&client, passphrase, path).await);
+            }),
+        }
+    }
+
     /// Reads what the key-loss check of "Remove account" needs, each fact
     /// `None` when it could not be read. Recovery counts as set up only in
     /// the SDK's `Enabled` state: `Incomplete` cannot restore every secret,
@@ -6054,16 +6114,30 @@ impl Actor {
     async fn read_key_loss(&self) -> KeyLossFacts {
         let recovery = self.client.encryption().recovery();
         let last_device = recovery.is_last_device().await.ok();
-        let backed_up = self.client.encryption().backups().are_enabled().await;
-        // A reset under way has not given its new recovery key out yet.
-        let recovery_set_up = if self.reset.under_way() {
-            Some(false)
-        } else {
-            super::removal::recovery_keeps_messages(recovery.state(), backed_up)
+        let backups = self.client.encryption().backups();
+        let backed_up = backups.are_enabled().await;
+        // What is on its way to the backup gets there first, if it can.
+        if backed_up {
+            let _sent =
+                tokio::time::timeout(KEYS_SENT_WITHIN, backups.wait_for_steady_state()).await;
+        }
+        let some_here = match &self.backup {
+            Some(backup) => backup.some_here().await,
+            None => None,
         };
+        // A reset under way has not given its new recovery key out yet.
+        let keeps = |some_here| {
+            if self.reset.under_way() {
+                Some(false)
+            } else {
+                super::removal::recovery_keeps_messages(recovery.state(), backed_up, some_here)
+            }
+        };
+        let recovery_set_up = keeps(some_here);
         KeyLossFacts {
             last_device,
             recovery_set_up,
+            only_here: recovery_set_up != Some(true) && keeps(Some(false)) == Some(true),
         }
     }
 

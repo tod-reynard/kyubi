@@ -10,6 +10,11 @@
 //! each key's room, or has the store read more. [`Quiet`] says when a look can
 //! be saved. [`told`] is what room info says of a room's keys, and
 //! [`brings_back`] whether the recovery key brings the messages back.
+#![expect(
+    clippy::semicolon_if_nothing_returned,
+    clippy::new_without_default,
+    reason = "a `proof` block that ends a unit block is an expression to clippy, and a look starts with an explicit, specified constructor"
+)]
 use vstd::prelude::*;
 
 verus! {
@@ -103,9 +108,9 @@ pub fn first_ask(limit: usize, kept: usize) -> (asks: usize)
 /// - BK-2: those handed out are the first that go, in order, each once, and at
 ///   most `limit`. None that goes is passed over for a later one.
 /// - BK-3: none is handed out only where none was wanted, or none of those read
-///   goes and the store has no more. Where it may have more, it reads more than before. And it
-///   says whether that settles it: only where every key was read and every
-///   answer is that it stays.
+///   goes and the store has no more. Where it may have more, it reads more than
+///   before. And it says whether that settles it: only where every key was read
+///   and every answer is that it stays.
 /// - BK-9: the function has no precondition and never panics.
 pub fn batch(answers: &[Answer], asked: usize, limit: usize) -> (next: Batch)
     ensures
@@ -207,7 +212,7 @@ pub fn batch(answers: &[Answer], asked: usize, limit: usize) -> (next: Batch)
         lemma_places_of_a_beginning(answers@, i as int);
         assert(i == answers@.len() ==> answers@.take(i as int) =~= answers@);
     }
-    if places.len() > 0 {
+    if !places.is_empty() {
         assert(answers@[places@[0] as int] is Goes);
         return Batch::Take(places);
     }

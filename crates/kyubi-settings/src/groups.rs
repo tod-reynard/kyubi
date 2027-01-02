@@ -4062,7 +4062,7 @@ pub enum ShareAfterJoin {
 }
 
 /// Whose keys are trusted, and with whom keys are shared.
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "security.encryption")]
 pub struct Encryption {
     /// # Download keys from the backup
@@ -4071,6 +4071,17 @@ pub struct Encryption {
     /// after it.
     #[setting(max_scope = "account", safe = "variants", tags = ["security"], keywords = ["backup", "recovery", "keys"])]
     pub backup_download: BackupDownload,
+
+    /// # Put room keys in the backup
+    /// Whether this device uploads room keys to the account's key backup on
+    /// the homeserver, from which a new device reads older messages. All of
+    /// them are encrypted to one key: whoever gets hold of it can read every
+    /// message whose key is there. Off for a room, its keys stay on this
+    /// device, and once they are nowhere else, no recovery key brings its
+    /// messages back. Keys that are in the backup already stay there, and your
+    /// other clients may put the same keys there.
+    #[setting(safe = false, tags = ["security", "privacy"], keywords = ["backup", "recovery", "keys", "upload", "server", "megolm", "post-quantum"])]
+    pub backup_upload: bool,
 
     /// # Decrypt messages from
     /// Which devices this account decrypts messages from: only cross-signed
@@ -4099,6 +4110,18 @@ pub struct Encryption {
     /// choose something else on each one.
     #[setting(max_scope = "account", safe = "variants", tags = ["security", "privacy"], keywords = ["invite", "space", "history", "share", "older messages", "keys", "join"])]
     pub share_after_join: ShareAfterJoin,
+}
+
+impl Default for Encryption {
+    fn default() -> Self {
+        Self {
+            backup_download: BackupDownload::default(),
+            backup_upload: true,
+            receive_from: ReceiveFrom::default(),
+            send_to: SendTo::default(),
+            share_after_join: ShareAfterJoin::default(),
+        }
+    }
 }
 
 /// The core's own experiments; a module's are registered by `feature_flag!`.

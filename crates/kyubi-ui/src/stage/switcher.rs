@@ -1153,8 +1153,9 @@ impl Switcher {
             Some(_) if leaving.warned => {
                 return (
                     "This may be the last device of the accounts marked below, with no recovery \
-                     set up. Signed out, their encrypted history can become unreadable \
-                     everywhere. To keep it, set up their recovery first, or move them."
+                     set up, or with message keys that are not in the key backup. Signed out, \
+                     their encrypted history can become unreadable everywhere. To keep it, set \
+                     up their recovery or export their keys first, or move them."
                         .into(),
                     t.warning,
                 );

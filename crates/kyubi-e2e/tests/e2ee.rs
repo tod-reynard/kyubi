@@ -285,6 +285,7 @@ impl Account {
             linked: None,
             index: None,
             sharing: history,
+            backup: None,
             indexes: None,
             restart_bounds: None,
             history_times: None,

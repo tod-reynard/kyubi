@@ -25984,6 +25984,29 @@ backed up, so it is a larger hole than the sessions between devices
   matrix-sdk tries it again for up to 15 minutes while the homeserver
   answers with an error.
 
+### D1422. Message keys can be saved to a file and read from one (accepted as a step of D1420; the limits are proposed)
+
+A room whose keys stay out of the backup (D1421) loses its history with
+the device. The way to keep it is a file under a passphrase, which the
+user puts where they like.
+
+- **The file is the Matrix specification's "key export"**, so another
+  client opens it. Kyubi adds no format of its own.
+- **For the account or one room**, at the user's wish alone: nothing is
+  exported on a schedule, and no setting names a place.
+- **Written whole or not at all**, and readable by its owner only.
+- **A file that is read is looked at first**: its size, and the work it
+  asks for (`256 MiB` and 10 million rounds, **proposed**).
+- **No key moves between own accounts by itself** (D46). The file names
+  no account, so the form can only say to take one that this account
+  exported.
+- **Before an account is removed** whose recovery works and that holds
+  keys outside the backup, the warning offers the export.
+
+Rejected: matrix-sdk's own `export_room_keys`, which writes over an
+older file while it works, and with the system's usual rights. Its
+`import_room_keys` is used, after the look.
+
 ### D1432. An old message without a key is not tried, and the log says once how many there are (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-02 why their log held hundreds of thousands

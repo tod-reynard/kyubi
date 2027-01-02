@@ -465,6 +465,7 @@ fn an_account_that_stays_keeps_the_profile(cx: &mut TestAppContext) {
     *goes.keys.lock().expect("one thread") = KeyLossFacts {
         last_device: Some(true),
         recovery_set_up: Some(false),
+        only_here: false,
     };
     goes.offline.store(true, Ordering::Relaxed);
 
@@ -553,6 +554,7 @@ fn a_login_that_runs_keeps_the_profile(cx: &mut TestAppContext) {
     *goes.keys.lock().expect("one thread") = KeyLossFacts {
         last_device: Some(false),
         recovery_set_up: Some(true),
+        only_here: false,
     };
     dispatch(cx, profile::Delete { name: None });
     wait_for_choice(&stage, cx);

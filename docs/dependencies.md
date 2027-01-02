@@ -1283,13 +1283,16 @@ way have not been checked, so it is not proposed.
 Since 2026-12-23 ([D444](architecture.md#decision-records))
 `[patch.crates-io]` of the root workspace puts
 [crates/matrix-sdk-crypto](../crates/matrix-sdk-crypto/README.md) in the
-place of `matrix-sdk-crypto` 0.21.0: upstream's source with six changes,
-five marked "Kyubi (D444)", so that a device the user blocked is given
-no room key under any setting, and since 2027-01-02 one marked "Kyubi
-(D1301)", so that somebody blocked as a person stays so with the devices
-they add later. A bump of matrix-sdk copies the crate again with the
-same six, and the `device_block` tests of `kyubi-matrix` fail if one is
-forgotten. It goes when an upstream release keeps all six (upstream wait
+place of `matrix-sdk-crypto` 0.21.0: upstream's source with seven
+changes, five marked "Kyubi (D444)", so that a device the user blocked
+is given no room key under any setting, and since 2027-01-02 one marked
+"Kyubi (D1301)", so that somebody blocked as a person stays so with the
+devices they add later. The seventh, "Kyubi (D1421)" and of the same
+day, makes a batch of room keys for the backup anew when it could not be
+sent, so that a room left out meanwhile stays out. A bump of matrix-sdk
+copies the crate again with the same seven, and the `device_block` and
+`backup_rooms` tests of `kyubi-matrix` fail if one is forgotten. It goes
+when an upstream release keeps all of them (upstream wait
 `sdk-device-block`).
 
 ## SQLite: bundled

@@ -76,6 +76,10 @@ pub mod removal_actions {
             /// opens the account's verification panel and starts the
             /// setup there.
             SetUpRecoveryFirst,
+            /// Save the account's room keys to a file before removing it:
+            /// the other answer where keys are on this device only. It closes
+            /// the dialog and asks for the file's passphrase.
+            ExportKeysFirst,
             /// Close the dialog without removing anything.
             Cancel,
         ]
@@ -83,9 +87,41 @@ pub mod removal_actions {
 }
 
 /// The warning the dialog shows when the keys are at stake (ST-16).
-pub(super) const KEY_LOSS_WARNING: &str = "This may be the account's last device without \
+const KEY_LOSS_WARNING: &str = "This may be the account's last device without \
      recovery set up (or that could not be checked): once it is removed, its encrypted history \
      can become unreadable everywhere.";
+
+/// The same where recovery is set up, but not every key is in the backup.
+const KEYS_HERE_WARNING: &str = "This may be the account's last device, and it holds message \
+     keys that are not in the key backup (or that could not be checked). Once it is removed, the \
+     messages they open can become unreadable everywhere. Export the keys first to keep them.";
+
+/// Why keys may be lost.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Loss {
+    /// There is no recovery, or that could not be read.
+    NoRecovery,
+    /// Recovery is set up, and keys are on this device that it does not bring
+    /// back.
+    OnlyHere,
+}
+
+impl Loss {
+    const fn of(facts: KeyLossFacts) -> Self {
+        if facts.only_here {
+            Self::OnlyHere
+        } else {
+            Self::NoRecovery
+        }
+    }
+
+    const fn warning(self) -> &'static str {
+        match self {
+            Self::NoRecovery => KEY_LOSS_WARNING,
+            Self::OnlyHere => KEYS_HERE_WARNING,
+        }
+    }
+}
 
 /// Where a removal dialog is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -95,7 +131,7 @@ enum Stage {
     /// The account's actor is reading the key-loss facts.
     Reading,
     /// The keys are at stake and the user has not confirmed that.
-    KeyLoss,
+    KeyLoss(Loss),
     /// The run is at this step.
     Running(RemovalStep),
     /// The run ended at this step, which failed. The registry entry stays;
@@ -108,7 +144,7 @@ impl Stage {
         match self {
             Stage::Confirm => "confirm",
             Stage::Reading => "reading",
-            Stage::KeyLoss => "key_loss",
+            Stage::KeyLoss(_) => "key_loss",
             Stage::Running(_) => "running",
             Stage::Failed(_) => "failed",
         }
@@ -117,7 +153,7 @@ impl Stage {
     fn step(self) -> Option<RemovalStep> {
         match self {
             Stage::Running(step) | Stage::Failed(step) => Some(step),
-            Stage::Confirm | Stage::Reading | Stage::KeyLoss => None,
+            Stage::Confirm | Stage::Reading | Stage::KeyLoss(_) => None,
         }
     }
 }
@@ -148,6 +184,7 @@ pub(super) enum RemovalAct {
     Confirm,
     ConfirmKeyLoss,
     SetUpRecoveryFirst,
+    ExportKeysFirst,
     Cancel,
 }
 
@@ -271,7 +308,7 @@ impl Workspace {
             return;
         };
         match (act, dialog.stage) {
-            (RemovalAct::Cancel, Stage::Confirm | Stage::KeyLoss | Stage::Failed(_)) => {
+            (RemovalAct::Cancel, Stage::Confirm | Stage::KeyLoss(_) | Stage::Failed(_)) => {
                 self.removal.dialogs.remove(&panel);
                 self.sync_focus(window, cx);
             }
@@ -279,14 +316,20 @@ impl Workspace {
                 self.read_and_begin(panel, false, window, cx);
                 return;
             }
-            (RemovalAct::ConfirmKeyLoss, Stage::KeyLoss) => {
+            (RemovalAct::ConfirmKeyLoss, Stage::KeyLoss(_)) => {
                 self.read_and_begin(panel, true, window, cx);
                 return;
             }
-            (RemovalAct::SetUpRecoveryFirst, Stage::KeyLoss) => {
+            (RemovalAct::SetUpRecoveryFirst, Stage::KeyLoss(Loss::NoRecovery)) => {
                 let account = dialog.account;
                 self.removal.dialogs.remove(&panel);
                 self.set_up_recovery_first(account, window, cx);
+                return;
+            }
+            (RemovalAct::ExportKeysFirst, Stage::KeyLoss(Loss::OnlyHere)) => {
+                let account = dialog.account;
+                self.removal.dialogs.remove(&panel);
+                self.export_keys_of(account, None, window, cx);
                 return;
             }
             // Nothing else is taken while the facts are read or the run
@@ -388,9 +431,9 @@ impl Workspace {
     /// `KeyLossUnconfirmed` does: view tests install no account manager, so
     /// the core is never asked there.
     #[cfg(test)]
-    pub(super) fn removal_at_key_loss(&mut self, panel: u64) {
+    pub(super) fn removal_at_key_loss(&mut self, panel: u64, facts: KeyLossFacts) {
         if let Some(dialog) = self.removal.dialogs.get_mut(&panel) {
-            dialog.stage = Stage::KeyLoss;
+            dialog.stage = Stage::KeyLoss(Loss::of(facts));
         }
     }
 
@@ -437,7 +480,9 @@ impl Workspace {
                 })
                 .detach();
             }
-            Err(RemovalRefusal::KeyLossUnconfirmed) => dialog.stage = Stage::KeyLoss,
+            Err(RemovalRefusal::KeyLossUnconfirmed) => {
+                dialog.stage = Stage::KeyLoss(Loss::of(facts));
+            }
             Err(RemovalRefusal::Busy) => {
                 dialog.stage = Stage::Confirm;
                 self.status = Some("Refused: another removal runs; one runs at a time".into());
@@ -807,7 +852,7 @@ impl Workspace {
         });
         let base = format!("kyubi.panel.account_manager.{p}.removal");
         let progress = match dialog.stage {
-            Stage::Confirm | Stage::KeyLoss => None,
+            Stage::Confirm | Stage::KeyLoss(_) => None,
             Stage::Reading => Some("Checking the account's keys".to_owned()),
             Stage::Running(step) => Some(format!("Removing: {}", step_name(step))),
             Stage::Failed(step) => Some(format!(
@@ -819,12 +864,19 @@ impl Workspace {
         let mut answers = match dialog.stage {
             Stage::Confirm => vec![yes("Remove")],
             Stage::Failed(_) => vec![yes("Try again")],
-            Stage::KeyLoss => vec![
-                Answer::strong(
-                    "set_up_recovery",
-                    "Set up recovery first".to_owned(),
-                    removal_actions::SetUpRecoveryFirst,
-                ),
+            Stage::KeyLoss(loss) => vec![
+                match loss {
+                    Loss::NoRecovery => Answer::strong(
+                        "set_up_recovery",
+                        "Set up recovery first".to_owned(),
+                        removal_actions::SetUpRecoveryFirst,
+                    ),
+                    Loss::OnlyHere => Answer::strong(
+                        "export_keys",
+                        "Export the keys first".to_owned(),
+                        removal_actions::ExportKeysFirst,
+                    ),
+                },
                 Answer::plain(
                     "confirm_key_loss",
                     "Go on anyway".to_owned(),
@@ -836,6 +888,10 @@ impl Workspace {
         if !answers.is_empty() {
             answers.push(Answer::cancel(removal_actions::Cancel));
         }
+        let loss = match dialog.stage {
+            Stage::KeyLoss(loss) => Some(loss),
+            _ => None,
+        };
         let ids = account.and_then(crate::accounts::AccountModel::drawn_id);
         Some(
             self.question(Role::Dialog, &base, title.label)
@@ -845,14 +901,14 @@ impl Workspace {
                     ids.as_slice(),
                     &format!("{base}-text"),
                 ))
-                .children((dialog.stage == Stage::KeyLoss).then(|| {
+                .children(loss.map(|loss| {
                     div()
                         .id(SharedString::from(format!("removal-key-loss-{p}")))
                         .role(Role::Alert)
-                        .aria_label(KEY_LOSS_WARNING)
+                        .aria_label(loss.warning())
                         .accessibility_id(format!("{base}.key_loss"))
                         .text_color(t.warning)
-                        .child(KEY_LOSS_WARNING)
+                        .child(loss.warning())
                 }))
                 .children(progress.map(|text| {
                     div()

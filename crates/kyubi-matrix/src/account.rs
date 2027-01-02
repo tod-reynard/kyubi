@@ -21,6 +21,7 @@ pub mod advice;
 mod arrivals;
 pub mod attachments;
 pub mod avatars;
+pub mod backup_rooms;
 pub mod bots;
 pub mod broadcast;
 pub mod buttons;
@@ -57,6 +58,7 @@ pub mod identity_reset;
 pub mod image_packs;
 pub mod invited;
 mod keep_out;
+pub mod key_export;
 pub mod knocking;
 mod late;
 mod late_keys;
@@ -169,6 +171,7 @@ use matrix_sdk_base::cross_process_lock::CrossProcessLockConfig;
 use matrix_sdk_base::crypto::{CollectStrategy, DecryptionSettings, TrustRequirement};
 
 use self::avatars::AuthenticatedMedia;
+use self::backup_rooms::{BackupParts, BackupRooms};
 use self::history_share::HistoryParts;
 use self::message_index::MessageIndex;
 pub use self::runtime::{of_this_thread, this_thread_is_of};
@@ -849,7 +852,8 @@ async fn build_client_telling(
     }
     let beside = Beside {
         index,
-        history: HistoryParts::new(crypto, downloads),
+        history: HistoryParts::new(Arc::clone(&crypto), downloads),
+        backup: BackupParts::new(BackupRooms::default(), crypto),
     };
     Ok((client, beside))
 }
@@ -861,6 +865,8 @@ pub struct Beside {
     pub index: MessageIndex,
     /// What sharing history needs (D1103).
     pub history: HistoryParts,
+    /// Which rooms' keys go to the key backup (D1421).
+    pub backup: BackupParts,
 }
 
 /// How the stores tell this process from another one with the same account:

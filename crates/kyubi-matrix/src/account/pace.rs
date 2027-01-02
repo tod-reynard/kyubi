@@ -124,6 +124,7 @@ const fn pace(command: &Command) -> Pace<'_> {
         | Command::SpaceParentEditor { .. }
         | Command::ReadInvitation { .. }
         | Command::TorCircuits { .. }
+        | Command::KeyFile(_)
         | Command::PutOutSeen(_)
         | Command::DeletionsSeen(_)
         | Command::LookAtReactionUses

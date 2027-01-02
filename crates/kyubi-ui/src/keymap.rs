@@ -1366,6 +1366,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("enter", info::GoTo, INFO),
             bare("y", info::CopyAddress, INFO),
             bare("shift-y", info::CopyId, INFO),
+            bare("shift-e", info::ExportKeys, INFO),
             bare("/", search::InRoom, INFO),
             bare("j", source::ScrollDown, INFO),
             all("down", source::ScrollDown, INFO),
@@ -1526,6 +1527,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const VERIFY: &str = "Verification && !Input";
         const KEY_SHOWN: &str = "Verification && key_shown && !Input";
         const ENTRY: &str = "RecoveryEntry > Input";
+        const KEY_FILE: &str = "KeyFileEntry > Input";
         const MEMBERS: &str = "Members && !Input";
         // What the panel asks, and the stages of a reset (`reset.rs`).
         // `ctrl-enter` answers the question that costs something, as it does
@@ -1580,6 +1582,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("d", verification::DismissRecoveryKey, KEY_SHOWN),
             all("enter", verification::SubmitRecoveryKey, ENTRY),
             all("escape", verification::CancelRecoveryKey, ENTRY),
+            bare("shift-e", verification::ExportKeys, VERIFY),
+            bare("i", verification::ImportKeys, VERIFY),
+            all("enter", verification::SubmitKeyFile, KEY_FILE),
+            all("escape", verification::CancelKeyFile, KEY_FILE),
             bare("shift-v", verification::RequestVerification, MEMBERS),
             bare("shift-n", verification::RenewRecoveryKey, VERIFY),
             bare("shift-i", verification::ResetIdentity, VERIFY),
@@ -2224,6 +2230,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("enter", removal::Confirm, REMOVING),
             all("ctrl-enter", removal::ConfirmKeyLoss, REMOVING),
             all("alt-r", removal::SetUpRecoveryFirst, REMOVING),
+            all("alt-e", removal::ExportKeysFirst, REMOVING),
             all("escape", removal::Cancel, REMOVING),
             all("enter", rename::Continue, DIALOG),
             all("alt-enter", rename::ConfirmRemoval, DIALOG),

@@ -4506,12 +4506,13 @@ What M6 built is under Done. What is left of the rules in
       [post-quantum sessions](docs/plans/post-quantum-sessions.md#steps-each-with-a-place-to-stop).
       *Outcome:* `security.encryption.backup_upload` keeps a room's keys
       on this device, room info says where they go, and removing an
-      account warns of keys that are nowhere else. Left: the shell in
-      the store of the second trust check (D1415); the encrypted export
-      and import of room keys, which Kyubi doesn't have; the property
-      test of *Property tests in the shell*; the mutation pass (D84).
-      Done when a hostile order of settings and syncs in a test uploads
-      no key of such a room, and an export opens in Element.
+      account warns of keys that are nowhere else. Built 2027-01-02: the
+      setting, the line, the warning, and the export and import of keys
+      ([D1422](docs/architecture.md#decision-records)). Left: the filter
+      in the store of the second trust check (D1415); the property test
+      of *Property tests in the shell*; the mutation pass (D84). Done
+      when a hostile order of settings and syncs in a test uploads no
+      key of such a room, and an export opens in Element.
 
 - [ ] Person block, component 218 (PB-1 to PB-6;
       [verification.md §218](docs/verification.md#218-person-block),

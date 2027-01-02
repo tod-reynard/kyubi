@@ -70,6 +70,7 @@ impl AccountHandle for Resetting {
                 let _answered = done.send(KeyLossFacts {
                     last_device: Some(true),
                     recovery_set_up: Some(true),
+                    only_here: false,
                 });
                 return Ok(());
             }

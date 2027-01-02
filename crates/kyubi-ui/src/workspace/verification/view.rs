@@ -155,7 +155,7 @@ impl FlowRow {
 }
 
 /// The `accessibility_id` of a part of verification panel `p`.
-fn part(p: u64, name: &str) -> String {
+pub(super) fn part(p: u64, name: &str) -> String {
     format!("kyubi.panel.{VERIFICATION_VIEW}.{p}.{name}")
 }
 
@@ -243,7 +243,8 @@ impl Workspace {
                     .when(!state.flows.is_empty(), |d| {
                         d.child(self.render_flows(p, state))
                     })
-                    .child(self.render_recovery(p, state)),
+                    .child(self.render_recovery(p, state))
+                    .child(self.render_key_file(p, state.key_file.as_ref())),
             );
         scrolled(
             format!("verification-{p}-scroll"),

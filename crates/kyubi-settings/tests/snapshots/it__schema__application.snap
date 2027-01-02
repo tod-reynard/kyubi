@@ -5722,6 +5722,23 @@ expression: s
         ]
       }
     },
+    "security.encryption.backup_upload": {
+      "type": "boolean",
+      "title": "Put room keys in the backup",
+      "description": "Whether this device uploads room keys to the account's key backup on\nthe homeserver, from which a new device reads older messages. All of\nthem are encrypted to one key: whoever gets hold of it can read every\nmessage whose key is there. Off for a room, its keys stay on this\ndevice, and once they are nowhere else, no recovery key brings its\nmessages back. Keys that are in the backup already stay there, and your\nother clients may put the same keys there.",
+      "markdownDescription": "Whether this device uploads room keys to the account's key backup on\nthe homeserver, from which a new device reads older messages. All of\nthem are encrypted to one key: whoever gets hold of it can read every\nmessage whose key is there. Off for a room, its keys stay on this\ndevice, and once they are nowhere else, no recovery key brings its\nmessages back. Keys that are in the backup already stay there, and your\nother clients may put the same keys there.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "security",
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
     "security.encryption.receive_from": {
       "description": "Which devices this account decrypts messages from: only cross-signed\nones, those and sessions older than the record of the sending device,\nor any device. It also decides which messages another account of this\nprofile decrypts for this one are shown. A narrower scope can make it\nstricter, never looser. Read when the account starts, so a change\napplies to accounts added or started after it.",
       "type": "string",
@@ -17970,6 +17987,23 @@ expression: s
             ]
           }
         },
+        "encryption.backup_upload": {
+          "type": "boolean",
+          "title": "Put room keys in the backup",
+          "description": "Whether this device uploads room keys to the account's key backup on\nthe homeserver, from which a new device reads older messages. All of\nthem are encrypted to one key: whoever gets hold of it can read every\nmessage whose key is there. Off for a room, its keys stay on this\ndevice, and once they are nowhere else, no recovery key brings its\nmessages back. Keys that are in the backup already stay there, and your\nother clients may put the same keys there.",
+          "markdownDescription": "Whether this device uploads room keys to the account's key backup on\nthe homeserver, from which a new device reads older messages. All of\nthem are encrypted to one key: whoever gets hold of it can read every\nmessage whose key is there. Off for a room, its keys stay on this\ndevice, and once they are nowhere else, no recovery key brings its\nmessages back. Keys that are in the backup already stay there, and your\nother clients may put the same keys there.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "security",
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "encryption.receive_from": {
           "description": "Which devices this account decrypts messages from: only cross-signed\nones, those and sessions older than the record of the sending device,\nor any device. It also decides which messages another account of this\nprofile decrypts for this one are shown. A narrower scope can make it\nstricter, never looser. Read when the account starts, so a change\napplies to accounts added or started after it.",
           "type": "string",
@@ -18194,6 +18228,23 @@ expression: s
                   "once",
                   "once-and-per-message"
                 ]
+              }
+            },
+            "backup_upload": {
+              "type": "boolean",
+              "title": "Put room keys in the backup",
+              "description": "Whether this device uploads room keys to the account's key backup on\nthe homeserver, from which a new device reads older messages. All of\nthem are encrypted to one key: whoever gets hold of it can read every\nmessage whose key is there. Off for a room, its keys stay on this\ndevice, and once they are nowhere else, no recovery key brings its\nmessages back. Keys that are in the backup already stay there, and your\nother clients may put the same keys there.",
+              "markdownDescription": "Whether this device uploads room keys to the account's key backup on\nthe homeserver, from which a new device reads older messages. All of\nthem are encrypted to one key: whoever gets hold of it can read every\nmessage whose key is there. Off for a room, its keys stay on this\ndevice, and once they are nowhere else, no recovery key brings its\nmessages back. Keys that are in the backup already stay there, and your\nother clients may put the same keys there.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "security",
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
               }
             },
             "receive_from": {
@@ -20233,6 +20284,23 @@ expression: s
               "unencrypted",
               "always"
             ]
+          }
+        },
+        "security.encryption.backup_upload": {
+          "type": "boolean",
+          "title": "Put room keys in the backup",
+          "description": "Whether this device uploads room keys to the account's key backup on\nthe homeserver, from which a new device reads older messages. All of\nthem are encrypted to one key: whoever gets hold of it can read every\nmessage whose key is there. Off for a room, its keys stay on this\ndevice, and once they are nowhere else, no recovery key brings its\nmessages back. Keys that are in the backup already stay there, and your\nother clients may put the same keys there.",
+          "markdownDescription": "Whether this device uploads room keys to the account's key backup on\nthe homeserver, from which a new device reads older messages. All of\nthem are encrypted to one key: whoever gets hold of it can read every\nmessage whose key is there. Off for a room, its keys stay on this\ndevice, and once they are nowhere else, no recovery key brings its\nmessages back. Keys that are in the backup already stay there, and your\nother clients may put the same keys there.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "security",
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
           }
         },
         "writing.composer.confirm_send": {
@@ -22838,6 +22906,52 @@ expression: s
                       "unencrypted",
                       "always"
                     ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "security": {
+          "type": "object",
+          "properties": {
+            "encryption.backup_upload": {
+              "type": "boolean",
+              "title": "Put room keys in the backup",
+              "description": "Whether this device uploads room keys to the account's key backup on\nthe homeserver, from which a new device reads older messages. All of\nthem are encrypted to one key: whoever gets hold of it can read every\nmessage whose key is there. Off for a room, its keys stay on this\ndevice, and once they are nowhere else, no recovery key brings its\nmessages back. Keys that are in the backup already stay there, and your\nother clients may put the same keys there.",
+              "markdownDescription": "Whether this device uploads room keys to the account's key backup on\nthe homeserver, from which a new device reads older messages. All of\nthem are encrypted to one key: whoever gets hold of it can read every\nmessage whose key is there. Off for a room, its keys stay on this\ndevice, and once they are nowhere else, no recovery key brings its\nmessages back. Keys that are in the backup already stay there, and your\nother clients may put the same keys there.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "security",
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "encryption": {
+              "type": "object",
+              "properties": {
+                "backup_upload": {
+                  "type": "boolean",
+                  "title": "Put room keys in the backup",
+                  "description": "Whether this device uploads room keys to the account's key backup on\nthe homeserver, from which a new device reads older messages. All of\nthem are encrypted to one key: whoever gets hold of it can read every\nmessage whose key is there. Off for a room, its keys stay on this\ndevice, and once they are nowhere else, no recovery key brings its\nmessages back. Keys that are in the backup already stay there, and your\nother clients may put the same keys there.",
+                  "markdownDescription": "Whether this device uploads room keys to the account's key backup on\nthe homeserver, from which a new device reads older messages. All of\nthem are encrypted to one key: whoever gets hold of it can read every\nmessage whose key is there. Off for a room, its keys stay on this\ndevice, and once they are nowhere else, no recovery key brings its\nmessages back. Keys that are in the backup already stay there, and your\nother clients may put the same keys there.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "security",
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
                   }
                 }
               },

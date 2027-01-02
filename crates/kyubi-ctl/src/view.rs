@@ -1107,6 +1107,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             history,
             role,
             version,
+            key_backup,
         } => panel
             .attr("account", account.clone())
             .attr("room", room.clone())
@@ -1118,6 +1119,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             .attr_opt("encrypted", encrypted.map(|e| e.to_string()))
             .attr_opt("join_rule", join_rule.clone())
             .attr_opt("history", history.clone())
+            .attr_opt("key_backup", key_backup.clone())
             .attr_opt("role", role.clone())
             .attr_opt("version", version.clone()),
         PanelModel::Person {
@@ -1823,6 +1825,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             selected,
             recovery_key_shown,
             recovery_entry_open,
+            key_file,
             replaced,
             recovery_task,
             clipboard,
@@ -1873,6 +1876,11 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if *recovery_entry_open {
                 panel = panel.child(Node::new("dialog", "enter the recovery key"));
+            }
+            if let Some(act) = key_file {
+                panel = panel.child(
+                    Node::new("dialog", "passphrase of a key file").attr("act", act.clone()),
+                );
             }
             panel
         }

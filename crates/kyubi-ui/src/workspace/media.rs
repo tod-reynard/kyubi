@@ -817,7 +817,7 @@ impl Workspace {
     }
 
     /// The folder the save dialog opens in.
-    fn save_folder(&self, cx: &App) -> PathBuf {
+    pub(super) fn save_folder(&self, cx: &App) -> PathBuf {
         let first = || cx.try_global::<SaveFolder>().map(|folder| folder.0.clone());
         self.media.folder.clone().or_else(first).unwrap_or_default()
     }

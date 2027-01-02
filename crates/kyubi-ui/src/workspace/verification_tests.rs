@@ -10,6 +10,7 @@
 //! field sent as `Command::Recover`.
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
@@ -20,6 +21,7 @@ use kyubi_matrix::account::crypto::{
     CryptoError, DeviceStatus, FlowKey, RecoveryKey, SasEmoji, VerificationStep,
 };
 use kyubi_matrix::account::identities::IdentityCommand;
+use kyubi_matrix::account::key_export::{KeyFileCommand, KeyFileError};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::AcctId;
 
@@ -83,6 +85,18 @@ impl AccountHandle for Verifying {
             Command::EnableRecovery { done } => {
                 let _answered = done.send(Ok(RecoveryKey::from_text(KEY.to_owned())));
                 ("enable_recovery", None)
+            }
+            Command::KeyFile(KeyFileCommand::Save {
+                room, path, done, ..
+            }) => {
+                assert_eq!(path, PathBuf::from("kept.txt"));
+                let _answered = done.send(Ok(3));
+                (if room.is_some() { "save_room" } else { "save" }, None)
+            }
+            Command::KeyFile(KeyFileCommand::Load { path, done, .. }) => {
+                assert_eq!(path, PathBuf::from("kept.txt"));
+                let _answered = done.send(Err(KeyFileError::WrongPassphrase));
+                ("load", None)
             }
             _ => return Ok(()),
         };
@@ -754,4 +768,108 @@ fn a_member_is_asked_to_verify_from_the_members_view(cx: &mut TestAppContext) {
     assert_eq!(snap.flows[0].step, "created");
     assert!(snap.flows[0].outgoing);
     assert_eq!(snap.flows[0].actions, ["cancel"]);
+}
+
+/// Types `texts` into the form about a file of keys, one a field.
+fn type_passphrases(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, texts: &[&str]) {
+    workspace.update_in(cx, |ws, window, cx| {
+        let fields = ws.key_file_fields(0).expect("the form is open");
+        assert_eq!(fields.len(), texts.len());
+        for (field, text) in fields.iter().zip(texts) {
+            field.update(cx, |field, cx| field.set_value(*text, window, cx));
+        }
+    });
+    cx.run_until_parked();
+}
+
+/// The account's keys are saved under a passphrase that was typed twice alike,
+/// where the system's dialog says, and taken from a file that it gives. What
+/// was typed is in no snapshot (D1421).
+#[gpui::test]
+fn keys_go_to_a_file_and_come_from_one(cx: &mut TestAppContext) {
+    let sent = Seen::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Verifying {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&sent),
+        asked: Arc::default(),
+        alone: false,
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    cx.dispatch_action(verification::Open::default());
+    cx.run_until_parked();
+    let press = |cx: &mut VisualTestContext, part: &str| {
+        let at = drawn(cx, "kyubi.panel.verification.", part);
+        click(cx, at);
+        cx.run_until_parked();
+    };
+    let status = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string))
+    };
+
+    cx.simulate_keystrokes("shift-e");
+    cx.run_until_parked();
+    assert_eq!(panel(&workspace, cx).key_file, Some("export"));
+    // The first field has the focus, and `enter` goes on to the second.
+    cx.simulate_input("one");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("two");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        status(cx).as_deref(),
+        Some("Refused: the two passphrases are not the same")
+    );
+    assert!(!cx.did_prompt_for_new_path());
+    type_passphrases(&workspace, cx, &[KEY, KEY]);
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json().expect("a tree"));
+    assert!(!tree.contains(KEY));
+    assert!(!format!("{:?}", panel(&workspace, cx)).contains(KEY));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(panel(&workspace, cx).key_file, None);
+    assert!(
+        seen(&sent).is_empty(),
+        "nothing goes before the place is known"
+    );
+    cx.simulate_new_path_selection(|_| Some(PathBuf::from("kept.txt")));
+    cx.run_until_parked();
+    assert_eq!(seen(&sent), ["save"]);
+
+    // A dialog that is closed saves nothing.
+    press(cx, ".export_keys");
+    type_passphrases(&workspace, cx, &[KEY, KEY]);
+    press(cx, ".submit_key_file");
+    cx.simulate_new_path_selection(|_| None);
+    cx.run_until_parked();
+    assert_eq!(seen(&sent), ["save"]);
+
+    press(cx, ".import_keys");
+    cx.simulate_path_prompt_response(|_| Some(vec![PathBuf::from("kept.txt")]));
+    cx.run_until_parked();
+    assert_eq!(panel(&workspace, cx).key_file, Some("import"));
+    type_passphrases(&workspace, cx, &[KEY]);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(seen(&sent), ["save", "load"]);
+    assert_eq!(
+        status(cx).as_deref(),
+        Some("Not done: the passphrase doesn't open the file")
+    );
+
+    press(cx, ".export_keys");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(panel(&workspace, cx).key_file, None);
+
+    // One room's alone, as its info asks for.
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.export_keys_of(0, Some(RoomKey(1)), window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(panel(&workspace, cx).key_file, Some("export_room"));
+    type_passphrases(&workspace, cx, &[KEY, KEY]);
+    press(cx, ".submit_key_file");
+    cx.simulate_new_path_selection(|_| Some(PathBuf::from("kept.txt")));
+    cx.run_until_parked();
+    assert_eq!(seen(&sent), ["save", "load", "save_room"]);
 }

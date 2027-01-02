@@ -146,7 +146,7 @@ kyubi's names for things the skill describes generically:
 | `resolve(gate, flag, &ServerFacts, ..)` | Gate evaluation in `kyubi-core` | proposed; [The gate](../features-and-mscs.md#the-gate) |
 | `kyubi_core::timeline::admits(&EventFacts, &claims)` | Terms 2 and 3 of the composed filter; the path is illustrative | proposed; [Timeline filter composition](../features-and-mscs.md#timeline-filter-composition) |
 | `kyubi-matrix/src/key_pool.rs` | The pool coordinator; the only sanctioned call site of `Room::decrypt_event`: `decrypt_for`, a candidate's pooled decryption under a `KeyPoolPermit` ([D46][dr]), and `read_own`, the requesting account's read of its own client under an `OwnReadPermit` (KS-45, [D114][dr]), and `read_quoted`, an account's own fetched message once its key came ([D690][dr]), and `read_indexed`, an account's own message for its index ([D893][dr]) | proposed |
-| `kyubi-matrix/src/key_export.rs` | The only sanctioned call site of `export_room_keys` and `import_room_keys`: the user's own file export and import of one account | proposed |
+| `kyubi-matrix/src/account/key_export.rs` | The user's own file export and import of one account (D1422), and the only sanctioned call site of `import_room_keys`; it writes the file itself and doesn't call `export_room_keys` | built 2027-01-02 |
 | `kyubi_matrix::room::invite_without_history` | The raw `/invite` request after a failed MSC4268 share, when the user chooses it ([Q70][qu], answered) | built 2026-12-02 (M5), called by the actor's `Command::InviteWithoutHistory`; [When the history share fails](../accounts-and-crypto.md#when-the-history-share-fails-q70) |
 
 The conversion from `TimelineItem` to `TimelineRow` has no name in the

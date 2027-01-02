@@ -153,6 +153,14 @@ pub const ACCOUNT_ROOM_SETTINGS: &str = "account.room_settings";
 pub const ACCOUNT_ROOMS_READ: &str = "account.rooms_read";
 /// The account's sealed room settings were written, or could not be.
 pub const ACCOUNT_ROOMS_WRITTEN: &str = "account.rooms_written";
+/// No room key was handed out for the key backup, and some wait (D1421):
+/// `keys` is how many, of how many `rooms`, and `unread` whether a room's
+/// settings could not be read.
+pub const ACCOUNT_BACKUP_KEPT: &str = "account.backup_kept";
+/// The account's room keys were saved to a file or taken from one: `act` is
+/// `save` or `load`, `keys` how many the file holds, `new` how many of them the
+/// account didn't have, and `reason` why it was not done, or `none`.
+pub const ACCOUNT_KEY_FILE: &str = "account.key_file";
 /// A message could not be queued.
 pub const ACCOUNT_SEND_FAILED: &str = "account.send_failed";
 /// A verification flow moved on; `step` is its step's name.
@@ -1012,6 +1020,25 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ROOM_SETTINGS,
         level: "debug",
         fields: &[("keys", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_BACKUP_KEPT,
+        level: "debug",
+        fields: &[
+            ("keys", "number"),
+            ("rooms", "number"),
+            ("unread", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_KEY_FILE,
+        level: "info|warn",
+        fields: &[
+            ("act", "string"),
+            ("keys", "number"),
+            ("new", "number"),
+            ("reason", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_ROOMS_READ,

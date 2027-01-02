@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 98;
+pub const PROTOCOL_VERSION: u32 = 99;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1442,6 +1442,10 @@ pub enum PanelModel {
         role: Option<String>,
         /// The room version.
         version: Option<String>,
+        /// Where the room's keys go from this device: `goes` to the key
+        /// backup, `stays`, `waits` for the settings, or `no_backup`; none
+        /// where that isn't known or there are none (protocol 99).
+        key_backup: Option<String>,
     },
     /// A person view (D440, protocol 51): who somebody is, as one account
     /// knows them. The user ID, the device IDs and what is in the profile
@@ -1650,6 +1654,9 @@ pub enum PanelModel {
         recovery_key_shown: bool,
         /// Whether the recovery-key field is open (never its value).
         recovery_entry_open: bool,
+        /// What the open form about a file of message keys does: `export`,
+        /// `export_room` or `import`; never what it holds (protocol 99).
+        key_file: Option<String>,
         /// Whether the account's own identity was replaced elsewhere, until
         /// the user settles it (protocol 84).
         #[serde(default)]

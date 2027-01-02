@@ -632,6 +632,7 @@ impl Home {
         let options = Options {
             index: Some(beside.index),
             sharing: Some(beside.history),
+            backup: Some(beside.backup),
             indexes: Some(self.indexes.clone()),
             room_settings: Some(self.settings()),
             history_times: Some(TIMES),

@@ -18,6 +18,8 @@ account.timeline_closed debug room:number,generation:number
 account.timeline_waits debug room:number,reason:string
 account.page_loaded debug room:number,ms:number,reached_start:boolean
 account.room_settings debug keys:number
+account.backup_kept debug keys:number,rooms:number,unread:boolean
+account.key_file info|warn act:string,keys:number,new:number,reason:string
 account.rooms_read debug|warn outcome:string
 account.rooms_written debug|warn ok:boolean,why:string
 account.send_failed warn reason:string,why:string,status:number,code:string

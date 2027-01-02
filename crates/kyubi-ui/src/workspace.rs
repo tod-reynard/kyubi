@@ -6727,6 +6727,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &room_info::actions::CopyId, _, cx| {
                 this.copy_room_name(false, cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &room_info::actions::ExportKeys, w, cx| {
+                    this.export_room_keys(w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, a: &person::actions::Open, w, cx| {
                 this.open_person((a.panel, a.user), false, w, cx);
             }))
@@ -7102,6 +7107,26 @@ impl Render for Workspace {
                 },
             ))
             .on_action(
+                cx.listener(|this, _: &verification::actions::ExportKeys, w, cx| {
+                    this.export_keys(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::ImportKeys, w, cx| {
+                    this.import_keys(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::SubmitKeyFile, w, cx| {
+                    this.submit_key_file(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::CancelKeyFile, w, cx| {
+                    this.cancel_key_file(w, cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|this, _: &verification::actions::RenewRecoveryKey, _, cx| {
                     this.ask_new_recovery_key(cx);
                 }),
@@ -7440,6 +7465,11 @@ impl Render for Workspace {
             .on_action(cx.listener(
                 |this, _: &removal::removal_actions::SetUpRecoveryFirst, w, cx| {
                     this.removal_step(removal::RemovalAct::SetUpRecoveryFirst, w, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &removal::removal_actions::ExportKeysFirst, w, cx| {
+                    this.removal_step(removal::RemovalAct::ExportKeysFirst, w, cx);
                 },
             ))
             .on_action(cx.listener(

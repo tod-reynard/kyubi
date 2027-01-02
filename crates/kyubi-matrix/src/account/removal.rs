@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kyubi_core::add_account::Undo;
+use kyubi_core::key_backup::brings_back;
 use kyubi_core::storage::{RemovalStep, RemovalTicket};
 use matrix_sdk::encryption::recovery::RecoveryState;
 use tokio::sync::oneshot;
@@ -49,6 +50,10 @@ pub struct KeyLossFacts {
     /// Whether recovery is set up and brings the messages back
     /// ([`recovery_keeps_messages`]).
     pub recovery_set_up: Option<bool>,
+    /// Whether recovery is set up and would bring the messages back, were it
+    /// not for room keys that are not in the backup, or may not be: of a room
+    /// that was left out of it (D1421), or not sent yet.
+    pub only_here: bool,
 }
 
 /// Whether what the SDK reports about recovery means that the account's old
@@ -56,14 +61,20 @@ pub struct KeyLossFacts {
 /// does not: the SDK reports it as well when the account switched key
 /// backup off (`Recovery::all_known_secrets_available`, matrix-sdk 0.20.1),
 /// and then the recovery key brings back the identity and no message keys
-/// (bug B264). So this device must also be backing its keys up.
+/// (bug B264). So this device must also be backing its keys up, and hold none
+/// that is not in the backup, which `some_here` says (BK-8).
 #[must_use]
-pub fn recovery_keeps_messages(recovery: RecoveryState, backing_up: bool) -> Option<bool> {
-    match recovery {
-        RecoveryState::Enabled => Some(backing_up),
+pub fn recovery_keeps_messages(
+    recovery: RecoveryState,
+    backing_up: bool,
+    some_here: Option<bool>,
+) -> Option<bool> {
+    let recovery = match recovery {
+        RecoveryState::Enabled => Some(true),
         RecoveryState::Disabled | RecoveryState::Incomplete => Some(false),
         RecoveryState::Unknown => None,
-    }
+    };
+    brings_back(recovery, Some(backing_up), some_here)
 }
 
 /// The channel a [`Command::ReadKeyLoss`] is answered on, for callers that

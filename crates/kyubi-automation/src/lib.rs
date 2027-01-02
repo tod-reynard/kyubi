@@ -2359,6 +2359,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             history,
             role,
             version,
+            key_backup,
         } => PanelModel::RoomInfo {
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),
@@ -2374,6 +2375,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             history: history.map(str::to_owned),
             role: role.map(str::to_owned),
             version: version.clone(),
+            key_backup: key_backup.map(str::to_owned),
         },
         ModelSnap::Person {
             account,
@@ -3014,6 +3016,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             selected: v.selected.map(|k| format!("flow:{k}")),
             recovery_key_shown: v.recovery_key_shown,
             recovery_entry_open: v.recovery_entry_open,
+            key_file: v.key_file.map(str::to_owned),
             replaced: v.replaced,
             recovery_task: v.recovery_task.map(str::to_owned),
             clipboard: v.clipboard.map(str::to_owned),
@@ -3924,6 +3927,7 @@ mod reveal {
             history: None,
             role: None,
             version: None,
+            key_backup: None,
         };
         let some = |text: &str| Some(text.to_owned());
         let shared_room = |name: &str, nick| kyubi_ui::snapshot::PersonRoomSnap {

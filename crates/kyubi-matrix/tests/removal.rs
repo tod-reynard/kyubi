@@ -303,9 +303,20 @@ fn recovery_counts_only_with_a_running_key_backup() {
             (RecoveryState::Enabled, Some(backing_up)),
             (RecoveryState::Incomplete, Some(false)),
             (RecoveryState::Disabled, Some(false)),
-            (RecoveryState::Unknown, None),
+            (RecoveryState::Unknown, (!backing_up).then_some(false)),
         ] {
-            assert_eq!(recovery_keeps_messages(state, backing_up), wanted);
+            let keeps = recovery_keeps_messages(state, backing_up, Some(false));
+            assert_eq!(keeps, wanted);
         }
+    }
+}
+
+/// A room key that is on this device only is brought back by nothing (D1421).
+#[test]
+fn recovery_does_not_count_while_a_key_is_on_this_device_only() {
+    let keeps = |state, here| recovery_keeps_messages(state, true, here);
+    for state in [RecoveryState::Enabled, RecoveryState::Unknown] {
+        assert_eq!(keeps(state, Some(true)), Some(false));
+        assert_eq!(keeps(state, None), None);
     }
 }

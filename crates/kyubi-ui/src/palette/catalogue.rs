@@ -1788,6 +1788,12 @@ pub(crate) const ROWS: &[Row] = &[
         "room_info::CopyId",
         "Copy the room's ID",
     ),
+    one(
+        ROOM,
+        IN_ROOM_INFO,
+        "room_info::ExportKeys",
+        "Export the room's message keys to a file",
+    ),
     each(ROOM, ANYWHERE, "navigator::RevealFocused", reveal_room),
     one(
         MESSAGE,
@@ -2544,6 +2550,20 @@ pub(crate) const ROWS: &[Row] = &[
         IN_VERIFICATION,
         "verification::RenewRecoveryKey",
         "Make a new recovery key",
+    ),
+    found_by(
+        VERIFICATION,
+        IN_VERIFICATION,
+        "verification::ExportKeys",
+        "Export this account's message keys to a file",
+        "room keys save backup e2e",
+    ),
+    found_by(
+        VERIFICATION,
+        IN_VERIFICATION,
+        "verification::ImportKeys",
+        "Import message keys from a file",
+        "room keys load restore e2e",
     ),
     one(
         VERIFICATION,

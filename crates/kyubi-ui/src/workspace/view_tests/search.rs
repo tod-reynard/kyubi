@@ -15,6 +15,7 @@ use gpui::{Entity, TestAppContext, VisualTestContext, px};
 use kyubi_core::account_state::AccountState;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::encrypted_state;
+use kyubi_core::key_backup::Told;
 use kyubi_core::layout::OpenKind;
 use kyubi_core::message_search::Stretch;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
@@ -842,6 +843,7 @@ pub(super) fn details() -> RoomDetails {
         own: Some((Role::Moderator, Power::Level(50))),
         version: Some("12".to_owned()),
         sealed: None,
+        room_keys: Told::Goes,
     }
 }
 
@@ -932,6 +934,48 @@ fn the_room_info_says_what_is_not_encrypted(cx: &mut TestAppContext) {
     assert!(tree.contains("The topic is not encrypted. The homeserver can read it."));
     assert!(tree.contains("The picture is encrypted, and nobody has sent you its key."));
     assert!(!tree.contains("The name is"));
+}
+
+/// The room info says where the room's keys go from this device, and never
+/// that they are nowhere else (D1421).
+#[gpui::test]
+fn the_room_info_says_where_the_keys_go(cx: &mut TestAppContext) {
+    let (handle, _heard) = fake();
+    let (workspace, cx) = workspace(cx, handle);
+    in_room(&workspace, cx);
+    cx.simulate_keystrokes("space o i");
+    cx.run_until_parked();
+    let mut read = |room_keys: Told| {
+        workspace.update(cx, |ws, cx| {
+            let details = RoomDetails {
+                room_keys,
+                ..details()
+            };
+            let event = RoomInfoEvent::Read {
+                room: RoomKey(1),
+                details: Some(Box::new(details)),
+            };
+            ws.room_info_event(0, event, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let ws = workspace.read(cx);
+            let model = ws.panel_model(ws.layout.focused_panel(), cx);
+            let tree = window.debug_a11y_tree_json().expect("a tree");
+            (format!("{model:?}"), tree)
+        })
+    };
+    let (model, tree) = read(Told::Goes);
+    assert!(model.contains("key_backup: Some(\"goes\")"), "{model}");
+    assert!(tree.contains("This device puts the room's keys there"));
+    let (model, tree) = read(Told::Stays { earlier: false });
+    assert!(model.contains("key_backup: Some(\"stays\")"), "{model}");
+    assert!(tree.contains("There may still be some from before"));
+    let (_, tree) = read(Told::Stays { earlier: true });
+    assert!(tree.contains("Earlier ones are in it and stay there"));
+    let (model, tree) = read(Told::Unencrypted);
+    assert!(model.contains("key_backup: None"), "{model}");
+    assert!(!tree.contains("Key backup"));
 }
 
 /// The room info's button opens the Manage view of the same room.

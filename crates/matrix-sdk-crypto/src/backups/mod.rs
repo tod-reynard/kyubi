@@ -448,18 +448,15 @@ impl BackupMachine {
     ) -> Result<Option<(OwnedTransactionId, KeysBackupRequest)>, CryptoStoreError> {
         let mut request = self.pending_backup.write().await;
 
-        if let Some(request) = &*request {
-            trace!("Backing up, returning an existing request");
+        // Kyubi (D1421): a request that was not sent is made anew, so that it
+        // holds no key that the store would not hand out any more.
+        trace!("Backing up, creating a new request");
 
-            Ok(Some((request.request_id.clone(), request.request.clone())))
-        } else {
-            trace!("Backing up, creating a new request");
+        *request = None;
+        let new_request = self.backup_helper().await?;
+        *request = new_request.clone();
 
-            let new_request = self.backup_helper().await?;
-            *request = new_request.clone();
-
-            Ok(new_request.map(|r| (r.request_id, r.request)))
-        }
+        Ok(new_request.map(|r| (r.request_id, r.request)))
     }
 
     pub(crate) async fn mark_request_as_sent(

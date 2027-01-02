@@ -282,6 +282,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::RenewRecoveryKey { .. }
         | Command::ResetIdentity { .. }
         | Command::Recover { .. }
+        | Command::KeyFile(_)
         | Command::RenameDevice(_)
         | Command::RemoveDeviceName(_)
         | Command::Exposure(_)

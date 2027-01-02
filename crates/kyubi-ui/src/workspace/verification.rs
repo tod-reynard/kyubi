@@ -69,6 +69,7 @@ use super::{PanelKind, SettingsOf, Workspace, move_in};
 use crate::accounts::Reader;
 use crate::secret_clipboard::{self, ClipboardError};
 
+mod key_file;
 mod reset;
 mod view;
 
@@ -165,6 +166,16 @@ pub mod actions {
             SubmitRecoveryKey,
             /// Close the recovery-key field without using it.
             CancelRecoveryKey,
+            /// Save the account's message keys to a file, under a passphrase
+            /// that is asked for first.
+            ExportKeys,
+            /// Take message keys from a file that this account exported.
+            ImportKeys,
+            /// Go on with the passphrase typed: to the second field, to where
+            /// the file is saved, or to the import.
+            SubmitKeyFile,
+            /// Close the passphrase's form; nothing is written or read.
+            CancelKeyFile,
             /// Ask whether to make a new recovery key, for one that is
             /// lost; the old one then stops working.
             RenewRecoveryKey,
@@ -291,6 +302,8 @@ struct AccountCrypto {
     reset: reset::ResetUi,
     /// The recovery-key field, while it is open.
     entry: Option<Entity<InputState>>,
+    /// The form about a file of message keys, while it is open.
+    key_file: Option<key_file::KeyFile>,
     /// The latest recovery command's state: `setting_up`, `set_up`,
     /// `setup_failed`, `recovering`, `recovered` or `recovery_failed`.
     task: Option<&'static str>,
@@ -341,6 +354,7 @@ impl Default for AccountCrypto {
             key_waits: false,
             reset: reset::ResetUi::default(),
             entry: None,
+            key_file: None,
             task: None,
             trouble: None,
             clipboard: None,
@@ -511,6 +525,9 @@ pub struct VerificationSnap {
     pub recovery_key_shown: bool,
     /// Whether the recovery-key field is open; never what it holds.
     pub recovery_entry_open: bool,
+    /// What the open form about a file of message keys does: `export`,
+    /// `export_room` or `import`; never what it holds.
+    pub key_file: Option<&'static str>,
     /// Whether the account's own identity was replaced elsewhere, until the
     /// user settles it.
     pub replaced: bool,
@@ -716,6 +733,7 @@ impl Workspace {
                 key_seen: state.key_seen,
                 key_waits: state.key_waits,
                 entry: state.entry.take(),
+                key_file: state.key_file.take(),
                 ..AccountCrypto::default()
             };
         }
@@ -1413,6 +1431,7 @@ impl Workspace {
                     state.reset.end_seen = false;
                 }
                 state.entry = None;
+                state.key_file = None;
                 state.reset.question = None;
             }
         }
@@ -1486,6 +1505,7 @@ impl Workspace {
             selected: state.and_then(|s| s.selected).map(|k| k.0),
             recovery_key_shown: state.is_some_and(|s| s.key.is_some()),
             recovery_entry_open: state.is_some_and(|s| s.entry.is_some()),
+            key_file: state.and_then(|s| Some(s.key_file.as_ref()?.name())),
             replaced: state.is_some_and(|s| s.replaced.is_some()),
             recovery_task: state.and_then(|s| s.task),
             clipboard: state.and_then(|s| s.clipboard),

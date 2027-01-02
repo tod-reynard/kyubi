@@ -10,22 +10,28 @@
 //! and conversion (D18). Everything is read from the account's own store,
 //! so opening the view asks no server for anything, and a followed room is
 //! read again whenever the account's sync changes what the SDK holds of it.
+//! Where its keys go is read again when the settings or the key backup change
+//! (D1421).
 //!
 //! The room's address and its ID go to the UI as text to draw and copy
 //! only: they are in no label, snapshot, accessibility ID or log (D92).
 
 use std::collections::HashMap;
+use std::pin::pin;
 
+use futures_util::StreamExt as _;
+use kyubi_core::key_backup::Told;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
 use matrix_sdk::ruma::events::room::join_rules::JoinRule as SdkJoinRule;
 use matrix_sdk::{Client, Room, RoomState};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinSet};
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy};
 use super::avatars::Face;
+use super::backup_rooms::BackupParts;
 use super::encrypted_state::{ENCRYPTED, StateMarks, known_on, room_name};
 use super::faces;
 use super::members::{self, Power, Role};
@@ -110,6 +116,8 @@ pub struct RoomDetails {
     pub version: Option<String>,
     /// How it has its name, topic and picture, if its state is encrypted.
     pub sealed: Option<StateMarks>,
+    /// Where its keys go from this device.
+    pub room_keys: Told,
 }
 
 impl std::fmt::Debug for RoomDetails {
@@ -122,6 +130,7 @@ impl std::fmt::Debug for RoomDetails {
             .field("join_rule", &self.join_rule)
             .field("history", &self.history)
             .field("own", &self.own)
+            .field("room_keys", &self.room_keys)
             .finish_non_exhaustive()
     }
 }
@@ -144,6 +153,7 @@ pub struct RoomInfos {
     keys: Keys,
     events: mpsc::UnboundedSender<AccountEvent>,
     busy: Busy,
+    backup: Option<BackupParts>,
     open: HashMap<RoomKey, AbortHandle>,
     /// The tasks of the rooms followed, and of others until they ended.
     tasks: JoinSet<()>,
@@ -162,9 +172,16 @@ impl RoomInfos {
             keys,
             events,
             busy,
+            backup: None,
             open: HashMap::new(),
             tasks: JoinSet::new(),
         }
+    }
+
+    /// With what says where a room's keys go.
+    #[must_use]
+    pub fn with_backup(self, backup: Option<BackupParts>) -> Self {
+        Self { backup, ..self }
     }
 
     /// Carries out a command.
@@ -203,15 +220,28 @@ impl RoomInfos {
             return;
         };
         let keys = self.keys.clone();
+        let backup = self.backup.clone();
         let mut first = Some(self.busy.raise());
         let task = self.tasks.spawn(
             async move {
                 // Subscribed before the first read, so no change is missed.
                 let mut changes = room.subscribe_info();
-                let mut sent = None;
+                let mut backups = pin!(room.client().encryption().backups().state_stream());
+                let mut settings = backup.as_ref().map(|b| b.rooms().watch_settings());
+                let mut sent: Option<RoomDetails> = None;
                 let mut topic = topic::Held::default();
+                let mut keys_moved = true;
                 loop {
-                    let details = read(&keys, &room, &mut topic).await;
+                    let mut details = read(&keys, &room, &mut topic).await;
+                    details.room_keys = match (&backup, &sent) {
+                        (None, _) => Told::Unknown,
+                        (Some(_), Some(sent))
+                            if !keys_moved && sent.encrypted == details.encrypted =>
+                        {
+                            sent.room_keys
+                        }
+                        (Some(backup), _) => backup.told(&room).await,
+                    };
                     // Most changes of what the SDK holds are of a room's
                     // counts, which this view does not show.
                     if sent.as_ref() != Some(&details) && !send(Some(details.clone())) {
@@ -219,9 +249,14 @@ impl RoomInfos {
                     }
                     sent = Some(details);
                     drop(first.take());
-                    if changes.next().await.is_none() {
-                        return;
-                    }
+                    keys_moved = tokio::select! {
+                        change = changes.next() => match change {
+                            Some(_) => false,
+                            None => return,
+                        },
+                        Some(_) = backups.next() => true,
+                        () = changed(settings.as_mut()) => true,
+                    };
                 }
             }
             .in_current_span(),
@@ -237,7 +272,17 @@ impl RoomInfos {
     }
 }
 
-/// What `room` is, from the account's store alone.
+/// Ends once what `settings` counts has changed, and never without them.
+async fn changed(settings: Option<&mut watch::Receiver<u64>>) {
+    if let Some(settings) = settings
+        && settings.changed().await.is_ok()
+    {
+        return;
+    }
+    std::future::pending::<()>().await;
+}
+
+/// What `room` is, from the account's store alone, but for where its keys go.
 async fn read(keys: &Keys, room: &Room, topic: &mut topic::Held) -> RoomDetails {
     let own = room
         .get_member_no_sync(room.own_user_id())
@@ -275,6 +320,7 @@ async fn read(keys: &Keys, room: &Room, topic: &mut topic::Held) -> RoomDetails 
         own,
         version: room.version().map(|version| version.to_string()),
         sealed: keys.sealed_state().marks(room.room_id()),
+        room_keys: Told::Unknown,
     }
 }
 

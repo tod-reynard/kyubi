@@ -676,9 +676,10 @@ Each sanctioned function carries
   the pings alone (D1170). `crates/wiremock`, the tests' mock server
   (D337), is exempt as a whole: the inventory test checks that only
   tests depend on it.
-- **Room-key export and import**: only `kyubi-matrix/src/key_export.rs`
-  (proposed), whose two call sites are the user's own file export and
-  import of one account. No code moves keys between accounts
+- **Room-key import**: only `kyubi-matrix/src/account/key_export.rs`,
+  the user's own file import into one account (D1422). It writes the
+  file of an export itself, so `export_room_keys` has no site. No code
+  moves keys between accounts
   ([D46](../architecture.md#decision-records)). `clippy.toml` gives this
   reason for both since 2026-12-02.
 - **Pooled decryption and the own read**: `Room::decrypt_event` only in

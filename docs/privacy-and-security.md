@@ -619,12 +619,13 @@ designed where they are used: the dev-only scripted-peer constructor in
 `kyubi-e2e-peer`, which calls `matrix_sdk::Client::builder`, and the
 automation endpoint's socket bind (D19's rule, kept by D25), both in
 [testing-and-automation.md](testing-and-automation.md); and
-`kyubi-matrix/src/key_export.rs` (proposed) for the room-key export and
-import methods, which only the user's own file export and import of one
-account call, and `kyubi-matrix/src/key_pool.rs` (proposed) for
-`Room::decrypt_event`, by a candidate under a `KeyPoolPermit` and by the
-requesting account in its own client under an `OwnReadPermit`
-([D114](architecture.md#decision-records)), separate entries
+`kyubi-matrix/src/account/key_export.rs` for the room-key import method,
+which only the user's own file import into one account calls (D1422; the
+export method is called nowhere), and `kyubi-matrix/src/key_pool.rs`
+(proposed) for `Room::decrypt_event`, by a candidate under a
+`KeyPoolPermit` and by the requesting account in its own client under an
+`OwnReadPermit` ([D114](architecture.md#decision-records)), separate
+entries
 ([accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)).
 [implementation/rust.md, Sanctioned sites](implementation/rust.md#sanctioned-sites)
 lists the sanctioned sites of every entry group. The second of the two

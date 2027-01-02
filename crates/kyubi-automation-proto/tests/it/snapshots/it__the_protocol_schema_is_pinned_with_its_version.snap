@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 98,
+  "protocol_version": 99,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2276,6 +2276,13 @@ expression: schema
                   "string",
                   "null"
                 ]
+              },
+              "key_backup": {
+                "description": "Where the room's keys go from this device: `goes` to the key\nbackup, `stays`, `waits` for the settings, or `no_backup`; none\nwhere that isn't known or there are none (protocol 99).",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -2945,6 +2952,13 @@ expression: schema
               "recovery_entry_open": {
                 "description": "Whether the recovery-key field is open (never its value).",
                 "type": "boolean"
+              },
+              "key_file": {
+                "description": "What the open form about a file of message keys does: `export`,\n`export_room` or `import`; never what it holds (protocol 99).",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "replaced": {
                 "description": "Whether the account's own identity was replaced elsewhere, until\nthe user settles it (protocol 84).",

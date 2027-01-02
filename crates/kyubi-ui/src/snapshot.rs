@@ -662,6 +662,8 @@ pub enum ModelSnap {
         role: Option<&'static str>,
         /// The room version.
         version: Option<String>,
+        /// Where the room's keys go from this device (D1421).
+        key_backup: Option<&'static str>,
     },
     /// A person view (D440): who somebody is, as one account knows them. The
     /// user ID, the device IDs and what is in the profile fields kyubi does

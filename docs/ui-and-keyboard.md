@@ -3762,7 +3762,7 @@ the account's page, 2026-12-23.
 | `enter` / `alt-e` / `alt-r` / `escape` while `deciding` | go on, with the word or the password typed (`account_deed::Confirm`, `SendPassword`) / ask that the messages be erased too (`ToggleErase`) / once deactivated, remove the account from Kyubi (`ForgetHere`) / close the question while nothing is out (`Cancel`) | |
 | `alt-o` / `alt-l` with the homeserver's page | open it in the system's browser, where the account may (`account_devices::OpenPage`, `account_deed::OpenPage`) / copy its address (`CopyPage`) | |
 | `shift-d` / `shift-f` | remove the selected account, signing its device out (`account_manager::RemoveAccount`) / forget it locally, without the sign-out (`account_manager::ForgetAccount`): both open the removal dialog | yes |
-| `enter` / `ctrl-enter` / `alt-r` / `escape` while `removing` | remove as the dialog says (`account_removal::Confirm`) / go on past the key-loss warning (`account_removal::ConfirmKeyLoss`) / set up recovery first instead (`account_removal::SetUpRecoveryFirst`) / close the dialog (`account_removal::Cancel`) | yes |
+| `enter` / `ctrl-enter` / `alt-r` / `alt-e` / `escape` while `removing` | remove as the dialog says (`account_removal::Confirm`) / go on past the key-loss warning (`account_removal::ConfirmKeyLoss`) / set up recovery first instead (`account_removal::SetUpRecoveryFirst`) / save the keys to a file first, where recovery is set up and some are on this device only (`account_removal::ExportKeysFirst`) / close the dialog (`account_removal::Cancel`) | yes |
 
 #### Labs view
 
@@ -5142,6 +5142,7 @@ panel already, "Go to the room" or "Go to the space" opens it.
 | `enter` | go to the room or the space (`room_info::GoTo`), as its button does |
 | `y` | copy the room's address (`room_info::CopyAddress`), as its button does |
 | `shift-y` | copy the room ID (`room_info::CopyId`), as its button does |
+| `shift-e` | save the room's message keys to a file (`room_info::ExportKeys`), as its button does in an encrypted room: the account's verification panel asks for the passphrase (D1422) |
 | `/` | search this room |
 | `j` / `k`, `down` / `up` | scroll by a line, with the source panel's actions (`source::ScrollDown`, `source::ScrollUp`) |
 | `g g` / `shift-g`, `home` / `end` | scroll to the start or the end (`source::ScrollToTop`, `source::ScrollToBottom`) |
@@ -5292,6 +5293,13 @@ the selected member to verify and opens the panel. In
 | `shift-n` | `verification::RenewRecoveryKey`: ask whether to make a new recovery key, where this device has one to replace (built 2026-12-22) |
 | `shift-i` | `verification::ResetIdentity`: ask whether to reset the account's identity (built 2026-12-22) |
 | `m` | `verification::NoteIdentity`: take note that the account's identity was replaced elsewhere, "It was me" (D872, built 2026-12-25) |
+| `shift-e` | `verification::ExportKeys`: save the account's message keys to a file, under a passphrase typed twice (D1422, built 2027-01-02) |
+| `i` | `verification::ImportKeys`: take message keys from a file (D1422, built 2027-01-02) |
+
+In the form about a file of keys (`KeyFileEntry > Input`) `enter`
+(`SubmitKeyFile`) goes on to the second field, and from the last one to
+where the file is saved or to the import. `escape` (`CancelKeyFile`)
+closes it.
 
 While the recovery key is shown the key context adds `key_shown`: `c`
 (`CopyRecoveryKey`) copies it marked and `d` (`DismissRecoveryKey`)

@@ -91,6 +91,7 @@ fn the_removal_dialog_asks_through_the_selected_account_alone(cx: &mut TestAppCo
     let last = KeyLossFacts {
         last_device: Some(true),
         recovery_set_up: Some(false),
+        only_here: false,
     };
     let (a, a_reads) = reading(last);
     let (b, b_reads) = reading(last);
@@ -463,7 +464,9 @@ fn set_up_recovery_first_closes_the_dialog_and_sets_up_that_account(cx: &mut Tes
         "the offer is taken only at the key-loss warning"
     );
 
-    workspace.update(cx, |ws, _| ws.removal_at_key_loss(panel));
+    workspace.update(cx, |ws, _| {
+        ws.removal_at_key_loss(panel, KeyLossFacts::default());
+    });
     cx.dispatch_action(removal::SetUpRecoveryFirst);
     cx.run_until_parked();
     let (removing, focused) = cx.update(|_, cx| {
@@ -491,6 +494,7 @@ fn an_account_is_removed_by_clicks_alone(cx: &mut TestAppContext) {
     let (handle, reads) = reading(KeyLossFacts {
         last_device: Some(true),
         recovery_set_up: Some(false),
+        only_here: false,
     });
     let (workspace, cx) = workspace_of(cx, vec![handle]);
     open_manager(&workspace, cx);
@@ -504,4 +508,52 @@ fn an_account_is_removed_by_clicks_alone(cx: &mut TestAppContext) {
     click(cx, ".account.remove");
     click(cx, ".removal.confirm");
     assert_eq!(*reads.lock().unwrap(), 1, "the account was asked");
+}
+
+/// Where recovery is set up and keys are on this device only, the warning says
+/// so, and its other answer is to save them to a file, which the account's own
+/// verification panel asks the passphrase for (D1421).
+#[gpui::test]
+fn keys_that_are_only_here_can_be_saved_first(cx: &mut TestAppContext) {
+    let (a, _) = reading(KeyLossFacts::default());
+    let (b, _) = reading(KeyLossFacts::default());
+    let (workspace, cx) = workspace_of(cx, vec![a, b]);
+    open_manager(&workspace, cx);
+    cx.dispatch_action(manager::Select { account: 2 });
+    cx.dispatch_action(manager::RemoveAccount);
+    cx.run_until_parked();
+    let only_here = KeyLossFacts {
+        last_device: Some(true),
+        recovery_set_up: Some(false),
+        only_here: true,
+    };
+    workspace.update(cx, |ws, cx| {
+        let panel = ws.layout.focused_panel().raw();
+        ws.removal_at_key_loss(panel, only_here);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json().expect("a tree"));
+    assert!(
+        tree.contains("keys that are not in the key backup"),
+        "{tree}"
+    );
+    assert!(!tree.contains("Set up recovery first"));
+    // Nor does its key do anything.
+    cx.dispatch_action(removal::SetUpRecoveryFirst);
+    cx.run_until_parked();
+    assert_eq!(
+        removal_snap(&workspace, cx).map(|s| s.stage),
+        Some("key_loss")
+    );
+
+    click(cx, ".removal.export_keys");
+    let model = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.panel_model(ws.layout.focused_panel(), cx)
+    });
+    let Some(ModelSnap::Verification(panel)) = model else {
+        panic!("{model:?}");
+    };
+    assert_eq!((panel.account, panel.key_file), (2, Some("export")));
 }

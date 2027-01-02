@@ -93,7 +93,7 @@ disallowed-methods = [
   { path = "matrix_sdk::ClientBuilder::proxy", reason = "ignored once http_client is set; proxying lives in kyubi-net" },
   { path = "matrix_sdk::ClientBuilder::user_agent", reason = "ignored once http_client is set; the UA, matrix-sdk's own default, is set in kyubi-net (D23)" },
   # Room keys never move between own accounts (D46): export and import only for
-  # the user's own file export and import of one account (key_export.rs, planned).
+  # the user's own file export and import of one account (account/key_export.rs, D1422).
   { path = "matrix_sdk::encryption::Encryption::export_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own file export of one account (D46)" },
   { path = "matrix_sdk::encryption::Encryption::import_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own file import into one account (D46)" },
   # A room is left only under the core's LeavePermit (D281, B220).

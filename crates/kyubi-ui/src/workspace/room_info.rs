@@ -29,6 +29,7 @@ use gpui::{
     Styled as _, Window, div,
 };
 use kyubi_core::encrypted_state::Shown;
+use kyubi_core::key_backup::Told;
 use kyubi_core::layout::{
     AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId, PanelRole, SidePlace,
 };
@@ -71,6 +72,9 @@ pub mod actions {
             CopyAddress,
             /// Copy the room's ID.
             CopyId,
+            /// Save the room's message keys to a file, under a passphrase that
+            /// the account's verification panel asks for.
+            ExportKeys,
         ]
     );
 }
@@ -177,6 +181,42 @@ pub(super) fn state_note(what: &str, shown: Shown) -> Option<String> {
             "The {what} is encrypted now, and nobody has sent you its key. \
              This one is from before, and the homeserver can read it."
         )),
+    }
+}
+
+/// Where the room's keys go from this device. Nothing here says that they are
+/// nowhere else: other clients back up what they like.
+fn key_backup_text(details: &RoomDetails) -> Option<String> {
+    let (says, earlier) = match details.room_keys {
+        Told::Unencrypted => return None,
+        Told::Unknown => {
+            let encrypted = details.encrypted == Some(true);
+            return encrypted.then(|| "Not known".to_owned());
+        }
+        Told::Goes => return Some("This device puts the room's keys there".to_owned()),
+        Told::NoBackup { earlier } => ("This device puts no keys in a backup", earlier),
+        Told::Stays { earlier } => ("This device keeps the room's keys out of it", earlier),
+        Told::Waits { earlier } => (
+            "This device keeps the room's keys out of it until your settings can be read",
+            earlier,
+        ),
+    };
+    let rest = if earlier {
+        "Earlier ones are in it and stay there"
+    } else {
+        "There may still be some from before or from your other clients"
+    };
+    Some(format!("{says}. {rest}"))
+}
+
+/// The name of where a room's keys go, for the snapshot.
+const fn key_backup_name(told: Told) -> Option<&'static str> {
+    match told {
+        Told::Unencrypted | Told::Unknown => None,
+        Told::NoBackup { .. } => Some("no_backup"),
+        Told::Goes => Some("goes"),
+        Told::Stays { .. } => Some("stays"),
+        Told::Waits { .. } => Some("waits"),
     }
 }
 
@@ -396,6 +436,24 @@ impl Workspace {
         }
     }
 
+    /// `room_info::ExportKeys`: has the account's verification panel ask for
+    /// the passphrase of a file with the room's keys.
+    pub(super) fn export_room_keys(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let PanelKind::RoomInfo(account, room) = self.panel_kind(self.layout.focused_panel())
+        else {
+            self.status = Some("Refused: go to a room's info first".into());
+            cx.notify();
+            return;
+        };
+        let details = self.room_details(account, room);
+        if details.is_some_and(|d| d.encrypted == Some(false)) {
+            self.status = Some("Refused: the room is not encrypted and has no keys".into());
+            cx.notify();
+            return;
+        }
+        self.export_keys_of(account, Some(room), window, cx);
+    }
+
     /// `room_info::CopyAddress` and `CopyId`: puts the focused room info
     /// view's address or ID on the clipboard.
     pub(super) fn copy_room_name(&mut self, address: bool, cx: &mut Context<'_, Self>) {
@@ -534,6 +592,15 @@ impl Workspace {
                 if space { "Manage space" } else { "Manage room" },
                 Box::new(super::manage::actions::Open),
             ))
+            .children((!space && details.encrypted == Some(true)).then(|| {
+                self.info_button(
+                    (ROOM_INFO_VIEW, p),
+                    "export_keys",
+                    Icon::Save,
+                    "Export its message keys",
+                    Box::new(actions::ExportKeys),
+                )
+            }))
             // An invitation has no settings of its own yet (D146).
             .children((!self.not_joined_yet(account, room)).then(|| {
                 self.info_button(
@@ -571,6 +638,11 @@ impl Workspace {
                 details
                     .sealed
                     .map(|_| "Encrypted too, where nothing else is said".to_owned()),
+            ),
+            (
+                "key_backup",
+                "Key backup",
+                key_backup_text(details).filter(|_| !space),
             ),
             (
                 "join",
@@ -875,6 +947,7 @@ impl Workspace {
             history: details.map(|d| d.history.name()),
             role: details.and_then(|d| d.own).map(|(role, _)| role.name()),
             version: details.and_then(|d| d.version.clone()),
+            key_backup: details.and_then(|d| key_backup_name(d.room_keys)),
         })
     }
 }
