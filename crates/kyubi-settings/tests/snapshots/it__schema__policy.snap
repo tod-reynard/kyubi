@@ -970,6 +970,18 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.fonts.messages": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "title": "Messages font",
+      "description": "The font of messages and of the field you write them in. interface\nis the interface font, whichever that is.",
+      "markdownDescription": "The font of messages and of the field you write them in. `interface`\nis the interface font, whichever that is.",
+      "default": "interface",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.from.dark_colours": {
       "type": "string",
       "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
@@ -2745,6 +2757,41 @@ expression: s
         "network"
       ],
       "x-kyubi-restricted": true
+    },
+    "network.tor.circuit": {
+      "description": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+      "type": "string",
+      "enum": [
+        "addresses",
+        "countries",
+        "hidden"
+      ],
+      "enumDescriptions": [
+        "The country, the IP address and the network of each relay.",
+        "The country of each relay as well.",
+        "Only which relay is which."
+      ],
+      "markdownEnumDescriptions": [
+        "The country, the IP address and the network of each relay.",
+        "The country of each relay as well.",
+        "Only which relay is which."
+      ],
+      "title": "Tor circuit",
+      "markdownDescription": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+      "default": "countries",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "hidden",
+          "countries",
+          "addresses"
+        ]
+      }
     },
     "network.tor.detect_environment": {
       "type": "boolean",
@@ -5377,6 +5424,18 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "fonts.messages": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "title": "Messages font",
+          "description": "The font of messages and of the field you write them in. interface\nis the interface font, whichever that is.",
+          "markdownDescription": "The font of messages and of the field you write them in. `interface`\nis the interface font, whichever that is.",
+          "default": "interface",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "from.dark_colours": {
           "type": "string",
           "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
@@ -6922,6 +6981,18 @@ expression: s
               "description": "The font of everything but code and Matrix IDs.",
               "markdownDescription": "The font of everything but code and Matrix IDs.",
               "default": "Source Sans 3",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "messages": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Messages font",
+              "description": "The font of messages and of the field you write them in. interface\nis the interface font, whichever that is.",
+              "markdownDescription": "The font of messages and of the field you write them in. `interface`\nis the interface font, whichever that is.",
+              "default": "interface",
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -9832,6 +9903,41 @@ expression: s
           ],
           "x-kyubi-restricted": true
         },
+        "tor.circuit": {
+          "description": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+          "type": "string",
+          "enum": [
+            "addresses",
+            "countries",
+            "hidden"
+          ],
+          "enumDescriptions": [
+            "The country, the IP address and the network of each relay.",
+            "The country of each relay as well.",
+            "Only which relay is which."
+          ],
+          "markdownEnumDescriptions": [
+            "The country, the IP address and the network of each relay.",
+            "The country of each relay as well.",
+            "Only which relay is which."
+          ],
+          "title": "Tor circuit",
+          "markdownDescription": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+          "default": "countries",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "hidden",
+              "countries",
+              "addresses"
+            ]
+          }
+        },
         "tor.detect_environment": {
           "type": "boolean",
           "title": "Use the system's Tor on Tails and Whonix",
@@ -9984,6 +10090,41 @@ expression: s
                 "network"
               ],
               "x-kyubi-restricted": true
+            },
+            "circuit": {
+              "description": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+              "type": "string",
+              "enum": [
+                "addresses",
+                "countries",
+                "hidden"
+              ],
+              "enumDescriptions": [
+                "The country, the IP address and the network of each relay.",
+                "The country of each relay as well.",
+                "Only which relay is which."
+              ],
+              "markdownEnumDescriptions": [
+                "The country, the IP address and the network of each relay.",
+                "The country of each relay as well.",
+                "Only which relay is which."
+              ],
+              "title": "Tor circuit",
+              "markdownDescription": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+              "default": "countries",
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "hidden",
+                  "countries",
+                  "addresses"
+                ]
+              }
             },
             "detect_environment": {
               "type": "boolean",
