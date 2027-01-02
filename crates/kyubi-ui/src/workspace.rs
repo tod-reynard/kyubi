@@ -1628,7 +1628,7 @@ impl Workspace {
         faults.extend(self.behind.why_not().map(|why| {
             crate::theme::library::Fault(format!("The picture behind the window: {why}"))
         }));
-        faults.dedup();
+        let faults = crate::theme::library::each_once(faults);
         self.mode = look.mode;
         // Windows forgets the dark or light form when the system's changes.
         if tokens.made.is_through() || self.tokens.made.is_through() {

@@ -19940,6 +19940,41 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: what stays free is what the fuller
   end takes.
 
+### B1574. 2026-12-25, a part taken from Kyubi's own theme is still the chosen theme's
+
+- **Found by**: reading `Library::colours` for D1210.
+- **Where**: `kyubi_ui::theme::library` (`colours`, `settings`,
+  `icons`), unverified shell.
+- **What goes wrong**: with Nord chosen and the dark colours taken from
+  Kyubi's own theme, Nord's are drawn. The shell put Kyubi's own values
+  behind all others, whatever order `part_order` gave. The shape, the
+  fonts, the icons and the window were Nord's too, since Kyubi's own
+  file gives none of them and leaves them to the settings' defaults.
+- **Since**: `appearance.from` was built (D881, D886).
+- **Would have caught it first**: a test over every pair of bundled
+  themes that a part taken from a theme is drawn as that theme draws it
+  by itself wherever that theme gives the value. The tests took parts
+  from themes made for them, never from Kyubi's own.
+- **Regression test**:
+  `library_tests::a_part_taken_from_kyubis_own_is_kyubis`.
+- **Fixed by**: this entry's commit: no theme after Kyubi's own counts.
+
+### B1575. 2026-12-25, one mistake in a theme is told several times
+
+- **Found by**: the second audit of component 199, which read its
+  caller.
+- **Where**: `kyubi_ui::workspace` (`apply_appearance`) and
+  `kyubi_ui::theme::library` (`settings`), unverified shell.
+- **What goes wrong**: the mistakes on the way to each part were joined,
+  and `Vec::dedup` takes out only the neighbours that are equal. A theme
+  that extends one that isn't there said so again after each other
+  mistake.
+- **Since**: each part has its own way to a value (D881).
+- **Would have caught it first**: a lint on `dedup` of a list that isn't
+  sorted just before.
+- **Regression test**: `library_tests::each_mistake_is_told_once`.
+- **Fixed by**: this entry's commit: a list takes up each mistake once.
+
 ### B1580. 2027-01-01, a system that asks for less motion gets none of it
 
 - **Found by**: reading, for

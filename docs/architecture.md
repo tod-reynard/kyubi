@@ -18998,7 +18998,7 @@ Reason: a font by name is one the user installed, so it needs no new
 trust, and it covers most of what is asked of a theme or a reader with
 dyslexia.
 
-### D889. The theme editor draws a draft, and saving writes the user's own theme (accepted; the choices listed as proposed are proposed)
+### D889. The theme editor draws a draft, and saving writes the user's own theme (accepted; the choices listed as proposed are proposed; its points on which theme saving writes and on where a part comes from superseded by D1210)
 
 - **A change is a draft.** It is drawn at once in the whole window, over
   the user's own values too, and is in no file until it is saved. It
@@ -21921,7 +21921,10 @@ at once as a setting.
 - **A theme file may have a `[from]` table** with `light_colours`,
   `dark_colours`, `shape`, `fonts`, `icons` and `window`, each the ID of
   another theme, as the settings `appearance.from.*` have them. An empty
-  text says that the part is taken from nobody.
+  text says that the part is taken from nobody. The table is the theme's
+  on every system: `[platform.*]` (D1221) has none of its own
+  (**proposed**). A theme that wants another one there can extend
+  another.
 - **The theme's own values win over what it takes.** For a part the
   order is: the theme, what it extends down to the one that says
   `[from]` for that part, the theme taken from with all that gives that
@@ -21936,6 +21939,9 @@ at once as a setting.
   extend, counts where it comes first.
 - **The user's setting still wins.** `appearance.from.<part>` names a
   theme whose part comes before the chosen theme's, as before.
+- **Kyubi's own theme has every value** (D885), if only as the setting's
+  default, so nothing after it counts. A part taken from it has nothing
+  of the chosen theme's (B1574).
 - **In the editor the choice is a draft** like any other value. Saving
   writes every change into the chosen theme, and the part's theme into
   its `[from]`, also where that was the user's setting until then, which

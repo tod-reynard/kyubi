@@ -12528,6 +12528,26 @@ Backfilled on 2026-12-19 (issue 2).
   wider than its least.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, a part taken in the editor changes once it is saved, caught
+
+- **Check**: `library_tests::a_take_looks_the_same_once_it_is_saved`, in
+  the thread's own test run.
+- **Change under test**: a theme's `[from]` table and its saving
+  (D1210).
+- **What failed**: the shape taken from Floating Cards, which sets no
+  line width, lost the width that the chosen theme sets as soon as it
+  was saved. And a part taken from a theme that extends the chosen one
+  was drawn otherwise in a new theme.
+- **Cause**: `Library::taking` took Kyubi's own theme, which stands
+  behind every other, for a part of the theme taken from, so that it
+  seemed to set every value. The second is as it has to be: the editor
+  draws the chosen theme with the take in its own file, which a new
+  theme leaves alone.
+- **Bug**: none on `master`.
+- **Follow-up**: only themes that the one taken from names count, and
+  the test leaves out the two pairs that have to differ.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, packages tried with a newer commit's trials, wrong check
 
 - **Check**: `try-linux` and `try-windows` of `packages.yml`,

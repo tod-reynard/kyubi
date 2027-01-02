@@ -370,7 +370,7 @@ attempt, successful or not, is recorded in
 | 170 | Bot buttons | `kyubi-core::bot_button` | BB-1 to BB-12 | Of the buttons under a bot's message the first 50 that have an ID of their own and something to show are drawn, in the bot's rows if those hold and else in one; a press on one does nothing for exactly the first of eleven reasons that holds, and else opens an address that is `https`, `http` or a Matrix link, asks before it copies, shows a form or sends a command; no command is sent without a value for each required parameter, or while the send queue still has the last one, a link and a copy ask nothing of the room, and a form is sent only with every field in order, or names the first that is not ([D921](architecture.md#decision-records)); specified 2026-12-26 and changed after its audit; proved the same day |
 | 171 | See-through surfaces | `kyubi-core::see_through` | TW-1 to TW-17 | A window is see-through only where that is asked for and the system can draw it, no picture is drawn behind everything in it, high contrast is off or the effect is wanted there too, and the system's transparency is not off or the effect is the user's own; each part of it is wanted as opaque as is said for it, and else as `auto` has it, which no gap between panels changes; menus, dialogs, tooltips and a panel that lies over the centre are solid, unless less is asked for and neither high contrast nor the system's setting forbids it, as they do an effect; where a colour lies over something Kyubi does not control, it covers as little as it may while every ink still has its contrast on whatever can be seen there, for every shade that can be behind, which is every colour behind a window and every one between the darkest and the lightest of a picture, and either rounding, and it is solid where nothing less will do; and a colour is made readable on such grounds by the fewest steps towards white or black, or the answer says that none will do; and a grain on such a ground is as strong as is wanted, or the strongest with which every ink still has its contrast; and the shades that are answered for a ground with a grain, for what lies on it, are exactly what can be seen there ([D883, D884, D885, D1002, D1004, D1008, D1133](architecture.md#decision-records)); specified and proved 2026-12-26, and TW-15 as D1133 changed it and TW-16 on 2026-12-27; TW-1 as D1222 changed it and TW-17, why another effect is drawn than the one asked for, on 2027-01-01 |
 | 172 | Strengthened colour schemes | `kyubi-core::strong_scheme` | HC-1 to HC-7 | A high-contrast scheme is made from an ordinary one, whatever its colours: every ground goes two thirds of the way to white in a light scheme and to black in a dark one, then texts and what is filled with a colour by the fewest steps to 7:1 on every ground, the lines of controls to 4.5:1, and the text on a filled colour to 7:1 on it; with one ground there is always an answer ([D1003](architecture.md#decision-records)); specified and proved 2026-12-26 |
-| 199 | Parts a theme takes from others | `kyubi-core::theme_parts` | TX-1 to TX-8 | A theme can say which other theme a part of the interface comes from: of a theme with what it extends the first that says anything counts, and all that gives the part to the theme named comes directly after it and before the rest; the theme taken from brings its own take along, up to a theme that is not there, one that was already asked, or eight takes; the theme of the user's setting still comes before the chosen one and Kyubi's own after both; each theme is there once and none is lost, also where themes take from each other; the answer tells every take that was followed, why its chain stopped, and the take at which they end with the reason; and where no theme says anything the order is that of component 156 ([D1210](architecture.md#decision-records)); specified 2027-01-01 and amended after its audit, not proved |
+| 199 | Parts a theme takes from others | `kyubi-core::theme_parts` | TX-1 to TX-8 | A theme can say which other theme a part of the interface comes from: of a theme with what it extends the first that says anything counts, and all that gives the part to the theme named comes directly after it and before the rest; the theme taken from brings its own take along, up to a theme that is not there, one that was already asked, or eight takes; the theme of the user's setting still comes before the chosen one and Kyubi's own after both; each theme is there once and none is lost, also where themes take from each other; the answer tells every take that was followed, why its chain stopped, and the take at which they end with the reason; and where no theme says anything the order is that of component 156 ([D1210](architecture.md#decision-records)); specified, amended after its audit and proved 2027-01-01 |
 | 173 | Fonts a theme brings | `kyubi-core::theme_fonts` | FT-1 to FT-6 | A theme's folder may be one font exactly when it has 1 to 16 files, each of at most 32 MiB and all together of at most 64 MiB; no file of it goes to the cleaner, and the font is neither drawn nor handed to the system, without the user's yes to exactly these files, also where a yes was taken back after they were cleaned; the user is asked exactly when there is no answer, a no is neither asked about again nor said as a fault, and that a font can't be used is said exactly when the user said yes and the cleaner refused it; a name means a theme's folder before Kyubi's own font before one the system has ([D1006, D1005](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 174 | Ticks | `kyubi-core::ticks` | TC-1 to TC-15 | Several things of a list are ticked beside the selection, which the keys and a plain click move without touching a tick; a tick turns one thing over, in every row it has; a range ticks its rows, or takes their ticks off, beside what was ticked when it was started, gives back what it no longer covers and leaves what has no row; a menu opened with the pointer is about the ticked ones or its row alone, and changes no tick; *all* leaves what a filter hides; only what is gone from the list loses its tick; an act takes what is ticked, in the order of the list and each once, else the selected row, and nobody once everything ticked has left the list; one reaction to several messages is added to those that lack it, or taken back where none does ([D1010, D1011](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 175 | Several rooms at once | `kyubi-core::several_rooms` | MR-1 to MR-15 | A setting the user did not edit is in no change; rooms are said to agree only where all that have the setting were read and do, and one that could not be read is neither called the same nor changed; every room and every edited setting is exactly one of a change, left out, so already, impossible with its reason, or without such a setting, spaces get nothing that only rooms have, and the button counts the changes, their rooms and their spaces; only changes that stood in the list can be made, and only while everything left to do in their room has the value and the spaces that were shown; a room's power levels go once, together and last; and a request takes both that check and moderation's permit, for the same room, setting, value and old levels, or gives the room's changes back ([D1020, D1021](architecture.md#decision-records)); specified, revised and proved 2026-12-26 |
@@ -49193,7 +49193,10 @@ Kyubi's own theme and "only where it comes first" stay component 156's
 **Status.** Specified and frozen 2027-01-01, audited
 ([D89](architecture.md#decision-records)) and amended the same day with
 D1210: the answer says where and why the takes end, and a take from a
-theme that was already asked is not followed. Not proved.
+theme that was already asked is not followed. Verified the same day,
+TX-1 to TX-8, with the frozen contracts and lemma statements as they
+were. The independent property test and the mutation pass are open
+([TODO.md](../TODO.md)).
 
 *Sketch:*
 
@@ -49229,7 +49232,19 @@ pub fn part_givers<'a>(themes: &[ThemeEntry], says: &[Option<&'a str>], from: Op
   theme in front extends it or takes from it, its values count from
   there by [D885](architecture.md#decision-records) and TV-4, and the
   move lets the themes after it win. So the made scheme has to find its
-  place without moving a row.
+  place without moving a row. The caller may leave out the rows after
+  Kyubi's own, and does: that theme has every value, if only as the
+  setting's default, which its file doesn't name, so none after it
+  counts ([D1210](architecture.md#decision-records)).
+- A text that can't be an ID, which the reader of the file has refused
+  and told, comes as `None`, as every refused value of a file counts as
+  missing.
+- What the theme editor takes and hasn't saved comes as `from` too, so
+  that values hidden by the chosen theme show as they will once the
+  editor has saved and dropped those. In a ring of takes the order may
+  differ from the saved one; both tell the circle. It is drawn as it
+  will be in the chosen theme's own file; a new theme may differ where
+  the theme taken from leads back to the chosen one.
 - It tells the user of each fault of a chain: that of `from` and of
   `chosen`, and for each of their takes that of its chain. As in section
   156 the theme at fault is the last one of the chain, and where the
@@ -49352,6 +49367,13 @@ pub fn part_givers<'a>(themes: &[ThemeEntry], says: &[Option<&'a str>], from: Op
     none.
 11. A circle is told for both where the setting's theme and the chosen
     one lead into the same ring, as each is counted by itself.
+12. A theme that came up as what another extends was not asked, even
+    where its own `[from]` was the one followed. Say `t` extends `p`,
+    `p` takes from `q`, and `q` from `p`. From `t` the take back into
+    `p` is followed once, and then told as a circle at `p`; from `p` it
+    is told at `q`. So what `p` and `q` extend may stand in another
+    order for `t` than for `p`. That happens in rings alone, which are
+    told to the user as a mistake.
 
 **Not proved.**
 
