@@ -13345,6 +13345,42 @@ Backfilled on 2026-12-19 (issue 2).
   before a request.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, tests that state what a thread leaves out, feature branch
+
+- **Check**: the tests of `kyubi-ui`, `kyubi-feature-threads` and
+  `kyubi-feature-pins`.
+- **Change under test**: a thread's messages take the actions of a
+  room's (D1436).
+- **What failed**: `the_message_keys_rest_while_something_waits` (a
+  count of keys), `an_action_is_offered_wherever_a_key_runs_it`,
+  `the_mouse_reacts_in_a_thread` (one button alone),
+  `the_module_claims_its_actions_and_a_hidden_state_type` (pinning in a
+  timeline alone),
+  `every_action_and_binding_is_in_the_threads_namespace` (the key for
+  writing in a thread is the core's now), and
+  `the_notes_reach_the_status_line_and_the_snapshot_holds_no_identifier`.
+- **Cause**: five stated what the change does away with. The second was
+  right: the palette left out an entry in a composer where its key runs.
+  The last was right too: with nothing selected, the message had other
+  words than every other action's.
+- **Bug**: none that landed.
+- **Follow-up**: the five say what D1436 decided; the palette's entry
+  and the words are mended.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, an answer to a deleted message of a thread, feature branch
+
+- **Check**: a new test in `kyubi-matrix`'s `tests/file_replies.rs`.
+- **Change under test**: an answer stays in its panel's thread (B1842).
+- **What failed**: the answer was refused with `NoSuchRow`, where the
+  test wanted it sent with the thread's root.
+- **Cause**: the test. A deleted message leaves the thread's timeline,
+  so only an answer on its way at that moment can name it.
+- **Bug**: none.
+- **Follow-up**: the test states the refusal, and a unit test of
+  `keep_in_thread` the root.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, clippy over the workspace after two new events, slip
 
 - **Check**: `cargo clippy --workspace --all-targets --all-features`,
@@ -13468,20 +13504,6 @@ Backfilled on 2026-12-19 (issue 2).
   reason beside it.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
-### 2027-01-02, a view test on the buttons of an address, found a bug
-
-- **Check**: `addresses_work_by_mouse`, new with D1265, on a cloud
-  machine.
-- **Change under test**: a room's addresses in the Manage view (D1265).
-- **What failed**: after a click on "Take away" beside an address its
-  value was the old one.
-- **Cause**: the button ran `manage::TakeOff`, which is about the
-  selected line, and the click selects its line only afterwards. So it
-  took another address away. It names its line now.
-- **Bug**: in code of the same hour, mended before its first commit.
-- **Follow-up**: this entry's commit.
-- **Model**: Claude Opus 5.6 in Claude Code.
-
 ### 2027-01-02, `the_workspace_holds_under_a_random_walk`, older bug
 
 - **Check**: the random walk of `kyubi-ui`, in a cloud thread's run of
@@ -13495,6 +13517,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1791.
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, a view test on the buttons of an address, found a bug
+
+- **Check**: `addresses_work_by_mouse`, new with D1265, on a cloud
+  machine.
+- **Change under test**: a room's addresses in the Manage view (D1265).
+- **What failed**: after a click on "Take away" beside an address its
+  value was the old one.
+- **Cause**: the button ran `manage::TakeOff`, which is about the
+  selected line, and the click selects its line only afterwards. So it
+  took another address away. It names its line now.
+- **Bug**: in code of the same hour, mended before its first commit.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2027-01-02, `only_tasks_steers_a_job` on a landing of four features, slip
 
@@ -13558,6 +13594,22 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1523.
 - **Follow-up**: the test runs by the real clock.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `clippy-windows` on a large future in a test, other change
+
+- **Check**: `clippy-windows` of `ci.yml`, a landing's run of four
+  features, job 164977275267.
+- **Change under test**: `Command::pace` (D1369), which the code it
+  names does not use.
+- **What failed**: `large_futures` on `Tea::fetching` in
+  `history_share_tests.rs`, 16,464 bytes on Windows with 16,384 allowed.
+- **Cause**: the future holds the making of a whole account, and was
+  close to the limit before. By reading, another feature of the run,
+  which changes what an account holds, took it over; not measured.
+- **Bug**: none.
+- **Follow-up**: the test keeps that part apart (`Box::pin`), so that
+  the next field of an account does not bring it back.
+- **Model**: Claude Opus 5.6.
 
 ### 2027-01-02, `only_what_arrives_counts_from_when_it_is_chosen` on Windows, wrong check
 

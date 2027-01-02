@@ -20,6 +20,7 @@ use super::acting::{Target, Wanted};
 use super::deleting;
 use super::link_opener;
 use super::message_ticks::Taken;
+use super::messages_at::MessagesAt;
 use super::row_actions::Act;
 use super::status::StatusLine;
 use super::tick::{act_beside_count, act_on_all};
@@ -255,7 +256,7 @@ impl Workspace {
         offers.filter(|offer| offer.may > 0).collect()
     }
 
-    /// Does `act` to the ticked messages of the focused timeline. False
+    /// Does `act` to the ticked messages of the focused panel. False
     /// where it is about the selected message alone, and the caller goes on
     /// with that.
     pub(super) fn act_on_ticked(
@@ -264,9 +265,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        let Some((panel, account, room)) = self.focused_timeline() else {
+        let Some(at) = self.focused_messages() else {
             return false;
         };
+        let (panel, account, room) = (at.panel.raw(), at.account, at.room);
         let ticked = match self.messages_taken(panel) {
             Taken::Selected => return false,
             Taken::Ticked(rows) => rows,
@@ -301,7 +303,7 @@ impl Workspace {
                     MessageAct::Unpin => Act::Unpin,
                     _ => Act::Report { sender: false },
                 };
-                self.act_on_several((panel, account, room), &act, &rows, window, cx);
+                self.act_on_several(at, &act, &rows, window, cx);
             }
             MessageAct::Remove => self.act_on_senders(People::Remove, place, &rows, window, cx),
             MessageAct::Ban => self.act_on_senders(People::Ban, place, &rows, window, cx),
@@ -310,25 +312,21 @@ impl Workspace {
         true
     }
 
-    /// Reacts with `key` to the ticked messages of timeline panel `panel`.
+    /// Reacts with `key` to the ticked messages of `at`.
     pub(super) fn react_to_ticked(
         &mut self,
-        panel: u64,
+        at: MessagesAt,
         key: String,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if let Some(shown) = self.panel_numbered(panel)
-            && self.refuse_read_only(shown, cx)
-        {
+        if self.refuse_read_only(at.panel, cx) {
             return;
         }
-        let place = self.timeline_of(panel);
-        let (Some((_, account, room)), Taken::Ticked(rows)) = (place, self.messages_taken(panel))
-        else {
+        let Taken::Ticked(rows) = self.messages_taken(at.panel.raw()) else {
             return self.refuse(GONE, cx);
         };
-        self.react_to_several((panel, account, room), key, &rows, window, cx);
+        self.react_to_several(at, key, &rows, window, cx);
     }
 
     /// Puts the texts of `rows` on the clipboard, in the room's order; `of`

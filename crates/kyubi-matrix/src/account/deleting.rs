@@ -44,6 +44,7 @@ use super::edits::RedactRights;
 use super::held::drop_edits;
 use super::moderation::{Failure, Sent, Tries, once, patiently, room_of, unread};
 use super::read_only::ReadOnly;
+use super::room_settings::LookupFor;
 use super::rows::{Keys, RoomKey, RowKey, UserKey};
 use super::steer::Stop;
 use crate::key_pool::read_type;
@@ -264,6 +265,14 @@ impl Which {
             && let Some(to) = to(*row)
         {
             *row = to;
+        }
+    }
+
+    /// Whether it stands in the room's timeline or in a thread's.
+    fn target(&self, keys: &Keys) -> LookupFor {
+        match self {
+            Self::Found(_) => LookupFor::Room,
+            Self::Row { room, row, .. } => keys.lookup_of(*room, *row),
         }
     }
 
@@ -697,21 +706,22 @@ impl Run<'_> {
     /// Deletes one message, `event`, and its edits where it takes them
     /// along.
     async fn one(&mut self, at: usize, which: &Which, event: Option<OwnedEventId>) -> Answer {
-        let (room, own) = (which.room(), which.own());
-        let event = match self.delete(at, room, own, event).await {
+        let place = (which.room(), which.target(self.keys));
+        let own = which.own();
+        let event = match self.delete(at, place, own, event).await {
             Ok(event) => event,
             Err(answer) => return answer,
         };
         let Some(by) = which.edits_of() else {
             return Answer::Done;
         };
-        let edits = match self.edits(room, &event, by).await {
+        let edits = match self.edits(place.0, &event, by).await {
             Ok(edits) => edits,
             Err(failure) => return Answer::EditsLeft(failure),
         };
         let mut left = None;
         for edit in edits {
-            let deleted = self.delete(at, room, own, Some(edit)).await;
+            let deleted = self.delete(at, place, own, Some(edit)).await;
             match deleted {
                 Ok(_) => {}
                 Err(Answer::Failed(Failure::Stopped)) => {
@@ -729,7 +739,7 @@ impl Run<'_> {
     async fn delete(
         &mut self,
         at: usize,
-        room: RoomKey,
+        (room, target): (RoomKey, LookupFor),
         own: bool,
         event: Option<OwnedEventId>,
     ) -> Result<OwnedEventId, Answer> {
@@ -741,7 +751,7 @@ impl Run<'_> {
             let _kept = self.stop.keep().await.map_err(Answer::Failed)?;
             let judged = async {
                 self.gate
-                    .check_room(wrong_account::Act::Message, room)
+                    .check_in(wrong_account::Act::Message, room, target)
                     .await?;
                 let room = room_of(self.client, self.keys, room)?;
                 let rights = RedactRights::read(&room).await;

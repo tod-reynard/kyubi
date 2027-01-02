@@ -47,6 +47,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
 
 use super::identity::Element;
 use super::key_tip::Words;
+use super::messages_at::MessagesAt;
 use super::page_turns::AskedBy;
 use super::row_actions::Act;
 use super::several_messages::MessageAct;
@@ -426,34 +427,29 @@ impl Workspace {
         (act == MessageAct::Pin || listed.is_none()) && self.act_on_ticked(act, window, cx)
     }
 
-    /// Carries out `pins::Pin` (`pin`) or `pins::Unpin` for `panel`, a
-    /// timeline of `room` through account `account`.
+    /// Carries out `pins::Pin` (`pin`) or `pins::Unpin` for the panel of
+    /// `at`.
     pub(super) fn pin_request(
         &mut self,
         pin: bool,
-        panel: u64,
-        account: usize,
-        room: RoomKey,
+        at: MessagesAt,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), HostError> {
+        let (panel, account, room) = (at.panel.raw(), at.account, at.room);
         let listed = if pin {
             None
         } else {
             self.pins.panels.get(&panel).and_then(|p| p.selected)
         };
         let row = listed
-            .or_else(|| self.timeline_ui.get(&panel).and_then(|u| u.selected))
+            .or_else(|| self.chosen_message(at))
             .ok_or(HostError::NothingSelected)?;
         // A row of the timeline that the key pool decrypted asks first
         // (D56): the core decides, and the panel's confirmation carries the
         // pin as it carries a reply. An entry of the pinned list has no such
         // row here; the actor asks the core again either way.
         let act = if pin { Act::Pin } else { Act::Unpin };
-        let live = self
-            .accounts
-            .get(account)
-            .and_then(|m| m.timelines.get(&room))
-            .and_then(|rows| rows.iter().find(|r| r.key == row).cloned());
+        let live = self.row_of(at, row).cloned();
         if let Some(live) = live
             && self.asks_first(panel, &act, &live)
         {

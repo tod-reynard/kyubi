@@ -1978,6 +1978,24 @@ fn a_search_closes_the_list_it_was_opened_over() {
     }
 }
 
+/// B1791, as the walk found it: finding a room in the navigator while a list
+/// was open left the list open, and `escape` led out of the filter no more.
+#[test]
+fn finding_a_room_closes_the_list_it_was_asked_over() {
+    let lists: [Box<dyn Action>; 3] = [
+        Box::new(crate::actions::OpenLayout::default()),
+        Box::new(crate::actions::palette::Open),
+        Box::new(crate::actions::switcher::Open),
+    ];
+    for list in lists {
+        let mut running = Running::start(KeymapPreset::Vim, 0);
+        act(&mut running, list);
+        act(&mut running, Box::new(crate::accounts::navigator::FindRoom));
+        running.has_a_way_out();
+        end(running);
+    }
+}
+
 /// B1835, as the walk found it: a search asked for from the menu of a search
 /// left the menu open, with the keys to come back to a field that was gone.
 #[test]
@@ -1997,24 +2015,6 @@ fn a_search_closes_the_menu_it_was_opened_over() {
     }
     take(&mut running, &Step::Background(Event::Remove(0)));
     end(running);
-}
-
-/// B1791, as the walk found it: finding a room in the navigator while a list
-/// was open left the list open, and `escape` led out of the filter no more.
-#[test]
-fn finding_a_room_closes_the_list_it_was_asked_over() {
-    let lists: [Box<dyn Action>; 3] = [
-        Box::new(crate::actions::OpenLayout::default()),
-        Box::new(crate::actions::palette::Open),
-        Box::new(crate::actions::switcher::Open),
-    ];
-    for list in lists {
-        let mut running = Running::start(KeymapPreset::Vim, 0);
-        act(&mut running, list);
-        act(&mut running, Box::new(crate::accounts::navigator::FindRoom));
-        running.has_a_way_out();
-        end(running);
-    }
 }
 
 /// As the walk found it: the theme was chosen whose panels lie apart, and the walk took the gap around the groups for a hole

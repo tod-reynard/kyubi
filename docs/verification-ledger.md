@@ -94375,107 +94375,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what section 225 lists under "Not proved".
 - **Notes**: none.
 
-### 2027-01-02, No brace in a value of an SVG, not verified
-
-- **Component and properties**:
-  [232. SVG files the user sends](verification.md#232-svg-files-the-user-sends),
-  SG-4 extended, and with it what SG-2 and SG-5 ask of a value, in
-  `kyubi-core::attachment::svg`, proved before in the entry
-  [SVG files the user sends, verified](#2027-01-02-svg-files-the-user-sends-verified).
-  Frozen with the body as it was proved before, which fails the new
-  contract. SG-1, SG-3, SG-6, SG-7 and SG-8 are as they were.
-- **Kind**: core (`kyubi-core`).
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, the same subagent as before (Claude Code harness,
-  cloud container), at a reasoning-effort setting of 8. No switch of
-  model; no subagent was started.
-- **Size**: two conjuncts in `spec_inside`, two in
-  `names_nothing_outside`, six values of SG-4, two of SG-5 and one of
-  SG-3, and what the lemmas need for them: 85 lines added and 24 taken
-  out. No exec line.
-- **Effort**: one run of the module, four minutes: 79 verified and one
-  error, `stays_inside`, as it has to be. All lemmas on the
-  specification are proved.
-- **Exec bugs a failed proof exposed**: none. The fault was one of the
-  specification, which the proof could not see: `stays_inside` let
-  `rgb(1} .zqseed{stroke:url(#a)` through as SG-4 said it should.
-- **Second statements**: `names_nothing_outside`, by every place of a
-  value; `lemma_sg4_by_places`; `lemma_sg4_values_in_values`, with the
-  value the test found and each brace alone; and
-  `lemma_sg5_properties_in_values`, the same value as a `fill`. That
-  `href` is as it was: `lemma_sg3_references_in_values`, with `#a{b}`.
-- **Mutants**: planned, none run, numbered on from the first entry.
-  Misreadings, applied to `spec_inside` and the body together: (39)
-  SG-4, `{` is let through: `names_nothing_outside`, and `{` and
-  `rgb(1{#a)`; (40) SG-4, `}` is let through: the same, and `}` and
-  `url(#a) }`; (41) SG-4, a brace inside quotes does not count: the
-  same, and `'a} .zqseed{'`. A slip: (42) in `stays_inside` the braces
-  are looked for only where nothing is awaited.
-- **Second check**: this is what found the gap: `kyubi-media`'s
-  `tests/svg_seeds.rs`, `an_open_parenthesis_takes_no_selector_along`,
-  by neither Verus role (D77). It fails until the body is changed.
-- **Human help**: none.
-- **Unsupported features met**: none.
-- **Trusted assumptions added**: none.
-- **Spec review**: neither the specifier, the auditor nor the prover saw
-  that a value as `simplecss` gives it need not end where its rule does;
-  SG-4 was read as a rule on addresses alone. Checked now against the
-  source of `simplecss` 0.2.2 (`consume_term`, `consume_string`,
-  `consume_rule_set`), and by running it on 18 sheets in a program
-  outside the tree, not committed. Between closed rules every way runs
-  over a `}`. Three ways stay open that show no brace in the value and
-  that the core cannot see; section 232 says them under *Not proved*,
-  and they are an item of `TODO.md`, for the shell. Not audited again.
-  The owner has not read the top-level statements.
-- **Upgrade breakage**: none yet.
-- **Left unverified**: the body of `stays_inside` against the new
-  contract, the verus-prover's.
-- **Notes**: for the prover. Two lines do it, tried on a copy outside
-  the tree: 80 verified, 0 errors. In the body of `stays_inside`, the
-  two braces beside the backslash in the `if` that gives `false`; in
-  `read_to`, the first conjunct says of every place read that it is no
-  backslash and no brace. No hint is needed.
-
-### 2027-01-02, No brace in a value of an SVG, verified
-
-- **Component and properties**:
-  [232. SVG files the user sends](verification.md#232-svg-files-the-user-sends),
-  SG-4, and with it SG-2 and SG-5, against the spec frozen in the commit
-  "Refuse braces in the values of an SVG (component 232)" (the entry
-  above). Proved: the contract of `stays_inside`, and so the whole
-  component again. No specification function, `requires` or `ensures`
-  was changed.
-- **Kind**: core (`kyubi-core`).
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-- **Model and effort**: `claude-opus-5-6`, the session that builds D1375
-  itself (Claude Code harness, cloud container), at a reasoning-effort
-  setting of 8, which has written no specification. No switch of model.
-- **Size**: one exec line and one line of an invariant changed, as the
-  specifier's notes say.
-- **Effort**: one run of the gate, `just verus kyubi-core`, after master
-  was merged: 15,188 verified, 0 errors, at the first run. No `rlimit`
-  is raised.
-- **Exec bugs a failed proof exposed**: none.
-- **Second statements**: as in the entry above; all proved.
-- **Mutants**: (39) to (42) of the entry above are planned and not run
-  (D84), with those of the first entry an open item of `TODO.md`.
-- **Second check**: `kyubi-media`'s `tests/svg_kept.rs` and
-  `tests/svg_seeds.rs` pass. The test that found the gap is now
-  `a_broken_sheet_lets_no_selector_out`, with seven sheets more.
-- **Human help**: none.
-- **Unsupported features met**: none.
-- **Trusted assumptions added**: none.
-- **Spec review**: as in the entry above.
-- **Upgrade breakage**: none yet.
-- **Left unverified**: nothing of the component. The ways by which a
-  selector gets into a value without a brace are closed in the shell,
-  which reads the sheet a second time (`Sheet` in `kyubi-media`'s
-  `svg::sheet` module), by tests alone.
-- **Notes**: none.
-
 ### 2027-01-02, What a change names, not verified
 
 - **Component and properties**:
@@ -94610,6 +94509,107 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Left unverified**: what section 236 lists under "Not proved".
 
+- **Notes**: none.
+
+### 2027-01-02, No brace in a value of an SVG, not verified
+
+- **Component and properties**:
+  [232. SVG files the user sends](verification.md#232-svg-files-the-user-sends),
+  SG-4 extended, and with it what SG-2 and SG-5 ask of a value, in
+  `kyubi-core::attachment::svg`, proved before in the entry
+  [SVG files the user sends, verified](#2027-01-02-svg-files-the-user-sends-verified).
+  Frozen with the body as it was proved before, which fails the new
+  contract. SG-1, SG-3, SG-6, SG-7 and SG-8 are as they were.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, the same subagent as before (Claude Code harness,
+  cloud container), at a reasoning-effort setting of 8. No switch of
+  model; no subagent was started.
+- **Size**: two conjuncts in `spec_inside`, two in
+  `names_nothing_outside`, six values of SG-4, two of SG-5 and one of
+  SG-3, and what the lemmas need for them: 85 lines added and 24 taken
+  out. No exec line.
+- **Effort**: one run of the module, four minutes: 79 verified and one
+  error, `stays_inside`, as it has to be. All lemmas on the
+  specification are proved.
+- **Exec bugs a failed proof exposed**: none. The fault was one of the
+  specification, which the proof could not see: `stays_inside` let
+  `rgb(1} .zqseed{stroke:url(#a)` through as SG-4 said it should.
+- **Second statements**: `names_nothing_outside`, by every place of a
+  value; `lemma_sg4_by_places`; `lemma_sg4_values_in_values`, with the
+  value the test found and each brace alone; and
+  `lemma_sg5_properties_in_values`, the same value as a `fill`. That
+  `href` is as it was: `lemma_sg3_references_in_values`, with `#a{b}`.
+- **Mutants**: planned, none run, numbered on from the first entry.
+  Misreadings, applied to `spec_inside` and the body together: (39)
+  SG-4, `{` is let through: `names_nothing_outside`, and `{` and
+  `rgb(1{#a)`; (40) SG-4, `}` is let through: the same, and `}` and
+  `url(#a) }`; (41) SG-4, a brace inside quotes does not count: the
+  same, and `'a} .zqseed{'`. A slip: (42) in `stays_inside` the braces
+  are looked for only where nothing is awaited.
+- **Second check**: this is what found the gap: `kyubi-media`'s
+  `tests/svg_seeds.rs`, `an_open_parenthesis_takes_no_selector_along`,
+  by neither Verus role (D77). It fails until the body is changed.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: neither the specifier, the auditor nor the prover saw
+  that a value as `simplecss` gives it need not end where its rule does;
+  SG-4 was read as a rule on addresses alone. Checked now against the
+  source of `simplecss` 0.2.2 (`consume_term`, `consume_string`,
+  `consume_rule_set`), and by running it on 18 sheets in a program
+  outside the tree, not committed. Between closed rules every way runs
+  over a `}`. Three ways stay open that show no brace in the value and
+  that the core cannot see; section 232 says them under *Not proved*,
+  and they are an item of `TODO.md`, for the shell. Not audited again.
+  The owner has not read the top-level statements.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body of `stays_inside` against the new
+  contract, the verus-prover's.
+- **Notes**: for the prover. Two lines do it, tried on a copy outside
+  the tree: 80 verified, 0 errors. In the body of `stays_inside`, the
+  two braces beside the backslash in the `if` that gives `false`; in
+  `read_to`, the first conjunct says of every place read that it is no
+  backslash and no brace. No hint is needed.
+
+### 2027-01-02, No brace in a value of an SVG, verified
+
+- **Component and properties**:
+  [232. SVG files the user sends](verification.md#232-svg-files-the-user-sends),
+  SG-4, and with it SG-2 and SG-5, against the spec frozen in the commit
+  "Refuse braces in the values of an SVG (component 232)" (the entry
+  above). Proved: the contract of `stays_inside`, and so the whole
+  component again. No specification function, `requires` or `ensures`
+  was changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, the session that builds D1375
+  itself (Claude Code harness, cloud container), at a reasoning-effort
+  setting of 8, which has written no specification. No switch of model.
+- **Size**: one exec line and one line of an invariant changed, as the
+  specifier's notes say.
+- **Effort**: one run of the gate, `just verus kyubi-core`, after master
+  was merged: 15,188 verified, 0 errors, at the first run. No `rlimit`
+  is raised.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as in the entry above; all proved.
+- **Mutants**: (39) to (42) of the entry above are planned and not run
+  (D84), with those of the first entry an open item of `TODO.md`.
+- **Second check**: `kyubi-media`'s `tests/svg_kept.rs` and
+  `tests/svg_seeds.rs` pass. The test that found the gap is now
+  `a_broken_sheet_lets_no_selector_out`, with seven sheets more.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: as in the entry above.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing of the component. The ways by which a
+  selector gets into a value without a brace are closed in the shell,
+  which reads the sheet a second time (`Sheet` in `kyubi-media`'s
+  `svg::sheet` module), by tests alone.
 - **Notes**: none.
 
 ### 2026-12-23, Recently run commands, the mutation pass (D84), not verified

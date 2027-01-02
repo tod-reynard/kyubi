@@ -299,7 +299,7 @@ impl Workspace {
             && let Some(at) = self.messages_at(panel)
         {
             if let Some(key) = self.nth_quick(at, nth, cx) {
-                self.react_to_ticked(panel.raw(), key, window, cx);
+                self.react_to_ticked(at, key, window, cx);
             }
             return;
         }

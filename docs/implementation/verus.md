@@ -419,12 +419,12 @@ From
   209).
 - **`AD-`** is the prefix of changing a room's addresses (component
   210).
+- **`CH-`** is the prefix of the rooms a space lists (component 248,
+  module `space_list`).
 - **`TQ-`** is the prefix of an account's line (component 229, module
   `task_line`).
 - **`EL-`** is the prefix of what a change names (component 236, module
   `event_lines`).
-- **`CH-`** is the prefix of the rooms a space lists (component 248,
-  module `space_list`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
   `reruns`).
 - **`ML-`** is the prefix of the network map's member lists (component

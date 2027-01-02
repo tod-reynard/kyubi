@@ -13,7 +13,7 @@
 
 use gpui::{Context, Window};
 use kyubi_core::layout::PanelId;
-use kyubi_matrix::account::actor::{Command, SendError, StickerSend};
+use kyubi_matrix::account::actor::{Command, SendError, StickerSend, ToThread};
 use kyubi_matrix::account::attachments::AttachmentSend;
 use kyubi_matrix::account::image_packs::PackImage;
 use kyubi_matrix::account::rows::RowKey;
@@ -42,7 +42,7 @@ pub(super) struct NonText {
     /// The panel's messages.
     at: MessagesAt,
     what: What,
-    /// What it answers, in a room's timeline.
+    /// The message it answers, if it answers one.
     reply: Option<ReplyTo>,
     /// Whether the user confirmed answering the root of its thread, which
     /// another account's keys decrypted.
@@ -115,7 +115,7 @@ impl Workspace {
         Ok(NonText {
             at,
             what,
-            reply: reply.filter(|_| at.thread.is_none()),
+            reply,
             root_confirmed: at
                 .thread
                 .is_some_and(|thread| self.threads.root_confirmed(at.account, at.room, thread)),
@@ -141,12 +141,13 @@ impl Workspace {
             room: at.room,
         };
         let (answers, notify, pooled, target) = match send.reply {
-            Some(reply) => {
-                let (pooled, target) = (reply.confirmed, reply.target);
-                (Some(reply.row), reply.notify, pooled, target)
-            }
-            None => (None, true, send.root_confirmed, here),
+            Some(reply) => (Some(reply.row), reply.notify, reply.confirmed, reply.target),
+            None => (None, true, false, here),
         };
+        let thread = at.thread.map(|thread| ToThread {
+            thread,
+            confirmed: send.root_confirmed,
+        });
         let send_as = SendAs {
             acct,
             confirmed_for: confirmed.then_some(acct),
@@ -157,7 +158,7 @@ impl Workspace {
                 send_as,
                 room: at.room,
                 target,
-                thread: at.thread,
+                thread,
                 answers,
                 image,
                 notify,
@@ -168,7 +169,7 @@ impl Workspace {
                 send_as,
                 room: at.room,
                 target,
-                thread: at.thread,
+                thread,
                 answers,
                 send: file,
                 notify,
@@ -225,16 +226,20 @@ impl Workspace {
                 }
                 self.draft_sent(at.account, at.place(), None, answered, cx);
             }
-            Err(SendError::ConfirmSend | SendError::NeedsConfirmation) if !here => {
+            Err(
+                SendError::ConfirmSend
+                | SendError::NeedsConfirmation
+                | SendError::RootNeedsConfirmation,
+            ) if !here => {
                 self.status = Some(StatusLine::failed(PANEL_GONE));
             }
-            Err(SendError::ConfirmSend | SendError::NeedsConfirmation) if dropped => {}
+            Err(
+                SendError::ConfirmSend
+                | SendError::NeedsConfirmation
+                | SendError::RootNeedsConfirmation,
+            ) if dropped => {}
             Err(SendError::ConfirmSend) => {
                 let waits = self.hold_send_at(at, PendingSend::NonText(send));
-                (held, asks) = (!waits, Some(waits));
-            }
-            Err(SendError::NeedsConfirmation) if at.thread.is_some() => {
-                let waits = self.threads.hold_nontext(panel, send, send_confirmed);
                 (held, asks) = (!waits, Some(waits));
             }
             // A reply that a stored draft brought back, to a message another
@@ -242,9 +247,13 @@ impl Workspace {
             // (KS-24, D46), and the user sends it again.
             Err(SendError::NeedsConfirmation)
                 if answered
-                    .is_some_and(|row| self.ask_for_reply(panel, at.account, at.room, row)) =>
+                    .is_some_and(|row| self.ask_for_reply(panel, at.account, at.place(), row)) =>
             {
                 asks = Some(false);
+            }
+            Err(SendError::RootNeedsConfirmation) => {
+                let waits = self.threads.hold_nontext(panel, send, send_confirmed);
+                (held, asks) = (!waits, Some(waits));
             }
             Err(e) => self.status = Some(StatusLine::failed(format!("Send failed: {e}"))),
         }

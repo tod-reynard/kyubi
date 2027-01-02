@@ -58,7 +58,7 @@ use gpui::{
 };
 use kyubi_core::layout::{AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelRole, SidePlace};
 use kyubi_matrix::account::actor::{Command, SentEvent};
-use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, Shield, TimelineRow};
+use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, Shield};
 use tokio::sync::oneshot;
 
 use super::knocking_view::plain_name;
@@ -443,17 +443,6 @@ impl Workspace {
         ContextKey::new(key)
     }
 
-    /// Row `row` of (`account`, `room`) as the account's mirror holds it,
-    /// if it holds the row.
-    fn mirrored_row(&self, account: usize, room: RoomKey, row: RowKey) -> Option<&TimelineRow> {
-        self.accounts
-            .get(account)?
-            .timelines
-            .get(&room)?
-            .iter()
-            .find(|r| r.key == row)
-    }
-
     /// What source panel `context` shows: its row's source as the
     /// account's mirror holds it, or else what the panel took when it
     /// opened.
@@ -466,7 +455,7 @@ impl Workspace {
         {
             return None;
         }
-        match self.mirrored_row(shown.account, shown.room, shown.row) {
+        match self.loaded_row((shown.account, shown.room), shown.row) {
             Some(row) => row.source.clone(),
             None => shown.taken.clone(),
         }
@@ -543,7 +532,7 @@ impl Workspace {
     }
 
     /// `timeline::ViewSource` and `timeline::ViewRedactedSource`: opens the
-    /// source panel of the focused timeline panel's selected row where the
+    /// source panel of the selected message of a room or a thread where the
     /// layout core's open rules place it, or focuses the one that is open.
     /// It shows the source as it is, or `redacted` with neither choice made.
     pub(super) fn view_source(
@@ -553,20 +542,19 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let from = self.layout.focused_panel();
-        let PanelKind::Timeline(account, room) = self.panel_kind(from) else {
+        let Some(at) = self.messages_at(from) else {
             self.refuse("Refused: go to a message in its room first", cx);
             return;
         };
-        let Some(row) = self.timeline_ui.get(&from.raw()).and_then(|u| u.selected) else {
+        let (account, room) = (at.account, at.room);
+        let Some(row) = self.chosen_message(at) else {
             self.refuse("Refused: select a message first", cx);
             return;
         };
         let Ok(raw) = u32::try_from(account + 1) else {
             return;
         };
-        let taken = self
-            .mirrored_row(account, room, row)
-            .and_then(|r| r.source.clone());
+        let taken = self.row_of(at, row).and_then(|r| r.source.clone());
         let encrypted = taken
             .as_deref()
             .is_some_and(|s| s.encrypted && s.original.is_some());
@@ -703,8 +691,8 @@ impl Workspace {
 
     /// Whom the app knows that the source of a row of (`account`, `room`)
     /// may name: the account itself, the others of the window's profile and
-    /// of no other (D134), the people whose messages the room's timeline
-    /// holds, and the room.
+    /// of no other (D134), the people whose messages the room's timeline and
+    /// its threads' hold, and the room.
     pub(super) fn known_around(&self, account: usize, room: RoomKey) -> Known {
         let Some(model) = self.accounts.get(account) else {
             return Known::default();
@@ -717,7 +705,8 @@ impl Workspace {
             .filter(|(at, m)| *at != account && !m.removed && m.profile == model.profile)
             .map(|(_, m)| m)
             .collect();
-        let rows = model.timelines.get(&room).into_iter().flatten();
+        let own = model.timelines.get(&room).into_iter();
+        let rows = own.chain(self.threads.rows_in(account, room)).flatten();
         let mut names: BTreeSet<String> = rows
             .flat_map(|row| {
                 let replied = row
@@ -780,7 +769,8 @@ impl Workspace {
     }
 
     /// The source `timeline::CopySource` copies: the focused source panel's,
-    /// as it is drawn, or on a timeline panel its selected row's.
+    /// as it is drawn, or that of the message selected in a room or a
+    /// thread.
     pub(super) fn source_to_copy(&self) -> Option<String> {
         let panel = self.layout.focused_panel();
         match self.panel_kind(panel) {
@@ -795,13 +785,9 @@ impl Workspace {
                     .and_then(|s| s.sent.as_ref());
                 sections_text(&sections(&source, sent))
             }),
-            PanelKind::Timeline(account, room) => self
-                .timeline_ui
-                .get(&panel.raw())
-                .and_then(|u| u.selected)
-                .and_then(|row| self.mirrored_row(account, room, row))
-                .and_then(|r| r.source.as_deref().map(source_text)),
-            _ => None,
+            _ => self
+                .focused_message()
+                .and_then(|(_, row)| row.source.as_deref().map(source_text)),
         }
     }
 
@@ -869,7 +855,7 @@ impl Workspace {
             row: shown.row.0,
             held: source.is_some(),
             loaded: self
-                .mirrored_row(shown.account, shown.room, shown.row)
+                .loaded_row((shown.account, shown.room), shown.row)
                 .is_some(),
             local_echo: source.as_deref().is_some_and(|s| s.original.is_none()),
             edited: source.as_deref().is_some_and(|s| s.latest_edit.is_some()),

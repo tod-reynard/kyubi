@@ -183,8 +183,8 @@ pub(super) fn key_drawn(key: &ReactionKey, size: f32) -> gpui::Div {
 }
 
 /// What the accessibility IDs of panel `p`'s card of readers begin with.
-fn readers_base(p: u64) -> String {
-    format!("kyubi.panel.timeline.{p}.readers")
+fn readers_base(view: &str, p: u64) -> String {
+    format!("kyubi.panel.{view}.{p}.readers")
 }
 
 /// The action that adds the reaction at place `i`, from 0, or takes it back:
@@ -475,14 +475,15 @@ impl Workspace {
         } else {
             "Read by"
         };
-        Some(self.card_drawn(p, &readers_base(p), title, "Read by", scroll, entries))
+        let base = readers_base(at.view(), p);
+        Some(self.card_drawn(p, &base, title, "Read by", scroll, entries))
     }
 
     /// The card's line for each of those who have read up to message `key`,
     /// the newest first.
     fn reader_entries(&self, at: MessagesAt, key: RowKey, cx: &App) -> Vec<AnyElement> {
         let p = at.panel.raw();
-        let base = readers_base(p);
+        let base = readers_base(at.view(), p);
         let readers = self.readers_at(at.panel, key, cx);
         let count = readers.len();
         let line = |(i, reader): (usize, &RowReader)| {

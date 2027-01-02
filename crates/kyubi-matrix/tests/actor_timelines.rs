@@ -1580,6 +1580,7 @@ async fn every_send_goes_out_as_markdown() {
         send_as,
         target,
         room,
+        thread: None,
         row,
         body: text(2).into(),
         notify: true,
