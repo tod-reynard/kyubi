@@ -11834,7 +11834,7 @@ Backfilled on 2026-12-19 (issue 2).
   [gpui.md](implementation/gpui.md#testing) says so.
 - **Model**: several.
 
-### 2027-01-01, the shortcut of app-install has no name, real bug
+### 2027-01-01, the shortcut of app-install has no name, bug
 
 - **Check**: a run of `menu_entry` of `scripts/app-install.py` on
   `on-ci.yml`, Windows, run 53207155157, and a look at the shortcut's
@@ -12062,4 +12062,23 @@ Backfilled on 2026-12-19 (issue 2).
   only the test of the docks' buttons after the first repair of the bar.
 - **Bug**: none; neither reached `master`.
 - **Follow-up**: both mended.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, packages tried with a newer commit's trials, wrong check
+
+- **Check**: `try-linux` and `try-windows` of `packages.yml`, end-to-end,
+  run 53227970913, jobs 164837521541 and 164837521528, on master.
+- **Change under test**: the packages of 699e62d4e, the landing before
+  the entry in the icon's menu (D1341).
+- **What failed**: "the icon's menu cannot choose a profile" on all
+  seven Linux systems, and "the menu of the icon does not lead to the
+  list of profiles" on Windows.
+- **Cause**: the packages came from 699e62d4e, and the trials from the
+  newest master, d2e71901a, which had landed while the programs were
+  built. Its trials look for the entry, which those packages do not have
+  yet. A run that follows another workflow checks out the newest commit
+  where no other is named.
+- **Bug**: none in kyubi.
+- **Follow-up**: both jobs check out the commit that the packages were
+  made of, as the job that makes them does.
 - **Model**: Claude Opus 5.6.
