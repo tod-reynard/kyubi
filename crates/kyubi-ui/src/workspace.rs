@@ -1165,6 +1165,8 @@ impl Workspace {
         let contrast = cx.observe_global_in::<SystemContrast>(window, Self::apply_appearance);
         let looks = cx.observe_global_in::<os_window::Asked>(window, Self::apply_appearance);
         let fonts = cx.observe_global_in::<AssetsLooked>(window, Self::apply_appearance);
+        // The desktop says anew where a window's buttons stand.
+        let buttons = cx.observe_button_layout_changed(window, |_, _, cx| cx.notify());
         let dnd_end = notifier::observe_dnd_end(cx);
         let tor = require_tor::observe(cx);
         let held_keys = std::rc::Rc::default();
@@ -1377,8 +1379,8 @@ impl Workspace {
             edited_texts: Vec::new(),
             sealed_seen: cx.try_global::<SealedRead>().copied().unwrap_or_default(),
             _subscriptions: vec![
-                appearance, activation, contrast, looks, fonts, dnd_end, tor, keystrokes, counted,
-                quit, moved, settings, keymap, files, themes, sealed, gone,
+                appearance, activation, contrast, looks, fonts, buttons, dnd_end, tor, keystrokes,
+                counted, quit, moved, settings, keymap, files, themes, sealed, gone,
             ],
         };
         this.listen_for_badges(window, cx);
