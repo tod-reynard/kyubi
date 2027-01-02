@@ -99,7 +99,8 @@ install() {
     while IFS= read -r line; do
         case "$line" in
             '#'*) ;;
-            Exec=*) printf 'Exec="%s"\n' "$exec_line" ;;
+            # What follows the program's name stays: the icon's menu has it.
+            Exec=kyubi*) printf 'Exec="%s"%s\n' "$exec_line" "${line#Exec=kyubi}" ;;
             TryExec=*) printf 'TryExec=%s\n' "$try_line" ;;
             *) printf '%s\n' "$line" ;;
         esac

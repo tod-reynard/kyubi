@@ -252,11 +252,12 @@ pub closed spec fn spec_total_marks(rooms: Seq<(u64, RoomBadge)>) -> RoomBadge {
 }
 
 /// NL-6. How many of a room's unread messages notify at its level, thread
-/// replies left out.
-pub closed spec fn spec_notifying(level: Level, messages: u64, mentions: u64) -> u64 {
+/// replies left out: at `all` each but the `silent` ones, which the push rules
+/// leave out at every level.
+pub closed spec fn spec_notifying(level: Level, messages: u64, silent: u64, mentions: u64) -> u64 {
     match level {
-        Level::All => if messages >= mentions {
-            messages
+        Level::All => if messages - silent >= mentions {
+            (messages - silent) as u64
         } else {
             mentions
         },
@@ -626,9 +627,8 @@ fn stands_first(rooms: &[(u64, RoomBadge)], at: usize, key: u64) -> (first: bool
 pub struct SpaceItself {
     /// The space, as an interned key from the table the rooms' keys are from.
     pub space: u64,
-    /// The level that applies to it.
-    pub level: Level,
-    /// The badge of the messages in the space itself, before the level.
+    /// The marks of the messages in the space itself, as a room has them
+    /// ([`crate::inbox::number::room_number`]).
     pub badge: RoomBadge,
     /// Whether its latest message, as far as Kyubi can read it, is one that
     /// somebody wrote: not a join, an invitation or a request to join.
@@ -649,7 +649,7 @@ pub struct SpaceRow {
 /// through all its subspaces, as [`total_marks`] takes them. `previews` is
 /// whether the rows show messages.
 ///
-/// NL-8: folded, the row shows the marks of the space itself, at its level,
+/// NL-8: folded, the row shows the marks of the space itself
 /// and of what is under it together, as [`total_marks`] counts them;
 /// unfolded, its own alone, since what is under it has rows of its own. NL-9:
 /// the row shows the space's message exactly while the rows are previews, the
@@ -662,29 +662,21 @@ pub fn space_row(
     previews: bool,
 ) -> (row: SpaceRow)
     ensures
-        open ==> row.badge == spec_level_marks(itself.level, itself.badge),
-        !open ==> row.badge == spec_total_marks(
-            seq![(itself.space, spec_level_marks(itself.level, itself.badge))] + rooms@,
-        ),
-        row.badge.count >= row.badge.mentions,
+        open ==> row.badge == itself.badge,
+        !open ==> row.badge == spec_total_marks(seq![(itself.space, itself.badge)] + rooms@),
+        itself.badge.count >= itself.badge.mentions ==> row.badge.count >= row.badge.mentions,
         // NL-8. Folded, nothing under it is lost.
         !open ==> forall|i: int|
             0 <= i < rooms@.len() && (#[trigger] rooms@[i]).1.unread ==> row.badge.unread,
-        // NL-8. A muted space has nothing of its own to show, and what
-        // notifies in any other is never lost.
-        open && itself.level is Mute ==> !row.badge.unread && row.badge.count == 0,
-        !(itself.level is Mute) ==> row.badge.mentions >= itself.badge.mentions,
-        itself.level is All ==> row.badge.count >= itself.badge.count,
+        // NL-8. What the space itself shows is never lost.
+        row.badge.mentions >= itself.badge.mentions,
+        row.badge.count >= itself.badge.count,
+        itself.badge.unread ==> row.badge.unread,
         // NL-9.
-        row.says == (previews && itself.written && spec_level_marks(
-            itself.level,
-            itself.badge,
-        ).unread),
+        row.says == (previews && itself.written && itself.badge.unread),
         row.says ==> row.badge.unread,
-        itself.level is Mute ==> !row.says,
-        itself.level is Quiet && itself.badge.mentions == 0 ==> !row.says,
 {
-    let own = level_marks(itself.level, itself.badge);
+    let own = itself.badge;
     let says = previews && itself.written && own.unread;
     if open {
         return SpaceRow { badge: own, says };
@@ -717,25 +709,32 @@ pub fn space_row(
 
 /// Decides how many of a room's unread messages notify at its level, for the
 /// inbox. `messages` and `mentions` are the room's unread messages and
-/// mentions, as matrix-sdk counts them without its threads.
+/// mentions, as matrix-sdk counts them without its threads, and `silent` how
+/// many of the messages are known to notify at no level ([`lets_through`]):
+/// a notice, or one of a sender whom a push rule mutes.
 ///
-/// NL-6: under `All` every one, under `Mentions` and `Quiet` the mentions,
-/// and under `Mute` none; so 0 says that nothing there notifies. The function
-/// has no precondition and never panics.
-pub fn notifying(level: Level, messages: u64, mentions: u64) -> (count: u64)
+/// NL-6: under `All` every one but those, under `Mentions` and `Quiet` the
+/// mentions, and under `Mute` none; so 0 says that nothing there notifies. The
+/// function has no precondition and never panics.
+pub fn notifying(level: Level, messages: u64, silent: u64, mentions: u64) -> (count: u64)
     ensures
-        count == spec_notifying(level, messages, mentions),
-        level is All && messages >= mentions ==> count == messages,
+        count == spec_notifying(level, messages, silent, mentions),
+        level is All && silent == 0 && messages >= mentions ==> count == messages,
+        level is All && messages >= mentions + silent ==> count + silent == messages,
+        level is All ==> count <= messages || count == mentions,
         level is Mentions || level is Quiet ==> count == mentions,
         level is Mute ==> count == 0,
         // NL-6. Nothing that notifies is left out.
-        count == 0 <==> level is Mute || (mentions == 0 && (messages == 0 || !(level is All))),
+        count == 0 <==> level is Mute || (mentions == 0 && (messages <= silent || !(level is All))),
 {
     match level {
-        Level::All => if messages >= mentions {
-            messages
-        } else {
-            mentions
+        Level::All => {
+            let count = messages.saturating_sub(silent);
+            if count >= mentions {
+                count
+            } else {
+                mentions
+            }
         },
         Level::Mentions | Level::Quiet => mentions,
         Level::Mute => 0,
@@ -875,6 +874,8 @@ pub proof fn lemma_nl4_the_marks_in_values()
             &&& spec_level_marks(Level::Quiet, one) == number
             &&& spec_level_marks(Level::Quiet, none) == nothing
             &&& spec_level_marks(Level::Mute, one) == nothing
+            &&& spec_level_marks(Level::All, nothing) == nothing
+            &&& spec_level_marks(Level::Mentions, nothing) == nothing
         }),
 {
 }
@@ -991,15 +992,18 @@ pub proof fn lemma_nl8_a_folded_space_in_values()
     assert(d =~= seq![quiet]);
 }
 
-/// NL-6 in literal terms, for the callers of [`notifying`] in other modules.
-/// At `all` the larger of the two counts notifies, whichever that is.
-pub proof fn lemma_nl6_what_notifies(messages: u64, mentions: u64)
+/// NL-6 in values. Of seven unread messages of which one mentions the user,
+/// seven notify at `all`, and five where two are notices; one does at `mentions`
+/// and `quiet`, and none at `mute`. Where all of them are notices none does.
+pub proof fn lemma_nl6_what_notifies()
     ensures
-        messages >= mentions ==> spec_notifying(Level::All, messages, mentions) == messages,
-        messages <= mentions ==> spec_notifying(Level::All, messages, mentions) == mentions,
-        spec_notifying(Level::Mentions, messages, mentions) == mentions,
-        spec_notifying(Level::Quiet, messages, mentions) == mentions,
-        spec_notifying(Level::Mute, messages, mentions) == 0,
+        spec_notifying(Level::All, 7, 0, 1) == 7,
+        spec_notifying(Level::All, 7, 2, 1) == 5,
+        spec_notifying(Level::All, 7, 7, 0) == 0,
+        spec_notifying(Level::All, 7, 9, 1) == 1,
+        spec_notifying(Level::Mentions, 7, 0, 1) == 1,
+        spec_notifying(Level::Quiet, 7, 2, 1) == 1,
+        spec_notifying(Level::Mute, 7, 0, 1) == 0,
 {
 }
 

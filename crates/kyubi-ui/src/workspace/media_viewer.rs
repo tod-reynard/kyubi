@@ -2194,7 +2194,7 @@ impl Render for MediaViewer {
                 .child(
                     div()
                         .min_w_0()
-                        .occlude()
+                        .block_mouse_except_scroll()
                         .p(scaled(4.))
                         .rounded(RADIUS_CONTROL)
                         .border(OUTLINE)

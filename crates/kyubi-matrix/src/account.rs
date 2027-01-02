@@ -60,6 +60,7 @@ mod late_keys;
 pub mod latest;
 pub mod layouts;
 pub mod levels;
+mod link_servers;
 pub mod linked;
 pub mod links;
 pub mod login;
@@ -114,6 +115,7 @@ pub mod room_settings;
 pub mod rows;
 mod runtime;
 pub mod saved;
+mod sealed_changes;
 pub mod search;
 pub mod send_as;
 pub mod services;
@@ -858,6 +860,10 @@ fn store_locks() -> CrossProcessLockConfig {
 /// `sqlite_store_with_config_and_cache_path` does (matrix-sdk 0.20.1,
 /// `client/builder/mod.rs`, `build_store_config`), but that the message
 /// index stands between the event cache and its store.
+///
+/// A database from before matrix-sdk 0.21 never gives the disk space of what
+/// is deleted back. `convert_to_incremental_auto_vacuum` would write it once
+/// more for that, and is left off: it can lose the database (D1171).
 async fn open_stores(
     spec: &ClientSpec<'_>,
     databases: databases::Held,

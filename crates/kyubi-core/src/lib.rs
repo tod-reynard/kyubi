@@ -71,6 +71,8 @@
 //! cut, which rooms and names it takes from the profile's other accounts, and
 //! which device can be blocked, by which accounts and in which steps
 //! ([`person`]).
+//! For the mark of a device: who vouches for it, which marks are green, and
+//! whether the device the account runs on is verified ([`device_trust`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
 //! identity reset: which call comes next, and that the old key backup is
@@ -119,7 +121,8 @@
 //! lets through, and which unread marks the room and its space show under it
 //! ([`levels`]).
 //! For scrolling: how a notch of the wheel and a jump to a message glide, frame
-//! by frame, and when a glide ends ([`glide`]).
+//! by frame, and when a glide ends ([`glide`]); and how many lines and pixels a
+//! turn of the wheel is ([`wheel`]).
 //! For kyubi's icon in the taskbar: how many unread messages that notify there
 //! are over accounts and profiles, what the icon shows of that, and when it
 //! flashes ([`taskbar`]).
@@ -173,7 +176,9 @@
 //! panel: whether its room's members or threads are drawn, beside the messages
 //! or over them, and what the lists' buttons and keys leave of it
 //! ([`room_sidebar`]). For going to another tab: which part of it gets the keys
-//! ([`tab_keys`]). For image packs: which are listed and in which order,
+//! ([`tab_keys`]). For avatars: which an account loads next, how many wait,
+//! and which images a window drops ([`avatar_queue`]). For image packs: which
+//! are listed and in which order,
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
@@ -336,6 +341,8 @@ pub mod appearance;
 
 pub mod attachment;
 
+pub mod avatar_queue;
+
 pub mod bot_button;
 
 pub mod bot_command;
@@ -349,6 +356,8 @@ pub mod broadcast_spaces;
 pub mod capture;
 
 pub mod changes;
+
+pub mod choose_profile;
 
 pub mod command;
 
@@ -373,6 +382,8 @@ pub mod database;
 pub mod decoding;
 
 pub mod device_name;
+
+pub mod device_trust;
 
 pub mod dirs;
 
@@ -429,6 +440,8 @@ pub mod log_file;
 pub mod levels;
 
 pub mod link_browser;
+
+pub mod link_servers;
 
 pub mod log_badge;
 
@@ -576,6 +589,8 @@ pub mod switcher;
 
 pub mod sync_restart;
 
+pub mod system_looks;
+
 pub mod tasks;
 
 pub mod tab_row;
@@ -605,6 +620,8 @@ pub mod timing;
 pub mod topic;
 
 pub mod vim;
+
+pub mod wheel;
 
 pub mod wrong_account;
 

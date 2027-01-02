@@ -45,7 +45,7 @@ fn room(
     super::rich_rows::forget_prepared();
     cx.update(|cx| {
         gpui_component::init(cx);
-        cx.set_reduce_motion(true);
+        crate::os_window::pretend_less_motion(true, cx);
         crate::keymap::bind_preset(cx, KeymapPreset::Kyubi);
     });
     let mut made = None;
@@ -211,7 +211,7 @@ fn a_drag_selects_a_messages_text(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(selected_row(&ws, p, cx), Some(RowKey(7)));
     assert_ne!(clipboard(cx), "alpha", "the whole of the other message");
-    cx.simulate_keystrokes("i ctrl-c");
+    cx.simulate_keystrokes("i secondary-c");
     settle(cx);
     assert_eq!(clipboard(cx), "alpha", "from the composer");
     clicks(cx, from, 1);
@@ -245,7 +245,7 @@ fn selected_text_is_copied_as_its_panels_account(cx: &mut TestAppContext) {
     });
     settle(cx);
     assert_eq!(selected_text(cx), selected, "the selection stays");
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     settle(cx);
     assert_eq!(clipboard(cx), selected);
     let (own, asked) = ws.update(cx, |ws, cx| {
@@ -314,14 +314,14 @@ fn a_table_is_a_grid_and_is_copied_by_rows(cx: &mut TestAppContext) {
     let from = point(bed.left() + px(0.5), bed.center().y);
     let to = |r: Bounds<Pixels>| point(r.right() - px(1.), r.center().y);
     drag(cx, from, to(hana));
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     settle(cx);
     assert_eq!(
         clipboard(cx),
         "Bed \u{2502} Who\nRunner beans \u{2502} Hana"
     );
     drag(cx, from, to(beans));
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     settle(cx);
     assert_eq!(clipboard(cx), "Bed \u{2502} Who\nRunner beans");
 }
@@ -912,7 +912,7 @@ fn a_drag_selects_of_a_text_file(cx: &mut TestAppContext) {
     let to = point(third.right() - px(100.), third.center().y);
     drag(cx, from, to);
     assert!(!clipboard(cx).contains("word"));
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     settle(cx);
     let copied = clipboard(cx);
     assert!(copied.contains("b\r\nword word "), "{copied:?}");

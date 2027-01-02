@@ -21,6 +21,7 @@ use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::{Keymap, KeymapPreset};
 
 use super::super::{PanelKind, SettingsOf, Workspace};
+use super::MAC;
 use crate::a11y::Pressables;
 use crate::actions;
 use crate::views::ViewKind;
@@ -72,6 +73,7 @@ fn room(key: u64, name: &str, address: &str) -> RoomEntry {
         direct: false,
         highlights: 0,
         everyone: 0,
+        silent: 0,
         space: false,
         encrypted: true,
         topic: None,
@@ -250,8 +252,7 @@ fn rooms_stand_by_fit_and_then_by_the_last_message(cx: &mut TestAppContext) {
                 at,
                 silenced: false,
             };
-            ws.inbox
-                .heard_activity(account, vec![(RoomKey(key), activity)]);
+            ws.heard_activity(account, vec![(RoomKey(key), activity)]);
         }
     });
     press(cx, "secondary-k");
@@ -583,7 +584,11 @@ fn a_held_enter_does_not_send_the_draft_it_leads_to(cx: &mut TestAppContext) {
         );
         press(cx, keys);
         cx.simulate_modifiers_change(Modifiers::default());
-        press(cx, "enter enter");
+        // macOS tells no release of a key let go while `cmd` is held, so
+        // there the next one is another press.
+        if !MAC || keys != "secondary-enter" {
+            press(cx, "enter enter");
+        }
         assert_eq!(draft(cx, None), "not yet", "{keys}");
         assert!(!take(&asked).contains(&(0, 0)), "{keys}");
         release(cx, "enter");

@@ -37,7 +37,9 @@ pub use kyubi_core::room_list::Membership;
 use kyubi_core::room_list::room_facts;
 use kyubi_core::text_file::{TextClaim, text_claim};
 use kyubi_core::thread_rules::UnreadCounts;
+use matrix_sdk::deserialized_responses::EncryptionInfo;
 use matrix_sdk::notification_settings::RoomNotificationMode;
+use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::events::sticker::StickerEventContent;
@@ -65,6 +67,7 @@ use super::edits::{Replaces, Unsent};
 use super::encrypted_state::{SealedState, counts, room_avatar, room_name, room_topic};
 use super::everyone::{self, NotOwn};
 use super::latest::{Latest, latest};
+use super::link_servers::LinkServers;
 pub use super::mentions::SentAs;
 use super::one_line;
 use super::own_reads::{room_counts, sdk_counts};
@@ -113,6 +116,10 @@ pub struct RoomEntry {
     /// The room's unread messages, counted the same way
     /// (`num_unread_messages`).
     pub messages: u64,
+    /// How many of `messages` are known to notify at no level (D1242): the
+    /// push rules leave them out, as they do notices and the messages of
+    /// somebody whom a rule mutes.
+    pub silent: u64,
     /// The room's unread notifying messages, counted the same way
     /// (`num_unread_notifications`).
     pub notifications: u64,
@@ -1165,6 +1172,8 @@ pub struct Keys {
     /// The messages that replies answer and their timelines have not
     /// loaded.
     quotes: Quotes,
+    /// Which servers its links name.
+    link_servers: LinkServers,
     /// Told of each row that shows an event, for the time it came in.
     arrivals: arrivals::Rows,
 }
@@ -1219,6 +1228,11 @@ impl KeysInner {
 }
 
 impl Keys {
+    /// Which servers the account's links name.
+    pub(super) fn link_servers(&self) -> &LinkServers {
+        &self.link_servers
+    }
+
     /// The account's replied-to messages that no timeline has loaded.
     pub(super) fn quotes(&self) -> &Quotes {
         &self.quotes
@@ -1617,6 +1631,7 @@ fn entry(
         highlights: less_quoted(unread.mentions, not_own.quoted),
         everyone: not_own.everyone,
         messages: unread.messages,
+        silent: not_own.silent,
         notifications: unread.notifications,
         membership,
         space: facts.is_space,
@@ -1843,24 +1858,18 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
             }
         }
     }
-    let forwarder = event
-        .encryption_info()
-        .and_then(|info| info.forwarder.as_ref())
-        .map(|forwarder| &forwarder.user_id);
-    let state = event.get_shield(false);
-    let (shield, says) = shield_of(event.is_own(), forwarder.is_some(), state);
-    let shared = forwarder.zip(says).map(|(user, says)| {
-        let profile = event.forwarder_profile();
-        Arc::new(SharedKey {
-            by: person_of(keys, user, profile.unwrap_or(&TimelineDetails::Unavailable)),
-            by_sender: user == event.sender(),
-            says,
-        })
-    });
+    let info = event.encryption_info();
+    let closed = is_closed(event);
+    let (shield, shared) = if closed {
+        // matrix-sdk-ui takes it for one that was sent in the clear.
+        (Shield::None, None)
+    } else {
+        shared(keys, event, info, event.get_shield(false))
+    };
     RowSource {
         original,
         latest_edit,
-        encrypted: event.encryption_info().is_some(),
+        encrypted: closed || info.is_some(),
         emoji: emoji.into(),
         html,
         caption_html,
@@ -1873,6 +1882,49 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
         replaces: Replaces::of(event),
         unsent: Unsent::of(event),
     }
+}
+
+/// Whether `event` is a change of the room that is still encrypted.
+fn is_closed(event: &EventTimelineItem) -> bool {
+    matches!(
+        event.content(),
+        TimelineItemContent::OtherState(state)
+            if state.content().event_type() == StateEventType::RoomEncrypted
+    )
+}
+
+/// The shield of `event`, which Kyubi decrypted itself with `info`, and who
+/// shared its key, as of a message that matrix-sdk decrypted.
+pub(super) fn vouched(
+    keys: &Keys,
+    event: &EventTimelineItem,
+    info: &EncryptionInfo,
+) -> (Shield, Option<Arc<SharedKey>>) {
+    let state = info.verification_state.to_shield_state_lax().into();
+    shared(keys, event, Some(info), state)
+}
+
+/// The shield of `event` and who shared its key, where that wasn't its
+/// sender's device.
+fn shared(
+    keys: &Keys,
+    event: &EventTimelineItem,
+    info: Option<&EncryptionInfo>,
+    state: TimelineEventShieldState,
+) -> (Shield, Option<Arc<SharedKey>>) {
+    let forwarder = info
+        .and_then(|info| info.forwarder.as_ref())
+        .map(|forwarder| &forwarder.user_id);
+    let (shield, says) = shield_of(event.is_own(), forwarder.is_some(), state);
+    let shared = forwarder.zip(says).map(|(user, says)| {
+        let profile = event.forwarder_profile();
+        Arc::new(SharedKey {
+            by: person_of(keys, user, profile.unwrap_or(&TimelineDetails::Unavailable)),
+            by_sender: user == event.sender(),
+            says,
+        })
+    });
+    (shield, shared)
 }
 
 /// The row's form of a shield matrix-sdk-ui gives, without the SDK's

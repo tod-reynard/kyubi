@@ -198,6 +198,11 @@ pub(super) fn line(row: &TimelineRow, change: &Change) -> Said {
             said.say(&did(&change.event_type))
                 .say("; what it said was deleted");
         }
+        What::Locked => {
+            actor(&mut said);
+            said.say(&did(&change.event_type))
+                .say("; it is encrypted, and can\u{2019}t be read here");
+        }
         What::Pins(_) | What::Servers(_) | What::Other => {
             actor(&mut said);
             said.say(&did(&change.event_type));
@@ -903,6 +908,11 @@ mod tests {
                 "m.room.topic",
                 What::Deleted,
                 "Ann changed the topic; what it said was deleted",
+            ),
+            (
+                "m.room.name",
+                What::Locked,
+                "Ann changed the name; it is encrypted, and can\u{2019}t be read here",
             ),
             (
                 "m.room.pinned_events",
