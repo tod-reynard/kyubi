@@ -116,38 +116,37 @@ pub async fn fetch(client: &Client, keys: &Keys, lists: &FetchedLists, command: 
                 () = tokio::time::sleep(PAUSE) => {}
             }
         }
-        let list = match ended {
-            Some(why) => Err(why),
-            None => {
-                let one = fetch_one(client, keys, key, &mut Tries::new(&stop, vec![at])).await;
-                rests = matches!(one, One::Got | One::Not(_) | One::SignedOut);
-                silent = match one {
-                    One::Not(NotFetched::NoAnswer) => silent + 1,
-                    One::Got => 0,
-                    _ => silent,
-                };
-                match one {
-                    One::Held => Ok(()),
-                    One::Got => {
-                        lists.note(client, keys, key).await;
-                        Ok(())
-                    }
-                    One::Gone => Err(NotFetched::Left),
-                    One::Not(why) => {
-                        let over = match why {
-                            NotFetched::Stopped | NotFetched::Unreached => true,
-                            NotFetched::NoAnswer => silent >= SILENT,
-                            NotFetched::Failed | NotFetched::Left => false,
-                        };
-                        ended = over.then_some(why);
-                        Err(why)
-                    }
-                    One::SignedOut => {
-                        // Nor would any other request of this account be
-                        // answered.
-                        ended = Some(NotFetched::Failed);
-                        Err(NotFetched::Failed)
-                    }
+        let list = if let Some(why) = ended {
+            Err(why)
+        } else {
+            let one = fetch_one(client, keys, key, &mut Tries::new(&stop, vec![at])).await;
+            rests = matches!(one, One::Got | One::Not(_) | One::SignedOut);
+            silent = match one {
+                One::Not(NotFetched::NoAnswer) => silent + 1,
+                One::Got => 0,
+                _ => silent,
+            };
+            match one {
+                One::Held => Ok(()),
+                One::Got => {
+                    lists.note(client, keys, key).await;
+                    Ok(())
+                }
+                One::Gone => Err(NotFetched::Left),
+                One::Not(why) => {
+                    let over = match why {
+                        NotFetched::Stopped | NotFetched::Unreached => true,
+                        NotFetched::NoAnswer => silent >= SILENT,
+                        NotFetched::Failed | NotFetched::Left => false,
+                    };
+                    ended = over.then_some(why);
+                    Err(why)
+                }
+                One::SignedOut => {
+                    // Nor would any other request of this account be
+                    // answered.
+                    ended = Some(NotFetched::Failed);
+                    Err(NotFetched::Failed)
                 }
             }
         };

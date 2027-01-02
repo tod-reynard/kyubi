@@ -708,12 +708,12 @@ proptest! {
         // anybody, and keeping somebody who isn't there changes nothing.
         let places = show_people && max_per_room > 0 && max_total > 0;
         for &person in &seen_people {
-            let keeps = Filter { kept: Some(person), ..filter.clone() };
+            let keeps = Filter { kept: Some(person), ..filter };
             let with = build_graph(&active, &rooms, &people, &keeps);
             let shown = find_node(&with, NodeKind::Person, person).is_some();
             prop_assert_eq!(shown, places);
         }
-        let keeps = Filter { kept: Some(99_999), ..filter.clone() };
+        let keeps = Filter { kept: Some(99_999), ..filter };
         prop_assert_eq!(&build_graph(&active, &rooms, &people, &keeps), &graph);
 
         // Order independence: reversing room/person input order yields the exact same graph.

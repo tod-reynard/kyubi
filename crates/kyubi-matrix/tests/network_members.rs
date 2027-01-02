@@ -123,7 +123,7 @@ async fn each_list_is_asked_for_once_and_in_turn() {
     let (called_off, _stopper, answers) = command(rooms.clone(), Some(turn));
     fetch(&client, &keys, &lists, called_off).await;
     assert_eq!(all_of(answers), [Err(NotFetched::Stopped); 2]);
-    assert!(asked(&server).await.is_empty());
+    assert_eq!(asked(&server).await, [""; 0]);
 
     gives_one(&server, first()).await;
     gives_one(&server, second()).await;

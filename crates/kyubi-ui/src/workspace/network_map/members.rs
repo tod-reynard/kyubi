@@ -219,18 +219,15 @@ impl Workspace {
             return;
         };
         let (coverage, through) = self.network_list_of(room);
-        match through.and_then(|through| room.wanted(through)) {
-            Some(wanted) => {
-                self.fetch_member_lists(vec![wanted], cx);
-            }
-            None => {
-                self.status = Some(if coverage == Coverage::Full {
-                    "The member list of this room is here already".into()
-                } else {
-                    StatusLine::refused("Refused: no account in this room is connected")
-                });
-                cx.notify();
-            }
+        if let Some(wanted) = through.and_then(|through| room.wanted(through)) {
+            self.fetch_member_lists(vec![wanted], cx);
+        } else {
+            self.status = Some(if coverage == Coverage::Full {
+                "The member list of this room is here already".into()
+            } else {
+                StatusLine::refused("Refused: no account in this room is connected")
+            });
+            cx.notify();
         }
     }
 
