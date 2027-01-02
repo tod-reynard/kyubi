@@ -11886,3 +11886,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: it is called `permits` now.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, three tests of `file_facts` with what a message says of its file, wrong check
+
+- **Check**: integration tests of `kyubi-matrix`, run in a cloud thread:
+  `a_picture_deleted_where_it_is_drawn_is_not_downloaded`,
+  `after_a_stop_the_rooms_setting_decides_for_a_drawn_message` and
+  `only_another_check_tries_a_failed_picture_again`.
+- **Change under test**: forwarding an encrypted file as it is (D1372),
+  which keeps what the message says of its file with the file.
+- **What failed**: a picture of a posted message counted as another than
+  the one drawn.
+- **Cause**: the tests name the drawn picture by a file they make
+  themselves, which said nothing of its type and size, unlike the
+  message. A file's key stands for both now, so the two differed. In
+  Kyubi both come from the message.
+- **Bug**: none.
+- **Follow-up**: the tests' file says what the message says.
+- **Model**: Claude Opus 5.6 in Claude Code.

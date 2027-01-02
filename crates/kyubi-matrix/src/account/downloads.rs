@@ -95,7 +95,8 @@ pub struct SentFile {
     /// from, or an image message that declares no type (`declares_picture`).
     pub picture: bool,
     /// What else the event says of the file, for a message that names it
-    /// again (D1372); none for a sticker.
+    /// again (D1372); none for a sticker. A key stands for this too: another
+    /// message about the same address must not change what is said of it.
     pub said: Option<Said>,
 }
 
