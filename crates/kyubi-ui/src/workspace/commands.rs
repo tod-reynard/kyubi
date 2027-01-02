@@ -566,6 +566,7 @@ impl Workspace {
             &["search::NextDepth", "search::StartFetching"],
         );
         needs(self.info_has_address(panel), &["room_info::CopyAddress"]);
+        needs(self.info_goes_on(panel), &["room_info::GoTo"]);
         needs(
             self.person_in_focus(),
             &["person::Open", "person::OpenRight"],
@@ -630,7 +631,10 @@ impl Workspace {
         needs(self.pin_selected(), &["timeline::GoToPinned"]);
 
         needs(
-            self.find_link(&OpenLink::default()).is_ok(),
+            self.find_named(&OpenLink::default(), cx).map_or_else(
+                || self.find_link(&OpenLink::default()).is_ok(),
+                |named| named.is_ok(),
+            ),
             &["timeline::OpenLink"],
         );
         needs(self.links_open_unasked(), &["link::AskAgain"]);

@@ -58875,7 +58875,7 @@ not run (D84), and the property test is not written.
 *Sketch (signatures as frozen; each has the clauses below too):*
 
 ```rust
-pub enum Colours { Always, AtHand, Never }              // timeline.change_colours
+pub enum Colours { Always, AtHand, Never }              // appearance.identity_colours.change_names
 pub fn coloured(setting: Colours, pointed: bool, chosen: bool) -> (coloured: bool);
 
 pub struct SpaceLink { pub linked: bool, pub suggested: bool, pub main: bool, pub order: u64 }

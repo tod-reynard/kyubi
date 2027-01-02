@@ -167,6 +167,16 @@ pub(super) fn quiet_frame(t: &Tokens, colour: Hsla) -> Hsla {
     })
 }
 
+/// The names in a change always or never in their colours, for tests.
+#[cfg(test)]
+const fn change_names(on: bool) -> ChangeNames {
+    if on {
+        ChangeNames::Always
+    } else {
+        ChangeNames::Never
+    }
+}
+
 /// Every switch on, or every switch off, for tests.
 #[cfg(test)]
 pub(super) fn switches(on: bool) -> IdentityColours {
@@ -193,6 +203,7 @@ pub(super) fn switches(on: bool) -> IdentityColours {
         timeline_names: on,
         timeline_mentions: on,
         account_marker: on,
+        change_names: change_names(on),
     }
 }
 
@@ -223,6 +234,10 @@ pub(super) fn only(element: Element, on: bool) -> IdentityColours {
         Element::TimelineNames => &mut all.timeline_names,
         Element::TimelineMentions => &mut all.timeline_mentions,
         Element::AccountMarker => &mut all.account_marker,
+        Element::ChangeNames => {
+            all.change_names = change_names(on);
+            return all;
+        }
     };
     *field = on;
     all

@@ -38,7 +38,7 @@ use crate::snapshot::{ModelSnap, RowSnap};
 const HOST: &str = "example.org";
 
 /// Row `key`, which `user` did, whose event is `json`.
-fn done(
+pub(super) fn done(
     key: u64,
     user: u64,
     event_type: &str,
@@ -136,12 +136,12 @@ pub(super) fn selected(
     })
 }
 
-fn draw(cx: &mut VisualTestContext) {
+pub(super) fn draw(cx: &mut VisualTestContext) {
     cx.update(|window, cx| window.draw(cx).clear(cx));
     cx.run_until_parked();
 }
 
-fn keys(cx: &mut VisualTestContext, keys: &str) {
+pub(super) fn keys(cx: &mut VisualTestContext, keys: &str) {
     cx.simulate_keystrokes(keys);
     cx.run_until_parked();
     draw(cx);

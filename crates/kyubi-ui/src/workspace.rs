@@ -116,6 +116,7 @@ mod broadcast_tree;
 mod broadcast_view;
 mod button_form;
 mod buttons;
+mod change_lines;
 mod change_words;
 mod changes;
 mod chrome;
@@ -3450,7 +3451,9 @@ impl Workspace {
                                     if let Some(place) =
                                         stood.get(at).and_then(|stood| stood.change) =>
                                 {
-                                    Self::change_line(rows, at, place).map(|line| line.label)
+                                    self.lines_of((panel.raw(), account), rows, at, place)
+                                        .main()
+                                        .map(|line| line.label.clone())
                                 }
                                 RowContent::Change(_)
                                     if places.get(at).copied().flatten().is_none() =>
@@ -6340,6 +6343,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &room_info::actions::Open, w, cx| {
                 this.open_room_info(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &room_info::actions::GoTo, w, cx| {
+                this.go_to_info(w, cx);
             }))
             .on_action(
                 cx.listener(|this, _: &room_info::actions::CopyAddress, _, cx| {

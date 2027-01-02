@@ -11,13 +11,13 @@
 //! an account, so that every panel of it has the same rows; which
 //! differences are, for a panel, with its open `details`.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Context, Div, ListState, Role, SharedString, Window, div};
+use gpui::{AnyElement, App, Context, Div, ListState, Role, SharedString, WeakEntity, Window, div};
 use kyubi_core::changes::{Look, Place, RunRow, Stands, change_kind, places, toggled};
 use kyubi_core::key_pool::RowKind;
 use kyubi_core::renderer::UnsupportedEvents;
@@ -26,16 +26,19 @@ use kyubi_matrix::account::changes::{Change, DELETION, Difference, MEMBER, What}
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
 
+use super::change_lines::{Learnt, Lines, NameSpot};
 use super::change_words::{self, Said};
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::focused_row::Shows;
 use super::rich_rows::actions::ToggleDetails;
 use super::row_actions::{Dispatched, row_kind};
+use super::row_notes::{self, Note};
 use super::row_readers::Group;
 use super::timeline_view::{BODY_LINE, RoundEdge, SENDER_AVATAR, account_edge, divider_text};
-use super::{Workspace, id_draw, labels, text_select};
+use super::{Workspace, labels, link_tips, text_select};
 use crate::a11y::Pressable as _;
+use crate::accounts::Reader;
 use crate::assets::{Icon, icon};
 use crate::features::Looks;
 use crate::theme::{RADIUS_CONTROL, TEXT, fonts, scaled, spaced};
@@ -88,6 +91,8 @@ pub(super) struct ChangesUi {
     open: HashMap<(usize, RoomKey), Vec<u64>>,
     /// The differences read, by the event's JSON they were read from.
     read: RefCell<HashMap<RowKey, Read>>,
+    /// What previews said that rooms are called.
+    pub(super) learnt: Learnt,
 }
 
 /// How many differences read are kept.
@@ -106,7 +111,7 @@ impl ChangesUi {
 
     /// What differs between the content of `row`'s event and the one before
     /// it.
-    fn difference(&self, row: &TimelineRow) -> Option<Rc<Difference>> {
+    pub(super) fn difference(&self, row: &TimelineRow) -> Option<Rc<Difference>> {
         let json = row.source.as_ref()?.original.as_ref()?;
         let mut read = self.read.borrow_mut();
         if let Some((from, difference)) = read.get(&row.key)
@@ -200,11 +205,17 @@ fn stands(row: &TimelineRow, kind: RowKind, looks: &Looks) -> Stands {
 /// (D1033).
 pub(super) fn deletion(row: &TimelineRow) -> Option<Said> {
     match &row.content {
+        // It names no room.
         RowContent::Change(change) if change.is_deleted_message() => {
-            Some(change_words::line(row, change))
+            Some(change_words::line(row, change, &|_| None))
         }
         _ => None,
     }
+}
+
+/// Whether `row` is a deleted message.
+pub(super) fn is_deletion(row: &TimelineRow) -> bool {
+    matches!(&row.content, RowContent::Change(change) if change.is_deleted_message())
 }
 
 /// Which panel a change is drawn in, and how it stands there.
@@ -223,6 +234,7 @@ pub(super) struct ChangeFrame<'a> {
     pub(super) shown: bool,
     pub(super) readers: Option<Group<'a>>,
     pub(super) select: Box<dyn gpui::Action>,
+    pub(super) workspace: WeakEntity<Workspace>,
 }
 
 impl Workspace {
@@ -454,44 +466,13 @@ impl Workspace {
             "closed"
         };
         // A deleted message has nothing to open.
-        let own = deletion(row).is_none().then_some(own);
+        let own = (!is_deletion(row)).then_some(own);
         match place {
             Place::Absent | Place::Within { .. } => Vec::new(),
             Place::Closed { .. } => vec!["closed"],
             Place::Opened { .. } => std::iter::once("open").chain(own).collect(),
             Place::Apart | Place::Below { .. } => own.into_iter().collect(),
         }
-    }
-
-    /// The line of the change at place `at` of `rows`, or of the closed run
-    /// it is the first of.
-    pub(super) fn change_line(
-        rows: &eyeball_im::Vector<TimelineRow>,
-        at: usize,
-        place: Place,
-    ) -> Option<Said> {
-        let row = rows.get(at)?;
-        let RowContent::Change(change) = &row.content else {
-            return None;
-        };
-        match place {
-            Place::Closed { last, .. } => Some(Self::said_of_run(rows, at, last)),
-            Place::Absent | Place::Within { .. } => None,
-            Place::Apart => Some(change_words::line(row, change)),
-            Place::Opened { .. } | Place::Below { .. } => {
-                Some(change_words::line_in_run(row, change))
-            }
-        }
-    }
-
-    /// The line of the run from place `at` to place `last` of `rows`.
-    fn said_of_run(rows: &eyeball_im::Vector<TimelineRow>, at: usize, last: usize) -> Said {
-        change_words::run_line(rows.iter().take(last + 1).skip(at).filter_map(|row| {
-            match &row.content {
-                RowContent::Change(change) => Some((row, &**change)),
-                _ => None,
-            }
-        }))
     }
 
     /// Whether the run from place `at` to place `last` of `rows` holds deleted
@@ -526,9 +507,6 @@ impl Workspace {
         let RowContent::Change(change) = &row.content else {
             return empty();
         };
-        let Some(line) = Self::change_line(rows, ix, place) else {
-            return empty();
-        };
         let t = &self.tokens;
         let ChangeFrame {
             view,
@@ -541,7 +519,12 @@ impl Workspace {
             shown,
             readers,
             select,
+            workspace,
         } = frame;
+        let said = self.lines_of((p, account), rows, ix, place);
+        let Some(line) = said.main() else {
+            return empty();
+        };
         let key = row.key.0;
         let marked = selected && shown;
         let open = self.change_open(p, row.key, place);
@@ -557,25 +540,31 @@ impl Workspace {
         let label = labels::row_head(&line.label, row.time, &what);
         let time = row.time.and_then(labels::clock);
         let group = SharedString::from(format!("{id}-{key}-pointed"));
+        let spot = NameSpot {
+            view,
+            p,
+            key: row.key,
+            place: (account, room),
+            came: link_tips::came(row),
+            group: &group,
+            chosen: marked,
+            workspace: &workspace,
+            next: Cell::new(0),
+        };
         let mut lines: Vec<AnyElement> = Vec::new();
-        match place {
-            Place::Closed { .. } => {
-                lines.push(self.fold_line((view, p, key), &line, false, &group, marked));
-            }
-            Place::Opened { last, .. } => {
-                let run = Self::said_of_run(rows, ix, last);
-                lines.push(self.fold_line((view, p, key), &run, true, &group, marked));
-                if deleted {
-                    lines.push(Self::still_line(&line));
-                } else {
-                    lines.push(self.draw_line((view, p, key), &line, open, &group, marked));
-                }
-            }
-            _ if deleted => lines.push(Self::still_line(&line)),
-            _ => lines.push(self.draw_line((view, p, key), &line, open, &group, marked)),
+        if let Some(run) = &said.run {
+            let opened = matches!(place, Place::Opened { .. });
+            lines.push(self.fold_line(&spot, run, opened));
+        }
+        if let Some(own) = &said.own {
+            lines.push(if deleted {
+                self.draw_names(&spot, own, false).into_any_element()
+            } else {
+                self.draw_line(&spot, own, open)
+            });
         }
         if open && !deleted {
-            lines.push(self.render_difference((view, p), row, change));
+            lines.push(self.render_difference(&spot, row, change, &said));
         }
         let mixed = match place {
             Place::Closed { last, .. } | Place::Opened { last, .. } => {
@@ -583,6 +572,16 @@ impl Workspace {
             }
             _ => false,
         };
+        let lock = |row| row_notes::placed(self.row_notes(p, Reader::Eye, row, false)).lock;
+        let lock = match place {
+            // A closed run stands for all in it: for the worst of them.
+            Place::Closed { last, .. } => {
+                let mut all = rows.iter().take(last + 1).skip(ix).filter_map(lock);
+                all.clone().find(Note::is_broken).or_else(|| all.next())
+            }
+            _ => lock(row),
+        };
+        let lock = lock.map(|note| note.element((view, p, key), LINE, self));
         let mark = icon(
             if mixed {
                 Icon::RowsCompact
@@ -664,20 +663,22 @@ impl Workspace {
                             .text_color(t.text_muted)
                             .child(time)
                             .debug_selector(|| format!("row-{p}-{key}-time"))
+                    }))
+                    // In the column that a message has for it (D1409).
+                    .children(lock.map(|lock| {
+                        div()
+                            .absolute()
+                            .top(spaced(2.))
+                            .right(scaled(10.))
+                            .child(lock)
                     })),
             )
             .into_any_element()
     }
 
     /// The line of a run, which opens and closes it.
-    fn fold_line(
-        &self,
-        (view, p, key): (&'static str, u64, u64),
-        line: &Said,
-        open: bool,
-        group: &SharedString,
-        marked: bool,
-    ) -> AnyElement {
+    fn fold_line(&self, spot: &NameSpot<'_>, line: &Said, open: bool) -> AnyElement {
+        let (view, p, key) = (spot.view, spot.p, spot.key.0);
         let label = if open {
             "Close these changes to one line"
         } else {
@@ -692,7 +693,7 @@ impl Workspace {
                 cx,
             );
         };
-        self.turning(line, (open, true), group, marked)
+        self.turning(spot, line, (open, true))
             .id(SharedString::from(format!("fold-{p}-{key}")))
             .role(Role::Button)
             .aria_label(label)
@@ -713,17 +714,30 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The line of a deleted message in a run, which has nothing to open.
-    fn still_line(line: &Said) -> AnyElement {
-        div()
-            .min_w_0()
-            .child(id_draw::styled(line.drawn(), &[]))
-            .into_any_element()
-    }
-
-    /// The body of a deleted message that stands by itself, where the
-    /// message had its text.
-    pub(super) fn render_deleted(&self, line: &Said) -> AnyElement {
+    /// The body of the deleted message `row` that stands by itself, where the
+    /// message had its text: in panel `p` whose view is named `view`, and
+    /// whose rows' element IDs begin with `id`.
+    pub(super) fn render_deleted(
+        &self,
+        (view, id, p): (&'static str, String, u64),
+        place: (usize, RoomKey),
+        (row, chosen): (&TimelineRow, bool),
+        line: &Said,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        // The group of the row's frame (`Workspace::row_frame`).
+        let group = SharedString::from(format!("{id}-{}-pointed", row.key.0));
+        let spot = NameSpot {
+            view,
+            p,
+            key: row.key,
+            place,
+            came: link_tips::came(row),
+            group: &group,
+            chosen,
+            workspace: &cx.weak_entity(),
+            next: Cell::new(0),
+        };
         let muted = self.tokens.text_muted;
         div()
             .flex()
@@ -740,22 +754,16 @@ impl Workspace {
                     .items_center()
                     .child(icon(Icon::Trash, 13.).text_color(muted)),
             )
-            .child(div().min_w_0().child(id_draw::styled(line.drawn(), &[])))
+            .child(self.draw_names(&spot, line, false))
             .into_any_element()
     }
 
     /// The line of one change, which opens and closes its difference.
-    fn draw_line(
-        &self,
-        (view, p, key): (&'static str, u64, u64),
-        line: &Said,
-        open: bool,
-        group: &SharedString,
-        marked: bool,
-    ) -> AnyElement {
+    fn draw_line(&self, spot: &NameSpot<'_>, line: &Said, open: bool) -> AnyElement {
+        let (view, p, key) = (spot.view, spot.p, spot.key.0);
         let turn = turns(p, key, None);
         let press = turns(p, key, None);
-        self.turning(line, (open, false), group, marked)
+        self.turning(spot, line, (open, false))
             .id(SharedString::from(format!("change-{p}-{key}")))
             .role(Role::Button)
             .aria_label(if open {
@@ -782,13 +790,7 @@ impl Workspace {
 
     /// `line` with a chevron after it: always there on a line that is open
     /// or a run's, and on the line at hand on every other.
-    fn turning(
-        &self,
-        line: &Said,
-        (open, run): (bool, bool),
-        group: &SharedString,
-        marked: bool,
-    ) -> Div {
+    fn turning(&self, spot: &NameSpot<'_>, line: &Said, (open, run): (bool, bool)) -> Div {
         let which = if open {
             Icon::ChevronDown
         } else {
@@ -799,8 +801,9 @@ impl Workspace {
             .h(scaled(LINE))
             .flex()
             .items_center()
-            .when(!(open || run || marked), |d| {
-                d.invisible().group_hover(group.clone(), Styled::visible)
+            .when(!(open || run || spot.chosen), |d| {
+                d.invisible()
+                    .group_hover(spot.group.clone(), Styled::visible)
             })
             .child(icon(which, 12.).text_color(self.tokens.text_muted));
         div()
@@ -815,7 +818,7 @@ impl Workspace {
                     .min_w_0()
                     // A folded run is a summary: opened, it says the rest.
                     .when(run && !open, |d| d.line_clamp(2).text_ellipsis())
-                    .child(id_draw::styled(line.drawn(), &[])),
+                    .child(self.draw_names(spot, line, false)),
             )
             .child(chevron)
     }
@@ -823,18 +826,19 @@ impl Workspace {
     /// What differs between `change` and what was before it.
     fn render_difference(
         &self,
-        (view, p): (&'static str, u64),
+        spot: &NameSpot<'_>,
         row: &TimelineRow,
         change: &Change,
+        said: &Lines,
     ) -> AnyElement {
         let t = &self.tokens;
-        let key = row.key.0;
+        let (view, p, key) = (spot.view, spot.p, spot.key.0);
         let note = |text: &'static str| div().child(text).into_any_element();
         let mut out: Vec<AnyElement> = Vec::new();
         if change.what == What::Locked {
             out.push(note("It is encrypted, and can\u{2019}t be read here."));
         } else if let Some(difference) = self.changes.difference(row) {
-            let lines = change_words::differs(change, &difference);
+            let lines = &said.differs;
             // Of an encrypted one, what was before may have come and not be
             // readable.
             let encrypted = row.source.as_ref().is_some_and(|source| source.encrypted);
@@ -856,7 +860,7 @@ impl Workspace {
             let count = lines.len();
             let shown = if all { count } else { LINES };
             for (at, line) in lines.iter().take(shown).enumerate() {
-                out.push(self.differing((p, key, at), line, difference.said));
+                out.push(self.differing(spot, at, line, difference.said));
             }
             if count > LINES + 1 {
                 let label = if all {
@@ -907,18 +911,23 @@ impl Workspace {
     /// whether it came or went.
     fn differing(
         &self,
-        (p, key, at): (u64, u64, usize),
+        spot: &NameSpot<'_>,
+        at: usize,
         line: &change_words::Differs,
         said: bool,
     ) -> AnyElement {
         let t = &self.tokens;
+        let (p, key) = (spot.p, spot.key.0);
         let value = |value: &Said| {
             div()
                 .min_w_0()
                 .font_family(fonts::code())
                 .text_size(scaled(11.))
-                .child(value.drawn().text)
+                // Its own colour says whether it came or went.
+                .child(self.draw_names(spot, value, true))
         };
+        // First, for the order of the line's names.
+        let of_what = self.draw_names(spot, &line.of, false);
         let of = &line.of.label;
         let label = match (&line.before, &line.after) {
             (Some(before), Some(after)) => {
@@ -965,12 +974,7 @@ impl Workspace {
             .items_start()
             .gap_x(scaled(6.))
             .min_w_0()
-            .child(
-                div()
-                    .min_w_0()
-                    .text_color(t.text)
-                    .child(id_draw::styled(line.of.drawn(), &[])),
-            )
+            .child(div().min_w_0().text_color(t.text).child(of_what))
             .children(values)
             .into_any_element()
     }

@@ -215,6 +215,8 @@ enum From {
     Dialog(u64),
     /// A space's browser, or an invitation.
     Panel,
+    /// What a change of a room names, by a press on it (D1408).
+    Named,
 }
 
 /// What a panel that shows messages says in their place, or beside them.
@@ -235,6 +237,19 @@ const fn says_text(says: Says) -> Option<&'static str> {
         Says::Empty => Some("The room has no messages that anyone may read."),
         Says::NoneYet => Some("No messages found so far."),
         Says::Shown => None,
+    }
+}
+
+/// [`says_text`] of a space, which has no messages to speak of.
+const fn space_says_text(says: Says) -> Option<&'static str> {
+    match says {
+        Says::Loading => Some("Loading the space…"),
+        Says::Joined => Some("This account has joined the space."),
+        Says::NoSuchRoom => {
+            Some("The homeserver knows no such space, or does not show it to this account.")
+        }
+        Says::SummaryFailed => Some("The homeserver gave no answer about the space."),
+        _ => None,
     }
 }
 
@@ -340,6 +355,38 @@ impl Workspace {
                 return;
             }
         };
+        self.ask_for_preview(account, of, from, window, cx);
+    }
+
+    /// Opens the preview of `room`, which a line of a room's changes names and
+    /// `account` is not in: of what its link `of` names.
+    pub(super) fn preview_named(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        of: PreviewOf,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.data_revision += 1;
+        cx.notify();
+        if let Some(open) = self.focused.preview_of(account, room) {
+            self.show_preview_panel(open, window, cx);
+            return;
+        }
+        self.ask_for_preview(account, of, From::Named, window, cx);
+    }
+
+    /// Asks `account` for a preview `of` a room, from where the user is, in
+    /// place of one that was asked for and has no panel yet.
+    fn ask_for_preview(
+        &mut self,
+        account: usize,
+        of: PreviewOf,
+        from: From,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         if let Some(asked) = &self.preview_asked {
             if asked.account == account && asked.of == of {
                 self.status = Some(StatusLine::refused(
@@ -471,7 +518,7 @@ impl Workspace {
                 self.close_create_dialog(*id, window, cx);
             }
             From::Link { panel, href } => self.drop_join_question(*panel, href),
-            From::Panel => {}
+            From::Panel | From::Named => {}
         }
         if found.joined {
             self.status = None;
@@ -496,9 +543,12 @@ impl Workspace {
     /// there is the same room. Focus moves only on what the user does (D11),
     /// and the next key may be the one that joins.
     fn preview_awaited(&mut self, asked: &Asked, cx: &gpui::App) -> bool {
-        let same = self.preview_target(cx).is_ok_and(|(account, of, from)| {
-            account == asked.account && of == asked.of && from == asked.from
-        });
+        // A line that names a room stays as it is, and nothing has to be
+        // chosen for it.
+        let same = asked.from == From::Named
+            || self.preview_target(cx).is_ok_and(|(account, of, from)| {
+                account == asked.account && of == asked.of && from == asked.from
+            });
         // The dialog that asked has the keys, and gives them up for this.
         let dialog = self
             .navigator
@@ -512,7 +562,7 @@ impl Workspace {
     }
 
     /// Whether `account` lists `room` as a space.
-    fn listed_space(&self, account: usize, room: RoomKey) -> bool {
+    pub(super) fn listed_space(&self, account: usize, room: RoomKey) -> bool {
         self.accounts
             .get(account)
             .and_then(|model| model.rooms.iter().find(|entry| entry.room == room))
@@ -521,7 +571,7 @@ impl Workspace {
 
     /// Goes to a room the account is in: to its timeline, or to the tab of a
     /// space, which has none.
-    fn go_to_joined(
+    pub(super) fn go_to_joined(
         &mut self,
         account: usize,
         room: RoomKey,
@@ -633,6 +683,11 @@ impl Workspace {
     pub(super) fn preview_event(&mut self, index: usize, state: PreviewState) {
         if self.focused.account_of(state.preview) != Some(index) {
             return;
+        }
+        if let Some(PanelKind::Event(account, room, _)) = self.focused.kind(state.preview)
+            && let Some(about) = &state.about
+        {
+            self.learn_room(account, room, about);
         }
         let Some(panel) = self.focused.preview_mut(state.preview) else {
             return;
@@ -960,6 +1015,7 @@ impl Workspace {
         let facts = about.map(|about| {
             let members = members_text(about.members);
             dotted(&[
+                if about.space { "Space" } else { "" },
                 &members,
                 standing(stands, about.join_rule),
                 if about.encrypted { "encrypted" } else { "" },
@@ -1009,8 +1065,12 @@ impl Workspace {
                 model.drawn_name(),
                 model.drawn_id().is_some(),
             ));
-        let quiet =
-            muted().child("Not updated by itself. Nobody in the room sees that you read it.");
+        let space = about.is_some_and(|about| about.space);
+        let quiet = muted().child(if space {
+            "Not updated by itself. Nobody in the space sees that you looked at it."
+        } else {
+            "Not updated by itself. Nobody in the room sees that you read it."
+        });
         let says = if membership == Some(Membership::Joined) {
             Says::Joined
         } else {
@@ -1018,6 +1078,8 @@ impl Workspace {
         };
         let text = if preview.cut && preview.again.is_none() && says != Says::Joined {
             Some("The account has a new connection. Load the messages again to go on.")
+        } else if space {
+            space_says_text(says)
         } else {
             says_text(says)
         };
@@ -1081,7 +1143,12 @@ impl Workspace {
         }
         let way_in = self.way_in(account, room, focus);
         let loaded = preview.says() != Says::Loading;
+        let space = preview.about().is_some_and(|about| about.space);
         row.children(way_in.words().map(|(word, _)| {
+            let word = match way_in {
+                WayIn::Go if space => "Go to the space",
+                _ => word,
+            };
             self.text_button(
                 p,
                 format!("{base}.join"),
@@ -1099,7 +1166,7 @@ impl Workspace {
                 Box::new(actions::Reload),
             ))
         })
-        .when(preview.older() && way_in != WayIn::Go, |d| {
+        .when(preview.older() && way_in != WayIn::Go && !space, |d| {
             d.child(self.text_button(
                 p,
                 format!("{base}.older"),

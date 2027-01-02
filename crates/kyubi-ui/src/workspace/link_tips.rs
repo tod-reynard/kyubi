@@ -24,6 +24,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, FontWeight, InteractiveElement as _,
@@ -31,10 +32,12 @@ use gpui::{
     Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _,
 };
 use gpui_component::tooltip::Tooltip;
+use kyubi_core::event_lines::{Named as Kind, Standing};
 use kyubi_core::ids::{MatrixUri, UriKind};
 use kyubi_core::layout::PanelId;
 use kyubi_core::replied::Stage;
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::changes::RoomNamed;
 use kyubi_matrix::account::links::{LinkCame, LinkCommand, LinkLook, LinkNames};
 use kyubi_matrix::account::rows::{
     Person, QuoteShown, QuoteText, ReplyPreview, RoomKey, TimelineRow,
@@ -42,13 +45,14 @@ use kyubi_matrix::account::rows::{
 use tokio::sync::oneshot;
 
 use super::Workspace;
+use super::change_lines::LineLink;
 use super::id_draw;
 use super::identity::Element;
 use super::navigator_view::Tip;
 use super::people::{label_of, plain_name};
 use super::quotes::words;
 use super::rich_rows::actions::OpenLink;
-use super::rich_rows::said_of;
+use super::rich_rows::{TipOf, Tipped, said_of};
 use super::row_actions::badge_text;
 use super::timeline_view::click_all;
 use super::who_reacted::CardOf;
@@ -88,6 +92,24 @@ pub(super) struct LinkAt {
     pub(super) room: RoomKey,
     pub(super) came: LinkCame,
     pub(super) href: SharedString,
+}
+
+/// One entry of the card: a link of a message, or something that a line of a
+/// room's changes names.
+enum CardLink {
+    Of { place: usize, href: String },
+    Named(LineLink),
+}
+
+/// What the room or space of `link` is to an account, which is `out` of it or
+/// not.
+const fn room_kind(link: &LineLink, out: bool) -> &'static str {
+    match (link.named.kind, out) {
+        (Kind::Space, false) => "Space",
+        (Kind::Space, true) => "Space that this account is not in",
+        (_, false) => "Room",
+        (_, true) => "Room that this account is not in",
+    }
 }
 
 /// How the message of `row` came. One whose source is not there counts as
@@ -151,7 +173,7 @@ pub(super) fn has_look(href: &str) -> bool {
 
 /// The tooltip of `link`, which says `otherwise` until its account has said
 /// what it names, and where it names nothing the account knows.
-pub(super) fn link_tip(
+fn link_tip(
     workspace: WeakEntity<Workspace>,
     link: LinkAt,
     otherwise: SharedString,
@@ -170,6 +192,29 @@ pub(super) fn link_tip(
     })
     .build(window, cx);
     cx.new(|_| Tip(tooltip)).into()
+}
+
+/// `link` at the stretch `at` of a drawn text, with [`link_tip`] as its
+/// tooltip. What it names is read before that comes.
+pub(super) fn tipped(
+    workspace: WeakEntity<Workspace>,
+    link: LinkAt,
+    otherwise: SharedString,
+    at: Range<usize>,
+) -> Tipped {
+    let (reader, looked) = (workspace.clone(), link.clone());
+    let tip: TipOf = Box::new(move |window, cx| {
+        link_tip(
+            workspace.clone(),
+            link.clone(),
+            otherwise.clone(),
+            window,
+            cx,
+        )
+    });
+    Tipped::new(at, tip).at_once(move |cx| {
+        let _gone = reader.update(cx, |ws, cx| ws.look_at_link(looked.clone(), cx));
+    })
 }
 
 /// A message's text as a tooltip draws it: without empty lines, and cut
@@ -449,78 +494,157 @@ impl Workspace {
     /// `timeline::ShowLinks`: shows what each link of the selected message
     /// names, or closes that where it is open.
     pub(super) fn show_links(&mut self, cx: &mut Context<'_, Self>) {
-        self.show_card(CardOf::Links, cx, |this, panel, row, _| {
-            let any = !this.links_of(panel.raw(), row).is_empty();
-            any.then_some(()).ok_or("The selected message has no links")
+        self.show_card(CardOf::Links, cx, |this, panel, row, cx| {
+            match this.named_in(panel.raw(), row, cx) {
+                Some(named) if named.is_empty() => Err("The selected line names nothing to open"),
+                Some(_) => Ok(()),
+                None if this.links_of(panel.raw(), row).is_empty() => {
+                    Err("The selected message has no links")
+                }
+                None => Ok(()),
+            }
         });
     }
 
-    /// The card of the links of the selected message of `panel`.
+    /// What the line of `row` in panel `p` names, where it is one of a room's
+    /// changes.
+    fn named_in(&self, p: u64, row: &TimelineRow, cx: &App) -> Option<Vec<LineLink>> {
+        let found = self.message_row(Some(p), Some(row.key.0)).ok()?;
+        self.named_at(found, cx)
+    }
+
+    /// A room or a space that a line of a room's changes names, in the card: by
+    /// its picture, its name and its ID, and whether `account` is in it.
+    fn render_named_room(&self, account: usize, link: &LineLink, room: &RoomNamed) -> AnyElement {
+        let t = &self.tokens;
+        let called = self.called(account, room.room);
+        let out = self.standing(account, room.room) == Standing::Outside;
+        let name = called.map_or_else(|| link.words.clone(), |called| called.name);
+        let kind = room_kind(link, out);
+        let drawn = id_draw::draw_id(&room.id);
+        div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .max_w(scaled(WIDEST))
+            .gap(scaled(2.))
+            .child(
+                div()
+                    .truncate()
+                    .text_size(scaled(NAME))
+                    .font_weight(FontWeight::MEDIUM)
+                    .when_some(
+                        self.identity(Element::ChangeNames, room.seed),
+                        gpui::Styled::text_color,
+                    )
+                    .child(crate::emoji::text(name)),
+            )
+            .child(
+                div()
+                    .text_size(scaled(BESIDE))
+                    .text_color(t.text_muted)
+                    .child(kind),
+            )
+            .child(
+                div()
+                    .text_size(scaled(BESIDE))
+                    .text_color(t.text_muted)
+                    .child(id_draw::styled(drawn, &[])),
+            )
+            .into_any_element()
+    }
+
+    /// The card of the links of the selected message of `panel`, or of what
+    /// the selected line of a room's changes names.
     pub(super) fn render_links_card(&self, panel: PanelId, cx: &App) -> Option<AnyElement> {
         let p = panel.raw();
         let scroll = self.card(p, CardOf::Links)?;
         let at = self.messages_at(panel)?;
         let row = self.card_row(at);
-        let links: Vec<_> = row
-            .into_iter()
-            .flat_map(|row| {
-                let links = self.links_of(p, row).into_iter();
-                links.map(|link| (came(row), link))
-            })
-            .collect();
+        let named = row.and_then(|row| self.named_in(p, row, cx));
+        let (title, none) = if named.is_some() {
+            ("Named in this line", "This line names nothing to open")
+        } else {
+            ("Links in this message", "This message has no links")
+        };
+        let links: Vec<(LinkCame, CardLink)> = match (row, named) {
+            (None, _) => Vec::new(),
+            (Some(row), Some(named)) => named
+                .into_iter()
+                .map(|link| (came(row), CardLink::Named(link)))
+                .collect(),
+            (Some(row), None) => self
+                .links_of(p, row)
+                .into_iter()
+                .map(|(place, href)| (came(row), CardLink::Of { place, href }))
+                .collect(),
+        };
         let left_out = links.len().saturating_sub(LISTED);
         let count = links.len() - left_out;
         let base = format!("kyubi.panel.{}.{p}.links", at.view());
         let t = &self.tokens;
-        let entries =
-            links
-                .into_iter()
-                .take(LISTED)
-                .enumerate()
-                .map(|(i, (came, (place, href)))| {
-                    let link = LinkAt {
-                        account: at.account,
-                        room: at.room,
-                        came,
-                        href: href.into(),
-                    };
-                    let looked = if has_look(&link.href) {
-                        if !self.link_tips.looks.contains_key(&link) {
-                            self.link_tips.wanted.borrow_mut().insert(link.clone());
-                        }
-                        self.render_look(&link)
-                    } else {
-                        None
-                    };
-                    let id = format!("{base}.{}", i + 1);
-                    let open = OpenLink {
-                        panel: Some(p),
-                        row: row.map(|row| row.key.0),
-                        link: place,
-                        ask: false,
-                    };
-                    div()
-                        .id(SharedString::from(id.clone()))
-                        .role(Role::Button)
-                        .aria_label(self.look_label(&link))
-                        .aria_position_in_set(i + 1)
-                        .aria_size_of_set(count)
-                        .debug_selector(|| format!("linked-{p}-{i}"))
-                        .p(scaled(4.))
-                        .rounded(RADIUS_CONTROL)
-                        .cursor_pointer()
-                        .hover(|d| d.bg(t.hover))
-                        .pressable(id, click_all(p, vec![Box::new(open)]))
-                        .child(looked.unwrap_or_else(|| {
-                            div()
-                                .text_size(scaled(NAME))
-                                .child(crate::emoji::text(said_of(&link.href, cx)))
-                                .into_any_element()
-                        }))
-                        .into_any_element()
-                });
+        let entries = links
+            .into_iter()
+            .take(LISTED)
+            .enumerate()
+            .map(|(i, (came, of))| {
+                let (place, href) = match &of {
+                    CardLink::Of { place, href } => (*place, href.clone()),
+                    CardLink::Named(link) => (link.place, link.named.href.to_string()),
+                };
+                let link = LinkAt {
+                    account: at.account,
+                    room: at.room,
+                    came,
+                    href: href.into(),
+                };
+                let room = match &of {
+                    CardLink::Named(of) => of.named.room.as_ref().map(|room| (of, room)),
+                    CardLink::Of { .. } => None,
+                };
+                let label = match room {
+                    Some((of, room)) => self.room_label(at.account, of, room),
+                    None => self.look_label(&link),
+                };
+                let looked = if let Some((of, room)) = room {
+                    Some(self.render_named_room(at.account, of, room))
+                } else if has_look(&link.href) {
+                    if !self.link_tips.looks.contains_key(&link) {
+                        self.link_tips.wanted.borrow_mut().insert(link.clone());
+                    }
+                    self.render_look(&link)
+                } else {
+                    None
+                };
+                let id = format!("{base}.{}", i + 1);
+                let open = OpenLink {
+                    panel: Some(p),
+                    row: row.map(|row| row.key.0),
+                    link: place,
+                    ask: false,
+                };
+                div()
+                    .id(SharedString::from(id.clone()))
+                    .role(Role::Button)
+                    .aria_label(label)
+                    .aria_position_in_set(i + 1)
+                    .aria_size_of_set(count)
+                    .debug_selector(|| format!("linked-{p}-{i}"))
+                    .p(scaled(4.))
+                    .rounded(RADIUS_CONTROL)
+                    .cursor_pointer()
+                    .hover(|d| d.bg(t.hover))
+                    .pressable(id, click_all(p, vec![Box::new(open)]))
+                    .child(looked.unwrap_or_else(|| {
+                        div()
+                            .text_size(scaled(NAME))
+                            .child(crate::emoji::text(said_of(&link.href, cx)))
+                            .into_any_element()
+                    }))
+                    .into_any_element()
+            });
         let more = (left_out > 0).then(|| {
-            let more = format!("and {left_out} more in the message");
+            let more = format!("and {left_out} more");
             div()
                 .p(scaled(4.))
                 .text_size(scaled(BESIDE))
@@ -528,19 +652,25 @@ impl Workspace {
                 .child(more)
                 .into_any_element()
         });
-        let title = if count == 0 {
-            "This message has no links"
-        } else {
-            "Links in this message"
-        };
+        let shown = if count == 0 { none } else { title };
         Some(self.card_drawn(
             p,
             &base,
+            shown,
             title,
-            "Links in this message",
             scroll,
             entries.chain(more).collect(),
         ))
+    }
+
+    /// What a label calls `room`, which `link` names.
+    fn room_label(&self, account: usize, link: &LineLink, room: &RoomNamed) -> String {
+        let out = self.standing(account, room.room) == Standing::Outside;
+        let kind = room_kind(link, out);
+        match self.called(account, room.room) {
+            Some(called) => format!("{}, {kind}", called.name),
+            None => kind.to_owned(),
+        }
     }
 
     /// What a label calls `link`: by display names, never by an address,

@@ -490,6 +490,7 @@ fn a_name_takes_its_colour_through_its_switch(cx: &mut TestAppContext) {
             Element::ComposerRoomAlias,
             Element::TimelineNames,
             Element::TimelineMentions,
+            Element::ChangeNames,
         ] {
             ws.identity_colours = identity::only(element, true);
             assert_eq!(

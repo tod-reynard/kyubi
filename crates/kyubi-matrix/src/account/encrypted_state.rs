@@ -789,6 +789,13 @@ pub(super) fn is_sealed(kind: &str) -> bool {
     matches!(sending(kind, Some(true), true), Sending::Sealed)
 }
 
+/// Whether a state of type `kind` is encrypted in `room`, as far as the
+/// account knows: whether Kyubi would send it so.
+pub(super) fn sealed_in(keys: &Keys, room: &RoomId, kind: &str) -> bool {
+    let on = keys.sealed_state().once_on(room);
+    matches!(sending(kind, Some(on), true), Sending::Sealed)
+}
+
 /// Whether `event` is encrypted state: of the type of an encrypted message,
 /// with a state key.
 pub(super) fn is_encrypted_state<T>(event: &Raw<T>) -> bool {

@@ -23412,9 +23412,11 @@ and D1031 and supersedes nothing in them.
   any other the line says "an unknown room" or "an unknown space", and
   the tooltip has its ID. No other account of the user is asked, and the
   line never says that another one knows the room (D46, D134).
-- **Drawing asks no server.** Neither a name, a picture nor the colour
-  of somebody is fetched because a line is on the screen or the pointer
-  is on it: a homeserver would learn what is read.
+- **Drawing asks no server.** No name, picture or colour is fetched
+  because a line is on the screen: a homeserver would learn what is
+  read. Nor does the pointer fetch anything of a room or a space. On a
+  person or a message it shows what it shows on one that a message
+  names, under the same settings (D706, D714).
 - **It does not claim more than it knows.** Where the homeserver did not
   send what was there before, a link that stands now is said to be put
   there, and nothing is said of what it was.
@@ -23467,3 +23469,31 @@ Which of them is opened is the core's to say (`kyubi_core::event_lines`,
 
 Reason: the owner's request. Nobody should have to copy an ID to see
 which space a room was put into.
+
+### D1409. In a room with encrypted state, a change that is or should be encrypted has its shield (accepted; the choices listed as proposed are proposed)
+
+2027-01-02. It supersedes one sentence of D1098, "A line draws no
+shield; the source panel does", and nothing else of that record. The
+owner asked whether the icons of encryption make sense on the lines of
+changes in such a room (D1090). They do: what a message's shield warns
+of can be true of a change as well, and until now only its source said
+so.
+
+- **It is the shield a message has**, by the same rules and the same
+  setting, in the same place at the right, and with the same words in
+  its tooltip and in the row's notes.
+- **A change sent in the clear has the red one** where the room's state
+  is encrypted and its kind should have been (D1091, D1092): the
+  homeserver can read it. That is judged by how the room stands now, so
+  changes from before its state was encrypted have it too
+  (**proposed**): they are just as readable.
+- **Everything else has none**: every change in a room whose state is
+  not encrypted, and the kinds that always stay readable, such as
+  members, roles and a space's rooms. A mark that nobody can act on says
+  nothing.
+- **A folded line has the worst of its changes' shields**
+  (**proposed**): the red one if any has it. Opened, each line has its
+  own.
+
+Reason: the owner's request, and one rule for all that a room's keys
+protect.

@@ -1706,8 +1706,8 @@ pub(super) fn sticker_content(sticker: &StickerEventContent) -> RowContent {
 
 /// What the account's own client shows of an event: its content, as the
 /// core timeline or the renderer dispatch reads it.
-fn own_content(keys: &Keys, event: &EventTimelineItem) -> RowContent {
-    if let Some(change) = Change::of(keys, event) {
+fn own_content(keys: &Keys, room: RoomKey, event: &EventTimelineItem) -> RowContent {
+    if let Some(change) = Change::of(keys, room, event) {
         return RowContent::Change(Arc::new(change));
     }
     match event.content() {
@@ -2424,7 +2424,7 @@ pub fn row(
         // it shows as the client holds it.
         (RowStanding::Own, _) if undecryptable => (RowContent::Undecryptable, None),
         (RowStanding::Own, _) if !counts(event) => (RowContent::Other, None),
-        (RowStanding::Own, _) => (own_content(keys, event), None),
+        (RowStanding::Own, _) => (own_content(keys, room, event), None),
         (
             RowStanding::Pooled,
             Some(PoolMark::Shown {

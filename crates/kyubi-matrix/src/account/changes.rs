@@ -14,6 +14,11 @@
 //! A message that was deleted is a change too (D1033): the row stays where
 //! the message stood, and says who deleted it.
 //!
+//! What an event names elsewhere, such as the space a room was put in, is
+//! handed on by its ID, with the link that leads there (D1406). Nothing is
+//! asked for it: what it is called is the UI's to know from the account's
+//! rooms.
+//!
 //! A homeserver may leave out what was before, also for an event that did
 //! replace something, so a missing content is [`Was::NotSaid`] and never "it
 //! was not set".
@@ -22,17 +27,21 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use kyubi_core::changes::{Leaf, difference};
+use kyubi_core::event_lines::{LinkDeed, SpaceLink, link_deed};
+use kyubi_core::ids as core_ids;
+use kyubi_core::ids::MatrixUri;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType};
-use matrix_sdk::ruma::{OwnedUserId, UserId};
+use matrix_sdk::ruma::{OwnedUserId, RoomId, UserId};
 use matrix_sdk_ui::timeline::{
     EventSendState, EventTimelineItem, MemberProfileChange, MembershipChange, MsgLikeKind,
     RoomMembershipChange, TimelineItem, TimelineItemContent,
 };
 use serde_json::Value;
 
-use super::encrypted_state::ENCRYPTED;
+use super::avatars::seed;
+use super::encrypted_state::{self, ENCRYPTED};
 use super::room_admin::LevelName;
-use super::rows::{Keys, Person};
+use super::rows::{Keys, Person, RoomKey};
 
 /// What a change was before it. Text to draw only (D92).
 #[derive(Clone, PartialEq, Eq)]
@@ -136,6 +145,53 @@ pub struct Levels {
     pub everyone: (i64, i64),
 }
 
+/// A room or a space that a change names. Its ID and its link are to draw and
+/// to follow only (D92).
+#[derive(Clone, PartialEq, Eq)]
+pub struct RoomNamed {
+    /// Its key for the account.
+    pub room: RoomKey,
+    /// Its ID.
+    pub id: Arc<str>,
+    /// The link to it, through the servers the event names.
+    pub href: Arc<str>,
+    /// The seed of its colour.
+    pub seed: u64,
+}
+
+/// A message that was pinned or unpinned. Its ID and its link are to draw and
+/// to follow only (D92).
+#[derive(Clone, PartialEq, Eq)]
+pub struct PinNamed {
+    /// Its event ID.
+    pub id: Arc<str>,
+    /// The link to it, unless it has no valid ID.
+    pub href: Option<Arc<str>>,
+}
+
+/// What became of something a room holds one or several of: an entry of a ban
+/// list, a widget, somebody's part in a call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Entry {
+    /// It is there, and was not, or nobody said whether it was.
+    Added,
+    /// It was there and still is.
+    Changed,
+    /// It is there no more.
+    Removed,
+}
+
+/// What an entry of a ban list is about.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Listed {
+    /// This person.
+    Person(Person),
+    /// What matches this: a server, a room, or a pattern of any kind.
+    Pattern(Arc<str>),
+    /// It doesn't say.
+    Unsaid,
+}
+
 /// Who deleted a message, as far as the homeserver has said it.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Deleter<P> {
@@ -184,21 +240,77 @@ pub enum What {
         /// Whether they have a picture now, where it is another one.
         picture: Option<bool>,
     },
-    /// One value: the name, the topic, who can join, who can read earlier
-    /// messages, whether guests can join, the main address.
+    /// One value: the name, the topic, who can read earlier messages, whether
+    /// guests can join.
     Value(Swap),
+    /// Who can join.
+    Access {
+        /// The rule.
+        rule: Swap,
+        /// The rooms whose members can join, where the rule lets any.
+        rooms: Vec<RoomNamed>,
+        /// Those of them that are new, and those that are none any more, where
+        /// the homeserver sent what was before.
+        differ: Option<(Vec<RoomNamed>, Vec<RoomNamed>)>,
+    },
+    /// The addresses.
+    Addresses {
+        /// The main one.
+        main: Swap,
+        /// The others that came and went, where the homeserver sent what was
+        /// before.
+        others: Option<(Vec<Arc<str>>, Vec<Arc<str>>)>,
+    },
     /// Whether the room has a picture now.
     Picture(bool),
     /// The power levels.
     Levels(Levels),
-    /// The pinned messages: how many were pinned and how many unpinned,
-    /// where the homeserver sent what was before.
-    Pins(Option<(usize, usize)>),
-    /// The servers: how many entries of the ban list came and went, where
+    /// The pinned messages: those that were pinned and those unpinned, where
     /// the homeserver sent what was before.
-    Servers(Option<(usize, usize)>),
-    /// A room of a space, or a space of a room: whether it is one now.
-    Link(bool),
+    Pins(Option<(Vec<PinNamed>, Vec<PinNamed>)>),
+    /// The servers: which entries of the ban list came and went, where the
+    /// homeserver sent what was before.
+    Servers(Option<(Vec<Arc<str>>, Vec<Arc<str>>)>),
+    /// A room of a space, or a space of a room.
+    Link {
+        /// Which one; `None` where the event names no valid room.
+        room: Option<RoomNamed>,
+        /// What became of it.
+        deed: LinkDeed,
+    },
+    /// The room was made.
+    Created {
+        /// The room that it goes on from.
+        from: Option<RoomNamed>,
+        /// Whether it is a space.
+        space: bool,
+    },
+    /// The room was replaced: by this one.
+    Replaced(Option<RoomNamed>),
+    /// Encryption: whether it is known to have been on before.
+    Encryption {
+        /// So.
+        already: bool,
+    },
+    /// An entry of a ban list.
+    Rule {
+        /// What it is about.
+        about: Listed,
+        /// What became of it.
+        entry: Entry,
+        /// The reason given for it.
+        reason: Option<Arc<str>>,
+    },
+    /// Something with a title of its own: a widget, a bridge, a pack of
+    /// pictures.
+    Titled {
+        /// What it is called, or was, where it is gone.
+        title: Option<Arc<str>>,
+        /// What became of it.
+        entry: Entry,
+    },
+    /// The sender's part in a call.
+    Call(Entry),
     /// An invitation by email: whom it is for, or nobody where it was taken
     /// back.
     Mail(Option<Arc<str>>),
@@ -228,6 +340,17 @@ pub struct Change {
     pub known: bool,
     /// What it did.
     pub what: What,
+    /// Whether it came encrypted, or is of a type that is encrypted in this
+    /// room, whose state is (D1409). Its line has the mark of the row's
+    /// shield then, and no other does: that an event is not encrypted says
+    /// nothing where none of its kind is.
+    pub guarded: bool,
+}
+
+/// Whether a state of type `event_type` is encrypted in `room`.
+fn guarded(keys: &Keys, room: RoomKey, event_type: &str) -> bool {
+    keys.room_id(room)
+        .is_some_and(|room| encrypted_state::sealed_in(keys, &room, event_type))
 }
 
 /// The type of the events that say who is in a room, and how they are
@@ -266,12 +389,14 @@ impl Change {
             event_type: Arc::from(MEMBER),
             known: true,
             what,
+            // A homeserver has to read who is in a room (D1092).
+            guarded: false,
         }
     }
 
-    /// What the state event `event` did, or who deleted the message it was;
-    /// `None` for any other event.
-    pub(super) fn of(keys: &Keys, event: &EventTimelineItem) -> Option<Self> {
+    /// What the state event `event` of `room` did, or who deleted the message
+    /// it was; `None` for any other event.
+    pub(super) fn of(keys: &Keys, room: RoomKey, event: &EventTimelineItem) -> Option<Self> {
         use matrix_sdk_ui::timeline::AnyOtherStateEventContentChange as Any;
         match event.content() {
             TimelineItemContent::MembershipChange(change) => {
@@ -286,11 +411,17 @@ impl Change {
                 Some(Self::closed(state.state_key(), event))
             }
             TimelineItemContent::OtherState(state) => Some(Self {
+                guarded: guarded(keys, room, &state.content().event_type().to_string()),
                 event_type: Arc::from(state.content().event_type().to_string()),
                 known: !matches!(state.content(), Any::_Custom { .. }),
-                what: said(keys, &state.content().event_type().to_string(), event),
+                what: said(
+                    (keys, room),
+                    &state.content().event_type().to_string(),
+                    event,
+                ),
             }),
             TimelineItemContent::FailedToParseState { event_type, .. } => Some(Self {
+                guarded: guarded(keys, room, &event_type.to_string()),
                 event_type: Arc::from(event_type.to_string()),
                 known: true,
                 what: What::Other,
@@ -308,6 +439,7 @@ impl Change {
                             .filter(|reason| !reason.is_empty())
                             .map(Arc::from),
                     },
+                    guarded: false,
                 })
             }
             _ => None,
@@ -328,11 +460,13 @@ impl Change {
             } else {
                 What::Deleted
             },
+            guarded: true,
         }
     }
 
-    /// What the state event `event` did, which came encrypted, by its `json`.
-    pub(super) fn inside(keys: &Keys, event: &Value, json: &str) -> Option<Self> {
+    /// What the state event `event` of `room` did, which came encrypted, by
+    /// its `json`.
+    pub(super) fn inside(keys: &Keys, room: RoomKey, event: &Value, json: &str) -> Option<Self> {
         let event_type = event.get("type")?.as_str()?;
         let readable = serde_json::from_str::<AnySyncStateEvent>(json).is_ok();
         Some(Self {
@@ -341,7 +475,10 @@ impl Change {
                 || !matches!(StateEventType::from(event_type), StateEventType::_Custom(_)),
             what: Contents::read(json)
                 .filter(|_| readable)
-                .map_or(What::Other, |contents| read(keys, event_type, &contents)),
+                .map_or(What::Other, |contents| {
+                    read((keys, room), event_type, &contents)
+                }),
+            guarded: true,
         })
     }
 
@@ -358,6 +495,10 @@ impl Change {
         match &mut self.what {
             What::Member { who, .. } | What::Profile { who, .. } => name(who),
             What::Levels(levels) => levels.people.iter_mut().for_each(|p| name(&mut p.of)),
+            What::Rule {
+                about: Listed::Person(who),
+                ..
+            } => name(who),
             What::Message {
                 by: Deleter::Other(by),
                 ..
@@ -423,6 +564,16 @@ pub(super) fn unnamed(item: &TimelineItem) -> Vec<OwnedUserId> {
                 .filter_map(|p| UserId::parse(p.of).ok())
                 .collect()
         }
+        TimelineItemContent::OtherState(state)
+            if state.content().event_type().to_string() == RULE_USER =>
+        {
+            let contents = Contents::of(event);
+            let entity = contents.as_ref().and_then(Contents::entity);
+            entity
+                .and_then(|entity| person_listed(&entity))
+                .into_iter()
+                .collect()
+        }
         TimelineItemContent::MsgLike(msg) if matches!(msg.kind, MsgLikeKind::Redacted) => {
             match deleter(event) {
                 Some(Deleter::Other(by)) => vec![by],
@@ -484,6 +635,9 @@ struct Contents {
     before: Option<Value>,
     /// Whether the event was deleted since.
     deleted: bool,
+    /// The event's state key, and who sent it.
+    key: String,
+    sender: String,
 }
 
 impl Contents {
@@ -493,6 +647,11 @@ impl Contents {
 
     fn read(json: &str) -> Option<Self> {
         let mut event: Value = serde_json::from_str(json).ok()?;
+        let field = |event: &Value, name: &str| {
+            let text = event.get(name).and_then(Value::as_str);
+            text.unwrap_or_default().to_owned()
+        };
+        let (key, sender) = (field(&event, "state_key"), field(&event, "sender"));
         let after = event.get_mut("content")?.take();
         let before = event
             .get_mut("unsigned")
@@ -506,6 +665,8 @@ impl Contents {
             after,
             before,
             deleted,
+            key,
+            sender,
         })
     }
 
@@ -520,18 +681,144 @@ impl Contents {
         }
     }
 
-    /// How many entries of the list `key` names came and went.
-    fn came_and_went(&self, key: &str) -> Option<(usize, usize)> {
-        let entries = |content: &Value| -> HashSet<String> {
-            let list = content.get(key).and_then(Value::as_array);
-            let texts = list.into_iter().flatten().filter_map(Value::as_str);
-            texts.map(str::to_owned).collect()
-        };
-        let (before, after) = (entries(self.before.as_ref()?), entries(&self.after));
-        Some((
-            after.difference(&before).count(),
-            before.difference(&after).count(),
-        ))
+    /// The entries of the list `key` names that came and that went, each in
+    /// its order there; nothing where nobody said what was before.
+    fn came_and_went(&self, key: &str) -> Option<(Vec<Arc<str>>, Vec<Arc<str>>)> {
+        let of = |content: &Value| texts(content.get(key));
+        Some(apart(&of(self.before.as_ref()?), &of(&self.after)))
+    }
+
+    /// What became of something that is there where `there` says so of a
+    /// content.
+    fn entry(&self, there: impl Fn(&Value) -> bool) -> Entry {
+        match (self.before.as_ref().is_some_and(&there), there(&self.after)) {
+            (_, false) => Entry::Removed,
+            (true, true) => Entry::Changed,
+            (false, true) => Entry::Added,
+        }
+    }
+
+    /// The content that says what the change is about: what is there now, or
+    /// what was, where it took everything away.
+    fn told(&self) -> &Value {
+        match &self.before {
+            Some(before) if is_empty(&self.after) => before,
+            _ => &self.after,
+        }
+    }
+
+    /// What an entry of a ban list is about.
+    fn entity(&self) -> Option<Arc<str>> {
+        text(self.told(), "entity")
+    }
+}
+
+/// Whether `content` says nothing, as that of something taken away.
+fn is_empty(content: &Value) -> bool {
+    content.as_object().is_none_or(serde_json::Map::is_empty)
+}
+
+/// The texts of a list, each once, without what is no text or an empty one.
+fn texts(list: Option<&Value>) -> Vec<Arc<str>> {
+    let mut seen = HashSet::new();
+    let entries = list.and_then(Value::as_array).into_iter().flatten();
+    entries
+        .filter_map(Value::as_str)
+        .filter(|text| !text.is_empty() && seen.insert(*text))
+        .map(Arc::from)
+        .collect()
+}
+
+/// What is in `after` and not in `before`, and the other way round.
+fn apart(before: &[Arc<str>], after: &[Arc<str>]) -> (Vec<Arc<str>>, Vec<Arc<str>>) {
+    let without = |these: &[Arc<str>], others: &[Arc<str>]| {
+        let others: HashSet<&Arc<str>> = others.iter().collect();
+        let left = these.iter().filter(|one| !others.contains(one));
+        left.cloned().collect()
+    };
+    (without(after, before), without(before, after))
+}
+
+/// The room with this `id`, with a link to it through `via`; `None` where it
+/// is no valid ID.
+fn room_named<'v>(
+    keys: &Keys,
+    id: &str,
+    via: impl IntoIterator<Item = &'v str>,
+) -> Option<RoomNamed> {
+    let known = <&RoomId>::try_from(id).ok()?;
+    let read = core_ids::RoomId::parse(id).ok()?;
+    let via: Vec<_> = via
+        .into_iter()
+        .filter_map(|server| core_ids::ServerName::parse(server).ok())
+        .take(MOST_SERVERS)
+        .collect();
+    Some(RoomNamed {
+        room: keys.room(known),
+        id: Arc::from(id),
+        href: MatrixUri::of_room(&read, &via).format_matrix_to().into(),
+        seed: seed(id),
+    })
+}
+
+/// How many servers a link to a room that a change names goes through. An
+/// event may list any number.
+const MOST_SERVERS: usize = 3;
+
+/// The server of whoever has this user ID.
+fn server_of(user: &str) -> Option<&str> {
+    user.split_once(':').map(|(_, server)| server)
+}
+
+/// Each of `pins`, messages of `room`.
+fn pins_named(keys: &Keys, room: RoomKey, pins: Vec<Arc<str>>) -> Vec<PinNamed> {
+    let room = keys
+        .room_id(room)
+        .and_then(|id| core_ids::RoomId::parse(id.as_str()).ok());
+    pins.into_iter()
+        .map(|id| {
+            let event = core_ids::EventId::parse(&id).ok();
+            let href = room.as_ref().zip(event).map(|(room, event)| {
+                MatrixUri::of_event(room, &event, &[])
+                    .format_matrix_to()
+                    .into()
+            });
+            PinNamed { id, href }
+        })
+        .collect()
+}
+
+/// The somebody that an entry of a ban list names, unless it is a pattern.
+fn person_listed(entity: &str) -> Option<OwnedUserId> {
+    let pattern = entity.contains(['*', '?']);
+    (!pattern).then(|| UserId::parse(entity).ok())?
+}
+
+/// What a content says of the link between a space and a room. `orders`
+/// holds the texts of the order met so far, and a text's number is its place
+/// there, from 1.
+fn space_link<'v>(event_type: &str, content: &'v Value, orders: &mut Vec<&'v str>) -> SpaceLink {
+    let is = |key: &str| content.get(key).and_then(Value::as_bool) == Some(true);
+    let child = event_type == CHILD;
+    // What is no valid order is none (spec, m.space.child).
+    let order = content.get("order").and_then(Value::as_str);
+    let order = order.filter(|order| {
+        child && order.len() <= 50 && order.bytes().all(|b| (0x20..=0x7E).contains(&b))
+    });
+    SpaceLink {
+        // A link without a server to join through is none (spec,
+        // m.space.child).
+        linked: !texts(content.get("via")).is_empty(),
+        suggested: child && is("suggested"),
+        main: !child && is("canonical"),
+        order: order.map_or(0, |order| {
+            let at = orders.iter().position(|known| *known == order);
+            let at = at.unwrap_or_else(|| {
+                orders.push(order);
+                orders.len() - 1
+            });
+            u64::try_from(at + 1).unwrap_or(u64::MAX)
+        }),
     }
 }
 
@@ -546,35 +833,150 @@ fn text(content: &Value, key: &str) -> Option<Arc<str>> {
     (!text.is_empty()).then(|| Arc::from(text))
 }
 
-/// What a state event other than a membership did, by its JSON.
-fn said(keys: &Keys, event_type: &str, event: &EventTimelineItem) -> What {
+/// The type of the events by which a space lists its rooms.
+const CHILD: &str = "m.space.child";
+/// The type of a ban list's entries about people.
+const RULE_USER: &str = "m.policy.rule.user";
+
+/// What a state event other than a membership did in a room, by its JSON.
+fn said(at: (&Keys, RoomKey), event_type: &str, event: &EventTimelineItem) -> What {
     // The SDK lets go of the JSON of an event it saw deleted, and one that
     // comes deleted says so.
     let Some(contents) = Contents::of(event).filter(|contents| !contents.deleted) else {
         return What::Deleted;
     };
-    read(keys, event_type, &contents)
+    read(at, event_type, &contents)
 }
 
-fn read(keys: &Keys, event_type: &str, contents: &Contents) -> What {
+/// The rooms whose members can join, as `content` of `m.room.join_rules`
+/// says; none where the rule lets in no members of others.
+fn allowed(content: &Value) -> Vec<Arc<str>> {
+    let rule = content.get("join_rule").and_then(Value::as_str);
+    if !matches!(rule, Some("restricted" | "knock_restricted")) {
+        return Vec::new();
+    }
+    let entries = content.get("allow").and_then(Value::as_array);
+    let rooms = entries
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry.get("type").and_then(Value::as_str) == Some("m.room_membership"));
+    let rooms: Vec<Value> = rooms
+        .filter_map(|entry| entry.get("room_id").cloned())
+        .collect();
+    texts(Some(&Value::Array(rooms)))
+}
+
+/// What the title of a widget, a bridge or a pack of pictures is in `content`.
+fn title(content: &Value) -> Option<Arc<str>> {
+    const PLACES: [&str; 5] = [
+        "/name",
+        "/data/title",
+        "/pack/display_name",
+        "/protocol/displayname",
+        "/channel/displayname",
+    ];
+    let mut found = PLACES
+        .iter()
+        .filter_map(|at| content.pointer(at)?.as_str())
+        .filter(|title| !title.trim().is_empty());
+    found.next().map(Arc::from)
+}
+
+fn read((keys, here): (&Keys, RoomKey), event_type: &str, contents: &Contents) -> What {
+    let after = &contents.after;
+    let rooms = |ids: Vec<Arc<str>>| -> Vec<RoomNamed> {
+        // Whoever may join that way is in a room they know. The sender's
+        // server is a guess at one that is in it.
+        let via = server_of(&contents.sender);
+        ids.iter()
+            .filter_map(|id| room_named(keys, id, via))
+            .collect()
+    };
     match event_type {
         "m.room.name" => What::Value(contents.swap("name")),
         "m.room.topic" => What::Value(contents.swap("topic")),
-        "m.room.join_rules" => What::Value(contents.swap("join_rule")),
+        "m.room.join_rules" => What::Access {
+            rule: contents.swap("join_rule"),
+            rooms: rooms(allowed(after)),
+            differ: contents.before.as_ref().map(|before| {
+                let (came, went) = apart(&allowed(before), &allowed(after));
+                (rooms(came), rooms(went))
+            }),
+        },
         "m.room.history_visibility" => What::Value(contents.swap("history_visibility")),
         "m.room.guest_access" => What::Value(contents.swap("guest_access")),
-        "m.room.canonical_alias" => What::Value(contents.swap("alias")),
-        "m.room.avatar" => What::Picture(text(&contents.after, "url").is_some()),
-        "m.room.pinned_events" => What::Pins(contents.came_and_went("pinned")),
-        "m.room.server_acl" => What::Servers(contents.came_and_went("deny")),
-        // A link without a server to join through is none (spec, m.space.child).
-        "m.space.child" | "m.space.parent" => What::Link(
+        "m.room.canonical_alias" => What::Addresses {
+            main: contents.swap("alias"),
+            others: contents.came_and_went("alt_aliases"),
+        },
+        "m.room.avatar" => What::Picture(text(after, "url").is_some()),
+        "m.room.pinned_events" => What::Pins(
             contents
-                .after
-                .get("via")
-                .and_then(Value::as_array)
-                .is_some_and(|via| !via.is_empty()),
+                .came_and_went("pinned")
+                .map(|(came, went)| (pins_named(keys, here, came), pins_named(keys, here, went))),
         ),
+        "m.room.server_acl" => What::Servers(contents.came_and_went("deny")),
+        CHILD | "m.space.parent" => {
+            let mut orders = Vec::new();
+            let before = contents.before.as_ref();
+            let before = before.map(|content| space_link(event_type, content, &mut orders));
+            let now = space_link(event_type, after, &mut orders);
+            // Of a link taken away, what led to the room before.
+            let content = contents.before.as_ref().filter(|_| !now.linked);
+            let via = texts(content.unwrap_or(after).get("via"));
+            What::Link {
+                room: room_named(keys, &contents.key, via.iter().map(|server| &**server)),
+                deed: link_deed(before, now),
+            }
+        }
+        "m.room.create" => {
+            let from = after
+                .pointer("/predecessor/room_id")
+                .and_then(Value::as_str);
+            What::Created {
+                from: from.and_then(|id| room_named(keys, id, server_of(&contents.sender))),
+                space: after.get("type").and_then(Value::as_str) == Some("m.space"),
+            }
+        }
+        "m.room.tombstone" => {
+            let by = after.get("replacement_room").and_then(Value::as_str);
+            What::Replaced(by.and_then(|id| room_named(keys, id, server_of(&contents.sender))))
+        }
+        "m.room.encryption" => What::Encryption {
+            already: contents
+                .before
+                .as_ref()
+                .is_some_and(|before| text(before, "algorithm").is_some()),
+        },
+        RULE_USER | "m.policy.rule.room" | "m.policy.rule.server" => {
+            let entity = contents.entity();
+            let person = entity.as_deref().filter(|_| event_type == RULE_USER);
+            What::Rule {
+                about: match (person.and_then(person_listed), entity) {
+                    (Some(user), _) => Listed::Person(Person::new(keys, &user, None, None)),
+                    (None, Some(pattern)) => Listed::Pattern(pattern),
+                    (None, None) => Listed::Unsaid,
+                },
+                entry: contents.entry(|content| text(content, "entity").is_some()),
+                reason: text(after, "reason"),
+            }
+        }
+        "m.widget"
+        | "im.vector.modular.widgets"
+        | "m.bridge"
+        | "uk.half-shot.bridge"
+        | "m.room.image_pack"
+        | "im.ponies.room_emotes" => What::Titled {
+            title: title(contents.told()),
+            entry: contents.entry(|content| !is_empty(content)),
+        },
+        "m.call.member" | "org.matrix.msc3401.call.member" => {
+            // The older form lists the calls somebody is in.
+            What::Call(contents.entry(|content| match content.get("memberships") {
+                Some(Value::Array(calls)) => !calls.is_empty(),
+                _ => !is_empty(content),
+            }))
+        }
         "m.room.third_party_invite" => What::Mail(text(&contents.after, "display_name")),
         "m.room.power_levels" => {
             let found = levels(contents);
@@ -892,6 +1294,7 @@ fn lines(before: Option<&[Flat]>, after: &[Flat]) -> Vec<Line> {
 
 #[cfg(test)]
 mod tests {
+    use matrix_sdk::ruma::room_id;
     use serde_json::json;
 
     use super::*;
@@ -900,11 +1303,28 @@ mod tests {
     /// `before` was there; nobody says what was for `null`.
     fn done(event_type: &str, before: &Value, after: &Value) -> What {
         let contents = Contents::read(&event(before, after)).expect("a state event");
-        read(&Keys::default(), event_type, &contents)
+        let keys = Keys::default();
+        let here = keys.room(room_id!("!here:example.org"));
+        read((&keys, here), event_type, &contents)
     }
 
+    /// An event by Ann whose state key is a room's ID.
     fn event(before: &Value, after: &Value) -> String {
-        json!({"content": after, "unsigned": {"prev_content": before}}).to_string()
+        json!({
+            "content": after,
+            "state_key": "!there:example.org",
+            "sender": "@ann:example.org",
+            "unsigned": {"prev_content": before},
+        })
+        .to_string()
+    }
+
+    fn hrefs(rooms: &[RoomNamed]) -> Vec<&str> {
+        rooms.iter().map(|room| &*room.href).collect()
+    }
+
+    fn plain(texts: &[Arc<str>]) -> Vec<&str> {
+        texts.iter().map(|text| &**text).collect()
     }
 
     /// Each line of the difference as `path: old -> new`, with `-` for a side
@@ -951,29 +1371,283 @@ mod tests {
     }
 
     #[test]
-    fn lists_are_counted_only_against_what_was_said() {
+    fn a_list_says_what_came_and_went_only_against_what_was_said() {
         let pinned = |list: &[&str]| json!({"pinned": list});
         let pins = |before: &Value, after: &Value| match done("m.room.pinned_events", before, after)
         {
-            What::Pins(pins) => pins,
+            What::Pins(pins) => pins.map(|(came, went)| {
+                let ids = |pins: Vec<PinNamed>| -> Vec<String> {
+                    pins.iter().map(|pin| pin.id.to_string()).collect()
+                };
+                assert!(came.iter().chain(&went).all(|pin| pin.href.is_some()));
+                (ids(came), ids(went))
+            }),
             _ => panic!("pins"),
         };
-        let after = pinned(&["$b", "$c", "$d"]);
-        assert_eq!(pins(&pinned(&["$a", "$b"]), &after), Some((2, 1)));
-        assert_eq!(pins(&json!({}), &after), Some((3, 0)));
+        let ids = |ids: &[&str]| -> Vec<String> { ids.iter().map(|id| (*id).into()).collect() };
+        let after = pinned(&["$b", "$c", "$d", "$c"]);
+        assert_eq!(
+            pins(&pinned(&["$a", "$b"]), &after),
+            Some((ids(&["$c", "$d"]), ids(&["$a"])))
+        );
+        assert_eq!(
+            pins(&json!({}), &after),
+            Some((ids(&["$b", "$c", "$d"]), ids(&[])))
+        );
         assert_eq!(pins(&Value::Null, &after), None);
+        let What::Pins(Some((came, _))) = done("m.room.pinned_events", &json!({}), &after) else {
+            panic!("pins");
+        };
+        assert_eq!(
+            came[0].href.as_deref(),
+            Some("https://matrix.to/#/!here:example.org/$b")
+        );
+        let servers = done(
+            "m.room.server_acl",
+            &json!({"deny": ["a.example"]}),
+            &json!({"deny": ["b.example", 5]}),
+        );
+        let What::Servers(Some((banned, unbanned))) = servers else {
+            panic!("servers");
+        };
+        assert_eq!(
+            (plain(&banned), plain(&unbanned)),
+            (vec!["b.example"], vec!["a.example"])
+        );
+    }
+
+    /// B1785: a room of a space that was recommended or moved was told as one
+    /// that was put in it.
+    #[test]
+    fn a_space_link_says_which_room_and_what_became_of_it() {
+        let via = json!([
+            "example.org",
+            "b.example",
+            "no server",
+            "c.example",
+            "d.example"
+        ]);
+        let child = |more: Value| {
+            let mut content = json!({ "via": via });
+            for (key, value) in more.as_object().into_iter().flatten() {
+                content[key] = value.clone();
+            }
+            content
+        };
+        let plain = || child(json!({}));
+        for (kind, before, after, expected) in [
+            (CHILD, Value::Null, plain(), LinkDeed::Added),
+            (CHILD, json!({}), plain(), LinkDeed::Added),
+            (CHILD, json!({"via": []}), plain(), LinkDeed::Added),
+            (CHILD, plain(), json!({"via": []}), LinkDeed::Removed),
+            (CHILD, plain(), json!({}), LinkDeed::Removed),
+            (CHILD, json!({}), json!({}), LinkDeed::StillNone),
+            (
+                CHILD,
+                plain(),
+                child(json!({"suggested": true})),
+                LinkDeed::Suggested,
+            ),
+            (
+                CHILD,
+                plain(),
+                child(json!({"order": "b"})),
+                LinkDeed::Moved,
+            ),
+            // No valid order is none.
+            (
+                CHILD,
+                plain(),
+                child(json!({"order": "\u{e9}"})),
+                LinkDeed::Changed,
+            ),
+            (
+                CHILD,
+                plain(),
+                child(json!({"canonical": true})),
+                LinkDeed::Changed,
+            ),
+            (
+                "m.space.parent",
+                plain(),
+                child(json!({"canonical": true})),
+                LinkDeed::MadeMain,
+            ),
+            (
+                "m.space.parent",
+                plain(),
+                child(json!({"order": "b"})),
+                LinkDeed::Changed,
+            ),
+        ] {
+            let What::Link { room, deed } = done(kind, &before, &after) else {
+                panic!("a link");
+            };
+            assert_eq!(deed, expected, "{before} {after}");
+            let room = room.expect("a room");
+            assert_eq!(&*room.id, "!there:example.org");
+            assert_eq!(room.seed, seed(&room.id));
+            // The link goes through the first servers that are any.
+            let through = room.href.split_once('?').map(|(_, query)| query);
+            assert_eq!(
+                through,
+                (deed != LinkDeed::StillNone)
+                    .then_some("via=example.org&via=b.example&via=c.example"),
+                "{before} {after}"
+            );
+        }
     }
 
     #[test]
-    fn a_link_without_a_server_is_none() {
-        for (after, linked) in [
-            (json!({"via": ["example.org"]}), true),
-            (json!({"via": []}), false),
+    fn who_can_join_names_the_rooms_that_came_and_went() {
+        let rule = |rule: &str, rooms: &[&str]| {
+            let allow: Vec<Value> = rooms
+                .iter()
+                .map(|id| json!({"type": "m.room_membership", "room_id": id}))
+                .chain([json!({"type": "org.example.other"})])
+                .collect();
+            json!({"join_rule": rule, "allow": allow})
+        };
+        let done = |before: &Value, after: &Value| match done("m.room.join_rules", before, after) {
+            What::Access { rooms, differ, .. } => {
+                let of = |rooms: &[RoomNamed]| -> Vec<String> {
+                    rooms.iter().map(|room| room.id.to_string()).collect()
+                };
+                (
+                    of(&rooms),
+                    differ.map(|(came, went)| (of(&came), of(&went))),
+                )
+            }
+            _ => panic!("who can join"),
+        };
+        let (tea, cup) = ("!tea:example.org", "!cup:example.org");
+        let ids = |ids: &[&str]| -> Vec<String> { ids.iter().map(|id| (*id).into()).collect() };
+        assert_eq!(
+            done(
+                &rule("restricted", &[tea]),
+                &rule("knock_restricted", &[cup, "no room"])
+            ),
+            (ids(&[cup]), Some((ids(&[cup]), ids(&[tea]))))
+        );
+        // A list that the rule doesn't use lets nobody in.
+        assert_eq!(
+            done(&rule("invite", &[tea]), &rule("restricted", &[tea])),
+            (ids(&[tea]), Some((ids(&[tea]), ids(&[]))))
+        );
+        assert_eq!(
+            done(&Value::Null, &rule("restricted", &[tea])),
+            (ids(&[tea]), None)
+        );
+    }
+
+    #[test]
+    fn a_room_says_where_it_came_from_and_went() {
+        let by = |id: &str| json!({"replacement_room": id});
+        let What::Replaced(Some(room)) =
+            done("m.room.tombstone", &Value::Null, &by("!new:example.org"))
+        else {
+            panic!("a new room");
+        };
+        assert_eq!(
+            hrefs(&[room]),
+            ["https://matrix.to/#/!new:example.org?via=example.org"]
+        );
+        assert!(done("m.room.tombstone", &Value::Null, &by("nowhere")) == What::Replaced(None));
+        let created = json!({"type": "m.space", "predecessor": {"room_id": "!old:example.org"}});
+        let What::Created {
+            from: Some(from),
+            space: true,
+        } = done("m.room.create", &Value::Null, &created)
+        else {
+            panic!("a space with a former one");
+        };
+        assert_eq!(&*from.id, "!old:example.org");
+        for (before, already) in [
+            (Value::Null, false),
             (json!({}), false),
+            (json!({"algorithm": "m.megolm.v1.aes-sha2"}), true),
         ] {
-            let what = done("m.space.child", &Value::Null, &after);
-            assert!(what == What::Link(linked), "{after}");
+            let what = done(
+                "m.room.encryption",
+                &before,
+                &json!({"algorithm": "m.megolm.v1.aes-sha2"}),
+            );
+            assert!(what == What::Encryption { already });
         }
+    }
+
+    /// An entry of a ban list, a widget and a call say what they are about,
+    /// also once they are gone.
+    #[test]
+    fn what_is_gone_is_named_by_what_it_was() {
+        let rule = |entity: &str| json!({"entity": entity, "reason": "spam"});
+        let listed = |kind: &str, before: &Value, after: &Value| match done(kind, before, after) {
+            What::Rule { about, entry, .. } => {
+                let about = match about {
+                    Listed::Person(who) => format!("person {}", who.user_id()),
+                    Listed::Pattern(pattern) => format!("pattern {pattern}"),
+                    Listed::Unsaid => "unsaid".to_owned(),
+                };
+                (about, entry)
+            }
+            _ => panic!("an entry"),
+        };
+        let ben = rule("@ben:example.org");
+        let of = |about: &str, entry| (about.to_owned(), entry);
+        assert_eq!(
+            listed(RULE_USER, &json!({}), &ben),
+            of("person @ben:example.org", Entry::Added)
+        );
+        assert_eq!(
+            listed(RULE_USER, &ben, &json!({})),
+            of("person @ben:example.org", Entry::Removed)
+        );
+        assert_eq!(
+            listed(RULE_USER, &ben, &rule("@b*:example.org")),
+            of("pattern @b*:example.org", Entry::Changed)
+        );
+        assert_eq!(
+            listed("m.policy.rule.server", &Value::Null, &json!({})),
+            of("unsaid", Entry::Removed)
+        );
+        let titled = |kind: &str, before: &Value, after: &Value| match done(kind, before, after) {
+            What::Titled { title, entry } => (title.map(|title| title.to_string()), entry),
+            _ => panic!("something with a title"),
+        };
+        let widget = json!({"type": "m.custom", "data": {"title": "Board"}});
+        let kind = "im.vector.modular.widgets";
+        let board = || Some("Board".to_owned());
+        assert_eq!(titled(kind, &json!({}), &widget), (board(), Entry::Added));
+        assert_eq!(titled(kind, &widget, &json!({})), (board(), Entry::Removed));
+        assert_eq!(
+            titled(kind, &Value::Null, &json!({})),
+            (None, Entry::Removed)
+        );
+        let call = "org.matrix.msc3401.call.member";
+        let inside = json!({"application": "m.call"});
+        assert!(done(call, &json!({}), &inside) == What::Call(Entry::Added));
+        assert!(done(call, &inside, &inside) == What::Call(Entry::Changed));
+        assert!(done(call, &inside, &json!({"memberships": []})) == What::Call(Entry::Removed));
+    }
+
+    #[test]
+    fn addresses_say_which_others_came_and_went() {
+        let What::Addresses {
+            main,
+            others: Some((came, went)),
+        } = done(
+            "m.room.canonical_alias",
+            &json!({"alias": "#tea:example.org", "alt_aliases": ["#cup:example.org"]}),
+            &json!({"alias": "#tea:example.org", "alt_aliases": ["#pot:example.org"]}),
+        )
+        else {
+            panic!("addresses");
+        };
+        assert!(main.before == Was::Set("#tea:example.org".into()));
+        assert_eq!(
+            (plain(&came), plain(&went)),
+            (vec!["#pot:example.org"], vec!["#cup:example.org"])
+        );
     }
 
     /// The people and the actions whose level is another one, with the

@@ -1215,6 +1215,7 @@ fn the_selection_reaches_module_and_fallback_rows() {
         event_type: "org.example.unknown".into(),
         known: false,
         what: What::Other,
+        guarded: false,
     }));
     assert!(!is_listed(&state, chosen(&off, UnsupportedEvents::Show)));
     // The rows the core timeline draws are as before.
