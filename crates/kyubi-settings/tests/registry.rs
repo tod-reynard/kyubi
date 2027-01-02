@@ -310,6 +310,7 @@ fn documented_scopes_and_merge_kinds() {
         "security.lock.lock_on_screen_lock",
         "security.lock.lock_on_sleep",
         "advanced.logs.to_file",
+        "advanced.logs.reports",
         "general.outside_links.kyubi",
         "general.outside_links.matrix",
     ];

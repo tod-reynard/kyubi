@@ -4162,7 +4162,13 @@ is (D635), named by the time alone, and one of at most ten.
   log view; `kyubi reports` prints them.
 - On Windows the stack of the window's thread is copied for the moment
   it takes to walk it. That copy may hold message text and keys. It is
-  wiped before the function that made it returns.
+  wiped before the function that made it returns, and so are the
+  registers.
+- On Windows only the program's own file is asked for functions' names,
+  and its symbols are looked for beside it alone, whatever
+  `_NT_SYMBOL_PATH` says: no server is asked.
+- The recorder's copy of the key goes when kyubi ends, before the
+  process does.
 - `advanced.logs.reports` turns reports off. Those already written stay
   until they are deleted.
 

@@ -908,6 +908,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         APP,
         ANYWHERE,
+        "log::OpenReports",
+        "Show the reports of freezes and crashes",
+    ),
+    one(
+        APP,
+        ANYWHERE,
         "workspace::ToggleLog",
         "Show or hide the log",
     ),

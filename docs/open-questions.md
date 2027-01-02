@@ -7968,6 +7968,17 @@ document in brackets at the end of an entry is the one that raised it.
   neither, `--joined` is of little use there, and the question should
   say why. [verification.md §209]
 
+- **Q1350. A report of an end without a panic.** (Raised 2027-01-01 with
+  [D1160](architecture.md#decision-records).) An access violation, a
+  full stack and an abort end the process without the panic hook, and
+  leave no report. Can a handler (`SetUnhandledExceptionFilter` and a
+  stack of its own on Windows, a signal handler on Unix) write the
+  addresses of the calls into a file that was opened and encrypted
+  beforehand, without allocating and without weakening D632? Or is it
+  enough that the next start sees that the last run did not end in
+  order, and says so? Recommended: the second first, since it also finds
+  an end that no handler sees.
+
 - **Q1370. Pings when the computer wakes.** An HTTP/2 ping whose time
   passed during sleep goes out at once on waking
   ([D1170](architecture.md#decision-records)). Where the clock counts
@@ -7984,17 +7995,6 @@ document in brackets at the end of an entry is the one that raised it.
   Element Web, Element X and Sable to drop it without a word. Inferred
   2027-01-02, not seen. Test: send one to each on the local server and
   read their logs.
-
-- **Q1350. A report of an end without a panic.** (Raised 2027-01-01 with
-  [D1160](architecture.md#decision-records).) An access violation, a
-  full stack and an abort end the process without the panic hook, and
-  leave no report. Can a handler (`SetUnhandledExceptionFilter` and a
-  stack of its own on Windows, a signal handler on Unix) write the
-  addresses of the calls into a file that was opened and encrypted
-  beforehand, without allocating and without weakening D632? Or is it
-  enough that the next start sees that the last run did not end in
-  order, and says so? Recommended: the second first, since it also finds
-  an end that no handler sees.
 
 ## Waiting on upstream
 

@@ -44,6 +44,15 @@ pub struct Log {
     /// memory and gone when Kyubi quits.
     #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["log", "debug", "file", "disk"])]
     pub to_file: bool,
+
+    /// # Keep reports of freezes and crashes
+    /// When the window stops answering for 5 seconds, or a part of Kyubi
+    /// fails, keep an encrypted report on this computer: how long it was,
+    /// which functions it was in, and the names of the last log events. It
+    /// holds no messages, names, rooms or addresses, and is never sent. The
+    /// newest ten are kept. The log view shows them.
+    #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["log", "debug", "freeze", "hang", "crash", "disk"])]
+    pub reports: bool,
 }
 
 impl Default for Log {
@@ -51,6 +60,7 @@ impl Default for Log {
         Self {
             filter: "warn,kyubi=info".to_owned(),
             to_file: false,
+            reports: true,
         }
     }
 }

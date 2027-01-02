@@ -124,7 +124,36 @@ pub fn asked() -> (waiting: Waiting)
         waiting == spec_asked(),
         waiting.silent == 0 && waiting.looks == 0,
 {
-    vstd::pervasive::unreached()
+    Waiting { silent: 0, looks: 0 }
+}
+
+/// When the window is looked at again after `looks` looks.
+fn look_at(looks: u32) -> (at: u64)
+    requires
+        looks < MOST_LOOKS,
+    ensures
+        at == spec_look_at(looks as nat),
+{
+    let mut at = FREEZE;
+    let mut done = 0;
+    proof {
+        lemma_fz2_looks_in_values();
+    }
+    while done < looks
+        invariant
+            done <= looks < MOST_LOOKS,
+            at == spec_look_at(done as nat),
+            at <= 640_000,
+            spec_look_at(7) == 640_000,
+        decreases looks - done,
+    {
+        proof {
+            lemma_look_at_grows((done + 1) as nat, 7);
+        }
+        done += 1;
+        at *= 2;
+    }
+    at
 }
 
 /// Decides what it means that `passed` went by since the last tick, and whether
@@ -160,7 +189,25 @@ pub fn tick(waiting: Waiting, passed: u64, answered: bool, watched: bool) -> (af
         after.1 is Over <==> (answered || !watched) && waiting.looks > 0,
         after.1 is Over ==> after.1->Over_0 == waiting.silent,
 {
-    vstd::pervasive::unreached()
+    if answered || !watched {
+        let over = if waiting.looks > 0 {
+            Tick::Over(waiting.silent)
+        } else {
+            Tick::Quiet
+        };
+        return (asked(), over);
+    }
+    let counted = if passed > MOST_TICK {
+        0
+    } else {
+        passed
+    };
+    let silent = waiting.silent.saturating_add(counted);
+    if waiting.looks < MOST_LOOKS && silent >= look_at(waiting.looks) {
+        (Waiting { silent, looks: waiting.looks + 1 }, Tick::Look { first: waiting.looks == 0 })
+    } else {
+        (Waiting { silent, looks: waiting.looks }, Tick::Quiet)
+    }
 }
 
 /// FZ-5. Whether a panic gets a report: while they are `wanted` and there is a
@@ -172,7 +219,7 @@ pub fn panic_is_written(wanted: bool, key: bool, written: u32, known: bool) -> (
         write <==> wanted && key && !known && written < 5,
         MOST_PANICS < crate::log_file::FILES_KEPT,
 {
-    vstd::pervasive::unreached()
+    wanted && key && !known && written < MOST_PANICS
 }
 
 /// FZ-2. A later look comes later.
@@ -183,6 +230,13 @@ proof fn lemma_look_at_grows(few: nat, many: nat)
         0 < spec_look_at(few) <= spec_look_at(many),
     decreases many,
 {
+    if many > 0 {
+        if few < many {
+            lemma_look_at_grows(few, (many - 1) as nat);
+        } else {
+            lemma_look_at_grows((few - 1) as nat, (many - 1) as nat);
+        }
+    }
 }
 
 /// FZ-2. The looks in values: after 5, 10, 20, 40, 80, 160, 320 and 640
@@ -200,6 +254,7 @@ pub proof fn lemma_fz2_looks_in_values()
         forall|waiting: Waiting, passed: u64|
             waiting.looks >= 8 ==> !(#[trigger] spec_tick(waiting, passed, false, true).1 is Look),
 {
+    reveal_with_fuel(spec_look_at, 8);
 }
 
 /// FZ-1. A night's sleep in values: a window that had been silent for three
@@ -284,6 +339,10 @@ pub proof fn lemma_fz4_each_freeze_ends_once(run: Seq<Ticked>)
         }),
     decreases run.len(),
 {
+    if run.len() > 0 {
+        lemma_fz4_each_freeze_ends_once(run.drop_last());
+        lemma_fz2_looks_in_values();
+    }
 }
 
 /// FZ-1. A window that answers every question within five seconds of the
@@ -297,6 +356,18 @@ pub proof fn lemma_fz1_prompt_windows_are_never_frozen(run: Seq<Ticked>)
         spec_run(run).0.silent <= spec_since_answer(run),
     decreases run.len(),
 {
+    if run.len() > 0 {
+        let before = run.drop_last();
+        assert forall|n: int| 0 <= n <= before.len() implies #[trigger] spec_since_answer(
+            before.take(n),
+        ) < 5_000 by {
+            assert(before.take(n) =~= run.take(n));
+        }
+        lemma_fz1_prompt_windows_are_never_frozen(before);
+        lemma_fz4_each_freeze_ends_once(before);
+        assert(run.take(run.len() as int) =~= run);
+        assert(spec_since_answer(run) < 5_000);
+    }
 }
 
 /// How much time has passed in a run since the window last answered, or since

@@ -832,6 +832,9 @@ Each sanctioned function carries
   `crates/kyubi-e2e/tests/inventory.rs` lists that file for the
   `Client::builder()` text. The harness may start another helper binary
   only through `kyubi-net`'s `helper-override` feature (D45).
+- **A freeze on purpose** (2027-01-01; D1160): `thread::sleep` in
+  `stall_on_purpose` of `kyubi-automation`, which blocks the window's
+  thread because that is what `kyubi-ctl stall` asks for.
 
 `crates/kyubi-e2e/tests/inventory.rs` holds this list as data and fails
 on any `#[expect]` or `#[allow]` of `clippy::disallowed_methods` or

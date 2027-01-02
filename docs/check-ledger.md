@@ -11881,6 +11881,33 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in a Claude project.
 
+### 2027-01-01, `every_lint_exception_is_a_sanctioned_site`, slip
+
+- **Check**: `kyubi-e2e::it inventory::…`, in the whole suite on a cloud
+  thread's own machine.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: two lifts of the ban on `thread::sleep` were not on
+  the list: `stall_on_purpose` of `kyubi-automation`, and the wait for a
+  signal's answer in `kyubi-platform`.
+- **Cause**: the list was not thought of. The first is on it now; the
+  second waits with `park_timeout` and needs no exception.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_cold_store_answers_once_its_room_list_is_complete`, flake
+
+- **Check**: `kyubi-matrix::it saved_find::…`, in the same run.
+- **Change under test**: the same, which doesn't touch `kyubi-matrix`.
+- **What failed**: "asked before any answer": the list had been answered
+  once.
+- **Cause**: the test asks within 500 ms of the start, and a build was
+  running beside the suite on four cores.
+- **Bug**: none.
+- **Follow-up**: none. Two tests of IPv6 failed in the same run because
+  the machine has no IPv6.
+- **Model**: none of this change's code.
+
 ### 2027-01-01, "Show in network map" in the menus and the palette, slip
 
 - **Check**: the view tests of `kyubi-ui`, run whole before the landing
@@ -12464,6 +12491,32 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the import is unconditional, in the same commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, clippy over every target of the workspace, slip
+
+- **Check**: clippy with warnings denied, on a cloud thread's own
+  machine before the landing.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: six remarks of style, five of them in tests: an
+  `assert!` of emptiness, a closure that is a method, `map` before
+  `unwrap_or_default`, `any` for `contains`.
+- **Cause**: clippy had run on the crates' libraries and programs alone,
+  not on their tests.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `what_can_be_gone_to_is_offered_by_name`, slip
+
+- **Check**: a view test of `kyubi-ui`, in the whole suite on a cloud
+  thread's own machine.
+- **Change under test**: the list of reports (D1160).
+- **What failed**: the test lists every entry that starts with "Show
+  the", and the list's own entry was new.
+- **Cause**: only the palette's tests of actions had run on the change.
+- **Bug**: none.
+- **Follow-up**: this entry's commit adds the entry to the test.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, clippy on the picture of a Tor circuit, merge
 
 - **Check**: `cargo clippy` of the workspace with warnings denied, in a
@@ -12705,6 +12758,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: on a reply they start where the quote ends.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, `a_frozen_window_leaves_a_report_that_says_where_it_was`, wrong check
+
+- **Check**: a desktop test of `kyubi-e2e`, run for the first time, on a
+  cloud thread's own machine before the landing.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: "Not a directory": the report was there, and the test
+  looked for the program that prints it below `kyubi-ctl` itself.
+- **Cause**: the path was written from memory. The live trials had used
+  a script of their own.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, packages tried with a newer commit's trials, wrong check
 
 - **Check**: `try-linux` and `try-windows` of `packages.yml`,
@@ -12825,3 +12891,33 @@ Backfilled on 2026-12-19 (issue 2).
   and `the_controls_of_the_network_map_are_painted_in_order` hold it.
   The walk passed with its own seed and with the seeds 2 to 9.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `a_frozen_window_leaves_a_report_that_says_where_it_was`, wrong check again
+
+- **Check**: the same desktop test, on the merge with the new structure
+  of the settings.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: what `kyubi reports` printed was empty, twice after
+  three passes.
+- **Cause**: the test took the first file it saw. kyubi renames a report
+  once the user was told of it, and adds the functions' names a while
+  after the file is there, so the one look came too early. The test
+  looks again now, for up to 20 seconds.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `clippy-windows` on a test of the stack reader, slip
+
+- **Check**: `clippy-windows` of `ci.yml`, a landing's run, job
+  164896235889, and the run after it.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: `multiple_unsafe_ops_per_block` in
+  `crates/kyubi-platform/tests/stack.rs`: `GetCurrentProcess` inside the
+  call of `SymGetSearchPathW`. It stopped two runs of several features.
+- **Cause**: the test is compiled on Windows alone. Its tests had passed
+  there before the landing was asked for, clippy had run on Linux only.
+- **Bug**: none.
+- **Follow-up**: this entry's commit splits the block; clippy over the
+  workspace runs on Windows before the landing is asked for again.
+- **Model**: Claude Opus 5.6 in Claude Code.

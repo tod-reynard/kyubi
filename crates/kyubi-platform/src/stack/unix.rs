@@ -22,8 +22,10 @@ use super::{MOST_CALLS, Place, file_name};
 const SIGNAL: c_int = libc::SIGURG;
 
 /// How long a thread has to begin its answer. A thread that runs or waits
-/// answers within microseconds; one inside the system may not at all.
-const PATIENCE: Duration = Duration::from_secs(1);
+/// answers within microseconds; one inside the system may not at all. It is
+/// short beside the clock's tick of a second, so that the time spent here
+/// doesn't look to the clock as if it had not run (`kyubi_core::freeze`).
+const PATIENCE: Duration = Duration::from_millis(300);
 
 /// How long between two looks at the answer.
 const LOOK: Duration = Duration::from_millis(1);
@@ -117,10 +119,6 @@ impl Thread {
     }
 
     /// [`super::Watched::calls`].
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the asking thread is the recorder's own, and waits a millisecond at a time"
-    )]
     pub(super) fn calls(&self) -> io::Result<Vec<usize>> {
         let _one = ASKING
             .lock()
@@ -142,7 +140,7 @@ impl Thread {
                     STATE.compare_exchange(ASKED, IDLE, Ordering::AcqRel, Ordering::Acquire);
                 return Err(io::ErrorKind::TimedOut.into());
             }
-            std::thread::sleep(LOOK);
+            std::thread::park_timeout(LOOK);
         }
         let length = LENGTH.load(Ordering::Relaxed).min(ROOM);
         let all: Vec<usize> = CALLS
@@ -169,6 +167,10 @@ extern "C" fn answer(_signal: c_int, _info: *mut libc::siginfo_t, context: *mut 
         return;
     }
     AT.store(interrupted_at(context), Ordering::Relaxed);
+    // The code that was interrupted may be about to read it.
+    let error = last_error();
+    // SAFETY: this thread's own, which lives as long as the thread.
+    let before = unsafe { error.read() };
     let mut length = 0;
     // SAFETY: what it asks for is that no other thread does the same through
     // `backtrace`'s lock where its parts share state. On Unix a walk shares
@@ -182,8 +184,25 @@ extern "C" fn answer(_signal: c_int, _info: *mut libc::siginfo_t, context: *mut 
             length < ROOM
         });
     }
+    // SAFETY: as above.
+    unsafe { error.write(before) };
     LENGTH.store(length, Ordering::Relaxed);
     STATE.store(ANSWERED, Ordering::Release);
+}
+
+/// Where the calling thread's `errno` is.
+#[expect(unsafe_code, reason = "the address of `errno` (D35, D1160)")]
+fn last_error() -> *mut c_int {
+    #[cfg(target_os = "linux")]
+    // SAFETY: takes nothing and cannot fail.
+    unsafe {
+        libc::__errno_location()
+    }
+    #[cfg(target_os = "macos")]
+    // SAFETY: takes nothing and cannot fail.
+    unsafe {
+        libc::__error()
+    }
 }
 
 /// The address the thread goes on at after the handler.

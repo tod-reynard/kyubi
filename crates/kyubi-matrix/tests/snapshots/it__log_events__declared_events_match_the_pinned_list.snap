@@ -219,6 +219,9 @@ keys.not_locked warn
 process.hardened info no_dumps:boolean,closed_to_others:boolean,no_foreign_libraries:boolean
 folder.checked warn folder:string,outcome:string
 log_file.failed warn os_error:number
+window.froze warn seconds:number,reported:boolean
+code.panicked error file:string,line:number,reported:boolean
+report.not_written warn os_error:number
 keys.leftover info|warn step:string
 links.way_in_failed warn os_error:number
 links.registered info|warn ok:boolean,matrix:string,kyubi:string
