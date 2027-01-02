@@ -1033,6 +1033,25 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The wish to choose a profile, component 225 (CP-1 to CP-5;
+      [verification.md §225](docs/verification.md#225-the-wish-to-choose-a-profile),
+      [D1340](docs/architecture.md#decision-records)). Specified and
+      frozen on 2027-01-01, with stub bodies. Left: the audit
+      ([D89](docs/architecture.md#decision-records)), the bodies and
+      their proof, and the mutants of its ledger entry
+      ([D84](docs/architecture.md#decision-records)). Done when
+      `just verus kyubi-core` passes and every mutant is rejected or
+      explained.
+
+- [ ] The property test of the wish to choose a profile (CP-1 to CP-5,
+      component 225), as the row of that name in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes it, in `kyubi-ui` and `kyubi`, by neither Verus role and
+      by somebody who has not read the specification functions of
+      `kyubi-core::choose_profile`
+      ([D77](docs/architecture.md#decision-records)). Done when it fails
+      on the frozen spec's stub bodies and passes on the proved ones.
+
 - [ ] The property test of the poll form (PO-1 to PO-9, component 181;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       in `kyubi-ui`, by neither Verus role and by somebody who has not

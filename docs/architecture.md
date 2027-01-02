@@ -22725,3 +22725,87 @@ another tab, which would make the other tabs useless while the option is
 on.
 
 Reason: the owner's request.
+
+### D1340. Kyubi can be started at the list of profiles, and one that runs shows the list when asked (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-01 for an entry in the menu of the taskbar's
+icon that opens the list of profiles without connecting the last one.
+D241 connects it at every start, unless `application.start_profile` says
+otherwise, and then it says so for every start.
+
+- **`kyubi --choose-profile`** starts Kyubi with no profile connected
+  and shows the list, as `application.start_profile = "ask"` does, for
+  this start alone. It goes before that setting and before the profile
+  shown last. Together with `--profile` it is refused, since the two
+  contradict each other. It changes no setting.
+- **Where Kyubi runs already** (D790), the second start hands the wish
+  over and ends. The one that runs brings its window to the front and
+  opens the profile switcher. Nothing is connected or disconnected
+  before the person chooses. A list that is open stays open, and so does
+  a question that the switcher is asking, such as whether to delete a
+  profile (**proposed**): what was typed there is not thrown away.
+- **While the passphrase is asked for**, the wish waits. Once it is
+  given, Kyubi opens at the list, whatever that start was told before,
+  `--profile` included: the wish is the newer one. A lock forgets it.
+- **The way in of D711 takes this too.** What a second start may hand
+  over is a link or this one word, and nothing else: no name of a
+  profile, no setting, no command. The word is no link, and no link is
+  the word. A link still brings nothing with it: `--choose-profile`
+  beside `--open-link` is refused.
+- **No second of waiting**, as D711 has for a link (**proposed**). A web
+  page cannot bring this up, since no link leads to it. A program of the
+  user's could, and could as well start Kyubi.
+- **Only the platform's own data directory hands over**, as for links. A
+  Kyubi with `--data-root` takes the option and starts at the list, and
+  is refused where that directory is in use.
+- **Started again** by a lock or a move of the keys (D634, D636), Kyubi
+  does not take the option along: it was answered already.
+- **`profile::Choose`** is the same wish as an action, for
+  `kyubi-ctl do`, a keymap and the Dock's menu.
+
+The core decides what bytes are this wish, that a start with it connects
+nothing, and what a running Kyubi does about it (component 225).
+
+Reason: who keeps profiles apart must be able to start Kyubi without the
+last one reaching its servers (D134). A start that never asks is the
+convenient default, so the other way needs a place of its own.
+
+### D1341. The entry stands in each system's own menu of the icon, and names no profile (accepted; the choices listed as proposed are proposed)
+
+The entry is called "Choose a profile". It is there while Kyubi does not
+run, so the system keeps it, in a file that anybody who reads the disk
+can read. So it says what every Kyubi can do, and never which profiles
+or accounts there are, how many, or which was shown last.
+
+- **Windows**: a task in the icon's jump list
+  (`ICustomDestinationList::AddUserTasks`, in `kyubi-platform`, D35),
+  which Windows shows on the taskbar and in the Start menu, also while
+  the program does not run
+  ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-icustomdestinationlist-addusertasks),
+  read 2027-01-01, which asks for a list that stays the same). Kyubi
+  writes it at each start, under the application ID its windows and its
+  shortcut have. So it is there from the first start on, and leads to
+  the program that ran last. The list has this task and no other part:
+  Kyubi adds neither recent nor frequent items. The uninstaller deletes
+  it. GPUI's own `set_dock_menu` was not taken: it starts the program
+  with `--dock-action <number>`, and a list that outlives an update
+  would then count through another version's entries.
+- **Linux**: an action of the menu entry (`Actions=` in `kyubi.desktop`,
+  [Desktop Entry Specification 1.5](https://specifications.freedesktop.org/desktop-entry/1.5/extra-actions.html),
+  read 2027-01-01), which GNOME's dock and Plasma's task manager show in
+  the icon's menu, and their application menus too. It comes with the
+  menu entry, so it is there before the first start.
+- **macOS**: the Dock's menu, while Kyubi runs (`set_dock_menu`, with
+  `profile::Choose`). One for a program that does not run needs a
+  plug-in in an application bundle, which there is none of yet.
+- **Who writes it**: on Windows only a Kyubi on the platform's own
+  directories that is no automation session (D64, D711), for the list is
+  one for the whole user.
+- **No setting** (**proposed**). The entry says no more than the Start
+  menu's own does.
+
+On Wayland a program that runs comes to the front only with a token that
+the second start would have to hand over (`TODO.md`).
+
+Reason: these are the places where people look for such an entry, and
+each system keeps them without Kyubi running.

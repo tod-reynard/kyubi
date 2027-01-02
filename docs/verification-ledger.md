@@ -90197,3 +90197,86 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   readings written into D1321. `came_back` was not audited again.
 - **Left unverified**: that the shell passes the focused panel and the
   one of the last call.
+
+### 2027-01-01, The wish to choose a profile, not verified
+
+- **Component and properties**:
+  [225. The wish to choose a profile](verification.md#225-the-wish-to-choose-a-profile),
+  new, in `kyubi-core::choose_profile`, for
+  [D1340](architecture.md#decision-records). Attempted: CP-1 to CP-5.
+  Specified and frozen; not proved. Components 92 and 141, which it
+  builds on, were not changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-specifier, a subagent
+  (Claude Code harness, in a cloud container).
+- **Size**: 462 lines, comments included: 4 public exec functions
+  (stubs), 6 specification functions and 10 lemmas.
+- **Effort**: one session. The first run of the module had a fifth
+  error, in a helper lemma, which was made simpler. The last one: 13
+  verified and 4 with open obligations, which are `Brought::bytes`
+  (answers no bytes), `brought` (answers nothing), `launch_or_ask`
+  (always refuses) and `on_wish` (always waits). Every lemma verifies,
+  with proofs the specifier wrote. Run locally with `cargo verus focus`
+  on the module; the whole crate was not run.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: CP-1 the clauses of `brought` after the second,
+  `lemma_cp1_the_word`, `lemma_cp1_no_link_begins_so`,
+  `lemma_cp1_the_word_brings_nothing_with_it`,
+  `lemma_cp1_every_link_comes_through` and `lemma_cp1_in_values`; CP-2
+  the clauses of `bytes` after the second, that of `brought` with
+  `spec_bytes`, and `lemma_cp2_no_two_are_written_alike`; CP-3 the
+  clauses of `launch_or_ask` after the first,
+  `lemma_cp3_as_the_setting_ask_does` and `lemma_cp3_in_values`; CP-4
+  the clauses of `on_wish` after the first and `lemma_cp4_in_values`;
+  CP-5 none, as the section says.
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier ran each in a copy of the tree, with plain bodies that
+  verify there (so the contracts can be met), and Verus rejected all
+  19. Misreadings (M), applied to the specification function and the
+  body together, and slips in the body (S), with what caught each:
+  - CP-1. M: the word may have something behind it: the eight bytes, and
+    that it brings nothing with it. M: it may begin with a capital: the
+    eight bytes, and the values. M: a link that this version does not
+    know is nothing: the last clause of `brought`, and that every link
+    comes through. M: no bytes at all are the wish: the eight bytes, and
+    a part of the word. M: the word is `profile`, in the constant too:
+    `lemma_cp1_the_word`. S: the word is not looked for. S: whatever is
+    no link is the wish.
+  - CP-2. M: an app link is written as the wish: the clause on the
+    link's text, and the round trip both ways. S: the flag
+    `--choose-profile` is written for the wish.
+  - CP-3. M: a `--profile` goes before the wish:
+    `asked ==> launch is Ask`, the causes of `Activate`, and both
+    lemmas. M: with the wish, a `--profile` that names no profile is
+    refused: the clause on `Refuse`, and that it does what `ask` does.
+    M: the wish goes before the profile shown last, but not before a
+    setting that names one: the same as the first. M: with the wish,
+    `default` is activated: the same. S: the wish is negated. S: `flag`
+    and `last` change places.
+  - CP-4. M: a question of the switcher gives way to the list: the
+    clauses on `Opens` and `Stays`, and the values. M: a list that does
+    not fill the window is opened anew: the same. M: while the
+    passphrase is asked for, nothing is done and nothing waits: the
+    clause on `Waits`, and the values. S: a closed switcher stays
+    closed.
+- **Second check**: none yet; the row "The wish to choose a profile" of
+  *Property tests in the shell* describes it, and it is an open item of
+  `TODO.md`.
+- **Human help**: none. The agent that ordered the specification
+  proposed the three decisions and the shape of their inputs.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier held it against D1340, D1341, D241 and
+  D711, and against the code that will call it: `kyubi`'s `links.rs`,
+  and `stage.rs`, `stage/outside.rs` and `stage/switcher.rs` of
+  `kyubi-ui`. Not audited: the verus-auditor's audit (D89) is due before
+  the proof. CP-3 decides what a start connects, as PF-1 does, which is
+  on the high-stakes list; the owner has not read its clauses.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the four bodies, and what section 225 lists under
+  "Not proved".
+- **Notes**: `Debug` of the new types, which goes into `fmt` (D30), is
+  not written.

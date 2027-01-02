@@ -356,6 +356,8 @@ pub mod capture;
 
 pub mod changes;
 
+pub mod choose_profile;
+
 pub mod command;
 
 pub mod command_search;

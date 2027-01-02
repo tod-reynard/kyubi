@@ -198,6 +198,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [219. How far the wheel scrolls](#219-how-far-the-wheel-scrolls)
   - [220. Where a zoom is saved](#220-where-a-zoom-is-saved)
   - [221. Which servers a link names](#221-which-servers-a-link-names)
+  - [225. The wish to choose a profile](#225-the-wish-to-choose-a-profile)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -382,6 +383,7 @@ attempt, successful or not, is recorded in
 | 219 | How far the wheel scrolls | `kyubi-core::wheel` | WD-1 to WD-7 | A line is 100/3 pixels times the zoom times the speed, to a 1024th of a pixel, as far up as down; the parts of a glide scroll never more than the whole, and less by at most a unit for each; a turn of a million lines or more is pages, three quarters of the view for each notch, whatever the zoom and the speed, never longer and less than a pixel shorter ([D1310](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 220 | Where a zoom is saved | `kyubi-core::appearance` | ZW-1 to ZW-6 | A step leads to the next level, which is written into the file of the profile that sets the zoom, and else into the application's; a reset takes the profile's zoom away wherever a profile sets it, and else writes 100 for the application; nothing is written exactly at an end and for a reset that has nothing to do; resets in a row end at 100 ([D1311](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 221 | Which servers a link names | `kyubi-core::link_servers` | VS-1 to VS-10 | A link names at most three servers that can let somebody in: those of the room's addresses first, then that of its most powerful member and those with the most; one of the user's own only where the room's address is on it, where the user allows it, or alone and after a question; and where it names another, nothing about the user's own changes it ([D1320](architecture.md#decision-records)) |
+| 225 | The wish to choose a profile | `kyubi-core::choose_profile` | CP-1 to CP-5 | What a second start hands over is a link from outside, the one word `profiles`, or nothing that Kyubi takes, and no bytes are both; what is written for either reads back as the same; a start with the wish activates no profile, whatever else it was told, and one without it does what PF-1 says; and a Kyubi that runs opens the profile switcher where it is closed, leaves an open one as it is, and waits while the passphrase is asked for ([D1340](architecture.md#decision-records)); specified 2027-01-01, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -802,6 +804,7 @@ existing one:
 | What an app link opens, how the one of a setting is written, and where they stand that somebody typed in a text | [141. App links](#141-app-links) | [D710](architecture.md#decision-records) |
 | What a start's arguments and another process may hand over as a link, when its question shows, which answers count and as whom, whether another program is named for the links, and what is written into the system so that it hands them over | [141. App links](#141-app-links) | [D711, D712](architecture.md#decision-records) |
 | How each field of an event's source is treated in a redacted copy, what is shown of a value, how a text is cut into pieces, which of them are copied, whether the real text stays, and how a time is told from the event's own | [188. Redacted source](#188-redacted-source) | [D1120](architecture.md#decision-records) |
+| What a second start may hand to the Kyubi that runs, a link or the wish to choose a profile, and in which bytes; that a launch with the wish activates nothing; and what a Kyubi that runs does about it | [225. The wish to choose a profile](#225-the-wish-to-choose-a-profile) | [D1340](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -58132,6 +58135,147 @@ with most of its members that a link leaves out may be the sender's.
 
 **Cost.** At most four passes over the servers.
 
+### 225. The wish to choose a profile
+
+**Purpose.** `kyubi --choose-profile`, which the menu of the taskbar's
+icon has as an entry, starts Kyubi with no profile connected and shows
+the list; where Kyubi runs already, that one shows it
+([D1340 and D1341](architecture.md#decision-records)). Who uses it keeps
+profiles apart, so a start that connects the last profile all the same
+tells its servers what the person wanted to keep from them. And the way
+in that links have (D711) takes one thing more, so what comes through it
+has to stay as little as it is. These are decisions over plain data, so
+under D15 the core makes them: `kyubi-core::choose_profile`. What a link
+is stays component [141](#141-app-links)'s to say, and what an ordinary
+launch does component [92](#92-profiles)'s; neither was changed.
+
+**Status.** Specified on 2027-01-01 (ledger entry "The wish to choose a
+profile, not verified"). The bodies are stubs; not audited and not
+proved.
+
+*Sketch (signatures as frozen; each has the clauses below too):*
+
+```rust
+pub const PROFILES: &str = "profiles";
+pub enum Brought { Link(OutsideLink), Profiles }        // no Clone
+impl Brought {
+    pub fn bytes(&self) -> (bytes: &[u8]) ensures spec_brought(bytes@) == Some(self@);
+}
+pub fn brought(given: &[u8]) -> (brings: Option<Brought>);
+
+pub fn launch_or_ask(asked: bool, flag: Wanted, start: Start, last: Wanted, default: ProfileRef)
+    -> (launch: Launch)
+    ensures asked ==> launch is Ask,
+            !asked ==> launch == spec_launch(flag, start, last, default);
+
+pub enum Showing { Locked, Profile, List { fills: bool }, Question }
+pub enum OnWish { Waits, Opens, Stays }
+pub fn on_wish(showing: Showing) -> (done: OnWish);
+```
+
+**What the shell does with them.**
+
+- **The second start** gives its `Brought` to the Kyubi that has the
+  data directory and writes `bytes` of it, where `takes_part` (KL-21)
+  holds. The Kyubi that runs reads each connection with `brought` and
+  answers that it was taken only for `Some`. Both are `kyubi`'s
+  `links.rs`, with `kyubi-platform`'s `hand_over` and `take_handed`: one
+  connection is one thing, read to its end and never cut, of at most
+  `MOST_BYTES` (`handover.rs`, read 2027-01-01).
+- **Launch** (`kyubi-ui`'s `stage.rs`) calls `launch_or_ask` in the
+  place of `launch_profile`. `asked` is that this start had
+  `--choose-profile`, or that the wish waits since the passphrase was
+  asked for. That a `--profile` names no profile is found before any
+  store opens, by `launch_profile` itself (`refuses_launch`).
+- **The wish arrives**, from another start or from `profile::Choose`.
+  `Showing` is `Locked` while `Outside::window` is none; else `Profile`
+  while `Stage::switcher` is none, `List` while that asks which profile
+  (`Asking::Which`), with `fills` as its `resting`, and `Question` while
+  it asks anything else. On `Waits` the shell notes the wish for the
+  launch, on `Opens` it opens the switcher with `Asking::Which`, and on
+  `Stays` it changes nothing of it. In all three the window comes to the
+  front.
+
+**Properties.**
+
+- CP-1. What a second start brings. Bytes are the wish exactly when they
+  are the eight of `profiles`, in small letters and with nothing beside
+  them. They are a link exactly when `from_outside` gives one (KL-13),
+  and then it is that one, also one that this version does not know. All
+  others are nothing. The word is no link and no link is the word.
+  Second statements: the clause of `brought` that has the eight bytes,
+  and the two about a link; `lemma_cp1_the_word`, that they are the
+  text's; `lemma_cp1_no_link_begins_so`, that nothing which begins with
+  a `p` is a link; `lemma_cp1_the_word_brings_nothing_with_it`, that the
+  word with anything behind it is nothing, and a part of it too;
+  `lemma_cp1_every_link_comes_through`; and `lemma_cp1_in_values`, ten
+  texts.
+- CP-2. What is written. `bytes` are the link's own, or the word, and
+  `brought` reads them as the same thing again; what `brought` gives was
+  sent in exactly the bytes that `bytes` gives for it. They are between
+  1 and 4,096 visible ASCII characters, so the other end never refuses
+  them for their length. Second statements: the last three clauses of
+  `bytes`, which name the word and the link's text; the clause of
+  `brought` with `spec_bytes`, the round trip the other way; and
+  `lemma_cp2_no_two_are_written_alike`.
+- CP-3. Launch. With the wish the answer is `Ask`, whatever the command
+  line named, the setting says and was shown last, so no profile is
+  activated and the start is not refused. Without it, it is
+  `launch_profile`'s answer (PF-1). Second statements: the clauses of
+  `launch_or_ask` after the first, among them that a profile is
+  activated only without the wish and for one of PF-1's four causes;
+  `lemma_cp3_as_the_setting_ask_does`, that the wish does what
+  `application.start_profile = "ask"` does; and `lemma_cp3_in_values`,
+  nine starts.
+- CP-4. A Kyubi that runs. The wish waits exactly while the passphrase
+  is asked for. Else the switcher opens exactly where it is closed, and
+  one that is open stays as it is, whether it lists the profiles, in a
+  part of the window or in all of it, or asks something of its own.
+  Second statements: the clauses of `on_wish` by the answer, and
+  `lemma_cp4_in_values`, all five inputs.
+- CP-5. Totality. No function has a precondition, and none panics.
+  Second statement: none beside the scan for `requires`
+  ([API-safety check](#api-safety-check)); Verus checks it of the
+  bodies.
+
+**Readings** (where D1340 is silent; all **proposed**):
+
+- The word is `profiles`. It is no flag, so that it cannot be taken for
+  an argument, and is read letter for letter: another spelling is
+  another version's, and is not taken.
+- With the wish, a `flag` that names no profile asks, and does not
+  refuse. Such a start is refused before; a wish that came later is
+  asked about all the same.
+- `Locked` is the whole time in which the profiles' window is not there
+  yet, also the moment before the passphrase window. What that window
+  shows comes from a launch, so the wish counts there.
+- A window that shows no profile always has its switcher open
+  (`Stage::switcher`), so the four cases of `Showing` are all there are.
+- `fills` is told and makes no difference. `profile::OpenSwitcher`
+  closes a list that does not fill the window; the wish never does.
+- A question about a link (KL-15) that shows at the same time is no
+  input: the switcher opens as it does on `profile::OpenSwitcher`, and
+  the link's question stays what component 141 makes of it.
+- That the window comes to the front is no answer, since it does in
+  every case.
+
+**Not proved.**
+
+- That `--choose-profile` beside `--profile` is refused, which is the
+  reading of the command line. Beside `--open-link` KL-14 refuses it.
+- That the shell connects nothing on `Ask`, as for component 92, and
+  does nothing else on the wish than `on_wish` says.
+- That a wish that waits is handed to the launch as `asked`, that a lock
+  forgets it, and that a Kyubi that starts itself again does not take
+  `--choose-profile` along (D634, D636). The core keeps no state here.
+- That only a Kyubi on the platform's own directories hands the wish
+  over and takes it: `takes_part` says so (KL-21), and the shell asks
+  it.
+- That `--open-given-link`, which is for a link alone, takes no word:
+  the shell reads that with `from_outside`.
+
+**Effort.** The ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -58412,6 +58556,7 @@ island lands.
 | How far the wheel scrolls | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of how far the wheel scrolls"), by neither Verus role ([D77](architecture.md#decision-records)), from D1310 and the prose of WD-1 to WD-7 without reading the specification functions |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | App links | `kyubi-matrix`, and `kyubi-ui` for the keys | Built 2026-12-23 by the shell's implementer, neither Verus role ([D77](architecture.md#decision-records)), from D710 and the readings of section 141, without reading the specification functions. `tests/app_links.rs`: random texts put together from schemes in mixed case and in lookalike letters, kinds, keys, the characters D710 lists, others of ASCII, Japanese text, `U+202E`, web addresses and `matrix:` URIs, against a reference written with the standard library's text functions, for what a text opens and for where the links stand between the addresses that `addresses` finds, 4,000 cases each; the shell's list of typed links, which holds each and no two that overlap; `a` elements with such targets through the real parser, where a target is an `AppLink` exactly when the reference accepts it and no other link's is one; the link of a key; and the three lengths at their ends. All six fail on the frozen spec's stubs and pass on the proved bodies. `a_link_to_each_setting_can_be_copied` in `kyubi-ui` writes and reads back the link of every setting in the registry. KL-9 to KL-12, built the same day in the same way: `kyubi-ui`'s `tests/core/link_guard.rs`, runs of up to twelve choices, clicks and keys with gaps about the second, against a reference that keeps no guard and looks back over the whole run since the opening, 4,000 cases; and an editor that no link opened, and times at both ends, in values. The view tests of `view_tests/setting_links.rs` press the keys and the control in the drawn editor on a virtual clock and read the settings files. KL-13 to KL-25: missing. To be written from D711, D712 and the readings of section 141 by neither Verus role: random bytes and arguments against a reference; runs of events, with changing accounts and links of unknown kinds, against a reference that keeps no state and looks back over the run; every input of `takes_part`, `whose` (over a few texts) and the two registration functions against a table written from D712; commands for random paths read back by the system's own reader, `CommandLineToArgvW` on Windows, there also with random texts in the link's place, and GLib's or an equal one on Linux; the desktop file read by such a reader; random `mimeapps.list` files, in which every line but the edited one is compared byte for byte and the programs of every type are read by a parser written from GLib's source; and random list and desktop files for who else is named, against that parser and against `xdg-mime` itself or a port of its `awk` and `grep`, neither of which may find somebody that the core does not count; and whole Linux systems of a few such files, on which the program that opens a link is looked up before and after each start |
+| The wish to choose a profile | `kyubi-ui` for the launch and the switcher, `kyubi` for the bytes | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the wish to choose a profile"), by neither Verus role and by somebody who has not read the specification functions of `kyubi-core::choose_profile` ([D77](architecture.md#decision-records)), from D1340 and the prose of CP-1 to CP-5: random bytes, the word with each byte changed, dropped or added, and links of every kind against a table of what they are, with each answer written and read again; `launch_or_ask` over every input, its list built through a `match` without a wildcard, where the wish always asks and the rest is a table from D241; and `on_wish` over every `Showing` in the same way |
 | Redacted source | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the redacted source"), by neither Verus role and by somebody who has not read `source_copy`'s specification functions ([D77](architecture.md#decision-records)), from D1120 and the prose of RC-1 to RC-12: `treat_field`, `show_value`, `stays` and `text_stays` over every input, the lists built through a `match` with no wildcard, against tables; `pieces` over random texts put together from names, public texts, tags, quotation marks, percent escapes, letters outside ASCII and single signs, plain and as HTML, with lists of up to six entries, empty and equal ones and names that start in a public text and leave it among them, against a reference that marks the places of every entry first, and, for tags and the words in them, against an HTML parser on well-formed texts; that a copy without the real text holds no word that is on no list, and one with it none out of a tag; `distance` over random pairs, near each other and far, against a reference in signed 128-bit numbers that tells the time from its answer to the second, with 999 and 1,000 ms, 366 days and a millisecond more on both sides, 0 and the largest number, and both times moved alike; that a source with more names than are looked for keeps no word of its text; and a text of 64 KiB of one sign over and over, for the time |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Animated pictures | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D750 and D751 without reading `animation`'s specification functions. Exhaustive for `motion`, `press`, `worth_trying`, `shows_badge`, `shows_pause` and `animated_images`, over every setting, press, flag, part, kind and answer, and for `file_step` over every flag with no size and with sizes at, one under and one over 8 MiB and 64 MiB, the lists built through a `match` with no wildcard, against the decisions read sentence by sentence, `file_step` with `media_loads`' own answers too; `frame_time` over every time to 200 ms and the largest; and random runs of pictures of random sizes that start by `admitted` and stop, the window's own count and bytes never over D751's limits and no picture refused that is within them, with `cost` against 128-bit arithmetic at the edges of `u32` |
