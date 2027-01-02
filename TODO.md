@@ -3482,6 +3482,34 @@ What M6 built is under Done. What is left of the rules in
       limits is drawn from its plain body, with a notice as for a
       shortened one.
 
+- [ ] The property test of cleaning up after a wave of spam (component
+      209, CU-1 to CU-13;
+      [verification.md](docs/verification.md#209-cleaning-up-after-a-wave-of-spam),
+      [D1261, D1262](docs/architecture.md#decision-records)), by neither
+      Verus role and by somebody who has not read `cleanup`'s
+      specification functions (D77). *Problem:* whose messages are
+      deleted after a ban and who is taken for a newcomer have no check
+      that does not come from the specification. What it covers is in
+      verification.md, *Property tests in the shell*, "Cleaning up after
+      a wave of spam". Done when it stands in `kyubi-matrix`, fails on
+      the frozen spec's stubs and passes on the proved bodies.
+
+- [ ] Prove the second frozen spec of cleaning up after a wave of spam,
+      component 209, and mutate it
+      ([verification.md](docs/verification.md#209-cleaning-up-after-a-wave-of-spam)).
+      CU-1 to CU-10 were proved as first frozen (2027-01-01). The audit
+      (D89) changed who counts as a newcomer: CU-4 and CU-6 to CU-8 are
+      amended and CU-11 to CU-13 are new (2027-01-02, ledger entry
+      "Newcomers by what the events say, partly verified"), with stubs
+      for `read`, `over`, `newcomers` and `offers_to_delete`. Done when
+      `kyubi-core` verifies with it, the mutation pass (D84) has run
+      with each survivor fixed or explained, the question about a
+      removal or a ban asks `offers_to_delete` instead of deciding by
+      itself (`offers_delete` in `kyubi-ui`'s `workspace/acting.rs`),
+      and the owner has read its top-level statements, since it is on
+      the high-stakes list of
+      [the companion](docs/implementation/verus.md).
+
 - [ ] The property test of a message on one line
       ([verification.md](docs/verification.md#184-a-message-on-one-line),
       OL-1 to OL-8 of component 184, D696), by neither Verus role and by
