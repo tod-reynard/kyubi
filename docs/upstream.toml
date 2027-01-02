@@ -184,7 +184,7 @@ check = [{ crate = "livekit-signaling", after = "0.4.2", file = "src/lib.rs", la
 [matrix-post-quantum]
 for = "post-quantum key agreement in Matrix (matrix-spec's issues 2491 and 2492) and in vodozemac (its pull request 120)"
 holds_up = "nothing here: kyubi has the encryption that Matrix has"
-then = "read what it needs of clients, and plan it"
+then = "read what it needs of clients, and plan it; look at docs/plans/post-quantum-sessions.md, which it would replace"
 nice = true
 check = [
   { issue = "https://github.com/matrix-org/matrix-spec/issues/2491" },

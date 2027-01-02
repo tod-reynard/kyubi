@@ -797,7 +797,8 @@ Each sanctioned function carries
   system waiting for a program before it sleeps; and (2026-12-26) on the
   thread that plays a file, which opens the way to PulseAudio with
   `futures_executor::block_on` (`kyubi-sound`'s `pulse.rs`), and in the
-  player's own tests. Not network sites.
+  player's own tests; and (2027-01-02) in a test of `kyubi-decoder` that
+  waits for processes to end. Not network sites.
 - **The Tor helper** (M4, 2026-12-01; D5): no lint exception, because
   neither call is on the list, but two designed sites. `kyubi-net`'s
   supervisor (`kyubi_net::tor`) starts the helper process, only the

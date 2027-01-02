@@ -30,6 +30,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, WindowId, canvas, outline, px,
 };
 
+use crate::accounts::CopyPlain;
 use crate::actions::ActivatePanel;
 use crate::theme::shape::sunken_edges;
 use crate::theme::{FOCUS, OUTLINE, RADIUS_CONTROL, Tokens, scaled};
@@ -295,6 +296,11 @@ pub fn shortcut(
     window: &Window,
     cx: &App,
 ) -> Option<SharedString> {
+    // The menus and the palette copy the selected message plain, which the key
+    // does too while the message is what the keys are on.
+    let key = CopyPlain::default();
+    let message = action.partial_eq(&CopyPlain { message: true });
+    let action = if message { &key } else { action };
     let binding = window.highest_precedence_binding_for_action_in(action, focus)?;
     Some(keys_text(binding.keystrokes(), cx.platform_info().os).into())
 }

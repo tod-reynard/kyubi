@@ -20,6 +20,7 @@ use kyubi_core::egress::{
     PreviewFetch, PreviewFile, PreviewImage, PreviewOver, SenderThumbnail, preview_fetch,
     preview_limit, preview_over,
 };
+use kyubi_core::media_limits::MediaLimits;
 
 /// 8 MiB, the most without a click (Q355).
 const AUTO: u64 = 8_388_608;
@@ -180,7 +181,7 @@ fn by_the_sentences(image: &PreviewImage) -> PreviewFetch {
 fn pi1_to_pi4_and_pi8_every_image_is_answered_by_its_sentence() {
     let mut seen = Vec::new();
     for image in images() {
-        let answer = preview_fetch(&image);
+        let answer = preview_fetch(&image, &MediaLimits::defaults());
         assert_eq!(answer, by_the_sentences(&image), "{image:?}");
         if !seen.contains(&answer) {
             seen.push(answer);
@@ -236,7 +237,11 @@ fn by_the_plan(image: &PreviewImage) -> PreviewFetch {
 #[test]
 fn every_image_is_answered_by_the_plan() {
     for image in images() {
-        assert_eq!(preview_fetch(&image), by_the_plan(&image), "{image:?}");
+        assert_eq!(
+            preview_fetch(&image, &MediaLimits::defaults()),
+            by_the_plan(&image),
+            "{image:?}"
+        );
     }
 }
 
@@ -254,26 +259,44 @@ fn pi1_to_pi4_and_pi8_the_designs_cases() {
     // "for an encrypted image, the sender's `thumbnail_file` when there is
     // one, else the file itself up to a size limit (Q355), else a click".
     let thumbnail = SenderThumbnail::Encrypted { size: Some(40_000) };
-    assert_eq!(preview_fetch(&PreviewImage { thumbnail, ..photo }), SENT);
-    assert_eq!(preview_fetch(&photo), WHOLE);
+    assert_eq!(
+        preview_fetch(
+            &PreviewImage { thumbnail, ..photo },
+            &MediaLimits::defaults()
+        ),
+        SENT
+    );
+    assert_eq!(preview_fetch(&photo, &MediaLimits::defaults()), WHOLE);
     let large = PreviewImage {
         size: Some(20_000_000),
         ..photo
     };
-    assert_eq!(preview_fetch(&large), PreviewFetch::NeedsClick);
+    assert_eq!(
+        preview_fetch(&large, &MediaLimits::defaults()),
+        PreviewFetch::NeedsClick
+    );
     let clicked = PreviewImage {
         clicked: true,
         ..large
     };
-    assert_eq!(preview_fetch(&clicked), WHOLE);
+    assert_eq!(preview_fetch(&clicked, &MediaLimits::defaults()), WHOLE);
     // "An image declared above the click limit still shows the sender's
     // thumbnail, since only the image itself is too large."
     let huge = PreviewImage {
         size: Some(200_000_000),
         ..clicked
     };
-    assert_eq!(preview_fetch(&huge), PreviewFetch::TooLarge);
-    assert_eq!(preview_fetch(&PreviewImage { thumbnail, ..huge }), SENT);
+    assert_eq!(
+        preview_fetch(&huge, &MediaLimits::defaults()),
+        PreviewFetch::TooLarge
+    );
+    assert_eq!(
+        preview_fetch(
+            &PreviewImage { thumbnail, ..huge },
+            &MediaLimits::defaults()
+        ),
+        SENT
+    );
     // "The thumbnail comes first, on a click too": one of 9 MiB waits for
     // the click, and is then fetched in place of the larger image.
     let thumbnail = SenderThumbnail::Encrypted {
@@ -292,7 +315,11 @@ fn pi1_to_pi4_and_pi8_the_designs_cases() {
                 clicked,
                 ..photo
             };
-            assert_eq!(preview_fetch(&image), expected, "{image:?}");
+            assert_eq!(
+                preview_fetch(&image, &MediaLimits::defaults()),
+                expected,
+                "{image:?}"
+            );
         }
     }
     // "for an unencrypted image, the server thumbnail"; the full file is
@@ -301,27 +328,36 @@ fn pi1_to_pi4_and_pi8_the_designs_cases() {
         encrypted: false,
         ..huge
     };
-    assert_eq!(preview_fetch(&plain), SERVED);
+    assert_eq!(preview_fetch(&plain, &MediaLimits::defaults()), SERVED);
     // An upload still being sent comes from the account's own store.
     let pending = PreviewImage {
         pending: true,
         ..huge
     };
-    assert_eq!(preview_fetch(&pending), PreviewFetch::Stored);
+    assert_eq!(
+        preview_fetch(&pending, &MediaLimits::defaults()),
+        PreviewFetch::Stored
+    );
 }
 
 /// PI-5: a click only adds, and a clicked preview never waits for a click.
 #[test]
 fn pi5_a_click_takes_nothing_away() {
     for image in images() {
-        let before = preview_fetch(&PreviewImage {
-            clicked: false,
-            ..image
-        });
-        let after = preview_fetch(&PreviewImage {
-            clicked: true,
-            ..image
-        });
+        let before = preview_fetch(
+            &PreviewImage {
+                clicked: false,
+                ..image
+            },
+            &MediaLimits::defaults(),
+        );
+        let after = preview_fetch(
+            &PreviewImage {
+                clicked: true,
+                ..image
+            },
+            &MediaLimits::defaults(),
+        );
         let expected = match before {
             PreviewFetch::Fetch(_) | PreviewFetch::Stored | PreviewFetch::TooLarge => before,
             // "as the sender's thumbnail where that is encrypted and declared
@@ -348,7 +384,10 @@ fn pi6_each_answer_has_its_limit() {
             PreviewFetch::Stored => (CLICK, CLICK),
             PreviewFetch::NeedsClick | PreviewFetch::TooLarge => (0, 0),
         };
-        let given = (preview_limit(answer, false), preview_limit(answer, true));
+        let given = (
+            preview_limit(answer, false, &MediaLimits::defaults()),
+            preview_limit(answer, true, &MediaLimits::defaults()),
+        );
         assert_eq!(given, limits, "{answer:?}");
     }
 }
@@ -358,7 +397,7 @@ fn pi6_each_answer_has_its_limit() {
 #[test]
 fn pi6_a_true_declared_size_is_within_the_limit() {
     for image in images() {
-        let answer = preview_fetch(&image);
+        let answer = preview_fetch(&image, &MediaLimits::defaults());
         let declared = match (answer, image.thumbnail) {
             (PreviewFetch::Fetch(PreviewFile::Image), _) => image.size,
             (
@@ -367,7 +406,7 @@ fn pi6_a_true_declared_size_is_within_the_limit() {
             ) => size,
             _ => None,
         };
-        let limit = preview_limit(answer, image.clicked);
+        let limit = preview_limit(answer, image.clicked, &MediaLimits::defaults());
         assert!(!declared_above(declared, limit), "{image:?}: {limit}");
     }
 }
@@ -379,10 +418,10 @@ fn pi6_a_true_declared_size_is_within_the_limit() {
 fn pi9_a_refused_body_waits_only_for_a_click_that_accepts_it() {
     let (mut waits, mut refusals) = (0, 0);
     for image in images() {
-        let answer = preview_fetch(&image);
-        let limit = preview_limit(answer, image.clicked);
+        let answer = preview_fetch(&image, &MediaLimits::defaults());
+        let limit = preview_limit(answer, image.clicked, &MediaLimits::defaults());
         for body in LENGTHS.into_iter().filter(|body| *body > limit) {
-            let over = preview_over(answer, image.clicked, body);
+            let over = preview_over(answer, image.clicked, body, &MediaLimits::defaults());
             // "It waits for a click exactly when it was not clicked, the
             // body is the sender's thumbnail or the encrypted image itself,
             // and the body is at most the click limit".
@@ -396,12 +435,18 @@ fn pi9_a_refused_body_waits_only_for_a_click_that_accepts_it() {
                 PreviewOver::NeedsClick => {
                     waits += 1;
                     assert!(!image.clicked, "{image:?}, a body of {body}");
-                    let clicked = preview_fetch(&PreviewImage {
-                        clicked: true,
-                        ..image
-                    });
+                    let clicked = preview_fetch(
+                        &PreviewImage {
+                            clicked: true,
+                            ..image
+                        },
+                        &MediaLimits::defaults(),
+                    );
                     assert_eq!(clicked, answer, "the click fetches the same file");
-                    assert!(body <= preview_limit(clicked, true), "{image:?}: {body}");
+                    assert!(
+                        body <= preview_limit(clicked, true, &MediaLimits::defaults()),
+                        "{image:?}: {body}"
+                    );
                 }
                 PreviewOver::TooLarge => refusals += 1,
             }
@@ -411,10 +456,13 @@ fn pi9_a_refused_body_waits_only_for_a_click_that_accepts_it() {
             // fetch: "Only an ask made anew [...] is answered from the
             // measured length, `NeedsClick`, and fetches the thumbnail".
             if answer == WHOLE {
-                let measured = preview_fetch(&PreviewImage {
-                    size: Some(body),
-                    ..image
-                });
+                let measured = preview_fetch(
+                    &PreviewImage {
+                        size: Some(body),
+                        ..image
+                    },
+                    &MediaLimits::defaults(),
+                );
                 let spared = matches!(
                     image.thumbnail,
                     SenderThumbnail::Encrypted { size } if !declared_above(size, CLICK)
