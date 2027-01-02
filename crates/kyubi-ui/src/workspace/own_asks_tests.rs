@@ -412,6 +412,7 @@ fn invite_all(
         yes: true,
         choose: false,
         dry,
+        delete: None,
         typed: None,
         answers: false,
     };
