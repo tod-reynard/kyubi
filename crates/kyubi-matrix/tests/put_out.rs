@@ -23,16 +23,17 @@ use kyubi_matrix::account::room_settings::{RoomRequest, RoomSettingsLookups, Roo
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::storage::{AcctId, StoreKey};
 use matrix_sdk::ruma::api::client::sync::sync_events::msc4186 as sliding;
-use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent};
+use matrix_sdk::ruma::events::{AnyStrippedStateEvent, AnySyncStateEvent, AnySyncTimelineEvent};
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{OwnedRoomId, RoomId, room_id};
+use matrix_sdk::ruma::{OwnedRoomId, RoomId, UserId, room_id};
 use matrix_sdk::test_utils::wiremock::matchers::{method, path, path_regex, query_param};
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use matrix_sdk::{Client, RoomState};
 use matrix_sdk_base::RequestedRequiredStates;
-use matrix_sdk_test::{JoinedRoomBuilder, LeftRoomBuilder};
+use matrix_sdk_test::event_factory::EventFactory;
+use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder, LeftRoomBuilder};
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::mock_server::Server;
 use crate::restore::MemoryStore;
@@ -47,6 +48,10 @@ fn garden() -> &'static RoomId {
 
 fn kitchen() -> &'static RoomId {
     room_id!("!kitchen:hs.test")
+}
+
+fn hall() -> &'static RoomId {
+    room_id!("!hall:hs.test")
 }
 
 /// Now, as a homeserver would stamp an event.
@@ -142,6 +147,7 @@ fn settings_at(level: &'static str) -> RoomSettingsLookups {
 struct Session {
     out: PutOut,
     states: mpsc::UnboundedSender<ListState>,
+    whole: Option<oneshot::Sender<()>>,
     heard: mpsc::UnboundedReceiver<AccountEvent>,
 }
 
@@ -185,8 +191,15 @@ impl Session {
         .await;
         let (states, mut listed) = mpsc::unbounded_channel();
         let stream = futures_util::stream::poll_fn(move |cx| listed.poll_recv(cx));
-        tokio::spawn(out.clone().follow(stream));
-        Self { out, states, heard }
+        let (whole, all) = oneshot::channel();
+        tokio::spawn(out.clone().follow(stream, all));
+        let whole = Some(whole);
+        Self {
+            out,
+            states,
+            whole,
+            heard,
+        }
     }
 
     /// The first sync of a connection is through.
@@ -524,7 +537,7 @@ async fn joining_again_goes_over_a_members_server() {
         .mount(server.server())
         .await;
     let keys = Keys::default();
-    let (done, answer) = tokio::sync::oneshot::channel();
+    let (done, answer) = oneshot::channel();
     membership::rejoin(&client, &keys, keys.room(garden()), done).await;
     let answer = answer.await.expect("an answer");
     assert!(matches!(
@@ -833,4 +846,109 @@ async fn the_name_of_an_unknown_room_is_cleaned() {
         "{:?}",
         list[0].room.name
     );
+}
+
+/// The warden's invitation of the account to `room`.
+fn invites(room: &RoomId) -> InvitedRoomBuilder {
+    let mut own = member("invite", WARDEN, "invite", None, now());
+    own["content"]["is_direct"] = json!(false);
+    let name = json!({
+        "type": "m.room.name",
+        "state_key": "",
+        "sender": WARDEN,
+        "content": { "name": "Garden club" },
+    });
+    let who = json!({
+        "type": "m.room.member",
+        "state_key": WARDEN,
+        "sender": WARDEN,
+        "content": { "membership": "join", "displayname": "Warden" },
+    });
+    [own, name, who]
+        .into_iter()
+        .map(|event| serde_json::from_value::<Raw<AnyStrippedStateEvent>>(event).expect("raw"))
+        .fold(InvitedRoomBuilder::new(room), |room, event| {
+            room.add_state_event(event)
+        })
+}
+
+/// An invitation that comes is told once, with who sends it and whether the
+/// account is in a direct chat with them (D1248). It asks the homeserver
+/// nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_invitation_is_told_once() {
+    let server = Server::new().await;
+    let client = server.client_builder().build().await;
+    server.sync_room(&client, joined(kitchen())).await;
+    names(&server, &[kitchen()]).await;
+    let mut session = Session::start(&client, &key()).await;
+    session.running();
+    session.silent().await;
+    server.sync_room(&client, invites(garden())).await;
+    let told = match session.next().await {
+        AccountEvent::Invited(invitation) => Ok(*invitation),
+        other => Err(other),
+    };
+    let told = told.expect("an invitation");
+    assert_eq!(
+        (told.sender_name.as_str(), told.room_name.as_str()),
+        ("Warden", "Garden club")
+    );
+    assert!(!told.known && !told.own && told.settings.enabled);
+    server.sync_room(&client, invites(garden())).await;
+    session.silent().await;
+}
+
+/// Somebody the account has a direct chat with is known.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_invitation_says_whether_its_sender_is_known() {
+    let server = Server::new().await;
+    let client = server.client_builder().build().await;
+    let warden: &UserId = WARDEN.try_into().expect("a user ID");
+    let direct = EventFactory::new().direct().add_user(warden, kitchen());
+    server
+        .mock_sync()
+        .ok_and_run(&client, |sync| {
+            sync.add_global_account_data(direct)
+                .add_joined_room(joined(kitchen()));
+        })
+        .await;
+    names(&server, &[kitchen()]).await;
+    let mut session = Session::start(&client, &key()).await;
+    session.running();
+    session.silent().await;
+    server.sync_room(&client, invites(garden())).await;
+    let told = session.next().await;
+    assert!(
+        matches!(&told, AccountEvent::Invited(invitation) if invitation.known),
+        "{told:?}"
+    );
+}
+
+/// The first syncs of a new login bring old invitations, a hundred rooms at a
+/// time, and tell of none until the list is whole.
+/// An account that knew rooms is told of those that came while it was away.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_sync_tells_of_no_invitation() {
+    let server = Server::new().await;
+    let client = server.client_builder().build().await;
+    let mut session = Session::start(&client, &key()).await;
+    server.sync_room(&client, joined(kitchen())).await;
+    session.running();
+    server.sync_room(&client, invites(garden())).await;
+    session.silent().await;
+    let whole = session.whole.take().expect("once");
+    whole.send(()).expect("the task listens");
+    session.silent().await;
+    server.sync_room(&client, invites(hall())).await;
+    let told = session.next().await;
+    assert!(matches!(told, AccountEvent::Invited(_)), "{told:?}");
+
+    let server = Server::new().await;
+    let client = server.client_builder().build().await;
+    server.sync_room(&client, joined(kitchen())).await;
+    let mut session = Session::start(&client, &key()).await;
+    server.sync_room(&client, invites(garden())).await;
+    let told = session.next().await;
+    assert!(matches!(told, AccountEvent::Invited(_)), "{told:?}");
 }

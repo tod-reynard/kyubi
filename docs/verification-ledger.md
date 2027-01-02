@@ -90610,6 +90610,94 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2027-01-02, Notifications of invitations, verified
+
+- **Component and properties**:
+  [206. Notifications of invitations](verification.md#206-notifications-of-invitations),
+  IN-1 to IN-3, all new, for D1248.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies, proofs and shell by
+  `claude-opus-5-6` in Claude Code, a cloud thread, one session.
+
+- **Size**: one module, `kyubi-core::invite_notice`.
+
+- **Effort**: runs of the one module, whose number was not kept; 10
+  verified, no errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 206 lists them.
+
+- **Mutants**: none run.
+
+- **Second check**: the view tests `invited` in `kyubi-ui`, by the same
+  author.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not audited yet.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: whether the account knows who invites, which the
+  shell finds out.
+
+- **Notes**: none.
+
+### 2027-01-02, Reading a room (what another account has read), verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-17 to
+  RR-20, new, for D1249.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies, proofs and shell by
+  `claude-opus-5-6` in Claude Code, a cloud thread, one session.
+
+- **Size**: one module, `kyubi-core::read_together`, about 150 lines.
+
+- **Effort**: runs of the one module, whose number was not kept.
+  `follows` was stated anew once: it took the read-only gate apart from
+  the setting, and the shell has one answer from both. 7 verified, no
+  errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: `lemma_in_values`, and the literal clauses of
+  `caught_up`.
+
+- **Mutants**: none run.
+
+- **Second check**: `tests/read_together.rs` in `kyubi-matrix`, against
+  a plain model, by the same author.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not audited yet.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that what the shell hands over is what was read.
+
+- **Notes**: none.
+
 ### 2027-01-01, The wish to choose a profile, verified
 
 - **Component and properties**:

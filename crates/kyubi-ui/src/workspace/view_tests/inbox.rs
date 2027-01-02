@@ -54,6 +54,7 @@ mod deleted;
 mod look_rooms;
 mod numbers;
 pub(super) mod put_out;
+mod read_together;
 mod requests;
 mod tabs;
 

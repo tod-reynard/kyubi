@@ -140,6 +140,7 @@ use super::reach::{OwnAsked, ReachStep, Reaches};
 use super::reaction_uses::{self, ReactionUses};
 use super::reactions::{self, Reacted};
 use super::read_only::{self, ReadOnly};
+use super::read_together::{self, ReadElsewhere, ReadThere};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts, Receiving};
 use super::removal::KeyLossFacts;
@@ -1063,6 +1064,9 @@ pub enum Command {
     ShareHistory(ShareCommand),
     /// Mark rooms read without opening them (D431).
     MarkRead(MarkRead),
+    /// Another account of the profile has read this (`super::read_together`,
+    /// D1249).
+    ReadElsewhere(ReadElsewhere),
     /// Look further back for unread messages of a room, for the inbox
     /// (`super::look`, D434).
     LookFurther(super::look::LookFurther),
@@ -1600,6 +1604,10 @@ pub enum AccountEvent {
         /// The time of the event the receipt names.
         at: u64,
     },
+    /// What the account has now read of a room or of a thread, for the
+    /// profile's other accounts (`super::read_together`, D1249). It goes to
+    /// them alone and is never stored.
+    ReadThere(ReadThere),
     /// An event was deleted (`super::notify`, D430).
     Deleted(SharedEvent),
     /// A message that waited before the session started, for the inbox
@@ -1620,6 +1628,9 @@ pub enum AccountEvent {
     /// The latest of these, where a desktop notification is asked for. Its
     /// `body` is empty: the window has the entry to say it from.
     PutOutNotifies(Box<NotifyFacts>),
+    /// An invitation that came while the account was connected, or since it
+    /// was last (D1248).
+    Invited(Box<super::invited::Invitation>),
     /// The account's messages that somebody else deleted, the latest first,
     /// when it starts with any and when the list changes (D1081).
     DeletedByOthers(Vec<DeletedByOther>),
@@ -2412,6 +2423,7 @@ pub async fn start_prepared(
     // states are read against the server's count of every room and the
     // rooms the store holds, and the actor is told once.
     let (loaded, list_loaded) = mpsc::unbounded_channel();
+    let (whole, list_whole) = oneshot::channel();
     let room_lists = sync.room_list_service();
     let service_states = room_lists.state();
     let all_rooms = room_lists.all_rooms().await.ok();
@@ -2434,6 +2446,7 @@ pub async fn start_prepared(
                 }
                 if super::saved::list_complete(&service, &list, counted.rooms().len()) {
                     let _told = loaded.send(());
+                    let _told = whole.send(());
                     return;
                 }
             }
@@ -2779,7 +2792,9 @@ pub async fn start_prepared(
             .state()
             .map(|state| notify::list_state(&state));
         tasks.push(tokio::spawn(
-            put_out.follow(list_states).instrument(span.clone()),
+            put_out
+                .follow(list_states, list_whole)
+                .instrument(span.clone()),
         ));
     }
 
@@ -2924,6 +2939,19 @@ pub async fn start_prepared(
         news: Some(kept),
         sent: receipts.sent(),
     };
+    let (read_elsewhere, elsewhere) = mpsc::unbounded_channel();
+    let follows = tokio::spawn(
+        read_together::run(
+            read_together::Parts {
+                client: client.clone(),
+                settings: marks.settings.clone(),
+                threaded,
+                news: marks.news.clone(),
+            },
+            elsewhere,
+        )
+        .instrument(span.clone()),
+    );
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
     let history = {
         let _entered = span.enter();
@@ -3100,6 +3128,8 @@ pub async fn start_prepared(
             heard,
             marks,
             look_further,
+            read_elsewhere,
+            follows,
             quiet,
             put_out,
             own_deleted,
@@ -3288,6 +3318,10 @@ struct Actor {
     marks: MarkReader,
     /// Where the rooms to look further back through go (D434).
     look_further: mpsc::UnboundedSender<super::look::LookFurther>,
+    /// Where goes what the profile's other accounts have read (D1249).
+    read_elsewhere: mpsc::UnboundedSender<ReadElsewhere>,
+    /// What counts that as read.
+    follows: JoinHandle<()>,
     /// The mutes, and what "Does this notify?" is answered from.
     quiet: Quiet,
     /// The rooms the account was put out of; `None` where the account
@@ -4437,6 +4471,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     let _gone = done.send(answer);
                 }
             },
+            Command::ReadElsewhere(read) => {
+                // Where nothing notifies, nothing is counted.
+                let _told = actor.read_elsewhere.send(read);
+            }
             Command::LookFurther(ask) => {
                 // Where nothing notifies, nothing is looked for.
                 let _asked = actor.look_further.send(ask);
@@ -4666,6 +4704,9 @@ async fn serve(mut actor: Actor) {
     // What the send queue keeps stays in the store, and a room's sending
     // task takes no further request.
     actor.switch_queues_off().await;
+    // A receipt that waits for its time does not go out while the rest stops.
+    actor.follows.abort();
+    let _ended = (&mut actor.follows).await;
     actor.drafts.finish().await;
     actor.hierarchies.close_all();
     actor.threads.stop();

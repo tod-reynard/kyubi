@@ -939,6 +939,37 @@ pub enum UnreadCounts {
     Mention,
 }
 
+/// What reading in one account does in the profile's other accounts that have
+/// the same messages (D1249).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReadTogether {
+    /// Nothing: each account is read by itself.
+    Off,
+    /// They count as read there too, on this computer. No homeserver is told.
+    #[default]
+    Local,
+    /// Also, the other account's homeserver is told by a private read receipt,
+    /// some seconds later. It learns when you read, and two accounts on one
+    /// homeserver can be told to belong together by it. An account whose
+    /// `privacy.receipts.send` sends no receipts sends none for this either.
+    Private,
+}
+
+/// Whose invitations to a room show a desktop notification (D1248).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum InviteNotices {
+    /// Everybody's.
+    All,
+    /// Those of people you have a direct chat with, in the account they
+    /// invite.
+    #[default]
+    Known,
+    /// Nobody's.
+    None,
+}
+
 /// What a direct chat's count of unread messages is drawn in (D1245).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -3686,6 +3717,25 @@ pub struct Notifications {
     /// Kyubi in the last five minutes.
     #[setting(max_scope = "account", keywords = ["visible", "open", "focused", "reading", "active", "screen"])]
     pub when_on_screen: bool,
+    /// # Read in all accounts together
+    /// What reading a message in one account does in your other accounts that
+    /// have it too: nothing, count it as read there on this computer, or also
+    /// tell their homeservers with a private read receipt. That shows each
+    /// homeserver when you read.
+    #[setting(max_scope = "profile", keywords = ["read", "accounts", "together", "sync", "receipts", "same", "duplicate"])]
+    pub read_together: ReadTogether,
+    /// # Which invitations notify
+    /// Whose invitations to a room show a desktop notification: those of
+    /// `all` people, of `known` people, with whom the account has a direct
+    /// chat, or of `none`. Anybody can send you one, and chooses the names it
+    /// shows. The inbox lists every invitation either way.
+    #[setting(max_scope = "account", keywords = ["invite", "invitation", "spam", "strangers", "known"])]
+    pub invites: InviteNotices,
+    /// # Notify of requests to join
+    /// Notify when somebody asks to join a room and you may let them in. The
+    /// notification names nobody. The inbox lists every request either way.
+    #[setting(max_scope = "room", keywords = ["knock", "request", "ask to join", "moderation"])]
+    pub requests: bool,
     /// # Quiet hours
     /// Show no desktop notification during the hours and days set below, by
     /// this computer's clock. Unread marks stay as they are.
@@ -3751,6 +3801,9 @@ impl Default for Notifications {
             show_account: true,
             from_own_accounts: false,
             when_on_screen: false,
+            read_together: ReadTogether::Local,
+            invites: InviteNotices::Known,
+            requests: true,
             quiet_hours: false,
             quiet_from: QuietTime("22:00".to_owned()),
             quiet_to: QuietTime("08:00".to_owned()),

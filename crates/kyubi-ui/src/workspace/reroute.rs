@@ -572,6 +572,7 @@ impl Workspace {
         // had.
         let starts = next.state == AccountState::Starting;
         if starts {
+            self.catch_up_with_others(index);
             self.ask_again(index, cx);
         } else {
             self.searches_stopped(index);

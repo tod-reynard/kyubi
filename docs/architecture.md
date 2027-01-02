@@ -20796,6 +20796,89 @@ Reason: an entry of this kind asks for another thing than a message
 does. Somebody who clears their messages should not lose sight of a ban,
 and a burst of deletions should not push messages down.
 
+### D1248. Invitations notify, from people one knows, and requests to join can be turned off (accepted)
+
+2027-01-01, the fourth step of the
+[plan](plans/notifications-and-inbox.md). Requests to join brought a
+desktop notification that names nobody (D742), and no setting for it
+alone. Invitations brought none at all.
+
+- **`notifications.invites`**: `all`, `known` or `none`, at most for one
+  account. `known` is the default: whoever the account is in a direct
+  chat with. Anybody can send an invitation, and a stranger should not
+  be able to light up the screen.
+- **`notifications.requests`**: on by default, at most for one room.
+- **Neither changes the inbox.** Each tab lists and counts what it did.
+- **The sender chooses the names.** So "You were invited to a room"
+  names nobody at the `generic` level. At `sender` and `full` it names
+  who invites, and the room where `notifications.show_room` is on. What
+  an invitation says beside that, such as its reason, is never shown.
+- **Mutes, the quiet hours and "Do not disturb" hold as for messages**,
+  and so does `notifications.from_own_accounts` for another account of
+  the profile.
+- **Several in a row make one.** An invitation within a minute of the
+  last one replaces its notification by "You were invited to several
+  rooms", and those after it post nothing (IN-3). An account has one
+  such notification at most.
+- **Using it opens the Invites tab**, where the user can answer.
+- **A new login brings none** until its whole room list has come: its
+  first syncs bring every invitation the account ever left unanswered, a
+  hundred rooms at a time. An account that knew rooms before tells of
+  those that came while Kyubi was closed.
+- Kyubi asks the homeserver nothing for any of this.
+
+### D1249. Reading in one account counts in the profile's other accounts, on this computer (accepted)
+
+2027-01-01, the last step of the
+[plan](plans/notifications-and-inbox.md). Two accounts in one room
+receive each message twice. The inbox lists it once (IB-2), and yet it
+stayed unread in the second account after it was read in the first.
+
+- **`notifications.read_together`**, at most for one profile: `off`,
+  `local` or `private`. The user chose `local` as the default on
+  2027-01-01: the other accounts count it as read on this computer, as
+  an account does that sends no receipts (D522), and no homeserver hears
+  of it. Another client of such an account still shows the message as
+  unread.
+- **`private` tells their homeservers**, by a receipt that the room does
+  not see. It shows each homeserver when the user reads, and on one
+  homeserver it can tie two accounts together. So it is a choice, its
+  description says so, and each account waits by the core's schedule,
+  drawn anew each time (D11). Of several reads in that time the last one
+  is told, once. An account that sends no receipts of its own sends none
+  here (SA-9), nor does a read-only room (WA-2).
+- **Each account goes by its own events**, in its own order, and never
+  by a time, which is a sender's word. It counts as read up to the first
+  message that the others have not read: one that they never got, could
+  not decrypt, or had from somebody they ignore (RR-17, RR-18).
+- **A thread is read by its own receipts**, and the room without them. A
+  room that the user marked as unread stays so.
+- **The other account's own setting counts**, not that of the account
+  that read.
+- **What is handed over is a list of event IDs in memory**, of at most
+  1,000 events and the latest 64 rooms and threads, among the accounts
+  of one profile (D134). What an account stores names no other. One that
+  rests, or is started later, is told once it is connected, while Kyubi
+  runs. What was read before a start is not told again.
+- **The entry, the numbers and the desktop's notification go together.**
+  A message that is read or deleted takes its notification off the
+  desktop, also for one account alone. Where a desktop cannot do that,
+  it stays.
+- **An entry shows who else has the message**, and its menu opens it in
+  each of them (`notifications::OpenAs`).
+- **`notifications::MarkReadAlone`** marks a room read for its account
+  only. Nothing up to there is handed over from then on, be it loaded
+  then or later, and only what the account reads after it is. The others
+  stop before the first message they have not read, also when the
+  account reads on or connects anew, until Kyubi is closed.
+- **A receipt that failed, or waited when the account stopped, is still
+  owed.** What is due goes by what the account's homeserver knows, and
+  is looked at again when the room changes or the account connects. Each
+  is one request, which is not sent again by itself.
+- **A limit.** A receipt of another device names a message that Kyubi
+  may not have loaded. The other accounts then hear of it with the
+  account's next receipt.
+
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
 2026-12-25, for the third part of the privacy dashboard

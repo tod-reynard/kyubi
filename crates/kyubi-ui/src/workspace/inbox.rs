@@ -110,6 +110,17 @@ impl Numbers {
     }
 }
 
+/// How an account marks rooms read ([`MarkRead`]).
+#[derive(Default)]
+pub(super) struct Marks {
+    /// It sends nothing until it is told.
+    pub(super) turn: Option<oneshot::Receiver<()>>,
+    /// Pauses or ends it.
+    pub(super) stop: Option<Stop>,
+    /// Whether they are read for this account only (D1249).
+    pub(super) alone: bool,
+}
+
 /// What a message's row says.
 pub(super) struct NoteText {
     /// The sender's name in the room, or their user ID where they have
@@ -528,6 +539,12 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
         .on_action(cx.listener(|this, a: &actions::MarkRead, _, cx| {
             this.mark_inbox_read(a.room, cx);
         }))
+        .on_action(cx.listener(|this, a: &actions::MarkReadAlone, _, cx| {
+            this.mark_inbox_read_as(a.room, true, cx);
+        }))
+        .on_action(cx.listener(|this, a: &actions::OpenAs, w, cx| {
+            this.open_inbox_row_as(a.account, w, cx);
+        }))
         .on_action(cx.listener(|this, _: &actions::MarkAllRead, w, cx| this.ask_mark_all(w, cx)))
         .on_action(cx.listener(|this, _: &actions::ConfirmMarkAll, _, cx| {
             this.confirm_mark_all(cx);
@@ -864,6 +881,16 @@ impl InboxUi {
         self.change(|notes| inbox::receipt_seen(notes, acct, room.0, receipt, at));
     }
 
+    /// The event of number `number`.
+    pub(super) fn shared_event(&self, number: u64) -> Option<SharedEvent> {
+        self.numbers.event(number)
+    }
+
+    /// The number of `event`, where it has one.
+    pub(super) fn known_number(&self, event: SharedEvent) -> Option<u64> {
+        self.numbers.of.get(&(event.room, event.id)).copied()
+    }
+
     /// The event of number `event` was deleted.
     fn deleted(&mut self, event: u64) {
         if !self.deleted.contains(&event) {
@@ -962,6 +989,12 @@ impl Workspace {
         if let (Some(acct), Some(model)) = (acct_ref(account), self.accounts.get_mut(account)) {
             model.heard.read(acct, room, receipt, at);
         }
+    }
+
+    /// Takes away the desktop's notification of an event that was deleted.
+    pub(super) fn dismiss_deleted(&mut self, event: SharedEvent, cx: &App) {
+        let of = self.notifier.of_messages(|shown| shown == event);
+        self.notifier.dismiss(&of, cx);
     }
 
     /// An event was deleted, for every account that heard it.
@@ -1792,6 +1825,17 @@ impl Workspace {
     /// `notifications::MarkRead`: marks the room of `named`, or of the
     /// selected row, read through its own account.
     pub(super) fn mark_inbox_read(&mut self, named: Option<u64>, cx: &mut Context<'_, Self>) {
+        self.mark_inbox_read_as(named, false, cx);
+    }
+
+    /// As [`Self::mark_inbox_read`]; with `alone`, for that account only
+    /// (`notifications::MarkReadAlone`, D1249).
+    pub(super) fn mark_inbox_read_as(
+        &mut self,
+        named: Option<u64>,
+        alone: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
         let chosen = match named {
             Some(key) => {
                 self.refresh_inbox();
@@ -1845,7 +1889,7 @@ impl Workspace {
             }
             // The filter may leave out what waits there.
             let receives = self.inbox.receives.contains(&place);
-            if receives && let Some(marking) = self.read_room(place, cx) {
+            if receives && let Some(marking) = self.read_room_as(place, alone, cx) {
                 marking.detach();
             }
         }
@@ -1856,10 +1900,24 @@ impl Workspace {
     /// done, or could not be; none where nothing was asked.
     pub(super) fn read_room(
         &mut self,
-        (account, room): Place,
+        place: Place,
         cx: &mut Context<'_, Self>,
     ) -> Option<Task<()>> {
-        let (_, mut answers) = self.send_marks(account, vec![room], None, None, cx)?;
+        self.read_room_as(place, false, cx)
+    }
+
+    /// As [`Self::read_room`]; with `alone`, for that account only.
+    fn read_room_as(
+        &mut self,
+        (account, room): Place,
+        alone: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Task<()>> {
+        let how = Marks {
+            alone,
+            ..Marks::default()
+        };
+        let (_, mut answers) = self.send_marks(account, vec![room], how, cx)?;
         Some(cx.spawn(async move |this, cx| {
             let mut read = false;
             while let Some(marked) = answers.recv().await {
@@ -1883,14 +1941,11 @@ impl Workspace {
 
     /// Asks one account for the receipts of rooms of its own: those it was
     /// asked for, and where their answers come. None where nothing was asked.
-    /// With `turn` the account sends nothing until it is told, and `stop`
-    /// pauses or ends it ([`MarkRead`]).
     pub(super) fn send_marks(
         &mut self,
         account: usize,
         rooms: Vec<RoomKey>,
-        turn: Option<oneshot::Receiver<()>>,
-        stop: Option<Stop>,
+        Marks { turn, stop, alone }: Marks,
         cx: &mut Context<'_, Self>,
     ) -> Option<(Vec<RoomKey>, mpsc::UnboundedReceiver<Marked>)> {
         // A room the account is out of takes no receipt.
@@ -1917,6 +1972,7 @@ impl Workspace {
                 .collect(),
             turn,
             stop,
+            alone,
             done,
         };
         if model.handle.command(Command::MarkRead(command)).is_err() {

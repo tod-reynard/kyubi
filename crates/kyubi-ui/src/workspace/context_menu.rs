@@ -1646,7 +1646,8 @@ impl Workspace {
     /// The entries of a row of the inbox.
     fn inbox_items(&self, items: &mut Items, row: &Select) {
         use crate::notify::actions::{
-            CheckRooms, MarkRead, SplitArg, SplitSelected, ToggleBans, WriteSelected,
+            CheckRooms, MarkRead, MarkReadAlone, OpenAs, SplitArg, SplitSelected, ToggleBans,
+            WriteSelected,
         };
         let Some(line) = self
             .inbox_place(row)
@@ -1679,6 +1680,14 @@ impl Workspace {
         let split = |direction| SplitSelected { direction };
         items.on_chosen("open_right", "Open to the right", split(SplitArg::Right));
         items.on_chosen("open_below", "Open below", split(SplitArg::Down));
+        let others = self.others_of(line);
+        for (other, _) in &others {
+            if let Some(model) = self.accounts.get(*other) {
+                let number = u64::try_from(other + 1).ok();
+                let label = format!("Open as {}", model.label);
+                items.on_chosen("open_as", label, OpenAs { account: number });
+            }
+        }
         if self.inbox_marks(line) {
             items.line();
             let label = match line {
@@ -1686,6 +1695,10 @@ impl Workspace {
                 _ => "Mark the room read",
             };
             items.on_chosen("mark_read", label, MarkRead::default());
+            if self.reads_alone(line) {
+                let label = "Mark read for this account only";
+                items.on_chosen("mark_read_alone", label, MarkReadAlone::default());
+            }
         }
         items.line();
         if line.is_invitation() {

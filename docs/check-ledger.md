@@ -12022,6 +12022,24 @@ Backfilled on 2026-12-19 (issue 2).
   give the receipt that the homeserver would send.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, four tests held what the inbox was before, slip
+
+- **Check**: view and integration tests of `kyubi-ui` and
+  `kyubi-matrix`, in the thread's own runs.
+- **Change under test**: steps 2 to 5 of the plan for the inbox (D1244,
+  D1247 to D1249).
+- **What failed**: `marking_messages_read_leaves_them` and
+  `everybody_who_asks_is_listed_once` counted and stepped over the tabs
+  of before; `what_can_be_gone_to_is_offered_by_name` looked for the
+  first tab's old title; `a_look_ends_once_the_user_reads_the_room`
+  expected no failed request, and there was one.
+- **Cause**: the first three were not changed with the behaviour. The
+  fourth was right: a look that had nothing left to ask for was told as
+  failed to whoever waited for it.
+- **Bug**: none; none of it reached `master`.
+- **Follow-up**: this entry's commit mends the tests and the answer.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-01, `a_cold_store_answers_once_its_room_list_is_complete`, wrong check
 
 - **Check**: integration test of `kyubi-matrix`, in a cloud thread's own

@@ -854,6 +854,31 @@ expression: s
         "safe": false
       }
     },
+    "notifications.invites": {
+      "description": "Whose invitations to a room show a desktop notification: those of\nall people, of known people, with whom the account has a direct\nchat, or of none. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+      "type": "string",
+      "enum": [
+        "all",
+        "known",
+        "none"
+      ],
+      "enumDescriptions": [
+        "Everybody's.",
+        "Those of people you have a direct chat with, in the account they\ninvite.",
+        "Nobody's."
+      ],
+      "markdownEnumDescriptions": [
+        "Everybody's.",
+        "Those of people you have a direct chat with, in the account they\ninvite.",
+        "Nobody's."
+      ],
+      "title": "Which invitations notify",
+      "markdownDescription": "Whose invitations to a room show a desktop notification: those of\n`all` people, of `known` people, with whom the account has a direct\nchat, or of `none`. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+      "default": "known",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "notifications.level": {
       "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages. mute for an account silences its direct\nmessages too.",
       "type": "string",
@@ -1020,6 +1045,16 @@ expression: s
       "description": "Days that are quiet from midnight to midnight, such as a weekend.",
       "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
       "default": [],
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.requests": {
+      "type": "boolean",
+      "title": "Notify of requests to join",
+      "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+      "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+      "default": true,
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -2815,6 +2850,31 @@ expression: s
             "safe": false
           }
         },
+        "invites": {
+          "description": "Whose invitations to a room show a desktop notification: those of\nall people, of known people, with whom the account has a direct\nchat, or of none. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+          "type": "string",
+          "enum": [
+            "all",
+            "known",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Everybody's.",
+            "Those of people you have a direct chat with, in the account they\ninvite.",
+            "Nobody's."
+          ],
+          "markdownEnumDescriptions": [
+            "Everybody's.",
+            "Those of people you have a direct chat with, in the account they\ninvite.",
+            "Nobody's."
+          ],
+          "title": "Which invitations notify",
+          "markdownDescription": "Whose invitations to a room show a desktop notification: those of\n`all` people, of `known` people, with whom the account has a direct\nchat, or of `none`. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+          "default": "known",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "level": {
           "description": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; quiet is mentions without the dot\nfor other unread messages. mute for an account silences its direct\nmessages too.",
           "type": "string",
@@ -2981,6 +3041,16 @@ expression: s
           "description": "Days that are quiet from midnight to midnight, such as a weekend.",
           "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
           "default": [],
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "requests": {
+          "type": "boolean",
+          "title": "Notify of requests to join",
+          "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -4828,6 +4898,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "notifications.requests": {
+          "type": "boolean",
+          "title": "Notify of requests to join",
+          "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "notifications.room_mentions": {
           "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
           "type": "string",
@@ -6225,6 +6305,16 @@ expression: s
               "description": "Days that are quiet from midnight to midnight, such as a weekend.",
               "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
               "default": [],
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -7911,6 +8001,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "notifications.requests": {
+          "type": "boolean",
+          "title": "Notify of requests to join",
+          "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "notifications.room_mentions": {
           "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
           "type": "string",
@@ -9307,6 +9407,16 @@ expression: s
               "description": "Days that are quiet from midnight to midnight, such as a weekend.",
               "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
               "default": [],
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -11005,6 +11115,16 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "notifications.requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "notifications.room_mentions": {
               "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
               "type": "string",
@@ -12401,6 +12521,16 @@ expression: s
                   "description": "Days that are quiet from midnight to midnight, such as a weekend.",
                   "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
                   "default": [],
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "requests": {
+                  "type": "boolean",
+                  "title": "Notify of requests to join",
+                  "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "default": true,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"
@@ -14147,6 +14277,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "notifications.requests": {
+          "type": "boolean",
+          "title": "Notify of requests to join",
+          "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "notifications.room_mentions": {
           "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
           "type": "string",
@@ -15609,6 +15749,16 @@ expression: s
               "description": "Days that are quiet from midnight to midnight, such as a weekend.",
               "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
               "default": [],
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -17307,6 +17457,16 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "notifications.requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "notifications.room_mentions": {
               "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
               "type": "string",
@@ -18703,6 +18863,16 @@ expression: s
                   "description": "Days that are quiet from midnight to midnight, such as a weekend.",
                   "markdownDescription": "Days that are quiet from midnight to midnight, such as a weekend.",
                   "default": [],
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "requests": {
+                  "type": "boolean",
+                  "title": "Notify of requests to join",
+                  "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "default": true,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"

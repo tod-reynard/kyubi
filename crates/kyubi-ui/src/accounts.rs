@@ -1199,6 +1199,7 @@ impl AccountModel {
             // was read, deleted or active to its inbox (`workspace/inbox.rs`).
             | AccountEvent::Notification(_)
             | AccountEvent::ReadUpTo { .. }
+            | AccountEvent::ReadThere(_)
             | AccountEvent::Deleted(_)
             | AccountEvent::Activity(_)
             // And what waited there before the start.
@@ -1211,6 +1212,7 @@ impl AccountModel {
             // And its removals from rooms (`workspace/put_out.rs`).
             | AccountEvent::PutOut(_)
             | AccountEvent::PutOutNotifies(_)
+            | AccountEvent::Invited(_)
             // And its deleted messages (`workspace/own_deleted.rs`).
             | AccountEvent::DeletedByOthers(_)
             | AccountEvent::ServiceStatus { .. } => {}

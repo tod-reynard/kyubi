@@ -2790,8 +2790,7 @@ fn same_row(a: Row, b: Row) -> (same: bool)
             && account.same(other),
         (Row::Request { room, user }, Row::Request { room: of, user: who }) => user == who && room
             == of,
-        (Row::Bans, Row::Bans) => true,
-        (Row::Unchecked, Row::Unchecked) => true,
+        (Row::Bans, Row::Bans) | (Row::Unchecked, Row::Unchecked) => true,
         _ => false,
     }
 }

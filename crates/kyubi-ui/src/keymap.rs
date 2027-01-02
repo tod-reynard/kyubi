@@ -2316,6 +2316,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 IN,
             ),
             bare("shift-r", inbox::MarkRead::default(), IN),
+            bare("m", inbox::MarkReadAlone::default(), IN),
+            bare("w", inbox::OpenAs::default(), IN),
             bare("shift-a", inbox::MarkAllRead, IN),
             bare("]", inbox::NextTab, IN),
             bare("[", inbox::PrevTab, IN),

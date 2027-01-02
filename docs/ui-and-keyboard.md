@@ -2241,7 +2241,9 @@ it there and puts it away again.
   account. Where several accounts are live, the row says in bold which
   one is invited. If the list has moved under the selection since it was
   drawn, the answer is refused. Invitations of a muted account, and to a
-  muted room, are listed and not counted.
+  muted room, are listed and not counted. One from somebody the account
+  has a direct chat with brings a desktop notification, which opens this
+  tab; `notifications.invites` chooses everybody or nobody (D1248).
 - **A request to join** is a row on the Requests tab (D742, D1080), for
   each person who asks to join a room that an account of the profile may
   let them into, turn them down from or ban them from. It shows their
@@ -2257,6 +2259,8 @@ it there and puts it away again.
   `u` shows their profile, and `p`, `v` and `s` show the room. A room
   that several accounts are in stands once, under the account that may
   do the most there. Those of a muted room are listed and counted.
+  `notifications.requests` turns their desktop notifications off
+  (D1248).
 - **The Removals tab** (D1247) has what others did to the user: the next
   three. Its head has "Show read" and "Mark all read", which asks
   nothing first, since nothing is sent.
@@ -3758,7 +3762,9 @@ The inbox ([The inbox](#the-inbox), D430), beside the keys of
 | `i` | the same, and go to the room's composer, as a click does (`notifications::WriteSelected`, D205) |
 | `p` | show the row's room as a preview and stay here (`notifications::PreviewSelected`) |
 | `v` / `s` | open it in a split to the right or below (`notifications::SplitSelected {direction}`) |
+| `w` | open the row's message in another account that has it, by default the first (`notifications::OpenAs {account}`, D1249) |
 | `shift-r` | mark the row's room read, through its own account (`notifications::MarkRead`, D431) |
+| `m` | mark the row's room read for its account only, where others have its messages too (`notifications::MarkReadAlone {room}`, D1249) |
 | `shift-a` | mark every unread room the filter shows as read, after a question (`notifications::MarkAllRead`, D431) |
 | `e` | list all messages of the row's room, or the newest five again (`notifications::ShowMore`) |
 | `b` | show or hide the bans from rooms one was never in (`notifications::ToggleBans`, D439) |

@@ -268,7 +268,7 @@ impl gpui::Global for TestClock {}
     not(test),
     expect(unused_variables, reason = "a test's clock is in it")
 )]
-fn now(cx: &App) -> u64 {
+pub(super) fn now(cx: &App) -> u64 {
     #[cfg(test)]
     if let Some(clock) = cx.try_global::<TestClock>() {
         let passed = cx

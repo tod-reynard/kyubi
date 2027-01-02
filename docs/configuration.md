@@ -1393,6 +1393,9 @@ security-ordered, with the safe end first.
 | `notifications.show_account` | **`true`**, `false` | account | replace | |
 | `notifications.from_own_accounts` | **`false`**, `true` | room | replace | |
 | `notifications.when_on_screen` | **`false`**, `true` | account | replace | [D508](architecture.md#decision-records): whether a message that is on screen already notifies all the same |
+| `notifications.read_together` | `off`, **`local`**, `private` | profile | replace | [D1249](architecture.md#decision-records): what reading a message in one account does in the profile's other accounts that have it too. `local` counts it as read there on this computer and tells nobody. `private` also tells their homeservers, by a private receipt some seconds later, which shows them when you read and can tie two accounts on one homeserver together |
+| `notifications.invites` | `all`, **`known`**, `none` | account | replace | [D1248](architecture.md#decision-records): whose invitations to a room show a desktop notification; `known` are people the account has a direct chat with. The inbox lists every one |
+| `notifications.requests` | **`true`**, `false` | room | replace | [D1248](architecture.md#decision-records): whether somebody who asks to join a room notifies ([D742](architecture.md#decision-records)). The inbox lists every request |
 | `notifications.quiet_hours` | **`false`**, `true` | room | replace | [D341](architecture.md#decision-records): no desktop notification during the quiet hours that the four settings below give |
 | `notifications.quiet_from` | time of day, default `22:00` | room | replace | when a quiet span begins, by this machine's local time |
 | `notifications.quiet_to` | time of day, default `08:00` | room | replace | when it ends; not after `quiet_from`, it ends the next day; equal to it, there is no span |

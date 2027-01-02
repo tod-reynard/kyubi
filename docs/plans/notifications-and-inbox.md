@@ -7,10 +7,11 @@ level has a number everywhere and is in the inbox; anything else unread
 has a dot and is not. This plan is what is left. Each step lands by
 itself, in this order.
 
-*Taken up on 2027-01-01.* Step 1 is built
-([D1240 to D1243](../architecture.md#decision-records)); what each
-section below says of the code is as it was before. The questions at the
-end have their answers.
+*Built on 2027-01-01 and 2027-01-02*, as
+[D1240 to D1249](../architecture.md#decision-records) say. What each
+section below says of the code is as it was before, and where a record
+differs from this plan, the record holds. The questions at the end have
+their answers.
 
 Facts about the code were read in the sources that day. Nothing here was
 tried in the running app.

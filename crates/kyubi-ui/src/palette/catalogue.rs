@@ -453,6 +453,18 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         INBOX,
         IN_INBOX,
+        "notifications::MarkReadAlone",
+        "Mark the selected room read for its account only",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::OpenAs",
+        "Open the selected message in another account",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
         "notifications::MarkAllRead",
         "Mark every room the inbox shows read",
     ),

@@ -230,9 +230,12 @@ pub fn unchecked(rooms: &[InboxRoom], filter: Filter) -> (places: Vec<usize>)
         };
         let stops = !room.invited && !room.silenced && room.further;
         let ghost before = places@;
-        if stops && wanted && room.missing == 0 && !room.muted {
+        let named = stops && wanted && room.missing == 0 && !room.muted;
+        if named {
             places.push(at);
-            proof {
+        }
+        proof {
+            if named {
                 assert(places@[before.len() as int] == at);
                 assert forall|r: int| 0 <= r < at implies #[trigger] places@.contains(r as usize)
                     == before.contains(r as usize) by {

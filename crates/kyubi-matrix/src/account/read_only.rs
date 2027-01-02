@@ -263,6 +263,7 @@ fn asks(command: &Command) -> Asks<'_> {
         )
         | Command::Receipts(_)
         | Command::MarkRead(_)
+        | Command::ReadElsewhere(_)
         // Reads older events and sends nothing.
         | Command::LookFurther(_)
         | Command::Reach(_)

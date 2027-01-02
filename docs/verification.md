@@ -311,7 +311,7 @@ attempt, successful or not, is recorded in
 | 120 | The operating system in `when` | `kyubi-core::keys` | KW-1 to KW-6 | What is left of a key binding's condition once the system is known holds at every depth of every stack exactly where GPUI's matcher finds the condition to hold, and has no term about the system; an entry is bound without a condition, or not at all, exactly when the system alone decides it; a side of `>` that some system alone makes hold refuses the entry on every system alike; a single `=` is read as `==` and nothing else of the text changes ([D531](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 124 | Text files | `kyubi-core::text_file` | TF-1 to TF-21 | A file claims to be text, or Markdown, by the extension of its name or by one of five whole names, and only where the name says nothing by its declared type; one that does not, or whose bytes were read and are no text, is never fetched to be shown. Its preview is fetched unasked only when its size is known and at most 256 KiB, and the viewer fetches at most 4 MiB; a body over the limit of its purpose is refused and not fetched again for it. The byte order mark names the encoding, and a NUL makes the characters no text. Controls, characters that turn the direction of the text and those that cannot be seen are named and not drawn, ZWNJ, ZWJ and the variation selectors wherever they do not stand one at a time after a character they can belong to ([Q861](open-questions.md#for-the-user)). The rows of a window hold every character but the line ends exactly once and in order, fit its width but for a space at their end or hold one character, break after the last space, and know their line; the card has the first ten lines. A Markdown file over a bound of size, depth or raw HTML is not rendered, and a long line and what follows the first MiB is not highlighted. The limits are proposed ([Q860](open-questions.md#for-the-user); [D570](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 119 | Reading a room | `kyubi-core::reading`, `kyubi-core::kept_read` | RR-1 to RR-16 | A room opens at the first message of somebody else after the account's receipt, under a line that stays there; a receipt that is not loaded is looked for through at most ten pages, one at a time, until the reader acts, and meanwhile nothing counts as seen and the panel does not count as showing its newest message; a receipt read again starts the reader over where something new is after it and it stands on another event, or draws a line for a reader who has none, so a button that went away stays away; one ahead of the loaded messages changes nothing until it arrives; where the mark's row has gone, all that is loaded counts as new; a mention counts until it was on screen, however it came there, and the next one is the first below the view, else the first of all; a jump up, and no other, is gone back to the message it was made from, up to 32 of them; a message sent leaves the view where it is exactly while something new below it was not on screen ([D520, D521](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-23, and amended after its independent test (B527), audited and proved again that day. Of what the account read without a receipt and what it is known to have read by other means, the later one counts, and what is after it is counted, or all that is held where the event read is not (RR-14 to RR-16, [D522](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-23 |
+| 119 | Reading a room | `kyubi-core::reading`, `kyubi-core::kept_read`, `kyubi-core::read_together` | RR-1 to RR-20 | A room opens at the first message of somebody else after the account's receipt, under a line that stays there; a receipt that is not loaded is looked for through at most ten pages, one at a time, until the reader acts, and meanwhile nothing counts as seen and the panel does not count as showing its newest message; a receipt read again starts the reader over where something new is after it and it stands on another event, or draws a line for a reader who has none, so a button that went away stays away; one ahead of the loaded messages changes nothing until it arrives; where the mark's row has gone, all that is loaded counts as new; a mention counts until it was on screen, however it came there, and the next one is the first below the view, else the first of all; a jump up, and no other, is gone back to the message it was made from, up to 32 of them; a message sent leaves the view where it is exactly while something new below it was not on screen ([D520, D521](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-23, and amended after its independent test (B527), audited and proved again that day. Of what the account read without a receipt and what it is known to have read by other means, the later one counts, and what is after it is counted, or all that is held where the event read is not (RR-14 to RR-16, [D522](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-23; RR-17 to RR-20 added on 2027-01-01 for [D1249](architecture.md#decision-records): how far an account counts as read since another one of the profile read, and when its homeserver is told, specified with their proofs, verified, not audited |
 | 121 | Editing an account | `kyubi-core::account_edit` | AE-1 to AE-13 | An account is restarted only for a change of its connection or, under a Tor policy, for new circuits, and starts again only with the policy the registry was read to hold, if that hides the address or was asked for and written: one that asked for Tor never starts under `direct` or `proxy`; the device it runs on is never signed out with others, also where the list names it twice, and nothing is where that device is not known; nothing is sent to the server before the user agreed, for a deactivation by typing its word; one request is out at a time, a cancel counts only while none is, and a deed ends as done only on the server's word, as unknown where no clear answer came; an account with an OAuth session has no such deed ([D540 to D544](architecture.md#decision-records)); specified 2026-12-23, amended after the audit and proved the same day |
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
 | 126 | The privacy audit | `kyubi-core::privacy_audit` | PD-1 to PD-20 | The privacy dashboard lists everything D590's table calls a finding, nothing else and nothing twice, by section and the more serious first; what accounts of one profile have in common is Info, and more only where another profile has it; what is not known is never a finding, and what the shell left out counts as the worse case; restoring a default leaves the setting at the default or safer unless the command line, a policy, a session toggle or, for a setting no profile may hold, the application's file holds it, which the answer says, and changes no file of another profile; a dismissal covers a finding until another account, one of another profile included, another address, name or homeserver, a greater number, a higher severity or a new reason joins it, and the window bar counts the High findings that no dismissal covers; specified, audited and proved 2026-12-23; PD-15 and PD-16, how the homeserver's list of an account's devices follows the account's own store, specified, audited and proved 2026-12-23; PD-17 to PD-19, that a homeserver saw an account from the home network and when the dismissal of that is over, specified 2026-12-25 and proved 2026-12-26; PD-20, that kyubi has no passphrase of its own, specified, audited and proved 2026-12-26 |
@@ -380,6 +380,7 @@ attempt, successful or not, is recorded in
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
 | 201 | What the system says of looks | `kyubi-core::system_looks` | OW-1 to OW-9 | A setting that follows the system holds exactly where the system says yes, and one that is on or off decides alone; less transparency that was asked for in Kyubi is not got round by an effect of the user's own, and nor by a picture, and refused it is as if the system allowed it; the zoom times the system's text size stays from 50 to 300 percent; the first font of a list that is installed is taken; of a theme's `[platform.*]` tables exactly those for this desktop count, the narrower one first; a colour of the system's is taken as it is, only where there is one, the setting allows it and it fits high contrast, and else the theme's fallback; and a mix lies between its two colours ([D1220, D1221](architecture.md#decision-records)); specified and proved 2027-01-01 |
 | 205 | A room's number | `kyubi-core::inbox::number` | HN-1 to HN-4 | What an account has heard in a room and not read is counted once each, outside of threads and in them, as a mention, another loud message or an ordinary one; a room's number is what its account counts at the level, never less than what was heard there, with the replies in threads and the messages that only a rule of the user's own names on top; so a room with an unread message in the inbox has a number, and a muted one has none; and one message more or less heard changes it by one at most, the right way ([D1240](architecture.md#decision-records)); specified and proved 2027-01-01, not audited |
+| 206 | Notifications of invitations | `kyubi-core::invite_notice` | IN-1 to IN-3 | An invitation notifies only where the user wants this person's and nothing keeps messages silent; it names who and where only as far as messages do; and several within a minute of each other make one notification that is posted twice at most ([D1248](architecture.md#decision-records)); specified and proved 2027-01-01, not audited |
 | 217 | Device trust | `kyubi-core::device_trust` | DV-1 to DV-8 | The mark of a device says who vouches for it, whatever it is sent: blocked, not signed, owner changed, own identity not verified, signed or verified, the first that holds; only the last two are green, and no trust set by hand but a block counts; this device is verified only when the account's identity signed it and it has verified that identity ([D1300](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 219 | How far the wheel scrolls | `kyubi-core::wheel` | WD-1 to WD-7 | A line is 100/3 pixels times the zoom times the speed, to a 1024th of a pixel, as far up as down; the parts of a glide scroll never more than the whole, and less by at most a unit for each; a turn of a million lines or more is pages, three quarters of the view for each notch, whatever the zoom and the speed, never longer and less than a pixel shorter ([D1310](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 220 | Where a zoom is saved | `kyubi-core::appearance` | ZW-1 to ZW-6 | A step leads to the next level, which is written into the file of the profile that sets the zoom, and else into the application's; a reset takes the profile's zoom away wherever a profile sets it, and else writes 100 for the application; nothing is written exactly at an end and for a reset that has nothing to do; resets in a row end at 100 ([D1311](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
@@ -39890,6 +39891,44 @@ the newest event back and takes lengths of filtered lists.
     receipt stands before the kept event, the numbers it stored may be
     too high. With no event held the numbers are 0.
 
+**What another account has read** (RR-17 to RR-20,
+`kyubi-core::read_together`, for
+[D1249](architecture.md#decision-records)). Two accounts of a profile
+are in one room, and one of them has read it up to some event.
+
+*What the shell gives.* `events`: those of the other account's own
+events that follow what it has read, in its own order. `read` of each:
+whether an account of the profile holds it and has read it, and neither
+ignores who sent it nor lacks its key. `counts`: whether matrix-sdk
+counts it as an unread message, and it is of the part that a receipt is
+for. `together`: the account's `notifications.read_together`. `sends`:
+whether a receipt of its own would leave (SA-9, WA-2).
+
+- RR-17. No event counts as read that the user would miss: each of them
+  that counts was read in another account, and so was the last
+  (`caught_up`).
+- RR-18. As many as RR-17 allows, and 0 where nothing is new. So what an
+  account has read never goes back.
+- RR-19. Nothing happens under `off`. Otherwise the messages count as
+  read on this computer (`follows`).
+- RR-20. A receipt leaves only under `private`, and never for an account
+  that sends none by itself.
+
+*Second statements.* RR-17 and RR-18: `lemma_in_values`, three lists
+with what may and may not count, and the two literal clauses of
+`caught_up`. RR-19 and RR-20: the signature of `follows`, whose clauses
+are the rule.
+
+*Readings chosen.* An event that does not count, such as a reaction, is
+passed where a read one follows, and is not named by itself: an account
+never says that it read what no other has.
+
+*Second check:* `kyubi-matrix`'s `tests/read_together.rs`, where random
+accounts hold random messages and are held against a plain model.
+
+*Not proved:* that the shell hands over what it says, and that it stores
+the place. The tests go through both.
+
 **Not proved.** That the shell does what the list above asks of it, and
 so that a search ends when the reader scrolls, selects or sends, and
 that the receipt waits meanwhile (SA-2 is told `at_tail`); that a row
@@ -57758,6 +57797,48 @@ Both functions are total: neither has a precondition or panics.
 the inbox's get the same events. The shell's property test checks it.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 206. Notifications of invitations
+
+`kyubi-core::invite_notice`, for
+[D1248](architecture.md#decision-records). Anybody can send an
+invitation, and whoever does chooses every name it shows.
+
+**What the shell gives.** `known`: whether the account is joined to a
+room that it marks as a direct chat with who invites. `own`: whether
+another account of the profile invites, and
+`notifications.from_own_accounts` is off. `muted`: the account's or the
+room's level, or a mute for a while. `row`: what the function answered
+last for this account since the window opened. `now`: this computer's
+clock.
+
+- IN-1. Whether anything is posted. Nothing is where notifications are
+  off, where `notifications.invites` leaves this person out, for an own
+  account, in a mute, in the quiet hours and under "Do not disturb".
+  Such an invitation is in no row, so the next one that notifies is
+  posted by itself. Everything else is posted, but for IN-3.
+- IN-2. What it names. Who invites exactly where the content level is
+  not `generic`, and the room exactly where it names who and
+  `notifications.show_room` is on. That several came names nobody.
+- IN-3. A row. An invitation that comes less than a minute after the
+  last is in a row with it, also where the clock was set back. The
+  second of a row replaces the notification by one that says that
+  several came, and those after it post nothing.
+
+*Second statements.*
+
+- IN-1 and IN-2: the literal clauses of `invite_notice`, which name each
+  field.
+- IN-3: the literal clauses, with the minute in numbers; and the lemmas
+  of the module, on a whole row and in values.
+
+**Readings chosen.** A stranger's invitation does not end a row, and
+does not lengthen one. A row has no longest time: where invitations keep
+coming within a minute of each other, nothing more is posted until they
+stop.
+
+*Second check.* The view tests of `view_tests/invited.rs`, whose
+expected values come from D1248.
 
 ### 217. Device trust
 

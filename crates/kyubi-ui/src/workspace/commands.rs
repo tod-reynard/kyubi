@@ -354,6 +354,14 @@ impl Workspace {
             &["notifications::MarkRead"],
         );
         needs(
+            line.is_some_and(|line| self.inbox_marks(line) && self.reads_alone(line)),
+            &["notifications::MarkReadAlone"],
+        );
+        needs(
+            line.is_some_and(|line| !self.others_of(line).is_empty()),
+            &["notifications::OpenAs"],
+        );
+        needs(
             line.is_some_and(|line| self.inbox_has_more(line)),
             &["notifications::ShowMore"],
         );

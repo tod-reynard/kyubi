@@ -1403,6 +1403,7 @@ pub(crate) mod facts {
                             rooms: vec![read],
                             turn: None,
                             stop: None,
+                            alone: false,
                             done,
                         })
                         .await;

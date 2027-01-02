@@ -210,6 +210,7 @@ impl Workspace {
             .is_none_or(|model| level_of(model, room) == Level::Mute);
         let quiet = told.notices.is_none_or(|notices| {
             !notices.settings.enabled
+                || !notices.wanted
                 || muted
                 || do_not_disturb(cx)
                 || quiet_reason(&self.quiet_facts(account, room, notices.hours, cx)).is_some()

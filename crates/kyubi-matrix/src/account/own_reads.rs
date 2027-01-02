@@ -391,7 +391,7 @@ pub(super) async fn room_counts(room: &Room) -> UnreadCounts {
 /// The events the cache holds of `thread`, oldest first: of the whole room,
 /// its threads included, where it is no single one. `None` where the cache
 /// cannot be read.
-async fn held(room: &Room, thread: &ReceiptThread) -> Option<Vec<TimelineEvent>> {
+pub(super) async fn held(room: &Room, thread: &ReceiptThread) -> Option<Vec<TimelineEvent>> {
     let client = room.client();
     let caches = client.event_cache()?;
     if let ReceiptThread::Thread(root) = thread {

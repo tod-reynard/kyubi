@@ -1016,7 +1016,12 @@ impl Workspace {
                 label.push_str(words);
             }
         }
-        let label = format!("{label}, in {room}, {}", model.label);
+        let mut label = format!("{label}, in {room}, {}", model.label);
+        let also = self.also_in_faces(p, at.0, event);
+        if let Some((words, _)) = &also {
+            label.push_str(", ");
+            label.push_str(words);
+        }
         let ink = if read { t.text_muted } else { t.text };
         let edge = account_edge(t.highlight_badge, 2.5, RoundEdge::ROW, || {
             format!("inbox-{p}-mention-{event}")
@@ -1070,6 +1075,7 @@ impl Workspace {
                 .child(crate::emoji::text(said.shown().to_owned()))
                 .into_any_element(),
         );
+        body.extend(also.map(|(_, faces)| faces));
         body.extend(labels::lately(time).map(|short| {
             let drawn = div()
                 .flex_none()

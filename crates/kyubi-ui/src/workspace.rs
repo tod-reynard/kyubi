@@ -185,6 +185,7 @@ mod inbox_requests;
 mod inbox_view;
 mod into_composer;
 mod invite_people;
+mod invited;
 mod invites;
 pub use inbox::{InboxRowSnap, InboxSnap};
 pub use invites::{FailedInviteSnap, InviteSnap};
@@ -317,6 +318,7 @@ mod own_deleted;
 mod put_out;
 mod read_only;
 mod read_rooms;
+mod read_together;
 mod reason_field;
 pub use reason_field::actions as reason_actions;
 mod receipts;
@@ -961,6 +963,8 @@ pub struct Workspace {
     /// Invitations, and rooms being joined or left (`membership.rs`).
     membership: membership::MembershipUi,
     put_out: put_out::PutOutUi,
+    /// What the accounts have read, for those that start later (D1249).
+    read_by_others: read_together::ReadByOthers,
     own_deleted: own_deleted::OwnDeletedUi,
     /// The question before people are removed, banned or given another
     /// role (`acting.rs`).
@@ -1318,6 +1322,7 @@ impl Workspace {
             invites: invites::InvitesUi::default(),
             membership: membership::MembershipUi::default(),
             put_out: put_out::PutOutUi::default(),
+            read_by_others: read_together::ReadByOthers::default(),
             own_deleted: own_deleted::OwnDeletedUi::default(),
             acting: acting::ActingUi::default(),
             deleting: deleting::DeletingUi::default(),
@@ -1988,6 +1993,7 @@ impl Workspace {
         // An open search of all accounts looks through this one too.
         self.searches_again(index, cx);
         self.network_map_account_added(index, cx);
+        self.catch_up_with_others(index);
         index
     }
 
@@ -7433,10 +7439,16 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::ReadUpTo { room, part, at } => {
                 this.read_up_to(index, room, part, at);
+                this.dismiss_read(cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::ReadThere(there) => {
+                this.read_there(index, there);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Deleted(event) => {
                 this.note_deleted(event);
+                this.dismiss_deleted(event, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Arrived(times) => {
@@ -7449,6 +7461,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::PutOut(list) => {
                 this.put_out_told(index, list, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Invited(invitation) => {
+                this.invited(index, &invitation, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::PutOutNotifies(facts) => {

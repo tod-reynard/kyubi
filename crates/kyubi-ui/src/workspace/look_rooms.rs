@@ -51,6 +51,16 @@ pub(super) fn unchecked_words(count: usize, checking: bool) -> String {
     )
 }
 
+/// How the look through one room ended.
+#[derive(Clone, Copy)]
+enum Ended {
+    Looked(LookEnd),
+    /// The account stopped before.
+    Gone,
+    /// It was not asked for, or nobody waits for it any more.
+    NotAsked,
+}
+
 /// One account's part of the rooms.
 struct Share {
     account: usize,
@@ -179,17 +189,17 @@ impl Workspace {
                         // be connected, and sees that nobody listens.
                         tokio::select! {
                             biased;
-                            end = end => Some(end.ok()),
-                            () = stop.ended() => None,
+                            end = end => end.map_or(Ended::Gone, Ended::Looked),
+                            () = stop.ended() => Ended::NotAsked,
                         }
                     } else {
-                        None
+                        Ended::NotAsked
                     };
                     let _told = this.update(cx, |ws, cx| ws.look_ended(task, step, at, end, cx));
-                    if let Some(Some(LookEnd {
+                    if let Ended::Looked(LookEnd {
                         further,
                         failed: false,
-                    })) = end
+                    }) = end
                     {
                         ends.done += 1;
                         ends.further += usize::from(further);
@@ -207,30 +217,28 @@ impl Workspace {
         .detach();
     }
 
-    /// What became of the room at `step` of task `task`: how its look ended,
-    /// `Some(None)` where the account stopped before, and `None` where it was
-    /// not asked for.
+    /// What became of the room at `step` of task `task`.
     fn look_ended(
         &mut self,
         task: u64,
         step: usize,
         at: Place,
-        end: Option<Option<LookEnd>>,
+        end: Ended,
         cx: &mut Context<'_, Self>,
     ) {
         let (item, why) = match end {
-            None => {
+            Ended::NotAsked => {
                 self.look_given_up(at);
                 (Item::NotSent, None)
             }
-            Some(None) => {
+            Ended::Gone => {
                 self.look_given_up(at);
                 (Item::Failed, Some("The account has stopped"))
             }
-            Some(Some(LookEnd { failed: true, .. })) => {
+            Ended::Looked(LookEnd { failed: true, .. }) => {
                 (Item::Failed, Some("Its older messages could not be loaded"))
             }
-            Some(Some(LookEnd { failed: false, .. })) => (Item::Done, None),
+            Ended::Looked(LookEnd { failed: false, .. }) => (Item::Done, None),
         };
         self.task_heard(task, step, item, why.map(ToOwned::to_owned), cx);
         self.inbox_acted(cx);
@@ -246,17 +254,15 @@ impl Workspace {
             )));
             return;
         }
-        let mut said = if ends.done == all {
+        let said = if ends.done == all {
             format!("Looked further back in {rooms}")
         } else {
             format!("Looked further back in {} of {rooms}", ends.done)
         };
-        if ends.further > 0 {
-            said.push_str(&format!(
-                ". In {} unread messages may be older still",
-                ends.further
-            ));
-        }
+        let said = match ends.further {
+            0 => said,
+            more => format!("{said}. In {more} unread messages may be older still"),
+        };
         self.notice = Some(said.into());
     }
 

@@ -174,6 +174,7 @@ impl World {
                 ],
                 turn,
                 stop: Some(stop),
+                alone: false,
                 done,
             })
             .await;
@@ -485,6 +486,7 @@ async fn a_reply_is_not_named_for_a_room_whose_threads_send_none() {
         rooms: vec![read],
         turn: None,
         stop: None,
+        alone: false,
         done,
     };
     world.reader.run(command).await;

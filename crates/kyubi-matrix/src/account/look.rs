@@ -496,12 +496,11 @@ impl Walk {
     /// does.
     fn wanted(&mut self, done: Option<oneshot::Sender<LookEnd>>) {
         self.look.budget = LOOK_FURTHER;
-        match done {
-            Some(done) => self.waiting.push(done),
-            None => {
-                self.stays = true;
-                self.budget = LOOK_FURTHER;
-            }
+        if let Some(done) = done {
+            self.waiting.push(done);
+        } else {
+            self.stays = true;
+            self.budget = LOOK_FURTHER;
         }
     }
 
@@ -1019,12 +1018,11 @@ impl Looks {
             return;
         };
         // A cancel lets the request under way finish, and asks nothing more.
-        let next = match walk.given_up() {
-            Some(next) => next,
-            None => {
-                walk.step(&self.watch, &self.late).await;
-                look_on(walk.look)
-            }
+        let next = if let Some(next) = walk.given_up() {
+            next
+        } else {
+            walk.step(&self.watch, &self.late).await;
+            look_on(walk.look)
         };
         if next == LookNext::Ask {
             self.queue.push_front(walk);

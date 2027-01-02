@@ -200,6 +200,29 @@ pub mod actions {
         pub room: Option<u64>,
     }
 
+    /// Mark a room of the inbox read for its own account only: the other
+    /// accounts that have its messages keep them unread, whatever
+    /// `notifications.read_together` says (D1249).
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct MarkReadAlone {
+        /// The room, by its interned (account, room) key; the selected
+        /// row's when absent.
+        #[serde(default)]
+        pub room: Option<u64>,
+    }
+
+    /// Open the message of the inbox's selected row in another account that
+    /// has it too (D1249).
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct OpenAs {
+        /// The account, by its number in the window, from 1; the first other
+        /// one that has the message when absent.
+        #[serde(default)]
+        pub account: Option<u64>,
+    }
+
     gpui::actions!(
         notifications,
         [
@@ -421,6 +444,14 @@ pub(crate) fn post(notification: gpui::SystemNotification, cx: &mut App) {
         deliveries.posted = deliveries.posted.saturating_add(1);
     } else {
         deliveries.withheld = deliveries.withheld.saturating_add(1);
+    }
+}
+
+/// Takes the notification of `tag` off the desktop, where the process
+/// delivers to the operating system. One that is gone already stays so.
+pub(crate) fn dismiss(tag: &str, cx: &App) {
+    if delivery(cx) == Delivery::System {
+        cx.dismiss_system_notification(tag).detach();
     }
 }
 
