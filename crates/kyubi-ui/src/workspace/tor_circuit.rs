@@ -37,7 +37,7 @@ use super::account_page::{actions, over_tor};
 use super::privacy_view::AddressChip;
 use super::{PanelKind, Workspace};
 use crate::settings::SettingsGlobal;
-use crate::theme::scaled;
+use crate::theme::{MARK, scaled};
 use crate::views::ViewKind;
 
 /// How often the page looks whether it is time to ask again, or an answer
@@ -664,7 +664,7 @@ impl Workspace {
                     .flex_none()
                     .size(scaled(8.))
                     .rounded_full()
-                    .border_1()
+                    .border(MARK)
                     .border_color(t.text_muted)
                     .when(end, |d| d.bg(t.text_muted)),
             )

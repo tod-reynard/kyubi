@@ -90,7 +90,7 @@ impl Session {
         )
     }
 
-    async fn give_to(&self, client: &Client) {
+    pub(crate) async fn give_to(&self, client: &Client) {
         let machine = client.olm_machine_for_testing().await;
         machine
             .as_ref()
@@ -227,7 +227,7 @@ pub(crate) fn name(session: &mut Session, id: &str, at: u64, name: &str) -> Valu
 }
 
 /// The deletion of the event `id`.
-fn deletion(id: &str) -> Value {
+pub(crate) fn deletion(id: &str) -> Value {
     json!({
         "type": "m.room.redaction",
         "event_id": format!("$gone{}", id.trim_start_matches('$')),

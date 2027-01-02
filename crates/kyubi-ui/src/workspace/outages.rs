@@ -25,7 +25,7 @@ use kyubi_matrix::storage::AcctId;
 
 use super::Workspace;
 use super::messages_at::MessagesAt;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled};
 
 /// How long an account is without its homeserver before its panels say so.
 pub(super) const AWAY_SHOWS: Duration = Duration::from_secs(4);
@@ -174,7 +174,7 @@ impl Workspace {
                 .px(scaled(11.))
                 .py(scaled(6.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(self.tokens.warning)
                 .text_size(scaled(12.))
                 .child(text)
