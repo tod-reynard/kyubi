@@ -96,7 +96,8 @@ How a sum is spelled (component 164) is `sums`'s. Long messages
 (component 135) are `long_message`'s. Deleting many messages (component
 176) is `sweep`'s. The account's own name and picture in one room
 (component 182) are `own_member`'s. The profile network map (component
-183) is `network_map`'s. The redacted source (component 188) is
+183) is `network_map`'s, and the numbers of its controls (component 215)
+are `map_controls`'s. The redacted source (component 188) is
 `source_copy`'s. One run at a time (component 211) is `reruns`'s. The
 message index (component 157) is `message_index`'s. Beyond the two
 crates, [D18](../architecture.md#decision-records) has agents also try
@@ -138,6 +139,8 @@ The settings of several rooms (component 175) are `several_rooms`'s.
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
+
+An account's line (component 229) is `task_line`'s.
 
 Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
 found (component 193) are `emoji_search`'s. Device trust (component 217)
@@ -342,6 +345,8 @@ From
   `CW-`. It decides what connects, so it is on the list of
   [high-stakes components](#specifications-that-catch-a-wrong-rule):
   CW-1, CW-3 to CW-5, CW-9 to CW-15, CW-17 and CW-18.
+- **`TR-`** is the prefix of the picture of an account's Tor circuit
+  (component 227, the module `tor_circuit`).
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`KW-`** is the prefix of the operating system in a key binding's
@@ -383,10 +388,13 @@ From
 - **`OM-`** is the prefix of the account's own name and picture in one
   room (component 182).
 - **`NM-`** is the prefix of the profile network map (component 183,
-  module `network_map`).
+  module `network_map`), and **`MC-`** of the numbers of its controls
+  (component 215).
 - **`RC-`** is the prefix of the redacted source (component 188).
 - **`VX-`** is the prefix of VPN exits (component 234, module
   `vpn_exits`).
+- **`TQ-`** is the prefix of an account's line (component 229, module
+  `task_line`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
   `reruns`).
 - **A new property** goes into its component's section of

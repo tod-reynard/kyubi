@@ -89481,6 +89481,486 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and how many entries have it and once for the entry that the seed
   names, and allocates nothing.
 
+### 2027-01-01, What the picture of a Tor circuit says, verified
+
+- **Component and properties**:
+  [227. What the picture of a Tor circuit says](verification.md#227-what-the-picture-of-a-tor-circuit-says),
+  a new component, TR-1 to TR-10, in a new module,
+  `kyubi-core::tor_circuit` (`stops`, `said`, `asks_now`), for
+  [D1350 and D1351](architecture.md#decision-records). Specified and
+  frozen with stub bodies, audited, amended and frozen again at
+  `7182d13d9`. TR-1 to TR-10 are proved since the same day against that
+  commit, with no clause, no specification function and no statement of
+  a lemma changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the page
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model. The audit (D89), the verus-auditor, another
+  subagent of that session. The amendment after it, `claude-opus-5-6`,
+  as the verus-specifier, at the same setting. The proof,
+  `claude-opus-5-6`, as the verus-prover, another subagent of that
+  session at the same setting. No switch of model, and no spec went back
+  to the specifier.
+
+- **Size**: eleven specification functions, one of them only for a
+  lemma, ten lemmas and three exec functions, all stubs. Before the
+  audit eight, six and three. The proof brought 82 lines of exec bodies,
+  by `git diff` and without the 9 lines of one loop's invariant and
+  measure, which are all the proof there is: no private specification
+  function, no lemma and no assertion.
+
+- **Effort**: one session, with Verus in its own container. The module
+  in the crate (`cargo verus focus`, `--verify-only-module`), before the
+  audit: 12 verified, 3 errors; as amended: 18 verified, 3 errors. The
+  errors are failed postconditions of the three stubs. Each stub fails
+  the clause on its specification function, and `said` and `asks_now` a
+  literal one too, so a function that never draws, never says anything
+  or never asks does not pass. All lemmas verify with empty bodies. Both
+  times the statements were tried against a throwaway implementation
+  outside the repository, with the standalone `verus`: 18 and then 24
+  verified, 0 errors. The throwaway text is not in the repository.
+
+  The proof: one session, in the same container. `said` and `asks_now`
+  verified as first written. The first two runs ended in a panic of
+  Verus, not in a failed obligation (see *Unsupported features met*).
+  Once `stops` was written without the cause, the module verified on its
+  first run. Taking out the eight lines of the loop's invariant one at a
+  time showed that one wasn't needed, and it is gone. Final:
+  `cargo verus focus`, `--verify-only-module tor_circuit`, 22 verified,
+  0 errors, which is the 21 of the frozen text and the loop; 4 min 45 s
+  nearly all spent on reading the crate. A crate root with this module
+  and the two enums it imports, with `--no-cheating`: 24 verified, 0
+  errors, 0.8 s in the solver and 4.4 million rlimit units. The whole
+  crate's gate (`--no-cheating`) was not run: a focused run excludes it.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: TR-1: the four literal refusals of `stops` and
+  `lemma_tr1_what_is_built_is_drawn`. TR-2: the four clauses of `stops`
+  marked so. TR-3: the clauses of `stops` on the first stop and the exit
+  and `lemma_tr3_pictures_in_values`. TR-4: the clauses on the meeting
+  relay and the homeserver and
+  `lemma_tr4_an_onion_service_takes_the_exit_away`. TR-5: the first two
+  literal clauses of `said`. TR-6: its third one,
+  `lemma_tr6_states_in_values` and
+  `lemma_tr8_whom_the_helper_is_asked_about`. TR-7: its last three,
+  `lemma_tr7_no_circuit_of_another_run` and
+  `lemma_tr7_a_new_circuit_in_values`. TR-8: the first two literal
+  clauses of `asks_now` and `lemma_tr8_whom_the_helper_is_asked_about`.
+  TR-9: the last three of `said` and `lemma_tr9_an_answer_grows_old`.
+  TR-10: the last three of `asks_now`, `lemma_tr10_questions_in_values`
+  and `lemma_tr10_an_old_answer_has_its_question_due`.
+
+- **Mutants** (planned, not run by the prover (D84); a misreading goes
+  into the body and the specification function together):
+  - TR-1. Misreadings: one relay is enough; three are needed; a bridge
+    may stand anywhere; `HOPS_MAX` is 7. Slip: nine hops pass.
+  - TR-2. Misreadings: a stop names its own place, not its hop's; the
+    stops go from the homeserver to this computer. Slip: no homeserver.
+  - TR-3. Misreading: a bridge is called the entry relay. Slip: the
+    relay before the last is the exit as well.
+  - TR-4. Misreading: the last relay before an onion service is the
+    exit. Slip: the homeserver is never an onion one.
+  - TR-5. Misreadings: `tor-external` is treated as `tor`; `proxy` as
+    `tor-external`.
+  - TR-6. Misreadings: `SignedOut`, `Unsupported` or `Offline` is not
+    connected; `WaitingForTor` is asked about; an unsettled account
+    shows its last answer. Slip: "and" for "or".
+  - TR-7. Misreadings: any answer counts, whatever its run; one about a
+    later run counts; an answer without a circuit is as none. Slip: one
+    circuit is none in use.
+  - TR-8. Misreadings: nothing is asked once circuits are shown; an
+    account that is not connected is asked about; a page that nobody
+    watches asks. Slip: nothing is asked where none is in use.
+  - TR-9. Misreadings: an answer has no age; one of exactly ten seconds
+    is too old; one is too old as soon as the next question is due;
+    `STALE_MS` is 30 seconds. Slip: `>=` for `>`.
+  - TR-10. Misreadings: nothing is asked while a question is out; one
+    that is out is waited for no longer than one that was answered; the
+    first question waits; `ASK_EVERY_MS` is 5 seconds. Slips: `>` for
+    `>=`; the two times exchanged.
+
+  All 39 were tried on the throwaway text, to see whether the statements
+  suffice. Verus rejected each slip in its function, and each misreading
+  by a literal clause or a lemma. The independent pass (D84) is still to
+  come.
+
+- **Second check**: partial. `kyubi-ui`'s `tests/core/tor_circuit.rs`
+  compares every input its row in verification.md names with tables
+  written from D1350, D1351 and the prose of section 227. It passes on
+  the proved bodies, and its three tests fail on the frozen stubs. The
+  prover wrote it and had read the specification functions, so the
+  independent check of D77 is still an open item of `TODO.md` ("The
+  property test of the picture of a Tor circuit").
+
+- **Human help**: the owner's request behind D1350; none with the
+  specification.
+
+- **Unsupported features met**: a guard on a `match` over an indexed
+  place, `match hops[i] { Hop::Onion if .. => .. }`, panics Verus
+  ("assertion failed: stms0.len() == 0"), as
+  [the findings on quick reactions](implementation/verus.md#findings-of-2026-12-25-quick-reactions)
+  say. The `match` is on a local that holds the hop, with no guard.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: by its author against D1350, D1351, the `circuits`
+  messages of privacy-and-security.md and the states of
+  accounts-and-crypto.md, with `account_state`, the restart of an
+  account and arti 0.49.0's lengths of circuits read for what comes in.
+  The caller was being written at the same time and was not there to
+  read. The readings are in section 227. The component is not on the
+  high-stakes list: it lets nothing leave the machine and is given no
+  address. The caller of the amendment was half written: the command and
+  the supervisor's question in `kyubi-matrix` and `kyubi-net` were read
+  as they stood in the working tree.
+
+  *Audited* on 2027-01-01 before its proof (D89), by the verus-auditor,
+  on `acdb9cee3`. Its definition asks for Fable (`claude-fable-5-2`) at
+  `high`; the run did not report its model. The session that started it
+  passed the findings on with its decisions; this entry's author has not
+  seen the report itself. The findings, and the answers:
+
+  1. TR-6 called `SignedOut`, `SoftLoggedOut` and `Unsupported` not
+     connected, though the actor and its client live on there and a
+     connection may be open. *Changed*: they are asked about, like
+     `Offline`; reading 2 is the opposite of what it was.
+  2. An old answer could be shown within one run: after a restart of the
+     helper, or on a page in a window that was not in front. That the
+     caller forgets it was only assumed. *Changed*: `Answer::age_ms`,
+     `STALE_MS` and TR-9.
+  3. `asks_again` had none of what D1350 names: the page on screen, the
+     window in front, the seconds and the question that is out.
+     *Changed*: `asks_now` and TR-10 take its place. A question without
+     an answer is asked again after ten seconds.
+  4. A list that is no circuit gives no picture, and nothing said what
+     the page does. *Kept*: the shell says that it can't be drawn.
+  5. Nothing in the core says when addresses are shown. *Kept*: a state
+     of the view, as in the dashboard (D983), and a bridge's address
+     never comes.
+  6. The last stop may be another server than the homeserver. *Kept*:
+     the helper tells no destination (D1351), and the page's words cover
+     both.
+
+  Section 227 says why for the last three. The amendment was not audited
+  again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 227's *Not proved*
+  lists.
+
+- **Notes**: none.
+
+### 2027-01-01, An account's line, not verified
+
+- **Component and properties**:
+  [229. An account's line](verification.md#229-an-accounts-line), TQ-1
+  to TQ-10, in the new module `kyubi-core::task_line`, for
+  [D1361](architecture.md#decision-records). Specified and not proved.
+  The seven exec functions have stub bodies: every line is of width 1,
+  nobody gets a ticket, every ticket is gone, nothing begins, leaves or
+  is paused.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model.
+
+- **Size**: `task_line.rs` has 1,882 lines: three types of plain data,
+  one structured type, one constant, seven exec functions, 20
+  specification functions and 38 lemmas, 20 of them public. No body of
+  the exec functions is written.
+
+- **Effort**: one session. In the crate
+  (`cargo verus focus -p kyubi-core -- --verify-only-module task_line`)
+  the spec is well formed: 44 verified and 7 errors, in 4 min 13 s with
+  the build. The seven are the stubs, and each fails its contract. Every
+  lemma verifies, also with three seeds of the solver in a harness of
+  this module and `tasks`; the dearest takes 13 million of the 30
+  million units a function may. Failed runs on the way: a private spec
+  function in a public `ensures`; one wrong statement (below); and the
+  two lemmas on two commands and on three files, which went over the
+  limit or came near it until each step had a lemma of its own. The API
+  scan and verusfmt 0.7.4 pass. The whole crate's gate was not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written. One
+  statement was wrong: that a ticket which may go after its wait may go
+  ever after. Where the clock went back to before the last one left,
+  that is not so, and TQ-9's lemma asks for a clock that did not.
+
+- **Second statements**: TQ-1: the clauses of `stand`,
+  `lemma_tq1_tickets_rise`, `lemma_tq1_who_left_stays_away`. TQ-2:
+  `lemma_tq2_awaited_goes_at_once_and_holds_up_no_command`. TQ-3:
+  `lemma_tq3_never_more_than_the_width`,
+  `lemma_tq3_three_files_in_values`. TQ-4: `lemma_tq4_nobody_goes_past`,
+  `lemma_tq4_two_commands_take_turns_in_values`. TQ-5:
+  `lemma_tq5_no_fetch_between_two_steps`,
+  `lemma_tq5_the_quiet_half_second_in_values`, the clauses of `leave`.
+  TQ-6: the clause of `put_off` with `tasks::spec_put_off`,
+  `lemma_tq6_a_pause_never_gets_shorter`, `lemma_tq6_a_pause_in_values`.
+  TQ-7: `spec_says`, with `lemma_tq7_the_answers_in_words`, and the
+  clauses of `begin`. TQ-8: the clauses of `leave`,
+  `lemma_tq8_leaving_in_words`, `lemma_tq8_who_leaves_holds_up_nobody`.
+  TQ-9: `lemma_tq9_somebody_is_next`,
+  `lemma_tq9_a_wait_is_just_long_enough`. TQ-10: the signatures.
+
+- **Mutants**: planned for the independent pass. The specifier applied
+  each misreading to the spec functions, since there are no bodies yet,
+  and each made a lemma fail, named here:
+  1. TQ-1, `spec_after`: after the last ticket the count starts again at
+     0. `lemma_what_holds_goes_on`.
+  2. TQ-2, `spec_counts`: what is awaited counts against the width.
+     `lemma_tq2_…`, `lemma_files_told`.
+  3. TQ-2, `spec_after`: what is awaited waits while the homeserver's
+     pause lasts. `lemma_what_holds_goes_on`,
+     `lemma_tq6_a_pause_in_values`.
+  4. TQ-3, `spec_counts`: what goes on behind is not counted.
+     `lemma_tq3_never_more_than_the_width`.
+  5. TQ-3, `spec_stands`: the width is one of each rank; or one more may
+     go than the width. `lemma_what_holds_goes_on`,
+     `lemma_stands_by_places`, `lemma_files_told`.
+  6. TQ-4, `spec_before`: the first ticket goes, whatever its rank; or
+     the one that stood last. `lemma_stands_by_places`,
+     `lemma_two_commands_told`.
+  7. TQ-5, `spec_stands`: a fetch waits for one step of a command and
+     not for a command that waits; or not for what is awaited.
+     `lemma_stands_by_places`, and for the first
+     `lemma_two_commands_told`.
+  8. TQ-5, `spec_after`: only the end of a request is noted and not a
+     place that only waited; or only what was asked for; or what went on
+     behind too. `lemma_tq8_leaving_in_words`, and for the first two
+     `lemma_tq5_no_fetch_between_two_steps`.
+  9. TQ-5, `spec_opens`: a clock that went back is waited for; or the
+     half second begins after the pause. Or `QUIET_MS` is 5,000.
+     `lemma_tq5_the_quiet_half_second_in_values`.
+  10. TQ-6, `spec_paused_until`: the last pause replaces a longer one;
+      or a pause has no limit of an hour. `lemma_tq6_a_pause_in_values`,
+      and for the first `lemma_tq6_a_pause_never_gets_shorter`.
+  11. TQ-6, `spec_opens`: the pause is only for one of the two ranks.
+      `lemma_tq7_the_answers_in_words`.
+  12. TQ-8, `spec_after`: the first place goes, whoever leaves.
+      `lemma_tq8_leaving_in_words`.
+  13. TQ-7 and TQ-9, `spec_answer`: a `Wait` names a millisecond less
+      than is left, or `Stand` is said where only time has to pass.
+      `lemma_tq7_the_answers_in_words`, `lemma_tq9_somebody_is_next`.
+
+  Slips of the bodies, one for each property: `stand` gives the ticket
+  before it counts on, and gives `u64::MAX` too; an awaited place waits;
+  `new` takes 0 as it is; `may_begin` passes over a place that stood
+  before; `leave` notes no time of what was awaited; `put_off` hands no
+  pause that lasts to `tasks::put_off`; `begin` says yes and leaves the
+  place waiting; `leave` takes the last place instead of closing the
+  gap; `may_begin` adds the two times up; and the end of the half second
+  is added without care for the end of the clock.
+
+- **Second check**: missing: the row "An account's line" in
+  verification.md's *Property tests in the shell*, an item in
+  [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1361, D1360, D681,
+  D683, D134 and part 1 of the [plan](plans/tasks-system.md), and, after
+  the properties were written, against `account/steer.rs`. That showed
+  that a step may keep its turn for several requests, for which
+  `until_ms` was added. Audited the same day by the verus-auditor
+  (`claude-opus-5-6`, D89), on values and with each body refusing: no
+  wrong rule, and the contracts determine their results. Five findings,
+  all on what surrounds the rule, answered without a change to a
+  contract: an awaited place that never ends would stop all that goes on
+  behind, so a message in a send queue is not told to the line, and what
+  is told is one request with a time limit; a job that is paused while
+  it waits gives its place back, now a duty of the shell with a test;
+  what the SDK asks for by itself is not seen, and the section says so;
+  a pause holds for both lanes; and D1361 says what stands in neither.
+  The component is not on the high-stakes list, so the owner's reading
+  is not asked for.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the seven bodies, the verus-prover's, and what
+  the shell supplies, listed in the section.
+
+- **Notes**: for the prover. `lemma_tq7_the_answers_in_words` and
+  `lemma_tq8_leaving_in_words` give the literal clauses of `may_begin`
+  and `leave` from `spec_after`'s, `lemma_what_holds_goes_on` the type
+  invariant of every result, and `lemma_tq1_one_place_for_a_ticket` the
+  place that a loop found. `put_off` needs the numbers of
+  `tasks::put_off`'s contract and nothing of its closed spec function.
+  `Rank`, `May` and `Line` have no `Debug` yet, which goes into `fmt.rs`
+  (D30).
+
+### 2027-01-01, An account's line, verified
+
+- **Component and properties**:
+  [229. An account's line](verification.md#229-an-accounts-line),
+  `kyubi-core::task_line`, against the specification frozen in the entry
+  above and audited there. Proved: TQ-1 to TQ-10, the whole contract of
+  all seven exec functions (`new`, `stand`, `may_begin`, `begin`,
+  `leave`, `put_off`, `until_ms`). Not proved: what the section lists
+  under *Not proved*.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**:
+  - Specification and audit: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model
+    and no escalation to the specifier.
+
+- **Size**: 201 lines added and 11 removed (the stubs) in
+  `task_line.rs`, blank lines and comments left out: 122 exec and 79 of
+  specification and proof, ratio 0.6, told apart by hand. They are the
+  seven bodies, five private exec functions (`find`, `stands`, `opens`,
+  `take_places`, `holds_up`), one private specification function
+  (`spec_holds_up`) and one private lemma (`lemma_held_up_by_a_place`).
+  No specification function, contract or lemma of the frozen file
+  changed. `fmt.rs` has `Debug` for `Rank`, `May` and `Line` (D30), 25
+  lines; of a line it shows `until_ms` alone, since its other fields are
+  private and have no reader.
+
+- **Effort**: one session, all runs on the cloud machine (D1147). Two
+  attempts:
+  1. In the crate, with the build of `vstd` 5 min 26 s: refused before
+     the solver ran, since `self.places.push(..)` takes a mutable
+     reference to a field of a type with an invariant, and `push` is not
+     `no_unwind`. `take_places` swaps the places out instead, and each
+     function puts them back.
+  2. In a harness of this module and `tasks` outside the repository: 61
+     verified, 0 errors. No hint was missing.
+
+  Then nine hints and two lemmas that it verified without were taken
+  out: 59 verified, 0 errors, in 12 s, also with three seeds of the
+  solver. No function has an `rlimit` of its own. Of the new bodies
+  `leave` is the dearest, with 0.4 million units of the solver. Of the
+  frozen lemmas `lemma_files_told` takes 20.6 million of the 30 million
+  that a function may, where the entry above measured 13 million for the
+  dearest; `lemma_what_holds_goes_on` takes 10.5 million. The gate on
+  the whole crate
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`):
+  14,799 verified, 0 errors, in 13 min 58 s with the build. An earlier
+  run of it was cut off by a time limit of 10 minutes, with no result.
+  `scripts/verus-api-check.py`: 0 findings. Plain
+  `cargo clippy -p kyubi-core -- -D warnings`, which builds it without
+  Verus: no finding. verusfmt 0.7.4 passes.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above.
+
+- **Mutants**: planned in the entry above, not run by the prover (D84).
+
+- **Second check**: missing, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a mutable reference to a field of a type
+  with an invariant, for a function that is not `no_unwind`; worked
+  around by a swap, as `exposure` does.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The proof showed no gap in it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies, listed in the section,
+  which no code does yet: `account/steer.rs` still has its lock.
+
+- **Notes**: `may_begin` and `begin` each look for the ticket with one
+  loop over the places (`find`), and `may_begin` looks at each place
+  once more (`stands`); `begin` asks `may_begin`, so the two cannot come
+  apart. `Place` has no `Debug`: no function gives one out.
+
+### 2027-01-01, The numbers of the map's controls, verified
+
+- **Component and properties**:
+  [component 215](verification.md#215-the-numbers-of-the-maps-controls),
+  MC-1 to MC-4, all proved.
+
+- **Kind**: core (`kyubi-core::map_controls`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the proof. The roles were not split: four functions
+  over whole numbers without state.
+
+- **Size**: 351 lines from `verus!` to its end, comments included; exec
+  and proof lines were not counted apart.
+
+- **Effort**: one session. Two runs: the first ended with one resource
+  limit, at `mark % step == 0` after nonlinear arithmetic, which
+  `lemma_mod_multiples_basic` settles; the second proved all 24
+  functions. After the review one more run failed, at the lemma of (3),
+  for a fact about the end, and one at the rule that further is no less,
+  a resource limit that `lemma_mul_inequality` settles; then it went
+  through under three seeds. The file needs nothing of the crate but
+  `vstd`, so `verus` checks it by itself in seconds, against five and a
+  half minutes in the crate.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 215 lists them.
+
+- **Mutants**: thirteen run, all rejected. Slips: the knob one place too
+  far on either side; a number at the greatest value becomes the least;
+  the step at 20; + goes to the mark it is at; − takes the step at the
+  number and not at the one below; a slider forgets the least number;
+  curved and straight are swapped. Misreadings in body and
+  specification: − takes the step at the number; + adds a step without
+  going to a mark; curved and straight are swapped; 2,000 has the lower
+  step; the slider's end is a mark and not the greatest number.
+
+- **Second check**: partial; the view tests of the controls. An
+  independent property test is in [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor, the same day, after the first
+  proof. It found no wrong rule for the ranges in use, and:
+  1. The shell worked out where a slider's knob is, by a rule that did
+     not fit MC-4: a press on the knob lowered the number at about half
+     of all marks. `place_of` and its lemma do it now, and a press on
+     the knob places nothing.
+  2. With the least number above the greatest, `kept_within` answered
+     the greatest at times, against the text. It answers the least.
+  3. That − takes back what + did was proved only for whole steps. It
+     holds up to the end, and is proved so.
+  4. The shell read "1,5" as 15 and took any unit. It refuses both now.
+  5. Nothing said what a number outside its range becomes. MC-3 does.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: pixels to thousandths of a slider and back
+  (EX-1).
+
+- **Notes**: none.
+
 ### 2027-01-01, One run at a time, verified
 
 - **Component and properties**:

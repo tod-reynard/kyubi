@@ -377,6 +377,21 @@ async fn a_reply_leads_to_its_message() {
     assert!(matches!(answers[1], Some(LinkedEvent::Row(at)) if at == to));
     assert!(matches!(answers[2], Some(LinkedEvent::NotLoaded(_))));
     assert!(answers[3].is_none(), "looked for where the row is shown");
+    // What a draft answers is found by the row the draft has for it.
+    let held = |id| keys.quotes().drafted(&keys, room, id).map(|of| of.row);
+    let rows = [held(event_id!("$2:hs.test")), held(event_id!("$9:hs.test"))];
+    let mut answers = Vec::new();
+    for row in [rows[0], rows[1], Some(to)] {
+        let (done, answer) = place_reply();
+        let row = row.expect("the room is known");
+        let asked = super::super::links::LinkCommand::Answered { room, row, done };
+        let links = &mut links;
+        super::super::links::command(&client, &keys, None, links, guards, open, asked).await;
+        answers.push(answer.await.expect("answered"));
+    }
+    assert!(matches!(answers[0], Some(LinkedEvent::Row(at)) if at == to));
+    assert!(matches!(answers[1], Some(LinkedEvent::NotLoaded(_))));
+    assert!(answers[2].is_none(), "a loaded row is none of these");
     tokio::task::yield_now().await;
 }
 

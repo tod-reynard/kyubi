@@ -42,6 +42,18 @@ use crate::views::ViewKind;
 /// so that its length says nothing.
 const HIDDEN: &str = "••••••••••";
 
+/// An IP address that a press shows or hides.
+pub(super) struct AddressChip {
+    /// Its accessibility ID.
+    pub(super) id: String,
+    /// What is drawn while it is shown; none while it is hidden.
+    pub(super) shown: Option<String>,
+    /// The label and the tip while a press shows it.
+    pub(super) show: (&'static str, &'static str),
+    /// The same while a press hides it.
+    pub(super) hide: (&'static str, &'static str),
+}
+
 /// The sections, in order, and their headings.
 const SECTIONS: [(Section, &str); 4] = [
     (Section::Between, "Between your accounts"),
@@ -615,26 +627,50 @@ impl Workspace {
     /// The IP address a homeserver saw, as dots until the user shows it: a
     /// press anywhere on it, or on the eye at its end, does that.
     fn render_address(&self, p: u64, index: usize, address: &str) -> AnyElement {
-        use crate::assets::icon as drawn;
-
-        let t = &self.tokens;
         let shown = self.privacy.shows_address(index);
         let id = format!("kyubi.panel.privacy_dashboard.{p}.address.{}", index + 1);
-        let (label, tip, eye) = if shown {
-            ("Hide the IP address", "Hide the IP address", Icon::EyeOff)
-        } else {
-            (
-                "Show the IP address",
-                "Show the IP address. It is hidden because it can tell where you are.",
-                Icon::Eye,
-            )
-        };
         let select = Select {
             account: Some(index + 1),
             finding: None,
         };
         let acts: Vec<Box<dyn Action>> = vec![Box::new(select), Box::new(ToggleAddress::default())];
-        let tip = self.badge_tip(Words::say(tip), Some(p), Box::new(ToggleAddress::default()));
+        let chip = AddressChip {
+            id,
+            shown: shown.then(|| address.to_owned()),
+            show: (
+                "Show the IP address",
+                "Show the IP address. It is hidden because it can tell where you are.",
+            ),
+            hide: ("Hide the IP address", "Hide the IP address"),
+        };
+        self.address_chip(p, chip, acts, Box::new(ToggleAddress::default()))
+    }
+
+    /// An address as dots, or as it is once it is shown, with an eye. A
+    /// press anywhere on it runs `acts` in panel `p`; its tip has the key of
+    /// `toggle`.
+    pub(super) fn address_chip(
+        &self,
+        p: u64,
+        chip: AddressChip,
+        acts: Vec<Box<dyn Action>>,
+        toggle: Box<dyn Action>,
+    ) -> AnyElement {
+        use crate::assets::icon as drawn;
+
+        let t = &self.tokens;
+        let AddressChip {
+            id,
+            shown,
+            show,
+            hide,
+        } = chip;
+        let ((label, tip), eye) = if shown.is_some() {
+            (hide, Icon::EyeOff)
+        } else {
+            (show, Icon::Eye)
+        };
+        let tip = self.badge_tip(Words::say(tip), Some(p), toggle);
         div()
             .id(SharedString::from(id.clone()))
             .role(Role::Button)
@@ -658,11 +694,7 @@ impl Workspace {
                 div()
                     .font_family(fonts::code())
                     .text_color(t.text)
-                    .child(if shown {
-                        address.to_owned()
-                    } else {
-                        HIDDEN.to_owned()
-                    }),
+                    .child(shown.unwrap_or_else(|| HIDDEN.to_owned())),
             )
             .child(drawn(eye, 14.).text_color(t.text_muted))
             .into_any_element()

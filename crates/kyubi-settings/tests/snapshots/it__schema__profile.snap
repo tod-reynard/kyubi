@@ -4861,6 +4861,18 @@ expression: s
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
+            },
+            "messages": {
+              "default": "interface",
+              "description": "The font of messages and of the field you write them in. interface\nis the interface font, whichever that is.",
+              "markdownDescription": "The font of messages and of the field you write them in. `interface`\nis the interface font, whichever that is.",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Messages font",
+              "type": "string",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
             }
           },
           "type": "object"
@@ -4884,6 +4896,18 @@ expression: s
           "maxLength": 64,
           "minLength": 1,
           "title": "Interface font",
+          "type": "string",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "fonts.messages": {
+          "default": "interface",
+          "description": "The font of messages and of the field you write them in. interface\nis the interface font, whichever that is.",
+          "markdownDescription": "The font of messages and of the field you write them in. `interface`\nis the interface font, whichever that is.",
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Messages font",
           "type": "string",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -7233,6 +7257,18 @@ expression: s
       "maxLength": 64,
       "minLength": 1,
       "title": "Interface font",
+      "type": "string",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.fonts.messages": {
+      "default": "interface",
+      "description": "The font of messages and of the field you write them in. interface\nis the interface font, whichever that is.",
+      "markdownDescription": "The font of messages and of the field you write them in. `interface`\nis the interface font, whichever that is.",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Messages font",
       "type": "string",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -12359,6 +12395,41 @@ expression: s
             "network"
           ]
         },
+        "tor_circuit": {
+          "default": "countries",
+          "description": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+          "enum": [
+            "addresses",
+            "countries",
+            "hidden"
+          ],
+          "enumDescriptions": [
+            "The country, the IP address and the network of each relay.",
+            "The country of each relay as well.",
+            "Only which relay is which."
+          ],
+          "markdownDescription": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+          "markdownEnumDescriptions": [
+            "The country, the IP address and the network of each relay.",
+            "The country of each relay as well.",
+            "Only which relay is which."
+          ],
+          "title": "Tor circuit",
+          "type": "string",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "hidden",
+              "countries",
+              "addresses"
+            ]
+          },
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "typing": {
           "additionalProperties": false,
           "properties": {
@@ -12871,6 +12942,41 @@ expression: s
       "x-kyubi-tags": [
         "privacy",
         "network"
+      ]
+    },
+    "privacy.tor_circuit": {
+      "default": "countries",
+      "description": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+      "enum": [
+        "addresses",
+        "countries",
+        "hidden"
+      ],
+      "enumDescriptions": [
+        "The country, the IP address and the network of each relay.",
+        "The country of each relay as well.",
+        "Only which relay is which."
+      ],
+      "markdownDescription": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+      "markdownEnumDescriptions": [
+        "The country, the IP address and the network of each relay.",
+        "The country of each relay as well.",
+        "Only which relay is which."
+      ],
+      "title": "Tor circuit",
+      "type": "string",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "hidden",
+          "countries",
+          "addresses"
+        ]
+      },
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
       ]
     },
     "privacy.typing.send": {

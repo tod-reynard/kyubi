@@ -42,7 +42,6 @@ use super::bot_commands::BotName;
 use super::changes::{ChangeFrame, Stood};
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{At, Subject};
-use super::drafts::ReplyTo;
 use super::head_line::{self, HeadText};
 use super::header_fit::{self, Buttons, Rank};
 use super::id_draw;
@@ -1140,6 +1139,7 @@ impl Workspace {
         let hint = format!("{id}-hint");
         div()
             .relative()
+            .font_family(fonts::messages())
             .child(self.mention_pills(Textarea::new(state), account, room, state, cx))
             .child(a11y::field_target(id, focus))
             .children(self.vim_caret(state))
@@ -1150,6 +1150,7 @@ impl Workspace {
                         .inset_0()
                         .flex()
                         .items_center()
+                        .font_family(fonts::interface())
                         .text_size(scaled(12.))
                         .line_height(scaled(14.))
                         .text_color(self.tokens.faint(self.tokens.text_muted, HINT))
@@ -1321,58 +1322,15 @@ impl Workspace {
         let Some(model) = self.accounts.get(account) else {
             return div().into_any_element();
         };
-        let reply = self
-            .timeline_ui
-            .get(&p)
-            .and_then(|u| u.reply_to)
-            .map(|ReplyTo { row, .. }| {
-                let replied = model
-                    .timelines
-                    .get(&room)
-                    .and_then(|rows| rows.iter().find(|r| r.key == row));
-                // The label names a sender without a display name without
-                // their user ID, which only the drawn text carries (D92), in
-                // the monospace face (D123).
-                let said = replied.map_or("", accounts::sender_label);
-                let (drawn, by_id) = replied.map_or((String::new(), false), |r| {
-                    (r.sender_name.clone(), r.named_by_id())
-                });
-                let text = format!("Replying to {drawn}");
-                // A user ID is drawn as the core escapes it (D124).
-                let styled = id_draw::styled(
-                    if by_id {
-                        id_draw::draw_ids(
-                            &text,
-                            std::slice::from_ref(&(text.len() - drawn.len()..text.len())),
-                        )
-                    } else {
-                        id_draw::draw_ids(&text, &[])
-                    },
-                    &[],
-                );
-                div()
-                    .id(SharedString::from(format!("reply-{p}")))
-                    .role(Role::Status)
-                    .aria_label(format!("{text}{said}"))
-                    .accessibility_id(format!("kyubi.panel.timeline.{p}.reply"))
-                    .pl(scaled(8.))
-                    .border_l_2()
-                    .border_color(t.link)
-                    .shows(Token::Link)
-                    .text_size(scaled(12.))
-                    .text_color(t.text_muted)
-                    .child(styled)
-                    .into_any_element()
-            })
-            .or_else(|| self.render_waiting_reply(p));
         // A composer's button is named by its key in the composer, or else in
         // the panel around it.
         let places: Vec<FocusHandle> = std::iter::once(state.read(cx).focus_handle(cx))
             .chain(self.focus_handles.get(&p).cloned())
             .collect();
-        let reply = reply
-            .zip(self.messages_in(p))
-            .map(|(line, at)| self.reply_bar(at, line, &places));
+        let reply = self.messages_in(p).and_then(|at| {
+            let lines = self.render_answered(at)?;
+            Some(self.reply_bar(at, lines, &places))
+        });
         let button = |name: &str, which, label, then: Vec<Box<dyn Action>>| {
             let named = then.last().map(|action| action.boxed_clone());
             let tip = self.badge_tip_in(Words::say(label), places.clone(), move |_| {
@@ -2267,8 +2225,9 @@ impl Workspace {
                                 if readers.is_none() && sending.is_empty() {
                                     return content.children(below);
                                 }
-                                // D185: under the time, a column as wide on
-                                // every row, whoever stands in it.
+                                // D185: a column as wide on every row,
+                                // whoever stands in it, level with the last
+                                // line of what the message shows (D1400).
                                 content.child(
                                     div()
                                         .flex()
@@ -2290,6 +2249,7 @@ impl Workspace {
                                             (account, room),
                                             readers.as_ref(),
                                             sending,
+                                            line,
                                         )),
                                 )
                             }),
@@ -2355,6 +2315,7 @@ impl Workspace {
         let shown = self.reaction_of(p, reaction);
         div()
             .id(SharedString::from(format!("reaction-{p}-{}-{i}", r.key.0)))
+            .debug_selector(|| format!("row-{p}-{}-reaction-{i}", r.key.0))
             .role(Role::Button)
             .aria_label(who_reacted::label(&shown.name, reaction))
             .tooltip(self.reaction_tip(p, r, i, reaction))

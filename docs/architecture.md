@@ -2727,7 +2727,7 @@ identifier itself.
 Reason: the owner's choice. One language lets the placeholder colours go
 and the views be drawn once.
 
-### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 on 2026-12-22, for good by D1175)
+### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 on 2026-12-22, for good by D1175; when the checks after a landing run amended by D1177)
 
 The owner chose it on 2026-12-17. It supersedes D76, and D83 where that
 said when and where the stages of `just quick` run; D83's choice of
@@ -5611,7 +5611,7 @@ Reason: the owner's request. Previews by the server's thumbnail cost the
 least to fetch, and where encryption rules them out the file's size
 decides, since a download cannot be stopped at a limit today.
 
-### D185. Read receipts are drawn as the readers' avatars under a message's time (accepted; the choices listed as proposed are proposed)
+### D185. Read receipts are drawn as the readers' avatars under a message's time (accepted; at which line they stand superseded by D1400; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-21 for read receipts as Sable and other
 Matrix clients show them: the avatar of each person who has read up to a
@@ -9607,8 +9607,9 @@ room list with the mouse.
 - **A press speaks of its own dock.** A left dock that comes in can make
   the right one yield, by LT-23's order; the right dock's button brings
   that one back.
-- **A dock with no panel** has nothing to draw, and the press is
-  refused.
+- **A dock with no panel** has nothing to draw, and the press is refused
+  (superseded by [D1211](#decision-records), 2027-01-01, where a view
+  belongs in the dock).
 
 The button is lit, and the menu says *Hide*, exactly while the dock is
 drawn. A dock counts as drawn while one of its groups fills the window
@@ -15214,7 +15215,7 @@ Reason: hours may lie between the two, in which a room, the user's role
 or their mind has changed. A ban that goes out at a start, unasked, is
 worse than one that has to be asked for again.
 
-### D683. Fetching old messages is one task for each account, and goes on by itself (accepted as a feature; the choices listed as proposed are proposed)
+### D683. Fetching old messages is one task for each account, and goes on by itself (accepted as a feature; the choices listed as proposed are proposed; its turns replaced by D1361 on 2027-01-01)
 
 The owner decided on 2026-12-25 that the search of all past messages
 (D890) asks once for each profile how far back to fetch, and that the
@@ -15263,6 +15264,126 @@ palette and the settings say "Tasks", which D680 titled "Background
 tasks". Identifiers stay as they are, the key context `BackgroundTasks`
 and the name of component 138 among them. The palette still finds the
 view by "background" and "jobs".
+
+### D685. Fetching old messages keeps no account from resting (proposed)
+
+A task with something left to do keeps its account from being paused for
+want of use (D595), since a pause would cut the task off. The fetching
+of old messages (D683) is left out of that: an account that nobody uses
+rests while there is more to fetch, a pause by hand is not held back,
+and the fetching goes on by itself at the next connection.
+
+Reason: the fetching can take days. Whoever has unused accounts pause
+wants them to be seen online less, and nothing is lost by the wait. The
+price is that such an account fetches only while it is connected for
+another reason, so its old messages come slowly.
+
+### D1360. Tasks is the system that whatever may take time runs through (accepted)
+
+The owner asked on 2027-01-01 that Tasks be a part of Kyubi in its own
+right and not a view: whatever may take time uses it, it carries the
+work out, and it decides what is shown. The
+[plan](plans/tasks-system.md) has the parts and the order. D680 to D684
+stand where this record and D1361 to D1363 don't say otherwise.
+
+- **The system has the job, the feature has the step.** A feature says
+  what its job does, for which account, with which steps, and how one is
+  carried out. The system starts it, gives it its turns, pauses, cancels
+  and cuts it off, notes what became of each step and lists it. A job
+  whose code ends is over, whatever way it ended.
+- **Special rules stay with their feature**, in how it carries a step
+  out: a ban looks at the room again after a pause, messages keep the
+  order of their send queue, and a command that was cut off asks before
+  it goes on.
+- **Not in it**: what ends at once because it asks nobody, and what the
+  user waits for with their eyes on it, which D1361 lets go first.
+
+Reason: a feature had to report its own work, each with a loop of its
+own, and nothing noticed one that did not. Uploads, the removal of an
+account and the start of Tor never did.
+
+### D1361. Each account has a line of its own, and what the user waits for never stands in it (accepted; the choices listed as proposed are proposed)
+
+2027-01-01, part of what the owner agreed to with D1360. It replaces
+what D681 and D683 say of taking turns where they differ.
+
+- **One line for each account**, which shares nothing with another's. A
+  line for all accounts would have the requests of one wait for those of
+  another, and a homeserver could tell from it that they belong together
+  (D134).
+- **Three ranks.** What is *awaited* on screen, such as opening a room
+  or older messages, goes at once and never stands in the line. What was
+  *asked* for, a command on many, goes one request at a time, and two
+  such commands take turns step by step. What Kyubi does *behind* the
+  user's back, such as fetching old messages, goes only while neither of
+  the two is under way, stands in the line, or was so within the last
+  half second (**proposed**: the half second, and that a fetch waits for
+  a whole command and not for one step of it).
+- **A pause the homeserver asks for** holds for what was asked and what
+  goes on behind, as D681 has it, and not for what is awaited.
+- **A paused job is not in the line** and holds up nobody, also where it
+  was waiting for its turn when it was paused.
+- **Files that are fetched to be saved have a line of their own**, three
+  at once (**proposed**), so that a large one neither holds up a command
+  nor waits for it. A pause that the homeserver asks for holds for both
+  lines, since its answer does not say what it is for (**proposed**).
+- **Sending never stands in a line.** A message and its file keep the
+  order of their room's send queue, and how long one waits there, for a
+  network or because it was refused, holds up nothing else. Neither do
+  read receipts, typing notices and the pictures on screen.
+- **What counts as awaited** is a request that Kyubi itself wraps, from
+  its start to its answer, which its own time limit bounds: older
+  messages, a place in a room, a thread, a search. What matrix-sdk asks
+  for by itself is not seen.
+- **After a minute it holds nothing back any more** (**proposed**),
+  though the user may still wait: a search can be ten requests over a
+  slow route, and one that never ends must not stop what goes on behind
+  for good. The fetching of old messages waits longer, for as long as
+  anything loads, by its own rule (D893).
+- **Only requests wait.** What the fetching does on this computer, such
+  as deleting what is older than the user keeps, goes on while it stands
+  in the line.
+
+Reason: a single line for everything would have the user wait behind
+their own bulk work, and none at all has each fetch slow down the
+command beside it.
+
+### D1362. When a task is listed is a setting (accepted; the choices listed as proposed are proposed)
+
+2027-01-01, the owner's idea. The limits that D680 and D1082 fixed
+become settings of a profile, with the same values as defaults: after
+how many seconds a job comes on the list, from how many people, rooms,
+settings or messages a command is listed at once, from how many rooms
+marking them read is, from what size a file is listed at all, and how
+many jobs that ended stay.
+
+- **A failure is listed whatever they say** (**proposed**): a command on
+  several things that ended with something not done, or was cut off,
+  comes on the list even where it would not have been.
+- **They decide what is seen and nothing else.** What is kept over a
+  restart (D682), what can be paused and the order of the requests don't
+  depend on them.
+
+Reason: how much one wants to see of what goes on by itself is a matter
+of taste.
+
+### D1363. A command says how it waits, and only Tasks hands out what steers a job (accepted)
+
+2027-01-01. Two checks keep slow work from going past the system
+(D1360). Both read the code, so neither raises a false alarm.
+
+- **`Command::pace` names one of four** for each command of an account:
+  answered on this computer, awaited, loaded for what is on screen, or a
+  job. It is a `match` without a catch-all, so a new command does not
+  compile until somebody has said which.
+- **A job's command takes a `Stop`**, and only Tasks makes its other
+  half, the `Stopper`. Clippy refuses it elsewhere, and the inventory
+  test lists the exceptions.
+
+Considered and not taken as a check: a limit on how long a command may
+take, which a slow homeserver or Tor would trip.
+
+Reason: D1360 holds only as long as nobody forgets it.
 
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
@@ -15376,7 +15497,7 @@ of D412 stands.
 Reason: the draft was written as an answer, and its author should not
 have to go and find the message again to send it.
 
-### D693. What a message replies to is a faint line over its sender's name (accepted; the choices listed as proposed are proposed)
+### D693. What a message replies to is a faint line over its sender's name (accepted; the choices listed as proposed are proposed; its having no box superseded by D1252 on 2027-01-01)
 
 The owner asked on 2026-12-25 for replies drawn as Sable draws them, and
 showed how they look there: Sable's "connected" style, its default (read
@@ -15683,7 +15804,7 @@ of a message's time.
 Reason: a clock time is enough while a room is read as it goes, and not
 when somebody looks for when something was said.
 
-### D703. Each of a row's notes has the place of what it is about (accepted; the choices listed as proposed are proposed)
+### D703. Each of a row's notes has the place of what it is about (accepted; at which line the sending stands superseded by D1400; the choices listed as proposed are proposed)
 
 The owner saw on 2026-12-23 that the shields of messages under one name
 did not line up with the shield of the first, asked for the shield at
@@ -17194,6 +17315,50 @@ dock was without it until it was opened again.
 Reason: the owner's request. The dock is the place these views are
 looked for, and closing a tab in the centre says that it is in the way
 there, not that the view is to be gone.
+
+### D1211. Every profile has the buttons of all docks, and an empty dock gets the view that belongs there (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner found that the button of the right dock, beside
+the window's own buttons, was missing in a second profile. It was drawn
+only for a dock with a panel in it, and a new profile has nothing there.
+
+- **The window bar always has the three docks' buttons**, in the same
+  places in every profile.
+- **A press on an empty dock's button** (**proposed**), its key and its
+  menu's entry open the view that belongs there
+  ([D780](#decision-records)): the inbox in the bottom dock, and the
+  theme editor in the right one. Where that view is open elsewhere, it
+  gets the focus where it is. This supersedes what D491 says of a dock
+  with no panel.
+- **A dock in which no view belongs**, which is the left one once the
+  navigator is moved away, keeps its button. It is faint, as that of a
+  jump that leads nowhere is (D494), and a press says that the dock is
+  empty.
+
+Reason: a button that comes and goes by profile looks broken, and its
+neighbours move to another place under the pointer. One that only
+refuses would be no better (D200).
+
+### D1212. Messages can have a font of their own (accepted as a feature; the choices listed as proposed are proposed)
+
+2027-01-02, asked for by the user: a font for messages apart from the
+interface's, and the same one by default.
+
+- **`appearance.fonts.messages`** is `interface` by default, which means
+  the font of the interface, whichever that is. So whoever changes the
+  interface's font changes both, until they name one for messages. A
+  theme can give it as it gives the other two (D888).
+- **It draws what people write**: the text of messages, captions and
+  notices, and the field they are written in (**proposed**). Code in
+  them keeps the font of code (D1009).
+- **What stands on one line with a name keeps the interface's**: the
+  quote above a reply, the latest reply of a thread, previews in lists
+  (**proposed**). Two fonts on one line don't share a height, and a list
+  is read as part of the interface.
+
+Reason: long text and short labels ask different things of a font. A
+serif or a font for dyslexic readers can suit messages where it would
+make buttons and lists too wide.
 
 ### D790. One kyubi per data directory, by the system's lock on a file (accepted; the choices listed as proposed are proposed)
 
@@ -20469,6 +20634,39 @@ Rejected: leaving out branches by name, since threads name them after
 their task and the developer's own may begin with `claude/` too; and
 `[skip ci]` in each message, which every thread would have to remember.
 
+### D1177. The slow checks of master run every few hours, and name the landings they cover (accepted; the times proposed)
+
+2027-01-02. This changes when the checks of D93 that follow a landing
+run, and nothing of what a landing waits for. Each landing of code
+started 27 jobs on master, more than 285 minutes of runner time, a
+minute before the next landing asked for its own runners. GitHub gives
+20 in all, so five jobs of one landing waited 20 minutes or more, and
+that landing took 42 minutes where the one before it took 23.
+
+- **The app is built after each landing**, as before, since every landed
+  build is installed (D93).
+- **`ci-windows.yml`, `ci-e2e.yml`, `codeql.yml` and
+  `release-check.yml`** run every four hours on the newest master, an
+  hour apart from each other (**proposed**). A first job compares master
+  with the workflow's last good run and ends the run there if nothing
+  changed that the workflow checks. If it cannot tell, the checks run.
+- **A failure names its landings.** `just attention`, and so the end of
+  each `just land`, lists the landings since the workflow's last good
+  run; one of them broke it, unless the test is flaky. So does the first
+  job of the run itself. Runs started by hand don't count as good, since
+  they may have been partial.
+- **A version's tag starts a full run**: these workflows but CodeQL,
+  whose alerts belong to master, and with them the nightly
+  `ci-macos.yml` and `ci-ui-stress.yml`. Nothing is released before all
+  of them passed on the tag.
+- **The cost:** a break that only these checks find is known up to about
+  five hours after its landing and not within one, and is shared by all
+  landings since. Each of them can be tried by itself with `on-ci.yml`.
+
+Rejected: a limit on how many of these jobs run at once, since each
+landing would still start all of them; and running them only at night,
+since one failure would then have a whole day's landings behind it.
+
 ### D1230. The user's own accounts are shown by name, like anybody else (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-01 that an own account is displayed like any
@@ -20583,6 +20781,60 @@ thread list's drew the plain body as it came, line ends and all.
 Reason: two places that show one message on a line differ only by
 mistake. The quote's rules had been thought through, and the thread's
 line had none.
+
+### D1251. The composer shows the message that is answered, and leads to it (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner asked that a reply being written show the message
+it answers, cut short if need be. Until then the composer said only
+"Replying to" and a name, and of a stored draft's message not even what
+was wrong with it until the draft was sent.
+
+- **Two lines over the composer**: whom the reply goes to, and below it
+  the message on one line, as a quote shows it
+  ([D691, D696](#decision-records)), cut off where the room ends. With a
+  name alone, two messages of one person can't be told apart, and the
+  wrong one is answered unseen.
+- **They follow the message**: an edit changes the line, and after a
+  deletion it says that the message was deleted.
+- **They lead to it** (**proposed**), by a click, with `alt-o`
+  (`ctrl-alt-o` on macOS), from the composer's menu, the palette and
+  `kyubi-ctl do` (`composer::GoToReplied`). One that the room has not
+  loaded opens in an event panel ([D68](#decision-records)). Otherwise
+  the keys stay in the composer.
+- **A loaded message is read from its row**, never asked for, and its
+  HTML is parsed off the window's thread. One that is not loaded is
+  found as before ([D692](#decision-records)).
+- **The same for both**: a draft whose message is not loaded had a line
+  of its own making, which is gone.
+
+Reason: who answers in a busy room wants to see what they answer without
+leaving the text they are writing.
+
+### D1252. What a message replies to stands in a box (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner found that the line over a reply looks like the
+line below it: a coloured bold name and then something faint, which is
+the quoted text in one and the sender's user ID in the other. They chose
+the box from pictures of the running app. This takes the place of what
+[D693](#decision-records) says of a box and a background. The rest of
+D693 stays: one small line over the head, and the curve.
+
+- **A box around the name and the text**, as wide as they are and at
+  most as wide as the row, drawn as a thread's line under a message is
+  (**proposed**): the raised surface with a thin edge. A sender's line
+  never has one.
+- **The name keeps its colour and its weight**, so who was answered is
+  still seen at a glance.
+- **The whole box leads to the message**, and its edge is stronger while
+  the pointer is on it. The space beside the box is the row's own again,
+  where a click selects it. *Try again* stands there.
+- **No empty box**: while the device is asked for a message of which
+  nothing is known, the box waits as its words do (**proposed**).
+- **What else was shown**: the name as faint as the text, with a colon
+  after it; the text in full colour; and user IDs shown only in the
+  selected row.
+
+Reason: the owner's choice. The box is the clearest of the differences.
 
 ### D1310. A line of the wheel is the same way in every view (accepted; the choices listed as proposed are proposed)
 
@@ -22030,6 +22282,54 @@ map while changes kept coming, and worked on several readings at once.
 - The rule is `kyubi-core::reruns` (component 211), for other views to
   use as well.
 
+### D1293. The map's numbers are typed, dragged or stepped, and the map is moved without touching a node (accepted; the choices listed as proposed are proposed)
+
+The owner on 2027-01-01, after using the map's controls: numbers can't
+be typed, there is no slider, − and + don't go on while held, a button
+that comes and goes moves the others, the play button pushes its switch
+out of line, limits can't be put back, and dragging the map may grab a
+node. They also asked for a way from a room, a space or a person to its
+node.
+
+- **One row for every number**: its name, a slider, −, the number, +.
+  The number is a button that becomes a field. The row has the same
+  width whatever its value, and nothing in it comes or goes. What a
+  press of − or + does, what a place on a slider means and what a typed
+  number becomes is the core's (`kyubi-core::map_controls`, component
+  215).
+- **Limits are numbers like the forces.** The "Max" buttons are gone:
+  the end of the slider is the most. Each group has a button that puts
+  its numbers back: the limits to the settings, the forces to Kyubi's
+  own.
+- **The map follows while a slider is dragged.** For a limit it is made
+  again at most every 150 ms then, since that goes through every room
+  and person. Taking hold of the knob changes nothing.
+- **Panning**: the middle mouse button, or `shift` with the left one,
+  drags the map also where a node is. `shift` with an arrow does it from
+  the keyboard.
+- **"Show in network map"** is in the menus of rooms, spaces, members
+  and messages and in the info of rooms and people. It opens the map,
+  selects the node and keeps it in the middle until the map has settled
+  or the user moves it. What hides the node is changed first as the user
+  would do it: the account filter is taken off, and people are shown.
+  The limits are not changed. Where the node is still missing the status
+  bar says why.
+
+Proposed: the ranges (people per room 0 to 5,000, in all 0 to 20,000,
+forces 20% to 300%, pull to the middle 0% to 600%, length of links 40%
+to 240%, space between nodes 0 to 20 px), the scale and the curve of the
+limits' sliders
+([component 215](verification.md#215-the-numbers-of-the-maps-controls)),
+a press that waits 400 ms and then goes on every 60 ms, and the keys
+`space g r` and `space g p`.
+
+Considered and not taken: a switch that turns dragging of nodes off. It
+is one more state to forget; a modifier says what it does while it is
+held.
+
+Reason: the map is set by eye. That takes a control that goes through
+all values quickly, and one that takes an exact number.
+
 ### D1090. Kyubi reads encrypted room state itself, in every room that says it has it (accepted; the choices listed as proposed are proposed)
 
 2026-12-26. The owner asked for encrypted state (MSC4362, an open draft)
@@ -22926,3 +23226,113 @@ the second start would have to hand over (`TODO.md`).
 
 Reason: these are the places where people look for such an entry, and
 each system keeps them without Kyubi running.
+
+### D1350. An account's page draws the Tor circuits it uses (accepted as a feature; the choices listed as proposed are proposed)
+
+2027-01-01. The owner asked to see an account's Tor circuit much as Tor
+Browser shows the one of a site.
+
+- **What is drawn.** For an account over kyubi's own Tor, the page in
+  the account manager has the way from this computer to the homeserver,
+  one stop under the other: the entry relay or the user's bridge, the
+  relays between, the exit, and the homeserver. To an onion homeserver
+  there is no exit. The last relay kyubi chose is where the two ways
+  meet, the relays the homeserver chose stand as one stop that nobody
+  here can see into, and the homeserver stands with the word onion.
+- **In use, and now.** A circuit is listed while a connection of the
+  account is open on it, the one of the newest connection first. While
+  the page is on screen and the window is in front, it is asked again
+  every few seconds (**proposed**: 3), since Tor changes circuits by
+  itself. None in use is said as that. What an earlier actor of the
+  account used is never shown as its circuit, so that after "New Tor
+  circuit" (D542) the old one cannot be taken for the new. An answer
+  older than ten seconds (**proposed**) is not shown either, and a
+  question without an answer is asked again after as long.
+- **An account that cannot be connected** says so instead: one that is
+  locked, paused, stopped, waiting for Tor or just being restarted. One
+  that is offline, that the server signed out or whose server kyubi
+  can't use still has its client and maybe an open connection, so it is
+  asked about.
+- **The last stop** is called the homeserver, or another server it
+  names, such as the one for its pictures: the helper does not tell
+  where a circuit's connections go (D1351). A circuit that makes no
+  sense gets a line that says that it can't be drawn.
+- **Who is asked.** The helper alone, which asks arti in its own memory
+  (D1351). No relay, homeserver or anybody else learns that the user
+  looked. The country and the network of a relay come from the tables
+  that ship with kyubi (D980).
+- **What is hidden.** The country of each relay is drawn (**proposed**):
+  a relay is picked by its bandwidth and not by where the user is, and
+  the countries are what makes the picture worth looking at. Its IP
+  address and its network are hidden until the user presses them, as in
+  the dashboard (D983), for all stops of the account at once. They are
+  hidden again when the window loses the focus. The entry relay stays
+  the same for months, so its address on a screenshot could tie two of
+  them together. `privacy.tor_circuit` changes what is drawn without a
+  press, for one account or all: nothing of a relay, its country (the
+  default), or its address and network too. Losing the focus never shows
+  what the user hid. Another profile taking the window counts as leaving
+  the page.
+- **A bridge has no address here**, shown or hidden, and no country. A
+  bridge works as long as few know it, and the helper does not even tell
+  the window.
+- **Nothing is logged**, neither a relay nor its country, and neither is
+  in a snapshot, a label of an address, a `Debug` text or an error.
+- **Under `tor-external`** the page says that kyubi cannot see the
+  circuit. The user's own Tor tells it only through its control port,
+  with a password or a cookie, and there it tells the circuits of every
+  other program too. Kyubi does not ask for that.
+
+Reason: it lets a user see that the account does go through Tor, that
+two accounts do so on ways of their own, and what "New Tor circuit"
+changes and what not.
+
+### D1351. The helper tells which circuits a slot uses when it is asked (proposed)
+
+2027-01-01, for D1350. `DataStream::client_stream_ctrl` of arti 0.49.0
+gives the tunnel a stream is attached to, and `ClientTunnel::all_paths`
+the relays of its circuits with their addresses. The feature
+`stream-ctrl` of `tor-proto` switches the first on. It is none of arti's
+experimental features and brings no crate.
+
+- **Two messages** are added to the helper's protocol, whose version
+  stays 1 since the helper and kyubi are one release:
+  `circuits {ask, slot}` and the answer `circuits {ask, circuits}`. A
+  slot is only ever asked about by the account that holds its lease.
+- **The helper keeps no list of its own.** It holds a weak reference to
+  each open stream of a slot, so a circuit is neither kept open by being
+  listed nor listed once its last stream is gone.
+- **A first relay is called a bridge** wherever the helper was ever
+  given bridge lines. Its address stays in the helper then.
+- **The last word is arti's.** Two streams on one tunnel are one
+  circuit.
+
+Not taken: arti's RPC interface, which is a second listening socket with
+rights over every stream; and a push from the helper whenever a circuit
+changes, which would send relays over the pipe while nobody looks.
+
+### D1400. A message's readers stand at its end, on its last line (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-01 for the readers' avatars at the end of a
+message of several lines, at the right edge as before, and said on
+2027-01-02 that they never cover the text, which wraps before them. This
+supersedes at which line D185 and D703 put them; who stands there, how
+many, their tooltip and their card stand.
+
+- **Level with the last line of what the message shows**: of its text,
+  or of what follows it, such as a picture, its reactions or the line of
+  its thread (**proposed**). A message of one line has them where they
+  were. An open run of changes of the room has them on its last line
+  too.
+- **How far the sending is** stands there as well, since the readers
+  take its place (D703).
+- **The column is kept free on every line of every message**, read or
+  not. So the text never runs under an avatar, and a receipt that comes
+  or goes wraps no line anew and moves no message.
+
+Considered and not taken: room for them on the last line alone. A
+message whose last line is full would need a line more, either always or
+from the moment somebody reads it, which moves every message below.
+
+Reason: the owner's request. Who has read a message has read it to its
+end.

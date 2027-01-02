@@ -53,6 +53,7 @@ use super::questions::Answer;
 use super::removal::RemovalSnap;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::tor_circuit::CircuitSnap;
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Text;
 use crate::theme::scaled;
@@ -291,6 +292,8 @@ pub struct ManagerSnap {
     pub reconnecting: bool,
     /// Whether a change of its connection left it stopped.
     pub left_stopped: bool,
+    /// The selected account's Tor circuits, where it goes through Tor.
+    pub circuit: Option<CircuitSnap>,
 }
 
 /// An open rename dialog, without its text.
@@ -894,6 +897,7 @@ impl Workspace {
             exit: selected.is_some_and(|i| self.exit_of(i, cx).is_some()),
             reconnecting: selected.is_some_and(|i| self.reroutes.runs(i)),
             left_stopped: selected.is_some_and(|i| self.reroutes.left_stopped(i)),
+            circuit: selected.and_then(|i| self.circuit_snap(i, cx)),
         }
     }
 }

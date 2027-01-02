@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 93;
+pub const PROTOCOL_VERSION: u32 = 94;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1566,11 +1566,11 @@ pub enum PanelModel {
         /// account, while it is open (protocol 63).
         #[serde(default)]
         deed: Option<DeedSnapshot>,
-        /// The lists of VPN exits, while they are open (protocol 93).
+        /// The lists of VPN exits, while they are open (protocol 94).
         #[serde(default)]
         exits: Option<ExitsSnapshot>,
         /// Whether the selected account has a VPN exit of its own
-        /// (protocol 93).
+        /// (protocol 94).
         #[serde(default)]
         exit: bool,
         /// Whether the selected account is being reconnected (protocol 63).
@@ -1580,6 +1580,10 @@ pub enum PanelModel {
         /// stopped (protocol 63).
         #[serde(default)]
         left_stopped: bool,
+        /// The selected account's Tor circuits, where it goes through Tor
+        /// (protocol 93).
+        #[serde(default)]
+        circuit: Option<CircuitSnapshot>,
     },
     /// An account's verification panel: its verifications, each with the
     /// emoji to compare and the actions the app offers at its step, and the
@@ -1692,7 +1696,7 @@ pub enum PanelModel {
         tab: String,
         /// The slider the keys move: `lightness`, `colourfulness` or `hue`.
         slider: String,
-        /// `field`, `choices` or `name`, while one is open.
+        /// `field`, `choices`, `themes` or `name`, while one is open.
         open: Option<String>,
         /// Whether a click in the window selects the colour drawn there.
         pointing: bool,
@@ -1916,7 +1920,8 @@ pub struct TaskSnapshot {
     pub task: u64,
     /// `acct:<n>`; none for a message that goes out through several.
     pub account: Option<String>,
-    /// `people`, `rooms`, `settings`, `broadcast`, `save` or `images`.
+    /// `people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,
+    /// `images` or `fetch`.
     pub kind: String,
     /// `running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,
     /// `cancelled` or `cut_off`.
@@ -2158,7 +2163,7 @@ pub struct AddAccountSnapshot {
     /// system resolver learns it) and `clear_hop` (the way there is not
     /// encrypted).
     pub warnings: Vec<String>,
-    /// Whether that address is a VPN exit picked from a list (protocol 93).
+    /// Whether that address is a VPN exit picked from a list (protocol 94).
     #[serde(default)]
     pub exit: bool,
     /// `here` when an account here is the user typed, `unknown` when that
@@ -2318,7 +2323,7 @@ pub struct ConnectionSnapshot {
     /// What the form warns of about that address: `resolves_name` and
     /// `clear_hop`.
     pub warnings: Vec<String>,
-    /// Whether that address is a VPN exit picked from a list (protocol 93).
+    /// Whether that address is a VPN exit picked from a list (protocol 94).
     #[serde(default)]
     pub exit: bool,
     /// Whether the last try changed nothing.
@@ -2326,7 +2331,7 @@ pub struct ConnectionSnapshot {
 }
 
 /// The account manager's lists of VPN exits. It tells how many each holds,
-/// and names none (protocol 93).
+/// and names none (protocol 94).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ExitsSnapshot {
     /// The lists that are kept; none until they were read.
@@ -2341,7 +2346,7 @@ pub struct ExitsSnapshot {
     pub may_fetch: bool,
 }
 
-/// One list of VPN exits (protocol 93).
+/// One list of VPN exits (protocol 94).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ExitListSnapshot {
     /// `mullvad`, `ivpn` or `own`.
@@ -2371,6 +2376,21 @@ pub struct DevicesSnapshot {
     /// The homeserver's page, once it was asked for: `asking`, `none`,
     /// `failed`, `open`, `ask_first`, `show_only` or `refuse`.
     pub page: Option<String>,
+}
+
+/// What an account's page shows of its Tor circuits (protocol 93): no
+/// address, no country and no network.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CircuitSnapshot {
+    /// `unseen`, `not_connected`, `asking`, `none_in_use` or `circuits`.
+    pub says: String,
+    /// The circuits in use, the newest connection's first, each with what
+    /// its stops are: `computer`, `entry`, `bridge`, `middle`, `meeting`,
+    /// `exit`, `onion_relays`, `homeserver` or `onion_homeserver`. One that
+    /// cannot be drawn has none.
+    pub circuits: Vec<Vec<String>>,
+    /// Whether the relays' addresses are drawn.
+    pub addresses: bool,
 }
 
 /// One of an account's devices (protocol 63).

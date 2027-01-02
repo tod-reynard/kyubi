@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 91,
+  "protocol_version": 93,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2779,6 +2779,18 @@ expression: schema
                 "description": "Whether a change of its connection left the selected account\nstopped (protocol 63).",
                 "type": "boolean",
                 "default": false
+              },
+              "circuit": {
+                "description": "The selected account's Tor circuits, where it goes through Tor\n(protocol 93).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CircuitSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               }
             },
             "required": [
@@ -3099,7 +3111,7 @@ expression: schema
                 "type": "string"
               },
               "open": {
-                "description": "`field`, `choices` or `name`, while one is open.",
+                "description": "`field`, `choices`, `themes` or `name`, while one is open.",
                 "type": [
                   "string",
                   "null"
@@ -6349,6 +6361,35 @@ expression: schema
           "warnings"
         ]
       },
+      "CircuitSnapshot": {
+        "description": "What an account's page shows of its Tor circuits (protocol 93): no\naddress, no country and no network.",
+        "type": "object",
+        "properties": {
+          "says": {
+            "description": "`unseen`, `not_connected`, `asking`, `none_in_use` or `circuits`.",
+            "type": "string"
+          },
+          "circuits": {
+            "description": "The circuits in use, the newest connection's first, each with what\nits stops are: `computer`, `entry`, `bridge`, `middle`, `meeting`,\n`exit`, `onion_relays`, `homeserver` or `onion_homeserver`. One that\ncannot be drawn has none.",
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "addresses": {
+            "description": "Whether the relays' addresses are drawn.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "says",
+          "circuits",
+          "addresses"
+        ]
+      },
       "FlowSnapshot": {
         "description": "One verification of a verification panel, named by the app's key: no\nflow ID, device or user ID.",
         "type": "object",
@@ -6648,7 +6689,7 @@ expression: schema
             ]
           },
           "kind": {
-            "description": "`people`, `rooms`, `settings`, `broadcast`, `save` or `images`.",
+            "description": "`people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,\n`images` or `fetch`.",
             "type": "string"
           },
           "state": {

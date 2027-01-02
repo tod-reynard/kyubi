@@ -29,17 +29,17 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActedOnSnapshot, ActingSnapshot, ActionInfo, AddAccountSnapshot,
     AttachmentReviewSnapshot, BlockAskSnapshot, BlockFailedSnapshot, BroadcastFlowSnapshot,
     BroadcastRowSnapshot, BroadcastRunSnapshot, BroadcastShareSnapshot, BroadcastSnapshot,
-    ChatAskSnapshot, CommandSnapshot, CommonRoomSnapshot, CompletionSnapshot, ConfirmSnapshot,
-    ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot, DeletedSnapshot,
-    DeletingSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery,
-    EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, ExitListSnapshot, ExitsSnapshot,
-    FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot,
-    HintSnapshot, IdentitySnapshot, InCommonSnapshot, InboxRowSnapshot, InvitationSnapshot,
-    InviteDialogSnapshot, KnockSnapshot, LackingKeysSnapshot, LeavingSnapshot, LinkAskSnapshot,
-    LinkBrowserSnapshot, LinkQuestionSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot,
-    ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot,
-    NotificationsSnapshot, OfferedHistorySnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
-    PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
+    ChatAskSnapshot, CircuitSnapshot, CommandSnapshot, CommonRoomSnapshot, CompletionSnapshot,
+    ConfirmSnapshot, ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot,
+    DeletedSnapshot, DeletingSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot,
+    Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, ExitListSnapshot,
+    ExitsSnapshot, FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot,
+    FoundSnapshot, HintSnapshot, IdentitySnapshot, InCommonSnapshot, InboxRowSnapshot,
+    InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot, LackingKeysSnapshot, LeavingSnapshot,
+    LinkAskSnapshot, LinkBrowserSnapshot, LinkQuestionSnapshot, LogOutline, LogRowSnapshot,
+    LongMessageSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot,
+    NodeSnapshot, NotificationsSnapshot, OfferedHistorySnapshot, PROTOCOL_VERSION, PanelModel,
+    PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
     PollDraftSnapshot, PoolRowSnapshot, PrivacyAccountSnapshot, PrivacyFindingSnapshot,
     ProfileSnapshot, PutOutSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot,
     RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, RequestsSnapshot,
@@ -2648,6 +2648,15 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             exit: manager.exit,
             reconnecting: manager.reconnecting,
             left_stopped: manager.left_stopped,
+            circuit: manager.circuit.as_ref().map(|c| CircuitSnapshot {
+                says: c.says.to_owned(),
+                circuits: c
+                    .circuits
+                    .iter()
+                    .map(|stops| stops.iter().map(|stop| (*stop).to_owned()).collect())
+                    .collect(),
+                addresses: c.addresses,
+            }),
         },
         ModelSnap::Features { rows } => PanelModel::Features {
             rows: rows

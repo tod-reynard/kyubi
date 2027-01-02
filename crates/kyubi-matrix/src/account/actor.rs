@@ -173,7 +173,7 @@ use super::threads::ThreadKeys;
 use super::threads::{
     Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads, next_generic,
 };
-use super::tor_service::AccountTor;
+use super::tor_service::{AccountTor, CircuitAsker, Hop};
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
 use super::{BackupDownload, ReceiveFrom, Threading};
@@ -1019,6 +1019,13 @@ pub enum Command {
     /// Read or ask what the account gives away, for the privacy dashboard
     /// (`super::exposure`, D590, D591).
     Exposure(ExposureCommand),
+    /// Which Tor circuits the account's open connections use, from the
+    /// memory of kyubi's own Tor (`bridge`, D1350). Sends nothing.
+    TorCircuits {
+        /// Answered with each circuit's hops in order, that of the newest
+        /// connection first; dropped where nobody can tell.
+        done: oneshot::Sender<Vec<Vec<Hop>>>,
+    },
     /// The account's devices, and the server's own page for them
     /// (`super::devices`).
     Devices(DevicesCommand),
@@ -1823,6 +1830,13 @@ pub trait AccountHandle: Send + Sync {
         None
     }
 
+    /// The number person `user` of this account has for every account of its
+    /// profile, so that the network map shows them once (D1070). None before
+    /// its actor runs and for somebody it does not know.
+    fn shared_user(&self, _user: UserKey) -> Option<u64> {
+        None
+    }
+
     /// The number the root of thread `thread` of this account has as an event
     /// for every account of its profile (D508). None before its actor runs
     /// and for a thread it does not know.
@@ -1872,6 +1886,10 @@ impl std::fmt::Debug for RoomNumbers {
     }
 }
 
+/// What asks kyubi's own Tor for the account's circuits, once the actor of a
+/// `tor` account runs.
+type Circuits = Arc<std::sync::OnceLock<CircuitAsker>>;
+
 /// A counter of operations in flight, raised by a [`BusyGuard`].
 #[derive(Clone, Default, Debug)]
 pub struct Busy(Arc<AtomicUsize>);
@@ -1908,6 +1926,7 @@ pub struct ActorHandle {
     halt: Halt,
     table: KeyTable,
     numbers: RoomNumbers,
+    circuits: Circuits,
 }
 
 impl AccountHandle for ActorHandle {
@@ -1925,6 +1944,14 @@ impl AccountHandle for ActorHandle {
                     Some(command) => Command::Quotes(command),
                 }
             }
+            // The homeserver has no part in the answer.
+            Command::TorCircuits { done } => match self.circuits.get() {
+                Some(asker) => {
+                    asker.ask(done);
+                    return Ok(());
+                }
+                None => Command::TorCircuits { done },
+            },
             command => command,
         };
         let stops = matches!(command, Command::Stop { .. });
@@ -1948,6 +1975,11 @@ impl AccountHandle for ActorHandle {
     fn shared_room(&self, room: RoomKey) -> Option<u64> {
         let ids = self.numbers.0.get()?;
         self.table.keys.room_id(room).map(|room| ids.room(&room))
+    }
+
+    fn shared_user(&self, user: UserKey) -> Option<u64> {
+        let ids = self.numbers.0.get()?;
+        self.table.keys.user_id(user).map(|user| ids.user(&user))
     }
 
     fn shared_root(&self, thread: ThreadKey) -> Option<u64> {
@@ -2053,6 +2085,7 @@ pub struct Pending {
     halt: Halt,
     table: KeyTable,
     numbers: RoomNumbers,
+    circuits: Circuits,
 }
 
 /// An account's commands: its end of their channel, those taken out of it
@@ -2091,6 +2124,12 @@ impl Commands {
             Some(command) => Some(command),
             None => self.channel.recv().await,
         }
+    }
+
+    /// The next command that has come already, if there is one.
+    fn ready(&mut self) -> Option<Command> {
+        let held = self.held.pop_front();
+        held.or_else(|| self.channel.try_recv().ok())
     }
 }
 
@@ -2225,6 +2264,7 @@ pub(super) fn prepare_with(
     let busy = Busy::default();
     let halt = Halt::default();
     let numbers = RoomNumbers::default();
+    let circuits = Circuits::default();
     let handle = ActorHandle {
         acct,
         commands,
@@ -2232,6 +2272,7 @@ pub(super) fn prepare_with(
         halt: halt.clone(),
         table: table.clone(),
         numbers: numbers.clone(),
+        circuits: Arc::clone(&circuits),
     };
     let pending = Pending {
         acct,
@@ -2241,6 +2282,7 @@ pub(super) fn prepare_with(
         halt,
         table,
         numbers,
+        circuits,
     };
     (handle, pending, events_rx)
 }
@@ -2267,7 +2309,11 @@ pub async fn start_prepared(
         halt,
         table,
         numbers,
+        circuits,
     } = pending;
+    if let Some(tor) = &options.tor {
+        let _first = circuits.set(tor.lease().circuit_asker());
+    }
     let halts = Halts {
         own: halt,
         shared: options.halt.clone(),
@@ -2779,7 +2825,8 @@ pub async fn start_prepared(
 
     let (settled, settling) = crypto::Settled::after_start(client.clone());
     tasks.push(tokio::spawn(settling.instrument(span.clone())));
-    let loads = Loads::default();
+    let turns = Turns::default();
+    let loads = Loads::at(&turns);
     // Before the first sync, so that the index hears of every one (D893).
     let index = options.index.clone().unwrap_or_else(MessageIndex::none);
     let following = index.follow(&client).await;
@@ -2846,7 +2893,6 @@ pub async fn start_prepared(
         Arc::clone(&thread_key),
     );
     let reaction_uses = ReactionUses::new(client.clone(), Arc::clone(&thread_key));
-    let turns = Turns::default();
     let pins = Pins::new(client.clone(), keys.clone(), events.clone()).at(&turns, &read_only);
     let reaches = Reaches::new(acct, options.own_users.clone(), keys.clone());
     let members = Members::new(
@@ -2882,7 +2928,7 @@ pub async fn start_prepared(
         Arc::clone(&thread_key),
         busy.clone(),
         read_only.clone(),
-        turns.clone(),
+        turns.behind(),
     );
     links.tell(sharing.own_joins());
     if let Some(sharing) = sharing_tasks {
@@ -2929,7 +2975,7 @@ pub async fn start_prepared(
             index: index.clone(),
             lookups: options.room_settings.clone(),
             indexes: options.indexes.clone(),
-            turns: turns.clone(),
+            turns: turns.behind(),
             loads: loads.clone(),
             sync: sync.state(),
             answers: sync.room_list_service().state(),
@@ -4436,6 +4482,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _asked = actor.look_further.send(room);
             }
             Command::Exposure(command) => actor.exposure(command),
+            Command::TorCircuits { done } => actor.bridge.tell_circuits(done),
             Command::RenameDevice(command) => {
                 let (client, keys) = (actor.client.clone(), actor.keys.clone());
                 let (acct, turn) = (actor.acct, actor.naming.give());
@@ -4617,7 +4664,8 @@ const STOP_STORES: Duration = Duration::from_secs(5);
 
 /// Runs the command loop until it ends or the actor is told to end at once
 /// ([`Halts`]), which drops the command being carried out and those that
-/// wait, but for the drafts given before the stop; then ends everything the
+/// wait, but for the drafts given before the stop and what was asked of the
+/// fetching of old messages; then ends everything the
 /// actor started, and answers each [`Command::Stop`] last.
 async fn serve(mut actor: Actor) {
     let halts = actor.halts.clone();
@@ -4640,8 +4688,18 @@ async fn serve(mut actor: Actor) {
             Some(Command::Drafts(
                 command @ (DraftCommand::Store { .. } | DraftCommand::Settle { .. }),
             )) => actor.draft_command(command).await,
+            Some(Command::History(command)) => actor.history.command(command),
             Some(_dropped) => {}
             None => break,
+        }
+    }
+    // A signal it shares with others comes without a stop, and a pause of the
+    // fetching that was sent before it holds all the same.
+    while let Some(command) = actor.commands.ready() {
+        match command {
+            Command::Stop { done } => actor.commands.owed.push(done),
+            Command::History(command) => actor.history.command(command),
+            _dropped => {}
         }
     }
     // An actor whose handles are gone counts as told to stop too.
