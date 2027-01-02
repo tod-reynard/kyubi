@@ -11914,3 +11914,15 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `what_can_be_gone_to_is_offered_by_name`, slip
+
+- **Check**: a view test of `kyubi-ui`, in the whole suite on a cloud
+  thread's own machine.
+- **Change under test**: the list of reports (D1160).
+- **What failed**: the test lists every entry that starts with "Show
+  the", and the list's own entry was new.
+- **Cause**: only the palette's tests of actions had run on the change.
+- **Bug**: none.
+- **Follow-up**: this entry's commit adds the entry to the test.
+- **Model**: Claude Opus 5.6 in Claude Code.

@@ -1132,6 +1132,7 @@ fn what_can_be_gone_to_is_offered_by_name(cx: &mut TestAppContext) {
             "Show the invitations in the inbox",
             "Show the space Garden",
             "Show the direct messages",
+            "Show the reports of freezes and crashes",
         ]
     );
     assert_eq!(named("Go to group"), ["Go to group 1", "Go to group 2"]);
