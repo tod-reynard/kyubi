@@ -3554,6 +3554,27 @@ What M6 built is under Done. What is left of the rules in
       on the high-stakes list of
       [the companion](docs/implementation/verus.md).
 
+- [ ] The property test of upgrading a room
+      ([verification.md](docs/verification.md#244-upgrading-a-room),
+      UP-1 to UP-12 of component 244, D1266), by neither Verus role and
+      by somebody who has not read `room_upgrade`'s specification
+      functions (D77). What it covers is in verification.md,
+      *Property tests in the shell*, "Upgrading a room". Done when it
+      stands in `kyubi-matrix`, fails on the frozen spec's stubs and
+      passes on the proved bodies.
+
+- [ ] Prove and mutate the spec of upgrading a room, component 244
+      ([verification.md](docs/verification.md#244-upgrading-a-room),
+      UP-1 to UP-12), frozen on 2027-01-02. The entry "Upgrading a room,
+      not verified" of the [ledger](docs/verification-ledger.md) holds
+      the plan of mutants. What remains is the audit (D89), the six
+      bodies and their proofs, the independent mutation pass (D84), the
+      property test, which is the item above, and the owner's reading.
+      Done when the crate's gate passes with the bodies, the pass has
+      run with each survivor fixed or explained, and the owner has read
+      the component's top-level statements, since it is on the
+      high-stakes list of [the companion](docs/implementation/verus.md).
+
 - [ ] The property test of a message on one line
       ([verification.md](docs/verification.md#184-a-message-on-one-line),
       OL-1 to OL-8 of component 184, D696), by neither Verus role and by
