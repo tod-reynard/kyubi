@@ -2477,7 +2477,8 @@ document in brackets at the end of an entry is the one that raised it.
   confirmed. A video always asks first, a stripped one too; under
   `refuse` none is sent; an M4A file is audio. A video whose inventory
   lists nothing is refused, with a message that says it could not be
-  checked.
+  checked. Proved as AT-30 and AT-31 on 2027-01-01
+  ([verification.md §17](verification.md#17-attachment-decisions)).
 
 - **Q296. Are the replacements `saved_name` makes the ones wanted?** The
   owner's answer to Q162 (D80) has the core clean an offered file name

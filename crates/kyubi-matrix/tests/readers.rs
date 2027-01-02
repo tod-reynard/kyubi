@@ -626,7 +626,9 @@ async fn the_latest_to_reply_in_a_thread_is_named_by_the_member_list() {
     let mut account = Account::start("late-replier", &messages, true).await;
     let latest = |a: &Account| {
         a.rows.iter().find_map(|row| match &row.thread {
-            Some(RowThread::Root(summary)) => summary.latest_sender.clone(),
+            Some(RowThread::Root(summary)) => {
+                summary.latest.as_ref().map(|l| l.sender_name.clone())
+            }
             _ => None,
         })
     };
@@ -668,7 +670,7 @@ async fn an_open_room_follows_the_threads_module() {
 }
 
 /// Each reaction to the first message, with its count, whether the account
-/// sent it, and the names of the others who did.
+/// sent it, and the names of all who did.
 fn reacted(account: &Account) -> Vec<(String, usize, bool, Vec<String>)> {
     account
         .rows
@@ -676,15 +678,15 @@ fn reacted(account: &Account) -> Vec<(String, usize, bool, Vec<String>)> {
         .filter(|row| matches!(&row.content, RowContent::Message { body, .. } if body == "m1"))
         .flat_map(|row| &row.reactions)
         .map(|r| {
-            let others = r.others.iter().map(|p| p.name.clone()).collect();
-            (r.key.clone(), r.count, r.own, others)
+            let people = r.people.iter().map(|p| p.name.clone()).collect();
+            (r.key.clone(), r.count, r.own, people)
         })
         .collect()
 }
 
-/// A reaction names everybody who sent it but the account, whom it marks,
-/// in the order their reactions came: by the names the store has for them,
-/// and by the new one when a name changes (D267).
+/// A reaction names everybody who sent it, the account like anybody else
+/// (D1230), in the order their reactions came: by the names the store has
+/// for them, and by the new one when a name changes (D267).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reaction_names_who_sent_it() {
     let timeline = [
@@ -701,7 +703,7 @@ async fn a_reaction_names_who_sent_it() {
                 "+1".to_owned(),
                 3,
                 true,
-                vec![DAN.to_owned(), bob.to_owned()],
+                vec![DAN.to_owned(), "Alice".to_owned(), bob.to_owned()],
             ),
             ("yes".to_owned(), 1, false, vec![bob.to_owned()]),
         ]
@@ -749,13 +751,14 @@ async fn reactions_that_mean_one_emoji_are_one() {
     let encryption = server.mock_room_state_encryption();
     encryption.ignore_access_token().plain().mount().await;
     let (dan, bob) = (DAN.to_owned(), "Bob".to_owned());
+    let me = "Alice".to_owned();
     let expected = [
-        (THUMB, 2, true, vec![dan.clone()]),
+        (THUMB, 2, true, vec![dan.clone(), me.clone()]),
         ("\u{1f44d}\u{1f3fd}", 1, false, vec![bob.clone()]),
         ("\u{2764}\u{fe0f}", 2, false, vec![bob, dan]),
-        (":nobody_knows:", 1, true, Vec::new()),
+        (":nobody_knows:", 1, true, vec![me]),
     ]
-    .map(|(key, count, own, others)| (key.to_owned(), count, own, others));
+    .map(|(key, count, own, people)| (key.to_owned(), count, own, people));
     account
         .until("the merged reactions", |a| reacted(a) == expected)
         .await;
@@ -843,7 +846,7 @@ async fn a_form_that_is_not_taken_back_is_shown_again() {
     .await;
     let refused = json!({ "errcode": "M_FORBIDDEN", "error": "no" });
     redact("r2", ResponseTemplate::new(403).set_body_json(refused)).await;
-    let own = vec![(THUMB.to_owned(), 1, true, Vec::new())];
+    let own = vec![(THUMB.to_owned(), 1, true, vec!["Alice".to_owned()])];
     account.until("the reaction", |a| reacted(a) == own).await;
     let (room, acct) = (account.room, account.handle.acct());
     let message = |row: &&TimelineRow| matches!(&row.content, RowContent::Message { .. });

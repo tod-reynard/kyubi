@@ -31,6 +31,7 @@ gpui-component facts were read in the `gpui-component` 0.11.0 and
 
 - [Requirements covered](#requirements-covered)
 - [For newcomers and power users alike](#for-newcomers-and-power-users-alike)
+  - [Names of own accounts](#names-of-own-accounts)
 - [What kyubi-core decides](#what-kyubi-core-decides)
 - [The workspace model](#the-workspace-model)
 - [The layout tree](#the-layout-tree)
@@ -118,6 +119,9 @@ What a change to the interface is asked, before it is done:
   What only a power user wants does not show until it is used.
 - **In words:** does it say what it does without kyubi's own terms? The
   [glossary](architecture.md#glossary) is for the documents.
+- **People:** is an account of the user's named as anybody else is?
+  [Names of own accounts](#names-of-own-accounts) says where "you" is
+  right.
 
 | What someone with a mouse expects | State on 2026-12-23 |
 |---|---|
@@ -150,6 +154,26 @@ What a change to the interface is asked, before it is done:
 
 [TODO.md](../TODO.md) has the items, done: "One place that a click opens
 into" and "What the mouse cannot do yet", under *Workspace*.
+
+### Names of own accounts
+
+Wherever people are listed or named, an account of the user's is there
+by its display name, with its avatar, its colour and its place in the
+order, as others in the room see it
+([D1230](architecture.md#decision-records)). It is never "You", "Me" or
+"Kai (you)". With several accounts in one window "You" doesn't say
+which.
+
+| Instead of | Write |
+|---|---|
+| "You, Mika and Ren reacted" | "Kai, Mika and Ren reacted" |
+| "You: see you there" under a room's name | "Kai: see you there" |
+| "Mika deleted your message" in the room's timeline | "Mika deleted this message", under the sender's name |
+
+A text that speaks to the user says "you", since it names nobody: "You
+can't send messages here", "Mika invited you", "Take back your vote".
+`just own-name-check`, part of `just lint`, finds the usual forms of the
+first kind in the code and the mockups.
 
 ## What kyubi-core decides
 
@@ -2243,14 +2267,15 @@ it there and puts it away again.
   one reason, then the reason in quotes or that none was given. It is
   under "All" and "Direct", in a muted room too, and raises no desktop
   notification. Opening it goes to where the newest of the messages
-  stood and marks the line read; a look at it (`p`) does not. "Mark
-  read" on its room in the inbox and "Mark all read" cover it, send
-  nothing for it, and ask nothing first where nothing else is unread;
-  marking the room read from its timeline leaves it. "Next unread"
-  passes it by. It shows no deletion in a room where
-  `timeline.show_deleted_messages` is `none`, none of a message this
-  computer had no copy of, and one from while kyubi was closed only as
-  far back as kyubi looks through the room after a start.
+  stood, or where the room draws no line for it to the message after
+  that place (before it where none is after), and marks the line read; a
+  look at it (`p`) does not. "Mark read" on its room in the inbox and
+  "Mark all read" cover it, send nothing for it, and ask nothing first
+  where nothing else is unread; marking the room read from its timeline
+  leaves it. "Next unread" passes it by. It shows no deletion in a room
+  where `timeline.show_deleted_messages` is `none`, none of a message
+  this computer had no copy of, and one from while kyubi was closed only
+  as far back as kyubi looks through the room after a start.
 - **Order.** Rooms with an unread mention, then the other rooms with
   unread messages, then those listed only for read messages; the latest
   first in each, by the newest message listed, and in a room the newest
@@ -3952,9 +3977,14 @@ sent. *Built (2026-12-13):* `shift-y` (`timeline::CopyPermalink`, in
 `Timeline && !Input`) copies the selected row's `matrix.to` permalink,
 which the panel's account writes through the core's `of_event` and
 `format_matrix_to` (ID-13, ID-14) from the room ID, the event ID and the
-SDK's `Room::route` servers, read from the store alone, each identifier
-read first by the core's parser. The status line says "Permalink copied"
-only when the clipboard took it
+servers that the core chooses (VS-1 to VS-10,
+[D1320](architecture.md#decision-records), since 2027-01-01), each
+identifier read first by the core's parser. Those are servers of the
+room's addresses and of its other members, never the homeserver of one
+of the user's accounts where another will do. Where only that one is
+left, a question in the panel says so before anything is copied
+(`links.own_server`). The status line says "Permalink copied" only when
+the clipboard took it
 ([privacy-and-security.md](privacy-and-security.md#clipboard)), and
 never shows the link. `link::OpenUri` (an argument, no binding;
 `kyubi-ctl do`) opens a `matrix:` URI given as text in the focused
@@ -4407,7 +4437,9 @@ active, the core's badge; under a thread reply shown inline (the module
 off) a `Link` with the same ID, labelled "in thread", runs
 `timeline::SelectThreadRoot`, bound to `g r` in `Timeline && !Input`,
 which selects the thread's root when it is loaded. The row's label ends
-with the same text.
+with the same text. Since 2027-01-01 the latest reply is one line with
+its formatting, here and in the thread list, as a quote shows a message
+([D1250](architecture.md#decision-records)).
 
 *Built (2026-12-16):* the member sidebar. `timeline::ToggleMembers` (`m`
 in `Timeline && !Input`, and a button in the timeline's header) shows
@@ -6125,8 +6157,8 @@ built.
   most. A key that repeats does not wait for the slide. Where messages
   on the way were never drawn, their heights are not known and the list
   jumps as before.
-- **Off** with `appearance.smooth_scrolling`, and by itself while the
-  system asks for less motion.
+- **Off** with `appearance.smooth_scrolling`, and by itself while
+  [less motion is asked for](#what-the-system-asks-for).
 
 ## Quiet
 
@@ -7220,6 +7252,12 @@ homeserver did not send the content before, a sentence says so and the
 content as it is now is listed. The whole event is one step further, in
 "View source" (`g s`).
 
+**In a room with encrypted state** (D1090) a change that came encrypted
+has the same line and the same differences
+([D1098](architecture.md#decision-records), since 2027-01-01). Without
+its key the line says "Mei changed the name; it is encrypted, and can’t
+be read here", until the key comes.
+
 **With the mouse** the line's right-click menu has "Show each change" or
 "Fold into one line", "Show what changed", "Copy link", "View source",
 "Show who did it" and, for somebody else's, "Report". **With the keys**
@@ -7250,8 +7288,7 @@ and shows none of it.
 
 | Who deleted it | The line |
 |---|---|
-| somebody else, one's own message | "Kenji deleted your message: “off topic”", with the reason in full if one was given |
-| somebody else, another's message | "Kenji deleted this message" |
+| somebody else | "Kenji deleted this message: “off topic”", with the reason in full if one was given; one's own message has the same words (D1230) |
 | its writer | "Message deleted" |
 | the homeserver does not say | "Message deleted" |
 | nobody: the deletion failed | "Message not deleted" |
@@ -7473,7 +7510,8 @@ have both, and the card of a message's emoji (`g e`) too (built
 - The names come from the account's stored member list, as those of the
   readers do, and a name that changes is drawn at once.
 - A reaction's label is its key, its count and the display names, such
-  as "👍 3: you, Mika and Ren". The card is
+  as "👍 3: Mika, Kai and Ren", the account itself by its name like
+  anybody else ([D1230](architecture.md#decision-records)). The card is
   `kyubi.panel.timeline.<p>.reacted`, in a thread panel
   `kyubi.panel.thread.<p>.reacted`, a `Group`, with a `List` of the same
   labels, or of the readers' names while it shows those (D704).
@@ -7481,7 +7519,7 @@ have both, and the card of a message's emoji (`g e`) too (built
   and the rows keep their keys.
 
 *Built (2026-12-22):* `workspace/who_reacted.rs`, over the reactions'
-`others`, which `kyubi-matrix`'s `account/readers.rs` fills.
+`people`, which `kyubi-matrix`'s `account/readers.rs` fills.
 
 ### Emoji, large
 
@@ -8831,7 +8869,8 @@ window under a light native title bar.
 is 16 logical pixels times it, and text, icons, avatars, spacing, rows,
 docks, the frame and the window's own buttons in it are measured in that
 text size, so they grow and shrink together. One-pixel lines stay one
-pixel. The display's own scale factor applies on top.
+pixel. The display's own scale factor applies on top, and so does the
+[system's text size](#what-the-system-asks-for).
 
 - `secondary-+` (or `secondary-=`) goes to the next larger of 50, 60,
   70, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300, `secondary--`
@@ -8849,6 +8888,37 @@ pixel. The display's own scale factor applies on top.
   zoom, window size and display scale (D143), so they stay smooth.
 - The timeline keeps its place: its rows are measured again at the new
   size.
+
+### What the system asks for
+
+*Built 2027-01-01* ([D1220](architecture.md#decision-records)). A
+system's settings have wishes that hold for every program. Kyubi follows
+each of them, and `appearance.accessibility` can refuse or force each
+([configuration.md](configuration.md#initial-registry-outline)). An open
+window changes at once on Linux, and on Windows and macOS when it comes
+forward again, which it does after a visit to the settings.
+
+| Wish | Windows | macOS | GNOME, KDE and others |
+|---|---|---|---|
+| Less motion | Animation effects | Reduce motion | the portal's `reduced-motion`, GNOME's `enable-animations`, KDE's `AnimationDurationFactor` |
+| Less transparency | Transparency effects | Reduce transparency | no such setting |
+| Text size | Text size, 100 to 225 percent | none for every program | GNOME's `text-scaling-factor`; KDE scales the display |
+| Scroll bars | Always show scrollbars | Show scroll bars | as GPUI reads it |
+| More than colour | none for every program | Differentiate without colour | GNOME's `show-status-shapes` |
+| Contrast | Contrast themes | Increase contrast | the portal's `contrast`; see [High contrast](#high-contrast) |
+
+- **Less motion**: the wheel and jumps don't glide, the network map
+  stands still, and animated pictures wait for a press.
+- **Less transparency**: a theme's effect, see-through menus and grain
+  give way. An effect or an opacity of the user's own still counts, but
+  not against `reduce_transparency = on`, which leaves nothing that
+  shows through and no picture.
+- **Text size** multiplies the [zoom](#interface-zoom), so everything
+  grows and not the text alone. The zoom keys still change the zoom.
+- **`system` as a font** (`appearance.fonts.interface`, `.code`) is the
+  one the desktop uses itself: what GNOME's or KDE's settings name, or
+  Segoe UI and Cascadia Mono on Windows, San Francisco and SF Mono or
+  Menlo on macOS. Where none is installed, Kyubi's own is drawn.
 
 ### Theme files and tokens
 
@@ -9198,8 +9268,9 @@ name's initials stand in its place, on the person's, room's or space's
 D106).
 
 - **Where it comes from.** The view knows an avatar by an interned key.
-  Drawing one that is not here asks the actor of the account that shows
-  it, once; the actor asks the core's `media_loads` whether it may load
+  Each frame tells the actor of the account that shows them which ones
+  it draws and has no image of, where that changed since the frame
+  before; the actor asks the core's `media_loads` whether each may load
   ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)),
   fetches a thumbnail through the account's own client from the
   authenticated endpoints alone, a few at a time, and answers with a PNG
@@ -9211,12 +9282,21 @@ D106).
   time drawn for each, so two accounts that show one room do not ask for
   its avatars together or in one order
   ([D11](architecture.md#decision-records), proposed).
+- **What is on the screen comes first** (since 2027-01-01,
+  [D1155](architecture.md#decision-records)). What the last frame named
+  goes before what an earlier one did, so after a quick scroll the faces
+  in view don't wait for those that passed by. At most 256 wait for each
+  account. Those drawn longest ago are put off beyond that, and are
+  asked for again when they are drawn.
 - **Just before a request goes out** the core is asked again: a setting
   or the membership may have changed while it waited. Requests that wait
   or run end when the account stops, before its data is deleted.
 - **What did not come** is asked for again when a setting changes or the
-  account itself syncs again, and not before. An image that came stays
-  for the run, also when a setting would hold it back by then.
+  account itself syncs again, and not before. An image that came stays,
+  also when a setting would hold it back by then. A window keeps 1,024
+  of them (D1155): beyond that the one drawn longest ago goes, never one
+  that is on the screen. It comes back from the account's own store when
+  it is drawn, if the account runs and may still load it.
 - **Limits.** A thumbnail over 8 MiB is neither kept nor decoded, and
   decoding stops at 4096 pixels a side and 64 MiB. The SDK reads an
   answer's whole body into memory before kyubi can measure it, for media

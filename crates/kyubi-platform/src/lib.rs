@@ -345,8 +345,8 @@ pub fn high_contrast() -> Option<bool> {
     }
 }
 
-/// What the operating system says of a window's looks (D884, D1001).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// What the operating system says of a window's looks (D884, D1001, D1220).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WindowLooks {
     /// Whether the user allows see-through windows, or `None` where the
     /// system has no such setting. Where it has one that cannot be read,
@@ -360,6 +360,16 @@ pub struct WindowLooks {
     pub blur: bool,
     /// The accent colour the user chose, in red, green and blue.
     pub accent: Option<[u8; 3]>,
+    /// Whether the user wants nothing to move by itself, or `None` where the
+    /// system does not say.
+    pub less_motion: Option<bool>,
+    /// Whether the user wants nothing told by colour alone, or `None` where
+    /// the system has no such setting, as Windows has none.
+    pub without_colour: Option<bool>,
+    /// How large the user wants text, as a multiple of the usual size, where
+    /// the system has such a setting for every program: on Windows, from 1
+    /// to 2.25.
+    pub text_size: Option<f64>,
 }
 
 /// What Windows draws behind a window.
@@ -408,6 +418,9 @@ pub fn window_looks() -> WindowLooks {
             wallpaper: false,
             blur: true,
             accent: mac_accent(),
+            less_motion: Some(workspace.accessibilityDisplayShouldReduceMotion()),
+            without_colour: Some(workspace.accessibilityDisplayShouldDifferentiateWithoutColor()),
+            text_size: None,
         }
     }
     #[cfg(not(any(windows, target_os = "macos")))]

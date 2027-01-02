@@ -1493,7 +1493,7 @@ impl Workspace {
 
     /// [`TALLEST`] at the zoom in use.
     fn tallest_result(&self) -> Pixels {
-        scaled(TALLEST).to_pixels(crate::theme::text_size(self.zoom))
+        scaled(TALLEST).to_pixels(crate::theme::text_size(self.drawn_size))
     }
 
     /// Row `at` of the results of search panel `p`.

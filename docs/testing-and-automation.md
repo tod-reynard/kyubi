@@ -3685,8 +3685,8 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | `just snapshots` | `cargo insta pending-snapshots` | cargo-insta |
 | `just verify` | `cargo verus verify` with `--no-cheating` on `kyubi-core`, `kyubi-socks` and, since 2026-12-07, the island crates `kyubi-settings` and `kyubi-media` ([verification.md](verification.md#ci)) | Verus release |
 | `just verify-heavy` | the same gate on the island crates `kyubi-matrix` and `kyubi-tor`, whose graphs hold matrix-sdk and arti; CI's `verify` job runs it on Linux (passing on master, run 49137744976, 2026-12-13) and on Windows, where it sets cargo's layout opt-out because the Verus driver misreads the argument file cargo passes for a long command line, passing there since CI run 49147685512 (2026-12-13) ([verus.md](implementation/verus.md#the-rustc-argument-file-on-windows-2026-12-13)); `just check` and `just ci` do not run it ([verification.md](verification.md#verified-islands)) | Verus release |
-| `just ci` | `sweep`, `md-check`, `skills-check`, `agents-check`, `reuse`, `upstream-lint`, `locks-check`, format check, `clippy`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
-| `just lint` | the checks that build nothing, while iterating (D83): `md-check`, `skills-check`, `agents-check`, `reuse`, `upstream-lint` (D760), `locks-check` (each workspace's `Cargo.lock`, since 2026-12-27; CI's `fmt` job runs it too), the format check of the Rust files changed since the merge base with `origin/master` (`fmt-check-changed`), `api-check`; exists since 2026-12-12 | toolchain, verusfmt |
+| `just ci` | `sweep`, `md-check`, `skills-check`, `agents-check`, `reuse`, `upstream-lint`, `own-name-check`, `locks-check`, format check, `clippy`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
+| `just lint` | the checks that build nothing, while iterating (D83): `md-check`, `skills-check`, `agents-check`, `reuse`, `upstream-lint` (D760), `own-name-check` (no text calls an own account "You", D1230), `locks-check` (each workspace's `Cargo.lock`, since 2026-12-27; CI's `fmt` job runs it too), the format check of the Rust files changed since the merge base with `origin/master` (`fmt-check-changed`), `api-check`; exists since 2026-12-12 | toolchain, verusfmt |
 | `just check` | the checks `check.yml` and `check-verus.yml` make of a branch, here ([CI while you work](#ci-while-you-work)): `just lint`, then of clippy on both workspaces with warnings denied, `verify` and `erasure` only the stages the changes since the merge base with `origin/master` can affect (`scripts/check-plan.py`, D83, since 2026-12-12; `just check all` runs every stage), all built into the worktree's own `<worktree>/target/check` (`scripts/check-target.sh`; `KYUBI_CHECK_TARGET` names another; one directory per worktree since 2026-12-07), which a new worktree's first run seeds with the main checkout's units of the registry crates (`scripts/check-seed.py`, [Q156](open-questions.md#for-the-user)), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
 | `just check-plan-test` | checks which cargo stages and which files' format check `just check` and `just lint` choose for fixed lists of changed paths, and which paths count as changed in a throwaway git repository (`scripts/check-plan-test.py`, D83); CI's verify jobs run it; exists since 2026-12-12 | toolchain, git |
 | `just check-target-test` | shows in a throwaway repository with two worktrees that one shared target directory gives a worktree the other's clippy result, and that `just check`'s directory per worktree gives each its own ([One target directory per worktree](#one-target-directory-per-worktree)); CI's verify jobs run it; exists since 2026-12-07 | toolchain, git |
@@ -4014,15 +4014,10 @@ checked together with those above it: another feature of the batch
 (D220), or a Verus feature's frozen spec, which lands right under its
 proof (D71). Local `master` is updated before `origin/master` is pushed.
 
-Until 2027-01-04, 00:00 UTC, features that wait share a run, as the
-owner allowed for those days (D220, D229). From then on `just land`
-gives each feature a run of its own again, by itself: what the steps
-below say of requests, of other features and of halving a run no longer
-applies, and every commit on master has passed `gate` as itself, a
-frozen spec aside.
-
-`just land -F <message file>` (`scripts/land.py`, and
-`scripts/land_together.py` while features share a run) lands HEAD:
+Features that wait share a run
+([D220, D1175](architecture.md#decision-records)).
+`just land -F <message file>` (`scripts/land.py`, which calls
+`scripts/land_together.py`) lands HEAD:
 
 1. It checks local `master` before taking the lock: when landing from
    another branch, local `master` must be an ancestor of `origin/master`
