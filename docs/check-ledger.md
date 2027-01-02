@@ -13660,3 +13660,15 @@ Backfilled on 2026-12-19 (issue 2).
   and for no fixed time. It passed with nine pairs of delays up to 2.5
   s. The repair of 2026-12-27 of this test had left the fixed wait in.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on the proof of what moderators did, slip
+
+- **Check**: `cargo clippy -p kyubi-core` with warnings denied, in a
+  cloud container, after the module had verified.
+- **Change under test**: the bodies of `moderation_log.rs` (component
+  245).
+- **What failed**: `len_zero`, on `rows.len() == 0` in `entries`.
+- **Cause**: the prover ran clippy once, when the proof was done.
+- **Bug**: none.
+- **Follow-up**: it is `rows.is_empty()`; the module verified again.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.

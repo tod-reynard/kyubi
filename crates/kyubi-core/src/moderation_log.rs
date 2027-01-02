@@ -509,8 +509,66 @@ pub fn group_of(happened: Happened) -> (group: Option<Group>)
         // WM-3 in literal terms.
         group == Some(Group::Room) <==> happened is State,
 {
-    let _ = happened;
-    None
+    match happened {
+        Happened::Member { deed, own, before } => if !own && (unsaid(before) || act(deed)) {
+            Some(Group::People)
+        } else {
+            None
+        },
+        Happened::Deletion(deletion) => if of_another(deletion) {
+            Some(Group::Messages)
+        } else {
+            None
+        },
+        Happened::State => Some(Group::Room),
+        Happened::Part => None,
+    }
+}
+
+/// WM-1. Whether this is something that a person does to another one.
+fn act(deed: Deed) -> (act: bool)
+    ensures
+        act == spec_act(deed),
+{
+    match deed {
+        Deed::Joined
+        | Deed::Left
+        | Deed::Invited
+        | Deed::Declined
+        | Deed::Knocked
+        | Deed::Unknocked => false,
+        Deed::Uninvited
+        | Deed::Removed
+        | Deed::Banned
+        | Deed::Unbanned
+        | Deed::LetIn
+        | Deed::TurnedAway
+        | Deed::Unclear => true,
+    }
+}
+
+/// WM-1. Whether the homeserver does not say what was before.
+fn unsaid(before: Before) -> (unsaid: bool)
+    ensures
+        unsaid == (spec_past(before) is Unsaid),
+{
+    match before.prev {
+        Prev::Readable => false,
+        Prev::Unreadable => true,
+        Prev::Absent => before.replaces || !before.tells,
+    }
+}
+
+/// WM-2. Whether a deleted message is taken for somebody else's.
+fn of_another(deletion: Deletion) -> (of_another: bool)
+    ensures
+        of_another == spec_of_another(deletion),
+{
+    match deletion.author {
+        Author::Unknown => deletion.may_others,
+        Author::Deleter => false,
+        Author::Other => true,
+    }
 }
 
 /// Says whether an entry is shown under what the user chose.
@@ -526,8 +584,13 @@ pub fn shown(choice: Choice, group: Group) -> (shown: bool)
         choice == Choice::Only(Group::Messages) ==> (shown <==> group is Messages),
         choice == Choice::Only(Group::Room) ==> (shown <==> group is Room),
 {
-    let _ = (choice, group);
-    false
+    matches!(
+        (choice, group),
+        (Choice::Everything, _) | (Choice::Only(Group::People), Group::People) | (
+            Choice::Only(Group::Messages),
+            Group::Messages,
+        ) | (Choice::Only(Group::Room), Group::Room)
+    )
 }
 
 /// Says which types of events the homeserver is asked for under what the user
@@ -546,8 +609,11 @@ pub fn types_asked(choice: Choice) -> (types: Types)
         types.deletions <==> choice is Everything || choice == Choice::Only(Group::Messages),
         types.state <==> choice is Everything || choice == Choice::Only(Group::Room),
 {
-    let _ = choice;
-    Types { members: false, deletions: false, state: false }
+    Types {
+        members: shown(choice, Group::People),
+        deletions: shown(choice, Group::Messages),
+        state: shown(choice, Group::Room),
+    }
 }
 
 /// Says whether a step goes on. It is asked before the first page and after
@@ -572,8 +638,11 @@ pub fn after_page(pages: u32, found: usize, more: bool, stopped: bool) -> (next:
         next matches Next::End { load_more } ==> load_more == more,
         pages <= 4 && found <= 29 && more && !stopped ==> next is Page,
 {
-    let _ = (pages, found, more, stopped);
-    Next::End { load_more: false }
+    if more && !stopped && pages < STEP_PAGES && found < STEP_ENTRIES {
+        Next::Page
+    } else {
+        Next::End { load_more: more }
+    }
 }
 
 /// Says of which deletions the homeserver is asked whose message it was, by
@@ -598,8 +667,40 @@ pub fn to_ask(deletions: &[Deletion], asked: usize) -> (places: Vec<usize>)
             0 <= i < j < places@.len() && deletions@[#[trigger] places@[j] as int].may_others
                 ==> deletions@[#[trigger] places@[i] as int].may_others,
 {
-    let _ = (deletions, asked);
-    Vec::new()
+    let mut places: Vec<usize> = Vec::new();
+    let mut rest: Vec<usize> = Vec::new();
+    let mut at = 0;
+    while at < deletions.len()
+        invariant
+            at <= deletions@.len(),
+            spec_places(places@) == spec_unknown(deletions@.take(at as int), true),
+            spec_places(rest@) == spec_unknown(deletions@.take(at as int), false),
+        decreases deletions@.len() - at,
+    {
+        proof {
+            lemma_one_more_unknown(deletions@, true, at as int);
+            lemma_one_more_unknown(deletions@, false, at as int);
+        }
+        let deletion = deletions[at];
+        if matches!(deletion.author, Author::Unknown) {
+            if deletion.may_others {
+                places.push(at);
+            } else {
+                rest.push(at);
+            }
+        }
+        at += 1;
+    }
+    places.append(&mut rest);
+    places.truncate(STEP_ASKED.saturating_sub(asked));
+    proof {
+        assert(deletions@.take(at as int) =~= deletions@);
+        assert(spec_places(places@) =~= spec_to_ask(deletions@, asked as int));
+        lemma_wm6_what_is_asked(deletions@, asked as int);
+        assert(forall|i: int|
+            0 <= i < places@.len() ==> #[trigger] places@[i] == spec_places(places@)[i]);
+    }
+    places
 }
 
 /// Says which events of the list are one entry. `rows` are all events that the
@@ -634,8 +735,59 @@ pub fn entries(rows: &[Row]) -> (entries: Vec<Entry>)
             0 <= i && j == i + 1 && j < entries@.len() ==> (#[trigger] entries@[j]).at == (
             #[trigger] entries@[i]).at + entries@[i].events,
 {
-    let _ = rows;
-    Vec::new()
+    // All but the last entry, which the next event can still join.
+    let mut entries: Vec<Entry> = Vec::new();
+    if rows.is_empty() {
+        return entries;
+    }
+    let mut last = Entry { at: 0, events: 1 };
+    let mut at = 1;
+    proof {
+        lemma_one_more(rows@, 0);
+    }
+    while at < rows.len()
+        invariant
+            1 <= at <= rows@.len(),
+            last.at + last.events == at,
+            spec_entries(rows@.take(at as int)) == spec_models(entries@).push(last@),
+        decreases rows@.len() - at,
+    {
+        proof {
+            lemma_one_more(rows@, at as int);
+        }
+        if joins(rows[at - 1], rows[at]) {
+            last.events += 1;
+        } else {
+            entries.push(last);
+            last = Entry { at, events: 1 };
+        }
+        at += 1;
+    }
+    entries.push(last);
+    proof {
+        assert(rows@.take(at as int) =~= rows@);
+        lemma_wm8_the_list_in_pieces(rows@);
+        assert(forall|i: int|
+            0 <= i < entries@.len() ==> (#[trigger] entries@[i])@ == spec_entries(rows@)[i]);
+        assert forall|i: int|
+            0 <= i < entries@.len() && (#[trigger] entries@[i]).events
+                > 1 implies rows@[entries@[i].at as int] is Deletion by {
+            lemma_wm7_an_entry_says_one_thing(rows@, i, entries@[i].at as int);
+        }
+    }
+    entries
+}
+
+/// WM-7. Whether an event joins the entry of the one right before it.
+fn joins(before: Row, row: Row) -> (joins: bool)
+    ensures
+        joins == spec_joins(before, row),
+{
+    match (before, row) {
+        (Row::Deletion(one), Row::Deletion(other)) => one.by == other.by && one.author
+            == other.author && one.reason == other.reason,
+        _ => false,
+    }
 }
 
 /// WM-1. In values, where it is said what was before: what was done to somebody

@@ -96300,3 +96300,84 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   loop over `deletions` that keeps one list for each kind, and
   `lemma_wm6_what_is_asked` gives the literal clauses of `to_ask`. The
   notes of the entry before hold for the rest.
+
+### 2027-01-02, What moderators did, verified
+
+- **Component and properties**:
+  [245. What moderators did](verification.md#245-what-moderators-did),
+  WM-1 to WM-9, in `kyubi-core::moderation_log`, on the spec frozen in
+  `94370f30`. All proved: the six functions have bodies that meet their
+  contracts. No `requires`, `ensures`, specification function or lemma
+  of it changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as its two
+  entries say. The proof, `claude-opus-5-6`, as the verus-prover, a
+  subagent of the session that builds the shell (Claude Code harness,
+  cloud container), at a reasoning-effort setting of 8. Nothing went
+  back to the specifier and no other model took over.
+
+- **Size**: 223 exec lines, types and signatures included, and 1,046
+  proof lines (spec, lemmas, clauses, invariants and hints), ratio 4.7;
+  non-blank lines without comments, counted by a script. Nearly all of
+  the proof lines are the specifier's. New are four private functions,
+  `act`, `unsaid`, `of_another` and `joins`, each for one specification
+  function, and no lemma.
+
+- **Effort**: one session. Runs of Verus in the container:
+  - `cargo verus focus -p kyubi-core -- --verify-only-module moderation_log`,
+    some four and a half minutes each with the build. The first had 61
+    verified and 1 error: `shown` compared two values of `Group` with
+    `==`, of which Verus did not know that it is equality. Written with
+    `matches!`, 62 verified, 0 errors. Both loops passed at the first
+    run, with the specifier's `lemma_one_more_unknown` and
+    `lemma_one_more` as their steps.
+  - The `verus` binary on the module alone, once without each of 17
+    hints and clauses of invariants. Three hints of `entries` were not
+    needed and are gone.
+  - Clippy then asked for `is_empty`. The final text: 62 verified, 0
+    errors, with `--no-cheating` and with each of 16 random seeds
+    (`-V spinoff-all --smt-option smt.random_seed=<n>`), on the module
+    alone; the same in the crate with `--verify-only-module`, with the
+    solver's own seed and with seed 7.
+  - The whole crate's gate (`just verus kyubi-core`, which has
+    `--no-cheating` and `--check-toolchain`): 16,084 verified, 0 errors,
+    15 min 37 s.
+  - Clippy, rustdoc and the erasure build of `kyubi-core`, with warnings
+    denied, and the API scan: no finding.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the specifier's two entries, all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  specifier's two entries, and the independent pass is still owed.
+
+- **Second check**: missing: the row "What moderators did" in
+  verification.md's *Property tests in the shell*, an item in
+  [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: `==` on an enum with a derived
+  `PartialEq` and no specification of it (written with `matches!`).
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry before: audited before its last
+  change, and the change itself not. The prover noticed no gap. On the
+  high-stakes list with WM-5 and WM-6; the owner has not read its
+  top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies and what section 245
+  lists under *Not proved*.
+
+- **Notes**: `entries` holds its last entry back until no event can join
+  it, so nothing in the list is changed after it was put there. Nothing
+  in the app calls these functions yet.
