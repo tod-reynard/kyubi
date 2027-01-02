@@ -1000,6 +1000,8 @@ fn removal_snapshot(fake: &RemovalFake) -> Snapshot {
             connection: None,
             devices: None,
             deed: None,
+            exits: None,
+            exit: false,
             reconnecting: false,
             left_stopped: false,
             circuit: None,

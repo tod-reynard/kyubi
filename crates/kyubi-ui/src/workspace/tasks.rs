@@ -267,6 +267,9 @@ pub(super) enum What {
     LookFor(Rc<CleanUp>),
     /// It marks rooms read, of one account or of several (D1082).
     Read,
+    /// It looks further back in rooms for unread messages, of one account or
+    /// of several (D1244).
+    Look,
     /// It saves settings of this room, and of the rooms of its space.
     Settings(RoomKey),
     /// It acts on ticked messages of this room.
@@ -309,6 +312,7 @@ impl What {
             Self::Rooms { .. }
             | Self::Ahead { .. }
             | Self::Read
+            | Self::Look
             | Self::Members
             | Self::LookFor(_) => Kind::Rooms,
             Self::Messages { .. } | Self::OnMessages { .. } => Kind::Messages,
@@ -732,6 +736,12 @@ impl TasksUi {
         self.list.iter().any(marks)
     }
 
+    /// Whether rooms are being looked through, be it paused (D1244).
+    pub(super) fn checks_rooms(&self) -> bool {
+        let looks = |task: &Task| matches!(task.what, What::Look) && task.over.is_none();
+        self.list.iter().any(looks)
+    }
+
     /// The task that fetches member lists, be it paused, and how far it is.
     pub(super) fn fetches_members(&self) -> Option<(u64, Tally)> {
         let fetches = |task: &&Task| matches!(task.what, What::Members) && task.over.is_none();
@@ -754,7 +764,8 @@ impl TasksUi {
         let marks = self.list.iter_mut().filter(|task| {
             let of_it =
                 |s: &Step| matches!(s.about, About::Sent { account: of, .. } if of == account);
-            matches!(task.what, What::Read | What::Members) && task.steps.iter().any(of_it)
+            matches!(task.what, What::Read | What::Look | What::Members)
+                && task.steps.iter().any(of_it)
         });
         for task in marks {
             if task.work.end()
@@ -1200,6 +1211,8 @@ impl Workspace {
         for task in paused {
             self.task_gone(task, cx);
         }
+        // What it looked for does not come any more.
+        self.inbox.looks_gone(account);
         self.previews_let_go(account, cx);
         self.forget_network_map_account(account, false, cx);
         if fetched {
@@ -1526,6 +1539,7 @@ impl Workspace {
             | What::LookFor(_)
             | What::OnMessages { .. }
             | What::Read
+            | What::Look
             | What::Members
             | What::Settings(_)
             | What::Several(_)
@@ -1621,6 +1635,7 @@ impl Workspace {
                     choose: true,
                     dry: false,
                     delete: None,
+                    joined: None,
                     typed: None,
                 };
                 self.act_on_the_rest(id, (wanted, *unshared), window, cx);
@@ -1670,7 +1685,8 @@ impl Workspace {
                 let wanted = Rc::clone(wanted);
                 self.look_again(id, &wanted, rooms, window, cx);
             }
-            What::Read => {
+            What::Read | What::Look => {
+                let looks = matches!(task.what, What::Look);
                 let rooms: Vec<Place> = left
                     .filter_map(|step| match (&step.about, task.account) {
                         (About::Room(Which::Room(room)), Some(account)) => Some((account, *room)),
@@ -1678,7 +1694,11 @@ impl Workspace {
                         _ => None,
                     })
                     .collect();
-                self.read_the_rest(id, &rooms, cx);
+                if looks {
+                    self.look_through_the_rest(id, &rooms, cx);
+                } else {
+                    self.read_the_rest(id, &rooms, cx);
+                }
             }
             What::Members => {
                 let rooms = left.filter_map(|step| match &step.about {
@@ -1950,6 +1970,7 @@ impl Workspace {
                 }
             ),
             What::Read => format!("Mark {} read", counted(steps, "room", "rooms")),
+            What::Look => format!("Look further back in {}", counted(steps, "room", "rooms")),
             What::Settings(room) => format!(
                 "Save {} of {}",
                 counted(steps, "setting", "settings"),

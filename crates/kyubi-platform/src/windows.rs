@@ -380,6 +380,54 @@ pub(crate) fn draw_behind(window: isize, what: crate::Backdrop, dark: bool) -> i
     Ok(())
 }
 
+/// See [`crate::dress_menu`].
+#[expect(unsafe_code, reason = "Win32 window of a menu (D35, D1225)")]
+pub(crate) fn dress_menu(window: isize, dress: crate::MenuDress) -> io::Result<()> {
+    use windows::Win32::Foundation::{HWND, SetLastError, WIN32_ERROR};
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_NOACTIVATE,
+    };
+
+    let handle = HWND(std::ptr::without_provenance_mut(window.cast_unsigned()));
+    let more = isize::try_from(WS_EX_NOACTIVATE.0).map_err(io::Error::other)?;
+    // SAFETY: the call checks the handle and takes no other pointer.
+    let style = unsafe { GetWindowLongPtrW(handle, GWL_EXSTYLE) };
+    // The style before, which may be 0 without an error, is told from a
+    // failure by the last error alone.
+    // SAFETY: it sets a number of this thread.
+    unsafe { SetLastError(WIN32_ERROR(0)) };
+    // SAFETY: the call checks the handle, and the style is a number.
+    let before = unsafe { SetWindowLongPtrW(handle, GWL_EXSTYLE, style | more) };
+    if before == 0 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(0) {
+            return Err(error);
+        }
+    }
+    let [red, green, blue] = dress.edge;
+    let edge = u32::from_le_bytes([red, green, blue, 0]);
+    for (name, value) in [
+        (
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            DWMWCP_ROUND.0.cast_unsigned(),
+        ),
+        (DWMWA_BORDER_COLOR, edge),
+    ] {
+        // SAFETY: both attributes are four bytes wide and read during the
+        // call, which checks the handle.
+        unsafe { DwmSetWindowAttribute(handle, name, (&raw const value).cast(), 4) }?;
+    }
+    let behind = if dress.through {
+        crate::Backdrop::Blur
+    } else {
+        crate::Backdrop::Nothing
+    };
+    draw_behind(window, behind, dress.dark)
+}
+
 /// The build of Windows, such as 22621.
 #[expect(unsafe_code, reason = "the system's version (D35, D1001)")]
 fn build_number() -> Option<u32> {

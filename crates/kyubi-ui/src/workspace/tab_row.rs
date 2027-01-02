@@ -40,7 +40,7 @@ use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::actions;
 use crate::assets::{Icon, icon};
-use crate::theme::{OUTLINE, scaled};
+use crate::theme::{OUTLINE, scaled, shape};
 
 /// The rows tabs take with `wrap` before they scroll.
 const ROWS: f32 = 3.;
@@ -288,8 +288,14 @@ impl RenderOnce for TabRow {
             Some(workspace.read(cx).more_tabs(self.group, panel, &out, short))
         });
         let room = (rows && list.is_none()).then(|| div().flex_none().w(more));
+        // Tabs as of some systems fill their bar (D1223). The grip beside
+        // them keeps its least width.
+        let fills = shape::tabs_fill() && !rows;
+        let wide = |d: gpui::Div| d.when(fills, |d| d.flex_grow(1000.));
         let bar = self.bar.min_w_0().when(!rows, Styled::h_full);
-        div()
+        let bar = bar.when(fills, |d| d.flex_grow(1.).flex().flex_row());
+        let area = area.when(fills, |d| d.flex_grow(1.));
+        wide(div())
             .min_w_0()
             .when(!rows, Styled::h_full)
             .flex()

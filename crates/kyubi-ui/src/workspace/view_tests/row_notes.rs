@@ -219,55 +219,69 @@ fn every_note_has_its_place_in_every_row_kind(cx: &mut TestAppContext) {
 /// encryption in the middle of the right one. Ticking it moves nothing.
 #[gpui::test]
 fn a_message_has_equal_sides(cx: &mut TestAppContext) {
-    let (workspace, cx, panel) = drawn_rows(cx);
-    let by = workspace.update(cx, |ws, _| ws.accounts.first().map(|a| a.acct));
-    let pooled = {
-        let mut row = timed(message_row(2, false));
-        row.pool = Some(RowPool::Shown {
-            by: by.expect("an account"),
-            room: RoomKey(1),
-            shield: Shield::Grey("unverified device"),
-        });
-        row
-    };
-    super::source::reset(&workspace, cx, vec![timed(message_row(1, false)), pooled]);
-    for width in [1000., 560.] {
-        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(900.)));
-        draw(cx);
-        let mut before = None;
-        for ticked in [false, true] {
-            if ticked {
-                workspace.update_in(cx, |_, window, cx| {
-                    window.dispatch_action(Box::new(MarkMessage { row: 2 }), cx);
-                });
-                draw(cx);
+    use super::super::stage_tests::Config;
+    use crate::settings::SettingsGlobal;
+
+    for look in [
+        "",
+        r#""appearance.shape.message_cards": true, "appearance.shape.card_padding": 4"#,
+        r#""appearance.shape.message_cards": true, "appearance.shape.card_padding": 20"#,
+    ] {
+        let config = Config::new(&[]);
+        config.write("settings.jsonc", &format!("{{ {look} }}"));
+        let settings = config.load();
+        cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
+        let (workspace, cx, panel) = drawn_rows(cx);
+        workspace.update_in(cx, Workspace::apply_appearance);
+        let by = workspace.update(cx, |ws, _| ws.accounts.first().map(|a| a.acct));
+        let pooled = {
+            let mut row = timed(message_row(2, false));
+            row.pool = Some(RowPool::Shown {
+                by: by.expect("an account"),
+                room: RoomKey(1),
+                shield: Shield::Grey("unverified device"),
+            });
+            row
+        };
+        super::source::reset(&workspace, cx, vec![timed(message_row(1, false)), pooled]);
+        for width in [1000., 560.] {
+            cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(900.)));
+            draw(cx);
+            let mut before = None;
+            for ticked in [false, true] {
+                if ticked {
+                    workspace.update_in(cx, |_, window, cx| {
+                        window.dispatch_action(Box::new(MarkMessage { row: 2 }), cx);
+                    });
+                    draw(cx);
+                }
+                let case = format!("{look}, {width} px wide, ticked: {ticked}");
+                let tick = cx
+                    .debug_bounds(format!("kyubi.panel.timeline.{panel}.row.2.tick.box").leak())
+                    .expect("the box");
+                let frame = part(cx, panel, 2, "frame").expect("the row");
+                let avatar = part(cx, panel, 2, "avatar").expect("the avatar");
+                let time = part(cx, panel, 2, "time").expect("the time");
+                let mark = part(cx, panel, 2, "shield").expect("the mark");
+                let near = |a: Pixels, b: Pixels| (f32::from(a) - f32::from(b)).abs() <= SNAP;
+                let left = avatar.left() - frame.left();
+                let right = frame.right() - time.right();
+                assert!(near(left, right), "{case}: {left:?}, {right:?}");
+                let box_at = tick.center().x - frame.left();
+                assert!(near(box_at, left / 2.), "{case}: {tick:?}");
+                let mark_at = frame.right() - mark.center().x;
+                assert!(near(mark_at, right / 2.), "{case}: {mark:?}");
+                let words = part(cx, panel, 2, "words").expect("the text");
+                assert_eq!(
+                    *before.get_or_insert((frame, words)),
+                    (frame, words),
+                    "{case}"
+                );
             }
-            let case = format!("{width} px wide, ticked: {ticked}");
-            let tick = cx
-                .debug_bounds(format!("kyubi.panel.timeline.{panel}.row.2.tick.box").leak())
-                .expect("the box");
-            let frame = part(cx, panel, 2, "frame").expect("the row");
-            let avatar = part(cx, panel, 2, "avatar").expect("the avatar");
-            let time = part(cx, panel, 2, "time").expect("the time");
-            let mark = part(cx, panel, 2, "shield").expect("the mark");
-            let near = |a: Pixels, b: Pixels| (f32::from(a) - f32::from(b)).abs() <= SNAP;
-            let left = avatar.left() - frame.left();
-            let right = frame.right() - time.right();
-            assert!(near(left, right), "{case}: {left:?}, {right:?}");
-            let box_at = tick.center().x - frame.left();
-            assert!(near(box_at, left / 2.), "{case}: {tick:?}");
-            let mark_at = frame.right() - mark.center().x;
-            assert!(near(mark_at, right / 2.), "{case}: {mark:?}");
-            let words = part(cx, panel, 2, "words").expect("the text");
-            assert_eq!(
-                *before.get_or_insert((frame, words)),
-                (frame, words),
-                "{case}"
-            );
+            workspace.update_in(cx, |_, window, cx| {
+                window.dispatch_action(Box::new(MarkMessage { row: 2 }), cx);
+            });
         }
-        workspace.update_in(cx, |_, window, cx| {
-            window.dispatch_action(Box::new(MarkMessage { row: 2 }), cx);
-        });
     }
 }
 

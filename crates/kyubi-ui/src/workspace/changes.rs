@@ -34,7 +34,7 @@ use super::rich_rows::actions::ToggleDetails;
 use super::row_actions::{Dispatched, row_kind};
 use super::row_readers::Group;
 use super::timeline_view::{
-    AVATAR_GAP, BODY_LINE, FRAME_APART, ROW_SIDE, RoundEdge, account_edge, divider_text,
+    AVATAR_GAP, BODY_LINE, FRAME_APART, RoundEdge, account_edge, divider_text, row_side,
 };
 use super::{Workspace, id_draw, labels, text_select};
 use crate::a11y::Pressable as _;
@@ -622,7 +622,7 @@ impl Workspace {
                     .when(shape::message_cards().is_some(), |d| {
                         d.border(OUTLINE).border_color(gpui::transparent_black())
                     })
-                    .px(scaled(ROW_SIDE))
+                    .px(scaled(row_side()))
                     .py(spaced(2.))
                     .flex()
                     .flex_row()

@@ -29,6 +29,7 @@
 #![warn(clippy::expect_used, clippy::indexing_slicing)]
 
 pub mod account;
+pub mod exit_lists;
 pub mod fault;
 pub mod html;
 pub mod key_pool;

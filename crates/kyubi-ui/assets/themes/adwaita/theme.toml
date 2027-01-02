@@ -1,0 +1,188 @@
+# SPDX-FileCopyrightText: 2027 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# After GNOME: the colours of libadwaita's documented CSS variables, flat and
+# without anything that shows through, and the accent colour of the system.
+# Each colour was moved as far as its contrast asks.
+
+name = "Adwaita"
+description = "As GNOME apps look: flat, roomy, with round buttons and wide tabs."
+author = "The Kyubi contributors"
+licence = "GPL-3.0-or-later"
+
+[light]
+background = "#ebebed"
+surface = "#ffffff"
+surface_raised = "#ffffff"
+overlay = "#ffffff"
+border = "#78787d"
+divider = "#e6e6e6"
+text = "#333338"
+text_muted = "#5d5d62"
+text_disabled = "#99999c"
+link = "#005cb7"
+code_background = "#f7f7f7"
+accent = "system(accent, #2475d4)"
+on_accent = "#ffffff"
+focus_ring = "system(accent, #2979d8)"
+selection = "#d8d8db"
+hover = "#f5f5f5"
+danger = "#bf0201"
+warning = "#895002"
+success = "#026c35"
+mention_highlight = "#f2eae0"
+unread_badge = "#e8e8e8"
+highlight_badge = "system(accent, #2475d4)"
+own_message = "#f5f5f5"
+spoiler = "#d1d1d1"
+hint_label_background = "#333338"
+hint_label_text = "#ffffff"
+identity = [
+  "#923a37",
+  "#8b4501",
+  "#6e5602",
+  "#406306",
+  "#016642",
+  "#016465",
+  "#38569d",
+  "#7b407f",
+]
+
+[dark]
+background = "#2e2e32"
+surface = "#1d1d20"
+surface_raised = "#2f2f32"
+overlay = "#36363a"
+border = "#8f8f95"
+divider = "#3a3a3e"
+text = "#ffffff"
+text_muted = "#bcbcbf"
+text_disabled = "#808083"
+link = "#81d0ff"
+code_background = "#242427"
+accent = "system(accent, #3584e4)"
+on_accent = "#000000"
+focus_ring = "system(accent, #62a0ea)"
+selection = "#434346"
+hover = "#2d2d30"
+danger = "#ff938c"
+warning = "#ffc252"
+success = "#78e9ab"
+mention_highlight = "#383126"
+unread_badge = "#313134"
+highlight_badge = "system(accent, #3584e4)"
+own_message = "#262629"
+spoiler = "#464648"
+hint_label_background = "#ffffff"
+hint_label_text = "#1d1d20"
+identity = [
+  "#f49a93",
+  "#eba16e",
+  "#cfb15d",
+  "#9dc276",
+  "#70ca9c",
+  "#4bcaca",
+  "#92b3fb",
+  "#da9edd",
+]
+
+[light_high_contrast]
+background = "#ffffff"
+surface = "#ffffff"
+surface_raised = "#ffffff"
+overlay = "#ffffff"
+border = "#505050"
+divider = "#9a9a9a"
+text = "#000000"
+text_muted = "#303030"
+text_disabled = "#6a6a6a"
+link = "#0351a0"
+code_background = "#f7f7f7"
+accent = "#1a4f96"
+on_accent = "#ffffff"
+focus_ring = "#1a4f96"
+selection = "#eef5fc"
+hover = "#f6f6f6"
+danger = "#a90000"
+warning = "#794600"
+success = "#025f2e"
+mention_highlight = "#f7f3ed"
+unread_badge = "#e8e8e8"
+highlight_badge = "#1a4f96"
+own_message = "#f5f5f5"
+spoiler = "#e0e0e0"
+hint_label_background = "#000000"
+hint_label_text = "#ffffff"
+identity = [
+  "#8d3533",
+  "#823f00",
+  "#654f02",
+  "#3a5b01",
+  "#035e3d",
+  "#035c5d",
+  "#324f95",
+  "#763b7a",
+]
+
+[dark_high_contrast]
+background = "#000000"
+surface = "#000000"
+surface_raised = "#0d0d0d"
+overlay = "#0d0d0d"
+border = "#b0b0b0"
+divider = "#5a5a5a"
+text = "#ffffff"
+text_muted = "#e0e0e0"
+text_disabled = "#a0a0a0"
+link = "#81d0ff"
+code_background = "#080808"
+accent = "#99c1f1"
+on_accent = "#000000"
+focus_ring = "#99c1f1"
+selection = "#1f2a33"
+hover = "#1a1a1a"
+danger = "#fe9a93"
+warning = "#ffc252"
+success = "#78e9ab"
+mention_highlight = "#120e06"
+unread_badge = "#171717"
+highlight_badge = "#99c1f1"
+own_message = "#0a0a0a"
+spoiler = "#1f1f1f"
+hint_label_background = "#ffffff"
+hint_label_text = "#000000"
+identity = [
+  "#f79d95",
+  "#eea470",
+  "#d0b25e",
+  "#9dc276",
+  "#70ca9c",
+  "#4bcaca",
+  "#93b4fc",
+  "#dda1e0",
+]
+
+[shape]
+corners = 9
+panel_corners = 12
+spacing = 110
+panel_borders = "none"
+card_borders = "none"
+card_padding = 12
+navigator_style = "embedded"
+selection_style = "fill"
+focus_line = 2
+window_bar_line = false
+tab_style = "adwaita"
+dialog_shade = 25
+focus_mark = "tab-only"
+
+[fonts]
+interface = "system"
+code = "system"
+
+[window]
+effect = "solid"
+controls_style = "adwaita"
+header_merge = "unified"
+show_app_name = false

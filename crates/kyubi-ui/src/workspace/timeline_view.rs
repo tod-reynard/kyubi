@@ -30,6 +30,7 @@ use kyubi_core::changes::Place;
 use kyubi_core::key_pool::RowKind;
 use kyubi_core::layout::{NodeView, PanelId};
 use kyubi_core::room_sidebar::SidebarList;
+use kyubi_core::window_chrome::Edge;
 use kyubi_matrix::account::actor::AccountState;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
@@ -87,11 +88,43 @@ pub(super) const ROW_ABOUT: f32 = 44.;
 /// edges of its list, in design pixels.
 pub(super) const FRAME_APART: f32 = 10.;
 
+/// What a row's frame keeps free at its left and right edges where messages
+/// don't lie on cards, in design pixels.
+const FRAME_PAD: f32 = 10.;
+
+/// What a row's frame keeps free at its left and right edges, in design
+/// pixels. On a card it is what the theme or the user asks for (D1223, bug
+/// B1583).
+fn frame_pad() -> f32 {
+    if shape::message_cards().is_some() {
+        shape::card_padding()
+    } else {
+        FRAME_PAD
+    }
+}
+
 /// How wide each side of a row's frame is, in design pixels: the left one,
 /// where a message's box for ticking it stands, and the right one, where the
 /// mark of its encryption does (D1430). What a row shows lies between them,
-/// a message's and a change's alike (B1773).
-pub(super) const ROW_SIDE: f32 = 25.;
+/// a message's and a change's alike (B1773). It has room for the box
+/// whatever a card's padding is.
+pub(super) fn row_side() -> f32 {
+    frame_pad() + 15.
+}
+
+/// The space between a message's text and the upper or lower edge of its
+/// frame, before the spacing of rows: what a card keeps free grows with its
+/// setting on all sides. `end` says that no message of the same run lies
+/// beyond that edge.
+fn row_pad(end: bool) -> f32 {
+    if shape::message_cards().is_some() {
+        ROW_PAD * shape::card_padding() / FRAME_PAD
+    } else if end {
+        ROW_PAD
+    } else {
+        RUN_PAD
+    }
+}
 
 /// The height of a panel's header.
 pub(super) const HEADER: f32 = 41.;
@@ -371,7 +404,10 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .size_full()
-                .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
+                .children(
+                    (self.merged != Some(panel))
+                        .then(|| self.render_timeline_header(panel, account, room, model, cx)),
+                )
                 .child(self.render_not_joined(p, account, room))
                 .children(self.render_knock(p, "timeline"))
                 .children(self.render_paste_ask("timeline", panel))
@@ -546,7 +582,10 @@ impl Workspace {
             .flex()
             .flex_col()
             .size_full()
-            .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
+            .children(
+                (self.merged != Some(panel))
+                    .then(|| self.render_timeline_header(panel, account, room, model, cx)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -672,17 +711,21 @@ impl Workspace {
     /// keeps it (D99), and dragging it moves the panel (D100).
     ///
     /// While messages are ticked, their bar takes its place.
-    fn render_timeline_header(
+    ///
+    /// It stands in the window bar where [`Workspace::merging`] says so, and
+    /// then moves the window instead of the panel (D1223).
+    pub(super) fn render_timeline_header(
         &self,
         panel: PanelId,
         account: usize,
         room: RoomKey,
         model: &AccountModel,
-        room_name: &str,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
+        let room_name = &model.room_name(room);
+        let merged = self.merged == Some(panel);
         if let Some(bar) = self.render_messages_bar(p) {
             return bar;
         }
@@ -743,7 +786,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(9.));
-        let grip = if alone {
+        let grip = if alone && !merged {
             let keep = keep.clone();
             self.draggable(grip, What::Panel(p), room_name.to_owned())
                 .on_click(move |event, window, cx| {
@@ -948,8 +991,14 @@ impl Workspace {
             .child(topic);
         let divider = t.divider;
         div()
-            .flex_none()
-            .h(scaled(HEADER))
+            .relative()
+            .map(|d| {
+                if merged {
+                    d.size_full()
+                } else {
+                    d.flex_none().h(scaled(HEADER))
+                }
+            })
             .child(container_query(move |size, window, _| {
                 let badge = badge.map(|(words, lock)| {
                     if header_fit::badge_words(size.width, window) {
@@ -967,9 +1016,9 @@ impl Workspace {
                     .gap(scaled(9.))
                     .pl(scaled(12.))
                     .pr(scaled(8.))
-                    .border_b(OUTLINE)
-                    .border_color(divider)
-                    .child(accent)
+                    .when(!merged, |d| {
+                        d.border_b(OUTLINE).border_color(divider).child(accent)
+                    })
                     .child(grip)
                     .child(sync)
                     .children(badge)
@@ -979,9 +1028,15 @@ impl Workspace {
                             .flex()
                             .flex_row()
                             .gap(scaled(3.))
+                            .occlude()
                             .children(buttons.fitting(size.width, more, window)),
                     )
             }))
+            .children(
+                self.layout
+                    .group_of(panel)
+                    .and_then(|group| self.bar_veil(group)),
+            )
             .into_any_element()
     }
 
@@ -2201,20 +2256,22 @@ impl Workspace {
                     .group(group)
                     .relative()
                     .w_full()
-                    .pl(scaled(ROW_SIDE))
-                    .pt(spaced(if first { ROW_PAD } else { RUN_PAD }))
-                    .pb(spaced(if last { ROW_PAD } else { RUN_PAD }))
+                    .pl(scaled(row_side()))
+                    .pt(spaced(row_pad(first)))
+                    .pb(spaced(row_pad(last)))
                     .flex()
                     .flex_row()
                     .when(first, |d| d.rounded_t(corner))
                     .when(last, |d| d.rounded_b(corner))
                     .when(card.is_some(), |d| {
-                        d.border(OUTLINE).border_color(if marked || edited {
-                            t.link
-                        } else if r.mention {
-                            t.accent
-                        } else {
-                            t.divider
+                        let told = marked || edited || r.mention;
+                        let edge = shape::card_edge(told, t.high_contrast);
+                        d.border(OUTLINE).border_color(match edge {
+                            Edge::Focus if marked || edited => t.link,
+                            Edge::Focus => t.accent,
+                            Edge::Strong => t.border,
+                            Edge::Faint => t.divider,
+                            Edge::Nothing => gpui::transparent_black(),
                         })
                     })
                     .when_some(back, |d, token| d.bg(t.colour(token)).shows(token))
@@ -2449,7 +2506,7 @@ impl Workspace {
         // Their right edge is the head's.
         .top(as_.top(r.reply.is_some()))
         .left(scaled(16.))
-        .right(scaled(FRAME_APART + ROW_SIDE))
+        .right(scaled(FRAME_APART + row_side()))
         .w_auto()
         .h(scaled(ButtonsAs::HIGH))
         .into_any_element()
@@ -2749,11 +2806,6 @@ impl ButtonsAs {
         match self {
             Self::Above => over - scaled(Self::HIGH),
             Self::OnHead { .. } | Self::OnLine => {
-                let pad = if head || card.is_some() {
-                    ROW_PAD
-                } else {
-                    RUN_PAD
-                };
                 let line = if head {
                     head_line::LINE
                 } else {
@@ -2768,7 +2820,7 @@ impl ButtonsAs {
                 } else {
                     0.
                 };
-                over + spaced(pad) + quote + middle(line) + scaled(under)
+                over + spaced(row_pad(head)) + quote + middle(line) + scaled(under)
             }
         }
     }

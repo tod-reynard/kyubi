@@ -398,7 +398,11 @@ impl Workspace {
         let asks = problem == Some(Problem::Failed(AddFailure::NeedsOAuth)) && sending.is_none();
         let told = problem.map(|problem| note("problem", Role::Alert, problem.text().into()));
         let left = left_text(form.left).map(|text| note("left", Role::Alert, text.into()));
-        let route = note("route", Role::Paragraph, route(policy).into());
+        // A VPN exit says more of itself than any proxy.
+        let route = form
+            .exit(policy, cx)
+            .is_none()
+            .then(|| note("route", Role::Paragraph, route(policy).into()));
         let field = |label, field| self.add_field(label, "AddAccountField", field);
         shell
             .child(field("Username", &form.user))
@@ -427,8 +431,17 @@ impl Workspace {
                 form.endpoint(policy)
                     .map(|f| self.add_field(endpoint_label(policy), "AddAccountPassword", f)),
             )
-            .child(route)
+            .children(route)
             .children(warnings)
+            .children(
+                (policy == NetworkPolicy::Proxy && sending.is_none())
+                    .then(|| {
+                        let address = form.endpoint_text(policy, cx);
+                        self.render_exit_choice(p, base, (&form.exit, &address))
+                    })
+                    .into_iter()
+                    .flatten(),
+            )
             .children(other)
             .children(told)
             .children(left)

@@ -130,7 +130,7 @@ user typed lives on the homeserver and is read from it.
 |---|---|---|
 | `label` | The account's neutral name, "Account N" with N the next free number. Accessible labels and the snapshot call the account by it, and the window does while the session's user ID is not known; otherwise the window draws the user ID ([D96](architecture.md#decision-records)). The user cannot set it ([privacy-and-security.md](privacy-and-security.md#at-rest), [Q22](open-questions.md#for-the-user)). | decided (spine, D96) |
 | `homeserver` | The homeserver URL resolved at login. It names the server, so the registry is sealed at rest ([D32](architecture.md#decision-records)). | decided (spine) |
-| `network.*` | The account's network policy (`network.policy`: `tor`, `tor-external`, `proxy` or `direct`, [D6][dr]) and its fields `network.tor.external_socks` (for `tor-external`) and `network.proxy.url` (for `proxy`). A `proxy` account always uses the URL the user entered. kyubi never takes a proxy from the OS or the environment ([D20][dr]): there is no field or setting for a system proxy, and `kyubi-net` gives every client either one explicit `Proxy::all` or `no_proxy()` ([privacy-and-security.md](privacy-and-security.md#network-policies)). These are registry fields, not settings. | decided (spine, [D6][dr], [D20][dr]); the field names are provisional |
+| `network.*` | The account's network policy (`network.policy`: `tor`, `tor-external`, `proxy` or `direct`, [D6][dr]) and its fields `network.tor.external_socks` (for `tor-external`) and `network.proxy.url` (for `proxy`). A `proxy` account always uses the URL the user entered, or the one of the VPN exit that was drawn for it ([D1390](architecture.md#decision-records)); then `network.exit` says which list the exit is from and what the list calls it. kyubi never takes a proxy from the OS or the environment ([D20][dr]): there is no field or setting for a system proxy, and `kyubi-net` gives every client either one explicit `Proxy::all` or `no_proxy()` ([privacy-and-security.md](privacy-and-security.md#network-policies)). These are registry fields, not settings. | decided (spine, [D6][dr], [D20][dr]); the field names are provisional |
 | `order` | Position in account lists and filters. | proposed; in the spine's layout |
 | `enabled` | `false` pauses the account: its actor is not started and nothing is sent. | proposed; in the spine's layout |
 | `profile` | The profile the account belongs to ([D37](architecture.md#decision-records)); `default` until profiles can be chosen. | decided (D37) |
@@ -146,12 +146,12 @@ account ([States](#states)).
 [privacy-and-security.md](privacy-and-security.md#kyubis-state-files)
 describes. The document is JSON:
 `{"version": 1, "accounts": [{"acct", "label", "homeserver", "network": {"policy": ...}, "order", "enabled", "profile"}]}`.
-`network` holds the policy as `direct`, `proxy` with `url`, `tor`, or
-`tor-external` with `external_socks`. `AcctId` (in
-`kyubi_matrix::storage`) displays as `acct-` and a hyphenated v4 UUID.
-The module reads and writes the registry and decides nothing: allocating
-labels and order, and what to do with an unreadable file, are left to
-the caller.
+`network` holds the policy as `direct`, `proxy` with `url` and, for a
+VPN exit, `exit`, `tor`, or `tor-external` with `external_socks`.
+`AcctId` (in `kyubi_matrix::storage`) displays as `acct-` and a
+hyphenated v4 UUID. The module reads and writes the registry and decides
+nothing: allocating labels and order, and what to do with an unreadable
+file, are left to the caller.
 
 *Written, 2026-12-01 (M3):* `kyubi_matrix::storage::AccountBook` opens
 the state key and the registry at startup as the core's
@@ -1183,8 +1183,9 @@ notifies is `notifications.messages.level`, resolved for the room as
 every setting is: its own value, its space's, the account's, the
 profile's, that of all profiles, then the default, "Mentions and
 keywords". A push rule that another client set for the room counts where
-the room has no value in kyubi, and a direct room without either has
-`notifications.messages.direct_level`.
+the room has no value in kyubi, unless the user left it behind there
+(`notifications.messages.follow_other_apps`, [D1444][dr]), and a direct
+room without either has `notifications.messages.direct_level`.
 
 - **What notifies.** For each message the actor asks the push rules as
   they would stand without rules for that room and with the default ones

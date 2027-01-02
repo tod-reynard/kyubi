@@ -26,7 +26,7 @@ use super::page_turns::AskedBy;
 use super::several_messages::{MessageAct, Offer};
 use super::tick::{RowTick, TickBar, TickPlace};
 use super::timeline_list::screen_of;
-use super::timeline_view::{FRAME_APART, HEADER, ROW_SIDE};
+use super::timeline_view::{FRAME_APART, HEADER, row_side};
 use super::{PanelId, PanelKind, Workspace, move_in};
 use crate::actions::ActivatePanel;
 use crate::theme::scaled;
@@ -495,7 +495,7 @@ impl Workspace {
             draw: Box::new(actions::MarkTo { row }),
             place: TickPlace {
                 from: FRAME_APART,
-                width: ROW_SIDE,
+                width: row_side(),
                 in_sight: true,
             },
         })

@@ -141,6 +141,8 @@ mod network_map;
 mod network_map_properties;
 #[path = "../network_members.rs"]
 mod network_members;
+#[path = "../newcomers.rs"]
+mod newcomers;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../notify_apart.rs"]
@@ -201,6 +203,8 @@ mod rail;
 mod read_only;
 #[path = "../read_only_acts.rs"]
 mod read_only_acts;
+#[path = "../read_together.rs"]
+mod read_together;
 #[path = "../readers.rs"]
 mod readers;
 #[path = "../receipt_goes_rules.rs"]
@@ -279,5 +283,7 @@ mod unread;
 mod uri_differential;
 #[path = "../verify_direct_room.rs"]
 mod verify_direct_room;
+#[path = "../vpn_exits.rs"]
+mod vpn_exits;
 #[path = "../window_layouts.rs"]
 mod window_layouts;

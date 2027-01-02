@@ -25,7 +25,7 @@ use kyubi_matrix::account::rows::{RowKey, RowPool, SendState, TimelineRow};
 use super::head_line::HeadText;
 use super::id_draw::{self, Drawn};
 use super::navigator_view::id_ranges;
-use super::timeline_view::ROW_SIDE;
+use super::timeline_view::row_side;
 use super::trust_mark::{self, Level};
 use super::whole_time;
 use super::{Workspace, row_actions};
@@ -210,7 +210,7 @@ pub(super) fn placed(notes: Vec<Note>) -> Placed {
 pub(super) fn lock_side(note: Option<AnyElement>) -> Div {
     div()
         .flex_none()
-        .w(scaled(ROW_SIDE))
+        .w(scaled(row_side()))
         .flex()
         .justify_center()
         .children(note)

@@ -470,6 +470,10 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("account_connection::NextConnection", &[]),
     ("account_connection::Submit", &[]),
     ("account_connection::Cancel", &[]),
+    ("vpn_exits::PickMullvad", &[]),
+    ("vpn_exits::PickIvpn", &[]),
+    ("vpn_exits::PickOwn", &[]),
+    ("vpn_exits::Close", &[]),
     ("account_devices::SelectNext", &[]),
     ("account_devices::SelectPrev", &[]),
     ("account_devices::Close", &[]),
@@ -1153,7 +1157,7 @@ fn what_can_be_gone_to_is_offered_by_name(cx: &mut TestAppContext) {
     assert_eq!(
         named("Show the"),
         [
-            "Show the inbox's notifications",
+            "Show the unread messages in the inbox",
             "Show the invitations in the inbox",
             "Show the space Garden",
             "Show the direct messages",

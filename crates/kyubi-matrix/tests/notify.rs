@@ -1244,6 +1244,7 @@ pub(crate) mod facts {
             ("notifications.messages.level", json!("mentions")),
             ("notifications.messages.room_mentions", json!("mention")),
             ("notifications.messages.direct_level", json!("all")),
+            ("notifications.messages.follow_other_apps", json!(true)),
             ("notifications.details.show_encrypted_text", json!(true)),
             ("notifications.details.show_room", json!(false)),
         ] {
@@ -1403,6 +1404,7 @@ pub(crate) mod facts {
                             rooms: vec![read],
                             turn: None,
                             stop: None,
+                            alone: false,
                             done,
                         })
                         .await;
@@ -1922,14 +1924,14 @@ pub(crate) mod facts {
     thread_local! {
         /// Where the next account made on this thread hears that older
         /// messages of a room are wanted.
-        static FURTHER: Cell<Option<mpsc::UnboundedReceiver<kyubi_matrix::account::rows::RoomKey>>> =
+        static FURTHER: Cell<Option<mpsc::UnboundedReceiver<kyubi_matrix::account::look::LookFurther>>> =
             const { Cell::new(None) };
     }
 
     /// Has the next account made on this thread, which is the test's own,
     /// take what the user asks for from `further`.
     pub(crate) fn ask_next_account_through(
-        further: mpsc::UnboundedReceiver<kyubi_matrix::account::rows::RoomKey>,
+        further: mpsc::UnboundedReceiver<kyubi_matrix::account::look::LookFurther>,
     ) {
         FURTHER.set(Some(further));
     }

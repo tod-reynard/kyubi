@@ -970,11 +970,12 @@ fn a_messages_buttons_have_one_place_on_cards(cx: &mut TestAppContext) {
         [
             r#""appearance.shape.message_cards": true"#,
             r#""appearance.shape.message_cards": true, "appearance.shape.message_gaps": 20"#,
+            r#""appearance.shape.message_cards": true, "appearance.shape.card_padding": 20"#,
         ],
     );
 }
 
-fn buttons_have_one_place(cx: &mut TestAppContext, looks: [&str; 2]) {
+fn buttons_have_one_place<const N: usize>(cx: &mut TestAppContext, looks: [&str; N]) {
     use super::stage_tests::Config;
     use crate::settings::SettingsGlobal;
 

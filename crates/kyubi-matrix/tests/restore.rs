@@ -572,9 +572,7 @@ fn accounts_are_compared_by_the_registry() {
         let temp = Temp::new("links");
         let store = Arc::new(MemoryStore::default());
         let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
-        let proxy = |user: &str| NetworkPolicy::Proxy {
-            url: format!("socks5h://{user}:x@127.0.0.1:1080"),
-        };
+        let proxy = |user: &str| NetworkPolicy::proxy(format!("socks5h://{user}:x@127.0.0.1:1080"));
         let mut own = Vec::new();
         for (url, network, profile) in [
             ("https://a.test", NetworkPolicy::Direct, DEFAULT_PROFILE),
@@ -1141,6 +1139,7 @@ fn a_waiting_account_never_starts_after_a_disconnect_or_a_quit() {
                 spread: HashSet::from([acct]),
                 accounts: HashMap::from([(acct, direct())]),
                 modes: None,
+                exits: HashMap::new(),
             };
             // 1 s before it starts, and 3 s before it would stop.
             let listed = step(

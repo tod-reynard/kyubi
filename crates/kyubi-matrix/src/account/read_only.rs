@@ -263,6 +263,7 @@ fn asks(command: &Command) -> Asks<'_> {
         )
         | Command::Receipts(_)
         | Command::MarkRead(_)
+        | Command::ReadElsewhere(_)
         // Reads older events and sends nothing.
         | Command::LookFurther(_)
         | Command::Reach(_)
@@ -404,9 +405,11 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::Moderation(
             ModerationCommand::Act { .. }
             | ModerationCommand::Plan { .. }
+            | ModerationCommand::CleanPicture { .. }
             | ModerationCommand::Edit { .. }
             | ModerationCommand::ResendState { .. }
             | ModerationCommand::FindMessages { .. }
+            | ModerationCommand::FindArrivals { .. }
             | ModerationCommand::DeleteMessages { .. }
             | ModerationCommand::Own { .. }
             | ModerationCommand::EditSeveral { .. }
@@ -419,9 +422,12 @@ fn asks(command: &Command) -> Asks<'_> {
         // What the user has seen of them is kept on this machine.
         | Command::PutOutSeen(_)
         | Command::DeletionsSeen(_)
-        // A mute is kept on this machine; the other two only read.
+        // A mute is kept on this machine; the others only read.
         | Command::Quiet(
-            QuietCommand::Mute { .. } | QuietCommand::Message { .. } | QuietCommand::Room { .. },
+            QuietCommand::Mute { .. }
+            | QuietCommand::Message { .. }
+            | QuietCommand::Room { .. }
+            | QuietCommand::Level { .. },
         )
         // The rooms a message could go to, which of them ask first, and
         // whom it mentions.

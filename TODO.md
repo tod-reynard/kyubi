@@ -926,6 +926,32 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     IB-40 and the third tab
     ([D438, D439, D742, D1080, D1081](docs/architecture.md#decision-records)).
 
+- [ ] **See the native looks on real screens** (D1220 to D1225). Every
+      part of
+      [the plan for native looks](docs/plans/native-platform-looks.md)
+      that is built was tested in view tests and, where it says so,
+      looked at in pictures of a virtual display. Done when somebody has
+      used Kyubi with the themes Fluent on Windows 11, macOS on macOS,
+      Adwaita on GNOME and Breeze on KDE Plasma, each in light, dark and
+      high contrast, with one room and with a split, and what was wrong
+      is mended or listed here. The accent colour, the materials, the
+      window's buttons and the title bar are what most needs a real
+      screen.
+
+- [ ] **Menus in windows of their own on macOS and Wayland** (D1225,
+      proposed). `labs.native_menus` does nothing there. GPUI 0.3.0 has
+      an anchored pop-up window on Wayland alone, and on macOS a panel
+      that takes no activation. Done when each draws the menu with the
+      system's blur behind it and its own corners, takes no keys, and
+      ends with the main window's attention, or when a dated note says
+      why it can't.
+
+- [ ] **Glass behind the navigator alone on macOS**
+      ([plan, §4.3](docs/plans/native-platform-looks.md#43-kyubi-ui-nativeview-glass-acrylic-popups-chrome-and-cards),
+      proposed). The theme `macos` asks for `liquid-glass` and gets the
+      blur of the whole window. Done when a native view draws it under
+      the navigator, and is gone while Reduce Transparency is on.
+
 ## Accessibility
 
 What M6 built is under Done. What is left of the rules in
@@ -1722,8 +1748,7 @@ What M6 built is under Done. What is left of the rules in
       stubs and pass on the proved bodies.
 
 - [ ] What the Manage view does not set yet
-      ([D471](docs/architecture.md#decision-records)): a room's picture
-      (its bytes go through the attachment pipeline first, D290), its
+      ([D471](docs/architecture.md#decision-records)): a room's
       addresses, an upgrade to a newer room version, and the policy
       lists and policy servers (MSC2313, MSC4284) many rooms moderate
       with. Each is another client's work today. Outcome: each is a line
@@ -3387,6 +3412,18 @@ What M6 built is under Done. What is left of the rules in
       *Property tests in the shell*, "Emoji that are found". Done when
       the test stands in `kyubi-ui` and passes on the proved body, and
       the ledger says what became of each mutant.
+
+- [ ] The property test of VPN exits
+      ([verification.md](docs/verification.md#234-vpn-exits)), by
+      neither Verus role and by an agent that has not read `vpn_exits`'
+      specification functions (D77), and its mutation pass (D84).
+      `belongs`, `gateway`, `Country::new`, `draw`, `still_free`,
+      `changes_itself`, `fetch_route` and `take_list` are specified and
+      have no check that does not come from the specification. What the
+      test covers is in verification.md, *Property tests in the shell*,
+      "VPN exits". Done when it stands in `kyubi-matrix`, fails on the
+      frozen spec's stubs and passes on the proved bodies, and the
+      ledger says what became of each mutant.
 
 - [ ] The property test of quick reactions
       ([verification.md](docs/verification.md#165-quick-reactions)), by
@@ -6716,37 +6753,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       test. (The buttons that lead to the device and to the connection
       were built on 2026-12-26.)
 
-- [ ] Per-account VPN SOCKS5 proxy pools (Mullvad / IVPN / manual)
-      ([plan](docs/plans/per-account-vpn-proxies.md),
-      [D6, D15, D16, D20, D48](docs/architecture.md#decision-records)).
-      *Problem:* Tor accounts already get isolated per-account circuits
-      (`tor/kyubi-tor/src/main.rs:360`, `IsolateSOCKSAuth`), but users
-      who cannot use Tor (latency or exit blocks) lack a way to give
-      each account a distinct VPN exit IP over a single VPN tunnel the
-      way Mullvad Browser's random proxy mode does. *Intended outcome:*
-      first wire `Route::UserProxy` in `kyubi-net` (currently
-      `ClientError::RouteNotWired("user proxy")` at `src/lib.rs:236`)
-      using `socks5h://<ip>:<port>` numeric literals so DNS resolves at
-      the proxy and accounts fail closed when a VPN tunnel drops; then
-      add a provider-agnostic `proxy-pool` selector inside
-      `NetworkPolicy::Proxy` (`EG-6`, calls blocked per D48) that
-      assigns each account a sticky, verified-disjoint random exit
-      (`kyubi-core`, `PP-1`..`PP-4`, manual or on-restart rotation,
-      never per-request). Support manual imported lists first (covering
-      Mullvad `10.124.x.x:1080`, IVPN `10.1.x.x:1080`, separate local
-      `nym-socks5-client` instances, or user-run `wireproxy`), followed
-      by opt-in in-tunnel refresh adapters for Mullvad
-      (`api.mullvad.net/network/v1-beta1/socks-proxies` via
-      `10.64.0.1:1080`, `10.124.0.0/16` CIDR check) and IVPN (via
-      `10.1.0.1:1080`, `10.1.0.0/16` CIDR check) after D16 review; show
-      an explicit warning that the VPN provider still sees all accounts
-      behind one tunnel and that SOCKS5-over-VPN terminates tunnel
-      encryption at the entry node. *Done when:* `Route::UserProxy`
-      passes DNS-leak and fail-closed tests, `proxy-pool` disjointness
-      and CIDR proofs pass in Verus, `network::RerollProxyExit` and
-      manual pool import work in tests, and Mullvad/IVPN refresh
-      adapters pass D16 review and mock-fixture tests.
-
 - [ ] Performance at scale, DWIM input composition and CI benchmarks
       ([plan](docs/plans/performance-and-responsiveness.md),
       [D13, D15, D18](docs/architecture.md#decision-records)).
@@ -7200,15 +7206,27 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `a_file_gives_the_same_from_its_start_again` in `kyubi-player`
       hold for it.
 
-- [ ] A 4K video with a slow sound card ([B1683](docs/bug-ledger.md)).
-      *Problem:* the pictures that may wait (VP-17) can span less than
-      the card is behind, and then the clock stays before all of them
-      where no sound follows. By the audit's model that happens from 90
-      ms at 4K and 60 pictures a second. *Intended outcome:* such a
-      video plays to its end. Done when a proved rule says that the
-      clock reaches the first waiting picture whenever no more are asked
-      for, and a test in `kyubi-player` plays such a file with a card
-      that is 200 ms behind.
+- [ ] A video that stands where its sound ends
+      ([B1871](docs/bug-ledger.md)). *Problem:* the first silence after
+      sound waits for as many pictures as may wait, which is seconds of
+      small ones, so a video that is still fetched stands there and says
+      that it loads. *Intended outcome:* it goes on with the pictures
+      that wait, and still waits for sound that is only late.
+      *Done when* VP-17 says what is enough, and a test in
+      `kyubi-player` plays such a file while it arrives.
+
+- [ ] Large videos with a sound card more than half a second behind
+      (VP-29's reading in
+      [verification.md](docs/verification.md#168-the-playing-process)).
+      *Problem:* a 4K video at 60 a second loses its sound when the card
+      says that it is more than about 550 milliseconds behind, since the
+      player gives sound half a second ahead (`SOUND_AHEAD` in
+      `c/player.c`). No card is known to be that slow: on Linux Kyubi
+      itself keeps it at 100 milliseconds, and on Windows and macOS
+      nobody has measured one. *Intended outcome:* its sound is heard.
+      *Done when* the process is told how far the card is behind and
+      gives sound that far ahead, or a measurement shows that no card
+      needs it.
 
 - [ ] A file the account sent encrypted answers for its bare address
       ([B1564](docs/bug-ledger.md)). *Problem:* matrix-sdk keeps what an
@@ -7463,16 +7481,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       changed meanwhile, and the Matrix part runs in the background
       tasks view.
 
-- [ ] Finish the notifications and the inbox
-      ([plan](docs/plans/notifications-and-inbox.md), proposed
-      2026-12-31, taken up 2027-01-01). Built: one rule for every number
-      (D1145, D1240), the account rail's dot (D1241). *Problem:* the
-      inbox doesn't say which rooms it has not looked through, bans
-      stand among messages, invitations never notify, and a message that
-      several accounts receive has to be read in each. *Outcome:* the
-      plan's steps 2 to 5, each landed by itself. Done when each step's
-      own condition in the plan holds and its questions have answers.
-
 - [ ] What acting on several rooms still lacks
       ([plan](docs/plans/several-rooms-at-once.md), D1020, D1021).
       *Problem:* the page has no line for the banned servers, a finished
@@ -7694,6 +7702,20 @@ to a verified rule begins with the verus-specifier.
 
 ## Done
 
+- [x] The notifications and the inbox agree, and one message is read
+      once ([plan](docs/plans/notifications-and-inbox.md), D1240 to
+      D1249), done 2027-01-02. One rule gives every number and the
+      account rail has dots; the inbox says what it has not loaded and
+      looks for it; what others did to the user has a tab; invitations
+      notify from people one knows; and what is read in one account
+      counts in the profile's others, on this computer. Evidence:
+      `every_number_agrees_with_the_inbox` over random worlds, the tests
+      of `view_tests/inbox/look_rooms.rs`, `view_tests/invited.rs` and
+      `view_tests/inbox/read_together.rs`, `tests/looks.rs`,
+      `tests/put_out.rs` and `tests/read_together.rs` of `kyubi-matrix`,
+      the last with random accounts against a plain model; and the rules
+      HN, IB-42 to IB-45, IN-1 to IN-3 and RR-17 to RR-20, verified.
+
 - [x] The property tests of one run at a time and of the network map's
       member lists, components 211 and 212
       ([verification.md §211](docs/verification.md#211-one-run-at-a-time),
@@ -7727,6 +7749,32 @@ to a verified rule begins with the verus-specifier.
       `forward_several.rs` have the review that opens without a
       download, and *Make a new copy*. Not tried against a real
       homeserver.
+
+- [x] Each account can have a VPN exit of its own
+      ([D1390, D1391](docs/architecture.md#decision-records),
+      [plan](docs/plans/per-account-vpn-proxies.md)), done 2027-01-02.
+      Mullvad's and IVPN's lists are fetched by a button and through
+      that VPN alone, a list of one's own comes from a file, no two
+      accounts get the same exit, and an account keeps its exit until
+      the user asks for another one or sets it to change at each
+      activation. Evidence: VX-1 to VX-10 proved
+      ([component 234](docs/verification.md#234-vpn-exits)),
+      `exits_tests.rs` in `kyubi-matrix` with a stand-in for the VPN's
+      proxy, and `workspace/exits_tests.rs` in `kyubi-ui`. Not tried:
+      either provider from inside its VPN
+      ([Q1580](docs/open-questions.md#settled-by-a-test-or-prototype)).
+      The property test and the mutation pass are an item of their own
+      above.
+
+- [x] A 4K video with a slow sound card
+      ([B1683, B1870](docs/bug-ledger.md)), done 2027-01-02. It plays to
+      its end and at its speed, however far the card is behind, and with
+      all of its sound up to half a second. Evidence: VP-29's
+      `lemma_vp29_it_never_stands_before_a_picture` (verified), and in
+      `kyubi-player` `large_pictures_never_stand_before_a_slow_card` and
+      `a_very_large_video_ends_with_a_slow_card`, which plays a file of
+      3840 by 2160 through the real program with cards 200 and 400
+      milliseconds behind. Nobody tried it with real headphones.
 
 - [x] 2027-01-02: The composer's send key setting
       ([D1193](docs/architecture.md#decision-records)). With

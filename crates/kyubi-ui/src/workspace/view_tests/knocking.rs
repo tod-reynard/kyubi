@@ -616,6 +616,7 @@ fn asking(people: &[u64], start: bool) -> RoomRequests {
                 days: [false; 7],
                 whole_days: [false; 7],
             },
+            wanted: true,
         }),
     }
 }
