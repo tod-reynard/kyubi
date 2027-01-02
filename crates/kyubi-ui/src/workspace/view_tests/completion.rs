@@ -912,6 +912,7 @@ fn enter_starts_a_new_line_where_the_other_key_sends(cx: &mut TestAppContext) {
                 in_thread: values(),
             };
             let syncing = AccountState::Syncing;
+            ws.features.watch(0, RoomKey(1));
             ws.features
                 .before_event(0, "acct-test", &handle, syncing, &event, cx);
             cx.notify();

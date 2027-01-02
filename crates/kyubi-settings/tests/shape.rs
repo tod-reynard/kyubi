@@ -65,12 +65,12 @@ fn a_choice_lists_every_value_with_what_it_does() {
             (
                 "enter",
                 "Enter",
-                "Enter sends; Shift+Enter starts a new line."
+                "Enter sends, and so does Ctrl+Enter, or Cmd+Enter on macOS."
             ),
             (
                 "ctrl-enter",
                 "Ctrl enter",
-                "Ctrl+Enter sends; Enter starts a new line."
+                "Ctrl+Enter sends, or Cmd+Enter on macOS. Enter starts a new line."
             ),
         ]
     );
