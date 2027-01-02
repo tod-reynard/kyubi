@@ -34,8 +34,9 @@
 // How many bytes of packets are held to find the next of the other stream.
 #define MOST_WAITING (32LL << 20)
 // How far the sound is ahead of the pictures, in microseconds, so that slow
-// pictures don't hold it up.
-#define SOUND_AHEAD 250000
+// pictures don't hold it up. Of very large pictures so few may wait that a
+// sound card which is behind for longer than this plays none of it.
+#define SOUND_AHEAD 500000
 
 struct ky_media {
     ky_read read;
