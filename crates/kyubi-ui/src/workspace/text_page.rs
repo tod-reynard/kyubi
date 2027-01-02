@@ -389,7 +389,7 @@ impl Page {
                 let own = from + own.start..from + own.end;
                 let said = text.get(own.clone()).unwrap_or_default().to_owned();
                 selected.borrow_mut().insert(ix, own);
-                said
+                said.into()
             })
         };
         let over = text_select::overlay(

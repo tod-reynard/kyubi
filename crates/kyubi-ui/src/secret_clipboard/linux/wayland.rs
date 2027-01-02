@@ -25,23 +25,27 @@
 //! read-back test checks it on sway). A copy made by another program in the
 //! moment between the `sync` and the destroy is not wiped either, but the
 //! clear then says it cleared (inferred, not tested).
+//!
+//! [`html`] reads through the same protocols: a device tells of the current
+//! selection as soon as it is made, with its types, and the HTML comes over
+//! a socket whose reads end when they are told to.
 
 use std::fs::File;
-use std::io::Write as _;
+use std::io::{Read as _, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{wl_callback, wl_registry, wl_seat};
 use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
 
-use super::{HINT, HINT_VALUE, Release, Secret, os};
-use crate::secret_clipboard::ClipboardError;
+use super::{HTML, Offered, Release, os};
+use crate::secret_clipboard::{ClipboardError, HTML_MOST};
 
 /// The text types offered, as GPUI offers a copied text
 /// (`TEXT_MIME_TYPES` in `gpui_platform_linux`'s `wayland/clipboard.rs`).
@@ -50,9 +54,12 @@ const TEXT_TYPES: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/
 /// How long a clear waits for the serving thread to catch up.
 const SYNC_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// How long a reader that takes nothing is waited for.
+const STALLED: Duration = Duration::from_secs(5);
+
 /// What the serving thread holds.
 struct State {
-    secret: Secret,
+    offered: Arc<Offered>,
     /// Whether the source may still be the selection: cleared on
     /// `cancelled` or when the data device is finished.
     owned: Arc<AtomicBool>,
@@ -65,22 +72,52 @@ impl State {
     /// Writes the data of `mime_type` to a reader's pipe, then closes it. A
     /// type the source did not offer gets nothing (EX-5: which bytes answer
     /// which type is the wire format). A reader that went away is not an
-    /// error of the copy.
+    /// error of the copy. Each is served on a thread of its own, so that one
+    /// that asks and does not read keeps nobody else waiting.
     fn send(&self, mime_type: &str, fd: OwnedFd) {
-        let data = if mime_type == HINT {
-            HINT_VALUE
-        } else if TEXT_TYPES.contains(&mime_type) {
-            self.secret.bytes()
-        } else {
-            &[]
+        let beside = mime_type == self.offered.kind;
+        if !beside && !TEXT_TYPES.contains(&mime_type) {
+            return;
+        }
+        let offered = Arc::clone(&self.offered);
+        let serve = move || {
+            let data = if beside {
+                offered.beside()
+            } else {
+                offered.text()
+            };
+            let _written = write_whole(&mut File::from(fd), data);
         };
-        let _written = File::from(fd).write_all(data);
+        let thread = std::thread::Builder::new().name("own-clipboard-reader".to_owned());
+        let _serving = thread.spawn(serve);
     }
 
     fn lost(&mut self) {
         self.owned.store(false, Ordering::SeqCst);
         self.running = false;
     }
+}
+
+/// Writes all of `data` to a reader's pipe. The reader made the pipe and may
+/// have made both its ends non-blocking: a full one is tried again until the
+/// reader has taken nothing for [`STALLED`].
+fn write_whole(pipe: &mut impl Write, mut data: &[u8]) -> std::io::Result<()> {
+    let mut until = Instant::now() + STALLED;
+    while !data.is_empty() {
+        match pipe.write(data) {
+            Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+            Ok(n) => {
+                data = data.get(n..).unwrap_or_default();
+                until = Instant::now() + STALLED;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < until => {
+                std::thread::park_timeout(Duration::from_millis(2));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
@@ -132,16 +169,16 @@ macro_rules! data_control {
             use wayland_client::globals::GlobalList;
             use wayland_client::protocol::wl_seat::WlSeat;
             use wayland_client::{
-                Connection, Dispatch, QueueHandle, delegate_noop, event_created_child,
+                Connection, Dispatch, Proxy as _, QueueHandle, delegate_noop, event_created_child,
             };
             use $($protocol)::+::{
                 $device_mod::{self, $Device},
                 $manager_mod::$Manager,
-                $offer_mod::$Offer,
+                $offer_mod::{self, $Offer},
                 $source_mod::{self, $Source},
             };
 
-            use super::{HINT, State, TEXT_TYPES};
+            use super::{Arc, AtomicBool, HTML, Ordering, Reader, State, TEXT_TYPES};
 
             impl Dispatch<$Source, ()> for State {
                 fn event(
@@ -194,18 +231,80 @@ macro_rules! data_control {
             delegate_noop!(State: ignore $Offer);
             delegate_noop!(State: $Manager);
 
-            /// Offers the text and the marker as the selection of `seat`,
+            impl Dispatch<$Offer, Arc<AtomicBool>> for Reader {
+                fn event(
+                    _reader: &mut Self,
+                    _offer: &$Offer,
+                    event: $offer_mod::Event,
+                    has_html: &Arc<AtomicBool>,
+                    _conn: &Connection,
+                    _qh: &QueueHandle<Self>,
+                ) {
+                    if let $offer_mod::Event::Offer { mime_type } = event
+                        && mime_type == HTML
+                    {
+                        has_html.store(true, Ordering::SeqCst);
+                    }
+                }
+            }
+
+            impl Dispatch<$Device, ()> for Reader {
+                fn event(
+                    reader: &mut Self,
+                    _device: &$Device,
+                    event: $device_mod::Event,
+                    _data: &(),
+                    _conn: &Connection,
+                    _qh: &QueueHandle<Self>,
+                ) {
+                    if let $device_mod::Event::Selection { id } = event {
+                        let has_html = |offer: &$Offer| {
+                            offer
+                                .data::<Arc<AtomicBool>>()
+                                .is_some_and(|has| has.load(Ordering::SeqCst))
+                        };
+                        reader.ask = id.filter(has_html).map(|offer| {
+                            Box::new(move |fd: std::os::fd::BorrowedFd<'_>| {
+                                offer.receive(HTML.to_owned(), fd);
+                            }) as super::Ask
+                        });
+                    }
+                }
+
+                event_created_child!(Reader, $Device, [
+                    $device_mod::EVT_DATA_OFFER_OPCODE => ($Offer, Arc::new(AtomicBool::new(false))),
+                ]);
+            }
+
+            delegate_noop!(Reader: $Manager);
+
+            /// Asks for what the selection of `seat` is; whether the
+            /// compositor has this protocol.
+            pub(super) fn watch(
+                globals: &GlobalList,
+                qh: &QueueHandle<Reader>,
+                seat: &WlSeat,
+            ) -> bool {
+                let manager: Result<$Manager, _> = globals.bind(qh, 1..=1, ());
+                manager.is_ok_and(|manager| {
+                    let _device = manager.get_data_device(seat, qh, ());
+                    true
+                })
+            }
+
+            /// Offers the text and `beside` as the selection of `seat`,
             /// if the compositor has this protocol; returns how to destroy
             /// the source.
             pub(super) fn set(
                 globals: &GlobalList,
                 qh: &QueueHandle<State>,
                 seat: &WlSeat,
+                beside: &'static str,
             ) -> Option<Box<dyn FnOnce() + Send>> {
                 let manager: $Manager = globals.bind(qh, 1..=1, ()).ok()?;
                 let device = manager.get_data_device(seat, qh, ());
                 let source = manager.create_data_source(qh, ());
-                for mime_type in TEXT_TYPES.into_iter().chain([HINT]) {
+                for mime_type in TEXT_TYPES.into_iter().chain([beside]) {
                     source.offer(mime_type.to_owned());
                 }
                 device.set_selection(Some(&source));
@@ -233,19 +332,19 @@ data_control!(
     zwlr_data_control_offer_v1::ZwlrDataControlOfferV1
 );
 
-/// Sets `secret` as the selection of the first seat of the compositor at
+/// Sets `offered` as the selection of the first seat of the compositor at
 /// `socket`, and serves it on a thread.
-pub(super) fn copy(socket: &Path, secret: Secret) -> Result<Release, ClipboardError> {
+pub(super) fn copy(socket: &Path, offered: Offered) -> Result<Release, ClipboardError> {
     let conn = Connection::from_socket(UnixStream::connect(socket).map_err(os)?).map_err(os)?;
     let (globals, mut queue) = registry_queue_init::<State>(&conn).map_err(os)?;
     let qh = queue.handle();
     let seat: wl_seat::WlSeat = globals.bind(&qh, 1..=1, ()).map_err(os)?;
-    let destroy = set(&globals, &qh, &seat).ok_or(ClipboardError::Unsupported)?;
+    let destroy = set(&globals, &qh, &seat, offered.kind).ok_or(ClipboardError::Unsupported)?;
 
     let owned = Arc::new(AtomicBool::new(true));
     let stop = Arc::new(AtomicBool::new(false));
     let mut state = State {
-        secret,
+        offered: Arc::new(offered),
         owned: Arc::clone(&owned),
         stop: Arc::clone(&stop),
         running: true,
@@ -256,7 +355,7 @@ pub(super) fn copy(socket: &Path, secret: Secret) -> Result<Release, ClipboardEr
         return Err(ClipboardError::Os);
     }
     std::thread::Builder::new()
-        .name("secret-clipboard-wayland".to_owned())
+        .name("own-clipboard-wayland".to_owned())
         .spawn(move || {
             while state.running {
                 if queue.blocking_dispatch(&mut state).is_err() {
@@ -295,6 +394,98 @@ fn set(
     globals: &GlobalList,
     qh: &QueueHandle<State>,
     seat: &wl_seat::WlSeat,
+    beside: &'static str,
 ) -> Option<Box<dyn FnOnce() + Send>> {
-    ext::set(globals, qh, seat).or_else(|| wlr::set(globals, qh, seat))
+    ext::set(globals, qh, seat, beside).or_else(|| wlr::set(globals, qh, seat, beside))
+}
+
+/// Asks the selection's owner to write its HTML.
+type Ask = Box<dyn Fn(std::os::fd::BorrowedFd<'_>)>;
+
+/// What a read learns of the selection.
+#[derive(Default)]
+struct Reader {
+    /// How to ask for its HTML, if it has any.
+    ask: Option<Ask>,
+}
+
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Reader {
+    fn event(
+        _reader: &mut Self,
+        _registry: &wl_registry::WlRegistry,
+        _event: wl_registry::Event,
+        _data: &GlobalListContents,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+delegate_noop!(Reader: ignore wl_seat::WlSeat);
+
+/// The HTML the selection's owner writes before `until`. Nothing where it
+/// has none, is too slow, or writes more than is ever read.
+pub(super) fn html(socket: &Path, until: Instant) -> Result<Option<Vec<u8>>, ClipboardError> {
+    let conn = Connection::from_socket(UnixStream::connect(socket).map_err(os)?).map_err(os)?;
+    let (globals, mut queue) = registry_queue_init::<Reader>(&conn).map_err(os)?;
+    let qh = queue.handle();
+    let seat: wl_seat::WlSeat = globals.bind(&qh, 1..=1, ()).map_err(os)?;
+    if !ext::watch(&globals, &qh, &seat) && !wlr::watch(&globals, &qh, &seat) {
+        return Err(ClipboardError::Unsupported);
+    }
+    let mut reader = Reader::default();
+    queue.roundtrip(&mut reader).map_err(os)?;
+    let Some(ask) = reader.ask else {
+        return Ok(None);
+    };
+    // A socket and not a pipe, since its reads can be given a time.
+    let (mut ours, theirs) = UnixStream::pair().map_err(os)?;
+    ask(std::os::fd::AsFd::as_fd(&theirs));
+    conn.flush().map_err(os)?;
+    drop(theirs);
+    let mut all = Vec::new();
+    let mut part = [0; 16 * 1024];
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() || all.len() > HTML_MOST {
+            return Ok(None);
+        }
+        ours.set_read_timeout(Some(left)).map_err(os)?;
+        match ours.read(&mut part) {
+            Ok(0) => return Ok(Some(all)),
+            Ok(n) => all.extend(part.iter().take(n)),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_slow) => return Ok(None),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read as _;
+    use std::os::unix::net::UnixStream;
+
+    use super::write_whole;
+
+    /// A reader whose pipe is non-blocking at both ends gets a long text
+    /// whole, though it fills the pipe many times.
+    #[test]
+    fn a_full_pipe_is_waited_for() {
+        let (mut ours, mut theirs) = UnixStream::pair().expect("a pair");
+        ours.set_nonblocking(true).expect("non-blocking");
+        let text = "formatted ".repeat(200_000);
+        let sent = text.clone();
+        let serving = std::thread::spawn(move || write_whole(&mut ours, sent.as_bytes()));
+        let mut read = String::new();
+        theirs.read_to_string(&mut read).expect("read");
+        assert!(read == text, "{} of {} bytes", read.len(), text.len());
+        serving.join().expect("ends").expect("written");
+    }
+
+    #[test]
+    fn a_reader_that_left_ends_it() {
+        let (mut ours, theirs) = UnixStream::pair().expect("a pair");
+        drop(theirs);
+        assert!(write_whole(&mut ours, b"text").is_err());
+    }
 }

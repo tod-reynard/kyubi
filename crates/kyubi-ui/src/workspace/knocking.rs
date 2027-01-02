@@ -352,7 +352,7 @@ impl Workspace {
         // The room's own panel has the invitation, the request or the room.
         self.knock_over(wish.from, window, cx);
         if let Some(room) = looked.room {
-            self.show_room(wish.account, room, window, cx);
+            self.show_room_later(wish.account, room, window, cx);
         }
     }
 
@@ -595,7 +595,7 @@ impl Workspace {
         // Focus moves only on what the user does (D11): not once they have
         // gone on to something else.
         if stays {
-            self.show_room(account, room, window, cx);
+            self.show_room_later(account, room, window, cx);
         }
         // Said last: a room that opens takes the line of the one before it.
         self.notice = Some("Asked to join the room".into());

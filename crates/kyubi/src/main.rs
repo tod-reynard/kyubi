@@ -70,7 +70,7 @@ use kyubi_core::storage::{KeyStorage, OldFileStep, PassphraseStart};
 use kyubi_decoder::{Decoder, Program};
 use kyubi_matrix::account::manager::{ClientSettings, Manager, RestoreInputs};
 use kyubi_matrix::account::own_users::OwnUsers;
-use kyubi_matrix::account::tor_service::{LINGER, TorService, TorSetup};
+use kyubi_matrix::account::tor_service::{TorService, TorSetup};
 use kyubi_matrix::account::{BackupDownload, KeyExchange, ReceiveFrom, SendTo, Threading};
 use kyubi_matrix::log_events;
 use kyubi_matrix::storage::{
@@ -462,6 +462,19 @@ fn resolved_bridges(settings: &Settings) -> Result<Vec<String>, String> {
         .map_err(|e| format!("network.tor.bridges did not resolve: {e}"))
 }
 
+/// How long the Tor helper stays without an account (D1207), read once at
+/// start. It decides nothing of a route, so its default stands in for a
+/// value that does not resolve.
+fn resolved_tor_linger(settings: &Settings) -> Duration {
+    let tor = settings
+        .stack(&Context::Window {
+            profile: kyubi_core::settings::DEFAULT_PROFILE,
+        })
+        .and_then(|stack| stack.group::<kyubi_settings::groups::Tor>())
+        .unwrap_or_default();
+    Duration::from_secs(60) * tor.keep_running_minutes.get()
+}
+
 /// The one Tor helper of the application, `kyubi-tor` beside the running
 /// executable, started once an account needs it (RS-9). Without the
 /// executable's own path there is none, and a `tor` account waits.
@@ -486,7 +499,7 @@ fn tor_service(
                 },
                 config,
                 gate_delay_max_secs,
-                linger: LINGER,
+                linger: resolved_tor_linger(settings),
             },
         )
     }))
@@ -1648,6 +1661,7 @@ impl Opened {
         // bound after the core's (features-and-mscs.md, Build tier).
         kyubi_ui::features::install(modules, cx);
         kyubi_ui::keymap::follow(cx);
+        kyubi_ui::decoding::follow(cx);
         // Every built-in binding is made; the user's come after them (D531).
         kyubi_ui::keymap::user::install(Some(config.clone()), cx);
         kyubi_ui::live_files::install(cx);

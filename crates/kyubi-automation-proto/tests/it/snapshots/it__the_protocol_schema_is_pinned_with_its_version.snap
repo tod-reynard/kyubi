@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 95,
+  "protocol_version": 96,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2360,6 +2360,20 @@ expression: schema
                   "$ref": "#/$defs/PersonDeviceSnapshot"
                 }
               },
+              "blocked": {
+                "description": "Whether the account blocks them with all their devices, those they\nadd later too; none where that is not known (protocol 95).",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "block_button": {
+                "description": "What `person::BlockPerson` does: `block` or `unblock` (protocol\n95).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "devices_followed": {
                 "description": "Whether the account keeps the list of devices up to date.",
                 "type": "boolean"
@@ -2779,7 +2793,7 @@ expression: schema
                 "default": null
               },
               "exits": {
-                "description": "The lists of VPN exits, while they are open (protocol 95).",
+                "description": "The lists of VPN exits, while they are open (protocol 96).",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/ExitsSnapshot"
@@ -2791,7 +2805,7 @@ expression: schema
                 "default": null
               },
               "exit": {
-                "description": "Whether the selected account has a VPN exit of its own\n(protocol 95).",
+                "description": "Whether the selected account has a VPN exit of its own\n(protocol 96).",
                 "type": "boolean",
                 "default": false
               },
@@ -4376,12 +4390,26 @@ expression: schema
           "holds": {
             "description": "Whether nothing encrypted is sent into the room meanwhile.",
             "type": "boolean"
+          },
+          "blockable": {
+            "description": "How many of them `timeline::BlockIdentity` covers (protocol 95).",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "asks": {
+            "description": "The question before they are blocked, while it waits, or a length\nmarker (protocol 95).",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "change",
           "people",
-          "holds"
+          "holds",
+          "blockable"
         ]
       },
       "CompletionSnapshot": {
@@ -5920,12 +5948,15 @@ expression: schema
         ]
       },
       "BlockAskSnapshot": {
-        "description": "A person view's question about a device (protocol 65).",
+        "description": "A person view's question about a device (protocol 65), or about all of\nthem (protocol 95).",
         "type": "object",
         "properties": {
           "device": {
-            "description": "`device:<k>`.",
-            "type": "string"
+            "description": "`device:<k>`; none where it is about all devices of the person.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "act": {
             "description": "`block` or `unblock`.",
@@ -5951,7 +5982,6 @@ expression: schema
           }
         },
         "required": [
-          "device",
           "act",
           "all",
           "others",
@@ -6150,7 +6180,7 @@ expression: schema
             }
           },
           "exit": {
-            "description": "Whether that address is a VPN exit picked from a list (protocol 95).",
+            "description": "Whether that address is a VPN exit picked from a list (protocol 96).",
             "type": "boolean",
             "default": false
           },
@@ -6246,7 +6276,7 @@ expression: schema
             }
           },
           "exit": {
-            "description": "Whether that address is a VPN exit picked from a list (protocol 95).",
+            "description": "Whether that address is a VPN exit picked from a list (protocol 96).",
             "type": "boolean",
             "default": false
           },
@@ -6397,7 +6427,7 @@ expression: schema
         ]
       },
       "ExitsSnapshot": {
-        "description": "The account manager's lists of VPN exits. It tells how many each holds,\nand names none (protocol 95).",
+        "description": "The account manager's lists of VPN exits. It tells how many each holds,\nand names none (protocol 96).",
         "type": "object",
         "properties": {
           "lists": {
@@ -6434,7 +6464,7 @@ expression: schema
         ]
       },
       "ExitListSnapshot": {
-        "description": "One list of VPN exits (protocol 95).",
+        "description": "One list of VPN exits (protocol 96).",
         "type": "object",
         "properties": {
           "list": {

@@ -158,7 +158,11 @@ fn of_system(code: bool, cx: &App) -> Option<SharedString> {
     if let Some(said) = &system.fonts[usize::from(code)] {
         names.extend(names_in(said));
     }
-    names.extend(usual(system.desktop, code).iter().map(|n| (*n).to_owned()));
+    names.extend(
+        usual(os_window::desktop(), code)
+            .iter()
+            .map(|n| (*n).to_owned()),
+    );
     INSTALLED.with_borrow(|installed| {
         let found: Vec<Option<SharedString>> = names
             .iter()
@@ -387,8 +391,8 @@ mod tests {
         let asked = wanted("system", "System");
         let none = [None, None, None];
         cx.update(|cx| {
+            os_window::pretend_desktop(Desktop::Gnome);
             let gnome = os_window::SystemWindow {
-                desktop: Desktop::Gnome,
                 fonts: [Some("Example Sans Bold 11".into()), None],
                 ..Default::default()
             };
@@ -399,11 +403,8 @@ mod tests {
                 (&*interface(), &*code()),
                 ("Example Sans", "DejaVu Sans Mono")
             );
-            let windows = os_window::SystemWindow {
-                desktop: Desktop::Windows,
-                ..Default::default()
-            };
-            os_window::report(windows, cx);
+            os_window::pretend_desktop(Desktop::Windows);
+            os_window::report(os_window::SystemWindow::default(), cx);
             pretend_installed(&["Segoe UI", "Consolas", "Segoe UI Variable Text"]);
             assert_eq!(set(&asked, &none, cx).faults, []);
             assert_eq!(

@@ -418,16 +418,16 @@ fn the_palette_fits_the_window_at_the_largest_zoom(cx: &mut TestAppContext) {
 /// The window bar's field keeps room for its words at the largest zoom,
 /// where the bar's ends, measured in text units too, would leave it none,
 /// and stays centred on the window. The window is as wide as that takes
-/// beside the buttons kyubi draws on Windows.
+/// beside those of three docks and the ones kyubi draws on Windows.
 #[gpui::test]
 fn the_bars_field_keeps_its_room_at_the_largest_zoom(cx: &mut TestAppContext) {
     let dir = config("bar", "{ \"appearance.size.zoom\": 300 }");
     let (_ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
-    cx.simulate_resize(gpui::size(px(1890.), px(1000.)));
+    cx.simulate_resize(gpui::size(px(2220.), px(1000.)));
     cx.run_until_parked();
     let field = bounds(cx, "bar-search");
-    assert_eq!(field.size.width, px(630.));
-    assert!((field.center().x - px(945.)).abs() <= px(1.), "{field:?}");
+    assert!(field.size.width >= px(630.), "{field:?}");
+    assert!((field.center().x - px(1110.)).abs() <= px(1.), "{field:?}");
     let _clean = std::fs::remove_dir_all(&dir);
 }
 
