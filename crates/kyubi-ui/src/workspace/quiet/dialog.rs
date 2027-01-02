@@ -112,11 +112,11 @@ pub(crate) struct Dialog {
 }
 
 impl Dialog {
-    /// What the choice `id` says it means, if it is offered.
+    /// What the choice `id` says it means, if it is offered and says so.
     #[cfg(test)]
-    pub(in crate::workspace) fn choice(&self, id: &str) -> Option<Option<&str>> {
+    pub(in crate::workspace) fn says(&self, id: &str) -> Option<&str> {
         let choice = self.choices.iter().find(|choice| choice.id == id)?;
-        Some(choice.says.as_deref())
+        choice.says.as_deref()
     }
 
     pub(super) fn new(

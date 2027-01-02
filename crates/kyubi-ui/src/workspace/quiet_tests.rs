@@ -1082,10 +1082,10 @@ fn another_apps_level_is_not_the_default(cx: &mut TestAppContext) {
             pinned: false,
         });
     };
-    let choice = |cx: &mut VisualTestContext, id: &str| {
+    let says = |cx: &mut VisualTestContext, id: &str| {
         let of = |ws: &Workspace, cx: &gpui::App| {
             let dialog = ws.quiet.dialog.as_ref()?.read(cx);
-            dialog.choice(id).map(|says| says.map(ToOwned::to_owned))
+            dialog.says(id).map(ToOwned::to_owned)
         };
         cx.update(|_, cx| of(workspace.read(cx), cx))
     };
@@ -1100,12 +1100,12 @@ fn another_apps_level_is_not_the_default(cx: &mut TestAppContext) {
             .starts_with("Another app set this room to: All messages.")
     );
     assert!(!open.choices.contains(&"other_app"), "it applies already");
-    let says = choice(cx, "all").flatten().expect("what it means");
+    let all = says(cx, "all").expect("what it means");
     assert!(
-        says.starts_with("Set for this room in another app. Every"),
-        "{says}"
+        all.starts_with("Set for this room in another app. Every"),
+        "{all}"
     );
-    let default = choice(cx, "default").flatten().expect("which it is");
+    let default = says(cx, "default").expect("which it is");
     assert!(
         default.starts_with("Mentions and keywords. Kyubi then"),
         "{default}"
@@ -1126,10 +1126,7 @@ fn another_apps_level_is_not_the_default(cx: &mut TestAppContext) {
         "{}",
         open.text
     );
-    assert_eq!(
-        choice(cx, "other_app").flatten().as_deref(),
-        Some("All messages")
-    );
+    assert_eq!(says(cx, "other_app").as_deref(), Some("All messages"));
     click(cx, ".other_app");
     assert_eq!(levels_told(&told), [(GENERAL, None)]);
     assert_eq!(follows(&told), [(GENERAL, Some(json!(true)))]);
@@ -1193,7 +1190,7 @@ fn the_default_is_named_under_a_level_of_its_own(cx: &mut TestAppContext) {
         run(cx, actions::Levels::default());
         let said = cx.update(|_, cx| {
             let dialog = workspace.read(cx).quiet.dialog.as_ref()?.read(cx);
-            dialog.choice("default")?.map(ToOwned::to_owned)
+            dialog.says("default").map(ToOwned::to_owned)
         });
         assert_eq!(said.as_deref(), Some(says));
         press(cx, "escape");

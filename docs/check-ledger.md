@@ -12424,6 +12424,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit adds the key with its default.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, clippy on a helper of the level dialog's test, slip
+
+- **Check**: clippy over the workspace with all targets, run by another
+  task on a shared landing's commit that held this branch.
+- **Change under test**: what a choice of the level dialog says it means
+  (D1444).
+- **What failed**: `option_option` on a helper of the tests, which told
+  a choice that isn't offered from one that says nothing.
+- **Cause**: the landing was filed after `cargo check` and the tests,
+  with clippy last run before this change.
+- **Bug**: none.
+- **Follow-up**: this entry's commit gives the helper one `Option`; no
+  test needed the difference.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, the palette offered what was then refused, caught
 
 - **Check**: `every_entry_does_something_from_the_navigator::part_2`, in
