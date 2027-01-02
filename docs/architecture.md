@@ -5844,7 +5844,7 @@ Reason: until now a message had to be selected before anything could be
 pressed on it, which nothing on the screen said, and a long history
 could be crossed only by the wheel or the keys.
 
-### D207. Dragging over messages selects their text (accepted; the choices listed as proposed are proposed)
+### D207. Dragging over messages selects their text (accepted; the choices listed as proposed are proposed; "A copy is a plain one" superseded by D1330)
 
 The owner asked for it on 2026-12-22, with D206.
 
@@ -23365,6 +23365,110 @@ another tab, which would make the other tabs useless while the option is
 on.
 
 Reason: the owner's request.
+
+### D1330. A copy of messages keeps its formatting, and a second key copies it plain (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-01 that text selected in the timeline keep
+its formatting with `ctrl-c`, and be copied plain with the key other
+programs use. This amends D207's "A copy is a plain one"; the rest of
+D207 stands.
+
+- **Two flavours.** A copy puts the plain text on the clipboard as
+  before, and the same text as HTML beside it. The program it is pasted
+  into takes the one it wants. Text in which nothing is formatted is
+  copied as plain text alone (**proposed**), so that it takes the style
+  of where it is pasted.
+- **The formatted one says nothing more** than the plain one, but for
+  the address of a link that has a label. A masked spoiler is
+  "(spoiler)" in both, from the same answer of the core (component 86).
+  A person is their name without a link, as in a forwarded message
+  (D252); a custom emoji is its name. A link of which a masked spoiler
+  hides any part is copied without its address, as the window withholds
+  it too. No colour, no font, no picture, no class or comment that names
+  kyubi (D23), and no account.
+- **What keeps it.** Bold, italic, underlined and struck text, code,
+  links, revealed spoilers, headings, quotes, lists with their numbers,
+  code blocks with their language, tables and small lines. Of a part of
+  one block only the formatting inside it is kept: three words out of a
+  heading are no heading (**proposed**).
+- **Keys.** `ctrl-c` (`cmd-c`), `timeline::CopyText` and *Copy text*
+  keep the formatting. `timeline::CopyPlain`, `ctrl-shift-c`
+  (`cmd-shift-c`) and *Copy as plain text* in the menu, copies the same
+  thing plain. The read-only text of `shift-v`, several ticked messages,
+  a link, a source and a log line are plain text and stay so.
+- **No setting.** Who always wants one of the two binds its action to
+  `ctrl-c` in their keymap.
+
+Reason: a list or a table copied out of a message came out as lines of
+text that had to be formatted again by hand.
+
+### D1331. Formatted text is pasted as Markdown, and a second key pastes it plain (accepted; the choices listed as proposed are proposed)
+
+Asked for with D1330.
+
+- **Where.** In the composer of a room or a thread whose
+  `composer.markdown` is on. Every other field takes plain text. So does
+  a draft that is a slash command, and the inside of code, where
+  Markdown would be text (**proposed**).
+- **What is written** is the Markdown that gives the formatting again
+  when it is sent, by the test an edit's draft passes (D250): what the
+  composer would send of it is laid out and compared. A part that no
+  Markdown gives is written as its text. Where that fails too, the
+  clipboard's plain text is pasted.
+- **What is left out.** Colours, fonts, sizes, pictures (their
+  description stays), and what only a browser knows, such as scripts,
+  styles and titles. A person is their name: a paste mentions nobody.
+- **HTML that formats nothing** is pasted as the clipboard's plain text,
+  as typed: a code editor puts its colours on the clipboard as HTML, and
+  nobody wants each `*` of their code escaped (**proposed**).
+- **Blocks stand on lines of their own.** A heading, a list or a table
+  pasted into the middle of a line is set apart from the text around it
+  by an empty line. A single line of text goes in where the caret is.
+- **One step to undo**, and nothing is sent by it.
+- **Keys.** `ctrl-v` (`cmd-v`) pastes with formatting.
+  `composer::PastePlain`, `ctrl-shift-v` (`cmd-shift-v`) and
+  *Paste as plain text* in the composer's menu, pastes the plain text.
+  `/paste` and Vim's `p` are plain.
+- **The HTML is a stranger's.** It goes through the parser and the
+  verified sanitizer a received message goes through (component 16),
+  with a limit on its size, its nodes and the time it takes, past which
+  the plain text is pasted. Nothing in it is loaded: what comes out is
+  text in the composer, which the user reads before they send it.
+- **The question before a paste as another account** (D351) comes first
+  and goes by the plain text, whichever of the two is pasted.
+
+Reason: formatting copied from a web page or a document was lost, and
+what the composer understands is Markdown.
+
+### D1332. Kyubi puts HTML on the clipboard and reads it with platform code of its own (accepted)
+
+GPUI 0.3.0's clipboard holds strings, pictures and paths. Read in its
+source on 2027-01-01: no backend writes or reads HTML. On X11 the
+`text/html` target stands in a comment, on Wayland the list of types is
+fixed, and the Windows and macOS backends know only their text, picture
+and file types.
+
+- **One place.** The calls that mark a secret (D108) are extended, and
+  one piece of code serves both on each system: on Windows the
+  registered format `HTML Format` beside `CF_UNICODETEXT`, on macOS
+  `public.html` beside the text, on X11 a `text/html` target served from
+  kyubi's own connection, and on Wayland the same type through the
+  data-control protocol.
+- **Wayland without data-control** (GNOME's Mutter) gets the plain text
+  through GPUI. The HTML is then kept in kyubi's memory with a hash of
+  the text, so that a paste from kyubi into kyubi keeps its formatting,
+  and a paste into another program is plain. Formatted text of other
+  programs is pasted plain there.
+- **A copy is never lost for its formatting.** Where the formatted copy
+  is refused or too large, the plain one is made as before.
+- **A read waits for no one.** On X11 and Wayland another program hands
+  the text over. What has not arrived after a fifth of a second is not
+  waited for, and the plain text is pasted.
+
+Rejected: a patch of GPUI, which needs a fork until it is released
+(D137); and the crate `arboard`, a second clipboard beside GPUI's with
+its own threads, for four functions. To be looked at again when GPUI
+carries HTML.
 
 ### D1340. Kyubi can be started at the list of profiles, and one that runs shows the list when asked (accepted; the choices listed as proposed are proposed)
 

@@ -201,6 +201,8 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [219. How far the wheel scrolls](#219-how-far-the-wheel-scrolls)
   - [220. Where a zoom is saved](#220-where-a-zoom-is-saved)
   - [221. Which servers a link names](#221-which-servers-a-link-names)
+  - [223. What a paste puts in](#223-what-a-paste-puts-in)
+  - [224. The shape of a formatted copy](#224-the-shape-of-a-formatted-copy)
   - [225. The wish to choose a profile](#225-the-wish-to-choose-a-profile)
   - [227. What the picture of a Tor circuit says](#227-what-the-picture-of-a-tor-circuit-says)
   - [229. An account's line](#229-an-accounts-line)
@@ -391,6 +393,8 @@ attempt, successful or not, is recorded in
 | 219 | How far the wheel scrolls | `kyubi-core::wheel` | WD-1 to WD-7 | A line is 100/3 pixels times the zoom times the speed, to a 1024th of a pixel, as far up as down; the parts of a glide scroll never more than the whole, and less by at most a unit for each; a turn of a million lines or more is pages, three quarters of the view for each notch, whatever the zoom and the speed, never longer and less than a pixel shorter ([D1310](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 220 | Where a zoom is saved | `kyubi-core::appearance` | ZW-1 to ZW-6 | A step leads to the next level, which is written into the file of the profile that sets the zoom, and else into the application's; a reset takes the profile's zoom away wherever a profile sets it, and else writes 100 for the application; nothing is written exactly at an end and for a reset that has nothing to do; resets in a row end at 100 ([D1311](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 221 | Which servers a link names | `kyubi-core::link_servers` | VS-1 to VS-10 | A link names at most three servers that can let somebody in: those of the room's addresses first, then that of its most powerful member and those with the most; one of the user's own only where the room's address is on it, where the user allows it, or alone and after a question; and where it names another, nothing about the user's own changes it ([D1320](architecture.md#decision-records)) |
+| 223 | What a paste puts in | `kyubi-core::rich_paste` | PM-1 to PM-5 | The clipboard's HTML is asked for only in the composer of a room or thread that sends Markdown, and neither for a plain paste nor in a slash command or code; Markdown is put in only if the HTML was read, holds formatting and Markdown gives it again, and the plain text otherwise; an empty line, and no more, stands between pasted blocks and the text around them ([D1331](architecture.md#decision-records)); specified and audited 2027-01-01, not proved |
+| 224 | The shape of a formatted copy | `kyubi-core::formatted_copy` | FC-1 to FC-12 | Text in which nothing is formatted is copied as text alone, and so is all of a plain copy; a link of which a masked spoiler hides any part is copied without its address; of a part of one block only the formatting inside it is kept; the containers around several parts are opened and closed so that at each part exactly its own are open, and what two neighbours share stays open between them ([D1330](architecture.md#decision-records)); specified, audited and amended 2027-01-01, not proved |
 | 225 | The wish to choose a profile | `kyubi-core::choose_profile` | CP-1 to CP-5 | What a second start hands over is a link from outside, the one word `profiles`, or nothing that Kyubi takes, and no bytes are both; what is written for either reads back as the same; a start with the wish activates no profile, whatever else it was told, and one without it does what PF-1 says; and a Kyubi that runs opens the profile switcher where it is closed, leaves an open one as it is, and waits while the passphrase is asked for ([D1340](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 227 | What the picture of a Tor circuit says | `kyubi-core::tor_circuit` | TR-1 to TR-10 | A circuit is drawn from this computer to the homeserver with each of its hops once and in order, an onion homeserver has a meeting relay and no exit, and a list of hops that no circuit has gives no picture; an account's page shows circuits only under kyubi's own Tor, while the account can be connected, and only from an answer about the very actor it has now that is at most ten seconds old, so that after "New Tor circuit" the old one is never shown as the new; the helper is asked only for a page that is watched and shows what it answers, three seconds after the last question or ten after one without an answer, so that a lost answer does not end the asking ([D1350](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-01 |
 | 229 | An account's line | `kyubi-core::task_line` | TQ-1 to TQ-10 | What the user waits for on screen is under way at once and is counted against nothing; of an account's commands and of what goes on behind no more than the line's width is under way together; a command goes before what goes on behind, and of one rank the one that stood first, so two commands take turns step by step; what goes on behind begins only once nothing awaited and no command has been in the line for half a second; the homeserver's pause holds for both, and never gets shorter; where there is room somebody is always next, at once or after exactly the time that is named, and nobody who left holds anybody up ([D1361](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
@@ -818,6 +822,8 @@ existing one:
 | What a start's arguments and another process may hand over as a link, when its question shows, which answers count and as whom, whether another program is named for the links, and what is written into the system so that it hands them over | [141. App links](#141-app-links) | [D711, D712](architecture.md#decision-records) |
 | How each field of an event's source is treated in a redacted copy, what is shown of a value, how a text is cut into pieces, which of them are copied, whether the real text stays, and how a time is told from the event's own | [188. Redacted source](#188-redacted-source) | [D1120](architecture.md#decision-records) |
 | What a second start may hand to the Kyubi that runs, a link or the wish to choose a profile, and in which bytes; that a launch with the wish activates nothing; and what a Kyubi that runs does about it | [225. The wish to choose a profile](#225-the-wish-to-choose-a-profile) | [D1340](architecture.md#decision-records) |
+| Whether a paste asks for the clipboard's HTML, whether it puts in Markdown or the plain text, and how many line ends stand around it | [223. What a paste puts in](#223-what-a-paste-puts-in) | [D1331](architecture.md#decision-records) |
+| Whether a copy has HTML beside its text, whether that holds blocks, which links keep their address, and in which order the containers around its parts are opened and closed | [224. The shape of a formatted copy](#224-the-shape-of-a-formatted-copy) | [D1330](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -58705,6 +58711,233 @@ with most of its members that a link leaves out may be the sender's.
 
 **Cost.** At most four passes over the servers.
 
+### 223. What a paste puts in
+
+**Purpose.** Formatted text is pasted into the composer as Markdown, and
+everywhere else as the clipboard's plain text
+([D1331](architecture.md#decision-records)). Which of the two, and how
+blocks are set apart from the text around the caret, are decisions over
+flags and counts, so they are the core's, in `kyubi-core::rich_paste`.
+Specified and frozen on 2027-01-01 by the verus-specifier (ledger entry
+"Formatted copy and paste") and audited the same day
+([D89](architecture.md#decision-records)), with no clause changed; not
+proved. It is not on the high-stakes list: both answers put the
+clipboard's text into a draft that the user reads before they send it.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct PasteInto { pub plain: bool, pub composer: bool, pub markdown: bool, pub command: bool, pub code: bool }
+pub enum Found { Nothing, Refused, Read { formatted: bool, faithful: bool } }
+pub enum PutIn { Markdown, Text }
+pub struct Beside { pub text: bool, pub ends: usize }
+pub fn looks_for_formatting(into: PasteInto) -> bool;
+pub fn puts_in(into: PasteInto, found: Found) -> PutIn;
+pub fn line_gaps(blocks: bool, before: Beside, after: Beside) -> (u8, u8);
+```
+
+**What the shell supplies** (planned: `kyubi-ui`'s
+`workspace/rich_paste.rs`, in the handler of the field's paste, after
+the question of [D351](architecture.md#decision-records)):
+
+- `into`, for both calls of one paste. If the draft or the caret changed
+  while the HTML was read, `puts_in` gets them as they are then;
+- `found`: `Nothing` where the clipboard has no HTML or was not asked;
+  `Refused` past a limit on size, nodes or time, and where the clipboard
+  changed meanwhile. `faithful` is the answer of the test an edit's
+  draft passes (D250);
+- `blocks`: whether the Markdown is more than a single line of text. A
+  heading, a list or a table is, of one line too;
+- `before` and `after`: the draft on the two sides of what the paste
+  replaces. `text` is whether anything but line ends stands on that
+  side, near or far, white space included, and `ends` how many line ends
+  stand right at the caret. A `\r\n` counts as one;
+- the Markdown, with no line end at its start or end.
+
+**Properties**, for any arguments.
+
+- PM-1. Where formatting is looked for. The clipboard's HTML is asked
+  for exactly in the composer of a room or a thread whose
+  `writing.composer.markdown` is on, where the user did not ask for
+  plain text, the draft is no slash command and the caret is not inside
+  code. Second statement: the literal clause that names the one place of
+  32.
+- PM-2. What is put in. Markdown exactly where PM-1 asks, the HTML was
+  read, something in it is formatted, and Markdown gives it again; the
+  plain text otherwise. Second statement: the literal clauses, one for
+  each thing that stands in the way, and one for nothing in the way.
+- PM-3. Blocks stand apart. Between blocks and the text on a side there
+  are, with those that stand there already, at least two line ends, so
+  one empty line; where any is written there are then exactly two; and
+  none is written on a side without text. Second statement: the literal
+  clauses on the sums, where `spec_gap` lists counts.
+- PM-4. A single line of text is put in with no line end. Second
+  statement: the literal clause.
+- PM-5. Totality and one answer. No precondition, no panic, and each
+  contract allows one answer. Second statement: the signatures, and the
+  literal clauses, which fix each answer without the specification
+  functions.
+
+*Determinacy.* A stub that never asks fails PM-1, one that always puts
+in the text fails PM-2, and one that never writes a line end fails PM-3.
+
+**Readings chosen**, where D1331 is silent:
+
+- **HTML that was read though nobody was to ask for it** changes
+  nothing: the plain text is put in.
+- **White space alone on a side is text**, and only line ends are none.
+  Blocks pasted after empty lines at the start of a draft get no line
+  end; after spaces there they get two, since four spaces right before a
+  heading would make it an indented code block.
+- **Two paragraphs, or one with a line break in it, are blocks**, and
+  are set apart. D1331 names a heading, a list and a table, and lets
+  only a single line of text go in where the caret is.
+- **Line ends count only right at the caret.** A line that holds spaces
+  is not empty here, and two line ends are written after it. Markdown
+  would take it for an empty line, so there is one more than needed.
+- **Line ends that are there already stay**, however many.
+
+**Not proved.** That the shell's facts are true; that the Markdown gives
+the formatting again; that the question of D351 comes first; that a
+paste is one step to undo.
+
+### 224. The shape of a formatted copy
+
+**Purpose.** A copy of messages puts HTML beside the plain text where
+something in it is formatted
+([D1330](architecture.md#decision-records)). Whether it does, whether
+the HTML holds blocks or only the formatting inside a line, which links
+keep their address, and how the quotes, lists and tables around the
+copied parts nest are decisions over plain data, so they are the core's,
+in `kyubi-core::formatted_copy`. Specified and frozen on 2027-01-01 by
+the verus-specifier (ledger entry "Formatted copy and paste"), audited
+the same day ([D89](architecture.md#decision-records)) and amended for
+it (FC-11 and FC-12); not proved. FC-11 is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule):
+a wrong answer puts the address of a link inside a masked spoiler on the
+clipboard. The text under a mask is component 86's, for both flavours.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct PartFacts { pub bare: bool, pub marked: bool }
+pub enum CopyShape { Plain, Inline, Blocks }
+pub enum Step { Open { part: usize, level: usize }, Part { part: usize }, Close }
+pub fn copy_shape(parts: &[PartFacts], whole: bool, plain: bool) -> CopyShape;
+pub fn link_shown(link: Range<usize>, masks: &[Range<usize>]) -> bool;
+pub fn nest(paths: &[Vec<u64>]) -> Vec<Step>;
+```
+
+A selection takes in *parts* of blocks, in order. A block stands in
+*containers* (quotes, lists, items, tables, rows), outermost first.
+
+**What the shell supplies** (planned: `kyubi-ui`'s copy of a selection
+and of a whole message):
+
+- `parts`: one for each block of which something is copied. `bare` is a
+  plain paragraph in no container; a heading, a code block and a small
+  line are not bare. `marked` is formatting over a text piece of
+  component 86 that holds something, and nothing else: a pill and a
+  custom emoji are copied as names and are no mark, nothing inside a
+  masked piece is one, and a link is one only where `link_shown` says
+  so;
+- `whole`: whether all of the one block is taken in. With several parts
+  it has no say;
+- `plain`: whether the user asked for a plain copy;
+- `link` and `masks`: the offsets of the *whole* link in its block's
+  text, also where only a part of it is copied, and the masks that
+  component 86 gets for that block, of the same text and read together
+  with it. None where the panel has revealed the spoilers. A link
+  without an offset draws nothing, and the shell writes none;
+- `paths`: the numbers of each part's containers, each number one
+  container within the copy, also across messages. The core does not
+  rely on it. About 35 levels at most.
+
+**Properties**, for any arguments.
+
+- FC-1. Nothing formatted. Where no plain copy was asked for, the text
+  is copied alone exactly when no part is marked and, unless it is a
+  part of one block, each is bare; so too when there is no part. Second
+  statement: the literal clauses of `copy_shape`, one for each case of
+  one part and one for several.
+- FC-2. A part of one block is never copied as a block: what is
+  formatted inside it is copied, and the text alone where nothing is.
+  Second statement: the literal clauses.
+- FC-3. A whole block is copied as a block, unless it is bare, where
+  only what is inside it is. Second statement: the literal clauses.
+- FC-4. Several parts are copied as blocks exactly when one of them is
+  marked or not bare, and never as `Inline`. Second statement: the
+  literal clauses.
+- FC-5. Every part is written once, in order. Second statement: the
+  literal clause that the steps without `Open` and `Close` are the parts
+  counted up.
+- FC-6. At each part exactly the containers of its path are open, in the
+  path's order. Second statement: the literal clause over `spec_open`, a
+  reader of the steps that knows nothing of how they were made.
+- FC-7. `Close` comes only where something is open, and at the end
+  nothing is. Second statement: the literal clauses over `spec_open`.
+- FC-8. What a part shares with the one before it, from the outermost
+  container on, stays open between them, and everything else of its path
+  is opened for it. Second statement: the literal clause that
+  `Open { part, level }` is among the steps exactly when the part before
+  does not have the same numbers up to and with that level.
+- FC-9. `Open { part, level }` stands right before its part, with only
+  the further levels of that part between them. Second statement: the
+  literal clause on the distance.
+- FC-10. Totality and one answer. No precondition, no panic, and each
+  contract allows one answer. Second statement: the signatures, and the
+  literal clauses, which fix each answer without `spec_shape`,
+  `spec_link_shown` and `spec_nest`.
+- FC-11. No address out of a spoiler. A link is copied with its address
+  exactly when no offset of it is hidden by any mask, where a mask hides
+  what component 86 says: from its start up to and without its end, and
+  nothing where it ends where it starts or before. PC-1 does not cover
+  this, since an address is at no offset. Second statement: the literal
+  clause on the ends, where `spec_link_shown` speaks of offsets: every
+  mask that hides something ends before the link or starts after it, or
+  the link has no offset.
+- FC-12. A plain copy is the text alone, whatever is formatted. Second
+  statement: the literal clause. FC-2 to FC-4 speak of the other copies.
+
+`lemma_fc_copies_in_values` writes seven copies out for FC-5 to FC-9:
+none, a paragraph, two items of a list, two paragraphs of an item, and
+three in which a number stands for more than one container.
+
+*Determinacy.* `spec_nest` builds the steps from the lengths of what
+neighbours share; the literal clauses only read them. A stub that gives
+no step fails FC-5, one that closes all after each part fails FC-8, and
+one that never copies formatting fails FC-2 to FC-4, one that shows
+every link or none fails FC-11.
+
+**Readings chosen**, where D1330 is silent:
+
+- **A whole plain paragraph with something bold in it is `Inline`**, not
+  a block: being a paragraph is no formatting, and a `<p>` would break
+  the line it is pasted into.
+- **A bare part that is marked is formatted**, also among several: a
+  bold word in one of two paragraphs makes both blocks.
+- **A number that comes back after a part without it is another
+  container**, and so is one under another container or twice in a path.
+  Nothing is refused.
+- **A block that is cut, among several parts, is copied as its block**:
+  the end of a heading and the paragraph after it give a heading and a
+  paragraph. Browsers do the same. D1330's "three words out of a heading
+  are no heading" is about a part of one block.
+- **A link without an offset is shown**: nothing of it is hidden.
+- **Two parts with one path have nothing between them**: two paragraphs
+  of one item stay in it. Two items need two numbers.
+
+**Cost.** A note for the prover, no property. One pass: for each part
+the path before it is compared from the outermost level on, and there
+are at most twice as many steps as levels in all paths, and one for each
+part.
+
+**Not proved.** That the shell's facts are true; that it asks
+`link_shown` for every link and leaves the address out where the answer
+is no; that it writes the tag that a container's number stands for; that
+a list that is opened in its middle keeps its numbers; that nothing but
+text and formatting is in the HTML.
+
 ### 225. The wish to choose a profile
 
 **Purpose.** `kyubi --choose-profile`, which the menu of the taskbar's
@@ -59532,6 +59765,8 @@ island lands.
 | What the picture of a Tor circuit says | `kyubi-ui` | Built 2027-01-01 in `tests/core/tor_circuit.rs` by the verus-prover, who had read the specification functions, so not yet the independent check of [D77](architecture.md#decision-records): that it be written or gone through by neither Verus role and by somebody who has not read them is an open item of [TODO.md](../TODO.md) ("The property test of the picture of a Tor circuit"). From D1350, D1351 and the prose of section 227: `stops` over every list of up to nine hops (29,524), built through a `match` with no wildcard, against a reader that takes the list apart from its two ends; `said` over every policy, every state, `unsettled`, and no answer or one about the same, an earlier and a later run with 0, 1 and the largest number of circuits, of age 0, 10,000, 10,001 and the largest, and `asks_now` over everything `said` can say, `watched`, `out`, and no question or one 0, 2,999, 3,000, 9,999, 10,000 and the largest number of milliseconds ago, against a table of D1350's sentences. Passes on the proved bodies; all three tests fail on the frozen stubs |
 | Device trust | `kyubi-matrix` | Built 2027-01-01, `tests/device_trust_props.rs`, by the author of D1300, who had read the specification: it failed on the stubs and passes on the proved bodies. From D1300's list and the prose of section 217, not from the specification functions ([D77](architecture.md#decision-records)), and exhaustive, with each list built through a `match` with no wildcard: `device_trust` over all 1,152 inputs (3 own identities, 3 owners', 2^5 flags, 4 trust states) against D1300's six conditions, each written as a test of its own, and the first that holds taken; `vouched_for` over the six answers; `this_device` over its 9 inputs against a table written by hand; and for this device with facts that agree, *verified* in one exactly when in the other |
 | An account's line (TQ-1 to TQ-10) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of an account's line"), by neither Verus role and by an agent that has not read `task_line`'s specification functions ([D77](architecture.md#decision-records)), from D1361 and the prose of section 229: random runs of stands, begins, leaves and pauses over lines of width 0 to 4, on a clock that moves on, against a reference that keeps a list of names for each rank and searches the time when a name may begin by asking for every millisecond; that no run has more under way than the width, that each `Wait` is the shortest that helps, and that after everybody left nothing holds a newcomer up but the pause and the half second; two commands of ten steps beside a fetch, whose order is written out; and both ends of the half second, of each limit of the pause and of the clock |
+| What a paste puts in | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property tests of pasted and copied formatting"), by neither Verus role ([D77](architecture.md#decision-records)), from D1331 and the prose of section 223 and not from the specification functions. Exhaustive: all 32 places with every outcome of the clipboard, each list built through a `match` with no wildcard; `line_gaps` with zero to three line ends and `usize::MAX` on each side, text or none, against a reference that puts the strings together and looks for an empty line |
+| The shape of a formatted copy | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property tests of pasted and copied formatting"), by neither Verus role ([D77](architecture.md#decision-records)), from D1330 and the prose of section 224 and not from the specification functions. Random trees of containers with parts at their leaves, and any stretch of the parts: the steps written as HTML and parsed again give the tree back. Random paths over few numbers, some twice in a path, against a stack. `copy_shape` over every list of up to three parts, plain and not. `link_shown` against a reference that paints each character of a short text, for every link and up to three masks, empty and reversed ones too |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
