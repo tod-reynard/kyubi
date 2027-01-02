@@ -58,6 +58,7 @@ use kyubi_matrix::account::spaces::{
     HierarchyUpdate, SpaceChild, SpaceTarget, join_reply, space_reply,
 };
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
+use kyubi_matrix::account::uploads::UploadNow;
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, Threading, Versions, build_client,
     url_parts,
@@ -365,6 +366,8 @@ pub(crate) struct Account {
     pub(crate) packs: Vec<Vec<ImagePack>>,
     /// The same of other rooms.
     pub(crate) other_packs: Vec<(RoomKey, Vec<ImagePack>)>,
+    /// The account's uploads, each time it told of one.
+    pub(crate) uploads: Vec<UploadNow>,
     /// The reactions the account sent most, as each report gave them.
     pub(crate) uses: Vec<Vec<String>>,
     /// The spaces the actor lists.
@@ -513,6 +516,7 @@ impl Account {
             bot_commands: Vec::new(),
             packs: Vec::new(),
             other_packs: Vec::new(),
+            uploads: Vec::new(),
             spaces: Vector::new(),
             came: Vec::new(),
             resets: Vec::new(),
@@ -605,6 +609,7 @@ impl Account {
                 self.came.extend(times);
                 return;
             }
+            AccountEvent::Upload(now) => return self.uploads.push(now),
             AccountEvent::ImagePacks { room, packs } => {
                 if room == self.room {
                     self.packs.push(packs);

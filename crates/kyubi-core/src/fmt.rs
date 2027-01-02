@@ -3701,6 +3701,7 @@ debug_variants!(crate::attachment::MimeKey {
     Pdf,
     Zip,
     Text,
+    Svg,
 });
 
 impl fmt::Debug for crate::attachment::Sniffed {
@@ -3833,9 +3834,17 @@ debug_variants!(crate::attachment::Action {
     Ask,
     Refuse
 });
+debug_variants!(crate::attachment::SvgAttribute {
+    Keep,
+    Drop,
+    Empty,
+    Declarations,
+    Picture
+});
 debug_variants!(crate::attachment::Class {
     Raster,
     Converted,
+    Drawn,
     Tagged,
     Opaque
 });
@@ -4416,6 +4425,7 @@ impl fmt::Debug for crate::thread_rules::RoomBadge {
             .field("unread", &self.unread)
             .field("count", &self.count)
             .field("mentions", &self.mentions)
+            .field("called", &self.called)
             .finish()
     }
 }
@@ -7765,9 +7775,10 @@ debug_variants!(crate::device_trust::ThisDevice {
 });
 
 debug_variants!(crate::inbox::Tab {
-    Notifications,
+    Messages,
     Invites,
-    Requests
+    Requests,
+    Removals
 });
 
 impl fmt::Debug for crate::person::Local {
@@ -7915,6 +7926,7 @@ impl fmt::Debug for crate::inbox::Note {
             .field("at", &self.at)
             .field("done", &self.done)
             .field("stands", &self.stands)
+            .field("out", &self.out)
             .finish()
     }
 }
@@ -7932,8 +7944,8 @@ impl fmt::Debug for crate::inbox::InboxRoom {
             .field("whole", &self.whole)
             .field("further", &self.further)
             .field("unread", &self.unread)
-            .field("notifying", &self.notifying)
-            .field("mentions", &self.mentions)
+            .field("missing", &self.missing)
+            .field("missing_mentions", &self.missing_mentions)
             .field("at", &self.at)
             .finish()
     }
@@ -8010,6 +8022,7 @@ impl fmt::Debug for crate::inbox::Row {
                 .field("room", room)
                 .finish(),
             Self::Bans => f.write_str("Bans"),
+            Self::Unchecked => f.write_str("Unchecked"),
             Self::Request { room, user } => f
                 .debug_struct("Request")
                 .field("room", room)
@@ -10344,11 +10357,22 @@ impl fmt::Debug for crate::levels::LevelFacts {
         f.debug_struct("LevelFacts")
             .field("own", &self.own)
             .field("rule", &self.rule)
+            .field("follows", &self.follows)
             .field("direct", &self.direct)
             .field("direct_level", &self.direct_level)
             .field("outer", &self.outer)
             .field("account_muted", &self.account_muted)
             .field("pinned", &self.pinned)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::levels::Unset {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Unset")
+            .field("default", &self.default)
+            .field("other", &self.other)
+            .field("leaves", &self.leaves)
             .finish()
     }
 }

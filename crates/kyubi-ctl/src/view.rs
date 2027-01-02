@@ -1519,6 +1519,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             waiting,
             invites,
             requests,
+            removals,
             to_look,
             rows,
             selected,
@@ -1549,6 +1550,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("waiting", waiting.to_string())
                 .attr("invites", invites.to_string())
                 .attr("requests", requests.to_string())
+                .attr("removals", removals.to_string())
                 .attr_opt("to_look", (*to_look > 0).then(|| to_look.to_string()))
                 .child(list);
             if let Some(rooms) = asking {
@@ -1626,6 +1628,16 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             accounts,
             canonical_edges,
             listed_edges,
+            people_lines,
+            chosen,
+            connections,
+            hidden,
+            direct_chats,
+            talk_lines,
+            circles,
+            type_colours,
+            pictures,
+            space_rooms,
             account_filter,
             size_mode,
             window,
@@ -1650,6 +1662,16 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("accounts", accounts.to_string())
                 .attr("canonical_edges", canonical_edges.to_string())
                 .attr("listed_edges", listed_edges.to_string())
+                .attr("people_lines", people_lines.to_string())
+                .attr("chosen", chosen.to_string())
+                .attr("connections", connections.to_string())
+                .attr("hidden", hidden.to_string())
+                .attr("direct_chats", direct_chats.clone())
+                .flag("talk_lines", *talk_lines)
+                .flag("circles", *circles)
+                .flag("type_colours", *type_colours)
+                .flag("pictures", *pictures)
+                .flag("space_rooms", *space_rooms)
                 .attr_opt("account_filter", account_filter.clone())
                 .attr("size_mode", size_mode.clone())
                 .attr("window", window.clone())

@@ -381,8 +381,30 @@ pub mod composer {
             /// Put a `/` in the empty composer, which lists the slash
             /// commands.
             StartCommand,
+            /// Offer other words for the misspelled one at the caret, or for
+            /// the last one before it (D1386).
+            SuggestSpelling,
+            /// Go to the next misspelled word of the draft.
+            NextMisspelling,
+            /// Go to the previous misspelled word of the draft.
+            PreviousMisspelling,
+            /// Add the misspelled word at the caret, or the last one before
+            /// it, to the profile's dictionary (D1385).
+            AddToDictionary,
+            /// Open the words that you added to your dictionary.
+            OpenDictionary,
         ]
     );
+
+    /// Put a word that the composer's menu suggests in the place of the
+    /// misspelled one that the menu is of (D1386). It names no word, which
+    /// is a part of what somebody writes.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = composer)]
+    pub struct UseSuggestion {
+        /// The suggestion's place in the menu, from 1.
+        pub place: usize,
+    }
 
     /// Run a slash command as if it were typed in the focused composer, and
     /// leave the draft there alone (D462).
@@ -1209,6 +1231,12 @@ impl AccountModel {
             // What a file holds too (`workspace/file_facts.rs`).
             | AccountEvent::FileFacts { .. }
             | AccountEvent::OlderPhotos(_)
+            // How far an upload is, to the tasks (`workspace/tasks/uploads.rs`).
+            | AccountEvent::Upload(_)
+            // What the user waits for, to them too (`workspace/tasks/waits.rs`).
+            | AccountEvent::Waits(_)
+            // And how many keys the setting up of recovery saved.
+            | AccountEvent::KeysSaved { .. }
             // And a room's image packs too (`workspace/custom_emoji.rs`).
             | AccountEvent::ImagePacks { .. }
             // And the commands of a room's bots (`workspace/bot_commands.rs`).
@@ -1221,6 +1249,7 @@ impl AccountModel {
             // was read, deleted or active to its inbox (`workspace/inbox.rs`).
             | AccountEvent::Notification(_)
             | AccountEvent::ReadUpTo { .. }
+            | AccountEvent::ReadThere(_)
             | AccountEvent::Deleted(_)
             | AccountEvent::Activity(_)
             // And what waited there before the start.
@@ -1233,6 +1262,7 @@ impl AccountModel {
             // And its removals from rooms (`workspace/put_out.rs`).
             | AccountEvent::PutOut(_)
             | AccountEvent::PutOutNotifies(_)
+            | AccountEvent::Invited(_)
             // And its deleted messages (`workspace/own_deleted.rs`).
             | AccountEvent::DeletedByOthers(_)
             | AccountEvent::ServiceStatus { .. } => {}

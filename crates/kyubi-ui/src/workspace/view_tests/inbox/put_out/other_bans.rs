@@ -7,7 +7,7 @@
 //! read, which only the account hears.
 
 use super::*;
-use crate::notify::actions::{SelectFirst, SelectNext, SetTab, TabArg, ToggleBans};
+use crate::notify::actions::{SelectFirst, SelectNext, ToggleBans};
 
 /// A ban from room `key`, which the client had never heard of.
 fn other(key: u64, reason: Option<&str>) -> OutOf {
@@ -27,7 +27,7 @@ fn said(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<String
     .collect()
 }
 
-/// They are in no number, under no filter and on no way to the next unread
+/// They are in no number, on no other tab and on no way to the next unread
 /// room. The line opens with a key, and lists the latest first; somebody or
 /// a room without a name is not named by an ID in the snapshot.
 #[gpui::test]
@@ -63,18 +63,16 @@ fn they_ask_for_nothing_and_say_everything(cx: &mut TestAppContext) {
     assert_eq!((snap.waiting, snap.selected), (0, Some(0)));
     assert!(!format!("{snap:?}").contains("@nameless") && !format!("{snap:?}").contains("!3"));
 
-    for filter in [FilterArg::Mentions, FilterArg::Direct, FilterArg::Threads] {
-        act(cx, SetFilter { filter });
+    let tabs = [TabArg::Messages, TabArg::Invites, TabArg::Requests];
+    for tab in tabs {
+        act(cx, SetTab { tab });
         assert_eq!(said(&workspace, cx), Vec::<String>::new());
         act(cx, ToggleBans);
         let refused = status(&workspace, cx).unwrap_or_default();
         assert!(refused.starts_with("Refused"), "{refused}");
     }
-    let tab = TabArg::Invites;
+    let tab = TabArg::Removals;
     act(cx, SetTab { tab });
-    assert_eq!(said(&workspace, cx), Vec::<String>::new());
-    let filter = FilterArg::All;
-    act(cx, SetFilter { filter });
     assert_eq!(said(&workspace, cx), open, "it is as it was left");
     // Folding it takes the selection from an entry to the line.
     act(cx, SelectLast);
@@ -157,8 +155,8 @@ fn it_works_by_keyboard(cx: &mut TestAppContext) {
     assert_eq!(seen(&asked), [], "it is told once");
 }
 
-/// "Mark all read" covers them: without a question where nothing else is
-/// unread, since nothing is sent, and with the rooms otherwise.
+/// "Mark all read" on their tab covers them and what stands above them,
+/// without a question, since nothing is sent.
 #[gpui::test]
 fn marking_all_read_covers_them(cx: &mut TestAppContext) {
     let (workspace, asked, cx) = window(cx);
@@ -174,8 +172,7 @@ fn marking_all_read_covers_them(cx: &mut TestAppContext) {
     put_out(&workspace, cx, vec![loud, other(4, None)]);
     assert_eq!(inbox(&workspace, cx).waiting, 1, "the loud one");
     act(cx, MarkAllRead);
-    assert_eq!(inbox(&workspace, cx).asking, Some(2));
-    act(cx, ConfirmMarkAll);
+    assert_eq!(inbox(&workspace, cx).asking, None);
     let mut told = seen(&asked);
     told.sort_unstable();
     assert_eq!(told, [RoomKey(4), RoomKey(5)]);
@@ -217,7 +214,8 @@ fn each_account_has_its_own(cx: &mut TestAppContext) {
         })
     };
     let (workspace, cx) = workspace_of(cx, asked.iter().map(door).collect());
-    act(cx, OpenInbox);
+    let tab = TabArg::Removals;
+    act(cx, SetTab { tab });
     let ban = |key, at, name: &str| {
         let mut out = other(key, None);
         out.removal.at = at;
@@ -276,23 +274,22 @@ fn its_panel_asks_for_no_messages(cx: &mut TestAppContext) {
     assert_eq!(timelines(&asked), [RoomKey(2)]);
 }
 
-/// What the question before "Mark all read" named is what is marked: a ban
-/// that has become a stay in the room since sends no receipt.
+/// "Mark all read" on the messages' tab asks about messages alone, and leaves
+/// bans and removals as they are.
 #[gpui::test]
-fn the_question_keeps_what_it_named(cx: &mut TestAppContext) {
+fn marking_messages_read_leaves_them(cx: &mut TestAppContext) {
     let (workspace, asked, cx) = window(cx);
-    let loud = || out(5, How::Banned, Some(warden()), None);
-    put_out(&workspace, cx, vec![loud(), other(4, None)]);
+    let loud = out(5, How::Banned, Some(warden()), None);
+    put_out(&workspace, cx, vec![loud, other(4, None)]);
+    list(&workspace, cx, 0, vec![room(1, "general", 1, 0)]);
+    arrive(&workspace, cx, 0, message(1, 10, "hello"));
+    let tab = TabArg::Messages;
+    act(cx, SetTab { tab });
     act(cx, MarkAllRead);
-    assert_eq!(inbox(&workspace, cx).asking, Some(2));
-    put_out(&workspace, cx, vec![loud()]);
-    let joined = vec![room(1, "general", 0, 0), room(4, "Garden club", 3, 0)];
-    list(&workspace, cx, 0, joined);
+    assert_eq!(inbox(&workspace, cx).asking, Some(1));
     act(cx, ConfirmMarkAll);
-    assert_eq!(seen(&asked), [RoomKey(5)]);
-    let receipts = asked
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .receipts;
-    assert_eq!(receipts, 0);
+    assert_eq!(seen(&asked), []);
+    // The message waits until its account has answered.
+    let snap = inbox(&workspace, cx);
+    assert_eq!((snap.waiting, snap.removals), (2, 1));
 }

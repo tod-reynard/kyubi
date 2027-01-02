@@ -1529,10 +1529,12 @@ impl Workspace {
             return;
         };
         cx.spawn(async move |this, cx| {
-            while status.changed().await.is_ok() {
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
+            // It may have begun before this window.
+            while this.update(cx, Self::tor_moved).is_ok() {
+                if status.changed().await.is_err() {
                     return;
                 }
+                let _updated = this.update(cx, |_, cx| cx.notify());
             }
         })
         .detach();

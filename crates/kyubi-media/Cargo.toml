@@ -20,6 +20,7 @@ path = "tests/it/main.rs"
 proptest.workspace = true
 
 [dependencies]
+base64.workspace = true
 blurhash.workspace = true
 image.workspace = true
 img-parts.workspace = true
@@ -29,6 +30,8 @@ lofty.workspace = true
 lopdf.workspace = true
 moxcms.workspace = true
 nom-exif.workspace = true
+roxmltree.workspace = true
+simplecss.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 vstd.workspace = true

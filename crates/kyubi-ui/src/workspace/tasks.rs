@@ -47,6 +47,7 @@ use kyubi_core::tasks::{
 };
 use kyubi_matrix::account::moderation::{Failure, Stopper, Way, Ways};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, UserKey};
+use kyubi_matrix::account::uploads::UploadNow;
 use kyubi_matrix::reason::Reason;
 use kyubi_settings::groups::TaskList;
 
@@ -68,8 +69,12 @@ use kyubi_core::moderation::Act;
 mod fetching;
 pub(super) mod job;
 mod kept;
+mod uploads;
+mod waits;
+pub(super) mod watched;
 use fetching::{Fetching, reached_words};
 use kept::{Keeping, KeptStep};
+use uploads::{sent_share, sent_words};
 
 /// The view's actions (D25).
 pub mod actions {
@@ -267,6 +272,9 @@ pub(super) enum What {
     LookFor(Rc<CleanUp>),
     /// It marks rooms read, of one account or of several (D1082).
     Read,
+    /// It looks further back in rooms for unread messages, of one account or
+    /// of several (D1244).
+    Look,
     /// It saves settings of this room, and of the rooms of its space.
     Settings(RoomKey),
     /// It acts on ticked messages of this room.
@@ -281,10 +289,21 @@ pub(super) enum What {
     Several(u64),
     /// It sends a message, or a file, to several rooms.
     Broadcast { file: bool },
-    /// It fetches a file to be saved, of so many bytes as its message says.
-    Save { name: String, bytes: Option<u64> },
+    /// It fetches a file, of so many bytes as its message says, to be saved
+    /// or to be forwarded.
+    Save {
+        name: String,
+        bytes: Option<u64>,
+        forward: bool,
+    },
+    /// It uploads a file.
+    Upload(UploadNow),
     /// It loads the images of this room.
     Images(RoomKey),
+    /// Somebody else does it, and nobody can stop it.
+    Watched(watched::Watched),
+    /// The user waits for it on screen, and it is slow (D1367).
+    Waits(waits::Waits),
     /// It fetches the member lists of rooms for the network map, of one
     /// account or of several (D1270).
     Members,
@@ -309,14 +328,27 @@ impl What {
             Self::Rooms { .. }
             | Self::Ahead { .. }
             | Self::Read
+            | Self::Look
             | Self::Members
             | Self::LookFor(_) => Kind::Rooms,
             Self::Messages { .. } | Self::OnMessages { .. } => Kind::Messages,
             Self::Settings(_) | Self::Several(_) => Kind::Settings,
             Self::Broadcast { .. } => Kind::Broadcast,
-            Self::Save { .. } => Kind::Save,
-            Self::Images(_) => Kind::Images,
+            // For what the core decides an upload is a file as well.
+            Self::Save { .. } | Self::Upload(_) => Kind::Save,
+            Self::Images(_) | Self::Waits(_) => Kind::Images,
+            Self::Watched(watched) => watched.kind(),
             Self::Fetch(_) => Kind::Fetch,
+        }
+    }
+
+    /// Its name in a snapshot.
+    const fn name(&self) -> &'static str {
+        match self {
+            Self::Upload(_) => "upload",
+            Self::Watched(watched) => watched.name(),
+            Self::Waits(waits) => waits.name(),
+            _ => kind_name(self.kind()),
         }
     }
 }
@@ -336,7 +368,7 @@ const fn kind_name(kind: Kind) -> &'static str {
 }
 
 /// How a task stands, by its name in a snapshot.
-const fn phase_name(phase: Phase) -> &'static str {
+pub(super) const fn phase_name(phase: Phase) -> &'static str {
     match phase {
         Phase::Running => "running",
         Phase::Holding => "pausing",
@@ -488,6 +520,7 @@ impl Task {
             },
             bytes: match self.what {
                 What::Save { bytes, .. } => bytes,
+                What::Upload(ref now) => Some(now.bytes).filter(|bytes| *bytes > 0),
                 _ => None,
             },
         };
@@ -529,8 +562,27 @@ impl Task {
             What::Fetch(fetching) if self.phase() == Phase::Running => {
                 fetching.waits_for().map(str::to_owned)
             }
+            What::Upload(now) if self.phase() == Phase::Running => Some(sent_words(now)),
+            What::Watched(watched) if self.phase() == Phase::Running => watched.stands(),
             _ => None,
         })
+    }
+
+    /// How much of it is done, from 0 to 1, for its bar; `None` where one
+    /// step says nothing of that.
+    pub(super) fn share(&self) -> Option<f32> {
+        if let What::Upload(now) = &self.what {
+            return Some(sent_share(now));
+        }
+        if let What::Watched(watched) = &self.what {
+            return watched.share;
+        }
+        let tally = self.tally();
+        let told = tally.done + tally.refused + tally.failed + tally.unclear + tally.not_sent;
+        let all = told + tally.waiting + tally.out;
+        #[expect(clippy::cast_precision_loss, reason = "a bar of 72 pixels")]
+        let share = told as f32 / all.max(1) as f32;
+        self.folds().then_some(share)
     }
 
     /// How a step stands.
@@ -732,6 +784,12 @@ impl TasksUi {
         self.list.iter().any(marks)
     }
 
+    /// Whether rooms are being looked through, be it paused (D1244).
+    pub(super) fn checks_rooms(&self) -> bool {
+        let looks = |task: &Task| matches!(task.what, What::Look) && task.over.is_none();
+        self.list.iter().any(looks)
+    }
+
     /// The task that fetches member lists, be it paused, and how far it is.
     pub(super) fn fetches_members(&self) -> Option<(u64, Tally)> {
         let fetches = |task: &&Task| matches!(task.what, What::Members) && task.over.is_none();
@@ -742,6 +800,8 @@ impl TasksUi {
     /// Forgets the tasks of a removed account, and the names of its rooms.
     pub(super) fn forget_account(&mut self, account: usize) {
         let _fetched = self.fetching_gone(account);
+        let _uploaded = self.uploads_gone(account);
+        let _waited = self.waits_gone(account);
         self.list.retain(|task| {
             let stays = task.account != Some(account);
             // Its actor may go on for a while: the account moves elsewhere.
@@ -754,7 +814,8 @@ impl TasksUi {
         let marks = self.list.iter_mut().filter(|task| {
             let of_it =
                 |s: &Step| matches!(s.about, About::Sent { account: of, .. } if of == account);
-            matches!(task.what, What::Read | What::Members) && task.steps.iter().any(of_it)
+            matches!(task.what, What::Read | What::Look | What::Members)
+                && task.steps.iter().any(of_it)
         });
         for task in marks {
             if task.work.end()
@@ -787,6 +848,13 @@ impl TasksUi {
                 _ => {}
             }
         }
+    }
+
+    /// Every task by its number, also one that is not slow enough to be
+    /// shown.
+    #[cfg(test)]
+    pub(super) fn all(&self) -> impl DoubleEndedIterator<Item = (u64, &Task)> {
+        self.list.iter().map(|task| (task.id, task))
     }
 
     /// Whether nothing of an account is kept.
@@ -1060,7 +1128,7 @@ pub struct TaskSnap {
     /// several.
     pub account: Option<usize>,
     /// `people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,
-    /// `images` or `fetch`.
+    /// `upload`, `images`, `removal`, `tor`, `recovery` or `fetch`.
     pub kind: &'static str,
     /// `running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,
     /// `cancelled` or `cut_off`.
@@ -1188,7 +1256,9 @@ impl Workspace {
     pub(super) fn actor_gone(&mut self, account: usize, cx: &mut Context<'_, Self>) {
         // It goes on by itself when the account is back, and nothing is said
         // of it, paused or not (D683).
-        let fetched = self.tasks.fetching_gone(account);
+        let uploads = self.tasks.uploads_gone(account);
+        let waits = self.tasks.waits_gone(account);
+        let fetched = self.tasks.fetching_gone(account) || uploads || waits;
         let paused = |task: &&Task| task.account == Some(account) && task.phase() == Phase::Held;
         let paused: Vec<u64> = self
             .tasks
@@ -1200,6 +1270,8 @@ impl Workspace {
         for task in paused {
             self.task_gone(task, cx);
         }
+        // What it looked for does not come any more.
+        self.inbox.looks_gone(account);
         self.previews_let_go(account, cx);
         self.forget_network_map_account(account, false, cx);
         if fetched {
@@ -1519,17 +1591,22 @@ impl Workspace {
         }
         match task.what {
             What::Broadcast { .. } => self.end_broadcast(id, cx),
+            What::Save { forward: true, .. } => self.give_up_forward(id, cx),
             What::Save { .. } => self.give_up_save(id, cx),
+            What::Watched(_) => self.end_watched(id),
+            What::Upload(_) => self.end_upload(id),
             What::People { .. }
             | What::Rooms { .. }
             | What::Messages { .. }
             | What::LookFor(_)
             | What::OnMessages { .. }
             | What::Read
+            | What::Look
             | What::Members
             | What::Settings(_)
             | What::Several(_)
             | What::Images(_)
+            | What::Waits(_)
             | What::Ahead { .. } => {}
             What::Fetch(_) => self.end_fetching(id, cx),
         }
@@ -1671,7 +1748,8 @@ impl Workspace {
                 let wanted = Rc::clone(wanted);
                 self.look_again(id, &wanted, rooms, window, cx);
             }
-            What::Read => {
+            What::Read | What::Look => {
+                let looks = matches!(task.what, What::Look);
                 let rooms: Vec<Place> = left
                     .filter_map(|step| match (&step.about, task.account) {
                         (About::Room(Which::Room(room)), Some(account)) => Some((account, *room)),
@@ -1679,7 +1757,11 @@ impl Workspace {
                         _ => None,
                     })
                     .collect();
-                self.read_the_rest(id, &rooms, cx);
+                if looks {
+                    self.look_through_the_rest(id, &rooms, cx);
+                } else {
+                    self.read_the_rest(id, &rooms, cx);
+                }
             }
             What::Members => {
                 let rooms = left.filter_map(|step| match &step.about {
@@ -1729,7 +1811,13 @@ impl Workspace {
                 }
             }
             What::Broadcast { .. } => self.retry_broadcast(window, cx),
-            What::Save { .. } | What::Images(_) | What::Ahead { .. } | What::Fetch(_) => {}
+            What::Save { .. }
+            | What::Upload(_)
+            | What::Images(_)
+            | What::Watched(_)
+            | What::Waits(_)
+            | What::Ahead { .. }
+            | What::Fetch(_) => {}
         }
     }
 
@@ -1852,7 +1940,12 @@ impl Workspace {
     /// The room a row is about, where its account has it.
     pub(super) fn task_room(&self, task: &Task, step: Option<usize>) -> Option<(usize, RoomKey)> {
         let (account, room) = match (&task.what, &task.steps.get(step.unwrap_or(0))?.about) {
-            (What::Images(room) | What::OnMessages { room, .. }, _)
+            (
+                What::Upload(UploadNow { room, .. })
+                | What::Images(room)
+                | What::OnMessages { room, .. },
+                _,
+            )
             | (
                 _,
                 About::Room(Which::Room(room))
@@ -1951,6 +2044,7 @@ impl Workspace {
                 }
             ),
             What::Read => format!("Mark {} read", counted(steps, "room", "rooms")),
+            What::Look => format!("Look further back in {}", counted(steps, "room", "rooms")),
             What::Settings(room) => format!(
                 "Save {} of {}",
                 counted(steps, "setting", "settings"),
@@ -1984,13 +2078,27 @@ impl Workspace {
                 if *file { "file" } else { "message" },
                 counted(steps, "room", "rooms")
             ),
-            What::Save { name, .. } => format!("Fetch {name} to save it"),
+            What::Save { name, forward, .. } => {
+                let to = if *forward { "forward" } else { "save" };
+                format!("Fetch {name} to {to} it")
+            }
+            What::Upload(now) => format!(
+                "Upload {} to {}",
+                if now.name.is_empty() {
+                    "a file"
+                } else {
+                    &now.name
+                },
+                self.task_room_name(task.account, now.room)
+            ),
             What::Ahead { space, people } => format!(
                 "Share the older messages of {} with {} invited to {}",
                 counted(steps, "room", "rooms"),
                 counted(*people, "person", "people"),
                 self.task_room_name(task.account, *space)
             ),
+            What::Watched(watched) => watched.title(),
+            What::Waits(waits) => self.waits_title(task.account, waits),
             What::Members => match task.steps.as_slice() {
                 [
                     Step {
@@ -2029,6 +2137,10 @@ impl Workspace {
         // How far back its one room is.
         let reached = || match task.what {
             What::Fetch(_) if task.steps.len() == 1 => task.step_words(0),
+            // Why it was not sent.
+            What::Upload(_) | What::Watched(_) if task.step(0) == Some(Item::Failed) => {
+                task.step_words(0)
+            }
             _ => None,
         };
         state_words(
@@ -2212,7 +2324,7 @@ impl Workspace {
                 TaskSnap {
                     id: task.id,
                     account: task.account.map(|at| at + 1),
-                    kind: kind_name(task.what.kind()),
+                    kind: task.what.name(),
                     state: phase_name(task.phase()),
                     put_off: task.waits().is_some(),
                     steps: task.steps.len(),

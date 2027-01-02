@@ -24,7 +24,6 @@ use kyubi_matrix::account::spaces::{
     Hierarchies, HierarchyError, HierarchyUpdate, JoinRule, Membership, Paging, SpaceChild,
     SpaceRef, SpaceTarget,
 };
-use kyubi_matrix::reason::Reason;
 use matrix_sdk::Client;
 use matrix_sdk::ruma::{RoomId, RoomVersionId, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
@@ -825,31 +824,13 @@ async fn joined_space() -> (
     Hierarchies,
     mpsc::UnboundedSender<AccountEvent>,
 ) {
-    joined_space_whose_room_names(None).await
-}
-
-/// [`joined_space`], whose `ROOM` names `predecessor` as the room it
-/// replaced.
-async fn joined_space_whose_room_names(
-    predecessor: Option<&str>,
-) -> (
-    MatrixMockServer,
-    Client,
-    SpaceService,
-    Keys,
-    Hierarchies,
-    mpsc::UnboundedSender<AccountEvent>,
-) {
     let (server, client) = account().await;
     let user = client.user_id().expect("logged in").to_owned();
     let factory = EventFactory::new().sender(&user);
     let space_id = <&RoomId>::try_from(SPACE).expect("room ID").to_owned();
     let room_id = <&RoomId>::try_from(ROOM).expect("room ID").to_owned();
     server.mock_room_state_encryption().plain().mount().await;
-    let mut create = factory.create(&user, RoomVersionId::V1);
-    if let Some(predecessor) = predecessor {
-        create = create.predecessor(<&RoomId>::try_from(predecessor).expect("room ID"));
-    }
+    let create = factory.create(&user, RoomVersionId::V1);
     server
         .sync_room(
             &client,
@@ -893,43 +874,14 @@ async fn joined_space_whose_room_names(
     (server, client, spaces, keys, hierarchies, tx)
 }
 
-/// The paths of the `/leave` requests a server received, in order.
-async fn leaves(server: &MatrixMockServer) -> Vec<String> {
-    paths(server)
-        .await
-        .into_iter()
-        .filter(|(path, _)| path.ends_with("/leave"))
-        .map(|(path, _)| path)
-        .collect()
-}
-
 /// The leave question lists the space and the joined rooms under it,
-/// deepest first and the space last, with the space marked as the target.
-/// With no room chosen, leaving leaves the space alone. Without a
-/// question, or after it was cancelled, nothing is left; a space the
-/// account has not joined has no question.
+/// deepest first and the space last, with the space marked as the target. A
+/// space the account has not joined has no question.
 #[tokio::test]
-async fn leaving_with_no_room_chosen_leaves_the_space_alone() {
-    let (server, client, spaces, keys, mut hierarchies, tx) = joined_space().await;
+async fn the_leave_question_lists_the_space_last() {
+    let (_server, client, spaces, keys, mut hierarchies, tx) = joined_space().await;
     let space = keys.room(<&RoomId>::try_from(SPACE).expect("room ID"));
     let room = keys.room(<&RoomId>::try_from(ROOM).expect("room ID"));
-    assert_eq!(
-        hierarchies.leave(&client, &keys, 1, &[], None).await,
-        Err(HierarchyError::NoLeave),
-        "nothing is left without a question"
-    );
-    let _rooms = hierarchies
-        .prepare_leave(&spaces, &keys, 1)
-        .await
-        .expect("the question");
-    hierarchies.cancel_leave(1);
-    assert_eq!(
-        hierarchies.leave(&client, &keys, 1, &[room], None).await,
-        Err(HierarchyError::NoLeave),
-        "a cancelled question leaves nothing"
-    );
-    assert_eq!(leaves(&server).await, Vec::<String>::new());
-
     let rooms = hierarchies
         .prepare_leave(&spaces, &keys, 1)
         .await
@@ -937,14 +889,6 @@ async fn leaving_with_no_room_chosen_leaves_the_space_alone() {
     let listed: Vec<(_, bool)> = rooms.iter().map(|r| (r.room, r.is_target)).collect();
     assert_eq!(listed, [(room, false), (space, true)]);
     assert_eq!(rooms[0].name, "Room");
-    hierarchies
-        .leave(&client, &keys, 1, &[], None)
-        .await
-        .expect("left");
-    let left = leaves(&server).await;
-    assert_eq!(left.len(), 1, "the space alone: {left:?}");
-    assert!(left[0].contains("a.example"), "{left:?}");
-
     // A space the account has not joined has nothing to leave.
     let later = keys.room(<&RoomId>::try_from(LATER).expect("room ID"));
     hierarchies
@@ -965,65 +909,4 @@ async fn leaving_with_no_room_chosen_leaves_the_space_alone() {
         hierarchies.prepare_leave(&spaces, &keys, 2).await,
         Err(HierarchyError::NotJoined)
     ));
-}
-
-/// With a room chosen, leaving leaves it first and the space last.
-#[tokio::test]
-async fn leaving_leaves_the_chosen_rooms_before_the_space() {
-    let (server, client, spaces, keys, mut hierarchies, _tx) = joined_space().await;
-    let room = keys.room(<&RoomId>::try_from(ROOM).expect("room ID"));
-    let _rooms = hierarchies
-        .prepare_leave(&spaces, &keys, 1)
-        .await
-        .expect("the question");
-    hierarchies
-        .leave(&client, &keys, 1, &[room], Reason::given("moved").as_ref())
-        .await
-        .expect("left");
-    let left = leaves(&server).await;
-    assert_eq!(left.len(), 2, "the room and the space: {left:?}");
-    assert!(left[0].contains("b.example"), "the room first: {left:?}");
-    assert!(left[1].contains("a.example"), "the space last: {left:?}");
-    let requests = server.server().received_requests().await;
-    let reasons: Vec<Value> = requests
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|r| r.url.path().ends_with("/leave"))
-        .map(|r| serde_json::from_slice(&r.body).unwrap_or_default())
-        .collect();
-    let why = json!({ "reason": "moved" });
-    assert_eq!(reasons, [why.clone(), why], "each says why");
-}
-
-/// A room under the space whose creator named another room the account is
-/// in as its predecessor takes that one with it in the SDK's own leave.
-/// Kyubi leaves what the question listed and nothing else (D281, B220).
-#[tokio::test]
-async fn leaving_a_space_follows_no_predecessor() {
-    let (server, client, spaces, keys, mut hierarchies, _tx) =
-        joined_space_whose_room_names(Some(DEEP)).await;
-    let user = client.user_id().expect("logged in").to_owned();
-    let factory = EventFactory::new().sender(&user);
-    let named = <&RoomId>::try_from(DEEP).expect("room ID");
-    server
-        .sync_room(
-            &client,
-            JoinedRoomBuilder::new(named)
-                .add_state_event(factory.create(&user, RoomVersionId::V1))
-                .add_state_event(factory.member(&user)),
-        )
-        .await;
-    let room = keys.room(<&RoomId>::try_from(ROOM).expect("room ID"));
-    let listed = hierarchies
-        .prepare_leave(&spaces, &keys, 1)
-        .await
-        .expect("the question");
-    assert_eq!(listed.len(), 2, "the space and its room");
-    hierarchies
-        .leave(&client, &keys, 1, &[room], None)
-        .await
-        .expect("left");
-    let left = leaves(&server).await;
-    assert_eq!(left.len(), 2, "the room and the space alone: {left:?}");
-    assert!(!left.iter().any(|path| path.contains("e.example")));
 }

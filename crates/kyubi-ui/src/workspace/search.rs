@@ -764,7 +764,9 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         // An open list would keep the workspace from moving the keys on from
-        // the search's field (B1351).
+        // the search's field (B1351). So would an open menu, and what it gives
+        // the keys back to may be gone by then (B1835).
+        self.leave_overlay(window, cx);
         if self.palette.is_some() {
             self.close_palette(window, cx);
         }

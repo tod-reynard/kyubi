@@ -979,7 +979,7 @@ fn a_list_of_invitations_reads_one_after_another(cx: &mut TestAppContext) {
         "Verified before, and their identity changed · This account knows of no room in common"
     );
 
-    let tab = TabArg::Notifications;
+    let tab = TabArg::Messages;
     cx.dispatch_action(SetTab { tab });
     cx.run_until_parked();
     workspace.update(cx, |ws, _| {

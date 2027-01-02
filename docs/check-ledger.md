@@ -11899,6 +11899,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in a Claude project.
 
+### 2027-01-02, the map's pictures show it before its first step, wrong check
+
+- **Check**: `network_map::pictures` in a cloud container, whose files a
+  person looks at.
+- **Change under test**: the map's looks and outlines after merging
+  master.
+- **What failed**: every picture had all rooms in one pile.
+- **Cause**: the test told GPUI to move less, and the setting, which now
+  reaches GPUI, told it otherwise. So the picture was of the frame
+  before the first step.
+- **Bug**: B1656, which that frame showed.
+- **Follow-up**: the test sets the setting.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
 ### 2027-01-01, `every_lint_exception_is_a_sanctioned_site`, slip
 
 - **Check**: `kyubi-e2e::it inventory::…`, in the whole suite on a cloud
@@ -12345,6 +12359,40 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the attribute.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, `a_faded_element_asks_the_theme` on lines between people, slip
+
+- **Check**: the same unit test, in a cloud container, as part of the
+  crate's whole suite.
+- **Change under test**: direct chats as lines between people (D1291).
+- **What failed**: "`workspace/network_map/draw.rs` fades an element in
+  every theme".
+- **Cause**: the test also takes a colour whose name ends in `d` for an
+  element, and the line's is `text_muted`. Lines have their own
+  strengths in high contrast, so what it draws was right.
+- **Bug**: none.
+- **Follow-up**: the colour has a name of its own where the line is
+  drawn.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, three tests on the map's looks and arrow keys, slip
+
+- **Check**: `a_faded_element_asks_the_theme` (unit),
+  `an_action_not_offered_is_reached_otherwise` (palette) and
+  `graph_edges_dual_modes_and_account_filtering` (view) in `kyubi-ui`,
+  in a cloud container, among 204 tests chosen for the change.
+- **Change under test**: looks of nodes, replies and mentions as lines,
+  arrow keys on the network map (D1294 to D1296).
+- **What failed**: a colour named `ground` was taken for an element
+  again; `StepNext` and `StepPrev` lost their Standard keys to the
+  arrows and were on no list of actions without one; the last expected
+  arrows of spaces counted while arrows are switched off.
+- **Cause**: as in the entry above; the keys moved and the list did not;
+  the snapshot now counts only what is drawn.
+- **Bug**: none.
+- **Follow-up**: another name for the colour, the two actions on the
+  list, and the test's numbers, all in the commit of the change.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
 ### 2026-12-27, the random walk picks a theme with gaps, wrong check
 
 - **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` of
@@ -12629,6 +12677,101 @@ Backfilled on 2026-12-19 (issue 2).
   give the receipt that the homeserver would send.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, 22 notification tests had a store without the new setting, slip
+
+- **Check**: `kyubi-matrix`'s `notify::facts`, in a cloud thread's own
+  run.
+- **Change under test**: `notifications.messages.follow_other_apps`
+  (D1444).
+- **What failed**: every test in which something was to notify. The
+  tests' store answers from a table and panics for a key that it lacks.
+- **Cause**: the account asks for one more setting, and the table did
+  not have it. Two other stores of this kind answer every key.
+- **Bug**: none.
+- **Follow-up**: this entry's commit adds the key with its default.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, a job that Tasks did not run, caught
+
+- **Check**: `only_tasks_steers_a_job` in the inventory test, run by
+  another task on a shared landing's commit that held this branch.
+- **Change under test**: looking further back in the rooms the inbox
+  names (D1244), after the merge with `Workspace::run_job` (D1362).
+- **What failed**: `look_rooms.rs` made its own two halves to steer the
+  job and began the task itself.
+- **Cause**: both were right on their own branch. After the merge only
+  the tests that name the inbox were run here, not the inventory.
+- **Bug**: none that reached a build.
+- **Follow-up**: this entry's commit runs the look through `run_job`.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, clippy on a helper of the level dialog's test, slip
+
+- **Check**: clippy over the workspace with all targets, run by another
+  task on a shared landing's commit that held this branch.
+- **Change under test**: what a choice of the level dialog says it means
+  (D1444).
+- **What failed**: `option_option` on a helper of the tests, which told
+  a choice that isn't offered from one that says nothing.
+- **Cause**: the landing was filed after `cargo check` and the tests,
+  with clippy last run before this change.
+- **Bug**: none.
+- **Follow-up**: this entry's commit gives the helper one `Option`; no
+  test needed the difference.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, the palette offered what was then refused, caught
+
+- **Check**: `every_entry_does_something_from_the_navigator::part_2`, in
+  a cloud thread's own run.
+- **Change under test**: `notifications::SetLevel` with `other_app`
+  (D1444).
+- **What failed**: the palette listed "Notify in this room: as another
+  app set it" for every room, and in one where no other app set anything
+  it only led to a refusal.
+- **Cause**: the window doesn't know of a room whether another app set a
+  level for it; it asks the account when the dialog opens.
+- **Bug**: none that reached a build.
+- **Follow-up**: this entry's commit leaves the entry to the dialog,
+  which offers it only where there is something to follow.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, clippy refuses a list taken by value, slip
+
+- **Check**: `just clippy`, in a cloud thread's own run before the
+  landing.
+- **Change under test**: the entry that goes on to another account
+  (IB-46).
+- **What failed**: `needless_pass_by_value` on `handed_on`, which took
+  the list whole and only read it.
+- **Cause**: written like its neighbours, which change the list they are
+  given.
+- **Bug**: none.
+- **Follow-up**: this entry's commit borrows the list; the module was
+  verified again.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, five tests held what the inbox was before, slip
+
+- **Check**: view and integration tests of `kyubi-ui` and
+  `kyubi-matrix`, in the thread's own runs.
+- **Change under test**: steps 2 to 5 of the plan for the inbox (D1244,
+  D1247 to D1249).
+- **What failed**: `marking_messages_read_leaves_them` and
+  `everybody_who_asks_is_listed_once` counted and stepped over the tabs
+  of before; `what_can_be_gone_to_is_offered_by_name` looked for the
+  first tab's old title; `a_look_ends_once_the_user_reads_the_room`
+  expected no failed request, and there was one.
+  `a_mention_is_listed_under_the_account_it_mentions` expected a message
+  that one account has read to be gone, though the other has not read it
+  (B1604).
+- **Cause**: all but the fourth were not changed with the behaviour. The
+  fourth was right: a look that had nothing left to ask for was told as
+  failed to whoever waited for it.
+- **Bug**: none; none of it reached `master`.
+- **Follow-up**: this entry's commit mends the tests and the answer.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-01, `a_cold_store_answers_once_its_room_list_is_complete`, wrong check
 
 - **Check**: integration test of `kyubi-matrix`, in a cloud thread's own
@@ -12670,6 +12813,87 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; neither reached `master`.
 - **Follow-up**: both mended.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, the map's reading of members after the move to matrix-sdk 0.21, slip
+
+- **Check**: the type check of `kyubi-matrix`, in a cloud container,
+  after a merge of `origin/master`.
+- **Change under test**: members kept while the map is open (D1282),
+  written for matrix-sdk 0.20.1, on a master that has 0.21.
+- **What failed**: "expected tuple struct or tuple variant, found struct
+  variant `RoomMembersUpdate::Partial`".
+- **Cause**: 0.21 also says whether the power levels changed. The merge
+  had no conflict, since nobody else touches that line.
+- **Bug**: none.
+- **Follow-up**: the variant's users are read by name. The map keeps
+  nobody's power level, so the new flag changes nothing in it.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, the map's tests after the merge with matrix-sdk 0.21, slip
+
+- **Check**: the build of `kyubi-matrix`'s tests, and
+  `every_kyubi_action_is_documented_buildable_and_reachable` in
+  `kyubi-ui`, in a cloud container, among 282 chosen tests.
+- **Change under test**: arrow keys and the search of the network map
+  (D1296, D1297) on a master with matrix-sdk 0.21.
+- **What failed**: `add_range` is gone from the builder of a sliding
+  sync list, and the keyboard's way to `SelectNode` named two actions
+  that have no key in the Standard preset any more.
+- **Cause**: 0.21 has one range, set with `range`; the arrows took the
+  keys of `StepNext` and `StepPrev`.
+- **Bug**: none.
+- **Follow-up**: both in the commit of this entry; the list names
+  `StepTowards` and `FindNode` now.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, clippy on the map's filters, looks and arrow keys, slip
+
+- **Check**: clippy with warnings denied on the seven changed crates, in
+  a cloud container.
+- **Change under test**: D1290 to D1297.
+- **What failed**: `kyubi-ctl` didn't compile, for five switches of the
+  snapshot were given as texts; and pedantic remarks: casts that `From`
+  does, an emptiness check by `assert!`, a long type, a hand-written
+  `is_multiple_of`, and `ImageBuffer::save` in the pictures test, which
+  is disallowed as it writes a picture to disk in the clear (D637).
+- **Cause**: the tests chosen while writing left out `kyubi-ctl`, and
+  clippy ran last.
+- **Bug**: none.
+- **Follow-up**: all repaired in the commit of this entry. The pictures
+  test, which draws made-up rooms and runs only when asked for, writes
+  its file with `std::fs`.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, clippy on the list of kept people, slip
+
+- **Check**: `cargo clippy` of the crates that hold the map, in a cloud
+  thread.
+- **Change under test**: everybody chosen in the network map is kept
+  (D1298).
+- **What failed**: `needless_range_loop` in
+  `kyubi-core::network_map::people_sort`.
+- **Cause**: a `for` over the places of a list, whose proof needs the
+  place. Clippy reads the verified code as plain Rust.
+- **Bug**: none.
+- **Follow-up**: a `while` loop, as in the rest of the module, proved
+  again.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on Windows in a landing, the network map's tests, slip
+
+- **Check**: `clippy-windows` of a landing's CI run.
+- **Change under test**: the filters, looks and outlines of the network
+  map (D1290 to D1298).
+- **What failed**: `scale.rs` used a function of `pictures.rs`, which is
+  built on Linux alone, and the tests' root imported a type that only
+  `pictures.rs` uses.
+- **Cause**: a module behind `#[cfg(target_os = "linux")]`, and every
+  check before the landing ran on Linux.
+- **Bug**: none.
+- **Follow-up**: what both files need is in `scale.rs`, and what one
+  needs in itself. Checked with the module left out on Linux, and with
+  clippy on a Windows runner, before the next landing.
+- **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2027-01-02, a closure for a method, and an `expect` beside an `Option`, slip
 
@@ -12919,6 +13143,21 @@ Backfilled on 2026-12-19 (issue 2).
   start.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, clippy's findings in tests that were only built, real defect
+
+- **Check**: `just clippy` of `on-ci.yml` on Windows, run 53235967627,
+  on the thread's own branch.
+- **Change under test**: a menu in a window of its own (D1225), and the
+  pictures of every theme.
+- **What failed**: eight `assert!`s on whether something is empty, and a
+  picture that is saved to disk.
+- **Cause**: the new tests had been built and run, and clippy had run
+  only on what the app holds.
+- **Bug**: none.
+- **Follow-up**: lengths are compared, and the picture is put into bytes
+  in memory first.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, packages tried with a newer commit's trials, wrong check
 
 - **Check**: `try-linux` and `try-windows` of `packages.yml`,
@@ -12968,6 +13207,60 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: [B1554](bug-ledger.md).
 - **Follow-up**: `awk` reads to the end. Of the other scripts CI runs
   with `pipefail`, `orca-linux.sh` had the pattern too, and was changed.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `an_open_parenthesis_takes_no_selector_along`, bug
+
+- **Check**: property test of component 232, `kyubi-media`, in a cloud
+  thread's own container.
+- **Change under test**: the cleaning of an SVG (D1375), before it
+  landed.
+- **What failed**: a made-up class name was in the cleaned file.
+- **Cause**: `simplecss` reads a function up to the next `)`, over the
+  end of its rule.
+- **Bug**: [B1741](bug-ledger.md).
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `tf1_to_tf4_a_name_claims_before_a_type`, wrong check
+
+- **Check**: unit test of `kyubi-ui`, run by the author of the property
+  test above.
+- **Change under test**: the same.
+- **What failed**: `text_claim("md", "IMAGE/SVG+XML")` was a text, where
+  the test has nothing.
+- **Cause**: the test holds a list of its own, which had not got the
+  type that TF-3 got.
+- **Bug**: none.
+- **Follow-up**: the list has it. The crate's other tests had not been
+  run since.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, four tests and two builds of the SVG files, wrong check and slip
+
+- **Check**: unit tests of `kyubi-media` and the build of `kyubi-ui`'s
+  tests, in the same container.
+- **Change under test**: the same.
+- **What failed**: two of the change's own tests in `kyubi-media`, and
+  the tests of `kyubi-ui`, which lacked two fields and a type.
+- **Cause**: the tests, not the code: two expected what the design
+  doesn't say, and others had not got the new fields.
+- **Bug**: none.
+- **Follow-up**: mended.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `an_svg_at_original_quality_has_a_small_picture_beside_it`, wrong check
+
+- **Check**: integration test of `kyubi-matrix`, in a cloud thread's own
+  container.
+- **Change under test**: an SVG sent at original quality with a small
+  picture beside it (D1375).
+- **What failed**: no event was sent within a minute.
+- **Cause**: the test's homeserver gave both uploads the same address,
+  which no homeserver does, and matrix-sdk's send queue went no further.
+  With an address for each the event goes out.
+- **Bug**: none.
+- **Follow-up**: the test's server gives each upload its own.
 - **Model**: Claude Opus 5.6.
 
 ### 2027-01-02, clippy on the media limits, slip
@@ -13032,6 +13325,50 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: formatted. `just fmt-check` runs as the last step
   before a request.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy over the workspace after two new events, slip
+
+- **Check**: `cargo clippy --workspace --all-targets --all-features`,
+  before a landing.
+- **Change under test**: uploads and watched work among the tasks
+  (D1365, D1366), with two new kinds of `AccountEvent`.
+- **What failed**: two end to end tests of `kyubi-e2e` match the events
+  of an account without a catch-all and did not name the new ones, and a
+  helper of a new view test always answered `Some`.
+- **Cause**: only the changed crates had been compiled.
+- **Bug**: none.
+- **Follow-up**: both are named, and the helper answers the status.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `the_leave_question_keeps_the_space_chosen`, slip
+
+- **Check**: the unit test of that name in `kyubi-ui`, in the run of the
+  whole crate.
+- **Change under test**: a space that is left with its rooms is one
+  task, whose last step is the space itself.
+- **What failed**: the test wanted the list of what is left without the
+  space, which the account used to add.
+- **Cause**: the test says how it was before. Only the view tests of the
+  feature had run.
+- **Bug**: none.
+- **Follow-up**: the test wants the space last.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy and the inventory for the SVG attachments, slip
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, and
+  `every_lint_exception_is_a_sanctioned_site` of `kyubi-e2e`, both on
+  the thread's own machine before a landing.
+- **Change under test**: SVG files the user sends (D1375, D1376), and
+  the merge of `master` into it.
+- **What failed**: four lints in `kyubi-ui`'s tests, two match arms with
+  one body and three asserted results, and a test of `kyubi-decoder`
+  that draws in its own process and wasn't on the list.
+- **Cause**: while the tests were written only the crates' library code
+  had been linted, and the list stands in another crate.
+- **Bug**: none.
+- **Follow-up**: mended, and the site is listed.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2027-01-02, `the_workspace_holds_under_a_random_walk`, wrong check
@@ -13113,6 +13450,20 @@ Backfilled on 2026-12-19 (issue 2).
   reason beside it.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, a view test on the buttons of an address, found a bug
+
+- **Check**: `addresses_work_by_mouse`, new with D1265, on a cloud
+  machine.
+- **Change under test**: a room's addresses in the Manage view (D1265).
+- **What failed**: after a click on "Take away" beside an address its
+  value was the old one.
+- **Cause**: the button ran `manage::TakeOff`, which is about the
+  selected line, and the click selects its line only afterwards. So it
+  took another address away. It names its line now.
+- **Bug**: in code of the same hour, mended before its first commit.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, `only_tasks_steers_a_job` on a landing of four features, slip
 
 - **Check**: `kyubi-e2e`'s `inventory` test in CI's run on `ci/landing`,
@@ -13144,3 +13495,34 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1872.
 - **Follow-up**: the commit of this entry.
 - **Model**: `claude-opus-5-6`, Claude Code, a cloud thread.
+
+### 2027-01-02, the documentation in `clippy` on links to private items, slip
+
+- **Check**: `cargo doc` with warnings refused, in the job `clippy` of
+  `ci.yml`. Another agent ran it over a landing's run that held the
+  change and said so before CI did.
+- **Change under test**: what Tasks lists (D1365 to D1367).
+- **What failed**: two public modules, `uploads` and `waits`, linked to
+  private items in their documentation.
+- **Cause**: clippy, lint and the tests had run before the landing was
+  asked for, the documentation had not.
+- **Bug**: none.
+- **Follow-up**: the names stand without a link. The documentation is
+  built before the landing is asked for again.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, the test of the HTTP/2 pings fails on macOS, wrong test
+
+- **Check**: `test` of `ci-macos.yml`, nightly run 53244744252, on
+  master; also run 53242060511, on a branch.
+- **Change under test**: matrix-sdk 0.21 (D1170).
+- **What failed**:
+  `an_idle_connection_is_pinged_and_closed_once_it_is_dead`, with pings
+  at 10, 46.864 and 83.728 seconds in one run and a single one at 45.056
+  in the other.
+- **Cause**: the paused clock of the test ran ahead of the socket. The
+  steps are multiples of 4.096 seconds, where tokio's timers have a
+  boundary, and not times at which anything was sent.
+- **Bug**: B1523.
+- **Follow-up**: the test runs by the real clock.
+- **Model**: Claude Opus 5.6 in Claude Code.

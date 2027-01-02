@@ -110,6 +110,7 @@ pub(super) fn photo(key: u64, own: bool) -> TimelineRow {
             length: None,
             captioned: false,
             text: kyubi_core::text_file::TextClaim::Nothing,
+            drawing: None,
         });
         source.image = Some(RowImage {
             preview: PreviewKey(key),

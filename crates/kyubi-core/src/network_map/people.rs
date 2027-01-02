@@ -25,7 +25,9 @@ use super::rooms::{spec_active_index_ok, spec_room_aggs_ok};
 use super::sort::{Pair, binary_search_pair, extract_seconds_for_first, sort_dedup_pairs};
 #[cfg(verus_only)]
 use super::sort::{lemma_push_contains, spec_pair_lt, spec_pairs_sorted};
-use super::{AccountObs, Filter, GraphNode, MemberEdge, NodeKind, PersonObs, RoomObsModel};
+use super::{
+    AccountObs, Filter, FilterModel, GraphNode, MemberEdge, NodeKind, PersonObs, RoomObsModel,
+};
 #[cfg(verus_only)]
 use super::{
     spec_account_observes_person, spec_account_observes_room, spec_cand_person_edge,
@@ -43,7 +45,7 @@ verus! {
 fn collect_person_seen_pairs(
     Ghost(accounts): Ghost<Seq<AccountObs>>,
     Ghost(rm): Ghost<Seq<RoomObsModel>>,
-    Ghost(filter): Ghost<Filter>,
+    Ghost(filter): Ghost<FilterModel>,
     idx: &ActiveIndex,
     aggs: &[RoomAgg],
     people: &[PersonObs],
@@ -213,7 +215,7 @@ fn person_passes_filter_exec(
             person_seen_pairs@.contains(Pair { first: p, second: a })
                 <==> spec_account_observes_person(accounts, rm, people, a, p),
     ensures
-        ok == spec_person_passes_filter(accounts, rm, people, *filter, person),
+        ok == spec_person_passes_filter(accounts, rm, people, filter@, person),
 {
     if let Some(a) = filter.account {
         binary_search_pair(person_seen_pairs, person, a).is_some()
@@ -235,8 +237,8 @@ fn collect_cand_person_edges(
 ) -> (res: (Vec<Pair>, Vec<u64>))
     requires
         filter.show_people,
-        spec_active_index_ok(accounts, *filter, *idx),
-        spec_room_aggs_ok(accounts, rm, *filter, aggs@),
+        spec_active_index_ok(accounts, filter@, *idx),
+        spec_room_aggs_ok(accounts, rm, filter@, aggs@),
         spec_pairs_sorted(person_seen_pairs@),
         forall|p: u64, a: u64|
             #![trigger person_seen_pairs@.contains(Pair { first: p, second: a })]
@@ -248,12 +250,12 @@ fn collect_cand_person_edges(
         res.1@.len() == res.0@.len(),
         forall|r: u64, p: u64|
             #![trigger res.0@.contains(Pair { first: r, second: p })]
-            #![trigger spec_cand_person_edge(accounts, rm, people@, *filter, p, r)]
+            #![trigger spec_cand_person_edge(accounts, rm, people@, filter@, p, r)]
             res.0@.contains(Pair { first: r, second: p }) <==> spec_cand_person_edge(
                 accounts,
                 rm,
                 people@,
-                *filter,
+                filter@,
                 p,
                 r,
             ),
@@ -272,8 +274,8 @@ fn collect_cand_person_edges(
         invariant
             k <= people@.len(),
             filter.show_people,
-            spec_active_index_ok(accounts, *filter, *idx),
-            spec_room_aggs_ok(accounts, rm, *filter, aggs@),
+            spec_active_index_ok(accounts, filter@, *idx),
+            spec_room_aggs_ok(accounts, rm, filter@, aggs@),
             spec_pairs_sorted(person_seen_pairs@),
             forall|p: u64, a: u64|
                 #![trigger person_seen_pairs@.contains(Pair { first: p, second: a })]
@@ -283,8 +285,8 @@ fn collect_cand_person_edges(
             forall|pair: Pair|
                 #![trigger raw_rp@.contains(pair)]
                 raw_rp@.contains(pair) <==> (!spec_is_own_user(accounts, pair.second)
-                    && super::spec_emitted_room_or_space(accounts, rm, *filter, pair.first)
-                    && spec_person_passes_filter(accounts, rm, people@, *filter, pair.second)
+                    && super::spec_emitted_room_or_space(accounts, rm, filter@, pair.first)
+                    && spec_person_passes_filter(accounts, rm, people@, filter@, pair.second)
                     && exists|i: int|
                     0 <= i < k && spec_account_observes_room(
                         accounts,
@@ -295,12 +297,12 @@ fn collect_cand_person_edges(
         decreases people@.len() - k,
     {
         let po = people[k];
-        let ok = !is_own_user(Ghost(accounts), Ghost(*filter), idx, po.person)
-            && agg_emitted_room_or_space(Ghost(accounts), Ghost(rm), Ghost(*filter), aggs, po.room)
+        let ok = !is_own_user(Ghost(accounts), Ghost(filter@), idx, po.person)
+            && agg_emitted_room_or_space(Ghost(accounts), Ghost(rm), Ghost(filter@), aggs, po.room)
             && agg_account_observes_room(
             Ghost(accounts),
             Ghost(rm),
-            Ghost(*filter),
+            Ghost(filter@),
             aggs,
             po.account,
             po.room,
@@ -321,8 +323,8 @@ fn collect_cand_person_edges(
                 assert forall|pr: Pair|
                     #![trigger raw_rp@.contains(pr)]
                     raw_rp@.contains(pr) <==> (!spec_is_own_user(accounts, pr.second)
-                        && super::spec_emitted_room_or_space(accounts, rm, *filter, pr.first)
-                        && spec_person_passes_filter(accounts, rm, people@, *filter, pr.second)
+                        && super::spec_emitted_room_or_space(accounts, rm, filter@, pr.first)
+                        && spec_person_passes_filter(accounts, rm, people@, filter@, pr.second)
                         && exists|i: int|
                         0 <= i < k + 1 && spec_account_observes_room(
                             accounts,
@@ -348,9 +350,9 @@ fn collect_cand_person_edges(
                     if !spec_is_own_user(accounts, pr.second) && super::spec_emitted_room_or_space(
                         accounts,
                         rm,
-                        *filter,
+                        filter@,
                         pr.first,
-                    ) && spec_person_passes_filter(accounts, rm, people@, *filter, pr.second)
+                    ) && spec_person_passes_filter(accounts, rm, people@, filter@, pr.second)
                         && exists|i: int|
                         0 <= i < k + 1 && spec_account_observes_room(
                             accounts,
@@ -378,8 +380,8 @@ fn collect_cand_person_edges(
                 assert forall|pr: Pair|
                     #![trigger raw_rp@.contains(pr)]
                     raw_rp@.contains(pr) <==> (!spec_is_own_user(accounts, pr.second)
-                        && super::spec_emitted_room_or_space(accounts, rm, *filter, pr.first)
-                        && spec_person_passes_filter(accounts, rm, people@, *filter, pr.second)
+                        && super::spec_emitted_room_or_space(accounts, rm, filter@, pr.first)
+                        && spec_person_passes_filter(accounts, rm, people@, filter@, pr.second)
                         && exists|i: int|
                         0 <= i < k + 1 && spec_account_observes_room(
                             accounts,
@@ -390,9 +392,9 @@ fn collect_cand_person_edges(
                     if !spec_is_own_user(accounts, pr.second) && super::spec_emitted_room_or_space(
                         accounts,
                         rm,
-                        *filter,
+                        filter@,
                         pr.first,
-                    ) && spec_person_passes_filter(accounts, rm, people@, *filter, pr.second)
+                    ) && spec_person_passes_filter(accounts, rm, people@, filter@, pr.second)
                         && exists|i: int|
                         0 <= i < k + 1 && spec_account_observes_room(
                             accounts,
@@ -434,7 +436,7 @@ fn collect_cand_person_edges(
     while pi < people.len()
         invariant
             pi <= people@.len(),
-            spec_room_aggs_ok(accounts, rm, *filter, aggs@),
+            spec_room_aggs_ok(accounts, rm, filter@, aggs@),
             spec_pairs_sorted(cand_rp@),
             cand_msgs@.len() == cand_rp@.len(),
             forall|i: int|
@@ -453,7 +455,7 @@ fn collect_cand_person_edges(
         if agg_account_observes_room(
             Ghost(accounts),
             Ghost(rm),
-            Ghost(*filter),
+            Ghost(filter@),
             aggs,
             po.account,
             po.room,
@@ -527,7 +529,7 @@ fn build_cand_pr_and_stats(
     Ghost(accounts): Ghost<Seq<AccountObs>>,
     Ghost(rm): Ghost<Seq<RoomObsModel>>,
     Ghost(people): Ghost<Seq<PersonObs>>,
-    Ghost(filter): Ghost<Filter>,
+    Ghost(filter): Ghost<FilterModel>,
     cand_rp: &[Pair],
     cand_msgs: &[u64],
 ) -> (res: (Vec<Stage1Edge>, Vec<PersonScore>))
@@ -812,12 +814,12 @@ fn run_stage1_caps(
         cand_msgs@.len() == cand_rp@.len(),
         forall|r: u64, p: u64|
             #![trigger cand_rp@.contains(Pair { first: r, second: p })]
-            #![trigger spec_cand_person_edge(accounts, rm, people, *filter, p, r)]
+            #![trigger spec_cand_person_edge(accounts, rm, people, filter@, p, r)]
             cand_rp@.contains(Pair { first: r, second: p }) <==> spec_cand_person_edge(
                 accounts,
                 rm,
                 people,
-                *filter,
+                filter@,
                 p,
                 r,
             ),
@@ -832,22 +834,22 @@ fn run_stage1_caps(
         spec_person_scores_by_id(cand_stats@),
         forall|i: int|
             0 <= i < cand_stats@.len() ==> (#[trigger] cand_stats@[i]).rooms as nat
-                == spec_person_cand_room_count(accounts, rm, people, *filter, cand_stats@[i].id),
+                == spec_person_cand_room_count(accounts, rm, people, filter@, cand_stats@[i].id),
         forall|p: u64, r: u64|
-            #![trigger spec_cand_person_edge(accounts, rm, people, *filter, p, r)]
-            spec_cand_person_edge(accounts, rm, people, *filter, p, r) ==> exists|i: int|
+            #![trigger spec_cand_person_edge(accounts, rm, people, filter@, p, r)]
+            spec_cand_person_edge(accounts, rm, people, filter@, p, r) ==> exists|i: int|
                 0 <= i < cand_stats@.len() && (#[trigger] cand_stats@[i]).id == p,
     ensures
         spec_stage1_edges_sorted(stage1_sorted@),
         forall|i: int|
             0 <= i < stage1_sorted@.len() ==> {
                 let e = #[trigger] stage1_sorted@[i];
-                &&& spec_stage1_edge(accounts, rm, people, *filter, e.person, e.room)
+                &&& spec_stage1_edge(accounts, rm, people, filter@, e.person, e.room)
                 &&& e.msgs == spec_person_room_msgs(accounts, rm, people, e.person, e.room)
             },
         forall|p: u64, r: u64|
-            #![trigger spec_stage1_edge(accounts, rm, people, *filter, p, r)]
-            spec_stage1_edge(accounts, rm, people, *filter, p, r) ==> exists|i: int|
+            #![trigger spec_stage1_edge(accounts, rm, people, filter@, p, r)]
+            spec_stage1_edge(accounts, rm, people, filter@, p, r) ==> exists|i: int|
                 0 <= i < stage1_sorted@.len() && (#[trigger] stage1_sorted@[i]).person == p
                     && stage1_sorted@[i].room == r,
 {
@@ -862,12 +864,12 @@ fn run_stage1_caps(
                 < cand_rp@[start as int].first,
             forall|r: u64, p: u64|
                 #![trigger cand_rp@.contains(Pair { first: r, second: p })]
-                #![trigger spec_cand_person_edge(accounts, rm, people, *filter, p, r)]
+                #![trigger spec_cand_person_edge(accounts, rm, people, filter@, p, r)]
                 cand_rp@.contains(Pair { first: r, second: p }) <==> spec_cand_person_edge(
                     accounts,
                     rm,
                     people,
-                    *filter,
+                    filter@,
                     p,
                     r,
                 ),
@@ -886,24 +888,24 @@ fn run_stage1_caps(
                     accounts,
                     rm,
                     people,
-                    *filter,
+                    filter@,
                     cand_stats@[i].id,
                 ),
             forall|p: u64, r: u64|
-                #![trigger spec_cand_person_edge(accounts, rm, people, *filter, p, r)]
-                spec_cand_person_edge(accounts, rm, people, *filter, p, r) ==> exists|i: int|
+                #![trigger spec_cand_person_edge(accounts, rm, people, filter@, p, r)]
+                spec_cand_person_edge(accounts, rm, people, filter@, p, r) ==> exists|i: int|
                     0 <= i < cand_stats@.len() && (#[trigger] cand_stats@[i]).id == p,
             spec_stage1_edges_distinct(stage1_raw@),
             forall|i: int|
                 0 <= i < stage1_raw@.len() ==> {
                     let e = #[trigger] stage1_raw@[i];
-                    &&& spec_stage1_edge(accounts, rm, people, *filter, e.person, e.room)
+                    &&& spec_stage1_edge(accounts, rm, people, filter@, e.person, e.room)
                     &&& e.msgs == spec_person_room_msgs(accounts, rm, people, e.person, e.room)
                     &&& (start < cand_rp@.len() ==> e.room < cand_rp@[start as int].first)
                 },
             forall|p: u64, r: u64|
-                #![trigger spec_stage1_edge(accounts, rm, people, *filter, p, r)]
-                spec_stage1_edge(accounts, rm, people, *filter, p, r) && (start < cand_rp@.len()
+                #![trigger spec_stage1_edge(accounts, rm, people, filter@, p, r)]
+                spec_stage1_edge(accounts, rm, people, filter@, p, r) && (start < cand_rp@.len()
                     ==> r < cand_rp@[start as int].first) ==> exists|i: int|
                     0 <= i < stage1_raw@.len() && (#[trigger] stage1_raw@[i]).person == p
                         && stage1_raw@[i].room == r,
@@ -919,12 +921,12 @@ fn run_stage1_caps(
                 cand_msgs@.len() == cand_rp@.len(),
                 forall|r: u64, p: u64|
                     #![trigger cand_rp@.contains(Pair { first: r, second: p })]
-                    #![trigger spec_cand_person_edge(accounts, rm, people, *filter, p, r)]
+                    #![trigger spec_cand_person_edge(accounts, rm, people, filter@, p, r)]
                     cand_rp@.contains(Pair { first: r, second: p }) <==> spec_cand_person_edge(
                         accounts,
                         rm,
                         people,
-                        *filter,
+                        filter@,
                         p,
                         r,
                     ),
@@ -935,12 +937,12 @@ fn run_stage1_caps(
                         accounts,
                         rm,
                         people,
-                        *filter,
+                        filter@,
                         cand_stats@[i].id,
                     ),
                 forall|p: u64, r: u64|
-                    #![trigger spec_cand_person_edge(accounts, rm, people, *filter, p, r)]
-                    spec_cand_person_edge(accounts, rm, people, *filter, p, r) ==> exists|i: int|
+                    #![trigger spec_cand_person_edge(accounts, rm, people, filter@, p, r)]
+                    spec_cand_person_edge(accounts, rm, people, filter@, p, r) ==> exists|i: int|
                         0 <= i < cand_stats@.len() && (#[trigger] cand_stats@[i]).id == p,
                 room == cand_rp@[start as int].first,
                 forall|k: int| start <= k < end ==> (#[trigger] cand_rp@[k]).first == room,
@@ -954,7 +956,7 @@ fn run_stage1_caps(
                             accounts,
                             rm,
                             people,
-                            *filter,
+                            filter@,
                             g.id,
                         )
                     },
@@ -965,7 +967,7 @@ fn run_stage1_caps(
                 assert(cand_rp@.contains(Pair { first: room, second: p })) by {
                     assert(cand_rp@[end as int] == (Pair { first: room, second: p }));
                 }
-                assert(spec_cand_person_edge(accounts, rm, people, *filter, p, room));
+                assert(spec_cand_person_edge(accounts, rm, people, filter@, p, room));
             }
             let rooms = if let Some(ci) = binary_search_person_score_id(cand_stats, p) {
                 cand_stats[ci].rooms
@@ -990,13 +992,13 @@ fn run_stage1_caps(
             }
         }
 
-        let ranked = sort_person_scores_desc(filter.kept, &group);
+        let ranked = sort_person_scores_desc(&filter.kept, &group);
         proof {
             assert forall|i: int| 0 <= i < ranked@.len() implies spec_cand_person_edge(
                 accounts,
                 rm,
                 people,
-                *filter,
+                filter@,
                 (#[trigger] ranked@[i]).id,
                 room,
             ) && ranked@[i].msgs == spec_person_room_msgs(accounts, rm, people, ranked@[i].id, room)
@@ -1004,7 +1006,7 @@ fn run_stage1_caps(
                 accounts,
                 rm,
                 people,
-                *filter,
+                filter@,
                 ranked@[i].id,
             ) by {
                 assert(ranked@.contains(ranked@[i]));
@@ -1014,8 +1016,8 @@ fn run_stage1_caps(
                 assert(cand_rp@.contains(Pair { first: room, second: ranked@[i].id }));
             }
             assert forall|p: u64|
-                #![trigger spec_cand_person_edge(accounts, rm, people, *filter, p, room)]
-                spec_cand_person_edge(accounts, rm, people, *filter, p, room) implies exists|i: int|
+                #![trigger spec_cand_person_edge(accounts, rm, people, filter@, p, room)]
+                spec_cand_person_edge(accounts, rm, people, filter@, p, room) implies exists|i: int|
 
                 0 <= i < ranked@.len() && (#[trigger] ranked@[i]).id == p by {
                 assert(cand_rp@.contains(Pair { first: room, second: p }));
@@ -1050,7 +1052,7 @@ fn run_stage1_caps(
                 let i = choose|i: int| 0 <= i < ranked@.len() && ranked@[i] == group@[t];
                 assert(ranked@[i].id == p);
             }
-            lemma_stage1_ranked_outranking(accounts, rm, people, *filter, room, ranked@);
+            lemma_stage1_ranked_outranking(accounts, rm, people, filter@, room, ranked@);
         }
 
         let keep = if ranked.len() < filter.max_people_per_room {
@@ -1069,14 +1071,14 @@ fn run_stage1_caps(
                 spec_pairs_sorted(cand_rp@),
                 room == cand_rp@[start as int].first,
                 end < cand_rp@.len() ==> room < cand_rp@[end as int].first,
-                super::people_sort::spec_person_scores_desc(filter.kept, ranked@),
+                super::people_sort::spec_person_scores_desc(filter.kept@, ranked@),
                 forall|i: int|
                     0 <= i < ranked@.len() ==> {
                         &&& spec_cand_person_edge(
                             accounts,
                             rm,
                             people,
-                            *filter,
+                            filter@,
                             (#[trigger] ranked@[i]).id,
                             room,
                         )
@@ -1091,7 +1093,7 @@ fn run_stage1_caps(
                             accounts,
                             rm,
                             people,
-                            *filter,
+                            filter@,
                             room,
                             ranked@[i].id,
                         ).len() == i as nat
@@ -1152,7 +1154,7 @@ fn run_stage1_caps(
                             msgs: ranked@[ib].msgs,
                         }));
                         assert(super::spec_better_person(
-                            filter.kept,
+                            filter.kept@,
                             ranked@[ia].msgs,
                             ranked@[ia].rooms as nat,
                             ranked@[ia].id,
@@ -1165,7 +1167,7 @@ fn run_stage1_caps(
             }
             assert forall|i: int| 0 <= i < stage1_raw@.len() implies {
                 let e = #[trigger] stage1_raw@[i];
-                &&& spec_stage1_edge(accounts, rm, people, *filter, e.person, e.room)
+                &&& spec_stage1_edge(accounts, rm, people, filter@, e.person, e.room)
                 &&& e.msgs == spec_person_room_msgs(accounts, rm, people, e.person, e.room)
                 &&& (end < cand_rp@.len() ==> e.room < cand_rp@[end as int].first)
             } by {
@@ -1182,8 +1184,8 @@ fn run_stage1_caps(
                 }
             }
             assert forall|p: u64, r: u64|
-                #![trigger spec_stage1_edge(accounts, rm, people, *filter, p, r)]
-                spec_stage1_edge(accounts, rm, people, *filter, p, r) && (end < cand_rp@.len() ==> r
+                #![trigger spec_stage1_edge(accounts, rm, people, filter@, p, r)]
+                spec_stage1_edge(accounts, rm, people, filter@, p, r) && (end < cand_rp@.len() ==> r
                     < cand_rp@[end as int].first) implies exists|i: int|
                 0 <= i < stage1_raw@.len() && (#[trigger] stage1_raw@[i]).person == p
                     && stage1_raw@[i].room == r by {
@@ -1193,7 +1195,7 @@ fn run_stage1_caps(
                             && prev_raw[i].room == r;
                     assert(stage1_raw@[i] == prev_raw[i]);
                 } else if r == room {
-                    assert(spec_cand_person_edge(accounts, rm, people, *filter, p, room));
+                    assert(spec_cand_person_edge(accounts, rm, people, filter@, p, room));
                     let t = choose|t: int|
                         0 <= t < ranked@.len() && (#[trigger] ranked@[t]).id == p;
                     assert(t < filter.max_people_per_room);
@@ -1225,7 +1227,7 @@ fn run_stage1_caps(
     proof {
         assert forall|i: int| 0 <= i < stage1_sorted@.len() implies {
             let e = #[trigger] stage1_sorted@[i];
-            &&& spec_stage1_edge(accounts, rm, people, *filter, e.person, e.room)
+            &&& spec_stage1_edge(accounts, rm, people, filter@, e.person, e.room)
             &&& e.msgs == spec_person_room_msgs(accounts, rm, people, e.person, e.room)
         } by {
             assert(stage1_sorted@.contains(stage1_sorted@[i]));
@@ -1235,8 +1237,8 @@ fn run_stage1_caps(
             assert(stage1_raw@[k] == stage1_sorted@[i]);
         }
         assert forall|p: u64, r: u64|
-            #![trigger spec_stage1_edge(accounts, rm, people, *filter, p, r)]
-            spec_stage1_edge(accounts, rm, people, *filter, p, r) implies exists|i: int|
+            #![trigger spec_stage1_edge(accounts, rm, people, filter@, p, r)]
+            spec_stage1_edge(accounts, rm, people, filter@, p, r) implies exists|i: int|
             0 <= i < stage1_sorted@.len() && (#[trigger] stage1_sorted@[i]).person == p
                 && stage1_sorted@[i].room == r by {
             let k = choose|k: int|
@@ -1268,49 +1270,49 @@ fn run_stage2_caps(
         forall|i: int|
             0 <= i < stage1_sorted@.len() ==> {
                 let e = #[trigger] stage1_sorted@[i];
-                &&& spec_stage1_edge(accounts, rm, people, *filter, e.person, e.room)
+                &&& spec_stage1_edge(accounts, rm, people, filter@, e.person, e.room)
                 &&& e.msgs == spec_person_room_msgs(accounts, rm, people, e.person, e.room)
             },
         forall|p: u64, r: u64|
-            #![trigger spec_stage1_edge(accounts, rm, people, *filter, p, r)]
-            spec_stage1_edge(accounts, rm, people, *filter, p, r) ==> exists|i: int|
+            #![trigger spec_stage1_edge(accounts, rm, people, filter@, p, r)]
+            spec_stage1_edge(accounts, rm, people, filter@, p, r) ==> exists|i: int|
                 0 <= i < stage1_sorted@.len() && (#[trigger] stage1_sorted@[i]).person == p
                     && stage1_sorted@[i].room == r,
         spec_person_scores_by_id(cand_stats@),
         forall|i: int|
             0 <= i < cand_stats@.len() ==> {
                 let s = #[trigger] cand_stats@[i];
-                &&& s.msgs == spec_cand_person_msgs(accounts, rm, people, *filter, s.id)
+                &&& s.msgs == spec_cand_person_msgs(accounts, rm, people, filter@, s.id)
                 &&& s.rooms as nat == spec_person_cand_room_count(
                     accounts,
                     rm,
                     people,
-                    *filter,
+                    filter@,
                     s.id,
                 )
             },
         forall|p: u64, r: u64|
-            #![trigger spec_cand_person_edge(accounts, rm, people, *filter, p, r)]
-            spec_cand_person_edge(accounts, rm, people, *filter, p, r) ==> exists|i: int|
+            #![trigger spec_cand_person_edge(accounts, rm, people, filter@, p, r)]
+            spec_cand_person_edge(accounts, rm, people, filter@, p, r) ==> exists|i: int|
                 0 <= i < cand_stats@.len() && (#[trigger] cand_stats@[i]).id == p,
     ensures
         spec_person_scores_by_id(emitted_people@),
         forall|i: int|
             0 <= i < emitted_people@.len() ==> {
                 let e = #[trigger] emitted_people@[i];
-                &&& spec_emitted_person(accounts, rm, people, *filter, e.id)
-                &&& e.msgs == spec_cand_person_msgs(accounts, rm, people, *filter, e.id)
+                &&& spec_emitted_person(accounts, rm, people, filter@, e.id)
+                &&& e.msgs == spec_cand_person_msgs(accounts, rm, people, filter@, e.id)
                 &&& e.rooms as nat == spec_person_cand_room_count(
                     accounts,
                     rm,
                     people,
-                    *filter,
+                    filter@,
                     e.id,
                 )
             },
         forall|p: u64|
-            #![trigger spec_emitted_person(accounts, rm, people, *filter, p)]
-            spec_emitted_person(accounts, rm, people, *filter, p) ==> exists|i: int|
+            #![trigger spec_emitted_person(accounts, rm, people, filter@, p)]
+            spec_emitted_person(accounts, rm, people, filter@, p) ==> exists|i: int|
                 0 <= i < emitted_people@.len() && (#[trigger] emitted_people@[i]).id == p,
 {
     let mut stage1_people: Vec<PersonScore> = Vec::new();
@@ -1324,30 +1326,30 @@ fn run_stage2_caps(
             forall|i: int|
                 0 <= i < stage1_sorted@.len() ==> {
                     let e = #[trigger] stage1_sorted@[i];
-                    &&& spec_stage1_edge(accounts, rm, people, *filter, e.person, e.room)
+                    &&& spec_stage1_edge(accounts, rm, people, filter@, e.person, e.room)
                     &&& e.msgs == spec_person_room_msgs(accounts, rm, people, e.person, e.room)
                 },
             forall|p: u64, r: u64|
-                #![trigger spec_stage1_edge(accounts, rm, people, *filter, p, r)]
-                spec_stage1_edge(accounts, rm, people, *filter, p, r) ==> exists|i: int|
+                #![trigger spec_stage1_edge(accounts, rm, people, filter@, p, r)]
+                spec_stage1_edge(accounts, rm, people, filter@, p, r) ==> exists|i: int|
                     0 <= i < stage1_sorted@.len() && (#[trigger] stage1_sorted@[i]).person == p
                         && stage1_sorted@[i].room == r,
             spec_person_scores_by_id(cand_stats@),
             forall|i: int|
                 0 <= i < cand_stats@.len() ==> {
                     let s = #[trigger] cand_stats@[i];
-                    &&& s.msgs == spec_cand_person_msgs(accounts, rm, people, *filter, s.id)
+                    &&& s.msgs == spec_cand_person_msgs(accounts, rm, people, filter@, s.id)
                     &&& s.rooms as nat == spec_person_cand_room_count(
                         accounts,
                         rm,
                         people,
-                        *filter,
+                        filter@,
                         s.id,
                     )
                 },
             forall|p: u64, r: u64|
-                #![trigger spec_cand_person_edge(accounts, rm, people, *filter, p, r)]
-                spec_cand_person_edge(accounts, rm, people, *filter, p, r) ==> exists|i: int|
+                #![trigger spec_cand_person_edge(accounts, rm, people, filter@, p, r)]
+                spec_cand_person_edge(accounts, rm, people, filter@, p, r) ==> exists|i: int|
                     0 <= i < cand_stats@.len() && (#[trigger] cand_stats@[i]).id == p,
             spec_person_scores_by_id(stage1_people@),
             stage1_people@.len() > 0 && start < stage1_sorted@.len() ==> stage1_people@.last().id
@@ -1355,19 +1357,19 @@ fn run_stage2_caps(
             forall|i: int|
                 0 <= i < stage1_people@.len() ==> {
                     let e = #[trigger] stage1_people@[i];
-                    &&& spec_stage1_person(accounts, rm, people, *filter, e.id)
-                    &&& e.msgs == spec_cand_person_msgs(accounts, rm, people, *filter, e.id)
+                    &&& spec_stage1_person(accounts, rm, people, filter@, e.id)
+                    &&& e.msgs == spec_cand_person_msgs(accounts, rm, people, filter@, e.id)
                     &&& e.rooms as nat == spec_person_cand_room_count(
                         accounts,
                         rm,
                         people,
-                        *filter,
+                        filter@,
                         e.id,
                     )
                 },
             forall|p: u64|
-                #![trigger spec_stage1_person(accounts, rm, people, *filter, p)]
-                spec_stage1_person(accounts, rm, people, *filter, p) && (start
+                #![trigger spec_stage1_person(accounts, rm, people, filter@, p)]
+                spec_stage1_person(accounts, rm, people, filter@, p) && (start
                     < stage1_sorted@.len() ==> p < stage1_sorted@[start as int].person) ==> exists|
                     i: int,
                 |
@@ -1393,8 +1395,8 @@ fn run_stage2_caps(
                 assert(person < stage1_sorted@[end as int].person);
             }
             let r0 = stage1_sorted@[start as int].room;
-            assert(spec_stage1_edge(accounts, rm, people, *filter, person, r0));
-            assert(spec_cand_person_edge(accounts, rm, people, *filter, person, r0));
+            assert(spec_stage1_edge(accounts, rm, people, filter@, person, r0));
+            assert(spec_cand_person_edge(accounts, rm, people, filter@, person, r0));
             let k0 = choose|k0: int|
                 0 <= k0 < people.len() && super::spec_account_observes_room(
                     accounts,
@@ -1403,7 +1405,7 @@ fn run_stage2_caps(
                     r0,
                 ) && people[k0].person == person && people[k0].room == r0;
             assert(people[k0].room == r0);
-            assert(spec_stage1_person(accounts, rm, people, *filter, person));
+            assert(spec_stage1_person(accounts, rm, people, filter@, person));
         }
 
         let ps = if let Some(ci) = binary_search_person_score_id(cand_stats, person) {
@@ -1427,8 +1429,8 @@ fn run_stage2_caps(
                 }
             }
             assert forall|p: u64|
-                #![trigger spec_stage1_person(accounts, rm, people, *filter, p)]
-                spec_stage1_person(accounts, rm, people, *filter, p) && (end < stage1_sorted@.len()
+                #![trigger spec_stage1_person(accounts, rm, people, filter@, p)]
+                spec_stage1_person(accounts, rm, people, filter@, p) && (end < stage1_sorted@.len()
                     ==> p < stage1_sorted@[end as int].person) implies exists|i: int|
                 0 <= i < stage1_people@.len() && (#[trigger] stage1_people@[i]).id == p by {
                 if p < person {
@@ -1443,7 +1445,7 @@ fn run_stage2_caps(
                             accounts,
                             rm,
                             people,
-                            *filter,
+                            filter@,
                             p,
                             (#[trigger] people[k0]).room,
                         );
@@ -1482,20 +1484,20 @@ fn run_stage2_caps(
         }
     }
 
-    let ranked = sort_person_scores_desc(filter.kept, &stage1_people);
+    let ranked = sort_person_scores_desc(&filter.kept, &stage1_people);
     proof {
         assert forall|i: int| 0 <= i < ranked@.len() implies spec_stage1_person(
             accounts,
             rm,
             people,
-            *filter,
+            filter@,
             (#[trigger] ranked@[i]).id,
-        ) && ranked@[i].msgs == spec_cand_person_msgs(accounts, rm, people, *filter, ranked@[i].id)
+        ) && ranked@[i].msgs == spec_cand_person_msgs(accounts, rm, people, filter@, ranked@[i].id)
             && ranked@[i].rooms as nat == spec_person_cand_room_count(
             accounts,
             rm,
             people,
-            *filter,
+            filter@,
             ranked@[i].id,
         ) by {
             assert(ranked@.contains(ranked@[i]));
@@ -1504,8 +1506,8 @@ fn run_stage2_caps(
             assert(stage1_people@[k] == ranked@[i]);
         }
         assert forall|p: u64|
-            #![trigger spec_stage1_person(accounts, rm, people, *filter, p)]
-            spec_stage1_person(accounts, rm, people, *filter, p) implies exists|i: int|
+            #![trigger spec_stage1_person(accounts, rm, people, filter@, p)]
+            spec_stage1_person(accounts, rm, people, filter@, p) implies exists|i: int|
             0 <= i < ranked@.len() && (#[trigger] ranked@[i]).id == p by {
             let k = choose|k: int|
                 0 <= k < stage1_people@.len() && (#[trigger] stage1_people@[k]).id == p;
@@ -1514,7 +1516,7 @@ fn run_stage2_caps(
             let i = choose|i: int| 0 <= i < ranked@.len() && ranked@[i] == stage1_people@[k];
             assert(ranked@[i].id == p);
         }
-        lemma_stage2_ranked_outranking(accounts, rm, people, *filter, ranked@);
+        lemma_stage2_ranked_outranking(accounts, rm, people, filter@, ranked@);
     }
 
     let keep = if ranked.len() < filter.max_people_total {
@@ -1542,7 +1544,7 @@ fn run_stage2_caps(
                 #![trigger top@[a], top@[b]]
                 0 <= a < b < top@.len() implies top@[a].id != top@[b].id by {
                 assert(super::spec_better_person(
-                    filter.kept,
+                    filter.kept@,
                     ranked@[a].msgs,
                     ranked@[a].rooms as nat,
                     ranked@[a].id,
@@ -1558,9 +1560,9 @@ fn run_stage2_caps(
     proof {
         assert forall|i: int| 0 <= i < emitted_people@.len() implies {
             let e = #[trigger] emitted_people@[i];
-            &&& spec_emitted_person(accounts, rm, people, *filter, e.id)
-            &&& e.msgs == spec_cand_person_msgs(accounts, rm, people, *filter, e.id)
-            &&& e.rooms as nat == spec_person_cand_room_count(accounts, rm, people, *filter, e.id)
+            &&& spec_emitted_person(accounts, rm, people, filter@, e.id)
+            &&& e.msgs == spec_cand_person_msgs(accounts, rm, people, filter@, e.id)
+            &&& e.rooms as nat == spec_person_cand_room_count(accounts, rm, people, filter@, e.id)
         } by {
             assert(emitted_people@.contains(emitted_people@[i]));
             assert(top@.contains(emitted_people@[i]));
@@ -1569,8 +1571,8 @@ fn run_stage2_caps(
             assert(k < filter.max_people_total);
         }
         assert forall|p: u64|
-            #![trigger spec_emitted_person(accounts, rm, people, *filter, p)]
-            spec_emitted_person(accounts, rm, people, *filter, p) implies exists|i: int|
+            #![trigger spec_emitted_person(accounts, rm, people, filter@, p)]
+            spec_emitted_person(accounts, rm, people, filter@, p) implies exists|i: int|
             0 <= i < emitted_people@.len() && (#[trigger] emitted_people@[i]).id == p by {
             let k = choose|k: int| 0 <= k < ranked@.len() && (#[trigger] ranked@[k]).id == p;
             assert(k < filter.max_people_total);
@@ -1595,19 +1597,19 @@ pub(super) fn build_people(
     filter: &Filter,
 ) -> (res: (Vec<GraphNode>, Vec<MemberEdge>))
     requires
-        spec_active_index_ok(accounts, *filter, *idx),
-        spec_room_aggs_ok(accounts, rm, *filter, aggs@),
+        spec_active_index_ok(accounts, filter@, *idx),
+        spec_room_aggs_ok(accounts, rm, filter@, aggs@),
     ensures
         spec_nodes_sorted(spec_nodes_model(res.0@)),
         forall|i: int|
             0 <= i < res.0@.len() ==> {
                 let n = #[trigger] spec_nodes_model(res.0@)[i];
                 &&& n.kind == NodeKind::Person
-                &&& spec_node_matches(accounts, rm, people@, *filter, n)
+                &&& spec_node_matches(accounts, rm, people@, filter@, n)
             },
         forall|p: u64|
-            #![trigger spec_emitted_person(accounts, rm, people@, *filter, p)]
-            spec_emitted_person(accounts, rm, people@, *filter, p) ==> exists|i: int|
+            #![trigger spec_emitted_person(accounts, rm, people@, filter@, p)]
+            spec_emitted_person(accounts, rm, people@, filter@, p) ==> exists|i: int|
                 0 <= i < res.0@.len() && (#[trigger] spec_nodes_model(res.0@)[i]).kind
                     == NodeKind::Person && spec_nodes_model(res.0@)[i].id == p,
         spec_member_edges_sorted(res.1@),
@@ -1615,7 +1617,7 @@ pub(super) fn build_people(
             0 <= i < res.1@.len() ==> {
                 let e = #[trigger] res.1@[i];
                 &&& e.member_kind == NodeKind::Person
-                &&& spec_emitted_person_edge(accounts, rm, people@, *filter, e.member, e.room)
+                &&& spec_emitted_person_edge(accounts, rm, people@, filter@, e.member, e.room)
                 &&& e.msgs_in_window == spec_person_room_msgs(
                     accounts,
                     rm,
@@ -1625,8 +1627,8 @@ pub(super) fn build_people(
                 )
             },
         forall|p: u64, r: u64|
-            #![trigger spec_emitted_person_edge(accounts, rm, people@, *filter, p, r)]
-            spec_emitted_person_edge(accounts, rm, people@, *filter, p, r) ==> exists|i: int|
+            #![trigger spec_emitted_person_edge(accounts, rm, people@, filter@, p, r)]
+            spec_emitted_person_edge(accounts, rm, people@, filter@, p, r) ==> exists|i: int|
                 0 <= i < res.1@.len() && (#[trigger] res.1@[i]).member_kind == NodeKind::Person
                     && res.1@[i].member == p && res.1@[i].room == r,
 {
@@ -1636,7 +1638,7 @@ pub(super) fn build_people(
     let person_seen_pairs = collect_person_seen_pairs(
         Ghost(accounts),
         Ghost(rm),
-        Ghost(*filter),
+        Ghost(filter@),
         idx,
         aggs,
         people,
@@ -1654,7 +1656,7 @@ pub(super) fn build_people(
         Ghost(accounts),
         Ghost(rm),
         Ghost(people@),
-        Ghost(*filter),
+        Ghost(filter@),
         &cand_rp,
         &cand_msgs,
     );
@@ -1691,8 +1693,8 @@ pub(super) fn build_people(
             forall|i: int|
                 0 <= i < emitted_people@.len() ==> {
                     let e = #[trigger] emitted_people@[i];
-                    &&& spec_emitted_person(accounts, rm, people@, *filter, e.id)
-                    &&& e.msgs == spec_cand_person_msgs(accounts, rm, people@, *filter, e.id)
+                    &&& spec_emitted_person(accounts, rm, people@, filter@, e.id)
+                    &&& e.msgs == spec_cand_person_msgs(accounts, rm, people@, filter@, e.id)
                 },
             nodes@.len() == ni,
             forall|k: int|
@@ -1700,7 +1702,7 @@ pub(super) fn build_people(
                     let n = #[trigger] spec_nodes_model(nodes@)[k];
                     &&& n.kind == NodeKind::Person
                     &&& n.id == emitted_people@[k].id
-                    &&& spec_node_matches(accounts, rm, people@, *filter, n)
+                    &&& spec_node_matches(accounts, rm, people@, filter@, n)
                 },
         decreases emitted_people@.len() - ni,
     {
@@ -1723,7 +1725,7 @@ pub(super) fn build_people(
                 let n = #[trigger] spec_nodes_model(nodes@)[k];
                 &&& n.kind == NodeKind::Person
                 &&& n.id == emitted_people@[k].id
-                &&& spec_node_matches(accounts, rm, people@, *filter, n)
+                &&& spec_node_matches(accounts, rm, people@, filter@, n)
             } by {
                 if k < ni as int {
                     assert(nodes@[k] == prev_nodes[k]);
@@ -1745,7 +1747,7 @@ pub(super) fn build_people(
             forall|i: int|
                 0 <= i < cand_pr@.len() ==> {
                     let e = #[trigger] cand_pr@[i];
-                    &&& spec_cand_person_edge(accounts, rm, people@, *filter, e.person, e.room)
+                    &&& spec_cand_person_edge(accounts, rm, people@, filter@, e.person, e.room)
                     &&& e.msgs == spec_person_room_msgs(accounts, rm, people@, e.person, e.room)
                 },
             spec_person_scores_by_id(emitted_people@),
@@ -1754,12 +1756,12 @@ pub(super) fn build_people(
                     accounts,
                     rm,
                     people@,
-                    *filter,
+                    filter@,
                     (#[trigger] emitted_people@[i]).id,
                 ),
             forall|p: u64|
-                #![trigger spec_emitted_person(accounts, rm, people@, *filter, p)]
-                spec_emitted_person(accounts, rm, people@, *filter, p) ==> exists|i: int|
+                #![trigger spec_emitted_person(accounts, rm, people@, filter@, p)]
+                spec_emitted_person(accounts, rm, people@, filter@, p) ==> exists|i: int|
                     0 <= i < emitted_people@.len() && (#[trigger] emitted_people@[i]).id == p,
             spec_member_edges_sorted(edges@),
             edges@.len() > 0 && ei < cand_pr@.len() ==> (edges@.last().member
@@ -1769,7 +1771,7 @@ pub(super) fn build_people(
                 0 <= k < edges@.len() ==> {
                     let e = #[trigger] edges@[k];
                     &&& e.member_kind == NodeKind::Person
-                    &&& spec_emitted_person_edge(accounts, rm, people@, *filter, e.member, e.room)
+                    &&& spec_emitted_person_edge(accounts, rm, people@, filter@, e.member, e.room)
                     &&& e.msgs_in_window == spec_person_room_msgs(
                         accounts,
                         rm,
@@ -1783,7 +1785,7 @@ pub(super) fn build_people(
                     accounts,
                     rm,
                     people@,
-                    *filter,
+                    filter@,
                     (#[trigger] cand_pr@[k]).person,
                 ) ==> exists|j: int|
                     0 <= j < edges@.len() && (#[trigger] edges@[j]).member_kind == NodeKind::Person
@@ -1820,7 +1822,7 @@ pub(super) fn build_people(
                         accounts,
                         rm,
                         people@,
-                        *filter,
+                        filter@,
                         (#[trigger] cand_pr@[k]).person,
                     ) implies exists|j: int|
                     0 <= j < edges@.len() && (#[trigger] edges@[j]).member_kind == NodeKind::Person
@@ -1842,7 +1844,7 @@ pub(super) fn build_people(
                 if edges@.len() > 0 && ei + 1 < cand_pr@.len() {
                     assert(spec_stage1_edge_lt(cand_pr@[ei as int], cand_pr@[ei + 1]));
                 }
-                assert(!spec_emitted_person(accounts, rm, people@, *filter, se.person));
+                assert(!spec_emitted_person(accounts, rm, people@, filter@, se.person));
             }
         }
         ei += 1;
@@ -1859,8 +1861,8 @@ pub(super) fn build_people(
             assert(emitted_people@[a].id < emitted_people@[b].id);
         }
         assert forall|p: u64|
-            #![trigger spec_emitted_person(accounts, rm, people@, *filter, p)]
-            spec_emitted_person(accounts, rm, people@, *filter, p) implies exists|i: int|
+            #![trigger spec_emitted_person(accounts, rm, people@, filter@, p)]
+            spec_emitted_person(accounts, rm, people@, filter@, p) implies exists|i: int|
             0 <= i < nodes@.len() && (#[trigger] spec_nodes_model(nodes@)[i]).kind
                 == NodeKind::Person && spec_nodes_model(nodes@)[i].id == p by {
             let k = choose|k: int|
@@ -1870,14 +1872,14 @@ pub(super) fn build_people(
             )[k].id == p);
         }
         assert forall|p: u64, r: u64|
-            #![trigger spec_emitted_person_edge(accounts, rm, people@, *filter, p, r)]
-            spec_emitted_person_edge(accounts, rm, people@, *filter, p, r) implies exists|i: int|
+            #![trigger spec_emitted_person_edge(accounts, rm, people@, filter@, p, r)]
+            spec_emitted_person_edge(accounts, rm, people@, filter@, p, r) implies exists|i: int|
             0 <= i < edges@.len() && (#[trigger] edges@[i]).member_kind == NodeKind::Person
                 && edges@[i].member == p && edges@[i].room == r by {
             let k = choose|k: int|
                 0 <= k < cand_pr@.len() && (#[trigger] cand_pr@[k]).person == p && cand_pr@[k].room
                     == r;
-            assert(spec_emitted_person(accounts, rm, people@, *filter, cand_pr@[k].person));
+            assert(spec_emitted_person(accounts, rm, people@, filter@, cand_pr@[k].person));
             let j = choose|j: int|
                 0 <= j < edges@.len() && (#[trigger] edges@[j]).member_kind == NodeKind::Person
                     && edges@[j].member == cand_pr@[k].person && edges@[j].room == cand_pr@[k].room;

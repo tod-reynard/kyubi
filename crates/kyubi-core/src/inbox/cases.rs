@@ -596,15 +596,19 @@ pub(super) open spec fn spec_headed_right(
 ) -> bool {
     let room = rooms[group.room as int];
     let list = group.notes@;
-    &&& group.further <==> room.further && room.notifying > 0 && !room.invited && !room.silenced
+    &&& group.further <==> room.further && room.missing > 0 && !room.invited && !room.silenced
     &&& group.unread <==> group.further || spec_some_unread(room, notes, false)
-    &&& group.mention <==> group.further && room.mentions > 0 || spec_some_unread(room, notes, true)
+    &&& group.mention <==> group.further && room.missing_mentions > 0 || spec_some_unread(
+        room,
+        notes,
+        true,
+    )
     &&& room.invited <==> filter is Invites
     &&& !room.invited ==> !room.muted
     &&& !room.invited ==> list.len() > 0 || group.further
     &&& !room.invited && room.silenced ==> list.len() > 0 && !group.further
     &&& filter is Direct ==> room.direct
-    &&& filter is Mentions ==> list.len() > 0 || room.mentions > 0
+    &&& filter is Mentions ==> list.len() > 0 || room.missing_mentions > 0
     &&& filter is Threads ==> list.len() > 0
     &&& !show_read && !room.invited ==> group.unread
 }
@@ -1058,11 +1062,11 @@ pub(super) proof fn lemma_all_are_grouped(
         forall|r: int|
             #![trigger rooms[r]]
             0 <= r < rooms.len() && spec_place_of(rooms, rooms[r].account, rooms[r].room, r) && {
-                let older = !rooms[r].invited && rooms[r].further && rooms[r].notifying > 0
+                let older = !rooms[r].invited && rooms[r].further && rooms[r].missing > 0
                     && !rooms[r].muted && !rooms[r].silenced;
                 match filter {
                     Filter::All => older,
-                    Filter::Mentions => older && rooms[r].mentions > 0,
+                    Filter::Mentions => older && rooms[r].missing_mentions > 0,
                     Filter::Direct => older && rooms[r].direct,
                     Filter::Threads => false,
                     Filter::Invites => rooms[r].invited,
@@ -1092,11 +1096,11 @@ pub(super) proof fn lemma_all_are_grouped(
     assert forall|r: int|
         #![trigger rooms[r]]
         0 <= r < rooms.len() && spec_place_of(rooms, rooms[r].account, rooms[r].room, r) && {
-            let older = !rooms[r].invited && rooms[r].further && rooms[r].notifying > 0
+            let older = !rooms[r].invited && rooms[r].further && rooms[r].missing > 0
                 && !rooms[r].muted && !rooms[r].silenced;
             match filter {
                 Filter::All => older,
-                Filter::Mentions => older && rooms[r].mentions > 0,
+                Filter::Mentions => older && rooms[r].missing_mentions > 0,
                 Filter::Direct => older && rooms[r].direct,
                 Filter::Threads => false,
                 Filter::Invites => rooms[r].invited,
