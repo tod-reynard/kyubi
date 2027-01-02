@@ -4540,6 +4540,19 @@ What M6 built is under Done. What is left of the rules in
       the property test of *Property tests in the shell*; the mutation
       pass (D84). Done when all three are.
 
+- [ ] Rooms left out of the key backup, component 251 (BK-1 to BK-9;
+      [verification.md §251](docs/verification.md#251-which-room-keys-go-to-the-key-backup),
+      [D1421](docs/architecture.md#decision-records)). Step 1 of
+      [post-quantum sessions](docs/plans/post-quantum-sessions.md#steps-each-with-a-place-to-stop).
+      *Outcome:* `security.encryption.backup_upload` keeps a room's keys
+      on this device, room info says where they go, and removing an
+      account warns of keys that are nowhere else. Left: the shell in
+      the store of the second trust check (D1415); the encrypted export
+      and import of room keys, which Kyubi doesn't have; the property
+      test of *Property tests in the shell*; the mutation pass (D84).
+      Done when a hostile order of settings and syncs in a test uploads
+      no key of such a room, and an export opens in Element.
+
 - [ ] Person block, component 218 (PB-1 to PB-6;
       [verification.md §218](docs/verification.md#218-person-block),
       [D1301](docs/architecture.md#decision-records)). Specified on

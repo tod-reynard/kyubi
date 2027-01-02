@@ -89,7 +89,8 @@
 //! that change then ([`person_block`]).
 //! For the post-quantum upgrade of a session with one device: its steps, through
 //! which session a key may go ([`pq_session`]), and what may be said of a
-//! message's protection ([`pq_claim`]).
+//! message's protection ([`pq_claim`]). Which room keys go to the key backup,
+//! and what is said of it ([`key_backup`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
 //! identity reset: which call comes next, and that the old key backup is
@@ -485,6 +486,8 @@ pub mod invite;
 pub mod invite_notice;
 
 pub mod kept_read;
+
+pub mod key_backup;
 
 pub mod key_pool;
 

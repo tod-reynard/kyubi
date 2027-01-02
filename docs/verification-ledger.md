@@ -96301,3 +96301,43 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what the two sections list under *Not proved*.
 
 - **Notes**: nothing in the app calls these functions.
+
+### 2027-01-02, Which room keys go to the key backup, not verified
+
+- **Component and properties**: 251, `kyubi-core::key_backup`, BK-1 to
+  BK-9
+  ([verification.md §251](verification.md#251-which-room-keys-go-to-the-key-backup)).
+
+- **Kind**: new specification, with stub bodies, for D1421.
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as specifier.
+
+- **Second statements**: the clauses of each function in literal terms,
+  `lemma_bk4_what_stays_holds_nothing_up` over a whole look,
+  `lemma_bk1_batches_in_values`, and
+  `lemma_bk6_a_change_is_never_missed` over any sequence of events.
+
+- **Mutants**: with trial bodies, 27 wrong versions of the last
+  specification's bodies, three of them with the specification changed
+  alike, all refused.
+
+- **Spec review**: audited by `claude-opus-5-6` as the verus-auditor
+  (D89), which did not write it: ten findings, none of them a way for a
+  key that stays to be handed out. The ones that mattered: a look that
+  found nothing because the settings could not be read was remembered as
+  if every key stayed, so keys that go would have waited until something
+  else changed; the key-loss check answered "not known" where a key was
+  known to be on this device only; and room info could say that keys are
+  nowhere else, which a device can't know. Repaired, and the repair was
+  audited again and found closed. What a new key costs where thousands
+  stay is left to be measured.
+
+- **Human help**: none. **Unsupported features met**: none.
+  **Trusted assumptions added**: none. On the high-stakes list (BK-1,
+  BK-6, BK-8); the owner has not read its top-level statements.
+
+- **Left unverified**: every body, and what the section lists under
+  *Not proved*.

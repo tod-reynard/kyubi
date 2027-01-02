@@ -223,6 +223,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [241. What is said of post-quantum protection](#241-what-is-said-of-post-quantum-protection)
   - [244. Upgrading a room](#244-upgrading-a-room)
   - [248. The rooms a space lists](#248-the-rooms-a-space-lists)
+  - [251. Which room keys go to the key backup](#251-which-room-keys-go-to-the-key-backup)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -436,6 +437,7 @@ attempt, successful or not, is recorded in
 | 241 | What is said of post-quantum protection | `kyubi-core::pq_claim` | PQ-10 to PQ-13 | A message is called protected exactly where this device sent it, every device that got its key got it through an upgraded session, none is dehydrated, and no backup that Kyubi knows or has to expect holds it; else the first reason is named ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
 | 244 | Upgrading a room | `kyubi-core::room_upgrade` | UP-1 to UP-12 | A room is never upgraded without the user's yes to a question that says what it means in this room as it is now, and a yes to another question is none; offered is only a version that is known and newer than the room's, finished numbers first and from the newest down, and never chosen by itself is an unfinished one; only the creators of a room, or where its version has none with unlimited power the others who may upgrade it, can be made creators of the new one; the others are to be invited exactly where they can't all get in by themselves; and the new room is in a space before the old one is taken out, so that at no point neither is ([D1266](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
 | 248 | The rooms a space lists | `kyubi-core::space_list` | CH-1 to CH-7 | The browser of a space lists, each once, the rooms that a page of the homeserver's answer listed, those the space names and the account is in, and until the answer is whole those that were kept of the last one and that the space still names; a room the account is in is drawn from its own store, and another from the newest answer there is; the rooms stand in the space's order, and no page moves a row that is there; what the space names and nothing is known of is counted until the answer is whole; and what is kept is what the pages listed and, until then, what was kept before ([D1440](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
+| 251 | Which room keys go to the key backup | `kyubi-core::key_backup` | BK-1 to BK-9 | A room key is handed out for the backup only where the settings were read for it and say that it goes; however many stay, they hold up none that goes; a look for keys is saved only where nothing changed since one found none; room info never says that keys stay without saying whether some went before; the recovery key counts as enough only where every key is in the backup ([D1421](architecture.md#decision-records)); specified 2027-01-02 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -799,6 +801,7 @@ existing one:
 | Which row a reader stands at, the order of a row's readers and how many of them are avatars | [78. Row readers](#78-row-readers) | [ui-and-keyboard.md](ui-and-keyboard.md#read-receipts), [D185](architecture.md#decision-records) |
 | What the text behind a slash command's name gives it, or what is wrong with it; what the word at the caret is and which flags are offered; what a quoted value stands for; whether a draft is a command behind white space; whether two names are one slip apart; what an argument names: a user, a room, a pattern or nothing certain; whom a pattern of user IDs matches and whether it names everybody | [114. The command language](#114-the-command-language) | [D460, D461, D462](architecture.md#decision-records) |
 | Which profile launch activates; which profile is shown after another is shown or disconnected; when an account starts or stops within its profile and when each profile stops at a quit; whether two profiles share an address; a new profile's name; whether the window is hidden from capture during a switch; a renamed profile's name; whether a profile may be renamed or deleted or an account moved, one at a time, in which steps, and how it ended | [92. Profiles](#92-profiles) | [D134, D240, D241, D242, D243, D244](architecture.md#decision-records) |
+| Which room keys this device uploads to the key backup, when it looks for them again, what room info says of a room's keys, and whether the recovery key brings every message back | [251. Which room keys go to the key backup](#251-which-room-keys-go-to-the-key-backup) | [D1421](architecture.md#decision-records) |
 | Whether an identity reset starts, which call it makes next, what a cancel, a failed step and a retry do to it, how it ends, whether one is running, which safer ways the dialog names, whether the server took the new keys and how it wants the user to authenticate, what else may touch the account's recovery meanwhile, which of the user's moves a stage takes, and when the reset's button is shown | [106. Identity reset](#106-identity-reset) | [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity), [D390](architecture.md#decision-records) |
 | Which targets a relation of the window names, why a target cannot receive, which rooms are kept out, what a checkbox of the picker does, through which account a room goes, whether a broadcast asks first, whether it notifies somebody the user was not shown, the order and pace of its sends and its flags | [49. Sending to several rooms](#49-sending-to-several-rooms) | [D132, D230, D236, D237](architecture.md#decision-records), [plans/multi-room-send.md](plans/multi-room-send.md) |
 | Whether a room's send queue takes a message of a broadcast, whether it is started for it or again after it, and what a send that failed or was not heard of comes to | [91. A broadcast's message in the send queue](#91-a-broadcasts-message-in-the-send-queue) | [D231](architecture.md#decision-records) |
@@ -62976,6 +62979,114 @@ disk only in the account's encrypted storage.
 **Effort.** Small: two functions over short lists, with loops in loops,
 and a prefix invariant for each.
 
+### 251. Which room keys go to the key backup
+
+**Purpose.** A room can be left out of the key backup
+([D1421](architecture.md#decision-records)). Which keys a batch takes,
+when the store may skip a look, and what the interface says of it are
+decisions over plain data (D15): `kyubi-core::key_backup`. How it is
+used is in
+[accounts-and-crypto.md](accounts-and-crypto.md#rooms-left-out-of-the-backup).
+
+**Status.** Specified and audited on 2027-01-02, not proved yet. Nothing
+calls it.
+
+*Sketch (as specified):*
+
+```rust
+pub fn first_ask(limit: usize, kept: usize) -> (asks: usize);
+pub fn batch(answers: &[Answer], asked: usize, limit: usize) -> (next: Batch);
+impl Quiet {
+    pub fn changed(&mut self);
+    pub fn begin(&self) -> (look: Look);
+    pub fn ended(&mut self, look: Look, next: &Batch);
+    pub fn quiet(&self) -> (quiet: bool);
+}
+pub fn told(encrypted: Option<bool>, backing_up: Option<bool>, answer: Answer, earlier: bool) -> (says: Told);
+pub fn brings_back(recovery: Option<bool>, backing_up: Option<bool>, some_here: Option<bool>) -> (brings: Option<bool>);
+```
+
+**What the shell supplies**, assumed and not proved:
+
+- `answers` are for the keys the store read, in the order it read them,
+  one for each, and each was asked for in this look and not remembered.
+- The store gives the first `asked` of the keys that are not in the
+  backup, or all of them if there are fewer, and in the same order each
+  time within a look.
+- The shell hands out the keys at the places it is given and no others.
+  The SDK marks as backed up what it sent, and the shell marks nothing.
+- `changed` is called after the change can be read: for a key that was
+  saved in either way the SDK saves keys (`save_changes` and
+  `save_inbound_group_sessions`), a reset of the backup's state and a
+  change of settings, files that open again included. `begin` is called
+  before anything is read, and `ended` with what `batch` last answered.
+- `backing_up` is false also where the second trust check (D1415)
+  refuses the backup.
+- `earlier` is whether a key of the room that this device holds is
+  marked as backed up. A reset of the backup's state clears the marks,
+  and a batch whose answer was lost leaves none.
+- `some_here` and what goes with it are read again when the user
+  confirms: a sync can save a key while the question stands.
+
+**Properties.**
+
+- BK-1. A key is handed out only where the settings were read for it and
+  say that it goes. Second statement: the clause of `batch` on
+  `answers@[places@[i]]`.
+- BK-2. Those handed out are the first that go, in order, each once, and
+  at most `limit`. None that goes is passed over for a later one. Second
+  statements: the clauses on order and on the keys not taken.
+- BK-3. None is handed out only where none was wanted, or none of those
+  read goes and the store has no more. Else it reads at least twice as
+  many, or a whole batch. Where it hands out none it says whether that
+  settles it: only where every key was read and every answer was that it
+  stays. A room whose settings were not read settles nothing.
+- BK-4. Over a whole look, the keys that stay hold nothing up: the batch
+  is empty only where no key goes at all, and it is a beginning of what
+  a look at everything at once would have given. Second statements:
+  `lemma_bk4_what_stays_holds_nothing_up` and
+  `lemma_bk1_batches_in_values`.
+- BK-5. The first read is for a batch and as many keys as the last look
+  passed over. That number is a guess of the shell's: a wrong one costs
+  another read and nothing else.
+- BK-6. A look is saved only where one settled that every key stays and
+  no change came after it began. A change during the look counts. Second
+  statement: `lemma_bk6_a_change_is_never_missed`, over any sequence of
+  events.
+- BK-7. Room info says that keys stay only where there is a backup to
+  stay out of and the settings say so. Wherever none goes, it says too
+  whether some are known to be in the backup. Second statement: the
+  clauses of `told`.
+- BK-8. The recovery key counts as enough only where recovery and the
+  backup are on and every key of this device is in the backup. It counts
+  as not enough as soon as one of the three is known to fail, whatever
+  is known of the others.
+- BK-9. Totality. No function has a precondition or panics.
+
+**Readings chosen.**
+
+1. **What is not known stays.** A setting that can't be read holds the
+   key back, though a user who never touched it loses the upload until
+   it can be read again.
+2. **Keys go in the store's order,** not the newest first, as the SDK
+   has it.
+3. **A batch may be smaller than `limit`** where fewer go among those
+   read. The SDK asks again until it gets none.
+4. **Keys that have not gone yet count as lost** for BK-8, like those
+   that stay. The warning is about what the recovery key brings back,
+   and not about why.
+5. **A count of changes that reaches its end** (2^64) means that no look
+   is saved any more.
+6. **A room that can't be read is asked about at every sync** until it
+   can. That costs a read of every key that is not in the backup.
+7. **A room the account has left** goes by the same setting as before,
+   the account's if it has none of its own.
+
+**Not proved**: everything under *What the shell supplies*; that the SDK
+uploads only what the store hands out; anything about the account's
+other clients; and that an upload under way stops. The SDK tries one
+again for up to 15 minutes while the homeserver answers with an error.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -63299,6 +63410,7 @@ island lands.
 | The own master key, and what hangs from it (OI-1 to OI-8, GV-1 to GV-11, KV-26) | `kyubi-matrix` | Built on 2027-01-02 (`account/trust/model_tests.rs`), by neither Verus role ([D77](architecture.md#decision-records)), from [the plan](plans/trust-check.md), D1414, D1415 and D1417 and the prose of sections 25, 238 and 239: each function, and the shell's reader of signed objects, against a model that keeps who signed what and follows the keys as sets, over random worlds of real keys with objects forged, signed under another name, changed after signing, left out, doubled and swapped. 53 mistakes planted one at a time were all caught. Beside it, by the author of the shell, `account/trust/hostile_tests.rs` plays a homeserver of bad will at random against real `OlmMachine`s, and judges by who made which key: 510 games on 2027-01-02, with about 800 comparisons that ended well, found no false key believed, by Kyubi or by matrix-sdk, and no disagreement between them. It fails where Kyubi is made to believe whatever own key is offered |
 | What a change names (EL-1 to EL-10) | `kyubi-ui` | Not built: owed by neither Verus role and by somebody who has not read `event_lines`'s specification functions ([D77](architecture.md#decision-records)), from D1406 to D1408 and the prose of the section: `coloured` and `opens` over every input, and `link_deed` over every pair of links with the order's number from 0 to 2 and over an unknown one before, each list built through a `match` with no wildcard, against tables written by hand |
 | Post-quantum sessions (PQ-1 to PQ-13) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("Post-quantum sessions, components 240 and 241"). By neither Verus role, from the [exchange](plans/post-quantum-sessions-protocol.md) and the prose of sections 240 and 241: two devices and a homeserver that drops, repeats, delays and reorders their messages, over random runs, against the sentences of the exchange, and `claim` over every list of up to three recipients |
+| Which room keys go to the key backup (BK-1 to BK-9) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("Rooms left out of the key backup"). By neither Verus role, from D1421 and the prose of section 251: a store with keys of several rooms and random answers, asked until it hands out nothing, against the keys of the rooms that go; and random orders of saved keys, changed settings and looks that overlap them, after which every key that should go has gone |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

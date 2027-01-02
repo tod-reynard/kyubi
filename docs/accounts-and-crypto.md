@@ -1438,7 +1438,8 @@ after the Tor helper came back.
 
 Backups belong to their account. The key pool copies no key, so another
 account's keys never reach this account's backup ([D46][dr],
-[Backups and their download](#backups-and-their-download)).
+[Backups and their download](#backups-and-their-download)). A room can
+be [left out of the backup](#rooms-left-out-of-the-backup).
 
 *Built, 2026-12-02 (M5), in the actor.* The command `EnableRecovery`
 calls `recovery().enable().wait_for_backups_to_upload()` and answers
@@ -2834,6 +2835,60 @@ writes nothing to any store, so nothing pooled reaches a backup, and
   recovers a device while the server fails the whole download: its rows
   decrypt under `once-and-per-message` and stay undecryptable under
   `once` until the user asks for one's key.
+
+#### Rooms left out of the backup
+
+**Status: decided (D1421), not built (2027-01-02).** With
+`security.encryption.backup_upload` off for a room, this device uploads
+none of the room's keys.
+
+Where it takes effect: the SDK asks the account's store for up to 100
+keys at a time (`inbound_group_sessions_for_backup`), encrypts them and
+uploads them, until the store has none (`matrix-sdk-crypto` 0.21.0
+`backups/mod.rs`, `matrix-sdk` 0.21.0 `encryption/backups/mod.rs`
+*[source]*). Kyubi's store stands around the SDK's and answers that
+question itself:
+
+1. It reads keys that are not marked as backed up. The SQLite store
+   gives them in no order of rooms, and only as many as it is asked for.
+2. It asks for the setting of each room among them, every time. The
+   account's actor answers, as it does for
+   [media](configuration.md#settings-in-matrix-account-data). Where
+   nobody answers, the answer is "unread".
+3. The core picks the keys that go, or has it read more
+   ([BK-1 to BK-5](verification.md#251-which-room-keys-go-to-the-key-backup)).
+4. Where every key stays, it remembers that until a key is saved, the
+   state of the backup is reset or the settings change (BK-6). The SDK
+   asks after every sync, and reading thousands of keys that stay each
+   time would cost too much. A room whose settings could not be read is
+   asked about again after every sync.
+
+What follows from that:
+
+- **At a login** the SDK makes the backup before the actor runs. Nothing
+  goes up then. The next sync asks again.
+- **Turning it off** stops what was not sent yet, a batch that had
+  failed included (the copy's change in
+  [dependencies.md](dependencies.md)). A request under way goes on, and
+  matrix-sdk tries it again for up to 15 minutes while the homeserver
+  answers with an error (`http_client/native.rs` *[source]*). Keys in
+  the backup stay there. Deleting them from the server is possible
+  (`DELETE /room_keys/keys/{roomId}`) and is not offered: the homeserver
+  may have kept a copy, and other devices would lose the history.
+- **Turning it on again** uploads the keys that stayed.
+- **A reset of the identity** makes a new backup, and the same rule
+  fills it.
+- **Key loss.** Before an account is removed, Kyubi checks whether the
+  recovery key brings everything back. It doesn't where a key is on this
+  device only, whether it stays by the user's wish or has not gone yet
+  (BK-8).
+
+Room info has a line on where the room's keys go from this device
+(BK-7): to the key backup, to none, or to none until the settings can be
+read. Where they stay, it says whether this device knows of earlier ones
+in the backup, and that there may be others: from the user's other
+clients, or from before the backup was set up anew. It never says that
+the keys are nowhere else.
 
 #### Linkability and blast radius
 
