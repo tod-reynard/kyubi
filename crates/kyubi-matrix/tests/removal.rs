@@ -10,6 +10,7 @@
 //! account", apart from the specification. The effects of the steps are
 //! tested in `removal_effects.rs`.
 
+use kyubi_core::key_backup::stays_here;
 use kyubi_core::key_pool::AcctId;
 use kyubi_core::storage::{
     RemovalFacts, RemovalKind, RemovalNext, RemovalRefusal, RemovalStep, Removals,
@@ -26,6 +27,7 @@ fn facts(kind: RemovalKind, keep_settings: bool) -> RemovalFacts {
         kind,
         last_device: Some(false),
         recovery_set_up: Some(false),
+        only_here: false,
         key_loss_confirmed: false,
         keep_settings,
     }
@@ -255,8 +257,9 @@ fn st15_a_failed_step_ends_the_run() {
 }
 
 /// ST-16: "Remove account" begins unasked only when it was read that this
-/// is not the last device or that recovery is set up; what was not read
-/// counts as the worse case; the user's word lets it begin; and "Forget
+/// is not the last device or that recovery is set up, and never where keys
+/// are known to be on this device alone (D1421), whatever other devices there
+/// are; what was not read counts as the worse case; the user's word lets it begin; and "Forget
 /// locally" is never held back.
 #[test]
 fn st16_keys_are_not_lost_unasked() {
@@ -264,16 +267,21 @@ fn st16_keys_are_not_lost_unasked() {
     for kind in [RemovalKind::Remove, RemovalKind::ForgetLocally] {
         for last_device in reads {
             for recovery_set_up in reads {
-                for key_loss_confirmed in [false, true] {
+                for (only_here, key_loss_confirmed) in
+                    [(false, false), (false, true), (true, false), (true, true)]
+                {
                     let facts = RemovalFacts {
                         kind,
                         last_device,
                         recovery_set_up,
+                        only_here,
                         key_loss_confirmed,
                         keep_settings: false,
                     };
                     let safe = last_device == Some(false) || recovery_set_up == Some(true);
-                    let begins = kind == RemovalKind::ForgetLocally || safe || key_loss_confirmed;
+                    let begins = kind == RemovalKind::ForgetLocally
+                        || key_loss_confirmed
+                        || (safe && !only_here);
                     let mut removals = Removals::idle();
                     match removals.begin(AcctId::new(A), facts) {
                         Ok(ticket) => {
@@ -305,18 +313,22 @@ fn recovery_counts_only_with_a_running_key_backup() {
             (RecoveryState::Disabled, Some(false)),
             (RecoveryState::Unknown, (!backing_up).then_some(false)),
         ] {
-            let keeps = recovery_keeps_messages(state, backing_up, Some(false));
+            let keeps = recovery_keeps_messages(state, backing_up);
             assert_eq!(keeps, wanted);
         }
     }
 }
 
-/// A room key that is on this device only is brought back by nothing (D1421).
+/// A key that may be missing from the backup is brought back by nothing
+/// (D1421). Only a device that makes no backup, or has every key in it, has
+/// none.
 #[test]
-fn recovery_does_not_count_while_a_key_is_on_this_device_only() {
-    let keeps = |state, here| recovery_keeps_messages(state, true, here);
-    for state in [RecoveryState::Enabled, RecoveryState::Unknown] {
-        assert_eq!(keeps(state, Some(true)), Some(false));
-        assert_eq!(keeps(state, None), None);
+fn what_was_not_read_of_the_keys_counts_as_keys_on_this_device_only() {
+    let reads = [None, Some(false), Some(true)];
+    for backing_up in reads {
+        for some_here in reads {
+            let none = backing_up == Some(false) || some_here == Some(false);
+            assert_eq!(stays_here(backing_up, some_here), !none);
+        }
     }
 }

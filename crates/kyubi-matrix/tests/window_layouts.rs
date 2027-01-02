@@ -238,6 +238,7 @@ async fn a_finished_removal_deletes_the_set_aside_copies() {
         kind: RemovalKind::ForgetLocally,
         last_device: Some(false),
         recovery_set_up: Some(false),
+        only_here: false,
         key_loss_confirmed: false,
         keep_settings: true,
     };

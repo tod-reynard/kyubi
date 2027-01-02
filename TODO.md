@@ -4507,7 +4507,7 @@ What M6 built is under Done. What is left of the rules in
       the property test of *Property tests in the shell*; the mutation
       pass (D84). Done when all three are.
 
-- [ ] Rooms left out of the key backup, component 251 (BK-1 to BK-9;
+- [ ] Rooms left out of the key backup, component 251 (BK-1 to BK-10;
       [verification.md §251](docs/verification.md#251-which-room-keys-go-to-the-key-backup),
       [D1421](docs/architecture.md#decision-records)). Step 1 of
       [post-quantum sessions](docs/plans/post-quantum-sessions.md#steps-each-with-a-place-to-stop).
@@ -4520,6 +4520,17 @@ What M6 built is under Done. What is left of the rules in
       of *Property tests in the shell*; the mutation pass (D84). Done
       when a hostile order of settings and syncs in a test uploads no
       key of such a room, and an export opens in Element.
+
+- [ ] Keys that a space keeps out of the backup when the room leaves it.
+      *Problem:* a room goes by the spaces it is in now
+      ([D1421](docs/architecture.md#decision-records)). If somebody with
+      the power for it takes the room out of the space whose setting
+      keeps its keys on this device, or the user leaves that space, the
+      keys go to the backup, and nobody is told. *Outcome:* before the
+      keys of a room go that stayed until then by a space's setting, the
+      user is asked, or the room keeps the value as its own.
+      *Done when:* a test takes the room out of the space and no key
+      goes up unasked.
 
 - [ ] Person block, component 218 (PB-1 to PB-6;
       [verification.md §218](docs/verification.md#218-person-block),

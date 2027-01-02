@@ -499,6 +499,9 @@ pub struct InRoom {
     pub own: bool,
     /// A policy layer set it.
     pub locked: bool,
+    /// It is the value whatever the room's facts and spaces are: no condition
+    /// sets it anywhere, and no space unless the room or a policy does.
+    pub certain: bool,
 }
 
 /// Where a value came from: `inspect`'s answer (configuration.md,
@@ -2088,7 +2091,14 @@ impl Settings {
                 .all(|s| s.condition.is_none() && !matches!(s.table, Table::Space(_)));
         let shared = alike
             .then(|| self.resolved_in(account, Place::Account, key))
-            .flatten();
+            .flatten()
+            .map(|shared| InRoom {
+                certain: true,
+                ..shared
+            });
+        let unconditional = whole(Some(sealed))
+            && whole(plain)
+            && set.iter().all(|section| section.condition.is_none());
         let spaces: Vec<&core::RoomFacts> = graph
             .rooms
             .iter()
@@ -2147,7 +2157,10 @@ impl Settings {
                     facts: *facts,
                     graph: &graph,
                 };
-                let value = self.resolved_in(account, place, key);
+                let value = self.resolved_in(account, place, key).map(|found| InRoom {
+                    certain: alike || (unconditional && (found.own || found.locked)),
+                    ..found
+                });
                 of_kin.extend(kin.map(|kin| (kin, value.clone())));
                 value
             })
@@ -2169,6 +2182,7 @@ impl Settings {
             value: found.value,
             own,
             locked: found.locked,
+            certain: false,
         })
     }
 

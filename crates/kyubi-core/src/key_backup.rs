@@ -3,13 +3,14 @@
 //! Which room keys go to the key backup (D1421).
 //!
 //! Component 251 of [verification.md](../../../docs/verification.md),
-//! properties BK-1 to BK-9.
+//! properties BK-1 to BK-10.
 //!
 //! The account's store hands the SDK the room keys to upload, a batch at a
 //! time. [`batch`] picks them out of what was read, by what the settings say of
 //! each key's room, or has the store read more. [`Quiet`] says when a look can
 //! be saved. [`told`] is what room info says of a room's keys, and
-//! [`brings_back`] whether the recovery key brings the messages back.
+//! [`brings_back`] whether the recovery key brings the messages back, and
+//! [`stays_here`] whether a key may be missing from the backup.
 #![expect(
     clippy::semicolon_if_nothing_returned,
     clippy::new_without_default,
@@ -639,32 +640,38 @@ pub fn told(
     }
 }
 
-/// Whether the recovery key brings back every message this device can read,
-/// once the device is gone: None where that isn't known. `recovery` is whether
-/// recovery is set up, `backing_up` whether this device backs its room keys up,
-/// and `some_here` whether it holds a key that is not in the backup, each None
-/// where it could not be read.
+/// Whether the recovery key brings back what is in the key backup, once this
+/// device is gone: None where that isn't known. `recovery` is whether recovery
+/// is set up and `backing_up` whether this device backs its room keys up, each
+/// None where it could not be read.
 ///
-/// - BK-8: yes only where recovery and the backup are on and every key is in the
-///   backup, and no as soon as one of them is known to fail, whatever is known
-///   of the others. A key that stays by the user's wish counts like one that has
-///   not gone yet.
-pub fn brings_back(
-    recovery: Option<bool>,
-    backing_up: Option<bool>,
-    some_here: Option<bool>,
-) -> (brings: Option<bool>)
+/// - BK-8: yes only where both are on, and no as soon as one of them is known to
+///   be off, whatever is known of the other.
+pub fn brings_back(recovery: Option<bool>, backing_up: Option<bool>) -> (brings: Option<bool>)
     ensures
-        brings == Some(true) <==> recovery == Some(true) && backing_up == Some(true) && some_here
-            == Some(false),
-        brings == Some(false) <==> recovery == Some(false) || backing_up == Some(false) || some_here
-            == Some(true),
+        brings == Some(true) <==> recovery == Some(true) && backing_up == Some(true),
+        brings == Some(false) <==> recovery == Some(false) || backing_up == Some(false),
 {
-    match (recovery, backing_up, some_here) {
-        (Some(false), _, _) | (_, Some(false), _) | (_, _, Some(true)) => Some(false),
-        (Some(true), Some(true), Some(false)) => Some(true),
+    match (recovery, backing_up) {
+        (Some(false), _) | (_, Some(false)) => Some(false),
+        (Some(true), Some(true)) => Some(true),
         _ => None,
     }
+}
+
+/// Whether this device may hold a room key that is missing from the backup it
+/// makes, so that nothing brings it back once the device is gone. `some_here` is
+/// whether it holds a key that is not in the backup.
+///
+/// - BK-10: no only where it was read that every key is in the backup, or that
+///   this device makes none. What could not be read counts as yes. A key that
+///   stays by the user's wish counts like one that has not gone yet.
+pub fn stays_here(backing_up: Option<bool>, some_here: Option<bool>) -> (stays: bool)
+    ensures
+        !stays <==> backing_up == Some(false) || some_here == Some(false),
+        backing_up is None && some_here is None ==> stays,
+{
+    !matches!((backing_up, some_here), (Some(false), _) | (_, Some(false)))
 }
 
 /// BK-6. What [`Quiet`] says after any events is what the events say: a look is

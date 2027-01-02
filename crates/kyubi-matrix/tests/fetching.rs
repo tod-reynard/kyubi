@@ -555,6 +555,7 @@ impl Home {
                                 value: json!(own.unwrap_or(every)),
                                 own: own.is_some(),
                                 locked: false,
+                                certain: true,
                             })
                         };
                         let kept = |id: &RoomId| {
@@ -564,6 +565,7 @@ impl Home {
                                 value: json!(after),
                                 own: own.is_some(),
                                 locked: false,
+                                certain: true,
                             })
                         };
                         let values = lookup.rooms.iter().map(|(id, facts)| match &*lookup.key {

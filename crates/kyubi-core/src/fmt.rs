@@ -667,6 +667,7 @@ impl fmt::Debug for crate::storage::RemovalFacts {
         f.debug_struct("RemovalFacts")
             .field("kind", &self.kind)
             .field("last_device", &self.last_device)
+            .field("only_here", &self.only_here)
             .field("recovery_set_up", &self.recovery_set_up)
             .field("key_loss_confirmed", &self.key_loss_confirmed)
             .field("keep_settings", &self.keep_settings)

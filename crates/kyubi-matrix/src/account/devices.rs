@@ -229,11 +229,7 @@ pub(super) async fn marks(client: &Client, keys: &Keys, resetting: bool) -> Devi
         Some(false)
     } else {
         // What only this device has stays with it while another is signed out.
-        super::removal::recovery_keeps_messages(
-            encryption.recovery().state(),
-            backed_up,
-            Some(false),
-        )
+        super::removal::recovery_keeps_messages(encryption.recovery().state(), backed_up)
     };
     // The devices before the identity, so that one of an identity that comes
     // in between is not measured by the one before it.

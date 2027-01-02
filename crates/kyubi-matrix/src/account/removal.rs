@@ -50,9 +50,9 @@ pub struct KeyLossFacts {
     /// Whether recovery is set up and brings the messages back
     /// ([`recovery_keeps_messages`]).
     pub recovery_set_up: Option<bool>,
-    /// Whether recovery is set up and would bring the messages back, were it
-    /// not for room keys that are not in the backup, or may not be: of a room
-    /// that was left out of it (D1421), or not sent yet.
+    /// Whether this device holds room keys that are not in the backup it
+    /// makes, or may: of a room that was left out of it (D1421), or not sent
+    /// yet ([`stays_here`](kyubi_core::key_backup::stays_here)).
     pub only_here: bool,
 }
 
@@ -61,20 +61,16 @@ pub struct KeyLossFacts {
 /// does not: the SDK reports it as well when the account switched key
 /// backup off (`Recovery::all_known_secrets_available`, matrix-sdk 0.20.1),
 /// and then the recovery key brings back the identity and no message keys
-/// (bug B264). So this device must also be backing its keys up, and hold none
-/// that is not in the backup, which `some_here` says (BK-8).
+/// (bug B264). So this device must also be backing its keys up (BK-8). Keys
+/// that are not in the backup are [`KeyLossFacts::only_here`].
 #[must_use]
-pub fn recovery_keeps_messages(
-    recovery: RecoveryState,
-    backing_up: bool,
-    some_here: Option<bool>,
-) -> Option<bool> {
+pub fn recovery_keeps_messages(recovery: RecoveryState, backing_up: bool) -> Option<bool> {
     let recovery = match recovery {
         RecoveryState::Enabled => Some(true),
         RecoveryState::Disabled | RecoveryState::Incomplete => Some(false),
         RecoveryState::Unknown => None,
     };
-    brings_back(recovery, Some(backing_up), some_here)
+    brings_back(recovery, Some(backing_up))
 }
 
 /// The channel a [`Command::ReadKeyLoss`] is answered on, for callers that

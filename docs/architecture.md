@@ -26024,9 +26024,19 @@ backed up, so it is a larger hole than the sessions between devices
   or a room. The default stays `true`: without the backup a new device
   can't read older messages, which people expect. Rooms with the
   post-quantum switch will have `false` as their default (D1420).
-- **What can't be read holds the key back.** Nothing is uploaded before
+- **What isn't known holds the key back.** Nothing is uploaded before
   the account's settings are there, and a room whose settings don't open
-  waits.
+  waits. So does one whose state has not come yet, as after a join, or
+  while the state of a joined space is missing or the list of rooms is
+  not complete: it may be in the space that leaves it out, and an upload
+  can't be taken back. Where no space and no condition sets the key, or
+  the room does itself, none of that can matter, and nothing waits for
+  it.
+- **A room is judged by the spaces it is in now.** One that leaves the
+  space that kept it out, or whose spaces the user leaves, goes by what
+  is left, and its keys go up. Who has the power in a room or a space
+  can bring that about. A room that must stay out has the setting
+  itself.
 - **The store decides, not the SDK.** Kyubi's own store around the SDK's
   (D1415) hands out the keys to upload, and leaves those of such a room
   out. A key that stays is never marked as backed up, so that it goes
@@ -26039,8 +26049,9 @@ backed up, so it is a larger hole than the sessions between devices
 - **It is said what this doesn't do.** Keys that are in the backup stay
   there, and another client of the account may upload the same keys.
   Room info says both and never that the keys are nowhere else. Removing
-  the account warns where keys are on this device only. An upload that
-  is already under way when the setting changes isn't called back:
+  the account warns where keys are on this device only, also where the
+  user has another device, which gets keys from the backup. An upload
+  that is already under way when the setting changes isn't called back:
   matrix-sdk tries it again for up to 15 minutes while the homeserver
   answers with an error.
 
@@ -26061,7 +26072,8 @@ user puts where they like.
   no account, so the form can only say to take one that this account
   exported.
 - **Before an account is removed** whose recovery works and that holds
-  keys outside the backup, the warning offers the export.
+  keys outside the backup, the warning offers the export, whatever other
+  devices there are.
 
 Rejected: matrix-sdk's own `export_room_keys`, which writes over an
 older file while it works, and with the system's usual rights. Its

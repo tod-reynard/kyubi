@@ -1971,10 +1971,7 @@ async fn a_room_left_out_of_the_backup_is_read_from_a_file_alone() {
         first.ask(|done| Command::EnableRecovery { done }).await;
     let key = key.expect("recovery is set up");
     let facts: KeyLossFacts = first.ask(|done| Command::ReadKeyLoss { done }).await;
-    assert_eq!(
-        (facts.recovery_set_up, facts.only_here),
-        (Some(false), true)
-    );
+    assert_eq!((facts.recovery_set_up, facts.only_here), (Some(true), true));
 
     let folder = TempRoot(std::env::temp_dir().join(format!("kyubi-keys-{}", random_tag())));
     let path = folder.0.join("keys.txt");

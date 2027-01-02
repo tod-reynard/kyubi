@@ -88,6 +88,7 @@ fn settings_beside(chosen: watch::Receiver<&'static str>, of_space: bool) -> Roo
                             value: value.clone(),
                             own: false,
                             locked: false,
+                            certain: true,
                         })
                     });
                     let _gone = lookup.reply.send(values.collect());
@@ -375,6 +376,7 @@ async fn a_rooms_own_setting_needs_no_space() {
             value: json!("off"),
             own,
             locked,
+            certain: true,
         })
     };
     for lost in [home(), milk()] {

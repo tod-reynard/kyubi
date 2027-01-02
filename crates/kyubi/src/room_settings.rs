@@ -145,6 +145,7 @@ fn in_rooms(settings: &Settings, lookup: &RoomsLookup) -> Vec<Option<RoomsOwn>> 
                 value: found.value,
                 own: found.own,
                 locked: found.locked,
+                certain: found.certain,
             })
         })
         .collect()

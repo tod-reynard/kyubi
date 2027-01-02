@@ -640,7 +640,7 @@ impl Actor {
     ) -> Result<(), RoomSettingsError> {
         let _room = self.settings_room(space)?;
         let arranged = self.rail.arrange(&self.rooms, space, to).await;
-        self.gate.refresh_room_settings();
+        self.settings_changed();
         // The interface showed the move already: it hears how the rail is
         // also where that is as before.
         self.rail.reader.state.lock().await.last = None;
@@ -665,8 +665,9 @@ impl Actor {
             value: choice_value(rail_order::choice_for(top_level, pinned)),
         };
         let changes = vec![(room.room_id().to_owned(), vec![change])];
-        self.rooms.edit_spaces(changes).await?;
-        self.gate.refresh_room_settings();
+        let edited = self.rooms.edit_spaces(changes).await;
+        self.settings_changed();
+        edited?;
         self.rail.report().await;
         Ok(())
     }
@@ -675,7 +676,7 @@ impl Actor {
     /// interface of a refusal.
     pub(super) async fn order_answered(&mut self, answer: Result<(Id, bool), JoinError>) {
         let refused = self.rail.take(&self.rooms, answer).await;
-        self.gate.refresh_room_settings();
+        self.settings_changed();
         self.rail.report().await;
         if refused {
             let _sent = self.events.send(AccountEvent::SpaceOrderNotShared);

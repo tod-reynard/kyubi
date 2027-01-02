@@ -1261,6 +1261,7 @@ pub(crate) mod facts {
                     value: values[lookup.key.as_str()].clone(),
                     own: false,
                     locked: false,
+                    certain: true,
                 };
                 let _answered = lookup.reply.send(vec![Some(level); lookup.rooms.len()]);
                 return;

@@ -286,6 +286,7 @@ mod tests {
                                 value: ordinary(Some(id.as_str())),
                                 own: id == FREE,
                                 locked: false,
+                                certain: true,
                             })
                         });
                         let _gone = asked.reply.send(found.collect());

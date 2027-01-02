@@ -88,6 +88,7 @@ fn at_level(level: &'static str) -> RoomSettingsLookups {
                         value: json!(level),
                         own: false,
                         locked: false,
+                        certain: true,
                     };
                     let _gone = lookup.reply.send(vec![Some(level); lookup.rooms.len()]);
                 }

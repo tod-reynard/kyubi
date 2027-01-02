@@ -284,6 +284,7 @@ fn a_removed_account_leaves_its_slot_and_every_module_hears_once(cx: &mut TestAp
                 kind: RemovalKind::Remove,
                 last_device: Some(false),
                 recovery_set_up: Some(true),
+                only_here: false,
                 key_loss_confirmed: false,
                 keep_settings: false,
             },
@@ -523,8 +524,9 @@ fn keys_that_are_only_here_can_be_saved_first(cx: &mut TestAppContext) {
     cx.dispatch_action(manager::RemoveAccount);
     cx.run_until_parked();
     let only_here = KeyLossFacts {
-        last_device: Some(true),
-        recovery_set_up: Some(false),
+        // Another device is no help: it had no way to get these.
+        last_device: Some(false),
+        recovery_set_up: Some(true),
         only_here: true,
     };
     workspace.update(cx, |ws, cx| {

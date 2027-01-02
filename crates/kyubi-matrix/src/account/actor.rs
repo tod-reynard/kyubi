@@ -30,6 +30,7 @@ use kyubi_core::attachment::Unstrippable;
 use kyubi_core::bot_button::Why;
 use kyubi_core::identity_reset::OwnKeysInput;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
+use kyubi_core::key_backup::stays_here;
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
 use kyubi_core::levels::RoomLevel;
 use kyubi_core::long_message::Encryption;
@@ -76,7 +77,7 @@ use super::attachments::{
     PrepareError, Review, RoomAttachments,
 };
 use super::avatars::{AvatarAsk, AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
-use super::backup_rooms::BackupParts;
+use super::backup_rooms::{self, BackupParts};
 use super::bots::{BotCommandSend, Bots, ButtonPress, Invocation, Listing, RoomCommands};
 use super::broadcast::{
     self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
@@ -2524,6 +2525,7 @@ pub async fn start_prepared(
     let all_rooms = room_lists.all_rooms().await.ok();
     drop(room_lists);
     let counted = client.clone();
+    let backup_rooms = options.backup.as_ref().map(|b| b.rooms().clone());
     tasks.push(tokio::spawn(
         async move {
             let Some(all_rooms) = all_rooms else {
@@ -2542,6 +2544,9 @@ pub async fn start_prepared(
                 if super::saved::list_complete(&service, &list, counted.rooms().len()) {
                     let _told = loaded.send(());
                     let _told = whole.send(());
+                    if let Some(rooms) = &backup_rooms {
+                        rooms.rooms_listed();
+                    }
                     return;
                 }
             }
@@ -5268,10 +5273,14 @@ impl Actor {
         kind: RoomEditKind,
     ) -> Result<(), RoomSettingsError> {
         let room = self.settings_room(room)?;
-        self.rooms
+        let edited = self
+            .rooms
             .edit(room.room_id().to_owned(), room.is_space(), kind)
-            .await?;
+            .await;
+        // An edit that is refused has read the file first, where another
+        // program may have changed it.
         self.settings_changed();
+        edited?;
         self.gate.report_levels().await;
         if room.is_space() {
             self.gate.report_spaces().await;
@@ -5298,9 +5307,7 @@ impl Actor {
                 spaces |= place.space;
             }
         }
-        if restored > 0 {
-            self.settings_changed();
-        }
+        self.settings_changed();
         if spaces {
             self.gate.report_spaces().await;
             self.rail.report().await;
@@ -6147,18 +6154,15 @@ impl Actor {
             None => None,
         };
         // A reset under way has not given its new recovery key out yet.
-        let keeps = |some_here| {
-            if self.reset.under_way() {
-                Some(false)
-            } else {
-                super::removal::recovery_keeps_messages(recovery.state(), backed_up, some_here)
-            }
+        let recovery_set_up = if self.reset.under_way() {
+            Some(false)
+        } else {
+            super::removal::recovery_keeps_messages(recovery.state(), backed_up)
         };
-        let recovery_set_up = keeps(some_here);
         KeyLossFacts {
             last_device,
             recovery_set_up,
-            only_here: recovery_set_up != Some(true) && keeps(Some(false)) == Some(true),
+            only_here: stays_here(backup_rooms::backing_up(&self.client).await, some_here),
         }
     }
 

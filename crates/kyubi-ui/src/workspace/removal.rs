@@ -91,24 +91,28 @@ const KEY_LOSS_WARNING: &str = "This may be the account's last device without \
      recovery set up (or that could not be checked): once it is removed, its encrypted history \
      can become unreadable everywhere.";
 
-/// The same where recovery is set up, but not every key is in the backup.
-const KEYS_HERE_WARNING: &str = "This may be the account's last device, and it holds message \
-     keys that are not in the key backup (or that could not be checked). Once it is removed, the \
-     messages they open can become unreadable everywhere. Export the keys first to keep them.";
+/// The same where there is recovery or another device, but not every key is in
+/// the backup.
+const KEYS_HERE_WARNING: &str = "This device holds message keys that are not in the key backup (or \
+     that could not be checked). Once it is removed, the messages they open can become unreadable \
+     everywhere, also on your other devices, which may not have these keys. Export the keys first \
+     to keep them.";
 
 /// Why keys may be lost.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Loss {
     /// There is no recovery, or that could not be read.
     NoRecovery,
-    /// Recovery is set up, and keys are on this device that it does not bring
-    /// back.
+    /// Keys are on this device that no recovery brings back.
     OnlyHere,
 }
 
 impl Loss {
-    const fn of(facts: KeyLossFacts) -> Self {
-        if facts.only_here {
+    fn of(facts: KeyLossFacts) -> Self {
+        // Without recovery every key may be lost, and setting it up comes
+        // first; what stays then is asked about the next time.
+        let others = facts.last_device == Some(false) || facts.recovery_set_up == Some(true);
+        if others && facts.only_here {
             Self::OnlyHere
         } else {
             Self::NoRecovery
@@ -230,6 +234,7 @@ fn removal_of(facts: KeyLossFacts, key_loss_confirmed: bool) -> RemovalFacts {
         kind: RemovalKind::Remove,
         last_device: facts.last_device,
         recovery_set_up: facts.recovery_set_up,
+        only_here: facts.only_here,
         key_loss_confirmed,
         keep_settings: false,
     }
@@ -466,6 +471,7 @@ impl Workspace {
             kind: dialog.kind,
             last_device: facts.last_device,
             recovery_set_up: facts.recovery_set_up,
+            only_here: facts.only_here,
             key_loss_confirmed,
             keep_settings: false,
         };

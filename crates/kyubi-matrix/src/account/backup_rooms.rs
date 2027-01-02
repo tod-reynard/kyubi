@@ -16,9 +16,9 @@
 //! uploaded.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kyubi_core::key_backup::{Answer, Batch, Quiet, Told, batch, first_ask, told};
 use matrix_sdk::encryption::backups::BackupState;
@@ -27,9 +27,9 @@ use matrix_sdk::{Client, Room};
 use matrix_sdk_base::crypto::olm::InboundGroupSession;
 use matrix_sdk_base::crypto::store::{CryptoStore, DynCryptoStore, IntoCryptoStore};
 use serde_json::Value;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, watch};
 
-use super::room_settings::{self, RoomSettingsLookups};
+use super::room_settings::{ManyInputs, RoomSettingsLookups, RoomsOwn};
 use crate::log_events;
 use crate::storage::AcctId;
 
@@ -38,13 +38,28 @@ const BACKUP_UPLOAD: &str = "security.encryption.backup_upload";
 
 /// How long the settings have to answer. The SDK holds a lock of its own while
 /// it waits; what has not answered by then is asked again after the next sync.
-const ANSWERS_WITHIN: Duration = Duration::from_secs(10);
+/// Counted anew with every answer that comes. Short in the tests, one of which
+/// waits for it.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
+
+/// How many rooms are asked about at a time.
+const AT_A_TIME: usize = 64;
+
+/// How long a look that found nothing to upload is relied on. What a room's
+/// setting depends on can change without a word to this: the room leaves a
+/// space, or is a favourite no more.
+const LOOK_HOLDS: Duration = Duration::from_secs(600);
+
+/// How often a look begins again because the settings changed during it,
+/// before it is left to the next sync.
+const TRIES: usize = 3;
 
 /// What a look asks of the account's settings.
 struct Question {
     rooms: Vec<OwnedRoomId>,
-    /// One answer for each room, in order.
-    answers: oneshot::Sender<Vec<Answer>>,
+    /// Takes the answers as they come, each with its room. One that can't be
+    /// given is left out.
+    answers: mpsc::UnboundedSender<(OwnedRoomId, Answer)>,
 }
 
 /// Which rooms' keys go to the key backup, shared by an account's store and
@@ -54,6 +69,10 @@ pub struct BackupRooms(Arc<Shared>);
 
 struct Shared {
     quiet: Mutex<Quiet>,
+    /// When the look that `quiet` remembers ended.
+    looked: Mutex<Option<Instant>>,
+    /// Whether the account's rooms have all come since it started.
+    listed: AtomicBool,
     /// How many keys the last look passed over.
     kept: AtomicUsize,
     route: Mutex<Option<mpsc::UnboundedSender<Question>>>,
@@ -71,6 +90,8 @@ impl Default for BackupRooms {
     fn default() -> Self {
         Self(Arc::new(Shared {
             quiet: Mutex::new(Quiet::new()),
+            looked: Mutex::new(None),
+            listed: AtomicBool::new(false),
             kept: AtomicUsize::new(0),
             route: Mutex::new(None),
             settings: watch::Sender::new(0),
@@ -95,6 +116,13 @@ impl BackupRooms {
         self.0.settings.send_modify(|n| *n = n.wrapping_add(1));
     }
 
+    /// The account's list of rooms is complete for this run. Until then a room
+    /// may be in a space that the client has not heard of.
+    pub(crate) fn rooms_listed(&self) {
+        self.0.listed.store(true, Ordering::Release);
+        self.settings_changed();
+    }
+
     /// Tells of each change of the settings.
     pub(crate) fn watch_settings(&self) -> watch::Receiver<u64> {
         self.0.settings.subscribe()
@@ -112,9 +140,29 @@ impl BackupRooms {
         version: &str,
         limit: usize,
     ) -> Result<Vec<InboundGroupSession>, S::Error> {
+        for _ in 0..TRIES {
+            let settings = *self.0.settings.borrow();
+            let keys = self.look(store, version, limit).await?;
+            // A room that was left out while the others were asked about must
+            // not go with what was read before.
+            if keys.is_empty() || *self.0.settings.borrow() == settings {
+                return Ok(keys);
+            }
+        }
+        Ok(Vec::new())
+    }
+
+    /// One look at the keys of `store`, as [`Self::next`] has it.
+    async fn look<S: CryptoStore>(
+        &self,
+        store: &S,
+        version: &str,
+        limit: usize,
+    ) -> Result<Vec<InboundGroupSession>, S::Error> {
         let look = {
             let quiet = locked(&self.0.quiet);
-            if quiet.quiet() {
+            let looked = *locked(&self.0.looked);
+            if quiet.quiet() && looked.is_some_and(|at| at.elapsed() < LOOK_HOLDS) {
                 return Ok(Vec::new());
             }
             quiet.begin()
@@ -151,6 +199,7 @@ impl BackupRooms {
                 Batch::Nothing { again } => {
                     self.0.kept.store(keys.len(), Ordering::Relaxed);
                     locked(&self.0.quiet).ended(look, &next);
+                    *locked(&self.0.looked) = Some(Instant::now());
                     if !keys.is_empty() {
                         tracing::debug!(
                             name: log_events::ACCOUNT_BACKUP_KEPT,
@@ -177,31 +226,31 @@ impl BackupRooms {
         if rooms.is_empty() {
             return;
         }
-        for (room, answer) in rooms.iter().zip(self.answers(rooms.clone()).await) {
-            known.insert(room.clone(), answer);
-        }
+        self.answers(rooms, known).await;
     }
 
-    /// What the settings say of each of `rooms`; fewer answers, or none, where
-    /// nobody gives them in time.
-    async fn answers(&self, rooms: Vec<OwnedRoomId>) -> Vec<Answer> {
+    /// Puts what the settings say of each of `rooms` into `known`; of fewer, or
+    /// of none, where nobody gives the answers in time.
+    async fn answers(&self, rooms: Vec<OwnedRoomId>, known: &mut HashMap<OwnedRoomId, Answer>) {
         let Some(route) = locked(&self.0.route).clone() else {
-            return Vec::new();
+            return;
         };
-        let (answers, answered) = oneshot::channel();
+        let (answers, mut answered) = mpsc::unbounded_channel();
         if route.send(Question { rooms, answers }).is_err() {
-            return Vec::new();
+            return;
         }
-        match tokio::time::timeout(ANSWERS_WITHIN, answered).await {
-            Ok(Ok(answers)) => answers,
-            Ok(Err(_)) | Err(_) => Vec::new(),
+        while let Ok(Some((room, answer))) =
+            tokio::time::timeout(ANSWERS_WITHIN, answered.recv()).await
+        {
+            known.insert(room, answer);
         }
     }
 
     /// What the settings say of `room` now.
     pub(crate) async fn answer(&self, room: &RoomId) -> Answer {
-        let answers = self.answers(vec![room.to_owned()]).await;
-        answers.first().copied().unwrap_or(Answer::Unread)
+        let mut known = HashMap::new();
+        self.answers(vec![room.to_owned()], &mut known).await;
+        known.remove(room).unwrap_or(Answer::Unread)
     }
 
     /// Answers the store's questions by the settings of the account `acct`,
@@ -215,16 +264,21 @@ impl BackupRooms {
     ) -> impl Future<Output = ()> + Send + 'static {
         let (route, mut questions) = mpsc::unbounded_channel::<Question>();
         *locked(&self.0.route) = Some(route);
+        let shared = Arc::downgrade(&self.0);
         async move {
             while let Some(Question { rooms, answers }) = questions.recv().await {
-                let mut read = Vec::with_capacity(rooms.len());
-                for room in &rooms {
+                for rooms in rooms.chunks(AT_A_TIME) {
+                    let Some(listed) = shared.upgrade().map(|s| s.listed.load(Ordering::Acquire))
+                    else {
+                        return;
+                    };
                     if answers.is_closed() {
                         break;
                     }
-                    read.push(says(&client, acct, lookups.as_ref(), room).await);
+                    for said in says(&client, acct, lookups.as_ref(), rooms, listed).await {
+                        let _gone = answers.send(said);
+                    }
                 }
-                let _gone = answers.send(read);
             }
         }
     }
@@ -293,7 +347,7 @@ impl BackupParts {
 }
 
 /// Whether this device uploads room keys; none while the SDK sets that up.
-async fn backing_up(client: &Client) -> Option<bool> {
+pub(super) async fn backing_up(client: &Client) -> Option<bool> {
     let backups = client.encryption().backups();
     if backups.are_enabled().await {
         return Some(true);
@@ -304,34 +358,49 @@ async fn backing_up(client: &Client) -> Option<bool> {
     }
 }
 
-/// What the account's settings say of `room`. An account that was started
-/// without settings has none that could be read.
+/// What the account's settings say of each of `rooms`. An account that was
+/// started without settings has none that could be read. `listed` is that the
+/// client has heard of every room since the account started.
+///
+/// A yes counts only where it is sure: where everything it depends on is known
+/// and could be read, or where nothing that is not known could change it. A
+/// space that is not known yet may be the one that leaves the room out, and an
+/// upload can't be taken back.
 async fn says(
     client: &Client,
     acct: AcctId,
     lookups: Option<&RoomSettingsLookups>,
-    room: &RoomId,
-) -> Answer {
+    rooms: &[OwnedRoomId],
+    listed: bool,
+) -> Vec<(OwnedRoomId, Answer)> {
     let Some(lookups) = lookups else {
-        return Answer::Unread;
+        return Vec::new();
     };
-    let inputs = match client.get_room(room) {
-        Some(room) => room_settings::read_inputs(client, &room).await,
-        // A room it has left or forgotten.
-        None => room_settings::stranger_inputs(client, room).await,
-    };
-    let values = lookups
-        .ask(&acct.to_string(), &inputs, &[BACKUP_UPLOAD.to_owned()])
-        .await;
-    answer_of(values)
+    let (inputs, known) = ManyInputs::read_for_keys(client, rooms).await;
+    let found = lookups
+        .ask_rooms(&acct.to_string(), &inputs, BACKUP_UPLOAD)
+        .await
+        .unwrap_or_default();
+    inputs
+        .rooms()
+        .zip(found)
+        .map(|((room, _), found)| {
+            let known = listed && known.contains(room);
+            (room.to_owned(), answer_of(found.as_ref(), known))
+        })
+        .collect()
 }
 
-/// The answer that a lookup's `values` give.
-fn answer_of(values: Option<Vec<Option<Value>>>) -> Answer {
-    match values.and_then(|values| values.into_iter().next().flatten()) {
-        Some(Value::Bool(true)) => Answer::Goes,
-        Some(Value::Bool(false)) => Answer::Stays,
-        _ => Answer::Unread,
+/// The answer that `found` gives of a room, of which everything the setting
+/// depends on is `known` or not.
+fn answer_of(found: Option<&RoomsOwn>, known: bool) -> Answer {
+    match found {
+        Some(RoomsOwn { value, certain, .. }) => match value {
+            Value::Bool(true) if known || *certain => Answer::Goes,
+            Value::Bool(false) => Answer::Stays,
+            _ => Answer::Unread,
+        },
+        None => Answer::Unread,
     }
 }
 

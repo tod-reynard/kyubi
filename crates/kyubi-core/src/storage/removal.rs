@@ -48,10 +48,12 @@ pub open spec fn spec_plan(kind: RemovalKind, keep_settings: bool) -> Seq<Remova
 }
 
 /// ST-16. Whether a removal with these facts waits for the user's word on
-/// the loss of keys: "Remove account", unless it was read that this is not
-/// the account's last device or that recovery is set up.
+/// the loss of keys: "Remove account", where this device may hold keys that
+/// the backup lacks (D1421), and also unless it was read that
+/// this is not the account's last device or that recovery is set up.
 pub closed spec fn spec_key_loss_at_stake(facts: RemovalFacts) -> bool {
-    facts.kind is Remove && facts.last_device != Some(false) && facts.recovery_set_up != Some(true)
+    facts.kind is Remove && (facts.only_here || facts.last_device != Some(false)
+        && facts.recovery_set_up != Some(true))
 }
 
 /// ST-13, ST-16. Why a removal does not begin: another one runs, or the
@@ -253,8 +255,14 @@ pub struct RemovalFacts {
     pub kind: RemovalKind,
     /// Whether this is the account's last device, when that was read.
     pub last_device: Option<bool>,
-    /// Whether recovery is set up, when that was read.
+    /// Whether recovery is set up and brings back what is in the key backup,
+    /// when that was read.
     pub recovery_set_up: Option<bool>,
+    /// Whether this device holds message keys that are missing from the backup
+    /// it makes, or that could not be read. Another device may have no way to
+    /// get them, so that there is one settles nothing, and neither does
+    /// recovery.
+    pub only_here: bool,
     /// Whether the user was told that encrypted history becomes unreadable
     /// everywhere and chose to go on.
     pub key_loss_confirmed: bool,
@@ -446,7 +454,8 @@ fn key_loss_at_stake(facts: RemovalFacts) -> (r: bool)
         None => false,
     };
     let recovery = facts.recovery_set_up.unwrap_or(false);
-    matches!(facts.kind, RemovalKind::Remove) && !last_device_ruled_out && !recovery
+    matches!(facts.kind, RemovalKind::Remove) && (facts.only_here || !last_device_ruled_out
+        && !recovery)
 }
 
 impl Removals {
@@ -485,8 +494,9 @@ impl Removals {
     ///   changes.
     /// - ST-16: "Remove account" begins without the user's word on the
     ///   loss of keys only when it was read that this is not the account's
-    ///   last device, or that recovery is set up. What could not be read
-    ///   counts as the worse case. "Forget locally" asks nothing of the
+    ///   last device, or that recovery is set up, and it was read
+    ///   too that no key is missing from the backup this device makes, or
+    ///   that it makes none. What could not be read counts as the worse case. "Forget locally" asks nothing of the
     ///   server and is not held back.
     /// - ST-14: the first step is the sign-out for "Remove account" and the
     ///   closing of the account's panels for "Forget locally".
@@ -1249,13 +1259,14 @@ pub proof fn lemma_st15_a_failed_sign_out_deletes_nothing(acct: AcctId, keep_set
 }
 
 /// ST-16. When a removal begins: with none running, exactly when it is
-/// "Forget locally", or it was read that this is not the last device, or
-/// that recovery is set up, or the user confirmed the loss of keys.
+/// "Forget locally", or the user confirmed the loss of keys, or no key may
+/// be missing from this device's backup and it was read that it is not the last
+/// device, or that recovery is set up.
 pub proof fn lemma_st16_keys_are_not_lost_unasked(facts: RemovalFacts)
     ensures
         spec_begin_refusal(None, facts) is None <==> facts.kind is ForgetLocally
-            || facts.last_device == Some(false) || facts.recovery_set_up == Some(true)
-            || facts.key_loss_confirmed,
+            || facts.key_loss_confirmed || !facts.only_here && (facts.last_device == Some(false)
+            || facts.recovery_set_up == Some(true)),
         spec_begin_refusal(None, facts) is Some ==> spec_begin_refusal(None, facts) == Some(
             RemovalRefusal::KeyLossUnconfirmed,
         ),

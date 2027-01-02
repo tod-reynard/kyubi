@@ -10,7 +10,7 @@
 //! opens it. Nothing here moves keys between the accounts of this computer
 //! by itself (D46).
 
-use std::io::{Read as _, Seek as _, SeekFrom};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use matrix_sdk::Client;
@@ -41,9 +41,15 @@ const LARGEST_FILE: u64 = 256 * 1024 * 1024;
 /// The line a file begins with.
 const HEADER: &str = "-----BEGIN MEGOLM SESSION DATA-----";
 
+/// The line it ends with.
+const FOOTER: &str = "-----END MEGOLM SESSION DATA-----";
+
 /// What comes before the keys: a version, a salt of 16 bytes, a starting
 /// value of 16, and the rounds.
 const BEFORE_KEYS: usize = 1 + 16 + 16 + 4;
+
+/// What comes after them: a seal of 32 bytes.
+const AFTER_KEYS: usize = 32;
 
 /// What is done with a file of room keys.
 #[derive(Debug)]
@@ -254,7 +260,7 @@ async fn read(
 /// Looks at how large the file is and how much work it asks for, which the
 /// SDK takes as they are.
 fn look(path: &Path) -> Result<(), KeyFileError> {
-    let mut file = std::fs::File::open(path).map_err(|_why| KeyFileError::NotRead)?;
+    let file = std::fs::File::open(path).map_err(|_why| KeyFileError::NotRead)?;
     let about = file.metadata().map_err(|_why| KeyFileError::NotRead)?;
     if !about.is_file() {
         return Err(KeyFileError::NotAKeyFile);
@@ -262,33 +268,41 @@ fn look(path: &Path) -> Result<(), KeyFileError> {
     if about.len() > LARGEST_FILE {
         return Err(KeyFileError::TooMuch);
     }
-    file.seek(SeekFrom::Start(0))
-        .map_err(|_why| KeyFileError::NotRead)?;
-    let mut start = Vec::new();
-    file.take(1024)
-        .read_to_end(&mut start)
-        .map_err(|_why| KeyFileError::NotRead)?;
-    match rounds(&start) {
+    let mut text = String::new();
+    file.take(LARGEST_FILE)
+        .read_to_string(&mut text)
+        .map_err(|why| match why.kind() {
+            std::io::ErrorKind::InvalidData => KeyFileError::NotAKeyFile,
+            _ => KeyFileError::NotRead,
+        })?;
+    match rounds(&text) {
         None => Err(KeyFileError::NotAKeyFile),
         Some(rounds) if rounds > MOST_ROUNDS => Err(KeyFileError::TooMuch),
         Some(_) => Ok(()),
     }
 }
 
-/// The rounds a file that begins with `start` asks for; none where it doesn't
-/// begin as such a file does.
-fn rounds(start: &[u8]) -> Option<u32> {
-    let text = std::str::from_utf8(start)
-        .or_else(|e| std::str::from_utf8(start.get(..e.valid_up_to()).unwrap_or_default()))
-        .ok()?;
-    let body = text.trim_start().strip_prefix(HEADER)?;
-    // Four letters hold three bytes; the lines may be of any length.
-    let letters: Vec<u8> = body
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .take(BEFORE_KEYS.div_ceil(3) * 4)
-        .collect();
-    let bytes = ruma::serde::Base64::<ruma::serde::base64::Standard>::parse(&letters).ok()?;
+/// The rounds the file `text` asks for; none where it is no such file. It has
+/// to read the same letters as matrix-sdk-crypto does (`decrypt_room_key_export`
+/// at 0.21.0), or a file could show one count here and another there: the SDK
+/// leaves out each line that begins as the first or the last one does, with
+/// all that is on it, and joins the others as they are.
+fn rounds(text: &str) -> Option<u32> {
+    if !text.trim_start().starts_with(HEADER) || !text.trim_end().ends_with(FOOTER) {
+        return None;
+    }
+    let mut letters = text
+        .lines()
+        .filter(|line| !(line.starts_with(HEADER) || line.starts_with(FOOTER)))
+        .flat_map(str::bytes);
+    // Four letters hold three bytes.
+    let start: Vec<u8> = letters.by_ref().take(BEFORE_KEYS.div_ceil(3) * 4).collect();
+    let rest = letters.filter(|b| *b != b'=').count();
+    // The SDK takes for granted that both parts are there.
+    if (start.len() + rest) * 3 / 4 < BEFORE_KEYS + AFTER_KEYS {
+        return None;
+    }
+    let bytes = ruma::serde::Base64::<ruma::serde::base64::Standard>::parse(&start).ok()?;
     let rounds = bytes.as_bytes().get(BEFORE_KEYS - 4..BEFORE_KEYS)?;
     Some(u32::from_be_bytes(rounds.try_into().ok()?))
 }

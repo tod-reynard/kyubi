@@ -227,6 +227,7 @@ impl Levels {
                 value: Value::from("mentions"),
                 own: false,
                 locked: false,
+                certain: true,
             };
             return Some(Answer {
                 rooms: vec![Some(default); inputs.len()],
@@ -736,6 +737,7 @@ mod tests {
                                 value: Value::from(value),
                                 own: false,
                                 locked: false,
+                                certain: true,
                             })
                         });
                         let _gone = lookup.reply.send(answer.collect());
@@ -746,6 +748,7 @@ mod tests {
                                 value: Value::from(*follow.lock().unwrap()),
                                 own: false,
                                 locked: false,
+                                certain: true,
                             })
                         });
                         let _gone = lookup.reply.send(answer.collect());
@@ -766,6 +769,7 @@ mod tests {
                                 value: Value::from(level),
                                 own: false,
                                 locked: false,
+                                certain: true,
                             })
                         });
                         let _gone = lookup.reply.send(levels.collect());

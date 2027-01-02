@@ -6,13 +6,21 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use matrix_sdk::ruma::owned_room_id;
+use matrix_sdk::ruma::events::AnySyncStateEvent;
+use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::ruma::{device_id, owned_room_id, user_id};
+use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk_base::crypto::OlmMachineBuilder;
 use matrix_sdk_base::crypto::olm::ExportedRoomKey;
 use matrix_sdk_base::crypto::store::MemoryStore;
+use matrix_sdk_base::crypto::store::types::BackupDecryptionKey;
 use matrix_sdk_base::crypto::types::EventEncryptionAlgorithm;
 use matrix_sdk_base::crypto::vodozemac::{Curve25519PublicKey, megolm};
+use matrix_sdk_test::{JoinedRoomBuilder, LeftRoomBuilder};
+use serde_json::{Value as Json, json};
 use tokio::task::JoinHandle;
 
+use super::super::room_settings::RoomRequest;
 use super::*;
 
 const VERSION: &str = "1";
@@ -63,10 +71,11 @@ impl Home {
         self.serving = Some(tokio::spawn(async move {
             while let Some(Question { rooms, answers }) = questions.recv().await {
                 asked.fetch_add(1, Ordering::Relaxed);
-                let says = locked(&says);
-                let read = rooms.iter().map(|room| says.get(room).copied());
-                let read = read.map(|says| says.unwrap_or(Answer::Unread)).collect();
-                let _gone = answers.send(read);
+                let says = locked(&says).clone();
+                for room in rooms {
+                    let said = says.get(&room).copied().unwrap_or(Answer::Unread);
+                    let _gone = answers.send((room, said));
+                }
             }
         }));
     }
@@ -197,17 +206,270 @@ async fn nobody_answering_any_more_holds_everything_back() {
     assert_eq!(home.rooms.answer(&room).await, Answer::Unread);
 }
 
+/// What is not known of a room holds it back, unless nothing that could come
+/// to light would change the answer. A no needs no more than it says.
 #[test]
-fn only_a_plain_yes_lets_a_room_go() {
-    use serde_json::json;
-    assert_eq!(answer_of(Some(vec![Some(json!(true))])), Answer::Goes);
-    assert_eq!(answer_of(Some(vec![Some(json!(false))])), Answer::Stays);
-    for other in [
-        None,
-        Some(vec![]),
-        Some(vec![None]),
-        Some(vec![Some(json!("true"))]),
+fn only_a_sure_yes_lets_a_room_go() {
+    let found = |value, certain| {
+        Some(RoomsOwn {
+            value,
+            own: false,
+            locked: false,
+            certain,
+        })
+    };
+    for (known, certain, yes) in [
+        (true, true, Answer::Goes),
+        (true, false, Answer::Goes),
+        (false, true, Answer::Goes),
+        (false, false, Answer::Unread),
     ] {
-        assert_eq!(answer_of(other), Answer::Unread);
+        assert_eq!(answer_of(found(json!(true), certain).as_ref(), known), yes);
+        let no = found(json!(false), certain);
+        assert_eq!(answer_of(no.as_ref(), known), Answer::Stays);
+        let odd = found(json!("true"), certain);
+        assert_eq!(answer_of(odd.as_ref(), known), Answer::Unread);
+        assert_eq!(answer_of(None, known), Answer::Unread);
     }
+}
+
+/// A room turned off while the others are asked about does not go with what
+/// was read before.
+#[tokio::test]
+async fn a_change_during_a_look_begins_it_again() {
+    let (a, b) = (
+        owned_room_id!("!a:example.org"),
+        owned_room_id!("!b:example.org"),
+    );
+    let home = Home::new();
+    home.save(&a, 1).await;
+    home.save(&b, 1).await;
+    let (route, mut questions) = mpsc::unbounded_channel::<Question>();
+    *locked(&home.rooms.0.route) = Some(route);
+    let rooms = home.rooms.clone();
+    let left_out = a.clone();
+    tokio::spawn(async move {
+        let mut first = true;
+        while let Some(Question { rooms: of, answers }) = questions.recv().await {
+            for room in of {
+                let stays = !first && room == left_out;
+                let said = if stays { Answer::Stays } else { Answer::Goes };
+                let _gone = answers.send((room, said));
+            }
+            if first {
+                rooms.settings_changed();
+            }
+            first = false;
+        }
+    });
+    assert_eq!(home.upload().await, BTreeMap::from([(b, 1)]));
+}
+
+/// The answers that came count, though the rest never does.
+#[tokio::test]
+async fn one_room_without_an_answer_holds_up_no_other() {
+    let (answered, silent) = (
+        owned_room_id!("!answered:example.org"),
+        owned_room_id!("!silent:example.org"),
+    );
+    let home = Home::new();
+    home.save(&silent, 2).await;
+    home.save(&answered, 2).await;
+    let (route, mut questions) = mpsc::unbounded_channel::<Question>();
+    *locked(&home.rooms.0.route) = Some(route);
+    let goes = answered.clone();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Some(Question { rooms, answers }) = questions.recv().await {
+            if rooms.contains(&goes) {
+                let _gone = answers.send((goes.clone(), Answer::Goes));
+            }
+            held.push(answers);
+        }
+    });
+    assert_eq!(home.upload().await, BTreeMap::from([(answered, 2)]));
+}
+
+/// A look that settled everything is not relied on for ever: a room can leave
+/// the space that kept it out, and nobody tells.
+#[tokio::test]
+async fn a_saved_look_is_good_for_a_time() {
+    let room = owned_room_id!("!a:example.org");
+    let mut home = Home::new();
+    home.serve();
+    home.set(&room, Answer::Stays);
+    home.save(&room, 1).await;
+    assert_eq!(home.upload().await, BTreeMap::new());
+    locked(&home.says).insert(room.clone(), Answer::Goes);
+    assert_eq!(home.upload().await, BTreeMap::new(), "a saved look");
+    // None where the computer has not run for that long, which counts alike.
+    *locked(&home.rooms.0.looked) = Instant::now().checked_sub(LOOK_HOLDS);
+    assert_eq!(home.upload().await, BTreeMap::from([(room, 1)]));
+}
+
+const SPACE: &str = "!space:hs.test";
+
+fn state(sender: &str, kind: &str, key: &str, content: &Json) -> Raw<AnySyncStateEvent> {
+    serde_json::from_value(json!({
+        "type": kind,
+        "state_key": key,
+        "event_id": format!("${kind}{}:hs.test", key.len()),
+        "sender": sender,
+        "origin_server_ts": 0,
+        "content": content,
+    }))
+    .expect("raw")
+}
+
+/// The state of a room or a space as a sync brings it, `more` in it. Without
+/// `own`, the account's own membership has not come.
+fn room(client: &Client, id: &str, own: bool, more: &[(&str, &str)]) -> JoinedRoomBuilder {
+    let me = client.user_id().expect("logged in").as_str();
+    let mut create = json!({ "room_version": "11" });
+    if id.starts_with("!space") {
+        create["type"] = json!("m.space");
+    }
+    let via = json!({ "via": ["hs.test"] });
+    let mut events = vec![state(me, "m.room.create", "", &create)];
+    events.extend(own.then(|| state(me, "m.room.member", me, &json!({ "membership": "join" }))));
+    events.extend(more.iter().map(|(kind, key)| state(me, kind, key, &via)));
+    JoinedRoomBuilder::new(&RoomId::parse(id).expect("a room ID")).add_state_bulk(events)
+}
+
+/// Settings by which the backup takes every room but those that name [`SPACE`]
+/// or are listed by it. Nothing is `certain`, unless a room is called so.
+fn all_but_the_space() -> RoomSettingsLookups {
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            let RoomRequest::Rooms(asked) = request else {
+                continue;
+            };
+            assert_eq!(asked.key, BACKUP_UPLOAD);
+            let in_space = |id: &RoomId| {
+                asked.graph.rooms.iter().any(|room| {
+                    let lists = room.id == SPACE.as_bytes()
+                        && room.children.iter().any(|child| child == id.as_bytes());
+                    let names = room.id == id.as_bytes()
+                        && room.parents.iter().any(|p| p.parent == SPACE.as_bytes());
+                    lists || names
+                })
+            };
+            let found = asked.rooms.iter().map(|(id, facts)| {
+                assert!(facts.encrypted, "a room with keys is an encrypted one");
+                Some(RoomsOwn {
+                    value: json!(!in_space(id)),
+                    own: false,
+                    locked: false,
+                    certain: id.as_str().starts_with("!certain"),
+                })
+            });
+            let _gone = asked.reply.send(found.collect());
+        }
+    });
+    route
+}
+
+/// What the settings say of a room counts as a yes only once the room, its
+/// spaces and the list of rooms are known: a room that was joined a moment ago
+/// may be in the space that leaves it out.
+#[tokio::test]
+async fn a_room_goes_only_once_it_and_its_spaces_are_known() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    for (id, own, more) in [
+        (SPACE, true, &[("m.space.child", "!listed:hs.test")][..]),
+        ("!plain:hs.test", true, &[]),
+        ("!listed:hs.test", true, &[]),
+        ("!names:hs.test", true, &[("m.space.parent", SPACE)]),
+        ("!fresh:hs.test", false, &[]),
+        ("!certain-fresh:hs.test", false, &[]),
+        ("!left:hs.test", true, &[]),
+    ] {
+        server
+            .sync_room(&client, room(&client, id, own, more))
+            .await;
+    }
+    let left = RoomId::parse("!left:hs.test").expect("a room ID");
+    server.sync_room(&client, LeftRoomBuilder::new(&left)).await;
+
+    let lookups = all_but_the_space();
+    let acct = AcctId::new_random();
+    let rooms = [
+        "!plain:hs.test",
+        "!listed:hs.test",
+        "!names:hs.test",
+        "!fresh:hs.test",
+        "!certain-fresh:hs.test",
+        "!left:hs.test",
+        "!unknown:hs.test",
+        "!certain-unknown:hs.test",
+    ]
+    .map(|id| RoomId::parse(id).expect("a room ID"));
+    let said = async |listed| {
+        let said: BTreeMap<_, _> = says(&client, acct, Some(&lookups), &rooms, listed)
+            .await
+            .into_iter()
+            .collect();
+        rooms.each_ref().map(|room| said.get(room).copied())
+    };
+    use Answer::{Goes, Stays, Unread};
+    assert_eq!(
+        said(true).await,
+        [Goes, Stays, Stays, Unread, Goes, Goes, Unread, Goes].map(Some)
+    );
+    // Before the list of rooms is whole, a space may be missing from it.
+    assert_eq!(
+        said(false).await,
+        [Unread, Stays, Stays, Unread, Goes, Unread, Unread, Goes].map(Some)
+    );
+    assert_eq!(says(&client, acct, None, &rooms, true).await, []);
+
+    // A space whose own state has not come may list any of them.
+    let bare = room(&client, "!space-fresh:hs.test", false, &[]);
+    server.sync_room(&client, bare).await;
+    assert_eq!(
+        said(true).await,
+        [Unread, Stays, Stays, Unread, Goes, Unread, Unread, Goes].map(Some)
+    );
+}
+
+/// An upload that failed is not sent again as it was: the next one holds what
+/// the store hands out by then (the change of `BackupMachine::backup` in our
+/// copy of matrix-sdk-crypto).
+#[tokio::test]
+async fn an_upload_that_failed_is_made_anew() {
+    let (out, goes) = (
+        owned_room_id!("!out:example.org"),
+        owned_room_id!("!goes:example.org"),
+    );
+    let store = Arc::new(MemoryStore::new());
+    let machine = OlmMachineBuilder::new(user_id!("@me:example.org"), device_id!("DEVICE"))
+        .with_crypto_store(Arc::clone(&store))
+        .build()
+        .await
+        .expect("a machine");
+    let backup = BackupDecryptionKey::new().megolm_v1_public_key();
+    backup.set_version(VERSION.to_owned());
+    let machine = machine.backup_machine();
+    machine.enable_backup_v1(backup).await.expect("enabled");
+    let left_out = key(&out);
+    let marks = (out.clone(), left_out.session_id().to_owned());
+    store
+        .save_inbound_group_sessions(vec![left_out, key(&goes)], None)
+        .await
+        .expect("saved");
+
+    let (first, request) = machine.backup().await.expect("read").expect("keys");
+    let rooms: Vec<_> = request.rooms.into_keys().collect();
+    assert_eq!(rooms, [goes.clone(), out]);
+
+    // The store stops handing one of them out.
+    store
+        .mark_inbound_group_sessions_as_backed_up(VERSION, &[(&marks.0, &marks.1)])
+        .await
+        .expect("marked");
+    let (second, request) = machine.backup().await.expect("read").expect("a key");
+    assert_ne!(first, second);
+    assert_eq!(request.rooms.into_keys().collect::<Vec<_>>(), [goes]);
 }

@@ -26,7 +26,7 @@
 //!
 //! [`AccountEvent::RoomSettings`]: super::actor::AccountEvent::RoomSettings
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -36,6 +36,7 @@ use kyubi_core::settings::{
 };
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
 use matrix_sdk::ruma::events::room::join_rules::JoinRule as SdkJoinRule;
+use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
 use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::ruma::events::space::parent::SpaceParentEventContent;
@@ -231,6 +232,9 @@ pub struct RoomsOwn {
     pub own: bool,
     /// A policy sets it.
     pub locked: bool,
+    /// It is the value whatever the room's facts and spaces are, so that it
+    /// holds also where those could not all be read.
+    pub certain: bool,
 }
 
 impl RoomsOwn {
@@ -1044,6 +1048,46 @@ impl ManyInputs {
         inputs
     }
 
+    /// Reads them for `rooms`, which may be any the account has a message key
+    /// of, and says which of them can be relied on: of those the client knows
+    /// the room and its state has come, as have those of every space, and the
+    /// store gave all of it. They are taken for encrypted ones. Nothing is
+    /// sent.
+    pub(crate) async fn read_for_keys(
+        client: &Client,
+        rooms: &[OwnedRoomId],
+    ) -> (Self, BTreeSet<OwnedRoomId>) {
+        let mut spaces_came = true;
+        for space in client.joined_space_rooms() {
+            spaces_came &= state_came(&space).await;
+        }
+        let mut inputs = Self {
+            rooms: BTreeMap::new(),
+            spaces: Spaces::read(client).await,
+        };
+        let spaces_known = spaces_came && inputs.spaces_whole();
+        let mut known = BTreeSet::new();
+        for id in rooms {
+            let (mut facts, node) = match client.get_room(id) {
+                Some(room) => {
+                    let read = (
+                        facts(&room, LookupFor::Room).await,
+                        node(client, &room).await,
+                    );
+                    let direct = room.is_direct().await.is_ok();
+                    if spaces_known && direct && read.1.whole && state_came(&room).await {
+                        known.insert(id.clone());
+                    }
+                    read
+                }
+                None => (RoomSettingsLookups::unknown(), stranger(id)),
+            };
+            facts.encrypted = true;
+            inputs.rooms.insert(id.clone(), (facts, node));
+        }
+        (inputs, known)
+    }
+
     /// Reads one room again, or drops it where the account is not in it or it
     /// is a space.
     async fn read_room(&mut self, client: &Client, room: &Room) {
@@ -1247,11 +1291,7 @@ pub(crate) async fn read_inputs_beside(
 /// which the `[public]` condition takes for public, and it stands in the
 /// joined spaces that list it. Nothing is sent.
 pub(crate) async fn stranger_inputs(client: &Client, room: &RoomId) -> RoomInputs {
-    let mut nodes = vec![Node {
-        id: room.to_string(),
-        child_level: i64::MAX,
-        ..Node::default()
-    }];
+    let mut nodes = vec![stranger(room)];
     let spaces = Spaces::read(client).await;
     nodes.extend(spaces.0.into_iter().map(|(_, space)| space));
     RoomInputs {
@@ -1259,6 +1299,29 @@ pub(crate) async fn stranger_inputs(client: &Client, room: &RoomId) -> RoomInput
         facts: RoomSettingsLookups::unknown(),
         nodes,
     }
+}
+
+/// What is known of a room that the client does not know.
+fn stranger(room: &RoomId) -> Node {
+    Node {
+        id: room.to_string(),
+        child_level: i64::MAX,
+        ..Node::default()
+    }
+}
+
+/// Whether the store has the state of `room` that came with the account's
+/// membership as it is. Of a room that was joined a moment ago the SDK knows
+/// that much before a sync brings its state, the spaces it is in among it: the
+/// account's own membership comes with the rest. A room it has left keeps the
+/// state it had.
+async fn state_came(room: &Room) -> bool {
+    let joined = room.state() == RoomState::Joined;
+    if !joined {
+        return matches!(room.state(), RoomState::Left | RoomState::Banned);
+    }
+    let own = room.get_member_no_sync(room.own_user_id()).await;
+    matches!(own, Ok(Some(own)) if *own.membership() == MembershipState::Join)
 }
 
 /// Reads the inputs of every space the account has joined, from the client's

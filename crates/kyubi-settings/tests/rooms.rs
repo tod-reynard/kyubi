@@ -628,3 +628,75 @@ fn every_room_has_the_answer_it_has_by_itself() {
     }
     assert_eq!(met.len(), 4, "each level is met: {met:?}");
 }
+
+/// A value is called certain only where neither the facts of the room nor its
+/// spaces could make it another: where no condition sets it, and no space
+/// unless the room itself does. Each answer is compared with the ones the room
+/// has as a favourite and in the space.
+#[test]
+fn a_certain_value_is_the_same_whatever_the_room_is_in() {
+    const UPLOAD: &str = "security.encryption.backup_upload";
+    const SPACE: &str = "!s:example.org";
+    let (plain, _) = facts(false);
+    let favourite = Facts {
+        favourite: true,
+        ..plain
+    };
+    let node = |id: &str, children: &[&str]| RoomFacts {
+        id: id.as_bytes().to_vec(),
+        joined_space: !children.is_empty(),
+        children: children.iter().map(|c| c.as_bytes().to_vec()).collect(),
+        child_level: 50,
+        parents: Vec::new(),
+        settings_parent: None,
+    };
+    let apart = SpaceGraph {
+        rooms: vec![node(ROOM, &[])],
+    };
+    let inside = SpaceGraph {
+        rooms: vec![node(ROOM, &[]), node(SPACE, &[ROOM])],
+    };
+    let space = || Target::Space {
+        account: ACCT.to_owned(),
+        space: SPACE.to_owned(),
+    };
+    let room = || Target::Room {
+        account: ACCT.to_owned(),
+        room: ROOM.to_owned(),
+    };
+    let off = |target| edit(target, UPLOAD, EditOp::Set(json!(false)));
+    let on = |target| edit(target, UPLOAD, EditOp::Set(json!(true)));
+    let if_favourite = r#"{ "[favourite]": { "security.encryption.backup_upload": false } }"#;
+    let all_off = r#"{ "security.encryption.backup_upload": false }"#;
+    for (name, text, changes, certain) in [
+        ("default", "{}", vec![], true),
+        ("account", all_off, vec![], true),
+        ("condition", if_favourite, vec![], false),
+        ("space", "{}", vec![off(space())], false),
+        ("room", "{}", vec![on(room())], true),
+        ("both", "{}", vec![off(space()), on(room())], true),
+        ("all", if_favourite, vec![off(space()), on(room())], false),
+    ] {
+        let mut settings = load(&format!("certain-{name}"), text);
+        give(&mut settings, RoomsText::Missing);
+        if !changes.is_empty() {
+            let text = settings.edit_rooms(ACCT, &changes).expect("allowed");
+            give(&mut settings, RoomsText::Text(text));
+        }
+        let mut values = std::collections::BTreeSet::new();
+        for facts in [plain, favourite] {
+            for graph in [&apart, &inside, &SpaceGraph { rooms: Vec::new() }] {
+                let found = settings.in_rooms(ACCT, &[(ROOM, facts)], graph, UPLOAD);
+                let found = found[0].as_ref().expect("it resolves");
+                assert_eq!(found.certain, certain, "{name}");
+                values.insert(found.value == json!(true));
+            }
+        }
+        assert!(!certain || values.len() == 1, "{name}: {values:?}");
+    }
+
+    let mut settings = load("certain-lost", "{}");
+    give(&mut settings, RoomsText::Unread);
+    let found = settings.in_rooms(ACCT, &[(ROOM, plain)], &apart, UPLOAD);
+    assert!(found[0].as_ref().is_none_or(|found| !found.certain));
+}

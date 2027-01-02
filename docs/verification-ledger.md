@@ -95855,3 +95855,43 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what the section lists under *Not proved*.
 
 - **Notes**: nothing in the app calls these functions yet.
+
+### 2027-01-02, Keys that are on this device alone, when an account is removed, verified
+
+- **Component and properties**: ST-16 of `kyubi-core::storage::removal`,
+  and BK-8 and BK-10 of component 251, `kyubi-core::key_backup`.
+
+- **Kind**: a changed rule. ST-16 was older than keys that stay out of
+  the backup (D1421): with another device it asked nothing, though that
+  device gets older keys from the backup (B1813). `RemovalFacts` has
+  `only_here`, and any such key holds the removal back until the user
+  confirms. What of BK-8 was about such keys is a function of its own,
+  BK-10.
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, which changed the
+  specification and the bodies together; the proofs passed as they were.
+
+- **Second statements**: `lemma_st16_keys_are_not_lost_unasked`, which
+  says when a removal begins and not when it is refused; the second
+  clause of `stays_here`.
+
+- **Second check**: `kyubi-matrix`'s `tests/removal.rs`, over every
+  input of both, by the same author.
+
+- **Spec review**: audited by `claude-opus-5-6` as the verus-auditor
+  (D89), which did not write it. Two findings on the first version: a
+  state of recovery or of the backup that could not be read made
+  `only_here` false, the better case; and the property and the field's
+  comment disagreed on a device without recovery. Both are repaired by
+  BK-10, which goes by the backup alone. The repair was not audited
+  again.
+
+- **Exec bugs a failed proof exposed**: none. **Human help**: none.
+  **Unsupported features met**: none. **Trusted assumptions added**:
+  none. **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell reads the three facts when the
+  user confirms, and that the SDK's counts are right.

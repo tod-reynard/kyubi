@@ -73,12 +73,15 @@ fn rooms(path: &Path) -> Vec<OwnedRoomId> {
 
 /// A file as another client may write it, asking for `rounds`.
 fn asking_for(rounds: u32) -> String {
+    format!("{HEADER}\n{}\n{FOOTER}", body(rounds))
+}
+
+fn body(rounds: u32) -> String {
     let mut bytes = vec![1];
     bytes.extend([0; 32]);
     bytes.extend(rounds.to_be_bytes());
     bytes.extend([0; 64]);
-    let body = ruma::serde::Base64::<ruma::serde::base64::Standard>::new(bytes).encode();
-    format!("{HEADER}\n{body}\n-----END MEGOLM SESSION DATA-----")
+    ruma::serde::Base64::<ruma::serde::base64::Standard>::new(bytes).encode()
 }
 
 /// A saved file holds the keys of every room or of the one that was named,
@@ -168,10 +171,7 @@ fn a_file_is_looked_at_before_it_is_opened() {
     }
     let endless = folder.holding("endless", asking_for(u32::MAX));
     assert_eq!(look(&endless), Err(KeyFileError::TooMuch));
-    assert_eq!(
-        rounds(asking_for(MOST_ROUNDS).as_bytes()),
-        Some(MOST_ROUNDS)
-    );
+    assert_eq!(rounds(&asking_for(MOST_ROUNDS)), Some(MOST_ROUNDS));
     let most = folder.holding("most", asking_for(MOST_ROUNDS));
     assert_eq!(look(&most), Ok(()));
     let large = folder.holding("large", asking_for(1));
@@ -180,4 +180,37 @@ fn a_file_is_looked_at_before_it_is_opened() {
         .set_len(LARGEST_FILE + 1)
         .expect("sparse");
     assert_eq!(look(&large), Err(KeyFileError::TooMuch));
+}
+
+/// The SDK leaves out what stands on the first and last line, so a modest
+/// count there must not hide the one that it reads; and it breaks off where a
+/// file ends before the keys do.
+#[test]
+fn a_file_cannot_show_one_count_and_ask_for_another() {
+    let (few, endless) = (body(1_000), body(u32::MAX));
+    let folder = Folder::new();
+    for (name, text) in [
+        ("first", format!("{HEADER}{few}\n{endless}\n{FOOTER}")),
+        (
+            "last",
+            format!("{HEADER}\n{FOOTER}{few}\n{endless}\n{FOOTER}"),
+        ),
+        (
+            "again",
+            format!("{HEADER}\n{HEADER}{few}\n{endless}\n{FOOTER}"),
+        ),
+    ] {
+        assert_eq!(rounds(&text), Some(u32::MAX), "{name}");
+        let path = folder.holding(name, text);
+        assert_eq!(look(&path), Err(KeyFileError::TooMuch), "{name}");
+    }
+    let one_line = format!("{HEADER}{few}{FOOTER}");
+    assert_eq!(rounds(&one_line), None, "the SDK finds nothing in it");
+
+    // 69 bytes are 92 letters.
+    for (letters, read) in [(88, None), (91, None), (92, Some(1_000))] {
+        let cut = few.get(..letters).expect("longer");
+        let text = format!("{HEADER}\n{cut}\n{FOOTER}");
+        assert_eq!(rounds(&text), read, "{letters}");
+    }
 }

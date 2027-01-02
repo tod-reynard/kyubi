@@ -736,10 +736,11 @@ everything kyubi holds for the account.
    `account_removal::SetUpRecoveryFirst` (`alt-r`) closes the dialog and
    sets recovery up in the account's verification panel; the removal is
    then run again. *Built, 2027-01-02 (D1421):* where recovery is set up
-   and some keys are not in the backup, the dialog says that instead and
-   offers to save the keys to a file first
-   (`account_removal::ExportKeysFirst`, `alt-e`). Kyubi waits up to five
-   seconds for an upload under way before it counts them.
+   and some keys are not in the backup, the dialog says that instead,
+   also where this is not the last device, and offers to save the keys
+   to a file first (`account_removal::ExportKeysFirst`, `alt-e`). Kyubi
+   waits up to five seconds for an upload under way before it counts
+   them.
 2. `client.logout()` (client/mod.rs L1928). It uses the account's
    authentication API: matrix-auth logout, or OAuth token revocation.
 3. **Close the account's panels.** In every open window, `kyubi-ui` runs
@@ -2822,18 +2823,34 @@ question itself:
    gives them in no order of rooms, and only as many as it is asked for.
 2. It asks for the setting of each room among them, every time. The
    account's actor answers, as it does for
-   [media](configuration.md#settings-in-matrix-account-data). Where
-   nobody answers, the answer is "unread".
+   [media](configuration.md#settings-in-matrix-account-data), 64 rooms
+   at a time. Where no answer comes for 10 seconds, those left count as
+   "unread".
 3. The core picks the keys that go, or has it read more
    ([BK-1 to BK-5](verification.md#251-which-room-keys-go-to-the-key-backup)).
-4. Where every key stays, it remembers that until a key is saved, the
-   state of the backup is reset or the settings change (BK-6). The SDK
-   asks after every sync, and reading thousands of keys that stay each
-   time would cost too much. A new key has them read once more: with the
-   encrypted SQLite store, 9 ms for 1,000 keys that stay, 86 ms for
-   10,000 and 254 ms for 30,000 (a release build on a cloud machine,
+4. Where the settings changed while it looked, it begins again, up to
+   three times.
+5. Where every key stays, it remembers that until a key is saved, the
+   state of the backup is reset or the settings change (BK-6), and for
+   10 minutes at most: nothing tells it that a room left a space. The
+   SDK asks after every sync, and reading thousands of keys that stay
+   each time would cost too much. A new key has them read once more:
+   with the encrypted SQLite store, 9 ms for 1,000 keys that stay, 86 ms
+   for 10,000 and 254 ms for 30,000 (a release build on a cloud machine,
    2027-01-02). A room whose settings could not be read is asked about
    again after every sync.
+
+A room's yes counts only where it is sure (`account/backup_rooms.rs`).
+Either the value holds whatever the room is and is in: no condition sets
+the key, and no space unless the room or a policy does (`certain` in
+`kyubi-settings`). Or everything it depends on is known: the client has
+listed every room since it started, the store gave all it was asked for,
+and the state of the room and of every joined space has come. Of a room
+that was joined a moment ago the SDK knows the membership before a sync
+brings the state; the account's own member event, which comes with the
+rest, tells the two apart. A room that the client doesn't know, whose
+keys were shared before the account joined, is not known either. A no
+counts always.
 
 What follows from that:
 
@@ -2851,14 +2868,15 @@ What follows from that:
 - **A reset of the identity** makes a new backup, and the same rule
   fills it.
 - **Key loss.** Before an account is removed, Kyubi checks whether the
-  recovery key brings everything back. It doesn't where a key is on this
-  device only, whether it stays by the user's wish or has not gone yet
-  (BK-8).
+  recovery key brings everything back. It doesn't where a key is missing
+  from the backup, whether it stays by the user's wish or has not gone
+  yet, or where that can't be read (BK-10).
 
 Room info has a line on where the room's keys go from this device
 (BK-7): to the key backup, to none, or to none until the settings can be
-read. Where they stay, it says whether this device knows of earlier ones
-in the backup, and that there may be others: from the user's other
+read. It asks again when the settings or the backup change, and every
+minute. Where they stay, it says whether this device knows of earlier
+ones in the backup, and that there may be others: from the user's other
 clients, or from before the backup was set up anew. It never says that
 the keys are nowhere else.
 
@@ -2881,9 +2899,11 @@ info saves those of its room (`account/key_export.rs`).
 - **Reading.** A file is somebody's input. Before matrix-sdk reads it,
   Kyubi refuses one of more than 256 MiB, and one that asks for more
   than 10 million rounds: matrix-sdk takes the count from the file, and
-  nothing can stop the work once it runs. Keys the account has already
-  are not replaced by worse ones. Keys that are new go to the backup if
-  their room's setting says so.
+  nothing can stop the work once it runs. Kyubi takes it from the same
+  letters, without what stands on the lines that begin like the first or
+  the last one, which matrix-sdk leaves out. Keys the account has
+  already are not replaced by worse ones. Keys that are new go to the
+  backup if their room's setting says so.
 - **Whose keys they are** the file doesn't say, so Kyubi can't refuse
   one of another own account. The form says to take only a file of this
   account. Kyubi itself never moves keys between accounts (D46).

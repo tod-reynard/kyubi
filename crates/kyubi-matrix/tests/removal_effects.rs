@@ -206,6 +206,7 @@ fn facts(kind: RemovalKind, keep_settings: bool) -> RemovalFacts {
         kind,
         last_device: Some(false),
         recovery_set_up: Some(true),
+        only_here: false,
         key_loss_confirmed: false,
         keep_settings,
     }

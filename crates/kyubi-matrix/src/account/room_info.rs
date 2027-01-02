@@ -18,6 +18,7 @@
 
 use std::collections::HashMap;
 use std::pin::pin;
+use std::time::Duration;
 
 use futures_util::StreamExt as _;
 use kyubi_core::key_backup::Told;
@@ -256,6 +257,9 @@ impl RoomInfos {
                         },
                         Some(_) = backups.next() => true,
                         () = changed(settings.as_mut()) => true,
+                        // Nothing tells when a room leaves a space, whose
+                        // setting it had.
+                        () = tokio::time::sleep(ASK_AGAIN) => true,
                     };
                 }
             }
@@ -271,6 +275,9 @@ impl RoomInfos {
         self.tasks.shutdown().await;
     }
 }
+
+/// How often an open view asks again where a room's keys go.
+const ASK_AGAIN: Duration = Duration::from_secs(60);
 
 /// Ends once what `settings` counts has changed, and never without them.
 async fn changed(settings: Option<&mut watch::Receiver<u64>>) {

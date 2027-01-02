@@ -65,15 +65,15 @@ found is answered under I or V, which would have come before it.
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 95: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B388, B403, B404, B409, B430, B476, B477, B478, B502, B505, B512, B713, B724, B727, B740, B747, B951, B1011, B1017, B1068, B1091, B1092, B1156, B1270, B1271, B1273, B1274, B1275, B1276, B1278, B1279, B1305, B1306, B1308, B1309, B1310, B1311, B1450, B1451, B1600, B1601, B1602, B1606, B1660, B1661, B1662, B1751, B1752, B1753, B1763, B1766 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 50: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B694, B741, B744, B954, B1066, B1112, B1117, B1151, B1185, B1260, B1261, B1262, B1263, B1264, B1267, B1268, B1290, B1294, B1295, B1317, B1337, B1339, B1340, B1498, B1634, B1635, B1850, B1851, B1853, B1854, B1860, B1862 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 17: B1, B91, B251, B457, B759, B1000, B1113, B1118, B1231, B1232, B1235, B1236, B1237, B1280, B1291, B1292, B1490 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 58: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B623, B692, B712, B714, B729, B745, B863, B901, B903, B927, B952, B1023, B1026, B1072, B1131, B1133, B1153, B1157, B1244, B1245, B1249, B1265, B1266, B1319, B1320, B1322, B1323, B1342, B1474, B1700, B1720, B1721, B1722, B1723, B1724, B1760, B1761, B1765, B1788, B1828 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
-| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 39: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B783, B923, B925, B928, B1012, B1080, B1217, B1230, B1233, B1234, B1281, B1296, B1313, B1472, B1491, B1492, B1493, B1494, B1495, B1496, B1497, B1663, B1664, B1665, B1842, B1861, B1863 | no |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 59: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B623, B692, B712, B714, B729, B745, B863, B901, B903, B927, B952, B1023, B1026, B1072, B1131, B1133, B1153, B1157, B1244, B1245, B1249, B1265, B1266, B1319, B1320, B1322, B1323, B1342, B1474, B1700, B1720, B1721, B1722, B1723, B1724, B1760, B1761, B1765, B1788, B1817, B1828 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 43: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B783, B923, B925, B928, B1012, B1080, B1217, B1230, B1233, B1234, B1281, B1296, B1313, B1472, B1491, B1492, B1493, B1494, B1495, B1496, B1497, B1663, B1664, B1665, B1810, B1811, B1815, B1816, B1842, B1861, B1863 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 11: B11, B725, B781, B784, B788, B1013, B1014, B1110, B1640, B1825, B1827 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 9: B810, B811, B812, B813, B814, B932, B966, B1300, B1702 | yes for the packages, but for an update under a running app, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 19: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B681, B682, B685, B865, B1015, B1314, B1336, B1452, B1454 | no; `TODO.md`, "Account timing under D11's budget" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 34: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1307, B1312, B1410, B1629, B1681, B1682, B1756, B1757, B1870, B1871 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 35: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1307, B1312, B1410, B1629, B1681, B1682, B1756, B1757, B1812, B1870, B1871 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 12: B16, B93, B126, B269, B350, B1051, B1540, B1541, B1542, B1543, B1544, B1581 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 6: B24, B25, B26, B551, B653, B1785 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
-| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 15: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411, B1658, B1683, B1701 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
+| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 16: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411, B1658, B1683, B1701, B1813 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 92: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B867, B900, B902, B904, B905, B921, B922, B926, B929, B953, B959, B1070, B1081, B1090, B1111, B1114, B1182, B1184, B1200, B1201, B1202, B1203, B1204, B1206, B1241, B1315, B1316, B1318, B1321, B1335, B1338, B1346, B1400, B1473, B1480, B1481, B1510, B1582, B1583, B1669, B1670, B1671, B1672, B1710, B1750, B1762, B1786, B1789, B1790, B1864, B1872 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 20: B58, B81, B211, B407, B474, B475, B532, B582, B787, B938, B955, B1130, B1150, B1154, B1155, B1324, B1471, B1680, B1775, B1826 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 8: B65, B533, B800, B1041, B1050, B1132, B1764, B1767 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
@@ -85,7 +85,7 @@ found is answered under I or V, which would have come before it.
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 5: B95, B171, B172, B689, B1554 | in part: `just land-test` makes up a refused deletion, a refused takeover, a refused push to master and a GitHub that gives no answer, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, a selection the keys move is the focused element or is spoken, and no dialog stands twice in a panel; and each announcement changes what the platform's adapter reads | 12: B178, B340, B341, B342, B343, B348, B680, B1160, B1163, B1183, B1611, B1844 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
-| H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 13: B1030, B1207, B1243, B1250, B1460, B1461, B1631, B1641, B1642, B1643, B1644, B1645, B1657 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
+| H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 14: B1030, B1207, B1243, B1250, B1460, B1461, B1631, B1641, B1642, B1643, B1644, B1645, B1657, B1814 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
 | J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 7: B98, B651, B743, B1180, B1186, B1552, B1843 | in part, since 2026-12-26: a view test that hands the workspace a room's setting which no watch asks for stops (`only_asked_for`), and since 2027-01-02 a test that each setting has a reader (`readers.rs` in `kyubi-settings`); the rest: `TODO.md`, "A lint for settings read in too broad a place" |
 | B. Two places of one thing | nothing run: the buttons, menu entries, palette rows and keys of two places that show the same kind of thing (a message in a room and in a thread) | each list is the other's, but for differences named with a reason | 1: B1840 | in part, since 2027-01-02: `kyubi-ui`'s `view_tests/thread_messages.rs` and `palette_tests.rs`, for messages in rooms and threads |
 | AA. Documented settings | nothing run: every row of configuration.md's tables, each of which says whether its setting is read yet | a setting the tables call read is in the registry with the default and bounds of its row, and the registry has none without a row | 1: B686 | no; most rows do not say it yet |
@@ -22309,6 +22309,144 @@ found is answered under I or V, which would have come before it.
   `walk_tests::finding_a_room_closes_the_list_it_was_asked_over`.
 - **Fixed by**: this entry's commit: finding a room closes the list
   first.
+
+### B1810. 2027-01-02, a room joined a moment ago is taken for one in no space
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-matrix`, `account::backup_rooms`, unverified shell.
+- **What goes wrong**: keys can come before the state of their room
+  does: with the history that somebody shares on an invitation, or in
+  the first sync. The room then seemed to be in no space, and its keys
+  would have gone to the backup by the account's setting, though a space
+  keeps them out. The same held for a room the client doesn't know at
+  all. Not seen: nothing asked this code yet.
+- **Since**: this branch.
+- **Would have caught it first**: syncs, joins and key saves in random
+  order through the real client ([R](#checks-the-entries-call-for)),
+  judged by: a key that goes up is of a room whose setting says so once
+  everything has arrived. It does not exist.
+- **Regression test**:
+  `a_room_goes_only_once_it_and_its_spaces_are_known` in `kyubi-matrix`.
+- **Fixed by**: this entry's commit.
+
+### B1811. 2027-01-02, a store that fails to give a room's spaces has its keys go up
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-matrix`, `account::backup_rooms`, unverified shell.
+- **What goes wrong**: what the client's store could not give (the
+  spaces of a room, or whether it is a direct chat) counted as none. So
+  one failed read was enough for an upload that a space or a condition
+  rules out.
+- **Since**: this branch.
+- **Would have caught it first**: the same sequences
+  ([R](#checks-the-entries-call-for)) with a store whose reads fail at
+  random, judged alike. It does not exist.
+- **Regression test**: `only_a_sure_yes_lets_a_room_go`, and
+  `a_certain_value_is_the_same_whatever_the_room_is_in` in
+  `kyubi-settings`. None makes the store fail.
+- **Fixed by**: this entry's commit.
+
+### B1812. 2027-01-02, a file of keys can hide how much work it asks for
+
+- **Found by**: the `shell-reviewer`, before the change landed (shown
+  with a file).
+- **Where**: `kyubi-matrix`, `account::key_export`, unverified shell.
+- **What goes wrong**: Kyubi read the number of rounds from the first
+  letters after the file's first words, and matrix-sdk from the first
+  line after them. A file with a small number on the first line and the
+  largest one on the second passed the check, and then kept a processor
+  busy for an hour or more. A file too short for its seal had matrix-sdk
+  panic.
+- **Since**: this branch.
+- **Would have caught it first**: a fuzzer
+  ([F](#checks-the-entries-call-for)) that gives one file to Kyubi's
+  check and to matrix-sdk's reader, judged by: both read the same
+  number, and neither panics. It does not exist.
+- **Regression test**:
+  `a_file_cannot_show_one_count_and_ask_for_another`.
+- **Fixed by**: this entry's commit.
+
+### B1813. 2027-01-02, no warning about keys on this device alone where there is another device
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-core`, `storage::removal` (ST-16), verified.
+- **What goes wrong**: removing an account asked before keys are lost
+  only where this was the last device or that could not be read. Another
+  device gets older keys from the backup, so the ones that stay out of
+  it are lost with this device all the same.
+- **Since**: D1421 on this branch; the rule is from 2026-12-13.
+- **Would have caught it first**: an audit of ST-16 against D1421 when
+  that was written ([A](#checks-the-entries-call-for)): the rule was
+  older than the keys that stay.
+- **Regression test**: `st16_keys_are_not_lost_unasked`, over every
+  input, and `keys_that_are_only_here_can_be_saved_first` in `kyubi-ui`.
+- **Fixed by**: this entry's commit.
+
+### B1814. 2027-01-02, one slow answer loses those for every other room
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-matrix`, `account::backup_rooms`, unverified shell.
+- **What goes wrong**: the answers for all rooms of a look came in one
+  piece, within ten seconds or not at all. An account with keys of very
+  many rooms on a slow disk would have uploaded nothing, at every sync
+  anew.
+- **Since**: this branch.
+- **Would have caught it first**: an account of the largest size there
+  is ([H](#checks-the-entries-call-for)), judged by: every key that goes
+  is in the backup after some minutes. It does not exist.
+- **Regression test**: `one_room_without_an_answer_holds_up_no_other`.
+- **Fixed by**: this entry's commit.
+
+### B1815. 2027-01-02, a room that left its space is still taken for one in it
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-matrix`, `account::backup_rooms` and
+  `account::room_info`, unverified shell.
+- **What goes wrong**: a look that found every key staying was relied on
+  until a key or a setting changed, and room info asked again only then.
+  A room's spaces, and its being a favourite or a direct chat, can
+  change without either. Keys that should go stayed, and room info said
+  the old thing.
+- **Since**: this branch.
+- **Would have caught it first**: random changes of rooms and spaces
+  ([R](#checks-the-entries-call-for)), judged by: what the running
+  client says of a room is what a new one says. It does not exist.
+- **Regression test**: `a_saved_look_is_good_for_a_time`; none for room
+  info's minute.
+- **Fixed by**: this entry's commit.
+
+### B1816. 2027-01-02, a setting read anew during an edit that is refused is not told
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-matrix`, `account::actor`, unverified shell.
+- **What goes wrong**: an edit reads the file of room settings first,
+  where another program may have changed it. Where the edit was then
+  refused, or came from the space rail, what depends on a setting was
+  not told, and the key backup went on with the older answer for as long
+  as nothing else changed.
+- **Since**: this branch.
+- **Would have caught it first**: edits in random order, some refused,
+  with the file changed from outside between them
+  ([R](#checks-the-entries-call-for)), judged by: after each, every
+  reader has what the file says. It does not exist.
+- **Regression test**: none: each of these places now tells, whatever
+  came of the edit.
+- **Fixed by**: this entry's commit.
+
+### B1817. 2027-01-02, a room turned off during a look still goes with it
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-matrix`, `account::backup_rooms`, unverified shell.
+- **What goes wrong**: the rooms of a look are asked about one after
+  another. One that was turned off after its answer went up with the
+  batch all the same.
+- **Since**: this branch.
+- **Would have caught it first**: every order of a look and a change of
+  the settings ([C](#checks-the-entries-call-for)), judged by: a batch
+  handed out after the change holds no key of that room. It does not
+  exist.
+- **Regression test**: `a_change_during_a_look_begins_it_again`.
+- **Fixed by**: this entry's commit.
 
 ### B1825. 2027-01-02, old messages without a key are tried again after every page
 

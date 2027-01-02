@@ -431,7 +431,7 @@ attempt, successful or not, is recorded in
 | 240 | The post-quantum upgrade of a session | `kyubi-core::pq_session` | PQ-1 to PQ-9 | Once two devices use an upgraded session, no message and no order of messages sends a key through another, only the user can allow it, and a key needs a permit that names the session and is checked again when it is used; a session is installed only for an answer with a right tag to the offer that waits; no offer gets two keys; the one that answered keeps the session until it is used or a newer one replaces it; of two offers at once one counts; starting over after a lost session asks first; a device with the secret of own devices insists on it ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
 | 241 | What is said of post-quantum protection | `kyubi-core::pq_claim` | PQ-10 to PQ-13 | A message is called protected exactly where this device sent it, every device that got its key got it through an upgraded session, none is dehydrated, and no backup that Kyubi knows or has to expect holds it; else the first reason is named ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
 | 248 | The rooms a space lists | `kyubi-core::space_list` | CH-1 to CH-7 | The browser of a space lists, each once, the rooms that a page of the homeserver's answer listed, those the space names and the account is in, and until the answer is whole those that were kept of the last one and that the space still names; a room the account is in is drawn from its own store, and another from the newest answer there is; the rooms stand in the space's order, and no page moves a row that is there; what the space names and nothing is known of is counted until the answer is whole; and what is kept is what the pages listed and, until then, what was kept before ([D1440](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
-| 251 | Which room keys go to the key backup | `kyubi-core::key_backup` | BK-1 to BK-9 | A room key is handed out for the backup only where the settings were read for it and say that it goes; however many stay, they hold up none that goes; a look for keys is saved only where nothing changed since one found none; room info never says that keys stay without saying whether some went before; the recovery key counts as enough only where every key is in the backup ([D1421](architecture.md#decision-records)); verified 2027-01-02 |
+| 251 | Which room keys go to the key backup | `kyubi-core::key_backup` | BK-1 to BK-10 | A room key is handed out for the backup only where the settings were read for it and say that it goes; however many stay, they hold up none that goes; a look for keys is saved only where nothing changed since one found none; room info never says that keys stay without saying whether some went before; a key counts as in the backup only where that was read ([D1421](architecture.md#decision-records)); verified 2027-01-02 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -18290,8 +18290,8 @@ pub enum RemovalKind { Remove, ForgetLocally }
 pub enum RemovalStep { SignOut, ClosePanels, StopActor, DeleteSecrets, DeleteData,
                        DeleteCache, DeleteSettings, DeleteEntry }
 pub struct RemovalFacts { pub kind: RemovalKind, pub last_device: Option<bool>,
-                          pub recovery_set_up: Option<bool>, pub key_loss_confirmed: bool,
-                          pub keep_settings: bool }
+                          pub recovery_set_up: Option<bool>, pub only_here: bool,
+                          pub key_loss_confirmed: bool, pub keep_settings: bool }
 pub enum RemovalRefusal { Busy, KeyLossUnconfirmed }
 pub struct RemovalTicket { /* private */ }      // acct(), step()
 pub enum RemovalNext { Do(RemovalTicket), Finished, Failed(RemovalStep), NotRunning }
@@ -18315,7 +18315,9 @@ value or by reference and act on its account alone. `last_device` and
 `recovery_set_up` are what `Recovery::is_last_device()` and the recovery
 state gave, `None` when the read failed. Since 2026-12-22 recovery
 counts as set up only where key backup runs too (bug B264): without it
-recovery brings back the identity and no room key.
+recovery brings back the identity and no room key. `only_here` is what
+`key_backup::stays_here` answers (BK-10): this device holds, or may
+hold, a room key that is missing from the backup it makes.
 
 - ST-1. ACL acceptance. `acl_acceptable` returns true exactly when a
   DACL is present, it is protected, and every entry is an allow entry
@@ -18407,14 +18409,18 @@ recovery brings back the identity and no room key.
   out. In particular a sign-out that failed deletes nothing, and the
   registry entry stays whenever an earlier step failed.
 - ST-16. Keys are not lost unasked. With no run in progress, `begin`
-  succeeds exactly when the removal is "Forget locally", or it was read
+  succeeds exactly when the removal is "Forget locally", or the user
+  confirmed the loss of keys, or `only_here` is false and it was read
   that this is not the account's last device, or that recovery is set
-  up, or the user confirmed the loss of keys; otherwise it answers
-  `KeyLossUnconfirmed`. A read that failed counts as the worse case.
-  (ST-13 to ST-15 speak of a whole run, and since 2026-12-22 three
-  lemmas do too, over any sequence of begins and reports; not proved
-  yet. `lemma_st13_a_whole_run_is_for_one_account`: every ticket of a
-  run is for the account it began for.
+  up; otherwise it answers `KeyLossUnconfirmed`. A read that failed
+  counts as the worse case. (`only_here` since 2027-01-02, D1421:
+  another device gets older keys from the backup, and these are not in
+  it. A device that makes no backup has no such key: its user's other
+  devices got what they have from the senders, as before.) (ST-13 to
+  ST-15 speak of a whole run, and since 2026-12-22 three lemmas do too,
+  over any sequence of begins and reports; not proved yet.
+  `lemma_st13_a_whole_run_is_for_one_account`: every ticket of a run is
+  for the account it began for.
   `lemma_st14_a_whole_run_hands_out_the_plan`: what was handed out is
   the plan's beginning, step for step, the whole plan once the run
   finished, and each ticket after the first answers the report that the
@@ -18717,20 +18723,20 @@ Where D633 and D634 did not speak, these readings were made on
   finished.
 
 **When the shell asks** (ST-13 to ST-17). `begin` is asked when the user
-confirms the dialog, with `last_device` and `recovery_set_up` read then,
-not when the dialog opened: if the account became its user's last device
-meanwhile, the answer is `KeyLossUnconfirmed` and the dialog shows the
-warning. `done` is asked once for each ticket, when its step returned.
-Walked by hand, and in `kyubi-matrix`'s `tests/removal.rs`: a step that
-fails ends the run with the registry entry in place, and since every
-step can be carried out again the user runs the removal again, or
-forgets the account locally when it was the sign-out that failed; a
-ticket handed back late, after its run ended, is `NotRunning`. A process
-that dies in the middle leaves an entry the next start reads as it finds
-it: with its secrets gone the account is `Locked` (AS-9) and can only be
-forgotten or signed in to again, and before that it starts and, after a
-sign-out, has its token rejected. Neither reads as "a removal was under
-way"
+confirms the dialog, with `last_device`, `recovery_set_up` and
+`only_here` read then, not when the dialog opened: if the account became
+its user's last device meanwhile, the answer is `KeyLossUnconfirmed` and
+the dialog shows the warning. `done` is asked once for each ticket, when
+its step returned. Walked by hand, and in `kyubi-matrix`'s
+`tests/removal.rs`: a step that fails ends the run with the registry
+entry in place, and since every step can be carried out again the user
+runs the removal again, or forgets the account locally when it was the
+sign-out that failed; a ticket handed back late, after its run ended, is
+`NotRunning`. A process that dies in the middle leaves an entry the next
+start reads as it finds it: with its secrets gone the account is
+`Locked` (AS-9) and can only be forgotten or signed in to again, and
+before that it starts and, after a sign-out, has its token rejected.
+Neither reads as "a removal was under way"
 ([Q193](open-questions.md#for-the-user)).
 
 Where the design did not speak, these readings were made on 2026-12-07
@@ -62479,13 +62485,19 @@ impl Quiet {
     pub fn quiet(&self) -> (quiet: bool);
 }
 pub fn told(encrypted: Option<bool>, backing_up: Option<bool>, answer: Answer, earlier: bool) -> (says: Told);
-pub fn brings_back(recovery: Option<bool>, backing_up: Option<bool>, some_here: Option<bool>) -> (brings: Option<bool>);
+pub fn brings_back(recovery: Option<bool>, backing_up: Option<bool>) -> (brings: Option<bool>);
+pub fn stays_here(backing_up: Option<bool>, some_here: Option<bool>) -> (stays: bool);
 ```
 
 **What the shell supplies**, assumed and not proved:
 
 - `answers` are for the keys the store read, in the order it read them,
   one for each, and each was asked for in this look and not remembered.
+  `Goes` is answered only where the value is sure: where nothing that is
+  not known of the room or its spaces could change it
+  ([how](accounts-and-crypto.md#rooms-left-out-of-the-backup)). A look
+  whose settings changed while it ran hands nothing out and begins
+  again.
 - The store gives the first `asked` of the keys that are not in the
   backup, or all of them if there are fewer, and in the same order each
   time within a look.
@@ -62496,6 +62508,8 @@ pub fn brings_back(recovery: Option<bool>, backing_up: Option<bool>, some_here: 
   `save_inbound_group_sessions`), a reset of the backup's state and a
   change of settings, files that open again included. `begin` is called
   before anything is read, and `ended` with what `batch` last answered.
+  A change that nothing tells of, as a room that leaves a space, is met
+  by not relying on a saved look for more than 10 minutes.
 - `backing_up` is false also where the second trust check (D1415)
   refuses the backup.
 - `earlier` is whether a key of the room that this device holds is
@@ -62534,10 +62548,12 @@ pub fn brings_back(recovery: Option<bool>, backing_up: Option<bool>, some_here: 
   whether some are known to be in the backup. Second statement: the
   clauses of `told`.
 - BK-8. The recovery key counts as enough only where recovery and the
-  backup are on and every key of this device is in the backup. It counts
-  as not enough as soon as one of the three is known to fail, whatever
-  is known of the others.
+  backup are on. It counts as not enough as soon as one of the two is
+  known to be off, whatever is known of the other.
 - BK-9. Totality. No function has a precondition or panics.
+- BK-10. A key counts as missing from the backup unless it was read that
+  all are in it, or that this device makes none. (Until 2027-01-02 a
+  part of BK-8, which could not say that a read had failed.)
 
 **Readings chosen.**
 
@@ -62548,7 +62564,7 @@ pub fn brings_back(recovery: Option<bool>, backing_up: Option<bool>, some_here: 
    has it.
 3. **A batch may be smaller than `limit`** where fewer go among those
    read. The SDK asks again until it gets none.
-4. **Keys that have not gone yet count as lost** for BK-8, like those
+4. **Keys that have not gone yet count as lost** for BK-10, like those
    that stay. The warning is about what the recovery key brings back,
    and not about why.
 5. **A count of changes that reaches its end** (2^64) means that no look
@@ -62557,6 +62573,9 @@ pub fn brings_back(recovery: Option<bool>, backing_up: Option<bool>, some_here: 
    can. That costs a read of every key that is not in the backup.
 7. **A room the account has left** goes by the same setting as before,
    the account's if it has none of its own.
+8. **A room that leaves the space that kept it out** is judged without
+   it from then on, and its keys go. So it is for every setting of a
+   space.
 
 **Not proved**: everything under *What the shell supplies*; that the SDK
 uploads only what the store hands out; anything about the account's
@@ -62884,7 +62903,7 @@ island lands.
 | An account's line (TQ-1 to TQ-10) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of an account's line"), by neither Verus role and by an agent that has not read `task_line`'s specification functions ([D77](architecture.md#decision-records)), from D1361 and the prose of section 229: random runs of stands, begins, leaves and pauses over lines of width 0 to 4, on a clock that moves on, against a reference that keeps a list of names for each rank and searches the time when a name may begin by asking for every millisecond; that no run has more under way than the width, that each `Wait` is the shortest that helps, and that after everybody left nothing holds a newcomer up but the pause and the half second; two commands of ten steps beside a fetch, whose order is written out; and both ends of the half second, of each limit of the pause and of the clock |
 | What a change names (EL-1 to EL-10) | `kyubi-ui` | Not built: owed by neither Verus role and by somebody who has not read `event_lines`'s specification functions ([D77](architecture.md#decision-records)), from D1406 to D1408 and the prose of the section: `coloured` and `opens` over every input, and `link_deed` over every pair of links with the order's number from 0 to 2 and over an unknown one before, each list built through a `match` with no wildcard, against tables written by hand |
 | Post-quantum sessions (PQ-1 to PQ-13) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("Post-quantum sessions, components 240 and 241"). By neither Verus role, from the [exchange](plans/post-quantum-sessions-protocol.md) and the prose of sections 240 and 241: two devices and a homeserver that drops, repeats, delays and reorders their messages, over random runs, against the sentences of the exchange, and `claim` over every list of up to three recipients |
-| Which room keys go to the key backup (BK-1 to BK-9) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("Rooms left out of the key backup"). By neither Verus role, from D1421 and the prose of section 251: a store with keys of several rooms and random answers, asked until it hands out nothing, against the keys of the rooms that go; and random orders of saved keys, changed settings and looks that overlap them, after which every key that should go has gone |
+| Which room keys go to the key backup (BK-1 to BK-10) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("Rooms left out of the key backup"). By neither Verus role, from D1421 and the prose of section 251: a store with keys of several rooms and random answers, asked until it hands out nothing, against the keys of the rooms that go; and random orders of saved keys, changed settings and looks that overlap them, after which every key that should go has gone |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

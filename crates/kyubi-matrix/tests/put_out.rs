@@ -132,6 +132,7 @@ fn settings_at(level: &'static str) -> RoomSettingsLookups {
                     value: json!(level),
                     own: false,
                     locked: false,
+                    certain: true,
                 };
                 let _answered = lookup.reply.send(vec![Some(level); lookup.rooms.len()]);
             } else if let Some(lookup) = request.into_lookup() {

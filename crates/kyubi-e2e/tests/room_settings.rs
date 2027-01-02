@@ -163,6 +163,7 @@ fn serve(settings: &mut Settings, request: RoomRequest) {
                         value: found.value,
                         own: found.own,
                         locked: found.locked,
+                        certain: found.certain,
                     })
                 });
             let _gone = lookup.reply.send(values.collect());
