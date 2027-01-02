@@ -1718,7 +1718,7 @@ async fn reads(rig: &mut Rig, room: &'static str, way: Way) -> Vec<Got> {
 }
 
 /// D350: "A typing notice is not sent, and a read receipt goes out private
-/// whatever `privacy.receipts.send` says". Each way to read or type is
+/// whatever `privacy.activity.read_receipts` says". Each way to read or type is
 /// driven in [`QUIET`], which `value` makes read-only or which nobody can
 /// tell of, and in [`OPEN`].
 async fn reads_in_silence(name: &str, value: Option<Value>) {

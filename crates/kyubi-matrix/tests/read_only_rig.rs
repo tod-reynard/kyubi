@@ -3,7 +3,7 @@
 
 //! What `read_only_requests` drives a started actor with: a homeserver that
 //! takes every request and keeps it, an account with rooms of every kind,
-//! and a settings route whose `composer.read_only` a test sets by room. It
+//! and a settings route whose `writing.composer.read_only` a test sets by room. It
 //! has no tests of its own. Every identifier is synthetic.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -602,7 +602,7 @@ impl Respond for Syncs {
     }
 }
 
-/// What `composer.read_only` resolves to: `None` where it cannot be read.
+/// What `writing.composer.read_only` resolves to: `None` where it cannot be read.
 #[derive(Clone, Debug)]
 pub(crate) struct ReadOnlyIs {
     /// Outside any room, and in each room not named here.
@@ -643,7 +643,7 @@ impl ReadOnlyIs {
     }
 }
 
-/// The settings route: `composer.read_only` as `says` has it, public read
+/// The settings route: `writing.composer.read_only` as `says` has it, public read
 /// receipts and typing notices, which a read-only room must hold back all
 /// the same, and no question before a send.
 fn settings(says: &Arc<Mutex<ReadOnlyIs>>) -> RoomSettingsLookups {
@@ -682,12 +682,12 @@ fn settings(says: &Arc<Mutex<ReadOnlyIs>>) -> RoomSettingsLookups {
             let read_only = says.at(room, lookup.as_space, lookup.facts.thread);
             let value = |key: &str| match key {
                 READ_ONLY => read_only.clone(),
-                "composer.confirm_send" => Some(json!("never")),
-                "composer.markdown"
-                | "privacy.typing.send"
-                | "navigator.share_space_order"
+                "writing.composer.confirm_send" => Some(json!("never")),
+                "writing.composer.markdown"
+                | "privacy.activity.typing_notices"
+                | "interface.navigator.share_space_order"
                 | attachments::STRIP => Some(json!(true)),
-                "privacy.receipts.send" => Some(json!("public")),
+                "privacy.activity.read_receipts" => Some(json!("public")),
                 attachments::ORIGINAL_QUALITY | KEEP_OUT => Some(json!(false)),
                 attachments::FILENAME_MODE => Some(json!("neutral")),
                 attachments::UNSTRIPPABLE => Some(json!("ask")),
@@ -842,7 +842,7 @@ impl Rig {
         self.spaces[&self.room(room)].clone()
     }
 
-    /// Sets what `composer.read_only` resolves to from now on.
+    /// Sets what `writing.composer.read_only` resolves to from now on.
     pub(crate) fn read_only(&self, is: ReadOnlyIs) {
         *self.says.lock().expect("lock") = is;
     }
