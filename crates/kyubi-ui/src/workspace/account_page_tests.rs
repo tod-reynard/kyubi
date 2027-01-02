@@ -101,7 +101,7 @@ fn deeds_sent(sent: &Sent) -> Vec<DeedCommand> {
 }
 
 /// The focused account manager in the snapshot.
-fn snap(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> ManagerSnap {
+pub(super) fn snap(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> ManagerSnap {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         match ws.panel_model(ws.layout.focused_panel(), cx) {
@@ -115,7 +115,7 @@ pub(super) fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) 
     cx.update(|_, cx| workspace.read(cx).status.as_deref().map(str::to_owned))
 }
 
-fn panel(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> u64 {
+pub(super) fn panel(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> u64 {
     cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw())
 }
 
@@ -194,7 +194,7 @@ fn managing(
 }
 
 /// Types `text` into the field the question or the form shows.
-fn type_in(field: Option<Entity<InputState>>, text: &str, cx: &mut VisualTestContext) {
+pub(super) fn type_in(field: Option<Entity<InputState>>, text: &str, cx: &mut VisualTestContext) {
     let field = field.expect("a field is shown");
     cx.update(|window, cx| {
         assert!(

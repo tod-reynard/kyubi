@@ -47,6 +47,7 @@ pub closed spec fn spec_note(account: AcctRef, run: Run) -> Note {
         at: run.at,
         done: run.seen,
         stands: true,
+        out: false,
     }
 }
 
@@ -164,6 +165,7 @@ fn made_of(account: AcctRef, list: &[Deletion]) -> (notes: Vec<Note>)
                 at: run.at,
                 done: run.seen,
                 stands: true,
+                out: false,
             },
         );
     }
@@ -683,7 +685,18 @@ pub closed spec fn spec_standing(
     at: u64,
     done: bool,
 ) -> Note {
-    Note { event, account, room, mention: false, loud: false, thread: None, at, done, stands: true }
+    Note {
+        event,
+        account,
+        room,
+        mention: false,
+        loud: false,
+        thread: None,
+        at,
+        done,
+        stands: true,
+        out: false,
+    }
 }
 
 /// IB-39 in values: the entries of the example of IB-36. The two of room 1 are

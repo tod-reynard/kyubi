@@ -80,6 +80,9 @@ pub struct MarkRead {
     /// turns with the account's other bulk work. `None` is for a room alone,
     /// which goes at once, as an automatic receipt does.
     pub stop: Option<Stop>,
+    /// Whether the rooms are read for this account only, whatever
+    /// `notifications.messages.read_together` says for the others (D1249).
+    pub alone: bool,
     /// Told of each room, in order.
     pub done: mpsc::UnboundedSender<Marked>,
 }
@@ -169,6 +172,13 @@ impl MarkReader {
         let mut chosen = Vec::with_capacity(command.rooms.len());
         for read in command.rooms {
             let receipts = self.choose(&read).await;
+            // Before the receipts, which say that the rooms are read.
+            if let (true, Some((room, receipts)), Some(ids)) = (command.alone, &receipts, &self.ids)
+            {
+                for Chosen { thread, event, .. } in receipts {
+                    ids.read_alone(room, thread, event);
+                }
+            }
             chosen.push((read.room, receipts));
         }
         let begins = match command.turn {

@@ -147,6 +147,7 @@ pub(super) fn focus_mark_name(mark: FocusMark) -> &'static str {
         FocusMark::Neutral => "neutral",
         FocusMark::Off => "off",
         FocusMark::Dim => "dim",
+        FocusMark::TabOnly => "tab-only",
     }
 }
 

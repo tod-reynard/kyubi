@@ -34,8 +34,12 @@
 // How many bytes of packets are held to find the next of the other stream.
 #define MOST_WAITING (32LL << 20)
 // How far the sound is ahead of the pictures, in microseconds, so that slow
-// pictures don't hold it up.
-#define SOUND_AHEAD 250000
+// pictures don't hold it up. Of very large pictures so few may wait that a
+// sound card which is behind for longer than this plays none of it.
+#define SOUND_AHEAD 500000
+// The same before the first picture after the start or a jump, which would be
+// seen later for it in a file that is still fetched.
+#define SOUND_AHEAD_AT_FIRST 250000
 
 struct ky_media {
     ky_read read;
@@ -64,6 +68,7 @@ struct ky_media {
     int64_t last;      // the last picture's
     int64_t from;      // nothing before it is given: where a seek went
     int errors;
+    int seen;          // whether a picture was given since the start or a jump
     // A file may have a second of pictures before their sound. Packets wait
     // here, so that both come out in the order of their moments.
     AVFifo *waiting[2];
@@ -372,6 +377,8 @@ static int32_t received(ky_media *m, int which, ky_item *item) {
         if (good) {
             item->at = at;
             m->errors = 0;
+            if (which == 0)
+                m->seen = 1;
             return which == 0 ? KY_PICTURE : KY_SOUND;
         }
     }
@@ -407,7 +414,7 @@ static int behind(const ky_media *m) {
     int which;
     if (!pictures || !sound)
         return pictures ? 0 : sound ? 1 : -1;
-    which = m->fed[1] <= av_sat_add64(m->fed[0], SOUND_AHEAD);
+    which = m->fed[1] <= av_sat_add64(m->fed[0], m->seen ? SOUND_AHEAD : SOUND_AHEAD_AT_FIRST);
     // Its next packet is too far off, or the file's moments are wrong.
     if (m->waiting_bytes > MOST_WAITING && !av_fifo_can_read(m->waiting[which]))
         which = !which;
@@ -519,6 +526,7 @@ int32_t ky_seek(ky_media *m, int64_t at) {
     // A millisecond early, for a moment that was rounded.
     m->from = av_sat_sub64(at, 1000);
     m->last = INT64_MIN;
+    m->seen = 0;
     forget(m);
     m->fed[0] = m->fed[1] = INT64_MIN;
     m->drained[0] = m->drained[1] = 0;

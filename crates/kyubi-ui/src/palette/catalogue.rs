@@ -118,6 +118,7 @@ const WAS_PUT_OUT: &str = "Timeline || ThreadPanel || Notifications";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
 const IN_DEVICES: &str = "AccountManager && devices";
+const IN_EXITS: &str = "VpnExits";
 const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
 /// The inbox's tab of those who ask to join (D742).
@@ -471,6 +472,18 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         INBOX,
         IN_INBOX,
+        "notifications::MarkReadAlone",
+        "Mark the selected room read for its account only",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::OpenAs",
+        "Open the selected message in another account",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
         "notifications::MarkAllRead",
         "Mark every room the inbox shows read",
     ),
@@ -497,6 +510,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_INBOX,
         "notifications::LookFurther",
         "Look for older unread messages of the selected room",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::CheckRooms",
+        "Look further back in the rooms not checked yet",
     ),
     one(
         INBOX,
@@ -1881,7 +1900,13 @@ pub(crate) const ROWS: &[Row] = &[
         ROOM,
         IN_MANAGE,
         "manage::TakeOff",
-        "Keep the selected server out, or take the entry off",
+        "Keep the selected server out, or take the entry or the picture off",
+    ),
+    one(
+        ROOM,
+        IN_MANAGE,
+        "manage::SetPicture",
+        "Choose a picture for this room",
     ),
     one(
         ROOM,
@@ -2249,6 +2274,14 @@ pub(crate) const ROWS: &[Row] = &[
     // One account, from anywhere.
     each(ACCOUNTS, ANYWHERE, "account::TorCircuit", circuits),
     each(ACCOUNTS, ANYWHERE, "account::NewTorCircuit", new_circuits),
+    each(ACCOUNTS, ANYWHERE, "account::NewExit", new_exits),
+    found_by(
+        ACCOUNTS,
+        ANYWHERE,
+        "vpn_exits::Open",
+        "VPN exits: lists of Mullvad, IVPN and your own",
+        "proxy socks fetch country location",
+    ),
     each(ACCOUNTS, ANYWHERE, "account::Pause", pauses),
     each(ACCOUNTS, ANYWHERE, "account::Resume", resumes),
     each(ACCOUNTS, ANYWHERE, "account::Connection", connections),
@@ -2281,6 +2314,43 @@ pub(crate) const ROWS: &[Row] = &[
         "account::Deactivate",
         "Deactivate the selected account on its homeserver, for good",
         "delete close",
+    ),
+    // The lists of VPN exits.
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::FetchMullvad",
+        "Get Mullvad's list of exits through the VPN",
+    ),
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::FetchIvpn",
+        "Get IVPN's list of exits through the VPN",
+    ),
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::LoadFile",
+        "Load your own list of exits from a file",
+    ),
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::ForgetMullvad",
+        "Forget Mullvad's list of exits",
+    ),
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::ForgetIvpn",
+        "Forget IVPN's list of exits",
+    ),
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::ForgetOwn",
+        "Forget your own list of exits",
     ),
     // The devices of an account.
     found_by(
@@ -3013,6 +3083,8 @@ fn set_level(offer: &Offer) -> Vec<Filled> {
     if !offer.mutable {
         return Vec::new();
     }
+    // Whether another app set a level for the room is the account's to say, so
+    // only the dialog offers to follow it.
     [
         (LevelArg::Default, "Notify in this room: the default"),
         (LevelArg::All, "Notify in this room: all messages"),
@@ -3088,9 +3160,10 @@ fn split_from_inbox(_: &Offer) -> Vec<Filled> {
 fn inbox_tabs(_: &Offer) -> Vec<Filled> {
     use crate::notify::actions::{SetTab, TabArg};
     [
-        (TabArg::Notifications, "Show the inbox's notifications"),
+        (TabArg::Messages, "Show the unread messages in the inbox"),
         (TabArg::Invites, "Show the invitations in the inbox"),
         (TabArg::Requests, "Show who asks to join, in the inbox"),
+        (TabArg::Removals, "Show removals and deletions in the inbox"),
     ]
     .into_iter()
     .map(|(tab, title)| filled(SetTab { tab }, title))
@@ -3372,6 +3445,19 @@ fn new_circuits(offer: &Offer) -> Vec<Filled> {
         .map(|(account, name)| {
             let account = Some(*account);
             naming(NewTorCircuit { account }, "New Tor circuit for", name)
+        })
+        .collect()
+}
+
+/// For each account that has a VPN exit, by its name.
+fn new_exits(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::NewExit;
+    let accounts = offer.accounts.iter();
+    accounts
+        .filter(|(account, _)| offer.with_exit.contains(account))
+        .map(|(account, name)| {
+            let account = Some(*account);
+            naming(NewExit { account }, "New VPN exit for", name)
         })
         .collect()
 }

@@ -583,6 +583,7 @@ impl Workspace {
                     answers: false,
                     dry: false,
                     delete: None,
+                    joined: None,
                     typed: None,
                 };
                 this.act_on_people(wanted, window, cx);

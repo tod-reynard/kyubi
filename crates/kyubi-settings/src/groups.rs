@@ -107,6 +107,9 @@ pub enum FocusMark {
     /// No border. Every other panel is dimmed, and all of them while the
     /// navigator or another dock has the focus.
     Dim,
+    /// No border. The bar over every other panel is paler, and nothing else
+    /// of them is (D1223).
+    TabOnly,
     /// No border, and nothing is dimmed.
     Off,
 }
@@ -653,6 +656,88 @@ impl Default for AppearanceFonts {
     }
 }
 
+/// The line round a panel or a card (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Edges {
+    /// No line.
+    None,
+    /// A faint one.
+    #[default]
+    Hairline,
+    /// As strong a one as a button has.
+    Solid,
+}
+
+/// How the navigator stands in the window (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum NavigatorStyle {
+    /// As every other panel.
+    #[default]
+    Panel,
+    /// On the window itself, without an edge or a colour of its own.
+    Embedded,
+    /// On a card of its own, where the other panels have no gaps either.
+    Floating,
+}
+
+/// How what is chosen in a list is marked (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SelectionStyle {
+    /// By the colour behind it.
+    #[default]
+    Fill,
+    /// By a short bar in the accent colour at its start as well.
+    Bar,
+    /// By the colour behind it, with round ends.
+    Pill,
+    /// By the colour behind it and a line in the accent colour round it.
+    Outline,
+}
+
+/// The look of tabs (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum TabStyle {
+    /// Kyubi's: a line in the room's colour over the one shown.
+    #[default]
+    Kyubi,
+    /// As in Windows 11: the one shown grows out of the panel under it.
+    Fluent,
+    /// As in macOS: the one shown is a raised pill, and all fill the bar.
+    Macos,
+    /// As in GNOME: the one shown has a quiet ground, and all fill the bar.
+    Adwaita,
+    /// As in KDE: a line over the one shown, and a frame round it.
+    Breeze,
+}
+
+/// The side of a tab that its button to close it is on (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum TabCloseSide {
+    /// The side the look of the tabs has it on.
+    #[default]
+    Auto,
+    /// The left.
+    Left,
+    /// The right.
+    Right,
+}
+
+/// How a panel that is dimmed is drawn (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DimStyle {
+    /// It fades into its own ground.
+    #[default]
+    Fade,
+    /// It lies in a shade of black.
+    Shade,
+}
+
 /// The corners, spacing, lines and shadows of everything Kyubi draws. What
 /// you don't set comes from the theme (D886, D1008).
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
@@ -731,6 +816,74 @@ pub struct AppearanceShape {
     /// stood out, and fields one as if they were sunk in.
     #[setting(max_scope = "profile", keywords = ["theme", "bevel", "3d", "retro", "classic", "sunken"])]
     pub raised: bool,
+
+    /// # Edges of panels
+    /// The line round a panel where there are gaps between panels. The frame
+    /// that marks the focused one is there all the same. In high contrast a
+    /// theme can't leave the line out, and you can.
+    #[setting(max_scope = "profile", keywords = ["theme", "border", "outline", "line", "panel", "card", "stroke"])]
+    pub panel_borders: Edges,
+
+    /// # Edges of message cards
+    /// The line round a message that lies on a card.
+    #[setting(max_scope = "profile", keywords = ["theme", "border", "outline", "line", "cards", "stroke", "timeline"])]
+    pub card_borders: Edges,
+
+    /// # Space in message cards
+    /// The room between the edge of a message's card and what is in it, from
+    /// 4 to 24.
+    #[setting(max_scope = "profile", keywords = ["theme", "padding", "space", "cards", "density", "timeline"])]
+    pub card_padding: Within<4, 24, 10>,
+
+    /// # Navigator
+    /// Whether the navigator is a panel like the others, lies on the window
+    /// itself, or floats on a card of its own.
+    #[setting(max_scope = "profile", keywords = ["theme", "sidebar", "rooms", "border", "floating", "glass", "borderless"])]
+    pub navigator_style: NavigatorStyle,
+
+    /// # Mark of the chosen row
+    /// How the chosen room, setting or other row of a list is marked.
+    #[setting(max_scope = "profile", keywords = ["theme", "selection", "selected", "active", "highlight", "indicator", "pill", "rooms"])]
+    pub selection_style: SelectionStyle,
+
+    /// # Second outline of the focus
+    /// Whether the field with the keys has a second outline inside the
+    /// first, in the colour of its ground, so that one of the two stands out
+    /// on anything.
+    #[setting(max_scope = "profile", keywords = ["theme", "border", "outline", "focus", "ring", "double", "field"])]
+    pub focus_line_double: bool,
+
+    /// # Line under the window bar
+    /// Whether a line divides the window bar from what is under it.
+    #[setting(max_scope = "profile", keywords = ["theme", "title bar", "border", "line", "divider", "separator"])]
+    pub window_bar_line: bool,
+
+    /// # Look of tabs
+    /// Whether tabs look as Kyubi has them, or as those of a system do.
+    #[setting(max_scope = "profile", keywords = ["theme", "tabs", "windows", "macos", "gnome", "kde"])]
+    pub tab_style: TabStyle,
+
+    /// # Side of a tab's close button
+    /// `auto` is the left for tabs as in macOS, and the right for others.
+    #[setting(max_scope = "profile", keywords = ["theme", "tabs", "close", "left", "right", "button"])]
+    pub tab_close_side: TabCloseSide,
+
+    /// # How dimmed panels look
+    /// Whether the panels that `interface.panels.focus_mark` dims fade or lie in a
+    /// shade.
+    #[setting(max_scope = "profile", keywords = ["theme", "dim", "focus", "fade", "shade", "smoke", "scrim"])]
+    pub dim_style: DimStyle,
+
+    /// # Strength of dimming
+    /// How much dimmed panels fade or are shaded, in percent, from 0 to 80.
+    #[setting(max_scope = "profile", keywords = ["theme", "dim", "focus", "fade", "shade", "smoke", "scrim", "opacity"])]
+    pub dim_strength: Within<0, 80, 35>,
+
+    /// # Shade behind dialogs
+    /// How much black lies over the window while a dialog is open, in
+    /// percent, from 0 for none to 80.
+    #[setting(max_scope = "profile", keywords = ["theme", "dialog", "modal", "backdrop", "shade", "smoke", "scrim", "dim"])]
+    pub dialog_shade: Within<0, 80, 0>,
 }
 
 impl Default for AppearanceShape {
@@ -748,6 +901,18 @@ impl Default for AppearanceShape {
             shadows: Within::default(),
             panel_shadows: Within::default(),
             raised: false,
+            panel_borders: Edges::default(),
+            card_borders: Edges::default(),
+            card_padding: Within::default(),
+            navigator_style: NavigatorStyle::default(),
+            selection_style: SelectionStyle::default(),
+            focus_line_double: false,
+            window_bar_line: true,
+            tab_style: TabStyle::default(),
+            tab_close_side: TabCloseSide::default(),
+            dim_style: DimStyle::default(),
+            dim_strength: Within::default(),
+            dialog_shade: Within::default(),
         }
     }
 }
@@ -876,6 +1041,62 @@ pub enum PictureFit {
     Tile,
 }
 
+/// Whose look the window's own buttons have (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ControlsStyle {
+    /// Kyubi's own, in the theme's colours.
+    #[default]
+    Theme,
+    /// That of your system.
+    System,
+    /// As in Windows 11.
+    Fluent,
+    /// The three lights of macOS.
+    Macos,
+    /// As in GNOME.
+    Adwaita,
+    /// As in KDE.
+    Breeze,
+}
+
+/// Where the window's own buttons are (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ControlsPlacement {
+    /// Where your system has them.
+    #[default]
+    System,
+    /// All at the left.
+    Left,
+    /// All at the right.
+    Right,
+    /// Nowhere.
+    None,
+}
+
+/// Where the header of a room that is alone in the window is (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HeaderMerge {
+    /// Under the window bar.
+    #[default]
+    Separate,
+    /// In the window bar, where it has room.
+    Unified,
+}
+
+/// Who draws the top of the window (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WindowFrame {
+    /// Kyubi, with the window's buttons in its own bar.
+    #[default]
+    Integrated,
+    /// The system, in a title bar above Kyubi's.
+    System,
+}
+
 /// What the window is made of. What you don't set comes from the theme
 /// (D884, D1000 to D1002, D1008).
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
@@ -953,6 +1174,38 @@ pub struct AppearanceWindow {
     /// Whether the picture fills the window or is repeated.
     #[setting(max_scope = "profile", keywords = ["theme", "background", "image", "tile", "repeat", "pattern", "cover"])]
     pub picture_fit: PictureFit,
+
+    /// # Look of the window's buttons
+    /// Whether the buttons that minimize, maximize and close the window look
+    /// as the theme has them, as your system's do, or as another system's.
+    #[setting(max_scope = "profile", keywords = ["theme", "title bar", "close", "minimize", "maximize", "traffic lights", "caption", "controls"])]
+    pub controls_style: ControlsStyle,
+
+    /// # Place of the window's buttons
+    /// `system` is where your system has them, on Linux as your desktop's
+    /// settings say. With `none` the window has none, and keys, the menu of
+    /// Kyubi's mark and your system still close it.
+    #[setting(max_scope = "profile", keywords = ["theme", "title bar", "close", "minimize", "maximize", "left", "right", "hide", "controls"])]
+    pub controls_placement: ControlsPlacement,
+
+    /// # Header in the window bar
+    /// Whether the header of a room that is alone in the window stands in
+    /// the window bar, which saves a row.
+    #[setting(max_scope = "profile", keywords = ["theme", "title bar", "header", "unified", "toolbar", "compact", "merge"])]
+    pub header_merge: HeaderMerge,
+
+    /// # Kyubi's name
+    /// Whether the window bar says "Kyubi" beside its mark, where it has
+    /// room.
+    #[setting(max_scope = "profile", keywords = ["theme", "title bar", "name", "logo", "brand", "title"])]
+    pub show_app_name: bool,
+
+    /// # Title bar
+    /// Whether Kyubi draws the top of the window or your system puts a title
+    /// bar of its own there. On Windows and macOS a change counts for
+    /// windows that open later. Some Linux desktops offer none.
+    #[setting(max_scope = "profile", keywords = ["title bar", "decorations", "frame", "csd", "ssd", "native", "window manager"])]
+    pub frame: WindowFrame,
 }
 
 impl Default for AppearanceWindow {
@@ -969,6 +1222,11 @@ impl Default for AppearanceWindow {
             grain: Within::default(),
             picture: String::new(),
             picture_fit: PictureFit::default(),
+            controls_style: ControlsStyle::default(),
+            controls_placement: ControlsPlacement::default(),
+            header_merge: HeaderMerge::default(),
+            show_app_name: true,
+            frame: WindowFrame::default(),
         }
     }
 }
@@ -1009,6 +1267,49 @@ pub enum UnreadCounts {
     Dot,
     /// The colour of a count with a mention among it.
     Mention,
+}
+
+/// What reading in one account does in the profile's other accounts that have
+/// the same messages (D1249).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReadTogether {
+    /// Nothing: each account is read by itself.
+    Off,
+    /// They count as read there too, on this computer. No homeserver is told.
+    #[default]
+    Local,
+    /// Also, the other account's homeserver is told by a private read receipt,
+    /// some seconds later. It learns when you read, and two accounts on one
+    /// homeserver can be told to belong together by it. An account whose
+    /// `privacy.activity.read_receipts` sends no receipts sends none for this either.
+    Private,
+}
+
+/// Whose invitations to a room show a desktop notification (D1248).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum InviteNotices {
+    /// Everybody's.
+    All,
+    /// Those of people you have a direct chat with, in the account they
+    /// invite.
+    #[default]
+    Known,
+    /// Nobody's.
+    None,
+}
+
+/// What a direct chat's count of unread messages is drawn in (D1245).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DirectCounts {
+    /// The colour of a count with a mention among it, in every place that
+    /// counts the chat.
+    #[default]
+    Mention,
+    /// That of other rooms' counts (`appearance.colours.unread_counts`).
+    Same,
 }
 
 /// Which colours of the system's are used (D1221).
@@ -1061,6 +1362,13 @@ pub struct Appearance {
     /// have.
     #[setting(max_scope = "profile", keywords = ["badge", "counter", "number", "unread", "mention", "colour", "dot"])]
     pub unread_counts: UnreadCounts,
+
+    /// # Direct chats' unread counts
+    /// Whether the count of a direct chat always has the colour of a count
+    /// with a mention, or that of other rooms. It changes nothing about what
+    /// notifies you.
+    #[setting(max_scope = "profile", keywords = ["badge", "counter", "number", "unread", "mention", "colour", "direct", "dm", "private"])]
+    pub direct_counts: DirectCounts,
 }
 
 impl Default for Appearance {
@@ -1073,6 +1381,7 @@ impl Default for Appearance {
             system: SystemColours::default(),
             contrast: Contrast::default(),
             unread_counts: UnreadCounts::default(),
+            direct_counts: DirectCounts::default(),
         }
     }
 }
@@ -1188,7 +1497,7 @@ pub struct IdentityColours {
     #[setting(max_scope = "profile", keywords = ["avatar", "initials", "person", "room", "space", "account", "colour"])]
     pub avatars: bool,
     /// The dot on an account that has a room or another view open, in the
-    /// account rail.
+    /// account rail, where `interface.navigator.open_account_dot` shows it.
     #[setting(max_scope = "profile", keywords = ["account", "open", "panel", "dot", "colour"])]
     pub account_rail_open_panel: bool,
     /// The mark under the chosen account in the account rail.
@@ -1747,9 +2056,10 @@ pub struct AccountNames {
     /// The display name of this account's device on this computer. Every
     /// user who can see the account's keys can read it, and so can its
     /// homeserver. Empty, the default, is no name: Kyubi sends none of its
-    /// own. Not applied yet: Kyubi does not send this value, and a name
-    /// set in the account manager's rename dialog is not kept here.
-    #[setting(max_scope = "account", identifies = true, tags = ["privacy"], keywords = ["device", "session", "display name"])]
+    /// own. Not applied yet: Kyubi does not send this value, and so the
+    /// settings editor leaves it out. "Rename" in the account manager names
+    /// the device, and that name is not kept here.
+    #[setting(max_scope = "account", identifies = true, unlisted, tags = ["privacy"], keywords = ["device", "session", "display name"])]
     pub device: String,
 }
 
@@ -1939,6 +2249,11 @@ pub struct Navigator {
     /// them.
     #[setting(max_scope = "profile", keywords = ["accounts", "rail", "bottom", "top", "position"])]
     pub account_rail: AccountRail,
+    /// # Dot on open accounts
+    /// Mark the accounts in the account rail that have a room or another view
+    /// open.
+    #[setting(max_scope = "profile", keywords = ["account", "rail", "open", "tab", "panel", "dot", "indicator", "presence"])]
+    pub open_account_dot: bool,
     /// # Keep the order of spaces on the homeserver
     /// When you move a space in the space rail, save the order in your
     /// account, where Element and other clients read it too. Your homeserver
@@ -3403,8 +3718,9 @@ pub struct Attachments {
 
     /// # Show the review
     /// When the review panel appears before a file is sent. Not applied
-    /// yet: the panel appears for every file, whatever this says.
-    #[setting(max_scope = "room", safe = "variants", tags = ["privacy"], keywords = ["review", "confirm", "preview"])]
+    /// yet: the panel appears for every file, whatever this says, and so
+    /// the settings editor leaves it out.
+    #[setting(max_scope = "room", safe = "variants", unlisted, tags = ["privacy"], keywords = ["review", "confirm", "preview"])]
     pub review: AttachmentReview,
 
     /// # Forward encrypted files without copying
@@ -3446,15 +3762,13 @@ pub struct SentImages {
     /// # Largest image size
     /// The longest edge, in pixels, of an image Kyubi encodes again to
     /// remove its metadata; a larger image is scaled down to it. Original
-    /// quality keeps the image's size. Not applied yet: Kyubi does not encode
-    /// images again, whatever this says.
+    /// quality keeps the image's size.
     #[setting(max_scope = "room", tags = ["privacy"], keywords = ["resolution", "size", "pixels", "downscale"])]
     pub max_dimension: MaxDimension,
 
     /// # JPEG quality
     /// The quality, from 1 to 100, at which Kyubi writes an image it encodes
-    /// again as JPEG. Not applied yet: Kyubi does not encode images again,
-    /// whatever this says.
+    /// again as JPEG.
     #[setting(max_scope = "room", tags = ["privacy"], keywords = ["quality", "jpeg", "compression"])]
     pub jpeg_quality: JpegQuality,
 }
@@ -3705,6 +4019,14 @@ pub struct Labs {
     /// either way.
     #[setting(max_scope = "account", keywords = ["experiment", "encryption", "state", "name", "topic", "msc4362"])]
     pub encrypted_state: bool,
+
+    /// # Menus as Windows draws them
+    /// Open a right-click menu in a small window of its own, with the
+    /// corners, the shadow and the blur that Windows 11 gives its own menus.
+    /// It looks at your theme and at your system's transparency. It does
+    /// nothing on an older Windows, on macOS or on Linux.
+    #[setting(max_scope = "profile", keywords = ["experiment", "windows", "native", "acrylic", "blur", "context menu", "right-click", "popup"])]
+    pub native_menus: bool,
 }
 
 /// Reading, with the keys of your other accounts in this profile, messages
@@ -3796,6 +4118,106 @@ pub struct Network {
     /// ever connect to their own endpoint and are unaffected.
     #[setting(max_scope = "account", safe = true, tags = ["network", "privacy"], keywords = ["vpn", "ipv6", "ipv4"])]
     pub ipv4_only: bool,
+}
+
+/// A country by its two letters, such as `SE`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct CountryCode(pub String);
+
+impl JsonSchema for CountryCode {
+    fn schema_name() -> Cow<'static, str> {
+        "CountryCode".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "pattern": "^[A-Za-z]{2}$" })
+    }
+}
+
+/// Whether a VPN provider may be asked for its list of exits.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExitListFetch {
+    /// Never. A list can still be loaded from a file.
+    Never,
+    /// When you press the button for it, and through the VPN only.
+    #[default]
+    WhenAsked,
+}
+
+/// When an account gets another VPN exit.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExitChange {
+    /// When you ask for it. The homeserver sees one address until then.
+    #[default]
+    ByHand,
+    /// Also each time the account's profile connects.
+    WhenConnecting,
+}
+
+/// Mullvad and IVPN run a proxy on each of their servers, which answers
+/// inside their VPN only. With the VPN on, each account can leave by another
+/// server, so that homeservers do not see one address for all of them. The
+/// VPN provider can still see that all the accounts are yours.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "network.vpn_exits")]
+pub struct VpnExits {
+    /// # Fetch lists of VPN exits
+    /// Whether Kyubi may ask Mullvad or IVPN for the list of their exits. It
+    /// does so only when you press the button for it, and only through the
+    /// VPN itself. With `never` the button does nothing, and a list can
+    /// still be loaded from a file.
+    #[setting(max_scope = "profile", merge = "tighten-only", safe = "variants", tags = ["network", "privacy"], keywords = ["vpn", "mullvad", "ivpn", "proxy", "list", "download", "socks"])]
+    pub fetch_lists: ExitListFetch,
+
+    /// # When an account gets another VPN exit
+    /// By hand, an account keeps its exit until you press "New exit". When
+    /// connecting, it also gets another one each time its profile connects.
+    /// An address that changes often stands out at the homeserver. An
+    /// account without a VPN exit never gets one by itself.
+    #[setting(max_scope = "account", safe = "variants", tags = ["network", "privacy"], keywords = ["vpn", "mullvad", "ivpn", "rotate", "change", "address", "new"])]
+    pub change: ExitChange,
+
+    /// # Countries of VPN exits
+    /// The countries an exit may stand in, by their two letters, such as
+    /// `SE`. Empty means any. This counts when an exit is picked; an exit
+    /// the account already has stays.
+    #[setting(max_scope = "account", identifies = false, tags = ["network", "privacy"], keywords = ["vpn", "mullvad", "ivpn", "country", "location", "only", "allow"])]
+    pub countries: Vec<CountryCode>,
+
+    /// # Countries without a VPN exit
+    /// The countries no exit may stand in, by their two letters. This counts
+    /// before the countries that are allowed.
+    #[setting(max_scope = "account", identifies = false, tags = ["network", "privacy"], keywords = ["vpn", "mullvad", "ivpn", "country", "location", "never", "exclude", "block"])]
+    pub avoid_countries: Vec<CountryCode>,
+
+    /// # Prefer a VPN exit in a country of its own
+    /// Pick an exit in a country where no other account has one, as long as
+    /// there is such a country.
+    #[setting(max_scope = "account", tags = ["network", "privacy"], keywords = ["vpn", "mullvad", "ivpn", "country", "different", "spread"])]
+    pub different_countries: bool,
+}
+
+impl Default for VpnExits {
+    fn default() -> Self {
+        Self {
+            fetch_lists: ExitListFetch::default(),
+            change: ExitChange::default(),
+            countries: Vec::new(),
+            avoid_countries: Vec::new(),
+            different_countries: true,
+        }
+    }
 }
 
 /// Who must use Tor, and how it connects.
@@ -4033,6 +4455,14 @@ pub struct Notifications {
     #[setting(max_scope = "account", keywords = ["level", "direct", "dm", "mentions", "all messages", "mute"])]
     pub direct_level: DirectLevel,
 
+    /// # Follow levels set in other apps
+    /// Where another Matrix app set how much a single room notifies, follow
+    /// that here too, until the room is given a level here. Without this,
+    /// such a room has the level it would have otherwise. Either way the
+    /// other app keeps what it set.
+    #[setting(max_scope = "room", keywords = ["level", "other apps", "clients", "push rules", "homeserver", "sync", "default"])]
+    pub follow_other_apps: bool,
+
     /// # What `@room` counts as
     /// What a message with `@room`, which addresses everyone in the room,
     /// counts as: a `mention`, or a `message` like any other, which notifies
@@ -4052,6 +4482,28 @@ pub struct Notifications {
     /// Kyubi in the last five minutes.
     #[setting(max_scope = "account", keywords = ["visible", "open", "focused", "reading", "active", "screen"])]
     pub when_on_screen: bool,
+
+    /// # Read in all accounts together
+    /// What reading a message in one account does in your other accounts that
+    /// have it too: nothing, count it as read there on this computer, or also
+    /// tell their homeservers with a private read receipt. That shows each
+    /// homeserver when you read.
+    #[setting(max_scope = "profile", keywords = ["read", "accounts", "together", "sync", "receipts", "same", "duplicate"])]
+    pub read_together: ReadTogether,
+
+    /// # Which invitations notify
+    /// Whose invitations to a room show a desktop notification: those of
+    /// `all` people, of `known` people, with whom the account has a direct
+    /// chat, or of `none`. Anybody can send you one, and chooses the names it
+    /// shows. The inbox lists every invitation either way.
+    #[setting(max_scope = "account", keywords = ["invite", "invitation", "spam", "strangers", "known"])]
+    pub invites: InviteNotices,
+
+    /// # Notify of requests to join
+    /// Notify when somebody asks to join a room and you may let them in. The
+    /// notification names nobody. The inbox lists every request either way.
+    #[setting(max_scope = "room", keywords = ["knock", "request", "ask to join", "moderation"])]
+    pub requests: bool,
 }
 
 impl Default for Notifications {
@@ -4060,9 +4512,13 @@ impl Default for Notifications {
             enabled: true,
             level: NotifyLevel::Mentions,
             direct_level: DirectLevel::All,
+            follow_other_apps: true,
             room_mentions: RoomMentions::Mention,
             from_own_accounts: false,
             when_on_screen: false,
+            read_together: ReadTogether::Local,
+            invites: InviteNotices::Known,
+            requests: true,
         }
     }
 }

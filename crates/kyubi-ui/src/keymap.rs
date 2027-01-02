@@ -1876,6 +1876,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("left", manage::PrevValue, LINES),
             all("enter", manage::Edit, LINES),
             bare("x", manage::TakeOff, LINES),
+            bare("p", manage::SetPicture::default(), LINES),
             bare("u", manage::Revert, LINES),
             bare("shift-u", manage::Discard, LINES),
             bare("r", manage::Refresh, LINES),
@@ -2112,7 +2113,31 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::{
             account_actions as account, account_connection_actions as connection,
             account_deed_actions as deed, account_devices_actions as devices,
+            vpn_exits_actions as exits,
         };
+        // The lists of VPN exits, which lie over the rest of the panel.
+        const EXITS: &str = "VpnExits";
+        rows.extend(
+            [ADDING, ADD_FIELD, ADD_PASSWORD, CONNECTING, CONNECT_FIELD]
+                .into_iter()
+                .flat_map(|at| {
+                    [
+                        all("alt-m", exits::PickMullvad, at),
+                        all("alt-i", exits::PickIvpn, at),
+                        all("alt-e", exits::PickOwn, at),
+                        all("alt-v", exits::Open, at),
+                    ]
+                }),
+        );
+        rows.extend([
+            bare("m", exits::FetchMullvad, EXITS),
+            bare("shift-m", exits::ForgetMullvad, EXITS),
+            bare("i", exits::FetchIvpn, EXITS),
+            bare("shift-i", exits::ForgetIvpn, EXITS),
+            bare("o", exits::LoadFile, EXITS),
+            bare("shift-o", exits::ForgetOwn, EXITS),
+            all("escape", exits::Close, EXITS),
+        ]);
         rows.extend([ADD_FIELD, ADD_PASSWORD].into_iter().flat_map(|field| {
             [
                 all("tab", add::NextField, field),
@@ -2158,6 +2183,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-f", manager::ForgetAccount, AM),
             bare("c", account::Connection::default(), AM),
             bare("t", account::NewTorCircuit::default(), AM),
+            bare("e", account::NewExit::default(), AM),
+            bare("v", exits::Open, AM),
             bare("i", account::ToggleCircuitAddresses, AM),
             bare("p", account::Pause::default(), AM),
             bare("shift-p", account::Resume::default(), AM),
@@ -2354,6 +2381,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 IN,
             ),
             bare("shift-r", inbox::MarkRead::default(), IN),
+            bare("m", inbox::MarkReadAlone::default(), IN),
+            bare("w", inbox::OpenAs::default(), IN),
             bare("shift-a", inbox::MarkAllRead, IN),
             bare("]", inbox::NextTab, IN),
             bare("[", inbox::PrevTab, IN),
@@ -2363,6 +2392,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("b", inbox::ToggleBans, IN),
             bare("e", inbox::ShowMore::default(), IN),
             bare("o", inbox::LookFurther::default(), IN),
+            bare("shift-o", inbox::CheckRooms, IN),
             bare("a", inbox::LetIn, REQUESTS),
             all("secondary-enter", inbox::LetIn, REQUESTS),
             bare("d", inbox::TurnDown, REQUESTS),

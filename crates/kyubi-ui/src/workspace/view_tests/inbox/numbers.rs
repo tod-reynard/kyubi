@@ -17,7 +17,7 @@ use super::super::super::inbox::Line;
 use super::*;
 
 /// How many worlds are tried, and how much happens in each.
-const WORLDS: u64 = 40;
+const WORLDS: u64 = 10;
 const EVENTS: u64 = 30;
 /// The rooms of an account, the first four of them in its space.
 const ROOMS: u64 = 6;
@@ -131,7 +131,9 @@ fn every_number_agrees_with_the_inbox(cx: &mut TestAppContext) {
     act(cx, OpenInbox);
     let mut seen = [0_u32; 3];
     let mut next = 1;
-    for seed in 0..WORLDS {
+    // Another run of this test (`ITERATIONS`) sees other worlds.
+    let first: u32 = cx.executor().rng().random();
+    for seed in (u64::from(first)..).take(usize::try_from(WORLDS).expect("small")) {
         let mut dice = Dice(seed);
         let mut world = World::default();
         for account in 0..2 {
@@ -296,7 +298,7 @@ fn every_number_agrees_with_the_inbox(cx: &mut TestAppContext) {
         assert!(latest.is_none_or(|at| at <= next));
     }
     assert!(
-        seen.iter().all(|n| *n > 20),
+        seen.iter().all(|n| *n > 3),
         "the worlds are too alike: {seen:?}"
     );
 }

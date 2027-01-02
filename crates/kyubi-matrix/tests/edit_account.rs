@@ -494,11 +494,7 @@ fn a_refused_restart_leaves_the_account_running() {
     run(async {
         let rig = Rig::new("refused").await;
         let refused = |why| Some(NoRestart::Refused(why));
-        let proxy = |url: &str| {
-            Some(NetworkPolicy::Proxy {
-                url: url.to_owned(),
-            })
-        };
+        let proxy = |url: &str| Some(NetworkPolicy::proxy(url.to_owned()));
         assert_eq!(
             rig.restart(None, false).err(),
             refused(RestartRefusal::NoTor)

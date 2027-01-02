@@ -5,7 +5,7 @@
 //!
 //! A bot may ban a user from hundreds of rooms that they never heard of. Such a
 //! ban asks for nothing: it stands in a list of its own, under one folded line
-//! at the end of the Notifications tab. The shell keeps two lists an account,
+//! at the end of the Removals tab. The shell keeps two lists an account,
 //! that of [`removal`](super::removal), whose entries count as mentions, and
 //! that of the quiet bans. The core decides:
 //!
@@ -22,6 +22,8 @@
     clippy::semicolon_if_nothing_returned,
     reason = "a `proof` block that ends a unit function or branch is an expression to clippy, and verusfmt puts the semicolon clippy asks for on a line of its own"
 )]
+#[cfg(verus_only)]
+use super::Filter;
 use super::removal::{Hand, Heard, Removal, has, others, put_out, step};
 #[cfg(verus_only)]
 use super::removal::{
@@ -32,7 +34,7 @@ use super::removal::{
 use super::sorting::{Key, sorted};
 #[cfg(verus_only)]
 use super::sorting::{spec_as_given, spec_ascending, spec_key_before};
-use super::{Filter, Tab, View};
+use super::{Tab, View};
 use crate::room_list::Membership;
 use vstd::prelude::*;
 // The inbox's own `View` hides the trait's name, by which `@` is read.
@@ -139,12 +141,11 @@ pub closed spec fn spec_all_bans(list: Seq<Removal>) -> bool {
     forall|i: int| 0 <= i < list.len() ==> (#[trigger] list[i]).how is Banned
 }
 
-/// IB-31. Whether the folded line covers a ban: it stands on the Notifications
-/// tab under `All` alone, and leaves out those of a muted account, and those
-/// the user has seen unless "Show read" is on.
+/// IB-31. Whether the folded line covers a ban: it stands on the Removals
+/// tab alone, whatever the filter of the Messages tab is, and leaves out those
+/// of a muted account, and those the user has seen unless "Show read" is on.
 pub closed spec fn spec_covers(ban: OtherBan, view: View) -> bool {
-    &&& view.tab is Notifications
-    &&& view.filter is All
+    &&& view.tab is Removals
     &&& !ban.muted
     &&& ban.seen ==> view.show_read
 }
@@ -413,21 +414,20 @@ pub fn hear(told: Vec<Removal>, quiet: Vec<Removal>, heard: Heard, freed: bool) 
 /// in the order they are listed in when it is open. Where it covers none there
 /// is no line.
 ///
-/// - IB-31: none but on the Notifications tab under `All`; there each ban that
-///   is not of a muted account and is not seen, or seen, too, with "Show read";
+/// - IB-31: none but on the Removals tab; there each ban that is not of a muted account and is not seen, or seen, too, with "Show read";
 ///   the latest first, and of one time in the order given; each once.
 /// - IB-13: the function has no precondition and never panics.
 pub fn bans_listed(bans: &[OtherBan], view: View) -> (places: Vec<usize>)
     ensures
         spec_bans_listed(bans@, view, places@),
         // IB-31, where there is no line at all.
-        !(view.tab is Notifications) || !(view.filter is All) ==> places@.len() == 0,
+        !(view.tab is Removals) ==> places@.len() == 0,
         // What is listed is to be, and what is to be is listed.
         forall|k: int|
             0 <= k < places@.len() ==> (#[trigger] places@[k]) < bans@.len()
                 && !bans@[places@[k] as int].muted && (view.show_read
                 || !bans@[places@[k] as int].seen),
-        view.tab is Notifications && view.filter is All ==> forall|p: int|
+        view.tab is Removals ==> forall|p: int|
             0 <= p < bans@.len() && !(#[trigger] bans@[p]).muted && (!bans@[p].seen
                 || view.show_read) ==> places@.contains(p as usize),
         // Newest first, and none twice.
@@ -441,7 +441,7 @@ pub fn bans_listed(bans: &[OtherBan], view: View) -> (places: Vec<usize>)
             },
 {
     let mut places: Vec<usize> = Vec::new();
-    if !matches!(view.tab, Tab::Notifications) || !matches!(view.filter, Filter::All) {
+    if !matches!(view.tab, Tab::Removals) {
         return places;
     }
     let mut keys: Vec<Key> = Vec::new();
@@ -449,8 +449,7 @@ pub fn bans_listed(bans: &[OtherBan], view: View) -> (places: Vec<usize>)
     while at < bans.len()
         invariant
             at <= bans@.len(),
-            view.tab is Notifications,
-            view.filter is All,
+            view.tab is Removals,
             spec_as_given(keys@),
             forall|k: int| 0 <= k < keys@.len() ==> spec_is_key(bans@, view, #[trigger] keys@[k]),
             forall|k: int| 0 <= k < keys@.len() ==> (#[trigger] keys@[k]).place < at,
@@ -1027,11 +1026,10 @@ pub proof fn lemma_ib31_in_values()
             ];
             let view = |tab: Tab, filter: Filter, show_read: bool| View { tab, filter, show_read };
             let covered = |view: View, places: Seq<usize>| spec_bans_listed(bans, view, places);
-            &&& covered(view(Tab::Notifications, Filter::All, false), seq![1usize, 0, 2, 5])
-            &&& covered(view(Tab::Notifications, Filter::All, true), seq![1usize, 3, 0, 2, 5])
-            &&& covered(view(Tab::Notifications, Filter::Mentions, true), Seq::empty())
-            &&& covered(view(Tab::Notifications, Filter::Direct, true), Seq::empty())
-            &&& covered(view(Tab::Notifications, Filter::Threads, true), Seq::empty())
+            &&& covered(view(Tab::Removals, Filter::All, false), seq![1usize, 0, 2, 5])
+            &&& covered(view(Tab::Removals, Filter::All, true), seq![1usize, 3, 0, 2, 5])
+            &&& covered(view(Tab::Removals, Filter::Mentions, false), seq![1usize, 0, 2, 5])
+            &&& covered(view(Tab::Messages, Filter::All, true), Seq::empty())
             &&& covered(view(Tab::Invites, Filter::All, true), Seq::empty())
             &&& covered(view(Tab::Requests, Filter::All, true), Seq::empty())
         }),

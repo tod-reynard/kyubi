@@ -18,6 +18,7 @@
 //! account, with nothing between them; a picture is cleaned and uploaded
 //! before.
 
+use kyubi_core::attachment::UploadDest;
 use kyubi_core::own_member::{Refusal, Step, Wanted, Which, carries, step};
 use matrix_sdk::Client;
 use matrix_sdk::ruma::api::client::profile::get_profile;
@@ -26,7 +27,7 @@ use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use serde_json::{Map, Value};
 
-use super::attachments::{self, PictureError};
+use super::attachments::{self, NotUploaded, PictureError};
 use super::moderation::{
     Failure, ROOM_CHANGE, Sent, Tries, membership, once, patiently, room_of, state, write_state_at,
 };
@@ -285,7 +286,22 @@ pub async fn change_own(
                 // the room would take one.
                 own.change(Wanted::This("mxc://"), true, &stop).await?;
                 let picture = attachments::own_picture(bytes, pictures).await?;
-                let address = attachments::upload_own(client, acct, picture).await?;
+                let mut tries = Tries::new(&stop, Vec::new());
+                let dest = UploadDest::ProfileAvatar;
+                let address = loop {
+                    let sent =
+                        attachments::upload_own(client, acct, dest, &picture, &mut tries).await;
+                    match sent {
+                        Ok(Sent::Got(address)) => break address,
+                        // Whether the room still takes one is looked at after
+                        // the pause, as before the upload.
+                        Ok(Sent::Paused) => {
+                            own.change(Wanted::This("mxc://"), true, &stop).await?;
+                        }
+                        Err(NotUploaded::Picture(why)) => return Err(why.into()),
+                        Err(NotUploaded::Failed(why)) => return Err(why.into()),
+                    }
+                };
                 own.change(Wanted::This(address.as_str()), false, &stop)
                     .await
             }

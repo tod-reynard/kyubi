@@ -261,6 +261,8 @@ MXID, a room ID or a homeserver name.
   session/windows.enc            per profile, the layout restored at start, the
                                  layouts saved under a name (D480) and the commands
                                  that had not ended (D682); sealed (D32)
+  exits.enc                      the lists of VPN exits, and which exits accounts
+                                 had before; sealed (D32, D1391)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
   kyubi.lock                     empty; the running kyubi holds its lock (D790)
   tor/state/                     arti state (guard selection)
@@ -284,10 +286,11 @@ serialized OAuth session may exceed Windows Credential Manager's
 only the key in the keyring.
 
 The files kyubi writes that name accounts, homeservers or contexts
-(`accounts.enc`, `session/windows.enc`) are sealed under the
-installation's state key in the keyring (D32). The files the user edits
-stay plain text, and kyubi writes no room ID into them (D146, D480); an
-account's settings file may still hold the room tables of before D146.
+(`accounts.enc`, `exits.enc`, `session/windows.enc`) are sealed under
+the installation's state key in the keyring (D32). The files the user
+edits stay plain text, and kyubi writes no room ID into them (D146,
+D480); an account's settings file may still hold the room tables of
+before D146.
 
 ## Glossary
 
@@ -10398,7 +10401,7 @@ gets a button that does the same.
   (`kyubi_core::status_bar::view_press`,
   [verification.md §109](verification.md#109-the-status-bar)).
 
-### D437. The inbox has tabs: notifications and invitations, and later requests to join (accepted; the choices listed as proposed are proposed; its third tab is there since D1080)
+### D437. The inbox has tabs: notifications and invitations, and later requests to join (accepted; the choices listed as proposed are proposed; its third tab is there since D1080, and D1247 names the first Messages and adds a fourth)
 
 The owner asked on 2026-12-23 for the inbox to be split into the tabs
 "Notifications", "Invites" and "Requests", as another client has them,
@@ -11799,9 +11802,9 @@ the next scope outside it, and "Mentions and keywords" outermost.
   should follow a room's level all the same).
 - **A rule another client set for one room counts** where kyubi has no
   level for that room (**proposed**): a room muted in another client
-  stays muted here, until it is given a level here. The homeserver's
-  defaults for all rooms do not count, since every account has them and
-  they say "all messages".
+  stays muted here, until it is given a level here, or the default is
+  chosen for it (D1444). The homeserver's defaults for all rooms do not
+  count, since every account has them and they say "all messages".
 - **Direct messages** have a default of their own (**proposed**,
   [Q790](open-questions.md#for-the-user)): `notifications.direct_level`,
   with the max scope `account`, is `all` by default and may be `same`,
@@ -12936,6 +12939,111 @@ as Tor Browser has one for a site.
   which kyubi cannot see.
 - **For one account.** No command does it for several at once (D11).
 - It is offered only for an account under a Tor policy (AE-2).
+
+### D1390. An account can have a VPN exit of its own (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-01 for the
+[plan of 2026-12-09](plans/per-account-vpn-proxies.md) to be built.
+Mullvad and IVPN run a SOCKS5 proxy on every server, reachable from
+inside their VPN alone. Through one tunnel each account can so leave by
+another server, and homeservers do not see one address for all of them.
+
+- **A proxy, not a fifth policy.** An account with an exit has the
+  policy `proxy`, with the exit's address as its URL. Everything that
+  holds for a proxy holds for it: no calls (D48), no fetches by the
+  operating system (EG-9), no start under `network.require_tor` (NP-4).
+  The registry's entry also keeps which list the exit came from and what
+  the list calls it, so that the page can name it and draw another.
+- **Nothing is chosen unasked.** No account gets an exit until the user
+  presses for one, in the form that adds an account or in the one that
+  changes its connection.
+- **The core draws** (component 234, VX-1 to VX-10). An exit is drawn at
+  random from those that the list says are up, that the account's
+  country settings allow and that no other account has, in any profile,
+  paused ones included. Where none is left, none is drawn and nothing
+  changes. Two accounts never share one.
+- **Two preferences** (proposed). An exit that another account had
+  before comes last, since a homeserver or a log that saw both could
+  join them by it. Then, with `network.vpn_exits.different_countries` on
+  (the default), a country in which no other account has its exit comes
+  before one that has.
+- **It stays.** An account keeps its exit until the user presses "New
+  exit", or changes the connection. With
+  `network.vpn_exits.change = "when-connecting"` it also gets another
+  each time its profile is activated, before any account of it connects,
+  whether the account connects then or rests; where there is no other,
+  it keeps the one it has. The default is `by-hand`: an address that
+  changes often stands out at the homeserver, and each change is another
+  chance to meet an address of one's own. No exit changes while the
+  account is connected, nor for each request.
+- **It fails closed.** The addresses are private ones, which lead
+  nowhere without the VPN. An exit that does not answer leaves its
+  account unconnected. Kyubi never goes to another exit, to the server
+  that the computer is connected to, or around the VPN by itself.
+- **Changing it** is a change of the connection (D541): the account
+  stops, the registry is written, and it starts again.
+- **What it does not do**, which the sheet of exits and the page say:
+  the VPN provider sees that all the accounts come from one customer,
+  and the server the computer is connected to can see which servers each
+  of them talks to, as it takes the SOCKS5 connection out of the tunnel.
+  Accounts that connect and sleep together still look alike in time.
+
+Not chosen: an exit for each request or room, which breaks long
+connections and shows a homeserver one account at many addresses at
+once; WireGuard inside kyubi; and a setting that lets accounts share an
+exit, since a proxy typed by hand does that already.
+
+### D1391. Lists of exits are fetched on a press, through the VPN alone (accepted; the choices listed as proposed are proposed)
+
+- **Three lists.** Mullvad's
+  (`https://api.mullvad.net/network/v1-beta1/socks-proxies`, which
+  Mullvad's own browser extension reads), IVPN's
+  (`https://api.ivpn.net/v5/servers/stats`, which IVPN's status page
+  names), and one that the user loads from a file. Each is replaced as a
+  whole.
+- **Only on a press** of the button that fetches it, beside the name of
+  the host that is asked. Nothing refreshes a list by itself.
+  `network.vpn_exits.fetch_lists = "never"` refuses the press too.
+- **Only through the VPN.** The request goes to the SOCKS5 proxy of the
+  server that the computer is connected to: `10.64.0.1:1080` for Mullvad
+  and `10.1.0.1:1080` for IVPN, which the core names (VX-2). It answers
+  inside that VPN alone, and the host's name is resolved behind it. So
+  the provider's web server sees one of its own exits, and nothing is
+  sent while the VPN is off. The request has no cookie and no account's
+  token, and its User-Agent is `Mozilla/5.0` and not the one homeservers
+  see (**proposed**), which would tell the provider that this customer
+  uses a Matrix client. The permit is the core's for a third party under
+  the policy `proxy` after the user's act (EG-3, EG-11), and so refused
+  under `network.require_tor`.
+- **What is taken from it.** The core keeps an entry only if its address
+  lies in the provider's own range and on port 1080 (VX-1): `10.124.0.0`
+  to `10.124.255.255` for Mullvad, and `10.1.0.0` to `10.1.255.255` but
+  for the gateway for IVPN. A list that was tampered with can so send no
+  account to a host outside the VPN. An answer of more than 4 MiB or
+  20,000 entries, whether usable or not, is refused, and one without a
+  usable entry changes nothing (VX-10). The same holds for a file.
+- **The user's own list** has one exit a line: an address with its port,
+  as `10.0.0.5:1080` or `socks5h://127.0.0.1:1080`, then a country code
+  and a name if wanted. It takes private and loopback addresses only,
+  with the shared range `100.64.0.0/10` that overlay networks use, for
+  VPNs of one's own and programs such as `wireproxy` or
+  `nym-socks5-client` on this computer. A public proxy does not stop
+  working with the VPN and would see the computer's address, so it is
+  refused here, and the sheet says which addresses are taken; one can
+  still be typed as an account's proxy, where the form warns.
+- **IPv4 addresses only** (proposed), for the proxies themselves. A
+  homeserver with IPv6 is reached all the same, from the exit.
+- **Sealed** (D32). The lists, and which exit an account had before, are
+  in `<data>/exits.enc` under the state key. Which VPN somebody uses is
+  nobody's business either. An account that is removed leaves its former
+  exits there without its `acct-id`, until the list they are of is
+  forgotten.
+
+The providers' terms, read on 2027-01-01, have no clause against it
+([Mullvad's](https://mullvad.net/en/help/terms-service), of 2026-01-20;
+[IVPN's](https://www.ivpn.net/en/tos/), of 2021-01-21). Kyubi was not
+tried inside either VPN
+([Q1580](open-questions.md#settled-by-a-test-or-prototype)).
 
 ### D543. The account's devices are listed on request, and can be renamed and signed out (accepted; the choices listed as proposed are proposed)
 
@@ -20953,7 +21061,7 @@ This amends D1145.
 2027-01-01, the same step. An account with unread messages of which none
 notifies looked like one without any. It now has the dot that an unread
 space has, at the top right of its picture, where the number would be.
-The dot of an open tab stays at the other corner. The account's label,
+What became of the dot of an open tab is in D1246. The account's label,
 its tooltip and the snapshot say "unread" too. Rooms that are muted,
 also for a while, give no dot.
 
@@ -21141,6 +21249,178 @@ Which file is written, and what, is the core's
 Reason: a zoom answers how well the screen can be read, which is the
 same in every profile. Changing only the application's would do nothing
 in a profile that has its own.
+
+### D1244. The inbox says how many unread messages are not loaded, and looks for them on request (accepted)
+
+2027-01-01, the second step of the
+[plan](plans/notifications-and-inbox.md). After a start an account
+counts messages that it has not loaded, and looks through the first 50
+rooms only (D434). The inbox said of the rest that there "may be older
+unread messages", and showed a heading with the room's latest message,
+which may be one that does not notify.
+
+- **The row under a room has a number**: "3 unread messages not loaded.
+  Look for them". It is what the account counts less what it has heard
+  (IB-42), and there is no row where that is nothing (IB-43). A heading
+  with no message under it shows none.
+- **One line ends the Messages tab**: "12 rooms were not checked further
+  back", with "Check them" (IB-44). Nothing waits there as far as the
+  account counts, but its count holds no replies in threads.
+- **"Check them" is a background task** (D420). It looks through one
+  room after another, those of one account in that account's order and
+  each once the last has answered. A pause holds it before the next
+  room, which is at most ten requests, and a cancel before the next
+  request. A room that fails is left out, and the task says so. Rooms of
+  an account that is started again meanwhile are not asked for (D682).
+- **What homeservers learn.** The request is the one that scrolling up
+  makes, to the account's own homeserver and for its own rooms. Kyubi
+  makes it here only once the user has asked. Where rooms of several
+  accounts are left, their requests keep the core's gaps (D11).
+
+### D1245. A direct chat's number looks like a mention's (accepted)
+
+2027-01-01, the owner's request: most messages in a direct chat are to
+the user as a mention is.
+
+- **The number of a direct chat has the mentions' colour** on its row,
+  its tab, its threads, in the switcher and in the inbox, and so does
+  every number that it is part of: the tab of direct chats, a space, a
+  folded group of tabs, the account and the inbox's own.
+- **`appearance.colours.direct_counts`** says `mention`, the default, or
+  `same`: as other rooms' (D1146).
+- **Only the look changes.** What notifies, the numbers, the count of
+  mentions, the inbox's filter for them and what a screen reader says
+  are as before. A direct chat with no number, since its level counts
+  mentions alone or it is muted, has a dot or nothing.
+- The core decides which number looks so (`levels::direct_marks`, NL-15)
+  and passes it on to the sums.
+
+### D1246. The mark of an open tab on the account rail is a choice, and off (accepted; its shape is proposed)
+
+2027-01-01, after the rail got its dot for unread messages (D1241). The
+owner doubted that the dot of an open tab is of use, and two dots on one
+picture are read as one thing. So it is drawn only with
+`interface.navigator.open_account_dot`. It is a small square then, on
+the left, where the unread dot is round and on the right (**proposed**).
+The account's name still tells a screen reader of its open tabs.
+
+### D1247. What others did to the user has a tab of its own in the inbox (accepted)
+
+2027-01-01, the third step of the
+[plan](plans/notifications-and-inbox.md). The first tab of the inbox
+listed messages, and between them that the account was removed from a
+room or banned (D438), the folded line of bans from rooms it was never
+in (D439), and the user's own messages that somebody else deleted
+(D1081).
+
+- **Four tabs: Messages, Invites, Requests, Removals.** The first was
+  called Notifications. Key bindings and scripts that name it
+  `notifications` go on working.
+- **Removals** has the three kinds of entries above, and no other tab
+  has them. Each is drawn, counted and read as it was. The tab has "Show
+  read" and no filters. Its number is a part of the button's, as the
+  other tabs' are, and the bans from unknown rooms are in neither.
+- **"Mark all read" is about the tab it is on.** On Removals it asks
+  nothing first: nothing is sent, and nobody but the user is told. On
+  Messages it no longer marks bans and deletions read, so its question
+  speaks of rooms alone.
+- **A room that one was put out of has no line under Messages** for it,
+  and "Mark read" on a room there leaves what is on Removals. Looking at
+  the room's bar still counts as seeing that one was put out.
+
+Reason: an entry of this kind asks for another thing than a message
+does. Somebody who clears their messages should not lose sight of a ban,
+and a burst of deletions should not push messages down.
+
+### D1248. Invitations notify, from people one knows, and requests to join can be turned off (accepted)
+
+2027-01-01, the fourth step of the
+[plan](plans/notifications-and-inbox.md). Requests to join brought a
+desktop notification that names nobody (D742), and no setting for it
+alone. Invitations brought none at all.
+
+- **`notifications.messages.invites`**: `all`, `known` or `none`, at
+  most for one account. `known` is the default: whoever the account is
+  in a direct chat with. Anybody can send an invitation, and a stranger
+  should not be able to light up the screen.
+- **`notifications.messages.requests`**: on by default, at most for one
+  room.
+- **Neither changes the inbox.** Each tab lists and counts what it did.
+- **The sender chooses the names.** So "You were invited to a room"
+  names nobody at the `generic` level. At `sender` and `full` it names
+  who invites, and the room where `notifications.show_room` is on. What
+  an invitation says beside that, such as its reason, is never shown.
+- **Mutes, the quiet hours and "Do not disturb" hold as for messages**,
+  and so does `notifications.from_own_accounts` for another account of
+  the profile.
+- **Several in a row make one.** An invitation within a minute of the
+  last one replaces its notification by "You were invited to several
+  rooms", and those after it post nothing (IN-3). An account has one
+  such notification at most.
+- **Using it opens the Invites tab**, where the user can answer.
+- **A new login brings none** until its whole room list has come: its
+  first syncs bring every invitation the account ever left unanswered, a
+  hundred rooms at a time. An account that knew rooms before tells of
+  those that came while Kyubi was closed.
+- Kyubi asks the homeserver nothing for any of this.
+
+### D1249. Reading in one account counts in the profile's other accounts, on this computer (accepted)
+
+2027-01-01, the last step of the
+[plan](plans/notifications-and-inbox.md). Two accounts in one room
+receive each message twice. The inbox lists it once (IB-2), and yet it
+stayed unread in the second account after it was read in the first.
+
+- **`notifications.messages.read_together`**, at most for one profile:
+  `off`, `local` or `private`. The user chose `local` as the default on
+  2027-01-01: the other accounts count it as read on this computer, as
+  an account does that sends no receipts (D522), and no homeserver hears
+  of it. Another client of such an account still shows the message as
+  unread.
+- **`private` tells their homeservers**, by a receipt that the room does
+  not see. It shows each homeserver when the user reads, and on one
+  homeserver it can tie two accounts together. So it is a choice, its
+  description says so, and each account waits by the core's schedule,
+  drawn anew each time (D11). Of several reads in that time the last one
+  is told, once. An account that sends no receipts of its own sends none
+  here (SA-9), nor does a read-only room (WA-2).
+- **Each account goes by its own events**, in its own order, and never
+  by a time, which is a sender's word. It counts as read up to the first
+  message that the others have not read: one that they never got, could
+  not decrypt, or had from somebody they ignore (RR-17, RR-18). A call,
+  or an edit that mentions the user, stops it as a message does.
+- **A thread is read by its own receipts**, and the room without them. A
+  room that the user marked as unread stays so.
+- **The other account's own setting counts**, not that of the account
+  that read.
+- **What is handed over is a list of event IDs in memory**, of at most
+  1,000 events and the latest 64 rooms and threads, among the accounts
+  of one profile (D134). What an account stores names no other. One that
+  rests, or is started later, is told once it is connected, while Kyubi
+  runs. What was read before a start is not told again.
+- **The entry, the numbers and the desktop's notification go together.**
+  A message that is read or deleted takes its notification off the
+  desktop, also for one account alone. Where a desktop cannot do that,
+  it stays.
+- **An entry shows who else has the message**, and its menu opens it in
+  each of them (`notifications::OpenAs`).
+- **What another account has not read stays listed.** Where the account
+  an entry is under has read it, or is muted, and another that isn't
+  counts it as unread, the entry goes under that one (IB-46). So it is
+  with `off`, after "Mark read for this account only", and where an
+  account stops before a message that the others have not read.
+- **`notifications::MarkReadAlone`** marks a room read for its account
+  only. Nothing up to there is handed over from then on, be it loaded
+  then or later, and only what the account reads after it is. The others
+  stop before the first message they have not read, also when the
+  account reads on or connects anew, until Kyubi is closed.
+- **A receipt that failed, or waited when the account stopped, is still
+  owed.** What is due goes by what the account's homeserver knows, and
+  is looked at again when the room changes or the account connects. Each
+  is one request, which is not sent again by itself.
+- **A limit.** A receipt of another device names a message that Kyubi
+  may not have loaded. The other accounts then hear of it with the
+  account's next receipt.
 
 ### D1372. An encrypted file can be forwarded as it is, where the user turns that on (accepted; the choices listed as proposed are proposed)
 
@@ -21974,6 +22254,125 @@ and keeps the rest of them.
 Reason: a theme's author knows the materials by these names, and a theme
 that is made after Windows or macOS has to be able to say which it
 means.
+
+### D1223. Edges, tabs, the marks of a choice and the window's buttons are a theme's to shape (accepted; the choices listed as proposed are proposed)
+
+The third phase of
+[the plan for native looks](plans/native-platform-looks.md). Each of
+these but the window's frame is a setting that a theme can give and the
+user's own choice beats (D886). Kyubi's own theme keeps what it had,
+which is each first value.
+
+- **Panels and cards**: `panel_borders` and `card_borders` are
+  `hairline`, `none` or `solid`, where there is space round them. The
+  frame that marks the focus stays whatever they say, and in high
+  contrast only the user can take the line away, not a theme.
+  `card_padding` is the room inside a message's card.
+- **The navigator** is a `panel`, `embedded` in the window without an
+  edge or a ground of its own, or `floating` on a card of its own where
+  the other panels have none.
+- **What is chosen in a list** is marked by a `fill`, by a `bar` at its
+  start as well, by a `pill`, or by an `outline` in the accent colour
+  round it. All four keep the fill, so that none relies on a thin line
+  alone. The plan had a bar in the full accent colour for KDE, on which
+  the marks of a room would be lost.
+- **Tabs** have the look of `kyubi`, `fluent`, `macos`, `adwaita` or
+  `breeze`, and their button to close on the side that look has, or the
+  one asked for.
+- **A field with the keys** can have a second outline inside the first,
+  dark in a dark look and light in a light one (`focus_line_double`),
+  and the line under the window bar can go (`window_bar_line`).
+- **Dimming** the other panels (`focus_mark = "dim"`) fades them towards
+  the panel's colour or shades them with black, by a strength in
+  percent, and `dialog_shade` puts black behind a dialog. In place of
+  the plan's two colours for it, since no colour of a theme is
+  see-through (D1221). `tab-only` is a new mark of the focus: the bar of
+  every other group of the centre is muted. In high contrast it is drawn
+  as `accent` is (D400).
+- **The window's buttons**: `controls_style` is the theme's own, the
+  system's, or that of one system by name, and `controls_placement` is
+  where the system has them, `left`, `right` or `none`. On macOS its own
+  three lights stay unless another look or the right end is asked for.
+- **The frame**: `integrated`, or `system` for a title bar of the
+  system's above Kyubi's, whose own then has no buttons.
+- **The header** of a room that is alone in the window can stand in the
+  window's bar (`header_merge = "unified"`), where the bar has room.
+
+What decides is component 202
+([verification.md](verification.md#202-the-top-of-a-window-and-the-edges-in-it)).
+
+Reason: these are what tells a Windows, a macOS, a GNOME and a KDE
+application apart at a glance, and each is a matter of taste (D1008).
+
+### D1224. A theme for each system, and one that picks among them (accepted; the choices listed as proposed are proposed)
+
+The fourth phase of
+[the plan for native looks](plans/native-platform-looks.md). Four themes
+are bundled that look as the applications of one system do: `fluent`,
+`macos`, `adwaita` and `breeze`. Each can be chosen on every system.
+
+- **`system` is one of the four**, by its `[platform.*]` tables (D1221):
+  `fluent` on Windows, `macos` on macOS, `breeze` on KDE Plasma and
+  `adwaita` on any other desktop, which needs nothing of a compositor.
+  It has no colours or settings of its own. The theme of that name from
+  before, Kyubi's greys with the system's accent, is gone.
+- **The colours** are those that each system documents or publishes, and
+  the source stands in the file. Where one has less contrast than every
+  bundled theme must have (4.5:1, and 7:1 in high contrast), it keeps
+  its hue and is made lighter or darker. Where the system gives its
+  colour at run time, that one is used (D1221).
+- **Proposed:** Kyubi's own theme stays the default. `fluent` keeps to
+  `mica` whether tabs are shown or not. `macos` marks the focused panel
+  by dimming the others, `breeze` by the accent, and the other two by
+  the tab bar alone. On KDE the window's frame stays Kyubi's, with
+  Breeze's buttons. `macos` and `adwaita` put the header of a room that
+  is alone into the window's bar.
+- A theme cannot hide the status bar, as the plan wanted for the four:
+  what it shows is no matter of looks.
+
+Reason: the owner asked for native looks. Parts that fit together save
+the user from choosing thirty settings, and any one of them still beats
+the theme (D886).
+
+### D1225. On Windows 11 a right-click menu can have a window of its own (accepted as an experiment; the choices listed as proposed are proposed)
+
+The fifth phase of
+[the plan for native looks](plans/native-platform-looks.md), as far as
+Windows. `labs.native_menus`, off by default (D651), draws the context
+menu in a small window, to which Windows gives its own menus' round
+corners, line, shadow and blur. GPUI can't blur Kyubi's own content
+behind a menu, and the system can, for a window.
+
+- **The menu stays where it was**: in the main window, at the same
+  place, with the keys, its actions, its roles and its IDs. Only, it is
+  drawn there as nothing, and the small window lies exactly over it. So
+  a screen reader, `kyubi-ctl` and the tests meet one menu, whichever
+  way it is drawn. A menu does not reach past the window.
+- **The small window takes the pointer and never the keys**
+  (`WS_EX_NOACTIVATE`). What is pressed in it is done in the main
+  window.
+- **It is hidden from pictures of the screen as the main window is**
+  (D42). If Windows refuses that, or the look, the menu is drawn in the
+  main window.
+- **It ends with the menu**, and both end when the main window loses the
+  user's attention, moves or changes its size: a window above all others
+  would lie over another program.
+- **What is behind it** is seen through 40 % of its colour, or as much
+  as `appearance.window.overlays_opacity` says, but never so that text
+  lacks its contrast while `keep_readable` is on. In high contrast, and
+  where the system's transparency is off, it is solid.
+- **Proposed:** the same on macOS and on Wayland
+  ([TODO.md](../TODO.md)), and other menus, once somebody has used this
+  one on a real screen. The palette and the dialogs stay in the window.
+
+Seen on 2027-01-02 on the desktop of Windows Server 2025 in a virtual
+machine: the small window lies over the menu's place, and the menu ends
+with Escape. Its corners were square there, as
+[Windows does not round windows in a virtual machine](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-rounded-corners)
+(read on the same day), so corners, shadow and blur remain unseen.
+
+Reason: nobody has seen it on the screen of a real computer, and a menu
+is used all day, so it starts as an experiment.
 
 ### D1009. Matrix IDs follow the code font (accepted)
 
@@ -23892,6 +24291,61 @@ only names and patterns.
 Reason: the moderators of public rooms name this as what they do first
 in a wave, and no Matrix client has it.
 
+### D1263. A list of newcomers says whom it leaves out, and takes nobody by a slip (accepted)
+
+2027-01-02. It adds to D1262 what the review of `--joined` (D90) found
+missing.
+
+- **A reason goes behind `--reason`** where `--joined` is given. A name
+  or a pattern that is not whole would otherwise be the reason, and the
+  command would take everybody who joined.
+- **`--yes` does not answer where somebody is unclear.** D1262 has the
+  question say of how many people the homeserver doesn't tell when they
+  came. With `--yes` there would be no question, and the user would
+  believe that the whole wave is dealt with.
+- **Only the rooms that were read.** The question doesn't offer the
+  other rooms of a space, as it does for people who were named: nobody
+  looked when these people came into those.
+- **The reading ends with its command.** Once the command is changed or
+  cleared, or the next one runs, nothing more is read for it.
+
+Reason: these commands act on people whom the user has not named, so
+what they do has to be on the screen first.
+
+### D1264. A room's picture is cleaned when it is chosen and uploaded when it is saved (accepted; the choices listed as proposed are proposed)
+
+2027-01-02. "Manage room" could change everything of a room but its
+picture, for which one had to open another client.
+
+- **The picture is the first line of "Manage room" and "Manage space"**,
+  drawn as it is, with "Choose a picture" and "Take it off". Like every
+  other line it waits until the changes are saved.
+- **What is drawn is what goes out.** The file is cleaned as soon as it
+  is chosen, as the account's own pictures are (D469): without what it
+  says of a place, a camera or a time, at most 1024 pixels a side, and
+  not sent at all where something stays in it. The picture in the page
+  is made of those cleaned bytes. One that moves goes out as it is, so a
+  larger one is refused, and the page says that it moves, since it
+  stands still there.
+- **It is uploaded at the save, and only for a room that takes it.** An
+  upload is there for whoever has its address, and stays. So the room's
+  power levels are read first, and whether the event would be held back
+  for a member's changed identity (D1097). A homeserver that puts the
+  change off or refuses it gets the same upload on the next try, not
+  another one. A stop or a pause before the upload holds it, too.
+- **The picture itself is never encrypted**, as Matrix has it, also
+  where the room's messages are. The page says so beside a new one. In a
+  room that encrypts its name (D1092), the address of the picture is
+  encrypted with it.
+- **What the event said of the old picture goes** (`info`, its size and
+  type). Kyubi writes no such thing for the new one, since nothing needs
+  it (**proposed**).
+- **A direct chat without a picture of its own** is drawn as its person
+  (D1380), and the page says that it has none.
+
+Reason: every other client has it, and it is the one setting here whose
+preparation leaves something behind on a server.
+
 ### D1280. The network map's layout is computed in the background, and a closed map holds nothing (accepted)
 
 Amends [D1070](#decision-records) on 2027-01-01. The owner found that
@@ -24893,3 +25347,44 @@ Whether a message is old is one comparison with a literal, which stays
 in the shell as the rest of D772's list does. A sender can give a
 message any time they like: an early one hides a warning about that
 message alone.
+
+### D1444. Another app's level for a room is shown as such, and the default can leave it behind (accepted; the choices listed as proposed are proposed)
+
+2027-01-02, the user: it is good that kyubi reads this setting from
+other clients, but awkward that it is presented as a default that
+changes. A room with no level here follows the push rule that another
+client made for it (D500). The dialog of the levels then had its tick at
+"Default" and said "Now: All messages" in one room and "Now: Mentions
+and keywords" in the next. Choosing "Default" there changed nothing, and
+there was no way to have the default in such a room.
+
+- **The level that applies has the tick**, and under it "Set for this
+  room in another app.", as the tooltip in the room list has it (D507).
+- **"Default" names the level it stands for**, in every room: what is
+  set outside it, or for direct messages in a direct chat. So it is the
+  same in all rooms that follow the same scopes, and where a room has a
+  level of its own it says what would come after it.
+- **Choosing "Default" leaves the other app's level behind**
+  (**proposed**). The room then keeps
+  `notifications.messages.follow_other_apps` at `false`, sealed like its
+  level (D146). Nothing is sent: the push rule stays, and the other app
+  goes on by it. Where no other app set anything, nothing is kept, so a
+  rule made later counts.
+- **"As another app set it"** stands under the levels once that was left
+  behind, or while a level of the room's own stands over it, and follows
+  it again (**proposed**).
+- **The setting is one like the others**, so that somebody can leave
+  behind what other apps set in a space, an account or everywhere. It is
+  on by default, as it was: a room muted in another client stays muted
+  here.
+- **In a muted account** nothing of this changes: it silences what
+  another app set (D504), and the dialog offers no way to follow it.
+- `notifications::SetLevel` takes `other_app`, and `default` does what
+  the dialog's choice does. The palette lists the second and not the
+  first, which it could not say is of use: the dialog can.
+
+Which level the default is, and when another app's is offered, are the
+core's (`kyubi_core::levels::unset`, NL-16).
+
+Reason: a default that differs from room to room is none, and a choice
+that changes nothing says something false.

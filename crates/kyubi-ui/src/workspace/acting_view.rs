@@ -19,6 +19,7 @@ use kyubi_matrix::account::moderation::Answer;
 use super::acting::{Acting, Stage, Target, actions, answer_text, counted, lowered, role_words};
 use super::cleaning::spans;
 use super::navigator_view::{id_text, id_wrap};
+use super::people_commands::left_out;
 use super::questions::Answer as Button;
 use super::tick::{tick_box, whole};
 use super::{Workspace, id_draw, reason_field};
@@ -131,6 +132,7 @@ impl Workspace {
             if question.dry {
                 lines.push("Nothing is done: this only shows what would happen.".to_owned());
             }
+            lines.extend(question.joined.and_then(left_out));
             lines.extend(about(question.act, question.asking).map(str::to_owned));
             if question.unshared {
                 lines.push(

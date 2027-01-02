@@ -102,7 +102,7 @@ pub proof fn lemma_nl12_what_is_set_for_the_room_shows(facts: LevelFacts, muted:
             let sign = spec_room_sign(Some(spec_room_level(facts)), muted);
             let own = !facts.pinned && facts.own is Some;
             let other = !facts.pinned && facts.own is None && !facts.account_muted
-                && facts.rule is Some;
+                && facts.rule is Some && facts.follows;
             // The room is muted for a while.
             &&& muted ==> sign == Some(
                 Sign::Silent,
@@ -123,8 +123,8 @@ pub proof fn lemma_nl12_what_is_set_for_the_room_shows(facts: LevelFacts, muted:
                 Sign::Silent,
             )
             // Nobody did, or a policy says it for every room.
-            &&& !muted && (facts.pinned || (facts.own is None && facts.rule is None)) ==> (
-            sign is None <==> !(spec_room_level(facts).level is Mute))
+            &&& !muted && (facts.pinned || (facts.own is None && (facts.rule is None
+                || !facts.follows))) ==> (sign is None <==> !(spec_room_level(facts).level is Mute))
             &&& !muted && spec_room_level(facts).level is Mute ==> sign == Some(Sign::Silent)
         }),
 {

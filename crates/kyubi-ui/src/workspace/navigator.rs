@@ -1061,7 +1061,7 @@ impl Workspace {
             return marked;
         };
         for entry in &model.rooms {
-            let badge = labels::entry_marks(model, entry);
+            let badge = labels::entry_marks(model, entry, self.direct_counts);
             let counts = badge.unread && !self.is_hushed(account, entry.room);
             if counts {
                 marked.badges.insert(entry.room.0, badge);
@@ -1135,9 +1135,10 @@ impl Workspace {
         let entry = model.and_then(|m| m.rooms.iter().find(|e| e.room == space));
         let itself = SpaceItself {
             space: space.0,
-            badge: model
-                .zip(entry)
-                .map_or_else(|| total_marks(&[]), |(m, e)| labels::entry_badge(m, e)),
+            badge: model.zip(entry).map_or_else(
+                || total_marks(&[]),
+                |(m, e)| labels::entry_badge(m, e, self.direct_counts),
+            ),
             written: entry
                 .and_then(|e| e.latest.as_ref())
                 .is_some_and(|latest| latest.kind.written()),
