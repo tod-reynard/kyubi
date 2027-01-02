@@ -2183,7 +2183,7 @@ line) is on it too: OL-2, what is covered on the line over a reply,
 OL-3, what is left out of it, and OL-7, when the plain body may stand
 there instead. Component 209 (cleaning up after a wave of spam) is on it
 too: CU-1 to CU-3, whose messages are deleted after a removal or a ban,
-and CU-4 to CU-7, who is taken for a newcomer.
+CU-4 to CU-7, CU-11 and CU-12, who is taken for a newcomer.
 
 ### Checking a spec by mutating it
 

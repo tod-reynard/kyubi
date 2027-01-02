@@ -11734,3 +11734,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none yet. If it comes back, look at what the second
   room waits for.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2027-01-02, the revised clean-up spec without Verus, slip
+
+- **Check**: clippy on `kyubi-core` (`cargo clippy --all-targets`), on
+  the cloud machine.
+- **Change under test**: the second frozen spec of component 209, before
+  its commit.
+- **What failed**: `RangeModel` was not found in `cleanup.rs`.
+- **Cause**: it was imported for Verus alone (`verus_only`), but a
+  `ghost struct` and the types of its fields stay in a build without
+  Verus. Verus itself had taken the file.
+- **Bug**: none.
+- **Follow-up**: the import is unconditional, in the same commit.
+- **Model**: Claude Opus 5.6 in Claude Code.

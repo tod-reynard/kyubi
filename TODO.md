@@ -3401,7 +3401,7 @@ What M6 built is under Done. What is left of the rules in
       shortened one.
 
 - [ ] The property test of cleaning up after a wave of spam (component
-      209, CU-1 to CU-10;
+      209, CU-1 to CU-13;
       [verification.md](docs/verification.md#209-cleaning-up-after-a-wave-of-spam),
       [D1261, D1262](docs/architecture.md#decision-records)), by neither
       Verus role and by somebody who has not read `cleanup`'s
@@ -3412,17 +3412,21 @@ What M6 built is under Done. What is left of the rules in
       a wave of spam". Done when it stands in `kyubi-matrix`, fails on
       the frozen spec's stubs and passes on the proved bodies.
 
-- [ ] Audit and mutate the spec of cleaning up after a wave of spam,
-      component 209
+- [ ] Prove the second frozen spec of cleaning up after a wave of spam,
+      component 209, and mutate it
       ([verification.md](docs/verification.md#209-cleaning-up-after-a-wave-of-spam)).
-      It is specified, and CU-1 to CU-10 are proved with no clause
-      changed (2027-01-01, ledger entry "Cleaning up after a wave of
-      spam, verified"). What remains: the audit, the mutation pass and
-      the owner's reading. Done when the audit (D89) is answered, with
-      `kyubi-core` verifying whatever it changes, the mutation pass
-      (D84) has run with each survivor fixed or explained, and the owner
-      has read its top-level statements, since it is on the high-stakes
-      list of [the companion](docs/implementation/verus.md).
+      CU-1 to CU-10 were proved as first frozen (2027-01-01). The audit
+      (D89) changed who counts as a newcomer: CU-4 and CU-6 to CU-8 are
+      amended and CU-11 to CU-13 are new (2027-01-02, ledger entry
+      "Newcomers by what the events say, partly verified"), with stubs
+      for `read`, `over`, `newcomers` and `offers_to_delete`. Done when
+      `kyubi-core` verifies with it, the mutation pass (D84) has run
+      with each survivor fixed or explained, the question about a
+      removal or a ban asks `offers_to_delete` instead of deciding by
+      itself (`offers_delete` in `kyubi-ui`'s `workspace/acting.rs`),
+      and the owner has read its top-level statements, since it is on
+      the high-stakes list of
+      [the companion](docs/implementation/verus.md).
 
 - [ ] The property test of a message on one line
       ([verification.md](docs/verification.md#184-a-message-on-one-line),
