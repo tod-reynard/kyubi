@@ -441,6 +441,9 @@ pub struct PersonDetails {
     pub membership: Option<Membership>,
     /// Whether the account verified them.
     pub verified: Verified,
+    /// Whether the account blocks them with all their devices, those it
+    /// learns of later too (D1301). `None` where that is not known.
+    pub blocked: Option<bool>,
     /// Their devices, as the store has them, by name.
     pub devices: Vec<DeviceOf>,
     /// Whether the account keeps the device list up to date by itself.
@@ -466,6 +469,7 @@ impl std::fmt::Debug for PersonDetails {
         f.debug_struct("PersonDetails")
             .field("own", &self.own)
             .field("verified", &self.verified)
+            .field("blocked", &self.blocked)
             .field("devices", &self.devices.len())
             .field("devices_asked", &self.devices_asked)
             .field("profile_asked", &self.profile_asked)
@@ -1018,6 +1022,10 @@ impl Follower {
             .or_else(|| member.as_ref()?.avatar_url().map(ToOwned::to_owned));
         let facts = self.facts().await;
         let (verified, devices) = self.trust().await;
+        let blocked = match &self.identities {
+            Some(identities) if !facts.own => identities.blocks(&self.user).await,
+            _ => None,
+        };
         // The account's own user is in every one of its rooms, so none is
         // listed for it.
         let rooms = if facts.own {
@@ -1052,6 +1060,7 @@ impl Follower {
                 .as_ref()
                 .and_then(|member| members::membership(member.membership())),
             verified,
+            blocked,
             devices,
             devices_followed: facts.devices_followed,
             devices_askable: person::person_asks(Cause::KeysAsked, facts).devices,
