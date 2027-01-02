@@ -3662,6 +3662,45 @@ third, integers keep the choice of colours in the verified core (D15)
 and make it the same on every platform, where floating-point cube roots
 from different libraries could move a seed to a neighbouring colour.
 
+### D1380. A direct chat with one other person is drawn as that person (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner saw on 2027-01-01 that direct chats have square pictures
+whatever the settings say, and asked whether they should be round where
+people are. D117 had already said that a direct room's avatar is round;
+only the mockup drew it so. A direct chat is a room, can have a picture
+of its own and can hold more than two people, but nearly always it is
+one person, and the picture is theirs.
+
+- **As a person** is drawn a room that the account's `m.direct` names
+  for exactly one user ID and that has at most one member besides the
+  account, unless it has a picture of its own that is not that person's.
+  It takes a person's outline, so it follows
+  `appearance.shape.round_people`, and that person's picture where the
+  room has none. Without any picture the initials of its name stand in
+  the same outline.
+- **As a room** is drawn every other: a direct chat with more people,
+  one that `m.direct` names for several, and one with another picture,
+  such as a photo that somebody gave it.
+- **The same picture counts as the person's (proposed).** Bridges set
+  the picture of a chat to that of the person it is with. The two are
+  the same when their `mxc://` URIs are. Where the account does not know
+  the person's picture, a picture of the room's own counts as another.
+- **Helpers don't count (proposed).** Members that the room declares as
+  service members (`io.element.functional_members`), as a bridge does
+  with its bot, are not people, as in the room's computed name.
+- **Somebody who left still counts (proposed).** With nobody else there
+  the chat keeps the outline and the picture of the person it is with,
+  as it keeps their name.
+- **The colour stays the room's** (D106): initials, tabs and borders of
+  one chat have one colour, whatever its outline.
+- **Everywhere alike.** The decision travels with the picture, so every
+  view that shows the room draws the same.
+
+Reason: a round picture among squares says "this is a person" before the
+name is read, which is what somebody looks for in a list. A direct chat
+that became a group, or was given a picture of its own, is no longer
+told by one person, and its outline says so.
+
 ### D118. Each profile keeps its own window layout, with what is open in it (accepted)
 
 The owner asked on 2026-12-20 that layouts be saved per profile, and
