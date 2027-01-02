@@ -11904,3 +11904,15 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the tests' file says what the message says.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, the inventory's row of a file forwarded as it is, slip
+
+- **Check**: `kyubi-e2e`'s `inventory_rows_name_code_that_exists`, run
+  in a cloud thread.
+- **Change under test**: forwarding an encrypted file as it is (D1372).
+- **What failed**: a row of the egress inventory named a module where it
+  has to name functions.
+- **Cause**: as said.
+- **Bug**: none.
+- **Follow-up**: the row names the function alone.
+- **Model**: Claude Opus 5.6 in Claude Code.
