@@ -548,9 +548,10 @@ is built names its record; the rest is planned in this order.
    panning that grabs no node, and "Show in network map" from the menus
    and info of rooms, spaces and people (D1293).
 2. *Built:* filters for rooms, spaces and people, with what they are
-   connected to (D1290), and direct chats as a line between two people,
-   as rooms, or left out (D1291). Replies and mentions are lines between
-   people (D1295).
+   connected to (D1290), where the limits leave out nobody who is chosen
+   (D1298), and direct chats as a line between two people, as rooms, or
+   left out (D1291). Replies and mentions are lines between people
+   (D1295).
 3. *Built:* pictures on the nodes, people sized by activity, spaces by
    members, with those of their rooms if chosen, and circles for
    everything or a colour for the kind of node as other looks (D1294).

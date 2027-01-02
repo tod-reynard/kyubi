@@ -73,7 +73,7 @@ found is answered under I or V, which would have come before it.
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 29: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1307, B1312, B1410, B1681, B1682 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 12: B16, B93, B126, B269, B350, B1051, B1540, B1541, B1542, B1543, B1544, B1581 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
-| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 14: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411, B1683, B1701 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
+| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 15: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411, B1658, B1683, B1701 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 83: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B867, B900, B902, B904, B905, B921, B922, B926, B929, B953, B959, B1070, B1081, B1090, B1111, B1114, B1182, B1184, B1200, B1201, B1202, B1203, B1204, B1206, B1241, B1315, B1316, B1318, B1321, B1335, B1338, B1346, B1400, B1480, B1481, B1510, B1669, B1670, B1671, B1672, B1710, B1750 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 18: B58, B81, B211, B407, B474, B475, B532, B582, B787, B938, B955, B1130, B1150, B1154, B1155, B1324, B1680, B1775 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 6: B65, B533, B800, B1041, B1050, B1132 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
@@ -20405,6 +20405,22 @@ found is answered under I or V, which would have come before it.
 - **Would have caught it first**: family H.
 - **Regression test**: none; the ignored measurements in
   `network_map/scale.rs` tell it.
+- **Fixed by**: this entry's commit.
+
+### B1658. 2027-01-02, one person chosen and selected on the map makes room for two
+
+- **Found by**: the audit of MV-10 (D1298).
+- **Where**: `kyubi_ui::workspace::network_map` (`Choice::kept`),
+  unverified shell, and the contract of
+  `kyubi_core::map_view::room_for_kept`, which took a bare number.
+- **What goes wrong**: the list of who is kept named somebody twice who
+  was both chosen and selected. With limits of one person a second one
+  came and went with the selection.
+- **Since**: D1298, which hadn't landed.
+- **Would have caught it first**: family A, a spec audit, which did find
+  it before it landed.
+- **Regression test**: `the_limits_leave_out_nobody_who_is_chosen`, and
+  `lemma_mv10_in_values`.
 - **Fixed by**: this entry's commit.
 
 ### B1660. 2027-01-01, a green lock on every device of a person, signed or not

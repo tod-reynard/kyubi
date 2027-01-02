@@ -70,6 +70,15 @@ impl Choice {
         }
         now != next
     }
+
+    /// The people the limits never leave out (D1298): who is chosen, and who is
+    /// `selected`.
+    pub(super) fn kept(&self, selected: Option<NodeRef>) -> Vec<u64> {
+        let kept = self.chosen.iter().copied().chain(selected);
+        kept.filter(|node| node.kind == NodeKind::Person)
+            .map(|node| node.id)
+            .collect()
+    }
 }
 
 /// A direct chat that is drawn as lines.
@@ -360,6 +369,7 @@ fn narrow(
         account: None,
         show_hierarchy: true,
         show_people: false,
+        kept: Vec::new(),
         ..*filter
     };
     for edge in &build_graph(&seen.accounts, &seen.rooms, &[], &all).space_edges {
@@ -565,7 +575,7 @@ mod tests {
             show_people: true,
             max_people_per_room: 50,
             max_people_total: 50,
-            kept: None,
+            kept: Vec::new(),
         }
     }
 

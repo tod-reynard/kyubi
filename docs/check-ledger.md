@@ -12592,6 +12592,21 @@ Backfilled on 2026-12-19 (issue 2).
   its file with `std::fs`.
 - **Model**: Claude Opus 5.6 in a Claude project.
 
+### 2027-01-02, clippy on the list of kept people, slip
+
+- **Check**: `cargo clippy` of the crates that hold the map, in a cloud
+  thread.
+- **Change under test**: everybody chosen in the network map is kept
+  (D1298).
+- **What failed**: `needless_range_loop` in
+  `kyubi-core::network_map::people_sort`.
+- **Cause**: a `for` over the places of a list, whose proof needs the
+  place. Clippy reads the verified code as plain Rust.
+- **Bug**: none.
+- **Follow-up**: a `while` loop, as in the rest of the module, proved
+  again.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, the bar's field at the largest zoom on Windows, test defect
 
 - **Check**:

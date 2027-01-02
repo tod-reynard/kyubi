@@ -213,3 +213,43 @@ fn a_closed_map_keeps_what_it_was_narrowed_to(cx: &mut TestAppContext) {
     assert_eq!((snap.chosen, snap.direct_chats), (1, "rooms"));
     assert_eq!(snap.rooms, 1);
 }
+
+/// Everybody who is chosen is there though the limits are for fewer people
+/// (D1298), and goes by the limits again once they aren't chosen.
+#[gpui::test]
+fn the_limits_leave_out_nobody_who_is_chosen(cx: &mut TestAppContext) {
+    let (ws, cx) = open(cx);
+    ws.update(cx, |ws, cx| {
+        ws.network_map.max_people_per_room = 1;
+        ws.network_map.max_people_total = 1;
+        ws.rebuild_network_map_graph(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(map_snap(&ws, cx).people, 1);
+    // One person who is both chosen and selected makes room for one.
+    let node = Some(NodeArg {
+        kind: NodeKindArg::Person,
+        id: 501,
+    });
+    cx.dispatch_action(FilterNode { node });
+    select(NodeKindArg::Person, 501, cx);
+    cx.dispatch_action(SetNumber {
+        number: NumberArg::Connections,
+        to: 5,
+    });
+    cx.run_until_parked();
+    assert_eq!(map_snap(&ws, cx).people, 1);
+    cx.dispatch_action(ClearFilter);
+    cx.run_until_parked();
+    for id in [501, 502] {
+        let kind = NodeKindArg::Person;
+        cx.dispatch_action(FilterNode {
+            node: Some(NodeArg { kind, id }),
+        });
+    }
+    cx.run_until_parked();
+    assert_eq!(map_snap(&ws, cx).people, 2);
+    cx.dispatch_action(ClearFilter);
+    cx.run_until_parked();
+    assert_eq!(map_snap(&ws, cx).people, 1);
+}

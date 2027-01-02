@@ -22823,6 +22823,24 @@ Only what the map shows is searched, so that what is found can be seen:
 a room that the limits or a filter leave out is reached by "Show in
 network map" (D1293), which widens them. What is typed is kept nowhere.
 
+### D1298. Everybody chosen in the network map has a place on it (accepted)
+
+2027-01-02. Supersedes what [D1273](#decision-records) says of one
+person who is kept. A quiet person chosen in the map's filter (D1290)
+could be left out by the limits, while the bar named them as chosen.
+
+- **All who are chosen, and who is selected, are kept.** They rank
+  before all others in both steps, and among each other as people do. In
+  which order they were chosen, and how often, changes nothing.
+- **A limit makes room for them.** Where more people are kept than a
+  limit allows, the limit is their number, each counted once and also
+  those who are in no room on the map. That can show others in a room
+  where none of them is. A limit of none still shows nobody: it is how
+  people are turned off.
+
+Reason: whom the user names is what they want to see, and the limits are
+there to keep out what nobody asked for.
+
 ### D1090. Kyubi reads encrypted room state itself, in every room that says it has it (accepted; the choices listed as proposed are proposed)
 
 2026-12-26. The owner asked for encrypted state (MSC4362, an open draft)

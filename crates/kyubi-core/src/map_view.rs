@@ -5,7 +5,7 @@
 //! people, and how large a space is with its rooms.
 //!
 //! Component 216 of [verification.md](../../../docs/verification.md),
-//! properties MV-1 to MV-9. Nodes are numbers from 0, as the shell lists them.
+//! properties MV-1 to MV-10. Nodes are numbers from 0, as the shell lists them.
 //! [`network_map`](crate::network_map) decides which nodes and edges there are.
 //!
 //! - [`reached`]: the nodes within some steps of the chosen ones;
@@ -18,7 +18,8 @@
 //! - [`size_with`]: the members of a space and of what is in it;
 //! - [`busiest`]: which of several direct chats with a person opens;
 //! - [`is_to_people`]: whether a message that mentions people speaks to them;
-//! - [`nearest_towards`]: the node an arrow key goes to.
+//! - [`nearest_towards`]: the node an arrow key goes to;
+//! - [`room_for_kept`]: a limit of people that has room for the chosen ones.
 #![expect(
     clippy::semicolon_if_nothing_returned,
     reason = "a `proof` block that ends a unit branch is an expression to clippy, and verusfmt puts the semicolon clippy asks for on a line of its own"
@@ -1222,6 +1223,95 @@ pub fn is_to_people(mentioned: usize) -> (r: bool)
         r <==> mentioned <= 8,
 {
     mentioned <= MENTIONED
+}
+
+/// MV-10. The limit `most` of how many people are shown, where those in `kept`
+/// are shown whatever it is: each counts once, however often they are named. A
+/// limit of none stays one: nobody is shown then.
+pub fn room_for_kept(most: usize, kept: &[u64]) -> (r: usize)
+    ensures
+        r == 0 <==> most == 0,
+        most > 0 ==> r >= kept@.to_set().len(),
+        r >= most,
+        r == most || r == kept@.to_set().len(),
+{
+    if most == 0 {
+        return 0;
+    }
+    let mut them: usize = 0;
+    let mut i: usize = 0;
+    proof {
+        assert(kept@.take(0).to_set() =~= Set::empty());
+    }
+    while i < kept.len()
+        invariant
+            i <= kept.len(),
+            them <= i,
+            them == kept@.take(i as int).to_set().len(),
+        decreases kept.len() - i,
+    {
+        let mut before = false;
+        let mut j: usize = 0;
+        while j < i
+            invariant
+                j <= i < kept.len(),
+                before <==> kept@.take(j as int).contains(kept@[i as int]),
+            decreases i - j,
+        {
+            proof {
+                let (now, next) = (kept@.take(j as int), kept@.take(j + 1));
+                assert(next =~= now.push(kept@[j as int]));
+                assert(next[j as int] == kept@[j as int]);
+                assert forall|x: u64|
+                    next.contains(x) == (now.contains(x) || x == kept@[j as int]) by {
+                    if now.contains(x) {
+                        let k = choose|k: int| 0 <= k < now.len() && now[k] == x;
+                        assert(next[k] == x);
+                    }
+                }
+            }
+            before = before || kept[j] == kept[i];
+            j += 1;
+        }
+        proof {
+            let (now, next) = (kept@.take(i as int), kept@.take(i + 1));
+            let it = kept@[i as int];
+            assert(next =~= now.push(it));
+            assert(next.to_set() =~= now.to_set().insert(it)) by {
+                assert(next[i as int] == it);
+                assert forall|x: u64| next.contains(x) == (now.contains(x) || x == it) by {
+                    if now.contains(x) {
+                        let k = choose|k: int| 0 <= k < now.len() && now[k] == x;
+                        assert(next[k] == x);
+                    }
+                }
+            }
+        }
+        if !before {
+            them += 1;
+        }
+        i += 1;
+    }
+    proof {
+        assert(kept@.take(kept@.len() as int) =~= kept@);
+    }
+    if most < them {
+        them
+    } else {
+        most
+    }
+}
+
+/// MV-10 in values: two who are kept, one of them named twice.
+pub proof fn lemma_mv10_in_values()
+    ensures
+        seq![7u64, 9, 7].to_set().len() == 2,
+        seq![7u64, 7].to_set().len() == 1,
+{
+    let (three, two) = (seq![7u64, 9, 7], seq![7u64, 7]);
+    assert(three[0] == 7 && three[1] == 9 && two[0] == 7);
+    assert(three.to_set() =~= Set::empty().insert(7u64).insert(9u64));
+    assert(two.to_set() =~= Set::empty().insert(7u64));
 }
 
 /// MV-4. What `parts` hold together.

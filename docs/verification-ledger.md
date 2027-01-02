@@ -89455,6 +89455,55 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Human help**: none.
 
+### 2027-01-02, Everybody chosen in the network map is kept (NM-8 for D1298, and MV-10), verified
+
+- **Component and properties**:
+  [component 183](verification.md#183-the-profile-network-map), NM-8,
+  and
+  [component 216](verification.md#216-what-of-the-network-map-is-shown),
+  MV-10.
+
+- **Kind**: core (`kyubi-core::network_map`, `kyubi-core::map_view`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the proof, in one session and without a frozen
+  specification of its own before the proof.
+
+- **Effort**: the kept person became a list, so the filter is no longer
+  `Copy` and every specification function takes its view
+  (`FilterModel`). A direct clause says that a kept person is before
+  fewer others than are kept (`lemma_fewer_than_kept_before`). After the
+  audit one try failed: that two lists with the same people among the
+  candidates rank alike needed each set compared element by element.
+  Both modules in one crate: 347 verified, 0 errors, with
+  `--no-cheating`.
+
+- **Exec bugs a failed proof exposed**: none. The audit found B1658.
+
+- **Spec review**: the `verus-auditor` (`claude-opus-5-6`), which wrote
+  neither. One `WRONG`: a person both chosen and selected made room for
+  two, as the shell counted the list; the core counts the different
+  people now. Three `WEAK`, each repaired: `build_graph` counted repeats
+  in the limit; two kept people ranked by number alone met every
+  statement in values, which now have the busier one with the higher
+  number; and nothing said that a kept person who isn't on the map
+  changes nothing beside one who is (`lemma_nm8_kept_as_a_set`). A
+  `NOTE`: people who aren't on the map raise the limits too; D1298 says
+  so now.
+
+- **Mutants**: 3 misreadings, each in body and specification, all
+  rejected: the kept last; only the first of the list kept; of two kept
+  the one with the lower number first, whatever they wrote.
+
+- **Second check**: the property test of `network_map_properties.rs`
+  with several kept in any order, and the view test
+  `the_limits_leave_out_nobody_who_is_chosen`.
+
+- **Human help**: none.
+
 ### 2027-01-01, The profile network map (NM-8 and NM-9 for D1273, frozen spec)
 
 - **Component and properties**:

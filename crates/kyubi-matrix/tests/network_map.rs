@@ -376,7 +376,7 @@ async fn collect_makes_zero_http_requests_and_reads_canonical_vs_listed_hierarch
             show_people: true,
             max_people_per_room: 12,
             max_people_total: 400,
-            kept: None,
+            kept: Vec::new(),
         },
     );
 

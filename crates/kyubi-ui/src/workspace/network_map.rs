@@ -43,7 +43,7 @@ use gpui::{
     App, AppContext as _, Bounds, Context, Entity, Hsla, InteractiveElement, Pixels, Task, Window,
 };
 use kyubi_core::layout::OpenKind;
-use kyubi_core::map_view::{Spot, Way, nearest_towards};
+use kyubi_core::map_view::{Spot, Way, nearest_towards, room_for_kept};
 use kyubi_core::member_lists::Coverage;
 use kyubi_core::network_map::{
     AccountObs, ActivityWindow, Filter, GraphNode, LabelMode, NetworkGraph, NodeKind, NodeRef,
@@ -1293,6 +1293,7 @@ impl Workspace {
             }
         }
 
+        let kept = self.network_map.choice.kept(self.network_map.selected);
         let filter = Filter {
             account: self
                 .network_map
@@ -1303,13 +1304,9 @@ impl Workspace {
             // it holds a space's rooms together, and the outlines go by it.
             show_hierarchy: true,
             show_people: self.network_map.show_people,
-            max_people_per_room: self.network_map.max_people_per_room,
-            max_people_total: self.network_map.max_people_total,
-            kept: self
-                .network_map
-                .selected
-                .filter(|node| node.kind == NodeKind::Person)
-                .map(|node| node.id),
+            max_people_per_room: room_for_kept(self.network_map.max_people_per_room, &kept),
+            max_people_total: room_for_kept(self.network_map.max_people_total, &kept),
+            kept,
         };
 
         let build_gen = self.network_map.build_generation;

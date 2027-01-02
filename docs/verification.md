@@ -377,11 +377,11 @@ attempt, successful or not, is recorded in
 | 180 | Which avatars load, and which are kept | `kyubi-core::avatar_queue` | AV-1 to AV-10 | No want waits twice, at most 256 wait for an account and at most four are fetched; the newest batch of wants goes first, and in a batch the one that was ready first; what no longer fits is named, so that it can be asked for again, and nothing else is lost; a want asked for anew during its load is tried once more if it does not come; a window with more than 1,024 images drops the one drawn longest ago and never one on the screen ([D1155](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 181 | The poll form | `kyubi-core::poll` (`form`) | PO-1 to PO-10 | The form of a new poll has 2 to 20 answer fields under keys that are never used again, the last one empty unless there are 20, and never two empty ones at the end beyond the first two; the field that is written in never goes, one that is taken out hands the keys to the one before it, and one that is moved stands where it was put, behind no empty field at the end; how many a person may choose is never less than one nor more than the answers there are, so that a poll it gives lacks at most its question or its answers ([D1050](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 182 | The account's own name and picture in one room | `kyubi-core::own_member` | OM-1 to OM-6 | `/myroomnick` and `/myroomavatar` write the account's member event only where that says that the account is in the room, so they never join one; a blank name or address is refused, a value that is there already is not written again, and else exactly the text asked for is, or with `--clear` the account's own, and no field where it has none; every field that was read is written back but the one changed, `membership`, `join_authorised_via_users_server`, `reason` and `third_party_invite` ([D469](architecture.md#decision-records)); specified and proved 2026-12-26 |
-| 183 | The profile network map | `kyubi-core::network_map` | NM-1 to NM-13 | Only the active profile's running accounts contribute nodes, edges or `seen_by` entries, own accounts fold into `Account -> Room` edges, directed space edges follow SR-6 canonical vs. listed rules with symmetric opposing-arc flags and no self-loops or duplicates, shared rooms merge by maximum without double-counting, single-account filtering preserves endpoint integrity, two-stage people capping ranks by activity (within a room by the messages there, over the map by those in all its rooms together), shared emitted-room count, then lower ID, puts one person who is kept before all others, and preserves every candidate cross-room edge for the people shown, dual integer log scores are monotone in `0..=1000`, opening a room seen by 2+ accounts under `All accounts` asks instead of picking silently, canonical hulls keep only `Canonical` children, and keyboard stepping wraps deterministically ([D1070, D1071](architecture.md#decision-records)); specified, audited and proved 2026-12-29, NM-8 and NM-9 again on 2027-01-01 for [D1273](architecture.md#decision-records) |
+| 183 | The profile network map | `kyubi-core::network_map` | NM-1 to NM-13 | Only the active profile's running accounts contribute nodes, edges or `seen_by` entries, own accounts fold into `Account -> Room` edges, directed space edges follow SR-6 canonical vs. listed rules with symmetric opposing-arc flags and no self-loops or duplicates, shared rooms merge by maximum without double-counting, single-account filtering preserves endpoint integrity, two-stage people capping ranks by activity (within a room by the messages there, over the map by those in all its rooms together), shared emitted-room count, then lower ID, puts the people who are kept before all others, and preserves every candidate cross-room edge for the people shown, dual integer log scores are monotone in `0..=1000`, opening a room seen by 2+ accounts under `All accounts` asks instead of picking silently, canonical hulls keep only `Canonical` children, and keyboard stepping wraps deterministically ([D1070, D1071](architecture.md#decision-records)); specified, audited and proved 2026-12-29, NM-8 and NM-9 again on 2027-01-01 for [D1273](architecture.md#decision-records), and NM-8 on 2027-01-02 for [D1298](architecture.md#decision-records) |
 | 211 | One run at a time | `kyubi-core::reruns` | RU-1 to RU-7 | Work that reads what keeps changing never runs twice at once; whatever changes while it runs leads to one more run after a pause, and what the user waits for to one right after it, so that over any run of inputs no change is lost and none puts a run off; nothing runs again by itself, and a view that closed and opened again starts no second run beside the first ([D1274](architecture.md#decision-records)); specified and proved 2027-01-01 |
 | 212 | Member lists of the network map | `kyubi-core::member_lists` | ML-1 to ML-7 | A list that was fetched is never taken for one that was not, a room's list is fetched through one connected account and not again while one of those shown holds it whole, and what is fetched is every list that is missing, or only if none is the outdated ones, the smallest rooms first ([D1270, D1271](architecture.md#decision-records)); specified and proved 2027-01-01 |
 | 215 | The numbers of the map's controls | `kyubi-core::map_controls` | MC-1 to MC-4 | A typed number is itself or the end it is beyond; − and + go to the next mark of a scale whose steps grow with the number, always move unless at the end, and take each other back; a slider's ends are the least and the greatest number, and further along is never less |
-| 216 | What of the network map is shown | `kyubi-core::map_view` | MV-1 to MV-9 | With nothing chosen every node but the hidden ones, and else the chosen ones and what is at most so many connections away, never through a hidden node nor through an own account that isn't chosen; a direct chat of two to four people is a line where the user wants lines, and a room where a limit leaves it none; two people have one line with all that is between them; a space counts its own members, and those of its rooms where the user wants that; of several direct chats the one with the fewest others opens, then the busiest; no node is both chosen and hidden; and a message that mentions more than eight people is to none of them; an arrow key goes to the nearest node that lies its way, and every other node lies some way ([D1290, D1291, D1295, D1296](architecture.md#decision-records)); specified and proved 2027-01-01, MV-8 and MV-9 2027-01-02 |
+| 216 | What of the network map is shown | `kyubi-core::map_view` | MV-1 to MV-10 | With nothing chosen every node but the hidden ones, and else the chosen ones and what is at most so many connections away, never through a hidden node nor through an own account that isn't chosen; a direct chat of two to four people is a line where the user wants lines, and a room where a limit leaves it none; two people have one line with all that is between them; a space counts its own members, and those of its rooms where the user wants that; of several direct chats the one with the fewest others opens, then the busiest; no node is both chosen and hidden; and a message that mentions more than eight people is to none of them; an arrow key goes to the nearest node that lies its way, and every other node lies some way; a limit of people has room for all who are chosen ([D1290, D1291, D1295, D1296, D1298](architecture.md#decision-records)); specified and proved 2027-01-01, MV-8 to MV-10 2027-01-02 |
 | 184 | A message on one line | `kyubi-core::rich_line` | OL-1 to OL-8 | Of a sanitized message the line over a reply holds the text and the images in their order, each covered exactly when a spoiler node holds it and naming the Matrix link it is in; nothing of a quotation or a table and of a `details` only its own `summary`, the first; where nothing shows, whether the message has nothing to draw or the line left it out; one space exactly where a block or a line ends between two parts; of a code block its first line; and at most 512 bytes and 128 parts, with nothing missing before a cut and every cut said ([D696](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 185 | Encrypted room state | `kyubi-core::encrypted_state` | ST-1 to ST-9 | From inside an encrypted state event a value is taken only if its sender encrypted it, it is the state its key names and it is of no type a homeserver has to read; a room whose state was ever encrypted stays so; an encrypted value that can be read is shown over any plain one, and one that can't, or a plain one in such a room, is never shown without a mark; nothing leaves for such a room in the clear but the types a homeserver acts on or knows anyway; a value is sent again only as it is shown, and nothing is sent for a new member while the user does nothing, unless they turned that on ([D1090 to D1094](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 186 | Sharing history with somebody already in the room | `kyubi-core::history_share` | HX-1 to HX-20 | Keys of a room's older messages go only after a yes that covers what the question has to say, from a member of an encrypted room whose history is open to new members, to a member who is no account Kyubi holds, and to those of their devices that they signed and the user did not block; a bundle that no invitation announced is remembered, at most 512 and 128 of one person, with those the user is done with and then strangers' making place first; a room shows at most 4 at a time, a hidden one takes nobody's place, one that failed for now keeps its own, and one the user is done with is not offered again; one is fetched and imported only while the user's approval of that very bundle stands; no more than 32 MiB and 50,000 keys, only of the offer's room, and none said to come from the account itself; a row read with a shared key says who shared it and never looks surer ([D1100 to D1103](architecture.md#decision-records)); specified 2026-12-26, revised the same day after its audit, proved the same day; revised once more after a second audit, and proved again the same day |
@@ -55170,7 +55170,9 @@ verified)"). NM-8 and NM-9 were specified again, audited and proved on
 `285 verified, 0 errors` for the module, with `--no-cheating`, since the
 independent mutation pass (D84) of 2027-01-02, whose sixteen survivors
 each got a statement (the ledger, "Mutation pass of the network map").
-Shell property tests (D77, in
+NM-8 was amended, audited and proved again on 2027-01-02 for
+[D1298](architecture.md#decision-records) (ledger entry "Everybody
+chosen in the network map is kept"). Shell property tests (D77, in
 `crates/kyubi-matrix/tests/network_map_properties.rs`) check cross-room
 edge preservation, that a person's activity is the sum over their rooms,
 that a kept person is shown, the scores of each kind of node, and
@@ -55197,7 +55199,7 @@ pub struct ParentClaim { pub space: u64, pub canonical: bool, pub sender_level: 
 pub struct RoomObs { pub account: u64, pub room: u64, pub is_space: bool, pub members: u64, pub msgs_in_window: u64, pub observed_span_days: u64, pub child_level: i64, pub children: Vec<u64>, pub parents: Vec<ParentClaim> }
 pub struct PersonObs { pub account: u64, pub person: u64, pub room: u64, pub msgs_in_window: u64 }
 pub struct AccountObs { pub account: u64, pub user_id: u64 }
-pub struct Filter { pub account: Option<u64>, pub window: ActivityWindow, pub show_hierarchy: bool, pub show_people: bool, pub max_people_per_room: usize, pub max_people_total: usize, pub kept: Option<u64> }
+pub struct Filter { pub account: Option<u64>, pub window: ActivityWindow, pub show_hierarchy: bool, pub show_people: bool, pub max_people_per_room: usize, pub max_people_total: usize, pub kept: Vec<u64> }
 pub struct GraphNode { pub id: u64, pub kind: NodeKind, pub seen_by: Vec<u64>, pub members: u64, pub msgs_in_window: u64, pub msgs_per_day_tenths: u64, pub member_score: u16, pub activity_score: u16 }
 pub struct SpaceEdge { pub parent: u64, pub child: u64, pub kind: SpaceEdgeKind, pub has_opposite: bool }
 pub struct MemberEdge { pub member: u64, pub member_kind: NodeKind, pub room: u64, pub msgs_in_window: u64 }
@@ -55321,7 +55323,7 @@ Kyubi's existing local readers (`account/room_settings.rs`,
   clauses on `build_graph`, and
   `lemma_nm6_nm7_filter_and_endpoints_in_values`.
 - NM-8. People cap, bridge ranking, and cross-room edge preservation
-  (amended by D1071 and D1273). When `!filter.show_people`,
+  (amended by D1071, D1273 and D1298). When `!filter.show_people`,
   `filter.max_people_per_room == 0`, or `filter.max_people_total == 0`,
   zero `Person` nodes and zero `Person` `MemberEdge`s are emitted (while
   `Account` edges stay). Otherwise, Stage 1 seeds up to
@@ -55332,22 +55334,26 @@ Kyubi's existing local readers (`account/room_settings.rs`,
   `(total_msgs_in_window, candidate_room_count, lower id)`, where the
   total is the sum over the distinct emitted rooms, each at the merged
   maximum of NM-5, saturated at `u64::MAX`. People who bridge rooms rank
-  ahead of single-room lurkers at equal activity. In both stages
-  `filter.kept` ranks before everybody else, so that a kept person whom
-  an active account sees in an emitted room is emitted exactly where the
-  limits leave a place for anybody, and keeping somebody who is in no
-  emitted room gives the same graph as keeping nobody. A `Person` node's
-  `msgs_in_window` is that total, which is also the sum over its emitted
-  edges. Once a `Person` node is emitted, every locally observed
-  candidate `(person, room)` edge to an emitted room or space is emitted
-  (so a kept person is never severed from another visible room by that
-  room's Stage-1 cap), every emitted `Person` has at least one emitted
-  `Person` edge, and no room has more than `filter.max_people_total`
-  `Person` edges. Second statements: the direct cap, toggle, zero-cap,
-  non-orphan, cross-room completeness, total and kept-person clauses on
-  `build_graph`, `lemma_nm8_people_cap_in_values`,
+  ahead of single-room lurkers at equal activity. In both stages the
+  people in `filter.kept` rank before everybody else, and among each
+  other as others do, so that a kept person whom an active account sees
+  in an emitted room is emitted wherever both limits are at least as
+  many as the different people who are kept. At the same limits only who
+  of those in emitted rooms is kept counts: neither the order, nor
+  naming one twice, nor naming somebody who is in none changes the
+  graph. A `Person` node's `msgs_in_window` is that total, which is also
+  the sum over its emitted edges. Once a `Person` node is emitted, every
+  locally observed candidate `(person, room)` edge to an emitted room or
+  space is emitted (so a kept person is never severed from another
+  visible room by that room's Stage-1 cap), every emitted `Person` has
+  at least one emitted `Person` edge, and no room has more than
+  `filter.max_people_total` `Person` edges. Second statements: the
+  direct cap, toggle, zero-cap, non-orphan, cross-room completeness,
+  total and kept-person clauses on `build_graph`,
+  `lemma_nm8_people_cap_in_values`,
   `lemma_nm8_totals_and_kept_in_values`,
-  `lemma_nm8_kept_elsewhere_changes_nothing`,
+  `lemma_nm8_kept_elsewhere_changes_nothing`, `lemma_nm8_kept_as_a_set`,
+  `lemma_nm8_several_kept_in_values`,
   `lemma_nm8_stage2_multiroom_and_zero_caps_in_values`,
   `lemma_nm8_cross_room_edges_preserved_in_values`,
   `lemma_nm8_cand_room_count_distinct_and_filtered_in_values`, and
@@ -55617,6 +55623,11 @@ marked as when the user picks it.
   It goes nowhere exactly if none lies that way. Every node at another
   place lies at least one way. Second statements:
   `lemma_mv9_every_place_lies_some_way` and `lemma_mv9_in_values`.
+- MV-10. A limit of how many people are shown is the user's, or the
+  number of different people who are kept (NM-8) where those are more; a
+  limit of none stays one. With NM-8 everybody who is kept and in a room
+  on the map has a node then, unless people are turned off. Second
+  statement: `lemma_mv10_in_values`.
 
 No function has a precondition. A connection to a number that is no node
 counts for nothing.
