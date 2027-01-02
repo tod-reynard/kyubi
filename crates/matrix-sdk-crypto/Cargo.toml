@@ -1,10 +1,10 @@
-# matrix-sdk-crypto 0.20.1 from crates.io, vendored for a block that holds
+# matrix-sdk-crypto 0.21.0 from crates.io, vendored for a block that holds
 # (D444 in docs/architecture.md; what differs is in README.md). The
 # dependencies and features below are upstream's; its tests' are left out.
 
 [package]
 name = "matrix-sdk-crypto"
-version = "0.20.1"
+version = "0.21.0"
 edition = "2024"
 rust-version = "1.96"
 publish = false
@@ -31,6 +31,7 @@ experimental-encrypted-state-events = [
     "matrix-sdk-common/experimental-encrypted-state-events",
     "ruma/unstable-msc4362",
 ]
+experimental-msc4350 = []
 experimental-push-secrets = []
 experimental-send-custom-to-device = []
 js = [
@@ -41,6 +42,10 @@ js = [
 qrcode = ["dep:matrix-sdk-qrcode"]
 test-send-sync = []
 testing = ["dep:matrix-sdk-test"]
+unstable-msc3814 = [
+    "experimental-push-secrets",
+    "ruma/unstable-msc3814",
+]
 
 [lib]
 name = "matrix_sdk_crypto"
@@ -67,7 +72,7 @@ features = ["std"]
 default-features = false
 
 [dependencies.byteorder]
-version = "1.5.0"
+version = "1.5.1"
 features = ["std"]
 default-features = false
 
@@ -106,14 +111,14 @@ version = "0.2.0"
 default-features = false
 
 [dependencies.matrix-sdk-common]
-version = "0.20.1"
+version = "0.21.0"
 
 [dependencies.matrix-sdk-qrcode]
-version = "0.20.1"
+version = "0.21.0"
 optional = true
 
 [dependencies.matrix-sdk-test]
-version = "0.20.1"
+version = "0.21.0"
 optional = true
 
 [dependencies.pbkdf2]
@@ -155,7 +160,6 @@ features = [
     "unstable-msc4308",
     "unstable-msc4310",
     "rand",
-    "unstable-msc3814",
 ]
 
 [dependencies.serde]
@@ -170,12 +174,12 @@ features = [
 default-features = false
 
 [dependencies.serde_json]
-version = "1.0.154"
+version = "1.0.157"
 features = ["std"]
 default-features = false
 
 [dependencies.sha2]
-version = "0.11.1"
+version = "0.11.3"
 
 [dependencies.subtle]
 version = "2.6.1"
@@ -225,7 +229,7 @@ version = "2.5.9"
 default-features = false
 
 [dependencies.vodozemac]
-version = "0.11.2"
+version = "0.12.0"
 features = [
     "insecure-pk-encryption",
     "experimental-session-config",

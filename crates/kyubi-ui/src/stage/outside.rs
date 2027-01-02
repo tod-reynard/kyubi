@@ -17,10 +17,16 @@
 //! nothing. The link stands in the card and nowhere else, not in a label, the
 //! snapshot, the status line or a log line.
 //!
-//! [`Outside`] exists before the window does, so that a link can wait while
+//! The other thing that comes from outside is the wish for the list of
+//! profiles, from the menu of the taskbar's icon (D1340): [`choose`].
+//!
+//! [`Outside`] exists before the window does, so that both can wait while
 //! Kyubi is locked. It never reads the stage but to draw, since the stage's
 //! own actions call it.
 
+use std::cell::RefCell;
+use std::future::poll_fn;
+use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
@@ -30,6 +36,7 @@ use gpui::{
     prelude::*, px,
 };
 use kyubi_core::app_link::{AppLink, LinkGuard, LinkInput, guarded};
+use kyubi_core::choose_profile::{Brought, OnWish, Showing, on_wish};
 use kyubi_core::ids::{MatrixUri, UriKind};
 use kyubi_core::outside_link::{
     Answered, Arrival, LinkAnswer, LinkQuestion, Opens, OutsideLink, from_outside,
@@ -41,7 +48,7 @@ use tokio::sync::mpsc;
 use super::Stage;
 use crate::a11y::{Pressable as _, shortcut};
 use crate::accounts::Text;
-use crate::actions::link_question as actions;
+use crate::actions::{link_question as actions, profile};
 use crate::assets::{MONO, SANS};
 use crate::emoji::faces::EmojiFaces as _;
 use crate::live_region::{self, LiveRegion};
@@ -65,22 +72,35 @@ struct OutsideGlobal(Entity<Outside>);
 
 impl Global for OutsideGlobal {}
 
-/// Has the window ask about `first`, the link that Kyubi was started with,
-/// and about each of `more`, until Kyubi quits: the receiver goes then, and
-/// a start that gives a link learns that nobody has taken it.
-pub fn take_links(first: Option<OutsideLink>, mut more: mpsc::Receiver<OutsideLink>, cx: &mut App) {
+/// What the menu of Kyubi's icon calls the wish for the list of profiles. It
+/// names none: the system keeps it on the disk (D1341).
+pub const CHOOSE_PROFILE: &str = "Choose a profile";
+
+/// Takes `first`, what Kyubi was started with, and each of `more`, until
+/// Kyubi quits: the receiver goes then, and a start that gives something
+/// learns that nobody has taken it. The window asks about a link, and shows
+/// the list of profiles for the wish to choose one.
+pub fn take_brought(first: Option<Brought>, more: mpsc::Receiver<Brought>, cx: &mut App) {
     let outside = cx.new(Outside::new);
     cx.set_global(OutsideGlobal(outside.clone()));
     let weak = outside.downgrade();
+    let given = Rc::new(RefCell::new(more));
+    let waiting = Rc::clone(&given);
     let taking = cx.spawn(async move |cx| {
-        while let Some(link) = more.recv().await {
+        while let Some(brought) = poll_fn(|cx| waiting.borrow_mut().poll_recv(cx)).await {
             let Some(outside) = weak.upgrade() else {
                 return;
             };
-            cx.update(|cx| arrive(&outside, link, cx));
+            cx.update(|cx| take(&outside, brought, cx));
         }
     });
-    outside.update(cx, |this, _| this.taking = Some(taking));
+    // From a menu, while no window of Kyubi's is the active one. The window
+    // that is hears it itself, but the passphrase window does not.
+    cx.on_action(|_: &profile::Choose, cx| cx.defer(choose));
+    outside.update(cx, |this, _| {
+        this.given = Some(given);
+        this.taking = Some(taking);
+    });
     let weak = outside.downgrade();
     cx.on_app_quit(move |cx| {
         let _gone = weak.update(cx, Outside::stop);
@@ -88,7 +108,79 @@ pub fn take_links(first: Option<OutsideLink>, mut more: mpsc::Receiver<OutsideLi
     })
     .detach();
     if let Some(first) = first {
-        arrive(&outside, first, cx);
+        take(&outside, first, cx);
+    }
+}
+
+fn take(outside: &Entity<Outside>, brought: Brought, cx: &mut App) {
+    match brought {
+        Brought::Link(link) => arrive(outside, link, cx),
+        Brought::Profiles => choose(cx),
+    }
+}
+
+/// Shows the list of profiles in Kyubi's window, in front, or has it shown
+/// once the passphrase is given.
+fn choose(cx: &mut App) {
+    let Some(outside) = cx.try_global::<OutsideGlobal>().map(|g| g.0.clone()) else {
+        return;
+    };
+    let (own, stage) = {
+        let this = outside.read(cx);
+        (this.window, this.stage.clone())
+    };
+    if let Some(own) = own {
+        // A window that is gone has nobody to ask.
+        let _gone = own.update(cx, |_, window, cx| {
+            stage.update(cx, |stage, cx| stage.come_to_choose(window, cx))
+        });
+        return;
+    }
+    let done = on_wish(Showing::Locked);
+    log_wish(done);
+    outside.update(cx, |this, _| this.wished |= done == OnWish::Waits);
+    show_locked(cx);
+}
+
+/// Whether somebody asked for the list of profiles and has not got it yet.
+/// Asked once: the wish is over then. What was given and not looked at yet
+/// counts: whoever gave it was told that Kyubi has it, and the start may hold
+/// this thread from then on until a profile would connect.
+pub(super) fn take_wish(cx: &mut App) -> bool {
+    let Some(outside) = cx.try_global::<OutsideGlobal>().map(|g| g.0.clone()) else {
+        return false;
+    };
+    let given = outside.read(cx).given.clone();
+    while let Some(brought) = given.as_ref().and_then(|g| g.borrow_mut().try_recv().ok()) {
+        take(&outside, brought, cx);
+    }
+    outside.update(cx, |this, _| std::mem::take(&mut this.wished))
+}
+
+/// [`take_wish`] for the launch, which shows the list then. Until a profile is
+/// chosen there, a lock leads back to it ([`Outside::awaits_choice`]).
+pub(crate) fn launch_wish(cx: &mut App) -> bool {
+    let asked = take_wish(cx);
+    if asked && let Some(outside) = cx.try_global::<OutsideGlobal>().map(|g| g.0.clone()) {
+        outside.update(cx, |this, _| this.unchosen = true);
+    }
+    asked
+}
+
+pub(super) fn log_wish(done: OnWish) {
+    let outcome = match done {
+        OnWish::Waits => "waits",
+        OnWish::Opens => "opens",
+        OnWish::Stays => "stays",
+    };
+    tracing::info!(name: log_events::PROFILES_WISHED, outcome);
+}
+
+/// Brings the window that asks for the passphrase to the front: whoever asked
+/// for something sees why nothing opens.
+fn show_locked(cx: &mut App) {
+    if let Some(locked) = cx.windows().first() {
+        let _gone = locked.update(cx, |_, window, _| window.activate_window());
     }
 }
 
@@ -114,11 +206,7 @@ fn arrive(outside: &Entity<Outside>, link: OutsideLink, cx: &mut App) {
         let came = this.question.arrives(link, now, false);
         log_arrival(came);
     });
-    // The window that asks for the passphrase, which the link waits behind.
-    // Whoever clicked the link sees why nothing opens.
-    if let Some(locked) = cx.windows().first() {
-        let _gone = locked.update(cx, |_, window, _| window.activate_window());
-    }
+    show_locked(cx);
 }
 
 fn log_arrival(came: Arrival) {
@@ -188,9 +276,17 @@ pub(crate) struct Outside {
     list: ScrollHandle,
     stage: WeakEntity<Stage>,
     window: Option<AnyWindowHandle>,
+    /// Whether the list of profiles was asked for and waits for the window.
+    wished: bool,
+    /// Whether that list showed for the wish with no profile connected, and
+    /// none was chosen since.
+    unchosen: bool,
     /// What the question's times count from.
     made: Instant,
-    /// Takes the links that arrive, until Kyubi quits.
+    /// What other starts gave and nobody has looked at yet, until Kyubi
+    /// quits.
+    given: Option<Rc<RefCell<mpsc::Receiver<Brought>>>>,
+    /// Takes it as it arrives.
     taking: Option<Task<()>>,
     keys: Vec<Subscription>,
 }
@@ -212,7 +308,10 @@ impl Outside {
             list: ScrollHandle::new(),
             stage: WeakEntity::new_invalid(),
             window: None,
+            wished: false,
+            unchosen: false,
             made: cx.background_executor().now(),
+            given: None,
             taking: None,
             keys: Vec::new(),
         }
@@ -246,11 +345,30 @@ impl Outside {
         }
     }
 
+    /// The list shows for the wish, and no profile is connected.
+    pub(super) fn awaits_profile(&mut self) {
+        self.unchosen = true;
+    }
+
+    /// A profile was chosen, or the window changed to another.
+    pub(super) fn chosen_profile(&mut self) {
+        self.unchosen = false;
+    }
+
+    /// Whether Kyubi was asked for the list of profiles while none was
+    /// connected, and nobody has chosen one since: the next start, after a lock, must ask too, or it
+    /// would connect the profile shown last (D1340).
+    pub(super) fn awaits_choice(&self) -> bool {
+        self.unchosen
+    }
+
     /// Takes no link any more, and forgets the one that waits: Kyubi quits,
     /// or locks itself, which is a start of its own.
     pub(super) fn stop(&mut self, cx: &mut Context<'_, Self>) {
+        self.given = None;
         self.taking = None;
         self.question.locks();
+        self.wished = false;
         self.join = None;
         cx.notify();
     }

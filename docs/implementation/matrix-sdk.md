@@ -65,20 +65,23 @@ and [kyubi-net: HTTP](../dependencies.md#kyubi-net-http) are
 authoritative. Until a lockfile exists, they and the upstream tag
 `matrix-sdk-0.20.0` are the version source; once `Cargo.lock` exists, it
 is. As recorded there (checked 2026-11-28 and 2026-11-29; the matrix-sdk
-family moved to the 0.20.1 security release on 2026-12-21):
+family moved to 0.21.0 on 2027-01-01, [D1172][dr]):
 
 | Crate | Version | Used in | Features |
 |---|---|---|---|
-| `matrix-sdk` | `0.20.1` (2026-12-17) | `kyubi-matrix`; feature crates through it | defaults kept, plus `bundled-sqlite`, `qrcode`, `sso-login`, `experimental-send-custom-to-device` (D1100); `unstable-msc4388` and `unstable-msc4354` only when a module in the default set needs them; not `socks`, which only forwards to `reqwest/socks` |
-| `matrix-sdk-ui` | `0.20.1` | `kyubi-matrix` | default `rustls-aws-lc-rs`; not `experimental-search`, whose index names files by room ID (D360) |
-| `matrix-sdk-base` | `0.20.1` | `kyubi-matrix`, directly | none; it is a direct dependency only for `CollectStrategy`, `DecryptionSettings` and `TrustRequirement`, which matrix-sdk does not re-export ([crate map](../architecture.md#crate-map)). Keep it at matrix-sdk's version |
+| `matrix-sdk` | `0.21.0` (2026-12-17) | `kyubi-matrix`; feature crates through it | defaults kept, plus `bundled-sqlite`, `qrcode`, `sso-login`, `experimental-send-custom-to-device` (D1100); `unstable-msc4388` and `unstable-msc4354` only when a module in the default set needs them; not `socks`, which only forwards to `reqwest/socks` |
+| `matrix-sdk-ui` | `0.21.0` | `kyubi-matrix` | default `rustls-aws-lc-rs`; not `experimental-search`, whose index names files by room ID (D360) |
+| `matrix-sdk-base` | `0.21.0` | `kyubi-matrix`, directly | none; it is a direct dependency only for `CollectStrategy`, `DecryptionSettings` and `TrustRequirement`, which matrix-sdk does not re-export ([crate map](../architecture.md#crate-map)). Keep it at matrix-sdk's version |
 | `ruma` | `0.18.0` (2026-11-16) | `kyubi-feature-api`, `kyubi-feature-*`, `kyubi-matrix` | each module enables the `unstable-mscNNNN` features it needs; the cfg `ruma_unstable_exhaustive_types` stays unset |
 | `reqwest` | `0.13.5` (2026-09-08) | `kyubi-net` only | `default-features = false`, then `rustls`, `socks`, `http2`, `gzip`, `stream` |
 | `eyeball-im` | `0.9.1` | `kyubi-matrix`, `kyubi-ui` | default |
-| `matrix-sdk-test` | `0.20.1`, through `testing` | dev-dependency | none |
+| `matrix-sdk-test` | `0.21.0`, through `testing` | dev-dependency | none |
 
 - Pin crates.io releases, never git `main` ([D4][dr]). The workspace
-  toolchain is Rust 1.100.0 ([D1][dr]); matrix-sdk 0.20 needs 1.96.
+  toolchain is Rust 1.100.0 ([D1][dr]); matrix-sdk 0.21 needs 1.96.
+- A source line cited below at 0.20.0 or 0.20.1 was read there. What
+  0.21.0 changed of it was corrected on 2027-01-01, from a comparison of
+  both sources; the line numbers were not.
 - Never in `kyubi-net`: a second TLS backend (`native-tls` and its
   variants), reqwest's `cookies`, `hickory-dns` or `system-proxy`
   features. cargo-deny bans `system-proxy`, `default-tls` and the
@@ -308,8 +311,9 @@ the routes. What an implementer must carry:
   scan and accepts the redirect pasted back into `finish_login` (built
   2026-12-22, `account/login.rs`, but for QR). OAuth is taken only where
   the server offers no single sign-on, and after the user agreed (AA-11,
-  `browser_method`). The device authorization grant has no public API in
-  0.20 ([Q64][qw]).
+  `browser_method`). The device authorization grant has a public call
+  since 0.21.0, `OAuth::login_with_device_code`, which kyubi does not
+  use yet ([Q64][qw]).
 - **One request per login (2026-12-22, read in 0.20.1).**
   `matrix_auth().login_username(..)` and its siblings retry a failed
   `/login` up to three times and report the last answer, so a refusal
@@ -488,12 +492,10 @@ make kyubi stand out among SDK clients; privacy wins there
     (`EphemeralEvents::from_sync`), so kyubi filters none.
   - A user's own event counts as their receipt, also where the timeline
     hides it, and nothing tells the two apart.
-  - `Room::room_member_updates_sender` says which members changed on
-    `/v3/sync` alone. Under sliding sync a changed name or avatar is in
-    `Room::subscribe_to_updates`, as `ambiguity_changes` and
-    `avatar_changes`; the sender still says when the whole list was
-    read. `account/readers.rs` follows both (`MemberChanges`), on a task
-    of its own, since the updates' channel holds eight.
+  - `Room::room_member_updates_sender` says which members changed, and
+    when the whole list was read. Since 0.21.0 it does so under sliding
+    sync too, for a changed name or avatar as well. `account/readers.rs`
+    follows it on a task of its own, since the channel holds ten.
   - The store takes members from a sliding sync's `required_state`,
     never from its `timeline`.
 - **Typing notices** of others come from
@@ -965,7 +967,7 @@ index, or one that waited in the index for its key ([D893][dr]).
     public one) until `stop` returns. Call `SyncService::stop` nowhere
     else.
 12. **A late `/keys/query` answer wipes a new identity's private keys.**
-    matrix-sdk 0.20.1 stores the identity of a cross-signing reset once
+    matrix-sdk 0.21.0 stores the identity of a cross-signing reset once
     the server took it, and takes every key-query answer it handles
     after that for a newer one. One the server gave before still holds
     the old identity, and `IdentityManager::check_private_identity`

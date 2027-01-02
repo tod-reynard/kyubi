@@ -19,6 +19,7 @@
 
 use std::time::Duration;
 
+use kyubi_core::device_trust::DeviceTrust;
 use kyubi_core::membership::JoinRule as Rule;
 use kyubi_core::person::{BlockAct, BlockFailure, Cause, DeviceReads, Trust, Unsent};
 use kyubi_matrix::account::SendTo;
@@ -490,6 +491,16 @@ pub(crate) async fn learn_changes(server: &MatrixMockServer, client: &Client, us
 /// What the panel says of Bob's one device where Alice's room keys go to
 /// `send_to`, and of Bob.
 async fn bobs_device(alice: &Client, bob: &Client, send_to: SendTo) -> (DeviceReads, Verified) {
+    let (reads, _, verified) = all_of_bobs_device(alice, bob, send_to).await;
+    (reads, verified)
+}
+
+/// The same, with who vouches for the device.
+async fn all_of_bobs_device(
+    alice: &Client,
+    bob: &Client,
+    send_to: SendTo,
+) -> (DeviceReads, DeviceTrust, Verified) {
     let bob = bob.user_id().expect("signed in");
     let mut rig = Rig::sending(alice, &Keys::default(), bob, send_to);
     rig.open(Cause::Restored);
@@ -498,7 +509,7 @@ async fn bobs_device(alice: &Client, bob: &Client, send_to: SendTo) -> (DeviceRe
     assert_eq!(read.devices.len(), 1);
     let device = &read.devices[0];
     assert!(!device.this, "it is not the one that shows it");
-    (device.reads, read.verified)
+    (device.reads, device.trust, read.verified)
 }
 
 /// A device its owner did not sign gets the keys of an account that sends
@@ -577,6 +588,49 @@ async fn a_verified_person_whose_identity_changed_is_said_to_have() {
         let says = bobs_device(&alice, &bob, send_to).await;
         assert_eq!(says, (reads, Verified::Changed), "{send_to:?}");
     }
+}
+
+/// Who vouches for a device has nothing to do with whether it reads: under
+/// `all-devices` one that its owner did not sign reads, and is said to be
+/// signed by nobody all the same (D1300).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_reads_is_not_said_to_be_vouched_for() {
+    let every = [
+        SendTo::AllDevices,
+        SendTo::CrossSignedDevices,
+        SendTo::VerifiedDevices,
+    ];
+    let server = MatrixMockServer::new().await;
+    let (alice, bob) = alice_and_bob(&server, false).await;
+    for send_to in every {
+        let (reads, trust, _) = all_of_bobs_device(&alice, &bob, send_to).await;
+        assert_eq!(
+            reads == DeviceReads::Reads,
+            matches!(send_to, SendTo::AllDevices)
+        );
+        assert_eq!(trust, DeviceTrust::NotSigned, "{send_to:?}");
+    }
+    let trusted = async |expected| {
+        for send_to in every {
+            let (_, trust, _) = all_of_bobs_device(&alice, &bob, send_to).await;
+            assert_eq!(trust, expected, "{send_to:?}");
+        }
+    };
+    let user = bob.user_id().expect("signed in");
+    cross_sign(&bob).await;
+    learn_changes(&server, &alice, user).await;
+    trusted(DeviceTrust::Signed).await;
+
+    let identity = alice.encryption().get_user_identity(user).await;
+    let identity = identity.expect("the store is open").expect("known");
+    let signed = identity.verify().await;
+    signed.expect("the mock takes the signature");
+    learn_changes(&server, &alice, user).await;
+    trusted(DeviceTrust::Verified).await;
+
+    cross_sign(&bob).await;
+    learn_changes(&server, &alice, user).await;
+    trusted(DeviceTrust::OwnerChanged).await;
 }
 
 /// A room's role is the person's there, with the exact power level; a space

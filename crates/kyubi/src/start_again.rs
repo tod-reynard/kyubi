@@ -24,6 +24,12 @@ use crate::links::GIVEN;
 /// The option that says why kyubi started again.
 pub(crate) const FLAG: &str = "--start-again";
 
+/// The option of a start at the list of profiles (D1340).
+pub(crate) const CHOOSE_PROFILE: &str = "--choose-profile";
+
+/// The option that names the profile to start with (D241).
+pub(crate) const PROFILE: &str = "--profile";
+
 /// Every reason with its name on the command line.
 const REASONS: [(Again, &str); 6] = [
     (Again::Set, "set-passphrase"),
@@ -43,14 +49,17 @@ pub(crate) fn reason(name: &OsStr) -> Option<Again> {
 }
 
 /// The arguments of the next kyubi: this one's without an earlier reason, and
-/// without the link it was started with, which was asked about already (D711).
-fn arguments(own: impl Iterator<Item = OsString>, again: Again) -> Vec<OsString> {
+/// without the link it was started with, which was answered already (D711).
+/// `choose` says that the next one begins at the list of profiles, whatever
+/// this one was told: nobody has chosen a profile since it was asked to show
+/// the list (D1340).
+fn arguments(own: impl Iterator<Item = OsString>, again: Again, choose: bool) -> Vec<OsString> {
     let mut own = own;
     let mut next = Vec::new();
     while let Some(arg) = own.next() {
-        if arg == FLAG || arg == OPEN_LINK {
-            let _earlier_or_link = own.next();
-        } else if arg != GIVEN {
+        if arg == FLAG || arg == OPEN_LINK || (choose && arg == PROFILE) {
+            let _its_value = own.next();
+        } else if arg != GIVEN && arg != CHOOSE_PROFILE {
             next.push(arg);
         }
     }
@@ -58,6 +67,9 @@ fn arguments(own: impl Iterator<Item = OsString>, again: Again) -> Vec<OsString>
         .iter()
         .find(|(known, _)| *known == again)
         .map_or("locked", |(_, name)| name);
+    if choose {
+        next.push(CHOOSE_PROFILE.into());
+    }
     next.extend([FLAG.into(), name.into()]);
     next
 }
@@ -81,9 +93,9 @@ pub(crate) fn program(running: PathBuf) -> PathBuf {
 /// # Errors
 ///
 /// When the system starts no process; nothing changed then.
-pub(crate) fn start(again: Again) -> io::Result<()> {
+pub(crate) fn start(again: Again, choose: bool) -> io::Result<()> {
     let mut next = Command::new(program(std::env::current_exe()?));
-    next.args(arguments(std::env::args_os().skip(1), again));
+    next.args(arguments(std::env::args_os().skip(1), again, choose));
     hand_over(next)
 }
 
@@ -199,7 +211,7 @@ mod tests {
         assert_eq!(reason("other".as_ref()), None);
         let own = ["--data-root", "a", FLAG, "locked", "--profile", "work"];
         assert_eq!(
-            arguments(own.iter().map(OsString::from), Again::Change),
+            arguments(own.iter().map(OsString::from), Again::Change, false),
             [
                 "--data-root",
                 "a",
@@ -209,10 +221,22 @@ mod tests {
                 "change-passphrase"
             ]
         );
-        for own in [&[OPEN_LINK, "matrix:r/tea:example.org"][..], &[GIVEN]] {
+        for own in [
+            &[OPEN_LINK, "matrix:r/tea:example.org"][..],
+            &[GIVEN],
+            &[CHOOSE_PROFILE],
+        ] {
             assert_eq!(
-                arguments(own.iter().map(OsString::from), Again::Locked),
+                arguments(own.iter().map(OsString::from), Again::Locked, false),
                 [FLAG, "locked"]
+            );
+        }
+        // Nobody has chosen a profile yet (D1340). With both, the next start
+        // would be refused.
+        for own in [&own[..], &["--data-root", "a", CHOOSE_PROFILE]] {
+            assert_eq!(
+                arguments(own.iter().map(OsString::from), Again::Locked, true),
+                ["--data-root", "a", CHOOSE_PROFILE, FLAG, "locked"]
             );
         }
     }

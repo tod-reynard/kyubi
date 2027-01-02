@@ -724,6 +724,9 @@ impl Workspace {
         self.membership.forget_account(index);
         self.forget_landing_of(index, cx);
         self.inbox.forget_account(index);
+        if let Some(model) = self.accounts.get_mut(index) {
+            model.heard = crate::heard::HeardNotes::default();
+        }
         self.privacy.forget_account(index);
         self.privacy_changed(cx);
         self.forget_broadcast_account(index);
