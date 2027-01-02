@@ -27,6 +27,7 @@ Standard library, git and gh only.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -194,6 +195,53 @@ def put(staged: Path, where: Path) -> None:
         raise
 
 
+def desktop_line(line: str, argument: str, value: str) -> str:
+    """A line of the desktop file with the installed program in it. What
+    follows the program's name in Exec stays: the icon's menu has it."""
+    if line.startswith("Exec=kyubi"):
+        return f'Exec="{argument}"{line.removeprefix("Exec=kyubi")}'
+    return f"TryExec={value}" if line.startswith("TryExec=") else line
+
+
+# Names the application in a shortcut, as the installer does (kyubi.nsi): the
+# taskbar and the Start menu find the icon's own menu by that (D1341), and a
+# pinned entry and the running window are one button. PowerShell has no command
+# for it, so this calls shell32's own.
+NAME_SHORTCUT = r"""
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+public struct Key { public Guid Format; public int Id; }
+[StructLayout(LayoutKind.Explicit, Size = 24)]
+public struct Variant { [FieldOffset(0)] public short Type; [FieldOffset(8)] public IntPtr Text; }
+[ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IPropertyStore {
+    void GetCount(out int count);
+    void GetAt(int at, out Key key);
+    void GetValue(ref Key key, out Variant value);
+    void SetValue(ref Key key, ref Variant value);
+    void Commit();
+}
+public static class Shortcut {
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+    static extern void SHGetPropertyStoreFromParsingName(
+        string path, IntPtr context, int flags, ref Guid which, out IPropertyStore store);
+    public static void Name(string path, string application) {
+        Guid which = typeof(IPropertyStore).GUID;
+        IPropertyStore store;
+        SHGetPropertyStoreFromParsingName(path, IntPtr.Zero, 2, ref which, out store);
+        Key key = new Key { Format = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = 5 };
+        Variant value = new Variant { Type = 31, Text = Marshal.StringToCoTaskMemUni(application) };
+        try { store.SetValue(ref key, ref value); store.Commit(); }
+        finally { Marshal.FreeCoTaskMem(value.Text); Marshal.ReleaseComObject(store); }
+    }
+}
+'@
+[Shortcut]::Name($env:KYUBI_LINK, 'Kyubi')
+"""
+
+
 def menu_entry(where: Path) -> None:
     program = where / PROGRAMS[0]
     if WINDOWS:
@@ -201,10 +249,13 @@ def menu_entry(where: Path) -> None:
         script = (
             "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:KYUBI_LINK);"
             "$s.TargetPath = $env:KYUBI_PROGRAM; $s.WorkingDirectory = $env:USERPROFILE;"
-            "$s.Description = 'Kyubi, a Matrix client'; $s.Save()"
+            "$s.Description = 'Kyubi, a Matrix client'; $s.Save()\n" + NAME_SHORTCUT
         )
+        # Not through standard input: PowerShell reads that line by line, and
+        # leaves out what follows a text of several lines without an error.
+        whole = base64.b64encode(f"$ErrorActionPreference = 'Stop'\n{script}".encode("utf-16-le"))
         subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script], check=True,
+            ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", whole.decode()], check=True,
             env={**os.environ, "KYUBI_LINK": str(link), "KYUBI_PROGRAM": str(program)},
         )
         return
@@ -223,9 +274,8 @@ def menu_entry(where: Path) -> None:
     value = str(program).replace("\\", "\\\\")
     argument = re.sub(r'([\\"`$])', r"\\\1", str(program)).replace("%", "%%").replace("\\", "\\\\")
     lines = (PACKAGING / "kyubi.desktop").read_text(encoding="utf-8").splitlines()
-    changed = {"Exec": f'Exec="{argument}"', "TryExec": f"TryExec={value}"}
     entry.write_text(
-        "".join(f"{changed.get(line.partition('=')[0], line)}\n" for line in lines if not line.startswith("#")),
+        "".join(f"{desktop_line(line, argument, value)}\n" for line in lines if not line.startswith("#")),
         encoding="utf-8",
     )
     for icon in sorted((PACKAGING / "icons").glob("*.png")):

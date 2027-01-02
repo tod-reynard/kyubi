@@ -377,10 +377,7 @@ pub fn open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(320.), px(260.))),
-            titlebar: Some(TitleBar::title_bar_options()),
-            app_owns_titlebar_drag: true,
-            app_id: Some(crate::notify::DESKTOP_ID.to_owned()),
-            ..WindowOptions::default()
+            ..crate::own_frame()
         },
         move |window, cx| {
             window.set_window_title("Kyubi");

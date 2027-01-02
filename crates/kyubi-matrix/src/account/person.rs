@@ -42,6 +42,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, BoxStream, FuturesUnordered, SelectAll};
 use futures_util::{FutureExt as _, StreamExt as _};
+use kyubi_core::device_trust::{DeviceTrust, device_trust};
 use kyubi_core::membership::JoinRule;
 use kyubi_core::person::{
     self, BlockAct, Cause, DeviceReads, Field, LookAsk, LookFacts, OwnIdentity, OwnerIdentity,
@@ -65,7 +66,7 @@ use matrix_sdk::{Client, Room, RoomState};
 use matrix_sdk_base::RoomInfoNotableUpdateReasons;
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinSet};
 use tracing::Instrument as _;
 
@@ -75,6 +76,7 @@ use super::device_blocks::{BlockOf, BlockSaid, Blocks, DeviceRef, trust};
 use super::downloads::{FileKey, SentFile};
 use super::encrypted_state::room_name;
 use super::faces;
+use super::identities::Identities;
 use super::members::{self, Membership, Power, Role};
 use super::previews::{PreviewFiles, PreviewKey};
 use super::rows::{Keys, RoomKey, UserKey};
@@ -359,6 +361,8 @@ pub struct DeviceOf {
     pub name: Option<CutText>,
     /// Its ID. Text to draw and copy only (D92).
     pub id: String,
+    /// Who vouches for it (D1300).
+    pub trust: DeviceTrust,
     /// Whether it can read what the account sends.
     pub reads: DeviceReads,
     /// Whether it is the device kyubi runs as.
@@ -564,6 +568,8 @@ pub struct People {
     events: mpsc::UnboundedSender<AccountEvent>,
     busy: Busy,
     send_to: SendTo,
+    /// What the account remembers of people's identities.
+    identities: Option<Identities>,
     open: HashMap<PersonIn, Followed<Wanted>>,
     /// Those other accounts' panels look at through this one.
     looks: HashMap<PersonRef, Followed<LookWanted>>,
@@ -590,10 +596,18 @@ impl People {
             events,
             busy,
             send_to,
+            identities: None,
             open: HashMap::new(),
             looks: HashMap::new(),
             tasks: JoinSet::new(),
         }
+    }
+
+    /// The same, for an account that follows its people's `identities`.
+    #[must_use]
+    pub fn with_identities(mut self, identities: Identities) -> Self {
+        self.identities = Some(identities);
+        self
     }
 
     /// Carries out a command.
@@ -653,6 +667,7 @@ impl People {
             keys: self.keys.clone(),
             events: self.events.clone(),
             send_to: self.send_to,
+            identities: self.identities.clone(),
             person,
             user,
             room,
@@ -889,6 +904,7 @@ struct Follower {
     keys: Keys,
     events: mpsc::UnboundedSender<AccountEvent>,
     send_to: SendTo,
+    identities: Option<Identities>,
     person: PersonIn,
     user: OwnedUserId,
     room: Room,
@@ -905,6 +921,9 @@ impl Follower {
     ) {
         let mut store_changed =
             store_changes(&self.client, [&self.user, self.room.own_user_id()]).await;
+        if let Some(identities) = &self.identities {
+            store_changed.push(beats(identities.owed_changes()));
+        }
         // Held here, not in tasks of their own: they end with this one.
         let mut answers = Answers::new();
         loop {
@@ -1061,6 +1080,9 @@ impl Follower {
     /// store alone.
     async fn trust(&self) -> (Verified, Vec<DeviceOf>) {
         let encryption = self.client.encryption();
+        // Before the identities, so that a device of an identity that comes
+        // in between is not measured by the one before it.
+        let devices = encryption.get_user_devices(&self.user).await;
         let owner = encryption
             .get_user_identity(&self.user)
             .await
@@ -1076,8 +1098,20 @@ impl Follower {
                 .flatten();
             own_identity(own.as_ref())
         };
-        let Ok(devices) = encryption.get_user_devices(&self.user).await else {
-            return (verified(owner.as_ref()), Vec::new());
+        // Somebody whose verification was asked for again is no longer
+        // verified as they were until it is through (D873). The SDK does not
+        // say so any more, and nothing encrypted goes out meanwhile (D871).
+        let owed = match &self.identities {
+            Some(identities) if !self.own() => identities.owes(&self.user).await,
+            _ => false,
+        };
+        let (known, owner) = if owed {
+            (Verified::Changed, OwnerIdentity::Changed)
+        } else {
+            (verified(owner.as_ref()), owner_identity(owner.as_ref()))
+        };
+        let Ok(devices) = devices else {
+            return (known, Vec::new());
         };
         let mut devices: Vec<DeviceOf> = devices
             .devices()
@@ -1087,12 +1121,8 @@ impl Follower {
                 DeviceOf {
                     name: device.display_name().and_then(device_name),
                     id: device.device_id().to_string(),
-                    reads: person::device_reads(
-                        rule(self.send_to),
-                        own,
-                        owner_identity(owner.as_ref()),
-                        facts,
-                    ),
+                    trust: device_trust(own, owner, facts),
+                    reads: person::device_reads(rule(self.send_to), own, owner, facts),
                     this,
                     facts,
                 }
@@ -1107,7 +1137,7 @@ impl Follower {
                 device.id.clone(),
             )
         });
-        (verified(owner.as_ref()), devices)
+        (known, devices)
     }
 }
 
@@ -1283,6 +1313,14 @@ async fn follows(client: &Client, user: &UserId) -> Option<bool> {
     encryption.ed25519_key().await?;
     let tracked = encryption.tracked_users().await.ok()?;
     Some(tracked.contains(user))
+}
+
+/// A beat for each change of `told`.
+pub(super) fn beats(told: watch::Receiver<()>) -> BoxStream<'static, ()> {
+    stream::unfold(told, async |mut told| {
+        told.changed().await.ok().map(|()| ((), told))
+    })
+    .boxed()
 }
 
 /// A beat for each room that got another name or that the account joined or

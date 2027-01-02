@@ -5,7 +5,7 @@
 //! Compiles SQLite with page encryption: the SQLite3 Multiple Ciphers
 //! amalgamation of the `sqlite3mc-src` crate in place of upstream's
 //! `sqlite3.c`, with upstream's own compile options and those listed below
-//! as kyubi's. Adapted from `libsqlite3-sys` 0.39.1's `build.rs`; README.md
+//! as kyubi's. Adapted from `libsqlite3-sys` 0.40.0's `build.rs`; README.md
 //! says what changed.
 
 use std::env;

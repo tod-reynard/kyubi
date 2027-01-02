@@ -205,6 +205,37 @@ fn a_tiny_panel_stops_no_video() {
     }
 }
 
+/// A file that is over gives all of its pictures and its sound once more from
+/// its start.
+#[test]
+fn a_file_gives_the_same_from_its_start_again() {
+    for name in [
+        "index-first.mp4",
+        "index-last.mp4",
+        "sound-ends-first.mp4",
+        "vp9.webm",
+        "av1.mkv",
+        "sound.mp3",
+    ] {
+        let (mut player, _) = open(Held::whole(file(name))).expect(name);
+        let moments = |(pictures, sounds): (Vec<Picture>, Vec<Sound>)| {
+            let pictures: Vec<i64> = pictures.iter().map(|picture| picture.at).collect();
+            let sounds: usize = sounds.iter().map(|sound| sound.samples.len()).sum();
+            (pictures, sounds / 2)
+        };
+        let (pictures, sounds) = moments(rest(&mut player, FIT));
+        assert_eq!(player.seek(0), Ok(Jumped::There), "{name}");
+        let again = moments(rest(&mut player, FIT));
+        assert_eq!(again.0, pictures, "{name}");
+        // A decoder that starts anew may keep back its first moments.
+        assert!(
+            again.1.abs_diff(sounds) < 3_000,
+            "{name}: {sounds}, then {}",
+            again.1
+        );
+    }
+}
+
 #[test]
 fn it_goes_on_from_where_it_is_sent() {
     for name in ["index-last.mp4", "vp9.webm"] {

@@ -30,7 +30,7 @@ use kyubi_core::membership::{
 };
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::room::{RoomMember, RoomMemberRole};
-use matrix_sdk::ruma::api::client::membership::{forget_room, leave_room};
+use matrix_sdk::ruma::api::client::membership::leave_room;
 use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::power_levels::UserPowerLevel;
@@ -45,6 +45,7 @@ use tokio::sync::oneshot;
 use super::avatars::Face;
 use super::encrypted_state::room_name;
 use super::faces;
+use super::identities::Identities;
 use super::moderation::{Failure, Sent, Stop, Tries, once};
 use super::person::{self, CutText, Verified};
 use super::rows::{Keys, Person, RoomKey};
@@ -354,7 +355,13 @@ pub fn shown_name(name: &str) -> Option<String> {
 
 /// Reads the invitation to `room`, from the store alone. `None` where the
 /// account is not invited to the room, or its invitation cannot be read.
-pub async fn invitation(client: &Client, keys: &Keys, room: RoomKey) -> Option<Invitation> {
+/// `identities` is what the account remembers of people's.
+pub async fn invitation(
+    client: &Client,
+    keys: &Keys,
+    identities: Option<&Identities>,
+    room: RoomKey,
+) -> Option<Invitation> {
     let sdk_room = room_of(client, keys, room)?;
     let details = sdk_room.invite_details().await.ok()?;
     let inviter = details.inviter.as_ref();
@@ -370,6 +377,12 @@ pub async fn invitation(client: &Client, keys: &Keys, room: RoomKey) -> Option<I
         .await
         .ok()
         .flatten();
+    // The SDK forgets that it changed once a new verification is asked for
+    // (D873), and that is written before.
+    let owed = match identities {
+        Some(identities) => identities.owes(&details.inviter_id).await,
+        None => false,
+    };
     // Not `encryption_state`: for an invitation that is unknown even where its
     // stripped state has the event (matrix-sdk-base 0.20.1,
     // `RoomInfo::handle_stripped_state_event`).
@@ -383,7 +396,11 @@ pub async fn invitation(client: &Client, keys: &Keys, room: RoomKey) -> Option<I
                 .and_then(shown_name),
             inviter.and_then(|member| member.avatar_url()),
         ),
-        verified: person::verified(identity.as_ref()),
+        verified: if owed {
+            Verified::Changed
+        } else {
+            person::verified(identity.as_ref())
+        },
         reason: reason.map(|reason| shown(reason, Words::Reason)),
         listed_reason: reason.map(|reason| shown(reason, Words::ListedReason)),
         space: sdk_room.is_space(),
@@ -482,33 +499,45 @@ async fn leave(
     let sdk_room =
         room_of(client, keys, RoomKey(permit.room())).ok_or(MembershipError::UnknownRoom)?;
     let invited = sdk_room.state() == RoomState::Invited;
-    let way = permit.way();
-    let as_the_sdk = matches!(way, LeaveWay::WithTheSdk) && reason.is_none();
-    // Not for an invitation: what matrix-sdk 0.20.1 does after declining one
-    // breaks the account's sync when the room is heard of again (B753). Its
-    // own requests are sent below instead.
-    if as_the_sdk && !invited {
-        let left = sdk_room.leave().await;
-        return left.map_err(|e| MembershipError::logged("leave", &e));
+    if matches!(permit.way(), LeaveWay::WithTheSdk) && reason.is_none() {
+        let leaving = async {
+            let left = sdk_room.leave().await;
+            left.map_err(|e| MembershipError::logged("leave", &e))
+        };
+        if !invited {
+            return leaving.await;
+        }
+        // The SDK has the homeserver forget a declined room before it
+        // answers, and tries that for many minutes. By then the account is
+        // out of the room, so that is the answer.
+        tokio::select! {
+            left = leaving => left?,
+            () = forgotten_late(&sdk_room) => {}
+        }
+        // The SDK takes the room off the direct chats only once the
+        // homeserver has forgotten it, and then drops the room.
+        if client.get_room(sdk_room.room_id()).is_some() && sdk_room.direct_targets_length() != 0 {
+            let _marked = tokio::time::timeout(FORGET_WAITS, sdk_room.set_is_direct(false)).await;
+        }
+        return Ok(());
     }
     send_leave(client, &sdk_room, reason).await?;
     // The account is out of the room by now, whatever fails below. The next
     // sync takes the room off the list where the store did not, if the
     // homeserver tells of it (B752).
-    let noted = note_state(&sdk_room, |now| !out(now), RoomState::Left).await;
-    if as_the_sdk {
-        // Only a room the store has as left: B753 is what follows when the
-        // homeserver forgets one that it does not.
-        if noted.is_ok() && out(sdk_room.state()) {
-            let request = forget_room::v3::Request::new(sdk_room.room_id().to_owned());
-            let config = RequestConfig::new().disable_retry().timeout(FORGET_WAITS);
-            let _kept = client.send(request).with_request_config(config).await;
-        }
-        if sdk_room.direct_targets_length() != 0 {
-            let _marked = sdk_room.set_is_direct(false).await;
+    let _noted = note_state(&sdk_room, |now| !out(now), RoomState::Left).await;
+    Ok(())
+}
+
+/// Ends [`FORGET_WAITS`] after the store has the account out of `room`.
+async fn forgotten_late(room: &Room) {
+    let mut infos = room.subscribe_info();
+    while !out(room.state()) {
+        if infos.next().await.is_none() {
+            return std::future::pending().await;
         }
     }
-    Ok(())
+    tokio::time::sleep(FORGET_WAITS).await;
 }
 
 /// Whether an account in `state` is out of the room.
@@ -516,7 +545,8 @@ const fn out(state: RoomState) -> bool {
     matches!(state, RoomState::Left | RoomState::Banned)
 }
 
-/// How long the homeserver has to forget a room. Nothing depends on it.
+/// How long the homeserver has to forget a room, after which nobody waits
+/// for it. Nothing depends on it.
 const FORGET_WAITS: Duration = Duration::from_secs(10);
 
 /// Notes in the client's store that `state` is what the account is in

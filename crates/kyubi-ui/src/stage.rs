@@ -30,6 +30,7 @@ use gpui::{
     InteractiveElement as _, IntoElement, MouseDownEvent, MouseMoveEvent, ParentElement as _,
     QuitMode, Render, ScrollEvent, SharedString, Styled as _, Subscription, Window, canvas, div,
 };
+use kyubi_core::choose_profile::{OnWish, Showing, launch_or_ask, on_wish};
 use kyubi_core::connect_when::apart::{AskStep, Connections};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::ProfileRef;
@@ -70,7 +71,8 @@ mod outside;
 mod switcher;
 mod work;
 pub use apart::Wait;
-pub use outside::take_links;
+pub(crate) use outside::launch_wish;
+pub use outside::{CHOOSE_PROFILE, take_brought};
 pub(crate) use switcher::tag;
 
 /// The setting that says what a profile is called.
@@ -243,8 +245,14 @@ fn windows_of(read: Option<&WindowsRead>) -> Windows {
 /// The profile launch activates, by name; none when it asks, or refuses,
 /// which the binary found out before ([`refuses_launch`]). `flag` is
 /// `kyubi --profile`'s, and `read` the windows' saved layouts, which name
-/// the profile shown last.
-pub(crate) fn launch(flag: Option<&str>, read: Option<&WindowsRead>, cx: &App) -> Option<String> {
+/// the profile shown last. Where somebody has asked for the list of profiles
+/// since kyubi began (D1340), it asks whatever they say.
+pub(crate) fn launch(
+    flag: Option<&str>,
+    read: Option<&WindowsRead>,
+    cx: &mut App,
+) -> Option<String> {
+    let asked = launch_wish(cx);
     let settings = cx.try_global::<SettingsGlobal>().map(|g| &g.0);
     let names = Names::new(settings.map_or_default(Settings::profiles));
     let last = match windows_of(read).last {
@@ -252,7 +260,8 @@ pub(crate) fn launch(flag: Option<&str>, read: Option<&WindowsRead>, cx: &App) -
         LastShown::Nobody => Wanted::Unknown,
         LastShown::Profile(name) => names.wanted(Some(&name)),
     };
-    let launch = profiles::launch_profile(
+    let launch = launch_or_ask(
+        asked,
         names.wanted(flag),
         start(settings, &names),
         last,
@@ -525,7 +534,14 @@ impl Stage {
             let sit = |outside: &mut Outside, cx: &mut Context<'_, Outside>| {
                 outside.sit(stage, window, cx);
             };
+            // One that came once the window had been made. Before the
+            // question has the window: this turn holds it, so nothing that is
+            // given could reach it.
+            let asked = outside::take_wish(cx);
             this.outside.update(cx, sit);
+            if asked {
+                this.come_to_choose(window, cx);
+            }
         });
         cx.observe_global_in::<SettingsGlobal>(window, Self::groups_changed)
             .detach();
@@ -562,9 +578,11 @@ impl Stage {
             .active()
             .into_iter()
             .filter_map(|p| {
+                let (total, unread) = self.seats.get(&p.raw())?.read(cx).unread_in_all();
                 Some(ProfileUnread {
                     shown: shown == Some(p),
-                    total: self.seats.get(&p.raw())?.read(cx).unread_total(),
+                    total,
+                    unread,
                 })
             })
             .collect();
@@ -891,6 +909,45 @@ impl Stage {
         }
     }
 
+    /// What the window shows, as the wish for the list of profiles asks.
+    fn showing(&self, cx: &App) -> Showing {
+        match &self.switcher {
+            None => Showing::Profile,
+            Some(open) => {
+                let open = open.read(cx);
+                match open.asking() {
+                    Asking::Which => Showing::List {
+                        fills: open.resting(),
+                    },
+                    _ => Showing::Question,
+                }
+            }
+        }
+    }
+
+    /// Whether the next start, after a lock, is to begin at the list of
+    /// profiles again ([`Outside::awaits_choice`]).
+    pub(crate) fn awaits_choice(&self, cx: &App) -> bool {
+        self.outside.read(cx).awaits_choice()
+    }
+
+    /// Brings the window to the front with the list of profiles
+    /// (`profile::Choose`, D1340). Nothing is connected or disconnected.
+    fn come_to_choose(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        window.activate_window();
+        let done = on_wish(self.showing(cx));
+        if self.table().shown().is_none() {
+            self.outside
+                .update(cx, |outside, _| outside.awaits_profile());
+        }
+        outside::log_wish(done);
+        match done {
+            OnWish::Opens => self.ask(Asking::Which, window, cx),
+            // A stage is not there before its window is.
+            OnWish::Stays | OnWish::Waits => {}
+        }
+    }
+
     /// Opens the switcher to ask for `asking`.
     fn ask(&mut self, asking: Asking, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.read_exits(cx);
@@ -1129,6 +1186,8 @@ impl Stage {
         cx: &mut Context<'_, Self>,
     ) {
         let entering = self.workspace().clone();
+        self.outside
+            .update(cx, |outside, _| outside.chosen_profile());
         let asked = self.outside.read(cx).has_keys(window);
         self.switches += 1;
         self.windows.borrow_mut().last = self
@@ -1909,6 +1968,7 @@ impl Render for Stage {
             .on_action(cx.listener(|this, _: &profile::OpenSwitcher, w, cx| {
                 this.toggle_switcher(w, cx);
             }))
+            .on_action(cx.listener(|this, _: &profile::Choose, w, cx| this.come_to_choose(w, cx)))
             .on_action(cx.listener(|this, a: &profile::Switch, w, cx| {
                 this.show_after(&a.name, &a.disconnect, w, cx);
             }))

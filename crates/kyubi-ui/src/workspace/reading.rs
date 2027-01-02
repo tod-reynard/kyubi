@@ -1033,7 +1033,7 @@ impl Workspace {
         let t = &self.tokens;
         div()
             .relative()
-            .occlude()
+            .block_mouse_except_scroll()
             .rounded(PILL)
             .border(OUTLINE)
             .border_color(t.divider)

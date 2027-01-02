@@ -4,9 +4,9 @@ The Matrix encryption library matrix-sdk uses, with five small changes
 that make the block of a single device hold (D444 in
 [docs/architecture.md](../../docs/architecture.md#decision-records)).
 
-- **Origin:** `matrix-sdk-crypto` 0.20.1 from crates.io, whose
+- **Origin:** `matrix-sdk-crypto` 0.21.0 from crates.io, whose
   `.cargo_vcs_info.json` names `matrix-org/matrix-rust-sdk` commit
-  `055c87000efdc164df188bed3395ac65df9819f9`. `.cargo/mermaid.html` and
+  `4ce4c515b1787025136c77560eba33748c002984`. `.cargo/mermaid.html` and
   every file under `src/` but the six named below are byte for byte
   upstream's, except that Git keeps `src/olm/signing/mod.rs` with LF
   line ends throughout.

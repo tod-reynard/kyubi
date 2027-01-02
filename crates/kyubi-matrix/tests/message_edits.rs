@@ -1594,6 +1594,7 @@ async fn leave(client: &Client, body: &str) -> OwnedTransactionId {
             MilliSecondsSinceUnixEpoch::now(),
             QueuedRequestKind::Event {
                 content: SerializableEventContent::new(&content).expect("it serializes"),
+                extra_content: None,
             },
             0,
         )

@@ -12,6 +12,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use kyubi_core::appearance::{ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
+use kyubi_core::wheel::{SPEED_DEFAULT, SPEED_MAX, SPEED_MIN};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
@@ -1284,6 +1285,12 @@ pub struct Mouse {
     /// 1 to 20.
     #[setting(max_scope = "profile", keywords = ["wheel", "scroll", "speed", "alt"])]
     pub fast_scroll: ScrollFactor,
+    /// # Wheel speed
+    /// How far the wheel scrolls, in percent, from 10 to 1000. At 100 it
+    /// goes as far as in a browser. The number of lines is the system's. A
+    /// touchpad has its own way.
+    #[setting(max_scope = "profile", keywords = ["wheel", "scroll", "speed", "lines", "distance"])]
+    pub wheel_speed: WheelSpeed,
     /// # Zoom with the wheel
     /// Scrolling with `ctrl` held, or `cmd` on macOS, draws everything
     /// larger or smaller.
@@ -1295,6 +1302,7 @@ impl Default for Mouse {
     fn default() -> Self {
         Self {
             fast_scroll: ScrollFactor::default(),
+            wheel_speed: WheelSpeed::default(),
             wheel_zoom: true,
         }
     }
@@ -1411,6 +1419,66 @@ impl From<ScrollFactor> for u32 {
 impl JsonSchema for ScrollFactor {
     fn schema_name() -> Cow<'static, str> {
         "ScrollFactor".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
+    }
+}
+
+/// How far the wheel scrolls, in percent: from 10 to 1000 (D1310).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct WheelSpeed(u32);
+
+impl WheelSpeed {
+    /// The least value.
+    pub const MIN: u32 = SPEED_MIN;
+    /// The greatest value.
+    pub const MAX: u32 = SPEED_MAX;
+
+    /// The speed in percent.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for WheelSpeed {
+    /// A notch of three lines goes 100 pixels then, as in a browser.
+    fn default() -> Self {
+        Self(SPEED_DEFAULT)
+    }
+}
+
+impl TryFrom<u32> for WheelSpeed {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (Self::MIN..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds {
+                min: Self::MIN,
+                max: Self::MAX,
+            })
+        }
+    }
+}
+
+impl From<WheelSpeed> for u32 {
+    fn from(value: WheelSpeed) -> Self {
+        value.0
+    }
+}
+
+impl JsonSchema for WheelSpeed {
+    fn schema_name() -> Cow<'static, str> {
+        "WheelSpeed".into()
     }
 
     fn inline_schema() -> bool {
@@ -1681,10 +1749,10 @@ pub struct Navigator {
     #[setting(max_scope = "space", unlisted, identifies = false, keywords = ["space", "order", "rail"])]
     pub space_place: String,
     /// # Always show the open room
-    /// When you open another room or go to it, the list goes to that room
-    /// too: it shows a space that has it, selects it and scrolls to it. You
-    /// can still look at other spaces meanwhile. A right click on the
-    /// button that shows the open room changes this too.
+    /// The list goes to the room you are in: it shows a space that has it,
+    /// selects it and scrolls to it. You can still look at other spaces, and
+    /// the list comes back when you go back to the room. The button with
+    /// the crosshair over the list changes this too.
     #[setting(max_scope = "profile", keywords = ["active", "current", "focus", "follow", "reveal", "scroll", "sync", "rooms"])]
     pub follow_open_room: bool,
 }
@@ -3629,6 +3697,12 @@ pub struct Notifications {
     /// (`shown`).
     #[setting(max_scope = "application", keywords = ["badge", "taskbar", "dock", "icon", "total", "profiles", "accounts"])]
     pub badge_profiles: IconBadgeProfiles,
+    /// # Dot for other unread messages
+    /// Show a small dot on Kyubi's icon while messages are unread that do not
+    /// notify and nothing that does is. A Linux desktop that shows only
+    /// numbers shows nothing for it.
+    #[setting(max_scope = "application", keywords = ["badge", "dot", "taskbar", "dock", "icon", "unread"])]
+    pub badge_unread: bool,
     /// # Flash the taskbar icon
     /// Flash Kyubi's icon when a notification is shown while you are in
     /// another program: a few times, or until you open Kyubi. Linux desktops
@@ -3658,6 +3732,7 @@ impl Default for Notifications {
             quiet_whole_days: BTreeSet::new(),
             badge: IconBadge::Number,
             badge_profiles: IconBadgeProfiles::Active,
+            badge_unread: false,
             flash: IconFlash::Brief,
         }
     }
