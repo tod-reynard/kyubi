@@ -1527,7 +1527,7 @@ impl Tea {
     /// Keys that are taken without a question have come, and the homeserver
     /// answers so many requests for their file with `status`, or all.
     async fn fetching(status: u16, times: Option<u64>) -> Self {
-        let tea = Self::new(HistoryVisibility::Shared).await;
+        let tea = Box::pin(Self::new(HistoryVisibility::Shared)).await;
         tea.came_by_the_space(hana(), Duration::from_secs(60), false)
             .await;
         tea.yuki.history.opened(tea.yuki.room());

@@ -13530,3 +13530,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1523.
 - **Follow-up**: the test runs by the real clock.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `clippy-windows` on a large future in a test, other change
+
+- **Check**: `clippy-windows` of `ci.yml`, a landing's run of four
+  features, job 164977275267.
+- **Change under test**: `Command::pace` (D1369), which the code it
+  names does not use.
+- **What failed**: `large_futures` on `Tea::fetching` in
+  `history_share_tests.rs`, 16,464 bytes on Windows with 16,384 allowed.
+- **Cause**: the future holds the making of a whole account, and was
+  close to the limit before. By reading, another feature of the run,
+  which changes what an account holds, took it over; not measured.
+- **Bug**: none.
+- **Follow-up**: the test keeps that part apart (`Box::pin`), so that
+  the next field of an account does not bring it back.
+- **Model**: Claude Opus 5.6.
