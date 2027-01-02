@@ -135,11 +135,6 @@ impl Given {
             "in_high_contrast",
             "appearance.window.in_high_contrast",
         ),
-        given(
-            Part::Window,
-            "system_accent",
-            "appearance.window.system_accent",
-        ),
         given(Part::Window, "grain", "appearance.window.grain"),
         given(Part::Window, "picture", PICTURE),
         given(Part::Window, "picture_fit", "appearance.window.picture_fit"),

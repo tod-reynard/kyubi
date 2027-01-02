@@ -751,6 +751,13 @@ pub struct AppearanceAccessibility {
     /// `@` in front, which its colour alone says otherwise.
     #[setting(max_scope = "profile", keywords = ["accessibility", "colour blind", "color blind", "differentiate", "shapes", "mention", "badge"])]
     pub differentiate_without_colour: FollowSystem,
+
+    /// # Use the contrast theme's colours
+    /// Whether a theme that asks for your system's colours gets those of the
+    /// contrast theme you chose in Windows, exactly as they are, while Kyubi
+    /// is in high contrast. Off, it has its own colours there.
+    #[setting(max_scope = "profile", keywords = ["accessibility", "high contrast", "contrast theme", "colour", "windows"])]
+    pub contrast_theme_colours: bool,
 }
 
 impl Default for AppearanceAccessibility {
@@ -762,6 +769,7 @@ impl Default for AppearanceAccessibility {
             follow_text_scale: true,
             scrollbars: ScrollBars::default(),
             differentiate_without_colour: FollowSystem::default(),
+            contrast_theme_colours: true,
         }
     }
 }
@@ -773,13 +781,22 @@ pub enum WindowEffect {
     /// Nothing.
     #[default]
     Solid,
-    /// The colours of your wallpaper: Mica on Windows 11, and the blur where
-    /// the system has none.
-    Wallpaper,
+    /// Mica of Windows 11, which has the colours of your wallpaper. A blur
+    /// where the system has none.
+    Mica,
+    /// The darker Mica that Windows 11 draws behind tabs. A blur where the
+    /// system has none.
+    MicaAlt,
+    /// Acrylic of Windows, which is a blur.
+    Acrylic,
+    /// Vibrancy of macOS, which is a blur on macOS and Linux, and Mica on
+    /// Windows 11.
+    Vibrancy,
+    /// Liquid Glass of macOS. Kyubi can't draw it yet, so it is what
+    /// `vibrancy` is.
+    LiquidGlass,
     /// What is behind the window, blurred, where the system can do it.
     Blur,
-    /// The system's own glass, which is the blur until Kyubi can draw it.
-    Glass,
     /// What is behind the window, as it is.
     Clear,
 }
@@ -805,7 +822,7 @@ pub struct AppearanceWindow {
     /// What shows through the parts of the window that are not solid. Your
     /// own choice counts even where your system's transparency is off, and a
     /// theme's doesn't.
-    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "mica", "acrylic", "blur", "glass", "vibrancy", "clear"])]
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "mica", "acrylic", "blur", "glass", "wallpaper", "vibrancy", "clear"])]
     pub effect: WindowEffect,
 
     /// # Opacity
@@ -850,16 +867,10 @@ pub struct AppearanceWindow {
 
     /// # Also in high contrast
     /// Whether the effect, the picture, the grain, see-through menus and the
-    /// system's accent colour are there in high contrast too. The window is
+    /// system's own colours are there in high contrast too. The window is
     /// solid and plain there otherwise.
     #[setting(max_scope = "profile", keywords = ["theme", "transparency", "contrast", "accessibility", "picture", "grain"])]
     pub in_high_contrast: bool,
-
-    /// # Use the system's accent colour
-    /// Whether the accent, links and the focus ring take the colour you chose
-    /// in the system's settings, made readable.
-    #[setting(max_scope = "profile", keywords = ["theme", "accent", "colour", "system", "windows", "macos"])]
-    pub system_accent: bool,
 
     /// # Grain
     /// How strong a fine grain, like that of paper, lies on the panels, from
@@ -892,7 +903,6 @@ impl Default for AppearanceWindow {
             overlays_opacity: OrAuto::Auto,
             keep_readable: true,
             in_high_contrast: false,
-            system_accent: false,
             grain: Within::default(),
             picture: String::new(),
             picture_fit: PictureFit::default(),
@@ -939,6 +949,19 @@ pub enum UnreadCounts {
     Mention,
 }
 
+/// Which colours of the system's are used (D1221).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SystemColours {
+    /// Those the theme asks for.
+    #[default]
+    Theme,
+    /// Those, and the accent colour in every theme.
+    Accent,
+    /// None.
+    Off,
+}
+
 /// # Appearance
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance", order = 100)]
@@ -953,6 +976,15 @@ pub struct Appearance {
     /// your own, by the name of its folder under `themes`.
     #[setting(max_scope = "profile", keywords = ["theme", "colours", "look", "skin", "gruvbox", "nord", "catppuccin", "solarized"])]
     pub theme: ThemeId,
+
+    /// # The system's colours
+    /// Whether a theme that asks for colours of your system's gets them, such
+    /// as the accent colour you chose there. `accent` draws the accent, links
+    /// and the focus ring in that colour in every theme, and `off` uses none
+    /// of them. A colour of your own always counts, and every one is made
+    /// readable.
+    #[setting(max_scope = "profile", keywords = ["theme", "accent", "colour", "system", "windows", "macos", "gnome", "kde"])]
+    pub system_colours: SystemColours,
 
     /// # Contrast
     /// Whether the light and dark themes are the high-contrast ones: text at
@@ -1019,6 +1051,7 @@ impl Default for Appearance {
         Self {
             mode: AppearanceMode::default(),
             theme: ThemeId::default(),
+            system_colours: SystemColours::default(),
             contrast: Contrast::default(),
             zoom: Zoom::default(),
             focus_mark: FocusMark::default(),

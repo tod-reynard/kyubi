@@ -1177,7 +1177,7 @@ impl Workspace {
                 format,
             };
             copied |= !theme.own;
-            match save_theme(&config, &id, new, changes) {
+            match save_theme(&config, &id, new, changes, library.here()) {
                 Ok(_) => saved.push((id, name.unwrap_or(&theme.name).to_owned())),
                 Err(why) => {
                     failed = Some(why.to_string());
