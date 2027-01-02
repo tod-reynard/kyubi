@@ -63,6 +63,7 @@ use crate::views::ViewKind;
 use kyubi_core::moderation::Act;
 
 mod fetching;
+pub(super) mod job;
 mod kept;
 use fetching::{Fetching, reached_words};
 use kept::{Keeping, KeptStep};

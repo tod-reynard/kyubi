@@ -49,7 +49,7 @@ use kyubi_matrix::account::membership::{
     membership_reply,
 };
 use kyubi_matrix::account::mentions::{DraftText, MentionTo};
-use kyubi_matrix::account::moderation::{Failure, ModerationCommand, Stop, Way, stopper};
+use kyubi_matrix::account::moderation::{Failure, ModerationCommand, Stop, Way};
 use kyubi_matrix::account::room_admin::{EditAnswer, RoomChange, RoomEdit};
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::reason::Reason;
@@ -66,7 +66,8 @@ use super::questions::Answer;
 use super::reason_field::{chars, reason_field, typed};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::tasks::{About, What, failed_item, with_ways};
+use super::tasks::job::{Job, Ready, unlisted};
+use super::tasks::{About, What, failed_item};
 use super::tick::{RowTick, TICK_MARGIN, TickPlace};
 use super::typed_in::TypedIn;
 use super::{Workspace, id_draw};
@@ -567,7 +568,7 @@ fn ask_to_change(
             agreed: None,
         }],
         dry,
-        stop: stop.unwrap_or_else(|| stopper().1),
+        stop: stop.unwrap_or_else(|| unlisted().1),
         answers,
     });
     handle.command(command).is_ok().then_some(come)
@@ -719,7 +720,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let (_steers, stop) = stopper();
+        let (_steers, stop) = unlisted();
         let model = self.accounts.get(account).filter(|m| !m.removed);
         let asked = model.and_then(|m| ask_to_change(&*m.handle, room, &act, Some(stop)));
         let Some(mut answers) = asked else {
@@ -1304,8 +1305,7 @@ impl Workspace {
         if let Some(before) = before {
             self.drop_task(before, cx);
         }
-        let (mut stopper, mut stop) = stopper();
-        let mut ways = stopper.ways();
+        let (ready, mut stop) = Ready::new();
         let steps = rooms.iter().map(|(_, which)| which);
         let steps = steps.chain(others.iter().map(|(which, _)| which));
         let steps = steps.cloned().map(About::Room).collect();
@@ -1313,19 +1313,19 @@ impl Workspace {
             act: act.clone(),
             reason: reason.clone(),
         };
-        let task = self.begin_task(Some(account), what, steps, Some(stopper), cx);
-        for (at, (_, why)) in others.into_iter().enumerate() {
-            self.task_heard(task, rooms.len() + at, Item::Failed, Some(why), cx);
-        }
-        if let Some(question) = self.room_commands.question.as_mut() {
-            question.task = Some(task);
-        }
         self.room_commands.runs += 1;
         // The actor that has the account now, and no later one: an account
         // that stops ends the command (D682).
         let model = self.accounts.get(account).filter(|m| !m.removed);
         let handle = model.map(|model| Arc::clone(&model.handle));
-        cx.spawn_in(window, async move |this, cx| {
+        let job = Job {
+            account: Some(account),
+            what,
+            steps,
+            ready,
+        };
+        let asked = rooms.len();
+        let task = self.run_job_in(job, window, cx, async move |doing, this, cx| {
             let (mut done, mut failed, mut skipped) = (0, 0, 0);
             let mut gone = false;
             for (step, (n, which)) in rooms.iter().enumerate() {
@@ -1340,26 +1340,16 @@ impl Workspace {
                         return;
                     };
                     let work = awaited.outcome(true);
-                    match &mut ways {
-                        Some(ways) => {
-                            with_ways(ways, work, |new| {
-                                let _updated = this.update(cx, |this, cx| {
-                                    for (_, way) in &new {
-                                        let fate = match way {
-                                            Way::Out => Fate::Sent,
-                                            Way::PutOff => Fate::Listed,
-                                        };
-                                        this.mark_room(id, *n, fate, cx);
-                                    }
-                                    this.task_ways(task, &new, cx);
-                                });
-                            })
-                            .await
-                        }
-                        None => work.await,
-                    }
+                    let marks = |this: &mut Self, way: Way, cx: &mut Context<'_, Self>| {
+                        let fate = match way {
+                            Way::Out => Fate::Sent,
+                            Way::PutOff => Fate::Listed,
+                        };
+                        this.mark_room(id, *n, fate, cx);
+                    };
+                    doing.wait_and(work, marks, cx).await
                 } else if this
-                    .update(cx, |this, _| this.was_cut_off(task))
+                    .update(cx, |this, _| doing.was_cut_off(this))
                     .unwrap_or(true)
                 {
                     None
@@ -1390,7 +1380,7 @@ impl Workspace {
                         Fate::Failed(why) => Some(sentence(why)),
                         _ => None,
                     };
-                    this.task_heard(task, step, item, why, cx);
+                    doing.heard(this, step, (item, why), cx);
                     this.mark_room(id, *n, fate, cx);
                     if let Some(room) = leaves {
                         this.close_room((account, room), window, cx);
@@ -1399,11 +1389,16 @@ impl Workspace {
             }
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.room_commands.runs = this.room_commands.runs.saturating_sub(1);
-                this.task_gone(task, cx);
+                doing.over(this, cx);
                 this.rooms_ended(id, &act, [done, failed, skipped], window, cx);
             });
-        })
-        .detach();
+        });
+        for (at, (_, why)) in others.into_iter().enumerate() {
+            self.task_heard(task, asked + at, Item::Failed, Some(why), cx);
+        }
+        if let Some(question) = self.room_commands.question.as_mut() {
+            question.task = Some(task);
+        }
     }
 
     /// Asks what the act would do to each room of question `id`.

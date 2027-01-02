@@ -26,7 +26,8 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::super::acting::{Target, Wanted, actions as moderate};
 use super::super::room_commands::{self, Which};
 use super::super::stage_tests::Config;
-use super::super::tasks::{TasksSnap, actions, failed_item, limits_of};
+use super::super::tasks::job::{Job, Ready};
+use super::super::tasks::{About, TasksSnap, What, actions, failed_item, limits_of};
 use super::super::{ActingSnap, PanelKind, Workspace};
 use super::{click, workspace};
 use crate::settings::SettingsGlobal;
@@ -496,6 +497,38 @@ fn as_many_ended_tasks_stay_as_chosen(cx: &mut TestAppContext) {
         w.cx.executor().advance_clock(Duration::from_secs(1));
     }
     assert_eq!(w.tasks(), ["done: 3 of 3"]);
+}
+
+/// A job is over when its code ends, in whatever way: what was reported of
+/// its steps is listed first, and those without an answer are cut off. The
+/// one on its way may have been done, and the other was not sent.
+#[gpui::test]
+fn a_job_ends_with_its_code(cx: &mut TestAppContext) {
+    let mut w = Shown::new(cx);
+    let (ready, stop) = Ready::new();
+    let (leave, left) = tokio::sync::oneshot::channel::<()>();
+    let job = Job {
+        account: Some(0),
+        what: What::Several(1),
+        steps: (0..3).map(|_| About::Unnamed).collect(),
+        ready,
+    };
+    w.workspace.update(w.cx, |ws, cx| {
+        ws.run_job(job, cx, async move |doing, this, cx| {
+            let _told = this.update(cx, |ws, cx| doing.heard(ws, 0, (Item::Done, None), cx));
+            let _left = doing.wait(left, cx).await;
+        });
+    });
+    w.cx.run_until_parked();
+    assert_eq!(w.tasks(), ["running: 1 of 3"]);
+    stop.tell(1, Way::Out);
+    w.cx.run_until_parked();
+    assert_eq!(w.tasks(), ["running: 1 of 3"]);
+    drop(leave);
+    w.cx.run_until_parked();
+    assert_eq!(w.tasks(), ["cut_off: 1 of 3"]);
+    let task = w.snap();
+    assert_eq!((task.tasks[0].unclear, task.tasks[0].not_sent), (1, 1));
 }
 
 /// The question of a command says that it is paused, and its keys steer it

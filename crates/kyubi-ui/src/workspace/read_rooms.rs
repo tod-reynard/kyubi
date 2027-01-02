@@ -18,14 +18,13 @@
 
 use std::time::Duration;
 
-use gpui::Context;
+use gpui::{AsyncApp, Context, WeakEntity};
 use kyubi_core::key_pool::AcctId;
 use kyubi_core::tasks::Item;
 use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
 use kyubi_matrix::account::mark_read::{Marked, NotRead};
-use kyubi_matrix::account::moderation::stopper;
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_matrix::account::steer::{Stop, Ways};
+use kyubi_matrix::account::steer::Stop;
 use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
 use tokio::sync::{mpsc, oneshot};
 
@@ -34,7 +33,8 @@ use super::acting::counted;
 use super::inbox::Place;
 use super::room_commands::Which;
 use super::status::StatusLine;
-use super::tasks::{About, RESTS, What, with_ways};
+use super::tasks::job::{Doing, Job, Ready};
+use super::tasks::{About, RESTS, What};
 
 /// One account's part of the rooms.
 struct Share {
@@ -83,7 +83,7 @@ impl Workspace {
                 None => accounts.push((account, vec![room])),
             }
         }
-        let (mut stopper, stop) = stopper();
+        let (ready, stop) = Ready::new();
         let mut shares: Vec<Share> = Vec::new();
         let alone = accounts.len() == 1;
         for (wait, account, rooms) in self.turns_of(accounts) {
@@ -125,10 +125,15 @@ impl Workspace {
                 },
             })
             .collect();
-        let ways = stopper.ways();
-        let task = self.begin_task(one, What::Read, steps, Some(stopper), cx);
-        Self::follow_marks(task, shares, ways, stop, cx);
-        Some(task)
+        let job = Job {
+            account: one,
+            what: What::Read,
+            steps,
+            ready,
+        };
+        Some(self.run_job(job, cx, async move |doing, this, cx| {
+            Self::follow_marks(doing, this, shares, stop, cx).await;
+        }))
     }
 
     /// The accounts in the order they go in, each with its wait after the
@@ -175,89 +180,74 @@ impl Workspace {
     }
 
     /// Lets the accounts send one after another, and takes their answers.
-    fn follow_marks(
-        task: u64,
+    async fn follow_marks(
+        doing: &mut Doing,
+        this: WeakEntity<Self>,
         shares: Vec<Share>,
-        mut ways: Option<Ways>,
         mut stop: Stop,
-        cx: &mut Context<'_, Self>,
+        cx: &mut AsyncApp,
     ) {
-        cx.spawn(async move |this, cx| {
-            let all: usize = shares.iter().map(|share| share.rooms.len()).sum();
-            let mut done = 0;
-            for mut share in shares {
-                let account = share.account;
-                if let Some((wait, go)) = share.turn.take() {
-                    let gap = Duration::from_millis(u64::from(wait));
-                    cx.background_executor().timer(gap).await;
-                    let goes = stop.may_go().await;
-                    let stays = this.update(cx, |ws, _| {
-                        ws.accounts.get(account).is_some_and(|m| !m.removed)
-                    });
-                    match stays {
-                        // The window is gone: what waits is called off.
-                        Err(_) => return,
-                        // Untold, the account answers that it was called off.
-                        Ok(stays) if !goes || !stays => drop(go),
-                        Ok(_) => drop(go.send(())),
-                    }
+        let all: usize = shares.iter().map(|share| share.rooms.len()).sum();
+        let mut done = 0;
+        for mut share in shares {
+            let account = share.account;
+            if let Some((wait, go)) = share.turn.take() {
+                let gap = Duration::from_millis(u64::from(wait));
+                cx.background_executor().timer(gap).await;
+                let goes = stop.may_go().await;
+                let stays = this.update(cx, |ws, _| {
+                    ws.accounts.get(account).is_some_and(|m| !m.removed)
+                });
+                match stays {
+                    // The window is gone: what waits is called off.
+                    Err(_) => return,
+                    // Untold, the account answers that it was called off.
+                    Ok(stays) if !goes || !stays => drop(go),
+                    Ok(_) => drop(go.send(())),
                 }
-                loop {
-                    let next = match &mut ways {
-                        Some(ways) => {
-                            with_ways(ways, share.answers.recv(), |new| {
-                                let _told = this.update(cx, |ws, cx| ws.task_ways(task, &new, cx));
-                            })
-                            .await
-                        }
-                        None => share.answers.recv().await,
-                    };
-                    let Some(marked) = next else {
-                        break;
-                    };
-                    done += usize::from(marked.read.is_ok());
-                    let at = share.rooms.iter().position(|room| *room == marked.room);
-                    let _told = this.update(cx, |ws, cx| {
-                        ws.room_marked(account, &marked, cx);
-                        if let Some(at) = at {
-                            ws.mark_heard(task, share.first + at, marked.read.err(), cx);
-                        }
-                    });
-                }
-                // An actor that stopped answers nothing more.
+            }
+            while let Some(marked) = doing.wait(share.answers.recv(), cx).await {
+                done += usize::from(marked.read.is_ok());
+                let at = share.rooms.iter().position(|room| *room == marked.room);
                 let _told = this.update(cx, |ws, cx| {
-                    for (at, room) in share.rooms.iter().enumerate() {
-                        if ws.inbox.marks_end((account, *room)) {
-                            let not = Some(NotRead::Failed);
-                            ws.mark_heard(task, share.first + at, not, cx);
-                        }
+                    ws.room_marked(account, &marked, cx);
+                    if let Some(at) = at {
+                        Self::mark_heard(doing, ws, share.first + at, marked.read.err(), cx);
                     }
                 });
             }
+            // An actor that stopped answers nothing more.
             let _told = this.update(cx, |ws, cx| {
-                ws.task_gone(task, cx);
-                if done == all {
-                    let rooms = counted(all, "room", "rooms");
-                    ws.notice = Some(format!("Marked {rooms} read").into());
-                } else if stop.asked() {
-                    let rooms = counted(all, "room", "rooms");
-                    ws.notice = Some(format!("Marked {done} of {rooms} read").into());
-                } else {
-                    let rooms = counted(all - done, "room", "rooms");
-                    let said = format!("{rooms} could not be marked read");
-                    ws.status = Some(StatusLine::failed(said));
+                for (at, room) in share.rooms.iter().enumerate() {
+                    if ws.inbox.marks_end((account, *room)) {
+                        let not = Some(NotRead::Failed);
+                        Self::mark_heard(doing, ws, share.first + at, not, cx);
+                    }
                 }
-                ws.data_revision += 1;
-                cx.notify();
             });
-        })
-        .detach();
+        }
+        let _told = this.update(cx, |ws, cx| {
+            doing.over(ws, cx);
+            if done == all {
+                let rooms = counted(all, "room", "rooms");
+                ws.notice = Some(format!("Marked {rooms} read").into());
+            } else if stop.asked() {
+                let rooms = counted(all, "room", "rooms");
+                ws.notice = Some(format!("Marked {done} of {rooms} read").into());
+            } else {
+                let rooms = counted(all - done, "room", "rooms");
+                let said = format!("{rooms} could not be marked read");
+                ws.status = Some(StatusLine::failed(said));
+            }
+            ws.data_revision += 1;
+            cx.notify();
+        });
     }
 
-    /// What became of the room at `at` of task `task`.
+    /// What became of the room at `at` of the task `doing`.
     fn mark_heard(
-        &mut self,
-        task: u64,
+        doing: &Doing,
+        ws: &mut Self,
         at: usize,
         not: Option<NotRead>,
         cx: &mut Context<'_, Self>,
@@ -269,7 +259,7 @@ impl Workspace {
             Some(NotRead::Stopped) => Item::NotSent,
         };
         let why = not.and_then(why).map(ToOwned::to_owned);
-        self.task_heard(task, at, item, why, cx);
+        doing.heard(ws, at, (item, why), cx);
     }
 
     /// Marks those of `rooms` read that task `task` left unread and that

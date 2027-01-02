@@ -33,7 +33,7 @@ use kyubi_core::sweep::DeleteRefusal;
 use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::deleting::{Answer, Batch, Outcome, Search, Told, Which};
-use kyubi_matrix::account::moderation::{self, Failure, ModerationCommand, Stopper, stopper};
+use kyubi_matrix::account::moderation::{self, Failure, ModerationCommand, Stopper};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 use kyubi_matrix::storage::AcctId;
 
@@ -43,7 +43,8 @@ use super::reason_field::{chars, reason_field, typed};
 use super::row_actions::provenance;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::tasks::{About, MessagesAct, What, failed_item, with_ways};
+use super::tasks::job::{Job, Ready, unlisted};
+use super::tasks::{About, MessagesAct, What, failed_item};
 use super::typed_in::TypedIn;
 
 /// The question's actions (D25).
@@ -619,7 +620,7 @@ impl Workspace {
     /// Has the account look for the messages of `search`, and counts along.
     fn read_messages(&mut self, search: Search, window: &mut Window, cx: &mut Context<'_, Self>) {
         let run = self.deleting.next();
-        let (stopper, stop) = stopper();
+        let (stopper, stop) = unlisted();
         let (told, mut come) = tokio::sync::mpsc::unbounded_channel();
         let command = Command::Moderation(ModerationCommand::FindMessages { search, stop, told });
         let Some(question) = self.deleting.question.as_mut() else {
@@ -845,7 +846,7 @@ impl Workspace {
             yes: question.yes,
             unasked: Vec::new(),
         };
-        let (mut stopper, stop) = stopper();
+        let (ready, stop) = Ready::new();
         let (answers, mut come) = tokio::sync::mpsc::unbounded_channel();
         let command = Command::Moderation(ModerationCommand::DeleteMessages {
             batch,
@@ -863,7 +864,6 @@ impl Workspace {
         self.status = None;
         let before = question.task.take();
         let (id, account, events) = (question.id, question.account, question.events);
-        let mut ways = stopper.ways();
         self.data_revision += 1;
         cx.notify();
         if !self.sent_to(account, command) {
@@ -878,48 +878,24 @@ impl Workspace {
             events,
         };
         let steps = messages.into_iter().map(About::Message).collect();
-        let task = self.begin_task(Some(account), what, steps, Some(stopper), cx);
-        if let Some(question) = self.deleting.question.as_mut() {
-            question.task = Some(task);
-        }
+        let job = Job {
+            account: Some(account),
+            what,
+            steps,
+            ready,
+        };
         self.deleting.pending += 1;
-        cx.spawn_in(window, async move |this, cx| {
+        let task = self.run_job_in(job, window, cx, async move |doing, this, cx| {
             let mut told: Vec<Option<Answer>> = vec![None; places.len()];
-            loop {
-                let next = match &mut ways {
-                    Some(ways) => {
-                        with_ways(ways, come.recv(), |new| {
-                            let _updated =
-                                this.update(cx, |this, cx| this.task_ways(task, &new, cx));
-                        })
-                        .await
-                    }
-                    None => come.recv().await,
-                };
-                let Some(first) = next else {
-                    break;
-                };
-                let mut new = vec![first];
-                while let Ok(more) = come.try_recv() {
-                    new.push(more);
-                }
-                // What was reported of these came before them.
-                let mut late = Vec::new();
-                if let Some(ways) = &mut ways {
-                    while let Ok(way) = ways.try_recv() {
-                        late.push(way);
-                    }
-                }
+            while let Some(new) = doing.answers(&mut come, cx).await {
                 for (at, answer) in &new {
                     if let Some(slot) = told.get_mut(*at) {
                         *slot = Some(*answer);
                     }
                 }
                 let _updated = this.update(cx, |this, cx| {
-                    this.task_ways(task, &late, cx);
                     for (at, answer) in &new {
-                        let (item, why) = step_of(*answer);
-                        this.task_heard(task, *at, item, why, cx);
+                        doing.heard(this, *at, step_of(*answer), cx);
                     }
                     if let Some(question) = this.deleting.of_run(id, run) {
                         for (at, answer) in &new {
@@ -937,7 +913,7 @@ impl Workspace {
             }
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.deleting.pending = this.deleting.pending.saturating_sub(1);
-                this.task_gone(task, cx);
+                doing.over(this, cx);
                 if this.deleting.of_run(id, run).is_some() {
                     this.deleting_over(&places, window, cx);
                 } else {
@@ -946,8 +922,10 @@ impl Workspace {
                 this.data_revision += 1;
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        if let Some(question) = self.deleting.question.as_mut() {
+            question.task = Some(task);
+        }
     }
 
     /// The run over those at `went` is over: the question closes where all

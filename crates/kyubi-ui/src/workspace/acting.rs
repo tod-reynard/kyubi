@@ -28,8 +28,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 
 use gpui::{
-    Context, Entity, Focusable as _, InteractiveElement, Subscription, UniformListScrollHandle,
-    Window,
+    AsyncWindowContext, Context, Entity, Focusable as _, InteractiveElement, Subscription,
+    UniformListScrollHandle, WeakEntity, Window,
 };
 use gpui_base::input::{InputEvent, InputState};
 use kyubi_core::moderation::{Act, ActQuestion, Lasting, Refusal};
@@ -38,7 +38,7 @@ use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::members::{Power, Role as MemberRole};
 use kyubi_matrix::account::moderation::{
-    Answer, Batch, Failure, ModerationCommand, Pair, Rights, Stopper, act_name, stopper,
+    Answer, Batch, Failure, ModerationCommand, Pair, Rights, Stopper, act_name,
 };
 use kyubi_matrix::account::reach::OwnAsked;
 use kyubi_matrix::account::read_only::HeldBack;
@@ -48,7 +48,8 @@ use super::reason_field::{one_line, reason_field, typed};
 use super::share_ahead::{Ahead, AheadSnap};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::tasks::{About, What, failed_item, with_ways};
+use super::tasks::job::{Doing, Job, Ready, next_answers};
+use super::tasks::{About, What, failed_item};
 use super::typed_in::TypedIn;
 use super::{PanelKind, Workspace, move_in};
 use crate::views::ViewKind;
@@ -710,6 +711,23 @@ fn is_settled(answers: bool, answer: Option<Answer>) -> bool {
     }
 }
 
+/// A command on people that the account has, for the code that takes its
+/// answers.
+struct PeopleRun {
+    /// The question it came from.
+    id: u64,
+    run: u64,
+    account: usize,
+    act: Act,
+    /// Whether it only asks what would happen.
+    dry: bool,
+    answers_requests: bool,
+    /// The place of each person in the question's list.
+    places: Vec<usize>,
+    targets: Vec<Target>,
+    come: tokio::sync::mpsc::UnboundedReceiver<(usize, Answer)>,
+}
+
 impl Workspace {
     /// Acts on people, asking first where the core wants it (D470). The
     /// question opens in the focused panel. For screens and commands alike.
@@ -1050,8 +1068,8 @@ impl Workspace {
                 .filter(|_| !dry)
                 .map_or_else(Vec::new, Ahead::choices),
         };
-        let (mut stopper, stop) = stopper();
-        let (answers, mut come) = tokio::sync::mpsc::unbounded_channel();
+        let (ready, stop) = Ready::new();
+        let (answers, come) = tokio::sync::mpsc::unbounded_channel();
         let command = Command::Moderation(if dry {
             ModerationCommand::Plan {
                 batch,
@@ -1078,7 +1096,6 @@ impl Workspace {
             .iter()
             .filter_map(|at| question.listed.get(*at).map(|l| l.target.clone()))
             .collect();
-        let mut ways = stopper.ways();
         let sent = self
             .accounts
             .get(account)
@@ -1093,116 +1110,130 @@ impl Workspace {
             return;
         }
         self.acting.pending += 1;
-        let task = if dry {
-            if let Some(question) = self.acting.question.as_mut() {
-                question.stopper = Some(stopper);
-            }
-            None
-        } else {
-            let what = What::People {
-                act,
-                reason,
-                pattern,
-                unshared,
-                answers: answers_requests,
-            };
-            // What is asked about again is this task's from here on.
-            let mut left = Vec::new();
-            if let Some(before) = before {
-                left = self.people_left(before);
-                self.drop_task(before, cx);
-            }
-            let others: Vec<_> = others
-                .into_iter()
-                .filter(|(target, _)| left.contains(&(target.room, target.user)))
-                .collect();
-            let steps = targets
-                .iter()
-                .chain(others.iter().map(|(target, _)| target));
-            let steps = steps.cloned().map(About::Person).collect();
-            let task = self.begin_task(Some(account), what, steps, Some(stopper), cx);
-            for (at, (_, answer)) in others.into_iter().enumerate() {
-                let (item, why) = step_of(answer);
-                self.task_heard(task, targets.len() + at, item, why, cx);
-            }
-            if let Some(question) = self.acting.question.as_mut() {
-                question.task = Some(task);
-            }
-            Some(task)
+        let people = PeopleRun {
+            id,
+            run,
+            account,
+            act,
+            dry,
+            answers_requests,
+            places,
+            targets,
+            come,
         };
-        cx.spawn_in(window, async move |this, cx| {
-            let mut told: Vec<Option<Answer>> = vec![None; targets.len()];
-            loop {
-                let next = match (&mut ways, task) {
-                    (Some(ways), Some(task)) => {
-                        with_ways(ways, come.recv(), |new| {
-                            let _updated =
-                                this.update(cx, |this, cx| this.task_ways(task, &new, cx));
-                        })
-                        .await
-                    }
-                    _ => come.recv().await,
-                };
-                let Some(first) = next else {
-                    break;
-                };
-                let mut new = vec![first];
-                while let Ok(more) = come.try_recv() {
-                    new.push(more);
-                }
-                // What was reported of these came before them.
-                let mut late = Vec::new();
-                if let Some(ways) = &mut ways {
-                    while let Ok(way) = ways.try_recv() {
-                        late.push(way);
-                    }
-                }
-                for (at, answer) in &new {
-                    if let Some(slot) = told.get_mut(*at) {
-                        *slot = Some(*answer);
-                    }
-                }
-                let _updated = this.update(cx, |this, cx| {
-                    this.acting_answers(id, run, &places, &new);
-                    if let Some(task) = task {
-                        this.task_ways(task, &late, cx);
-                        for (at, answer) in &new {
-                            let (item, why) = step_of(*answer);
-                            this.task_heard(task, *at, item, why, cx);
-                        }
-                    }
-                    cx.notify();
-                });
+        if dry {
+            if let Some(question) = self.acting.question.as_mut() {
+                question.stopper = Some(ready.for_a_check());
             }
-            let _updated = this.in_place(cx, |this, window, cx| {
-                this.acting.pending = this.acting.pending.saturating_sub(1);
-                if let Some(task) = task {
-                    this.task_gone(task, cx);
+            cx.spawn_in(window, async move |this, cx| {
+                Self::follow_people(None, this, people, cx).await;
+            })
+            .detach();
+            return;
+        }
+        let what = What::People {
+            act,
+            reason,
+            pattern,
+            unshared,
+            answers: answers_requests,
+        };
+        // What is asked about again is this task's from here on.
+        let mut left = Vec::new();
+        if let Some(before) = before {
+            left = self.people_left(before);
+            self.drop_task(before, cx);
+        }
+        let others: Vec<_> = others
+            .into_iter()
+            .filter(|(target, _)| left.contains(&(target.room, target.user)))
+            .collect();
+        let asked = people.targets.len();
+        let steps = people
+            .targets
+            .iter()
+            .chain(others.iter().map(|(target, _)| target));
+        let job = Job {
+            account: Some(account),
+            what,
+            steps: steps.cloned().map(About::Person).collect(),
+            ready,
+        };
+        let task = self.run_job_in(job, window, cx, async move |doing, this, cx| {
+            Self::follow_people(Some(doing), this, people, cx).await;
+        });
+        for (at, (_, answer)) in others.into_iter().enumerate() {
+            let (item, why) = step_of(answer);
+            self.task_heard(task, asked + at, item, why, cx);
+        }
+        if let Some(question) = self.acting.question.as_mut() {
+            question.task = Some(task);
+        }
+    }
+
+    /// Takes the answers to `people`, which is a job where there is `doing`
+    /// and a check otherwise, and says how it ended.
+    async fn follow_people(
+        mut doing: Option<&mut Doing>,
+        this: WeakEntity<Self>,
+        people: PeopleRun,
+        cx: &mut AsyncWindowContext,
+    ) {
+        let PeopleRun {
+            id,
+            run,
+            account,
+            act,
+            dry,
+            answers_requests,
+            places,
+            targets,
+            mut come,
+        } = people;
+        let mut told: Vec<Option<Answer>> = vec![None; targets.len()];
+        while let Some(new) = next_answers(doing.as_deref_mut(), &mut come, cx).await {
+            for (at, answer) in &new {
+                if let Some(slot) = told.get_mut(*at) {
+                    *slot = Some(*answer);
                 }
-                if !dry {
-                    let done = targets
-                        .iter()
-                        .zip(&told)
-                        .filter(|(_, answer)| is_settled(answers_requests, **answer))
-                        .map(|(target, _)| (target.room, target.user));
-                    this.requests_answered(account, &done.collect::<Vec<_>>());
-                    this.reread_members(account, answers_requests, &targets, &told, cx);
+            }
+            let _updated = this.update(cx, |this, cx| {
+                this.acting_answers(id, run, &places, &new);
+                if let Some(doing) = &doing {
+                    for (at, answer) in &new {
+                        doing.heard(this, *at, step_of(*answer), cx);
+                    }
                 }
-                if this
-                    .acting
-                    .question
-                    .as_ref()
-                    .is_some_and(|q| q.id == id && q.run == run)
-                {
-                    this.acting_over(dry, &places, window, cx);
-                } else if !dry {
-                    this.acting_over_unseen(act, &targets, &told);
-                }
-                this.data_revision += 1;
                 cx.notify();
             });
-        })
-        .detach();
+        }
+        let _updated = this.in_place(cx, |this, window, cx| {
+            this.acting.pending = this.acting.pending.saturating_sub(1);
+            if let Some(doing) = &doing {
+                doing.over(this, cx);
+            }
+            if !dry {
+                let done = targets
+                    .iter()
+                    .zip(&told)
+                    .filter(|(_, answer)| is_settled(answers_requests, **answer))
+                    .map(|(target, _)| (target.room, target.user));
+                this.requests_answered(account, &done.collect::<Vec<_>>());
+                this.reread_members(account, answers_requests, &targets, &told, cx);
+            }
+            if this
+                .acting
+                .question
+                .as_ref()
+                .is_some_and(|q| q.id == id && q.run == run)
+            {
+                this.acting_over(dry, &places, window, cx);
+            } else if !dry {
+                this.acting_over_unseen(act, &targets, &told);
+            }
+            this.data_revision += 1;
+            cx.notify();
+        });
     }
 
     /// Takes answers of run `run` of question `id`.

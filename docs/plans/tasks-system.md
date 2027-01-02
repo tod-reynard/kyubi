@@ -119,14 +119,18 @@ Each lands by itself.
        messages and the sharing of history ahead as they are
        (2027-01-02: `account/steer.rs`; loading older messages, a place
        in a room, a thread and a search are awaited). The second line,
-       for files, comes with the downloads in step 3.
+       for files, comes with the downloads in step 5.
 2. [x] The settings of the list (component 138, amended).
-3. [ ] `run_job`, and the commands on it one by one: people, rooms,
-   messages, a room's settings, several rooms, marking read, sharing
-   ahead.
+3. [x] `run_job`, and the commands on it: people, rooms, messages, a
+   room's settings, several rooms, marking read, sharing ahead
+   (2027-01-02: `workspace/tasks/job.rs`). What is only checked before a
+   command, and a request or two that somebody waits for, take what
+   steers them from `unlisted` and aren't listed.
 4. [ ] `Command::pace` and the lint.
 5. [ ] What is not in Tasks yet: uploads with how far they are; the
-   removal of an account; the start of Tor; the key backup.
+   removal of an account; the start of Tor; the key backup. Files that
+   are saved and a room's images get `run_job` and their own line here,
+   and so does a message to several rooms.
 6. [ ] The fetching of member lists and of old messages, once the work
    on both has landed.
 7. [ ] What is awaited and turns out to be slow.
