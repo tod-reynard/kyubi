@@ -579,6 +579,58 @@ async fn it_stops_after_three_requests_until_the_user_asks() {
     assert!(!end.further && !end.failed, "{end:?}");
 }
 
+/// Once nobody waits for a look that the user asked for, it asks for nothing
+/// more, and can be gone on with from where it stopped. One that was called
+/// off before the account took it up asks for nothing at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_that_is_called_off_asks_no_further() {
+    let server = Server::new().await;
+    let mut account = Account::new(&server).await;
+    let newest = before(garden());
+    for (from, name, at, end) in [
+        (newest.as_str(), "f", 7_000, "p2"),
+        ("p2", "e", 6_000, "p3"),
+        ("p3", "d", 5_000, "p4"),
+    ] {
+        server
+            .mock_room_messages()
+            .match_from(from)
+            .ok(older(vec![said(name, at)], Some(end)))
+            .expect(1)
+            .mount()
+            .await;
+    }
+    let slow = json!({ "start": "p4", "end": "p5", "chunk": [said("c", 4_000)] });
+    server
+        .mock_room_messages()
+        .match_from("p4")
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(slow)
+                .set_delay(Duration::from_millis(600)),
+        )
+        .expect(1)
+        .mount()
+        .await;
+    let room = opened(garden(), said("g", 9_000), 40, 0);
+    account.sync(&server, room).await;
+    account.started();
+    let (key, further) = account.told().await.looked[0];
+    assert_eq!(further, Some(5_000));
+
+    drop(account.look_further(key));
+    let told = account.told().await;
+    assert!(told.unread.is_empty() && told.looked.is_empty());
+    // The mock server knows no request from "p5".
+    let end = account.look_further(key);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    drop(end);
+    let told = account.told().await;
+    let got = (told.texts(), told.looked.as_slice());
+    let want = [(key, Some(4_000))];
+    assert_eq!(got, (vec!["c"], want.as_slice()), "the request ends");
+}
+
 /// The homeserver's count is of the time before the look. Where the user
 /// reads the room meanwhile, the look does not go on to find what they read,
 /// and nothing older is offered.

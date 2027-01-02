@@ -51,6 +51,7 @@ use crate::snapshot::ModelSnap;
 use crate::views::ViewKind;
 
 mod deleted;
+mod look_rooms;
 mod numbers;
 pub(super) mod put_out;
 mod requests;

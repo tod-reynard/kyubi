@@ -118,7 +118,8 @@ pub struct LookFurther {
     /// The room.
     pub room: RoomKey,
     /// Who waits for the end of the look, where somebody does. Nothing is
-    /// answered where the account stops before it.
+    /// answered where the account stops before it. Once nobody listens any
+    /// more, the look asks for nothing further.
     pub done: Option<oneshot::Sender<LookEnd>>,
 }
 
@@ -456,6 +457,11 @@ struct Walk {
     failure: Cause,
     /// Who waits for its end.
     waiting: Vec<oneshot::Sender<LookEnd>>,
+    /// Whether it goes on though nobody waits for it: it began by itself, or
+    /// from the room's own row.
+    stays: bool,
+    /// How many requests it had before somebody who waits wanted more.
+    budget: u32,
 }
 
 impl Walk {
@@ -481,7 +487,39 @@ impl Walk {
             chosen,
             failure: Cause::default(),
             waiting: Vec::new(),
+            stays: false,
+            budget,
         }
+    }
+
+    /// The user asks for more of it; `done` is who waits for that, if anybody
+    /// does.
+    fn wanted(&mut self, done: Option<oneshot::Sender<LookEnd>>) {
+        self.look.budget = LOOK_FURTHER;
+        match done {
+            Some(done) => self.waiting.push(done),
+            None => {
+                self.stays = true;
+                self.budget = LOOK_FURTHER;
+            }
+        }
+    }
+
+    /// What comes next once all who waited for it have given up: one that began
+    /// by itself goes as far as it would have, and another ends. `None` while
+    /// somebody waits, or nobody did.
+    fn given_up(&mut self) -> Option<LookNext> {
+        let waited = !self.waiting.is_empty();
+        self.waiting.retain(|done| !done.is_closed());
+        if !waited || !self.waiting.is_empty() {
+            return None;
+        }
+        self.look.budget = self.budget;
+        Some(match (self.stays, self.begun) {
+            (false, _) => LookNext::Further,
+            (true, false) => LookNext::Ask,
+            (true, true) => look_on(self.look),
+        })
     }
 
     /// Goes over the events that the cache holds, or over those that one more
@@ -780,7 +818,8 @@ impl Looks {
         let answer = to_look(&rooms.facts);
         for at in answer.now {
             if let Some((room, chosen)) = rooms.at(at) {
-                let walk = Walk::new(room, chosen, LOOK_REQUESTS, threaded(&self.watch));
+                let mut walk = Walk::new(room, chosen, LOOK_REQUESTS, threaded(&self.watch));
+                walk.stays = true;
                 self.queue.push_back(walk);
             }
         }
@@ -797,18 +836,23 @@ impl Looks {
     /// Goes on with a room's look, or starts one, for the user.
     async fn further(&mut self, ask: LookFurther) {
         let LookFurther { room, done } = ask;
+        // It was cancelled before the account could take it up.
+        if done.as_ref().is_some_and(oneshot::Sender::is_closed) {
+            return;
+        }
         let id = self.watch.keys.room_id(room);
         let Some(room) = id.and_then(|id| self.watch.client.get_room(&id)) else {
             return;
         };
-        let mut queued = self.queue.iter_mut();
-        if let Some(walk) = queued.find(|walk| walk.room.room_id() == room.room_id()) {
-            walk.waiting.extend(done);
-            return;
-        }
-        let mut walk = if let Some(mut walk) = self.ended.remove(room.room_id()) {
+        let of_room = |walk: &Walk| walk.room.room_id() == room.room_id();
+        let queued = self.queue.iter().position(of_room);
+        let queued = queued.and_then(|at| self.queue.remove(at));
+        let mut walk = if let Some(walk) = queued {
+            walk
+        } else if let Some(mut walk) = self.ended.remove(room.room_id()) {
             walk.look.requests = 0;
-            walk.look.budget = LOOK_FURTHER;
+            walk.stays = false;
+            walk.budget = LOOK_FURTHER;
             walk
         } else {
             let rooms = self.alone(&room).await;
@@ -817,7 +861,7 @@ impl Looks {
                 .map_or_else(Chosen::default, |(_, chosen)| chosen);
             Walk::new(room, chosen, LOOK_FURTHER, threaded(&self.watch))
         };
-        walk.waiting.extend(done);
+        walk.wanted(done);
         // The user waits for this one.
         self.queue.push_front(walk);
     }
@@ -974,8 +1018,14 @@ impl Looks {
         let Some(mut walk) = self.queue.pop_front() else {
             return;
         };
-        walk.step(&self.watch, &self.late).await;
-        let next = look_on(walk.look);
+        // A cancel lets the request under way finish, and asks nothing more.
+        let next = match walk.given_up() {
+            Some(next) => next,
+            None => {
+                walk.step(&self.watch, &self.late).await;
+                look_on(walk.look)
+            }
+        };
         if next == LookNext::Ask {
             self.queue.push_front(walk);
             return;
@@ -1001,6 +1051,8 @@ impl Looks {
             further: further.then(|| walk.from()),
         });
         for done in walk.waiting.drain(..) {
+            // A failed request is no matter where nothing was left to ask for.
+            let failed = failed && further;
             let _gone = done.send(LookEnd { further, failed });
         }
         if further {

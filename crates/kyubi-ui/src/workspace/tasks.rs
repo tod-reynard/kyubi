@@ -1109,6 +1109,8 @@ impl Workspace {
         for task in paused {
             self.task_gone(task, cx);
         }
+        // What it looked for does not come any more.
+        self.inbox.looks_gone(account);
         self.previews_let_go(account, cx);
         self.forget_network_map_account(account, false, cx);
     }

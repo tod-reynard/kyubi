@@ -20584,8 +20584,10 @@ which may be one that does not notify.
   account counts, but its count holds no replies in threads.
 - **"Check them" is a background task** (D420). It looks through one
   room after another, those of one account in that account's order and
-  each once the last has answered, and can be paused and stopped. A room
-  that fails is left out, and the task says so.
+  each once the last has answered. A pause holds it before the next
+  room, which is at most ten requests, and a cancel before the next
+  request. A room that fails is left out, and the task says so. Rooms of
+  an account that is started again meanwhile are not asked for (D682).
 - **What homeservers learn.** The request is the one that scrolling up
   makes, to the account's own homeserver and for its own rooms. Kyubi
   makes it here only once the user has asked. Where rooms of several

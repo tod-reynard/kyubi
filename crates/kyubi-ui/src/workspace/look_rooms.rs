@@ -54,6 +54,9 @@ pub(super) fn unchecked_words(count: usize, checking: bool) -> String {
 /// One account's part of the rooms.
 struct Share {
     account: usize,
+    /// Which of its actors is asked: what is left is not asked of the next
+    /// (D682).
+    run: u64,
     rooms: Vec<RoomKey>,
     /// How long it waits once the account before it is done, in milliseconds.
     /// None where it is alone.
@@ -82,8 +85,15 @@ impl Workspace {
             self.refuse_in_inbox("Refused: the inbox names no rooms to look through", cx);
             return;
         }
+        // An account that the user paused keeps its rooms on the line.
+        let mut rooms = self.inbox.unchecked.clone();
+        rooms.retain(|(account, _)| !self.rests(*account));
+        if rooms.is_empty() {
+            self.refuse_in_inbox(RESTS, cx);
+            return;
+        }
         self.status = None;
-        let _task = self.look_through(self.inbox.unchecked.clone(), cx);
+        let _task = self.look_through(rooms, cx);
     }
 
     /// Looks further back in `rooms`, of one account or of several. The
@@ -108,6 +118,7 @@ impl Workspace {
             .into_iter()
             .map(|(wait, account, rooms)| Share {
                 account,
+                run: self.reroutes.run_of(account),
                 rooms,
                 wait: (!alone).then_some(wait),
             })
@@ -156,17 +167,21 @@ impl Workspace {
                     let end = if stop.may_go().await {
                         let (done, end) = oneshot::channel();
                         let asked = this.update(cx, |ws, cx| {
-                            let asked = ws.ask_to_look(at, Some(done));
-                            if asked {
-                                ws.task_heard(task, step, Item::Out, None, cx);
-                            }
+                            let same = ws.reroutes.run_of(at.0) == share.run;
+                            let _asked = same && ws.ask_to_look(at, Some(done));
                             ws.inbox_acted(cx);
                         });
                         if asked.is_err() {
                             // The window is gone.
                             return;
                         }
-                        Some(end.await.ok())
+                        // Who cancels waits no longer: the account may not
+                        // be connected, and sees that nobody listens.
+                        tokio::select! {
+                            biased;
+                            end = end => Some(end.ok()),
+                            () = stop.ended() => None,
+                        }
                     } else {
                         None
                     };
@@ -204,7 +219,10 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let (item, why) = match end {
-            None => (Item::NotSent, None),
+            None => {
+                self.look_given_up(at);
+                (Item::NotSent, None)
+            }
             Some(None) => {
                 self.look_given_up(at);
                 (Item::Failed, Some("The account has stopped"))

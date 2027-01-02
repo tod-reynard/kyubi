@@ -893,6 +893,12 @@ impl InboxUi {
         self.stale = true;
     }
 
+    /// The actor of account `account` has ended: none of its looks goes on.
+    pub(super) fn looks_gone(&mut self, account: usize) {
+        self.looking.retain(|(of, _)| *of != account);
+        self.stale = true;
+    }
+
     /// An account was removed.
     pub(super) fn forget_account(&mut self, account: usize) {
         self.whole.retain(|(of, _)| *of != account);
