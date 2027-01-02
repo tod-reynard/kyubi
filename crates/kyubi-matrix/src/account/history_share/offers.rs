@@ -30,6 +30,7 @@ use kyubi_core::history_share::{
     SenderDevice, bundle_keys, download_goes_on,
 };
 use kyubi_core::room_list::Membership;
+use kyubi_core::tasks::{PutOff, put_off};
 use matrix_sdk::Room;
 use matrix_sdk::event_cache::DecryptionRetryRequest;
 use matrix_sdk::ruma::api::auth_scheme::SendAccessToken;
@@ -231,6 +232,17 @@ pub(in crate::account) enum Note {
         bundle: u64,
         details: Box<StoredRoomKeyBundleData>,
         file: Result<Box<RoomKeyBundle>, FetchEnd>,
+        /// How often it did not come before.
+        had: u32,
+        waits: Waits,
+    },
+    /// The file of an offer that is taken without a question did not come,
+    /// and the pause after that is over.
+    Again {
+        key: u64,
+        bundle: u64,
+        details: Box<StoredRoomKeyBundleData>,
+        had: u32,
         waits: Waits,
     },
     /// The members of a room were read, or somebody's devices.
@@ -756,16 +768,54 @@ impl Watch {
                 bundle,
                 details,
                 file,
+                had,
                 waits,
             } => {
                 // Whatever has arrived by now counts before the keys do.
                 while let Some(Some(info)) = arrivals.next().now_or_never() {
                     self.arrived(&info.room_id, &info.sender).await;
                 }
-                if self.offers.wanted(key, bundle) {
-                    self.file_read(key, &details, file, waits).await;
-                } else {
+                if !self.offers.wanted(key, bundle) {
                     waits.answer(Err(TakeError::Gone));
+                } else if matches!(file, Err(FetchEnd::FailedForNow))
+                    && waits.asked.is_none()
+                    && let PutOff {
+                        until_ms: pause_ms,
+                        again: true,
+                    } = put_off(0, None, None, had)
+                {
+                    let notify = self.notify.clone();
+                    self.start(async move {
+                        tokio::time::sleep(Duration::from_millis(pause_ms)).await;
+                        let _ended = notify.send(Note::Again {
+                            key,
+                            bundle,
+                            details,
+                            had: had + 1,
+                            waits,
+                        });
+                    });
+                } else {
+                    self.file_read(key, &details, file, waits).await;
+                }
+            }
+            Note::Again {
+                key,
+                bundle,
+                details,
+                had,
+                waits,
+            } => {
+                let room = self.offers.offers().iter().find(|offer| offer.key == key);
+                let there = room.is_some_and(|offer| self.there == Some(RoomKey(offer.room)));
+                if !self.offers.wanted(key, bundle) {
+                    waits.answer(Err(TakeError::Gone));
+                } else if there {
+                    self.fetch(key, bundle, details, had, waits);
+                } else {
+                    // Fetching shows that the account is online.
+                    let gone = Err(FetchEnd::FailedForNow);
+                    self.file_read(key, &details, gone, waits).await;
                 }
             }
         }
@@ -850,6 +900,18 @@ impl Watch {
             waits.answer(Err(TakeError::Gone));
             return;
         }
+        self.fetch(key, bundle, Box::new(details), 0, waits);
+    }
+
+    /// Reads the file of an approved offer beside the other inputs.
+    fn fetch(
+        &mut self,
+        key: u64,
+        bundle: u64,
+        details: Box<StoredRoomKeyBundleData>,
+        had: u32,
+        waits: Waits,
+    ) {
         let reader = self.reader.clone();
         let notify = self.notify.clone();
         self.start(async move {
@@ -857,8 +919,9 @@ impl Watch {
             let _ended = notify.send(Note::Read {
                 key,
                 bundle,
-                details: Box::new(details),
+                details,
                 file: file.map(Box::new),
+                had,
                 waits,
             });
         });

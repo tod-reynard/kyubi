@@ -1463,6 +1463,17 @@ impl Tea {
         }
     }
 
+    /// The homeserver has no answer to the next request for a file.
+    async fn fails_once(&self) {
+        Mock::given(method("GET"))
+            .and(path_regex("^/_matrix/client/v1/media/download/"))
+            .respond_with(ResponseTemplate::new(503))
+            .up_to_n_times(1)
+            .with_priority(1)
+            .mount(self.server.server())
+            .await;
+    }
+
     /// How often a file was fetched.
     async fn fetched(&self) -> usize {
         let requests = self.server.server().received_requests().await;
@@ -1497,6 +1508,57 @@ async fn what_came_with_a_space_invitation_is_taken_when_the_room_opens() {
     tea.visit();
     tea.read_unasked().await;
     assert_eq!(tea.fetched().await, 1);
+}
+
+/// A file that doesn't come at first is fetched again by itself, and nothing
+/// is asked meanwhile (B1498).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_taken_without_a_question_is_tried_again() {
+    let mut tea = Tea::new(HistoryVisibility::Shared).await;
+    tea.came_by_the_space(hana(), Duration::from_secs(60), false)
+        .await;
+    tea.yuki.history.opened(tea.yuki.room());
+    tea.visit();
+    tea.send().await;
+    tea.serve(tea.uploaded()).await;
+    tea.fails_once().await;
+    tea.deliver().await;
+    tea.read_unasked().await;
+    assert_eq!(tea.fetched().await, 2);
+}
+
+/// Nothing is fetched again once the user left the room, since that shows
+/// that the account is online. The notice offers it from then on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_is_not_tried_again_once_the_user_left() {
+    let mut tea = Tea::new(HistoryVisibility::Shared).await;
+    tea.came_by_the_space(hana(), Duration::from_secs(60), false)
+        .await;
+    tea.yuki.history.opened(tea.yuki.room());
+    tea.visit();
+    tea.send().await;
+    tea.serve(tea.uploaded()).await;
+    tea.fails_once().await;
+    tea.deliver().await;
+    let asked = async {
+        while tea.fetched().await == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let asked = tokio::time::timeout(WAIT, asked).await;
+    asked.expect("the file is fetched");
+    tea.leave();
+    let offer = loop {
+        if let [offer] = tea.yuki.told().await.as_slice() {
+            break offer.clone();
+        }
+    };
+    assert_eq!(offer.phase, OfferPhase::Failed);
+    assert_eq!(tea.fetched().await, 1);
+    assert!(matches!(
+        tea.yuki.take(&offer).await,
+        Ok(Taken::Here { .. })
+    ));
 }
 
 /// What comes for a room that is still open while the user is elsewhere isn't
