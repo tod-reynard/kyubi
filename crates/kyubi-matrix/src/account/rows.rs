@@ -37,7 +37,9 @@ pub use kyubi_core::room_list::Membership;
 use kyubi_core::room_list::room_facts;
 use kyubi_core::text_file::{TextClaim, text_claim};
 use kyubi_core::thread_rules::UnreadCounts;
+use matrix_sdk::deserialized_responses::EncryptionInfo;
 use matrix_sdk::notification_settings::RoomNotificationMode;
+use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::events::sticker::StickerEventContent;
@@ -65,6 +67,7 @@ use super::edits::{Replaces, Unsent};
 use super::encrypted_state::{SealedState, counts, room_avatar, room_name, room_topic};
 use super::everyone::{self, NotOwn};
 use super::latest::{Latest, latest};
+use super::link_servers::LinkServers;
 pub use super::mentions::SentAs;
 use super::one_line;
 use super::own_reads::{room_counts, sdk_counts};
@@ -392,10 +395,11 @@ pub struct Reaction {
     /// (MSC4027, D510): it is drawn in place of the key, which nothing
     /// shows.
     pub image: Option<PreviewKey>,
-    /// The others who did, in the order their reactions came: those whose
-    /// profiles are read from the account's store, where the readers are
+    /// The people who sent it, the account itself among them like anybody
+    /// else (D1230), in the order their reactions came: those whose profiles
+    /// are read from the account's store, where the readers are
     /// (`account::readers`); empty elsewhere.
-    pub others: Vec<Person>,
+    pub people: Vec<Person>,
 }
 
 impl std::fmt::Debug for Reaction {
@@ -1021,18 +1025,16 @@ pub struct RootSummary {
     /// How many events the thread holds besides its root; may be 0 when
     /// every reply was redacted.
     pub replies: u32,
-    /// The latest reply's sender, by display name, once the SDK has it.
-    pub latest_sender: Option<String>,
-    /// The latest reply's text, once the SDK has it; empty for an event
-    /// without one.
-    pub latest_body: Option<String>,
+    /// The latest reply on one line, as a quote shows a message (D1250),
+    /// once the account has it.
+    pub latest: Option<ReplyPreview>,
     /// The thread's facts, read where the timeline hides thread replies
     /// (the threads module is active for the account), once read.
     pub info: Option<ThreadInfo>,
 }
 
 impl std::fmt::Debug for RootSummary {
-    /// Without the latest reply's sender and text.
+    /// Without the latest reply.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RootSummary")
             .field("thread", &self.thread)
@@ -1170,6 +1172,8 @@ pub struct Keys {
     /// The messages that replies answer and their timelines have not
     /// loaded.
     quotes: Quotes,
+    /// Which servers its links name.
+    link_servers: LinkServers,
     /// Told of each row that shows an event, for the time it came in.
     arrivals: arrivals::Rows,
 }
@@ -1224,6 +1228,11 @@ impl KeysInner {
 }
 
 impl Keys {
+    /// Which servers the account's links name.
+    pub(super) fn link_servers(&self) -> &LinkServers {
+        &self.link_servers
+    }
+
     /// The account's replied-to messages that no timeline has loaded.
     pub(super) fn quotes(&self) -> &Quotes {
         &self.quotes
@@ -1849,24 +1858,18 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
             }
         }
     }
-    let forwarder = event
-        .encryption_info()
-        .and_then(|info| info.forwarder.as_ref())
-        .map(|forwarder| &forwarder.user_id);
-    let state = event.get_shield(false);
-    let (shield, says) = shield_of(event.is_own(), forwarder.is_some(), state);
-    let shared = forwarder.zip(says).map(|(user, says)| {
-        let profile = event.forwarder_profile();
-        Arc::new(SharedKey {
-            by: person_of(keys, user, profile.unwrap_or(&TimelineDetails::Unavailable)),
-            by_sender: user == event.sender(),
-            says,
-        })
-    });
+    let info = event.encryption_info();
+    let closed = is_closed(event);
+    let (shield, shared) = if closed {
+        // matrix-sdk-ui takes it for one that was sent in the clear.
+        (Shield::None, None)
+    } else {
+        shared(keys, event, info, event.get_shield(false))
+    };
     RowSource {
         original,
         latest_edit,
-        encrypted: event.encryption_info().is_some(),
+        encrypted: closed || info.is_some(),
         emoji: emoji.into(),
         html,
         caption_html,
@@ -1879,6 +1882,49 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
         replaces: Replaces::of(event),
         unsent: Unsent::of(event),
     }
+}
+
+/// Whether `event` is a change of the room that is still encrypted.
+fn is_closed(event: &EventTimelineItem) -> bool {
+    matches!(
+        event.content(),
+        TimelineItemContent::OtherState(state)
+            if state.content().event_type() == StateEventType::RoomEncrypted
+    )
+}
+
+/// The shield of `event`, which Kyubi decrypted itself with `info`, and who
+/// shared its key, as of a message that matrix-sdk decrypted.
+pub(super) fn vouched(
+    keys: &Keys,
+    event: &EventTimelineItem,
+    info: &EncryptionInfo,
+) -> (Shield, Option<Arc<SharedKey>>) {
+    let state = info.verification_state.to_shield_state_lax().into();
+    shared(keys, event, Some(info), state)
+}
+
+/// The shield of `event` and who shared its key, where that wasn't its
+/// sender's device.
+fn shared(
+    keys: &Keys,
+    event: &EventTimelineItem,
+    info: Option<&EncryptionInfo>,
+    state: TimelineEventShieldState,
+) -> (Shield, Option<Arc<SharedKey>>) {
+    let forwarder = info
+        .and_then(|info| info.forwarder.as_ref())
+        .map(|forwarder| &forwarder.user_id);
+    let (shield, says) = shield_of(event.is_own(), forwarder.is_some(), state);
+    let shared = forwarder.zip(says).map(|(user, says)| {
+        let profile = event.forwarder_profile();
+        Arc::new(SharedKey {
+            by: person_of(keys, user, profile.unwrap_or(&TimelineDetails::Unavailable)),
+            by_sender: user == event.sender(),
+            says,
+        })
+    });
+    (shield, shared)
 }
 
 /// The row's form of a shield matrix-sdk-ui gives, without the SDK's
@@ -2528,7 +2574,7 @@ fn reactions(keys: &Keys, event: &EventTimelineItem) -> Vec<Reaction> {
             count: one.people.len(),
             own: one.own,
             image: picture(keys, key),
-            others: Vec::new(),
+            people: Vec::new(),
         })
         .collect()
 }

@@ -489,6 +489,19 @@ debug_variants!(crate::appearance::RowMark {
     Outline
 });
 debug_variants!(crate::appearance::ZoomStep { In, Out, Reset });
+
+// Where a zoom is saved (ZW-1 to ZW-6): a percentage.
+impl fmt::Debug for crate::appearance::ZoomWrite {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::InProfile(zoom) => f.debug_tuple("InProfile").field(zoom).finish(),
+            Self::InApplication(zoom) => f.debug_tuple("InApplication").field(zoom).finish(),
+            Self::TakeAway => f.write_str("TakeAway"),
+        }
+    }
+}
+
 debug_variants!(crate::dirs::BuildKind {
     Development,
     Release
@@ -7616,6 +7629,20 @@ impl fmt::Debug for crate::person::Field {
     }
 }
 
+debug_variants!(crate::device_trust::DeviceTrust {
+    Blocked,
+    NotSigned,
+    OwnerChanged,
+    OwnUnverified,
+    Signed,
+    Verified
+});
+debug_variants!(crate::device_trust::ThisDevice {
+    Unknown,
+    Verified,
+    NotVerified
+});
+
 debug_variants!(crate::inbox::Tab {
     Notifications,
     Invites,
@@ -11673,6 +11700,41 @@ debug_variants!(crate::tab_keys::TabKeys {
     List
 });
 
+// Which avatars load (AV-1 to AV-10): interned numbers, which name nothing.
+debug_variants!(crate::avatar_queue::Tell {
+    Ask,
+    Still,
+    Nothing
+});
+
+impl fmt::Debug for crate::avatar_queue::Want {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Want")
+            .field("avatar", &self.avatar)
+            .field("room", &self.room)
+            .field("asks", &self.asks)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::avatar_queue::Ask {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ask")
+            .field("want", &self.want)
+            .field("anew", &self.anew)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::avatar_queue::Run {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Run")
+            .field("want", &self.want)
+            .field("number", &self.number)
+            .finish()
+    }
+}
+
 // The room's sidebar (RB-1 to RB-7): which list and a flag, which name
 // nothing.
 debug_variants!(crate::room_sidebar::SidebarList { Members, Threads });
@@ -14077,3 +14139,30 @@ impl fmt::Debug for crate::several_rooms::OwnWrite {
         f.debug_tuple("OwnWrite").field(&self.line()).finish()
     }
 }
+
+// The wish to choose a profile (CP-1 to CP-5). A link prints as above.
+impl fmt::Debug for crate::choose_profile::Brought {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Link(link) => f.debug_tuple("Link").field(link).finish(),
+            Self::Profiles => f.write_str("Profiles"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::choose_profile::Showing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Locked => f.write_str("Locked"),
+            Self::Profile => f.write_str("Profile"),
+            Self::List { fills } => f.debug_struct("List").field("fills", fills).finish(),
+            Self::Question => f.write_str("Question"),
+        }
+    }
+}
+
+debug_variants!(crate::choose_profile::OnWish {
+    Waits,
+    Opens,
+    Stays
+});

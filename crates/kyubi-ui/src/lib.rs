@@ -106,10 +106,10 @@ pub mod workspace;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{App, AppContext, WindowHandle, WindowOptions};
+use gpui::{App, AppContext, WindowDecorations, WindowHandle, WindowOptions};
 use gpui_component::{Root, TitleBar};
 
-pub use stage::{Stage, take_links};
+pub use stage::{CHOOSE_PROFILE, Stage, take_brought};
 pub use workspace::{ActionAnswer, Workspace, start_mode};
 
 use thiserror as _;
@@ -143,6 +143,24 @@ pub enum WindowPresence {
     /// keeps that size while minimized (`gpui_platform_windows` 0.3.0,
     /// `events.rs`, `handle_size_msg`).
     Minimized,
+}
+
+/// What every window of kyubi's own opens with: the bar at its top is
+/// kyubi's (`workspace::chrome`), and the system is asked for none.
+///
+/// On Linux that takes `window_decorations`: GPUI asks for the system's
+/// frame where a window says nothing (`gpui` 0.3.0, `window.rs`), and the
+/// window then has two bars (B1581). GPUI keeps the system's all the same on
+/// an X11 desktop where a window's own frame would not work: one with no
+/// compositor, or a window manager without `_GTK_FRAME_EXTENTS`.
+fn own_frame() -> WindowOptions {
+    WindowOptions {
+        titlebar: Some(TitleBar::title_bar_options()),
+        app_owns_titlebar_drag: true,
+        window_decorations: Some(WindowDecorations::Client),
+        app_id: Some(notify::DESKTOP_ID.to_owned()),
+        ..WindowOptions::default()
+    }
 }
 
 /// The main window and its stage, once open.
@@ -194,11 +212,7 @@ pub fn open_main_window(
             display_id,
             show: true,
             focus: presence == WindowPresence::Shown,
-            // The window bar is kyubi's own (`workspace::chrome`).
-            titlebar: Some(TitleBar::title_bar_options()),
-            app_owns_titlebar_drag: true,
-            app_id: Some(notify::DESKTOP_ID.to_owned()),
-            ..WindowOptions::default()
+            ..own_frame()
         },
         move |window, cx| {
             // The profile's accounts are listed and its saved layout is
@@ -206,7 +220,10 @@ pub fn open_main_window(
             // its own delay.
             let stage = cx.new(|cx| {
                 let mut stage = Stage::new(read, tracks, window, cx);
-                if let Some(name) = launch {
+                // A wish for the list that came since is in time: nothing has
+                // connected yet (D1340).
+                let asked = stage::launch_wish(cx);
+                if let Some(name) = launch.filter(|_| !asked) {
                     stage.show(&name, window, cx);
                 }
                 stage
@@ -225,4 +242,17 @@ pub fn open_main_window(
         }
         Ok((window, stage))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// B1581: GPUI asks Linux for the system's title bar unless told not to.
+    #[test]
+    fn a_window_asks_for_no_second_title_bar() {
+        let frame = own_frame();
+        assert_eq!(frame.window_decorations, Some(WindowDecorations::Client));
+        assert!(frame.titlebar.is_some_and(|bar| bar.appears_transparent));
+    }
 }

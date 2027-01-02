@@ -68,7 +68,7 @@ pub(super) fn entry_label(e: &ThreadEntry, setting: RoomMentions, open: bool) ->
     let mut label = format!(
         "{}: {}, {}, {}",
         label_of(&e.root),
-        e.root_body,
+        plain_name(&e.root_body),
         replies_text(e.replies),
         badge_text(thread_rules::thread_badge(e.info.facts(setting)))
     );
@@ -369,7 +369,11 @@ impl Workspace {
         };
         let label = match root {
             Some((sender, text)) => {
-                format!("Thread in {room_name}: {}, {text}", label_of(sender))
+                format!(
+                    "Thread in {room_name}: {}, {}",
+                    label_of(sender),
+                    plain_name(text)
+                )
             }
             None => format!("Thread in {room_name}"),
         };
@@ -786,32 +790,12 @@ impl Workspace {
             .text_color(t.link)
             .child(icon(Icon::Thread, 11.).text_color(t.link))
             .child(replies_text(e.replies));
-        let latest = e
-            .latest
-            .as_ref()
-            .zip(e.latest_body.as_ref())
-            .map(|(person, body)| {
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap(scaled(4.))
-                    .text_size(scaled(11.5))
-                    .text_color(t.text_muted)
-                    .child(div().flex_none().max_w(scaled(120.)).truncate().child(
-                        if person.id.is_some() {
-                            crate::emoji::text(format!("{}:", plain_name(&person.name)))
-                        } else {
-                            id_text(format!("{}:", person.name), &[person.name.as_str()])
-                        },
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(crate::emoji::text(plain_name(body))),
-                    )
-            });
+        let latest = e.latest.as_ref().map(|latest| {
+            let id = format!("thread-entry-{p}-{key}");
+            self.latest_line((account, room), latest, &id)
+                .text_size(scaled(11.5))
+                .text_color(t.text_muted)
+        });
         div()
             .id(SharedString::from(format!("thread-entry-{p}-{key}")))
             .role(Role::ListItem)

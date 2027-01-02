@@ -330,7 +330,7 @@ impl Workspace {
             state.device == DeviceStatus::Unverified && state.may(RecoveryAct::VerifyDevice);
         let (which, colour) = match state.device {
             DeviceStatus::Unknown => (Icon::ShieldWarning, t.text_muted),
-            DeviceStatus::Verified => (Icon::Lock, t.mark(Mark::Safe, t.surface)),
+            DeviceStatus::Verified => (Icon::ShieldCheck, t.mark(Mark::Safe, t.surface)),
             DeviceStatus::Unverified => (Icon::ShieldWarning, t.mark(Mark::Careful, t.surface)),
         };
         // One verification between the account's devices at a time, whoever

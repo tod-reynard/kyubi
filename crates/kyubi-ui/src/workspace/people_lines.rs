@@ -166,17 +166,4 @@ impl Workspace {
             whole: None,
         }
     }
-
-    /// The line of `account` itself.
-    pub(super) fn own_line(&self, account: usize) -> PersonLine {
-        PersonLine {
-            portrait: self.account_portrait(account),
-            name: id_draw::draw_ids("You", &[]),
-            id: None,
-            baseline: self.head_baseline.below_top(),
-            colour: None,
-            when: None,
-            whole: None,
-        }
-    }
 }

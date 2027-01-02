@@ -386,6 +386,7 @@ impl Workspace {
         let panels = self.account_panels();
         let live = self.live_accounts();
         let count = live.len();
+        let follows = self.nav_style().follow_open_room;
         let chips: Vec<AnyElement> = live
             .into_iter()
             .enumerate()
@@ -436,16 +437,17 @@ impl Workspace {
             ))
             .child(div().flex_1())
             .child(
-                div()
-                    .menu_of(Subject::OpenRoom { panel: p })
-                    .child(self.icon_button(
-                        format!("kyubi.panel.navigator.{p}.reveal"),
+                div().menu_of(Subject::OpenRoom { panel: p }).child(
+                    self.icon_button(
+                        format!("kyubi.panel.navigator.{p}.follow"),
                         Icon::Crosshair,
-                        "Show the open room here",
-                        self.nav_style().follow_open_room,
+                        "Always show the open room",
+                        follows,
                         None,
-                        Box::new(navigator::RevealFocused),
-                    )),
+                        Box::new(navigator::ToggleFollow),
+                    )
+                    .aria_toggled(follows.into()),
+                ),
             )
             .into_any_element()
     }
@@ -648,6 +650,17 @@ impl Workspace {
         }
     }
 
+    /// A count of unread messages in words, with an `@` in front where one
+    /// mentions the account and its colour is not to say so alone (D1220).
+    pub(super) fn unread_text(&self, count: u64, mentions: bool) -> String {
+        let count = count_text(count);
+        if mentions && self.without_colour {
+            format!("@{count}")
+        } else {
+            count
+        }
+    }
+
     /// A count of what notifies on the top right corner of an avatar, in
     /// [`Self::count_colours`], named `name` for the tests.
     fn corner_badge(&self, count: u64, mentions: bool, own: Option<Hsla>, name: String) -> Div {
@@ -672,7 +685,7 @@ impl Workspace {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(scaled(9.))
                     .debug_selector(|| name)
-                    .child(count_text(count)),
+                    .child(self.unread_text(count, mentions)),
             )
     }
 
@@ -680,7 +693,7 @@ impl Workspace {
     /// [`Self::count_colours`].
     pub(super) fn unread_pill(&self, count: u64, mentions: bool, own: Option<Hsla>) -> Div {
         let (back, ink, token) = self.count_colours(mentions, own);
-        pill(count_text(count), back, ink).shows(token)
+        pill(self.unread_text(count, mentions), back, ink).shows(token)
     }
 
     /// A count of something else, such as running tasks: a quiet one.

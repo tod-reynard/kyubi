@@ -223,6 +223,18 @@ impl<S: EventCacheStore> EventCacheStore for Watched<S> {
             .map_err(Into::into)
     }
 
+    async fn find_events_with_state_key_before_timestamp(
+        &self,
+        room_id: &RoomId,
+        state_key: Option<String>,
+        cutoff_ms: u64,
+    ) -> Result<Vec<TimelineEvent>, Self::Error> {
+        self.store
+            .find_events_with_state_key_before_timestamp(room_id, state_key, cutoff_ms)
+            .await
+            .map_err(Into::into)
+    }
+
     async fn get_room_events(
         &self,
         room_id: &RoomId,

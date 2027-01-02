@@ -335,7 +335,7 @@ impl Workspace {
             .debug_selector(move || selector.clone())
             .group(group)
             .absolute()
-            .occlude()
+            .block_mouse_except_scroll()
             .flex()
             .items_center()
             .justify_center()
