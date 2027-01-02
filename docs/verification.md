@@ -163,6 +163,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [154. Key badges](#154-key-badges)
   - [155. Changed identities](#155-changed-identities)
   - [156. Theme lookup](#156-theme-lookup)
+  - [199. Parts a theme takes from others](#199-parts-a-theme-takes-from-others)
   - [178. The keys when another tab is shown](#178-the-keys-when-another-tab-is-shown)
   - [157. The message index](#157-the-message-index)
   - [158. Which browser a link opens in](#158-which-browser-a-link-opens-in)
@@ -362,6 +363,7 @@ attempt, successful or not, is recorded in
 | 170 | Bot buttons | `kyubi-core::bot_button` | BB-1 to BB-12 | Of the buttons under a bot's message the first 50 that have an ID of their own and something to show are drawn, in the bot's rows if those hold and else in one; a press on one does nothing for exactly the first of eleven reasons that holds, and else opens an address that is `https`, `http` or a Matrix link, asks before it copies, shows a form or sends a command; no command is sent without a value for each required parameter, or while the send queue still has the last one, a link and a copy ask nothing of the room, and a form is sent only with every field in order, or names the first that is not ([D921](architecture.md#decision-records)); specified 2026-12-26 and changed after its audit; proved the same day |
 | 171 | See-through surfaces | `kyubi-core::see_through` | TW-1 to TW-16 | A window is see-through only where that is asked for and the system can draw it, no picture is drawn behind everything in it, high contrast is off or the effect is wanted there too, and the system's transparency is not off or the effect is the user's own; each part of it is wanted as opaque as is said for it, and else as `auto` has it, which no gap between panels changes; menus, dialogs, tooltips and a panel that lies over the centre are solid, unless less is asked for and neither high contrast nor the system's setting forbids it, as they do an effect; where a colour lies over something Kyubi does not control, it covers as little as it may while every ink still has its contrast on whatever can be seen there, for every shade that can be behind, which is every colour behind a window and every one between the darkest and the lightest of a picture, and either rounding, and it is solid where nothing less will do; and a colour is made readable on such grounds by the fewest steps towards white or black, or the answer says that none will do; and a grain on such a ground is as strong as is wanted, or the strongest with which every ink still has its contrast; and the shades that are answered for a ground with a grain, for what lies on it, are exactly what can be seen there ([D883, D884, D885, D1002, D1004, D1008, D1133](architecture.md#decision-records)); specified and proved 2026-12-26, and TW-15 as D1133 changed it and TW-16 on 2026-12-27 |
 | 172 | Strengthened colour schemes | `kyubi-core::strong_scheme` | HC-1 to HC-7 | A high-contrast scheme is made from an ordinary one, whatever its colours: every ground goes two thirds of the way to white in a light scheme and to black in a dark one, then texts and what is filled with a colour by the fewest steps to 7:1 on every ground, the lines of controls to 4.5:1, and the text on a filled colour to 7:1 on it; with one ground there is always an answer ([D1003](architecture.md#decision-records)); specified and proved 2026-12-26 |
+| 199 | Parts a theme takes from others | `kyubi-core::theme_parts` | TX-1 to TX-8 | A theme can say which other theme a part of the interface comes from: of a theme with what it extends the first that says anything counts, and all that gives the part to the theme named comes directly after it and before the rest; the theme taken from brings its own take along, up to a theme that is not there, one that was already asked, or eight takes; the theme of the user's setting still comes before the chosen one and Kyubi's own after both; each theme is there once and none is lost, also where themes take from each other; the answer tells every take that was followed, why its chain stopped, and the take at which they end with the reason; and where no theme says anything the order is that of component 156 ([D1210](architecture.md#decision-records)); specified 2027-01-01 and amended after its audit, not proved |
 | 173 | Fonts a theme brings | `kyubi-core::theme_fonts` | FT-1 to FT-6 | A theme's folder may be one font exactly when it has 1 to 16 files, each of at most 32 MiB and all together of at most 64 MiB; no file of it goes to the cleaner, and the font is neither drawn nor handed to the system, without the user's yes to exactly these files, also where a yes was taken back after they were cleaned; the user is asked exactly when there is no answer, a no is neither asked about again nor said as a fault, and that a font can't be used is said exactly when the user said yes and the cleaner refused it; a name means a theme's folder before Kyubi's own font before one the system has ([D1006, D1005](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 174 | Ticks | `kyubi-core::ticks` | TC-1 to TC-15 | Several things of a list are ticked beside the selection, which the keys and a plain click move without touching a tick; a tick turns one thing over, in every row it has; a range ticks its rows, or takes their ticks off, beside what was ticked when it was started, gives back what it no longer covers and leaves what has no row; a menu opened with the pointer is about the ticked ones or its row alone, and changes no tick; *all* leaves what a filter hides; only what is gone from the list loses its tick; an act takes what is ticked, in the order of the list and each once, else the selected row, and nobody once everything ticked has left the list; one reaction to several messages is added to those that lack it, or taken back where none does ([D1010, D1011](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 175 | Several rooms at once | `kyubi-core::several_rooms` | MR-1 to MR-15 | A setting the user did not edit is in no change; rooms are said to agree only where all that have the setting were read and do, and one that could not be read is neither called the same nor changed; every room and every edited setting is exactly one of a change, left out, so already, impossible with its reason, or without such a setting, spaces get nothing that only rooms have, and the button counts the changes, their rooms and their spaces; only changes that stood in the list can be made, and only while everything left to do in their room has the value and the spaces that were shown; a room's power levels go once, together and last; and a request takes both that check and moderation's permit, for the same room, setting, value and old levels, or gives the room's changes back ([D1020, D1021](architecture.md#decision-records)); specified, revised and proved 2026-12-26 |
@@ -735,6 +737,7 @@ existing one:
 | Whether a link in a message opens at once or asks, in which browser, what the panel offers, marks and warns of, whether the address passes one site off as another, what "Don't ask again" makes of the consent, and whether a Tor Browser that already runs gets the link | [158. Which browser a link opens in](#158-which-browser-a-link-opens-in) | [D900, D901, D902](architecture.md#decision-records) |
 | Whether a room has a topic, and which of the forms its event holds is shown | [163. Which form of a room's topic is shown](#163-which-form-of-a-rooms-topic-is-shown) | [D950](architecture.md#decision-records) |
 | Which themes give a part of the interface its values and in which order, why a theme's chain stopped early, which layer's value wins, the nearest colour that has a contrast on given backgrounds, and the colour a security mark is drawn in | [156. Theme lookup](#156-theme-lookup) | [D881, D883, D885](architecture.md#decision-records), [plans/runtime-theming.md](plans/runtime-theming.md#which-value-wins) |
+| Which themes give a part its values where a theme says itself which other theme it takes the part from, and which of those takes lead to no theme | [199. Parts a theme takes from others](#199-parts-a-theme-takes-from-others) | [D1210](architecture.md#decision-records) |
 | What colours a high-contrast scheme has that is made from an ordinary one | [172. Strengthened colour schemes](#172-strengthened-colour-schemes) | [D1003](architecture.md#decision-records) |
 | Whether the files a theme brings may be one font, what is done about it before and after the user was asked, and whether a font's name means a theme's folder, Kyubi's own font or the system's | [173. Fonts a theme brings](#173-fonts-a-theme-brings) | [D1006, D1005, D888](architecture.md#decision-records), [plans/runtime-theming.md](plans/runtime-theming.md#fonts-from-a-theme) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
@@ -48729,6 +48732,197 @@ one colour.
 **Effort.** 150 to 250 exec lines and 350 to 700 proof lines; the walk
 and its statement link by link are the larger part.
 
+### 199. Parts a theme takes from others
+
+**Purpose.** A theme's file can say in its `[from]` table which other
+theme a part of the interface comes from
+([D1210](architecture.md#decision-records)), beside the user's setting
+for that part, which [component 156](#156-theme-lookup) has had from the
+start. This component answers which themes then give the part its
+values, in which order, and which of these takes were followed and where
+they lead. It is `kyubi-core::theme_parts`, and takes the place of
+`part_order` in the shell. The chain of a theme, what an ID names,
+Kyubi's own theme and "only where it comes first" stay component 156's
+(TV-1 to TV-4), whose contracts and code did not change.
+
+**Status.** Specified and frozen 2027-01-01, audited
+([D89](architecture.md#decision-records)) and amended the same day with
+D1210: the answer says where and why the takes end, and a take from a
+theme that was already asked is not followed. Not proved.
+
+*Sketch:*
+
+```rust
+pub const MAX_TAKES: usize = 8;
+pub struct Take { pub by: usize, pub chain: ThemeChain }
+pub enum TakeFault { Missing, Circle, TooMany }
+pub struct TakeStop<'a> { pub fault: TakeFault, pub by: usize, pub id: &'a str }
+pub struct Givers<'a> { pub chain: ThemeChain, pub takes: Vec<Take>, pub stop: Option<TakeStop<'a>> }
+pub struct PartGivers<'a> { pub places: Vec<usize>, pub from: Option<Givers<'a>>, pub chosen: Givers<'a> }
+
+pub fn part_givers<'a>(themes: &[ThemeEntry], says: &[Option<&'a str>], from: Option<&str>, chosen: &str, kyubi: &str)
+    -> (r: PartGivers<'a>);
+```
+
+**The caller** is `kyubi-ui`'s theme loader, in `Library::colours`,
+`settings`, `icons` and `font`, in the same feature. What it is to do:
+
+- `themes`, `from`, `chosen` and `kyubi` are what it gives `part_order`
+  today (section 156).
+- `says` has, at the place of each theme in `themes`, what its `[from]`
+  says for the part asked about: `None` where the key is missing, the
+  text as it is written where it is there, an empty one too. The light
+  and the dark colours are two parts, each with its high-contrast
+  scheme. For a draft of the theme editor it puts the changed text at
+  the place of the chosen theme.
+- It makes one row for each of `PartGivers::places` and keeps their
+  order, for every part. `Library::colours` does not do so today: it
+  moves the row of Kyubi's own theme to the end, to lay a scheme made by
+  [D1003](architecture.md#decision-records) under all others and over
+  Kyubi's. That changes nothing where Kyubi's theme is the last in the
+  order anyway. Where it stands earlier, since the setting names it or a
+  theme in front extends it or takes from it, its values count from
+  there by [D885](architecture.md#decision-records) and TV-4, and the
+  move lets the themes after it win. So the made scheme has to find its
+  place without moving a row.
+- It tells the user of each fault of a chain: that of `from` and of
+  `chosen`, and for each of their takes that of its chain. As in section
+  156 the theme at fault is the last one of the chain, and where the
+  chain of `from` or `chosen` has no places, the ID asked for names no
+  theme. The chain of a take always has one. Two chains can end in the
+  same theme, so it says each fault once.
+- It tells the user of the take at which each of the two ends, where
+  `stop` has one. `stop.fault` says why: the theme is not there, the
+  part was asked of it already, or it would be the ninth take. The theme
+  that says the take is `themes[stop.by]`, and `stop.id` is the ID it
+  says. `None` is no fault: the chain reached takes the part from
+  nobody.
+
+**Properties.**
+
+- TX-1. What a theme says. For one part a theme says nothing, that it
+  takes the part from nobody (an empty text), or the ID of a theme. A
+  list that is too short says nothing for the rest. Of a theme with what
+  it extends, the first that says anything counts, and what those after
+  it say does not. Where that is "nobody", or none says anything, the
+  chain takes the part from nobody and stands as it is. Second
+  statements: `spec_decides` over `spec_says` and `spec_silent`, take by
+  take in the clause `spec_is_givers`; and the second and third order of
+  `lemma_tx2_a_take_stands_after_the_theme_that_says_it`.
+- TX-2. Where a take stands. All that gives the part to the theme named
+  comes directly after the theme that names it, and before the rest of
+  the chain. So the values of the theme that says it, and of those that
+  extend it, win over what is taken, and what is taken wins over what it
+  extends. Second statements: the clause of `part_givers` with
+  `spec_laid_out`, which builds the order from the chains and takes of
+  the answer, in through every take and out again, and knows nothing of
+  what a theme says; and the first order of the same lemma.
+- TX-3. The theme taken from brings along what it takes itself, by the
+  same rule. A take is not followed, and the chain that says it counts
+  as it is, when no theme has the ID it says (*missing*), when the part
+  was already asked of that ID (*circle*), or when eight takes were
+  followed before it (*too many*). Asked are the ID that the givers
+  start with, the setting's or the chosen one, and the IDs of the takes
+  followed since. They are compared as IDs, and a theme that only came
+  up as what another one extends was not asked. All this is counted for
+  the theme of the user's setting and for the chosen one each by itself.
+  Second statements: `spec_is_givers`, by which each take followed says
+  an ID that is not the first one and that no take before it says
+  (`spec_asked`), there are at most 8, and the end is a circle, missing
+  or too many exactly where `spec_is_stop` says so of the answer and the
+  themes; `lemma_tx3_a_theme_brings_its_own_take_along`;
+  `lemma_tx3_eight_takes_and_no_more`;
+  `lemma_tx3_a_parent_was_not_asked`; and the lemmas on rings of TX-7.
+- TX-4. The whole order. First all that gives the part to the theme that
+  the user's setting names, if it names one, then all that gives it to
+  the chosen theme, then Kyubi's own bundled theme, each theme only
+  where it comes first. Kyubi's own is there whenever a bundled theme
+  has its ID. Second statements: the clause with `spec_laid_out`; the
+  clause that the first theme is the one that the setting names, or
+  where there is none the chosen one, whatever they take; the clause on
+  Kyubi's own; and the second order of
+  `lemma_tx3_a_theme_brings_its_own_take_along`.
+- TX-5. What is told. The answer has the chain of the setting's theme
+  and that of the chosen one, as `theme_chain` has them, and for each
+  the takes that were followed: the place of the theme that says it, and
+  the chain of the theme taken from with its fault. It also has the take
+  that was not followed in the end, with the reason, the place of the
+  theme that says it and the ID it says, and none exactly where the
+  chain reached takes the part from nobody. Second statements:
+  `spec_is_take`, `spec_is_stop` and `spec_is_givers`, which say of the
+  answer itself what each take is and where and why they end; and
+  `lemma_tx5_a_take_from_a_theme_that_is_not_there`.
+- TX-6. Where no theme says an ID, the order is that of `part_order`, no
+  take is told, and nobody is the end. Second statement: the property is
+  the clause of `part_order` (TV-4) over the chains of the answer, apart
+  from every specification function of this component.
+- TX-7. No harm, and no loss. Every place is one of the list and comes
+  once, and the themes in the order are just those of the chains told
+  and Kyubi's own: a take leaves out no theme of the chain that says it.
+  A theme that takes from itself, or that extends one which takes from
+  it, changes nothing, and is told as a circle. In a ring of up to nine
+  themes each is asked once, in the order of the ring, whatever its
+  length: the one asked for first, the next one directly after it, and
+  what they extend in the opposite order, that of the one asked for
+  last. Second statements: the two clauses on places; the clause on
+  `contains`; `lemma_tx7_a_theme_that_takes_from_itself`;
+  `lemma_tx7_two_that_take_from_each_other`, also entered from outside
+  the ring; and `lemma_tx7_a_ring_of_any_length`, for one to nine.
+- TX-8. Totality. The function has no precondition, changes nothing and
+  never panics, whatever the lists hold. The signature states it.
+
+**Readings chosen**, where D1210 is silent:
+
+1. An ID in `[from]` names what the same ID in the user's settings
+   names: the user's own theme before the bundled one, also inside the
+   user's own theme with that ID. D1210 has them "as the settings
+   `appearance.from.*` have them"; the exception of D881 is for
+   `extends` alone. So the user's own `nord` with
+   `[from] shape = "nord"` takes from itself, which changes nothing but
+   is told as a circle.
+2. Eight is eight takes beside the chain that says the first one, so at
+   most nine chains for the setting's theme and nine for the chosen one.
+3. Missing and a circle are said before the number is: a ninth take from
+   a theme that is not there is *missing*, and the one that closes a
+   ring of nine is a *circle*. It is the order of TV-3.
+4. `takes` holds only what was followed. A take from a theme that is not
+   there is the end and not among them.
+5. A take that leads to no theme adds nothing to the order. The chain
+   goes on, and it is told as the end. What a theme further down says
+   does not take its place: the first theme that says anything counts,
+   whether or not it can be followed.
+6. A chain that stopped early says what its themes say, as it gives
+   their values.
+7. The user's setting for a part does not switch off what the chosen
+   theme says for it: that still counts after the setting's theme with
+   all it takes.
+8. Only an empty text means nobody. A text of spaces is an ID that no
+   theme has. An empty text as `from` is an ID too, as it is for
+   `part_order`; the shell gives `None` for a setting that is empty.
+9. Nothing is taken for Kyubi's own theme at the end, whatever its
+   `[from]` says. Where it is in one of the chains it is a theme like
+   the others.
+10. Where the setting's theme or the chosen one is not there itself, no
+    take ends anywhere: the fault of its chain says it, and `stop` is
+    none.
+11. A circle is told for both where the setting's theme and the chosen
+    one lead into the same ring, as each is counted by itself.
+
+**Not proved.**
+
+- What section 156 lists of the list of themes, the rows and the faults.
+- That `says` has what the files say, for the right part and at the
+  right places, and that an empty text in a file comes as one and not as
+  nothing.
+- That the editor, when it saves a take, drops the values that would
+  hide it (D1210).
+
+**Effort.** 60 to 110 exec lines and 250 to 500 proof lines. The facts
+on `spec_first_times`, `spec_kyubi` and the links of a chain are private
+to `theme_lookup`; the proof will want some of its lemmas and helpers,
+such as `add_new` and `first_of`, as `pub(crate)`, or new lemmas beside
+them, with no contract changed.
+
 ### 169. Tabs that don't fit, and pinned tabs
 
 **Purpose.** Which tabs of a group are out of view, so that a button can
@@ -59118,6 +59312,7 @@ island lands.
 | The keys when another tab is shown | `kyubi-ui` | Built 2026-12-26, but by the author of the specification, so not independent ([D77](architecture.md#decision-records)): `workspace/tab_focus_tests.rs`, `the_rule_over_every_case`, every input of `keys_given` (80) and of `keys_left` (200) against D964's sentences written out as code of another form |
 | Theme lookup | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the theme lookup"), by neither Verus role and by somebody who has not read `theme_lookup`'s specification functions ([D77](architecture.md#decision-records)), from D881, D883, D885, the plan and the prose of TV-1 to TV-10: `theme_chain` and `part_order` over random lists of up to twelve themes with few ids, own and bundled, Kyubi's id among them as both, as either and as neither, against a reference that keeps two maps from id to theme; `merge_layers` over random rows of unequal lengths against a map filled from the last layer to the first; and `readable` over random colours, one to four backgrounds and the three ratios, against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open, and with colours for which white and black take as many steps; and `mark_colour` over random colours and surfaces, over every grey as a surface with marks of its own colour, and in both contrasts: 4.5:1 always by the same formula, 7:1 in high contrast wherever white or black has it, and the colour itself where it has the contrast. That no theme and no `appearance.custom` changes a mark's colour, and that a user's own theme `kyubi` does not, is a test of the loader |
 | See-through surfaces | `kyubi-ui` | Not built. By neither Verus role and by somebody who has not read `see_through`'s specification functions ([D77](architecture.md#decision-records)), from D883, D884, D1002, D1004, D1008, D1133, the plan's table and the prose of TW-1 to TW-16: `window_effect` over all 1,920 inputs, built through a `match` with no wildcard, against the plan's table and, with a picture, for `Clear`, in high contrast and with the system's setting off, D1004 and D1008; `parts` over every combination of its two switches and of nothing, 0, 60, 100, 101 and 255 in each opacity, against D1008, the gap with it, and `panel_opacity` over what it answers in all four places, with 0, 60, 100, 101 and 255 for what opens over the window, against D1133; `overlays` over every combination of its three switches, the three answers of the system and nothing, 0, 60, 100, 101 and 255 as the opacity, against D1133; `grain` over random grounds, covers, shades and up to three inks, against WCAG's formula in floating point over specks of black, white and random colours at random strengths: at the answer every ink can be read, one percent above it, up to the one wanted, some ink cannot, and an ink that is hidden without a grain gives 0; `seen` over the same grounds and any grain: every colour mixed twice at random lies between its two ends in each channel, both ends come up in a walk over each channel by itself, and `cover` for a card over them against the same formula over three mixes; `cover` with `ANYTHING` behind over random grounds, up to four inks, the three ratios and any `wanted`, against WCAG's formula in floating point over colours behind drawn at random, black, white and the inks themselves among them, mixed and rounded down and up, with a pair within a hundredth of a ratio left open: at the answer every ink can be read, one percent below it some ink cannot, and an ink that the ground hides gives 100; and `readable_through` over the same grounds, one to three, against a walk over all 511 mixes, and against `readable` where all covers are 100. Both also over shades drawn at random, crossed ones among them, with the colours behind drawn from between the two ends, the ends themselves, and the inks where they lie between: at the answer every ink can be read, at each lower percentage from the one wanted some ink cannot, a set of shades inside another never gives more, and `ANYTHING` gives the most |
+| Parts a theme takes from others | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the parts a theme takes from others"), by neither Verus role and by somebody who has not read `theme_parts`'s specification functions ([D77](architecture.md#decision-records)), from D1210, D881, D885 and the prose of TX-1 to TX-8: `part_givers` over random lists of up to twelve themes with few ids, own and bundled, with lists of what they say that are shorter, as long and longer, against a reference that keeps a stack of chains that are not finished and walks the values one theme at a time, asking for each where it was first met; rings of one to ten themes with and without `extends`; lines of seven to eleven takes; themes that take from what they extend; the takes, their faults and where and why they end against the same walk; and `part_order` itself wherever no theme says an id. That the loader hands over what each theme's `[from]` says for the right part, an empty text among it, and tells the user of a take that was not followed, is a test of the loader |
 | Strengthened colour schemes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of strengthened colour schemes"). By neither Verus role and by somebody who has not read `strong_scheme`'s specification functions ([D77](architecture.md#decision-records)), from D1003, D883 and the prose of HC-1 to HC-7: `strengthen` over random schemes, light and dark, of one to twelve grounds, up to eight texts and lines and up to three fills of one to three colours, with black, white, middle greys and equal colours frequent among them. Held against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open: 7:1 of each text and fill on each ground and of each ink on each colour of its fill, and 4.5:1 of each line; each ground against two thirds of the way in floating point; each moved colour against a walk over all 511 mixes; lengths and places; and no ground at all. That a whole look of every bundled theme, made by the loader in high contrast, holds 7:1 and 4.5:1 is a test of the loader |
 | Fonts a theme brings | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the fonts a theme brings"), by neither Verus role and by somebody who has not read `theme_fonts`'s specification functions ([D77](architecture.md#decision-records)), from D1006, D1005 and the prose of FT-1 to FT-6: `font_step` over its twelve inputs and `which_font` over its eight, the lists built through a `match` with no wildcard arm, against tables written from D1006's sentences; `one_font` over random lists of up to twenty sizes at and around 0, 4 MiB, 32 MiB, 64 MiB and the greatest number, in several orders, against counts and sums in 128-bit numbers; and random runs of a user who says yes, says no and takes either back while a font is read, cleaned and refused, in which no file goes to the cleaner and nothing is drawn at a moment without a yes |
 | How a sum is spelled | `kyubi-ui` | Built 2026-12-26 in `tests/core/sums.rs`, by the session that built the two commands and neither Verus role ([D77](architecture.md#decision-records)), from D464, D465 and the prose of section 164: a reader over a list of tokens, not of bytes, against `spelled` and `asked` for every text of three pieces out of 41 (numbers, units, brackets, operators, `%`, quotation marks, spaces, letters outside ASCII, `in`, `to`, `as`, `per`, `fl` and `oz`), with and without spaces between, and for random texts of up to thirteen; every prefix of each text for `asked`; numbers of three groups by the length of each; every offset at the start of a character; and any bytes at all. Sums of section 164 go through `fend-core` itself, with the edits written in, in the tests of `workspace/sums.rs` |

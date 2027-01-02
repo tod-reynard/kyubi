@@ -4169,6 +4169,25 @@ What M6 built is under Done. What is left of the rules in
       `36ed1b37` and passes on the proved bodies, and each surviving
       mutant is fixed or explained.
 
+- [ ] The property test of the parts a theme takes from others,
+      component 199 (TX-1 to TX-8;
+      [verification.md §199](docs/verification.md#199-parts-a-theme-takes-from-others),
+      [D1210](docs/architecture.md#decision-records)), its proof and its
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The specification
+      is frozen since 2027-01-01, and was audited and amended the same
+      day; `part_givers` is a stub that answers no theme, so nothing may
+      call it yet. Left: the code and the proof; the test that the row
+      "Parts a theme takes from others" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, in `kyubi-ui`, by neither Verus role and by somebody
+      who has not read the specification functions (D77); and the
+      mutants that the ledger entries "Parts a theme takes from others,
+      not verified" and "Parts a theme takes from others, amended after
+      its audit, not verified" plan. Done when the component is
+      verified, the test fails on the stub and passes on the proved
+      code, and each surviving mutant is fixed or explained.
+
 - [ ] The property test of see-through surfaces, component 171 (TW-1 to
       TW-16;
       [verification.md §171](docs/verification.md#171-see-through-surfaces),
