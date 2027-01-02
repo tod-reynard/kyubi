@@ -233,8 +233,18 @@ async fn what_is_not_known_is_counted_and_not_taken() {
             1,
             0,
         ),
-        (MatrixVersion::V1_19, vec![member(BEN, "join", 1, hidden)], 0, 1),
-        (MatrixVersion::V1_19, vec![member(BEN, "join", 1, odd)], 0, 1),
+        (
+            MatrixVersion::V1_19,
+            vec![member(BEN, "join", 1, hidden)],
+            0,
+            1,
+        ),
+        (
+            MatrixVersion::V1_19,
+            vec![member(BEN, "join", 1, odd)],
+            0,
+            1,
+        ),
     ] {
         let fixture = fixture(version, events).await;
         let (people, not_known) = fixture.taken(Act::Ban, Vec::new()).await;
@@ -266,7 +276,11 @@ async fn the_reading_ends_behind_the_span() {
 /// finds nobody.
 #[tokio::test]
 async fn a_room_that_cannot_be_read_is_said() {
-    let fixture = fixture(MatrixVersion::V1_19, vec![member(BEN, "join", 1, json!({}))]).await;
+    let fixture = fixture(
+        MatrixVersion::V1_19,
+        vec![member(BEN, "join", 1, json!({}))],
+    )
+    .await;
     *fixture.room.unreadable.lock().expect("lock") = true;
     let found = fixture.found(Act::Ban, Vec::new()).await;
     assert!(found.people.is_empty());
