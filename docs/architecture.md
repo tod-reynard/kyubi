@@ -22851,6 +22851,54 @@ Reason: nearly all shared rooms are in the local stores, since each
 account syncs the rooms it is in. What the request adds is small, and
 what it tells can't be taken back.
 
+### D1205. Accounts of one profile may share what they downloaded (accepted; the choices listed as proposed are proposed)
+
+Two accounts of a profile that are in the same rooms download each
+picture twice, once for each, and keep it twice. The owner asked on
+2027-01-01 whether a download can be used by both. It can, and it costs
+something, so it is a setting that is off.
+
+- **`privacy.media.share_downloads`**, a setting of the profile, `false`
+  by default. Where it can't be read, it counts as off.
+- **Nothing loads that would not have loaded anyway.** The account goes
+  through all that stands before a download: the settings of the room,
+  the wait for a turn, the random delay and the limits of D1202. Only
+  then, in place of the request to its homeserver, it asks the running
+  accounts of its profile, one after the other, whether they have the
+  file. They have two seconds for that, all together. If none has it,
+  the settings of the room are read once more and the homeserver is
+  asked.
+- **It covers** encrypted files: the previews of pictures, animations,
+  the first lines of text files, and what the viewer opens or the user
+  saves. Not avatars, which are small and come from everywhere, nor a
+  video or sound that is played as it arrives (**proposed**).
+- **A file without encryption is not shared.** An event names it by its
+  address alone. Under that address matrix-sdk keeps, in the clear, what
+  an account sent encrypted, so anybody who knows the address could have
+  had one account show what another had sent in secret.
+- **Who may be asked** is the core's answer for the key pool (D46,
+  KS-17): a running, unlocked account of the same profile. The setting
+  of the key pool is not asked, and no key is shared: what is lent is
+  the decrypted file, whose key the asking account has from its own
+  event.
+- **The lender looks up exactly what the event names.** Kyubi keeps an
+  encrypted file under a digest of its address, key and hash, so an
+  account without the key can't ask for it, and its bytes are compared
+  with the hash once more. A file that doesn't match is not lent, and
+  stays with the account that has it.
+- **The asking account keeps a copy of its own**, in its own encrypted
+  store (D638). So no account depends on another, and signing one out
+  takes nothing from the other. It saves the download, not the space.
+- **What it tells.** A homeserver sees that the account never fetched a
+  file that its user seems to have looked at. Somebody who sends the
+  same file to both accounts, with a homeserver of their own in the
+  room, could find that one of them never fetched it, and conclude that
+  the two are one person's. The setting says so.
+
+Reason: a request that is missing is a trace too, and it links two
+accounts, which is what Kyubi is built to avoid. Who has no reason to
+keep the accounts apart gains time and data.
+
 ### D1260. A page fills its panel, and how wide it may get is a setting (accepted)
 
 2027-01-01, the owner's request. "Manage room", room info and other

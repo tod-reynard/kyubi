@@ -21,6 +21,8 @@ record itself says about cost or privacy is not repeated here.
 | How large a picture or an animation may be | 8 MB by itself, 64 MB on a click | `messages.media_limits.auto_mb` and `largest_mb`, up to 256 ([D1202](../architecture.md#decision-records)) |
 | How large an SVG may be, and how long it may take | 1 MB and 2 seconds | `messages.media_limits.svg_mb` and `svg_seconds`, up to 16 and 30 (D1202) |
 | How large a text file may be | 256 KB by itself, 4 MB when opened | `messages.media_limits.text_preview_kb` and `text_mb` (D1202) |
+| An encrypted file that several accounts of a profile get | downloaded by each | the same, or once for all of them with `privacy.media.share_downloads` ([D1205](../architecture.md#decision-records)) |
+| A WebM video, or another file that Kyubi has no parser for | never sent | sent once the user has confirmed that Kyubi can't say what is hidden in it, or never with `privacy.attachments.unstrippable = refuse` ([D80](../architecture.md#decision-records)) |
 | Packed SVG pictures (`.svgz`) | refused | drawn, unpacked in the confined process. No option: nothing is given up ([D1203](../architecture.md#decision-records)) |
 
 ## Options already

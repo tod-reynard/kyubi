@@ -7018,6 +7018,23 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       for, and a test in `kyubi-player` plays such a file with a card
       that is 200 ms behind.
 
+- [ ] A file the account sent encrypted answers for its bare address
+      ([B1564](docs/bug-ledger.md)). *Problem:* matrix-sdk keeps what an
+      account sends under its address, in the clear within the encrypted
+      store, and an event without encryption that names this address is
+      shown it. *Intended outcome:* such an event gets what the
+      homeserver has. *Done when* what was sent is known apart from what
+      was received without encryption, and a test puts a file in the
+      store as the send queue does and asks for it by an event without
+      encryption.
+
+- [ ] A test of shared downloads through the account's own actor
+      ([D1205](docs/architecture.md#decision-records)). *Problem:* the
+      tests ask the loader of files; that the actor hands each loader
+      its seat, and that a preview asks the same way, only reading
+      shows. *Done when* two running accounts of one profile show the
+      same encrypted picture and the homeserver sees one request.
+
 - [ ] Save a played file without fetching it again (D300, D851).
       *Problem:* a video that has just played is in memory, and saving
       it asks the homeserver for all of it once more, which costs the

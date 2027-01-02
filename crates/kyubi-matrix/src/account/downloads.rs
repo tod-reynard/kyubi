@@ -47,6 +47,7 @@ use super::actor::{Busy, BusyGuard};
 use super::avatars::{AuthenticatedMedia, altered};
 use super::drawings::{CodeText, DrawnFor};
 use super::file_facts::Known;
+use super::lending::Loan;
 use super::media_rules::MediaGate;
 use super::pictures::{Pictures, Svg};
 use super::previews::{Made, PreviewAnswer, decoded, len, locked, uri};
@@ -55,6 +56,7 @@ use super::room_settings::RoomSettingsLookups;
 use super::rows::{FileKind, Keys, RoomKey};
 use super::streams::{self, Streamed};
 use crate::fault;
+use crate::key_pool::Seat;
 use crate::log_events;
 use crate::storage::AcctId;
 
@@ -348,6 +350,15 @@ impl Downloads {
             },
             tasks: JoinSet::new(),
         }
+    }
+
+    /// The same for an account that has `seat` beside the others of its
+    /// profile, which may share their downloads (D1205).
+    #[must_use]
+    pub(crate) fn with_seat(mut self, seat: Option<Seat>) -> Self {
+        let gate = self.loader.gate.clone();
+        self.loader.gate = gate.with_seat(seat);
+        self
     }
 
     /// What the account's files were found to say, for its looks at them.
@@ -654,6 +665,11 @@ pub(super) async fn fetched(
     timeout: Duration,
 ) -> Result<Vec<u8>, NotFetched> {
     allowed(gate, &request.source, room, clicked).await?;
+    match gate.lent(request, room, clicked).await {
+        Loan::File(bytes) => return Ok(bytes),
+        Loan::Held => return Err(NotFetched::Held),
+        Loan::Nobody => {}
+    }
     // Not through `Client::media`, whose fetcher gives an encrypted file the
     // time a preview gets.
     let fetcher = AuthenticatedMedia::with_file_timeout(timeout);

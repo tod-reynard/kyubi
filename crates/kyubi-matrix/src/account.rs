@@ -59,6 +59,7 @@ mod late;
 mod late_keys;
 pub mod latest;
 pub mod layouts;
+pub(crate) mod lending;
 pub mod levels;
 mod link_servers;
 pub mod linked;

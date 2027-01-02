@@ -54,11 +54,13 @@ use super::actor::AccountEvent;
 use super::attachments::Reviewed;
 use super::avatars::{AuthenticatedMedia, over_limit};
 use super::drawings::{CodeWant, DrawnAs, DrawnFor};
+use super::lending::Loan;
 use super::media_rules::{MediaGate, Rules};
 use super::pictures::{Pictures, Svg};
 use super::received::{Body, keep, kept, waiting};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey};
+use crate::key_pool::Seat;
 use crate::log_events;
 use crate::storage::AcctId;
 use crate::storage::keys::random_seed;
@@ -389,6 +391,15 @@ impl Previews {
         }
     }
 
+    /// The same for an account that has `seat` beside the others of its
+    /// profile, which may share their downloads (D1205).
+    #[must_use]
+    pub(crate) fn with_seat(mut self, seat: Option<Seat>) -> Self {
+        let gate = self.loader.gate.clone();
+        self.loader.gate = gate.with_seat(seat);
+        self
+    }
+
     /// Starts loading `wants`. The rules are read once for each room, and
     /// again before each request.
     pub fn load(&mut self, wants: Vec<PreviewWant>) {
@@ -700,15 +711,16 @@ impl Loader {
             PreviewFetch::Fetch(_) | PreviewFetch::Stored => return PreviewAnswer::Failed,
         }
         // Not kept by the SDK, which would keep it before its size is known.
-        let fetched = self.fetched(&request, want.clicked);
+        let fetched = self.fetched(&request, want.room, want.clicked);
         let bytes = match fetched.await {
-            Ok(Ok(bytes)) => bytes,
+            Ok(bytes) => bytes,
             // The fetcher holds the homeserver's thumbnails to the limit
             // itself, and does not say by how much one is over it.
-            Ok(Err(error)) if over_limit(&error) => {
+            Err(NotHere::OverLimit) => {
                 return over(fetch, want.clicked, u64::MAX, &made.limits);
             }
-            Ok(Err(_)) | Err(_) => return PreviewAnswer::Failed,
+            Err(NotHere::Held) => return PreviewAnswer::Held,
+            Err(NotHere::Failed) => return PreviewAnswer::Failed,
         };
         // Decoding may wait for another account's pictures, and the next
         // request of this one may not (D134).
@@ -838,9 +850,14 @@ impl Loader {
             if let Some(answer) = refused(step(learnt.image).await) {
                 return answer;
             }
-            match self.fetched(&request, want.pressed).await {
-                Ok(Ok(bytes)) => (bytes, true),
-                Ok(Err(_)) | Err(_) => return PlayAnswer::Failed,
+            match self.fetched(&request, want.room, want.pressed).await {
+                Ok(bytes) => (bytes, true),
+                // By the same rules, which have changed.
+                Err(NotHere::Held) => {
+                    let now = refused(step(learnt.image).await);
+                    return now.unwrap_or(PlayAnswer::Failed);
+                }
+                Err(NotHere::OverLimit | NotHere::Failed) => return PlayAnswer::Failed,
             }
         };
         let found = len(&bytes);
@@ -867,20 +884,28 @@ impl Loader {
         answer
     }
 
-    /// The file `request` names, from the homeserver. One the user `clicked`
-    /// has longer to come (D1202).
+    /// The file `request` names, from the homeserver, or from another account
+    /// of the profile that has it, where they share them (D1205). One the user
+    /// `clicked` has longer to come (D1202).
     async fn fetched(
         &self,
         request: &MediaRequestParameters,
+        room: RoomKey,
         clicked: bool,
-    ) -> Result<matrix_sdk::Result<Vec<u8>>, tokio::time::error::Elapsed> {
+    ) -> Result<Vec<u8>, NotHere> {
+        match self.gate.lent(request, room, clicked).await {
+            Loan::File(bytes) => return Ok(bytes),
+            Loan::Held => return Err(NotHere::Held),
+            Loan::Nobody => {}
+        }
         let limit = if clicked { CLICKED_TIMEOUT } else { TIMEOUT };
         let fetcher = AuthenticatedMedia::with_file_timeout(limit);
-        tokio::time::timeout(
-            limit,
-            fetcher.fetch_media_content(&self.client, request, None),
-        )
-        .await
+        let fetched = fetcher.fetch_media_content(&self.client, request, None);
+        match tokio::time::timeout(limit, fetched).await {
+            Ok(Ok(bytes)) => Ok(bytes),
+            Ok(Err(error)) if over_limit(&error) => Err(NotHere::OverLimit),
+            Ok(Err(_)) | Err(_) => Err(NotHere::Failed),
+        }
     }
 
     /// The file the account's media store holds for `request`, once it is
@@ -901,6 +926,16 @@ impl Loader {
         self.gate
             .allows(MediaKind::Media, uri(&request.source), rules, clicked)
     }
+}
+
+/// Why the file of an ask did not come.
+enum NotHere {
+    /// The rules of its room changed, and hold it now.
+    Held,
+    /// The homeserver's small copy is larger than the limit.
+    OverLimit,
+    /// It could not be fetched.
+    Failed,
 }
 
 /// The answer to an ask whose file the core does not let through, `None`

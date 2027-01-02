@@ -15,14 +15,19 @@ use kyubi_core::settings::{
     Autoload, InviteAvatars, JoinRule, MediaPreviews, RawSetting, homeserver_invite_avatars,
     homeserver_previews,
 };
+use matrix_sdk::media::MediaRequestParameters;
+use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::{GlobalAccountDataEventType, RoomAccountDataEventType};
 use matrix_sdk::ruma::{MxcUri, RoomId};
 use matrix_sdk::{Client, Room};
 use serde_json::{Map, Value};
 
 use super::actor::membership;
+use super::lending::{self, Loan};
+use super::previews::uri;
 use super::room_settings::{self, RoomInputs, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
+use crate::key_pool::Seat;
 use crate::storage::AcctId;
 
 /// When media and avatars load without a click.
@@ -73,6 +78,8 @@ pub(super) struct MediaGate {
     acct: AcctId,
     keys: Keys,
     settings: Option<RoomSettingsLookups>,
+    /// The account's place beside the others of its profile (D1205).
+    seat: Option<Seat>,
 }
 
 impl MediaGate {
@@ -89,6 +96,67 @@ impl MediaGate {
             acct,
             keys,
             settings,
+            seat: None,
+        }
+    }
+
+    /// The same for an account that has `seat` beside the others of its
+    /// profile.
+    pub(super) fn with_seat(self, seat: Option<Seat>) -> Self {
+        Self { seat, ..self }
+    }
+
+    /// The file `request` names, where another account of the profile has it
+    /// and the profile shares what its accounts downloaded (D1205). To ask in
+    /// the place of a request that the rules of `room` allow, and of no
+    /// other. Where others were asked in vain the rules are read once more,
+    /// for the user may have changed them meanwhile.
+    pub(super) async fn lent(
+        &self,
+        request: &MediaRequestParameters,
+        room: RoomKey,
+        clicked: bool,
+    ) -> Loan {
+        if !matches!(request.source, MediaSource::Encrypted(_)) || !self.shares(room).await {
+            return Loan::Nobody;
+        }
+        let Some(seat) = &self.seat else {
+            return Loan::Nobody;
+        };
+        if let Some(bytes) = lending::borrowed(seat, request).await {
+            return Loan::File(bytes);
+        }
+        match self.rules(Some(room)).await {
+            Some(rules) if self.allows(MediaKind::Media, uri(&request.source), &rules, clicked) => {
+                Loan::Nobody
+            }
+            _ => Loan::Held,
+        }
+    }
+
+    /// Whether the profile's accounts share what they downloaded, and there
+    /// is another one to ask.
+    async fn shares(&self, room: RoomKey) -> bool {
+        let (Some(seat), Some(lookups)) = (&self.seat, &self.settings) else {
+            return false;
+        };
+        let Some(id) = self.keys.room_id(room) else {
+            return false;
+        };
+        if seat.lender(&[]).is_none() {
+            return false;
+        }
+        let inputs = self.inputs(&id).await;
+        let keys = [lending::SHARE.to_owned()];
+        let acct = self.acct.to_string();
+        lending::shares(lookups.ask(&acct, &inputs, &keys).await)
+    }
+
+    /// What the settings of the room `id` are read by.
+    async fn inputs(&self, id: &RoomId) -> RoomInputs {
+        match self.client.get_room(id) {
+            Some(room) => room_settings::read_inputs(&self.client, &room).await,
+            None => room_settings::stranger_inputs(&self.client, id).await,
         }
     }
 
@@ -142,10 +210,7 @@ impl MediaGate {
         let Some(lookups) = &self.settings else {
             return Some(MediaLimits::defaults());
         };
-        let inputs = match self.client.get_room(&id) {
-            Some(room) => room_settings::read_inputs(&self.client, &room).await,
-            None => room_settings::stranger_inputs(&self.client, &id).await,
-        };
+        let inputs = self.inputs(&id).await;
         Some(self.read(lookups, &inputs).await.2)
     }
 

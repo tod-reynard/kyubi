@@ -2981,7 +2981,8 @@ pub async fn start_prepared(
         events.clone(),
         options.room_settings.clone(),
         pictures.clone(),
-    );
+    )
+    .with_seat(seat.clone());
     let packs = Packs::new(
         client.clone(),
         keys.clone(),
@@ -2997,7 +2998,8 @@ pub async fn start_prepared(
         busy.clone(),
         options.room_settings.clone(),
         pictures.clone(),
-    );
+    )
+    .with_seat(seat.clone());
     let texts = Texts::new(
         client.clone(),
         acct,
@@ -3005,7 +3007,8 @@ pub async fn start_prepared(
         events.clone(),
         busy.clone(),
         options.room_settings.clone(),
-    );
+    )
+    .with_seat(seat.clone());
     let file_looks = FileLooks::new(
         client.clone(),
         acct,

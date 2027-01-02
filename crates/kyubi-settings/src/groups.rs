@@ -2717,6 +2717,15 @@ pub struct Media {
     /// are on this computer whole.
     #[setting(safe = false, sync = "default", tags = ["privacy"], keywords = ["exif", "metadata", "moderator", "location"])]
     pub mark_exposed: bool,
+
+    /// # Share downloads between accounts
+    /// Where several of the profile's accounts get the same encrypted picture
+    /// or file, download it once and let the others use that copy. It saves data and
+    /// time. The homeserver of an account that never downloads what it was
+    /// sent can tell that you have it from another account, and somebody who
+    /// sends a file to two accounts can find out that both are yours.
+    #[setting(safe = false, max_scope = "profile", sync = "default", tags = ["privacy", "network"], keywords = ["cache", "pictures", "files", "duplicate", "twice", "data", "bandwidth"])]
+    pub share_downloads: bool,
 }
 
 impl Default for Media {
@@ -2726,6 +2735,7 @@ impl Default for Media {
             autoload_other_servers: true,
             check_own: CheckOwnMedia::default(),
             mark_exposed: false,
+            share_downloads: false,
         }
     }
 }

@@ -1566,6 +1566,13 @@ endpoint for URLs posted in encrypted rooms".
   `privacy.media.autoload_other_servers` (room scope, default `true`)
   turned off holds back what other servers than the account's own host
   until it is clicked ([D78](architecture.md#decision-records)).
+- `privacy.media.share_downloads` (profile scope, default `false`, since
+  2027-01-02, [D1205](architecture.md#decision-records)) lets an account
+  use an encrypted file that another account of its profile has
+  downloaded already. It adds no request and takes one away, and that is
+  what it can give away: the homeserver sees that the account never
+  fetched a file it was sent. Off, each account fetches all it shows, as
+  if it were alone.
 - Images in messages load as previews since 2026-12-22 (egress review
   under D16: [D190](architecture.md#decision-records); inventory row 3).
   Each asks `media_loads` for the file it would fetch, which for an
@@ -3124,8 +3131,12 @@ accepted.
   an encoder writes between the pictures is not read, so every video
   asks for a confirmation, and under
   `privacy.attachments.unstrippable = refuse` none is sent
-  ([D80](architecture.md#decision-records)). A WebM video, which kyubi
-  has no parser for, is not sent.
+  ([D80](architecture.md#decision-records)). Of a WebM video kyubi reads
+  nothing, having no parser for it. It is sent as it is, only where that
+  setting is `ask`, and only once the user has confirmed a line that
+  says that kyubi can't tell what is hidden in it and removes nothing
+  (D80, Q186; built 2027-01-02, and refused until then). The same holds
+  for every file of a type that is not in the table below.
 - **Audio** is cleaned by the core's keep lists
   ([D796](architecture.md#decision-records), AT-47 to AT-53): only the
   parts a player needs stay. Tags, covers, a recorder's own chunks, the
@@ -4591,6 +4602,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.media.autoload` | `joined` | room | replace\* | P |
 | `privacy.media.check_own` | `downloaded`, which asks the homeserver for nothing; `fetch` downloads the account's own pictures to look at them ([D581](architecture.md#decision-records)) | room | replace | D581 |
 | `privacy.media.mark_exposed` | `false` ([D582](architecture.md#decision-records)) | room | replace | P |
+| `privacy.media.share_downloads` | `false`: each account downloads for itself ([D1205](architecture.md#decision-records)) | profile | replace | D1205 |
 | `privacy.media.autoload_other_servers` | `true` | room | replace\* | D78 |
 | `privacy.receipts.send` | `private` (`none` sends no receipt, [D522](architecture.md#decision-records)) | room | replace\* | P |
 | `privacy.typing.send` | `false` | room | replace\* | P |

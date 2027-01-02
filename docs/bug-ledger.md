@@ -19499,6 +19499,45 @@ found is answered under I or V, which would have come before it.
   `limits_lowered_while_a_preview_waits_count`.
 - **Fixed by**: this entry's commit.
 
+### B1563. 2027-01-02, an event without encryption gets what another own account sent encrypted
+
+- **Found by**: the `shell-reviewer`, before the landing of D1205.
+- **Where**: `kyubi_matrix::account::received` (`lent`), unverified
+  shell.
+- **What goes wrong**: with `privacy.media.share_downloads` on, an
+  account that got an event without encryption, naming the address of an
+  encrypted file that another account of the profile had sent, was lent
+  that file in the clear and showed it under the name of whoever sent
+  the event. matrix-sdk keeps what an account sends under its bare
+  address, for a file with and without encryption alike.
+- **Since**: the same change; never on master.
+- **Would have caught it first**: a test that puts files in the store
+  the way the SDK's send queue does, and asks for each by every event
+  that can name its address ([E](#checks-the-entries-call-for)). It
+  doesn't exist.
+- **Regression test**:
+  `what_an_account_sent_encrypted_is_lent_to_no_plain_event`.
+- **Fixed by**: this entry's commit: only encrypted files are lent.
+
+### B1564. 2027-01-02, an event without encryption shows what the account itself sent encrypted
+
+- **Found by**: the `shell-reviewer`, in the review of D1205, next to
+  B1563.
+- **Where**: `kyubi_matrix::account::received` (`kept`), unverified
+  shell.
+- **What goes wrong**: the same within one account. Somebody who knows
+  the address of an encrypted file the account sent from this device can
+  send it an event without encryption with that address, and the account
+  shows its own file under that person's name, where its homeserver
+  would give only what can't be read. Nobody else gets to see it, unless
+  the user sends it on.
+- **Since**: text files and the viewer read the store before they ask
+  the homeserver (D300, D570).
+- **Would have caught it first**: the test of B1563.
+- **Regression test**: none yet.
+- **Fixed by**: open, in [TODO.md](../TODO.md) ("A file the account sent
+  encrypted answers for its bare address").
+
 ### B1580. 2027-01-01, a system that asks for less motion gets none of it
 
 - **Found by**: reading, for

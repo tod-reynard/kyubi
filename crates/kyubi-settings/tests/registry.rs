@@ -56,6 +56,7 @@ fn inventory_collects_every_first_setting() {
         "privacy.media.autoload_other_servers",
         "privacy.media.check_own",
         "privacy.media.mark_exposed",
+        "privacy.media.share_downloads",
         "privacy.people.other_accounts",
         "messages.media_limits.auto_mb",
         "messages.media_limits.largest_mb",
@@ -178,6 +179,8 @@ fn defaults_are_the_documented_ones() {
         ("privacy.media.autoload_other_servers", json!(true)),
         ("privacy.media.check_own", json!("downloaded")),
         ("privacy.media.mark_exposed", json!(false)),
+        // D1205: each account downloads for itself.
+        ("privacy.media.share_downloads", json!(false)),
         // D1204: the other accounts ask nothing by themselves.
         ("privacy.people.other_accounts", json!("on-refresh")),
         // D1202.
@@ -405,6 +408,10 @@ fn documented_scopes_and_merge_kinds() {
     );
     assert_eq!(meta("privacy.media.check_own").max_scope, Scope::Room);
     assert_eq!(meta("privacy.media.mark_exposed").max_scope, Scope::Room);
+    assert_eq!(
+        meta("privacy.media.share_downloads").max_scope,
+        Scope::Profile
+    );
     assert_eq!(meta("composer.confirm_send").max_scope, Scope::Room);
     assert_eq!(meta("broadcast.confirm_accounts").max_scope, Scope::Profile);
     assert_eq!(meta("broadcast.preselect").max_scope, Scope::Profile);

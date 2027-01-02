@@ -41,6 +41,7 @@ use super::previews::{len, locked};
 use super::received::{Body, keep, kept, waiting};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey};
+use crate::key_pool::Seat;
 use crate::log_events;
 use crate::storage::AcctId;
 use crate::storage::keys::random_seed;
@@ -165,6 +166,15 @@ impl Texts {
             },
             tasks: JoinSet::new(),
         }
+    }
+
+    /// The same for an account that has `seat` beside the others of its
+    /// profile, which may share their downloads (D1205).
+    #[must_use]
+    pub(crate) fn with_seat(mut self, seat: Option<Seat>) -> Self {
+        let gate = self.loader.gate.clone();
+        self.loader.gate = gate.with_seat(seat);
+        self
     }
 
     /// Starts loading the beginnings of `wants`, each answered with
