@@ -191,6 +191,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [189. Sharing a space's history ahead](#189-sharing-a-spaces-history-ahead)
   - [191. Letting go of old messages](#191-letting-go-of-old-messages)
   - [192. Which account keeps a shared room](#192-which-account-keeps-a-shared-room)
+  - [233. Spell checking](#233-spell-checking)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -367,6 +368,7 @@ attempt, successful or not, is recorded in
 | 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
+| 233 | Spell checking | `kyubi-core::spelling` | WD-1 to WD-9 | Of a draft exactly the runs of letters are checked that are written as a word is, and none that lies in a mention, a link, code or markup, touches a digit or a sign of names, or is still being typed; a word is marked only if a dictionary reads its alphabet, none has it and the user did not add it; which marked word a caret means, and the next one; which dictionaries a setting means, each once; and suggestions come in turn from each, none twice and none left out while there is room ([D1384 to D1386](architecture.md#decision-records)); specified 2027-01-02 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -776,6 +778,7 @@ existing one:
 | What an app link opens, how the one of a setting is written, and where they stand that somebody typed in a text | [141. App links](#141-app-links) | [D710](architecture.md#decision-records) |
 | What a start's arguments and another process may hand over as a link, when its question shows, which answers count and as whom, whether another program is named for the links, and what is written into the system so that it hands them over | [141. App links](#141-app-links) | [D711, D712](architecture.md#decision-records) |
 | How each field of an event's source is treated in a redacted copy, what is shown of a value, how a text is cut into pieces, which of them are copied, whether the real text stays, and how a time is told from the event's own | [188. Redacted source](#188-redacted-source) | [D1120](architecture.md#decision-records) |
+| Which stretches of a draft are words to check, which are marked as misspelled, which one a caret means, which dictionaries a setting means, and the order of suggestions | [233. Spell checking](#233-spell-checking) | [D1383, D1384, D1386](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -57185,6 +57188,132 @@ pub fn together(own: Cover, keeper: Cover, until_ms: u64, cut_ms: u64) -> Cover;
   account that fetches for itself.
 
 **Effort.** The ledger entry gives it.
+
+### 233. Spell checking
+
+**Purpose.** The composer marks misspelled words and offers others
+([D1382 to D1386](architecture.md#decision-records)). Which stretches of
+a draft are words, what is marked, which marked word a key means, which
+dictionaries are asked and how their suggestions are put together are
+choices over plain data, so under D15 the core makes them:
+`kyubi-core::spelling`. What it must rule out is a mark on something
+that is no word of a language, such as a name or a link, and a word that
+is passed over for no reason.
+
+**Status.** Specified on 2027-01-02 (ledger entry "Spell checking, not
+verified").
+
+*Sketch:*
+
+```rust
+pub enum Kind { Small, Large, Joint, Dash, Tie, Stop, Gap }
+pub struct Span { pub from: usize, pub to: usize }
+pub struct Heard { pub reads: bool, pub knows: bool }
+
+pub fn words(kinds: &[Kind], closed: &[Span], caret: Option<usize>) -> Vec<Span>;
+pub fn marked(heard: &[Heard], own: bool, own_small: bool) -> bool;
+pub fn meant(found: &[Span], at: usize, near: bool) -> Option<usize>;
+pub fn next(found: &[Span], at: usize, ahead: bool) -> Option<usize>;
+pub fn dictionary(want: &[u8], have: &[Vec<u8>]) -> Option<usize>;
+pub fn chosen(on: bool, set: &[Vec<u8>], system: &[u8], have: &[Vec<u8>]) -> Vec<usize>;
+pub fn offered(lists: &[Vec<u64>], most: usize) -> Vec<u64>;
+```
+
+**What the shell supplies.** The caller is `kyubi-ui`'s
+`workspace/spelling.rs`. The core assumes, and does not prove:
+
+- `kinds` has one entry for each character of the draft. A letter is
+  `Large` if Unicode says that it is upper case, and every other one is
+  `Small`, as is a mark that combines with the letter before it. `'`,
+  `’` and `ʼ` are `Joint`; `-` and its relatives without a space's
+  width, U+2010 and U+2011, are `Dash`. Decimal digits and the other
+  numbers, `_ / \ @ # $ % & = + ~ ^ |` and `<` and `>` are `Tie`; `.`
+  and `:` are `Stop`.
+- `closed` holds each mention and custom emoji, each link typed or
+  marked up, code, and the signs of Markdown where the room has it on,
+  as places of characters. For a slash command `words` is not called but
+  for the part of it that is sent as text.
+- `caret` is the caret's place while nothing is selected, for what is
+  drawn. The key that offers suggestions gives none, so that the word
+  just typed can be meant too.
+- `found` of `meant` and `next` is what `words` gave for the draft as it
+  stands, without those that are not marked.
+- `heard` has one entry for each dictionary in use. `reads` is true if
+  every letter of the word is in some word of the dictionary.
+- `system` is a BCP-47 tag as `sys-locale` gives it, and empty where the
+  system names none.
+- A number of `offered` stands for one text, and the same text has the
+  same number in every list.
+
+**Properties.**
+
+- WD-1. Closed stretches. A character in a closed stretch counts as a
+  gap. No word has one in it, and one right beside a word ends the word
+  and does not tie it. Second statements: the clause of `words` by the
+  places of both, and `lemma_wd1_in_values`.
+- WD-2. Whole runs. A word is a run of letters, and of apostrophes that
+  stand between two letters, with no such character before or behind it.
+  The words come in their order, with a character between any two.
+  Second statements: the clause that a word has no `Dash`, `Tie`, `Stop`
+  or `Gap`, and `lemma_wd3_in_values`.
+- WD-3. What is written as a word. A run is checked exactly if, going
+  from it either way until the first gap, there is no `Tie`, and no
+  `Stop` that stands between two letters or `Tie`s; it has two
+  characters or more, one of them `Small`; and each `Large` in it is its
+  first character or right behind an apostrophe. Second statements: the
+  clauses on the characters before and behind a word, and
+  `lemma_wd3_in_values`, thirteen texts.
+- WD-4. The word being typed. A run that ends at the caret is not
+  checked, nor one with only an apostrophe between its end and the
+  caret, and with the caret anywhere else it is. Second statements: the
+  clause of `words` on the caret, and the lines with a caret of
+  `lemma_wd3_in_values`.
+- WD-5. The mark. A word is marked exactly if a dictionary reads it,
+  none has it, and the user's own words have it neither as it is typed
+  nor with a small first letter. Second statements: the clauses of
+  `marked` for no, one and two dictionaries.
+- WD-6. Which one is meant: the first that the place touches, its ends
+  included. For a key (`near`) it is else the last that ends before it,
+  else the first, and with one or more there is always one. For a click
+  it is none.
+- WD-7. The next one, ahead and back, and round at either end. A word
+  that the caret stands at the start of is not the next one. WD-6 and
+  WD-7 have no spec function: their clauses are the rule in cases, which
+  leave one answer.
+- WD-8. Dictionaries. A tag means the first dictionary of that tag,
+  compared without case and with `_` as `-`; else the first of its
+  language, which is what stands before the first `-`; else none. None
+  is used while checking is off. With languages set each is asked for
+  and the system's is not; with none set the system's is. Each
+  dictionary is used once, in the order of `have`. Second statements:
+  the clauses of `chosen`, and `lemma_wd8_tags_in_values`.
+- WD-9. Suggestions. The first of each list in the order of the lists,
+  then the second of each, and so on; none twice, and no more than
+  `most`. Second statements: the clauses of `offered` that nothing is
+  made up, nothing twice, and nothing left out while there is room, and
+  `lemma_wd9_in_values`.
+
+**Readings chosen**, where D1384 is silent:
+
+1. **A hyphen ends a word and joins names.** The parts of `well-known`
+   are checked each by itself, and the mark is under the one that is
+   wrong; `covid-19` and `#rust-users` are not checked at all.
+2. **`and/or` is not checked**, since a `/` is more often a path's.
+3. **`end.Start`, without a space, is not checked**, since it can't be
+   told from `example.org`.
+4. **`PDFs` and `iPhone` are not checked**, nor `HEllo`. `O'Neil` is.
+5. **A caret at a word's start or inside it does not hide its mark.**
+   Somebody who goes back to a word wants to see it.
+6. **A word beside a mention or a link is checked by itself**, and
+   markup inside a word (`un**fair**`) leaves two words.
+7. **Two lists that are no lists of tags give what they give.** An empty
+   tag means no dictionary unless one has an empty tag too.
+
+**Not proved.** Everything under *What the shell supplies*, and that a
+dictionary is right.
+
+**Cost.** No property. `words` is to take time in proportion to the
+text, not its square: one way through it after marking what is closed.
 
 ## Order of work
 
