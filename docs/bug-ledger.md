@@ -86,7 +86,7 @@ found is answered under I or V, which would have come before it.
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 11: B178, B340, B341, B342, B343, B348, B680, B1160, B1163, B1183, B1611 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
 | H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 7: B1030, B1207, B1243, B1250, B1460, B1461, B1631 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
-| J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 5: B98, B651, B743, B1180, B1186, B1552 | in part, since 2026-12-26: a view test that hands the workspace a room's setting which no watch asks for stops (`only_asked_for`), and since 2027-01-02 a test that each setting has a reader (`readers.rs` in `kyubi-settings`); the rest: `TODO.md`, "A lint for settings read in too broad a place" |
+| J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 7: B98, B651, B743, B1180, B1186, B1552, B1553 | in part, since 2026-12-26: a view test that hands the workspace a room's setting which no watch asks for stops (`only_asked_for`), and since 2027-01-02 a test that each setting has a reader (`readers.rs` in `kyubi-settings`); the rest: `TODO.md`, "A lint for settings read in too broad a place" |
 
 ## Entries
 
@@ -19504,6 +19504,28 @@ found is answered under I or V, which would have come before it.
   list.
 - **Fixed by**: D1193 for the send key. Spell checking is being built.
   This entry's commit takes `mark_messages` out of the editor.
+
+### B1553. 2027-01-02, two more settings in the editor change nothing, and two that do are said not to
+
+- **Found by**: a look at the running app, where a search for "log"
+  showed a row whose text says "Not applied yet".
+- **Where**: `crates/kyubi-settings/src/groups.rs`:
+  `accounts.names.device` and `privacy.attachments.review`, which change
+  nothing, and `writing.images.max_dimension` and
+  `writing.images.jpeg_quality`, which are applied.
+- **What goes wrong**: the first two have a row that offers a choice
+  without effect. The search for B1552 missed them: `.device` is a field
+  of other types too, and the review's value is read and then left. The
+  other two said that Kyubi doesn't encode images again. It does.
+- **Since**: each setting's registration. The texts of the last two have
+  been wrong since 2026-12-22 (D290).
+- **Would have caught it first**: for every setting, a run that changes
+  it and compares what the program then does or shows with a run without
+  the change ([J](#checks-the-entries-call-for)). It doesn't exist.
+- **Regression test**:
+  `readers::what_is_not_applied_yet_is_not_in_the_editor` in
+  `kyubi-settings`, which goes by what the descriptions say.
+- **Fixed by**: this entry's commit.
 
 ### B1570. 2026-12-26, a theme saved by Kyubi fails Kyubi's own schema
 

@@ -49,7 +49,7 @@ pub const AREAS: &[Area] = &[
             section("profile", "This profile"),
             section("start", "Starting Kyubi"),
             section("links", "Links"),
-            section("outside_links", "Links from other programs"),
+            section("outside_links", "Links from outside"),
         ],
     },
     Area {
