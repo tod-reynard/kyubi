@@ -60811,7 +60811,10 @@ signature settles.
 **Status.** Specified and proved on 2027-01-02, with no assumption
 (ledger entries "The own master key and what hangs from it, not
 verified" and the one of that name with the outcome "verified"). The
-mutation pass ([D84](architecture.md#decision-records)) has not run.
+mutation pass ([D84](architecture.md#decision-records)) ran the same day
+(ledger entry "The own master key and what hangs from it, the mutation
+pass (D84)"): it found no fault in the rules and 59 misreadings that the
+second statements let through, which now have statements of their own.
 
 *Sketch (as frozen):*
 
@@ -60899,7 +60902,9 @@ No function has a precondition or panics. `OwnMaster` is a token: only
 `own_master` makes one, and it cannot be copied.
 
 Second statements (D77): the clauses of each function that name no
-specification function; `lemma_oi1_a_second_key`;
+specification function, which say for `own_master` and `came` what is
+enough and what is not, and for `own_master` when each refusal is the
+reason; `lemma_oi1_a_second_key`;
 `lemma_oi2_a_new_identity_needs_evidence_of_its_own`, over two
 identities; `lemma_oi3_a_key_that_was_sent_is_no_evidence`;
 `lemma_oi6_a_key_that_was_sent_stays_sent` and
@@ -60938,8 +60943,8 @@ each from signatures that Kyubi checked itself
 ([D1414](architecture.md#decision-records)).
 
 **Status.** Specified and proved on 2027-01-02, with no assumption (the
-ledger entries of component 238). The mutation pass
-([D84](architecture.md#decision-records)) has not run.
+ledger entries of component 238), and amended after the mutation pass
+([D84](architecture.md#decision-records)) of that day.
 
 *Sketch (as frozen):*
 
@@ -61029,7 +61034,11 @@ or say it in the list of signatures;
 `lemma_gv6_secrets_stay_with_the_own_devices` and
 `lemma_gv10_no_name_without_a_signature`, in who really signed what;
 `lemma_gv7_a_changed_person_gets_nothing`; `lemma_gv8_what_a_yes_means`,
-without the order of the refusals;
+without the order of the refusals; `lemma_gv4_all_devices` and
+`lemma_gv5_own_devices`, each kind of message by itself;
+`lemma_gv_what_a_refusal_says`, when each refusal is the reason;
+`lemma_gv10_what_a_name_means`, in who really signed what, and
+`lemma_gv11_the_chain_is_enough`, the other way round;
 `lemma_gv_a_planted_device_gets_nothing`, what the flaws of 0.20.0 were
 for; and `lemma_gv_by_example`, what has to go through.
 
@@ -61038,7 +61047,9 @@ for; and `lemma_gv_by_example`, what has to go through.
 - *A block comes before `all-devices`, and before the question of an own
   master key.* So does a changed identity of somebody verified.
 - *A person without an identity is given nothing* but under
-  `all-devices`, and the reason is *not signed*.
+  `all-devices`, and the reason is *not signed*. Somebody who was
+  verified once and has no one master key now, be it none or several,
+  counts as changed and gets nothing under `all-devices` either (GV-7).
 - *A backup whose public key only a device signed is refused*, unless
   the recovery key opened it. Step 1 shows how often that is met.
 - *A room's past goes to other people's devices by the same rule as the
@@ -61366,7 +61377,7 @@ island lands.
 | What the picture of a Tor circuit says | `kyubi-ui` | Built 2027-01-01 in `tests/core/tor_circuit.rs` by the verus-prover, who had read the specification functions, so not yet the independent check of [D77](architecture.md#decision-records): that it be written or gone through by neither Verus role and by somebody who has not read them is an open item of [TODO.md](../TODO.md) ("The property test of the picture of a Tor circuit"). From D1350, D1351 and the prose of section 227: `stops` over every list of up to nine hops (29,524), built through a `match` with no wildcard, against a reader that takes the list apart from its two ends; `said` over every policy, every state, `unsettled`, and no answer or one about the same, an earlier and a later run with 0, 1 and the largest number of circuits, of age 0, 10,000, 10,001 and the largest, and `asks_now` over everything `said` can say, `watched`, `out`, and no question or one 0, 2,999, 3,000, 9,999, 10,000 and the largest number of milliseconds ago, against a table of D1350's sentences. Passes on the proved bodies; all three tests fail on the frozen stubs |
 | Device trust | `kyubi-matrix` | Built 2027-01-01, `tests/device_trust_props.rs`, by the author of D1300, who had read the specification: it failed on the stubs and passes on the proved bodies. From D1300's list and the prose of section 217, not from the specification functions ([D77](architecture.md#decision-records)), and exhaustive, with each list built through a `match` with no wildcard: `device_trust` over all 1,152 inputs (3 own identities, 3 owners', 2^5 flags, 4 trust states) against D1300's six conditions, each written as a test of its own, and the first that holds taken; `vouched_for` over the six answers; `this_device` over its 9 inputs against a table written by hand; and for this device with facts that agree, *verified* in one exactly when in the other |
 | An account's line (TQ-1 to TQ-10) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of an account's line"), by neither Verus role and by an agent that has not read `task_line`'s specification functions ([D77](architecture.md#decision-records)), from D1361 and the prose of section 229: random runs of stands, begins, leaves and pauses over lines of width 0 to 4, on a clock that moves on, against a reference that keeps a list of names for each rank and searches the time when a name may begin by asking for every millisecond; that no run has more under way than the width, that each `Wait` is the shortest that helps, and that after everybody left nothing holds a newcomer up but the pause and the half second; two commands of ten steps beside a fetch, whose order is written out; and both ends of the half second, of each limit of the pause and of the clock |
-| The own master key, and what hangs from it (OI-1 to OI-8, GV-1 to GV-11, KV-26) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("A second check on encryption trust"), by neither Verus role and from [the plan](plans/trust-check.md), D1414 and D1417 and the prose of sections 25, 238 and 239: each function against a model that follows the graph of real signatures, made with real keys, over random identities, devices and lists with entries left out, doubled and swapped |
+| The own master key, and what hangs from it (OI-1 to OI-8, GV-1 to GV-11, KV-26) | `kyubi-matrix` | Built on 2027-01-02 (`account/trust/model_tests.rs`), by neither Verus role ([D77](architecture.md#decision-records)), from [the plan](plans/trust-check.md), D1414, D1415 and D1417 and the prose of sections 25, 238 and 239: each function, and the shell's reader of signed objects, against a model that keeps who signed what and follows the keys as sets, over random worlds of real keys with objects forged, signed under another name, changed after signing, left out, doubled and swapped. 53 mistakes planted one at a time were all caught |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

@@ -633,7 +633,7 @@ pub fn person_verified(
 /// - GV-3: what carries nothing may go to any device, and a kind without a
 ///   rule to none; else a blocked device is given nothing.
 /// - GV-4: under `all-devices` the key of messages to come goes to every
-///   device that is not blocked.
+///   device that is not blocked, but for GV-7.
 /// - GV-5: everything else needs the account's own master key, and goes to
 ///   devices of the account's own user exactly when the chain leads from it
 ///   to the device.
@@ -757,6 +757,10 @@ pub fn back_up(
         yes && opened != Some(gives) ==> own is Some && own->0.user() == me@ && exists|i: int|
             0 <= i < checked@.len() && (#[trigger] checked@[i]).by == own->0.spec_key()
                 && checked@[i].says@ == (SaysModel::Backup { key }),
+        // GV-9, the other way round.
+        gives == key && own is Some && own->0.user() == me@ && (exists|i: int|
+            0 <= i < checked@.len() && (#[trigger] checked@[i]).by == own->0.spec_key()
+                && checked@[i].says@ == (SaysModel::Backup { key })) ==> yes,
 {
     if !same_key(gives, key) {
         return false;
@@ -927,7 +931,7 @@ proof fn lemma_gv8_what_a_yes_means(
 )
     requires
         to.user@ != me,
-        send_to != SendTo::All,
+        !(payload == Payload::RoomKey && send_to == SendTo::All),
         payload != Payload::Nothing,
     ensures
         spec_give(me, own, payload, send_to, to, owner, checked) is Ok <==> {
@@ -1145,6 +1149,275 @@ proof fn lemma_gv_by_example(
     assert(spec_owns(checked, k(0), me, mine.device@, k(5), k(6)));
     assert(spec_owns(checked, k(3), theirs.user@, theirs.device@, k(7), k(8)));
     assert(spec_verified(checked, k(0), me, theirs.user@, k(3)));
+}
+
+/// GV-4 and GV-7. What `all-devices` lets everybody have, with or without an
+/// own master key.
+proof fn lemma_gv4_all_devices(
+    me: Seq<char>,
+    own: Option<Key>,
+    to: Recipient,
+    owner: Owner,
+    checked: Seq<Checked>,
+)
+    ensures
+        spec_give(me, own, Payload::RoomKey, SendTo::All, to, owner, checked) is Ok <==> {
+            &&& !to.blocked
+            &&& {
+                ||| to.user@ == me
+                ||| owner.verified_as is None
+                ||| owner.verified_as == owner.master
+                ||| own is Some && owner.master is Some && spec_verified(
+                    checked,
+                    own->0,
+                    me,
+                    to.user@,
+                    owner.master->0,
+                )
+            }
+        },
+{
+}
+
+/// GV-5. The account's own devices, for every kind that carries something.
+proof fn lemma_gv5_own_devices(
+    me: Seq<char>,
+    own: Option<Key>,
+    payload: Payload,
+    send_to: SendTo,
+    to: Recipient,
+    owner: Owner,
+    checked: Seq<Checked>,
+)
+    requires
+        to.user@ == me,
+        payload != Payload::Nothing,
+        payload != Payload::Unknown,
+        !(payload == Payload::RoomKey && send_to == SendTo::All),
+    ensures
+        spec_give(me, own, payload, send_to, to, owner, checked) is Ok <==> !to.blocked
+            && own is Some && spec_owns(checked, own->0, me, to.device@, to.signing, to.agreement),
+{
+}
+
+/// GV-3 to GV-8. What each refusal says.
+proof fn lemma_gv_what_a_refusal_says(
+    me: Seq<char>,
+    own: Option<Key>,
+    payload: Payload,
+    send_to: SendTo,
+    to: Recipient,
+    owner: Owner,
+    checked: Seq<Checked>,
+)
+    ensures
+        ({
+            let others = to.user@ != me;
+            let now = own is Some && owner.master is Some && spec_verified(
+                checked,
+                own->0,
+                me,
+                to.user@,
+                owner.master->0,
+            );
+            let replaced = others && owner.verified_as is Some && owner.verified_as != owner.master
+                && !now;
+            let shared = payload == Payload::RoomKey || payload == Payload::History;
+            match spec_give(me, own, payload, send_to, to, owner, checked) {
+                Ok(()) => true,
+                Err(GiveRefusal::NoRule) => payload == Payload::Unknown,
+                Err(GiveRefusal::Blocked) => to.blocked,
+                Err(GiveRefusal::OwnerChanged) => replaced || (others && own is Some && shared
+                    && owner.verified_as is Some && owner.verified_as == owner.master && !now),
+                Err(GiveRefusal::NoOwnMaster) => own is None && !replaced,
+                Err(GiveRefusal::NotOwn) => own is Some && others && !shared && !replaced,
+                Err(GiveRefusal::NotSigned) => own is Some && if others {
+                    &&& shared
+                    &&& owner.verified_as is None || now
+                    &&& owner.master is Some ==> !spec_owns(
+                        checked,
+                        owner.master->0,
+                        to.user@,
+                        to.device@,
+                        to.signing,
+                        to.agreement,
+                    )
+                } else {
+                    !spec_owns(checked, own->0, me, to.device@, to.signing, to.agreement)
+                },
+                Err(GiveRefusal::NotVerified) => own is Some && others && shared && send_to
+                    == SendTo::Verified && owner.verified_as is None && !now && owner.master is Some
+                    && spec_owns(
+                    checked,
+                    owner.master->0,
+                    to.user@,
+                    to.device@,
+                    to.signing,
+                    to.agreement,
+                ),
+            }
+        }),
+{
+}
+
+/// Whether `by` signed a device with the keys of `heard`, in who signed what.
+pub open spec fn signs_device(
+    signs: spec_fn(Key, SaysModel) -> bool,
+    by: Key,
+    heard: Heard,
+) -> bool {
+    exists|device: Seq<char>| #[trigger]
+        signs(
+            by,
+            SaysModel::Device {
+                user: heard.from@,
+                device,
+                signing: heard.signing,
+                agreement: heard.agreement,
+            },
+        )
+}
+
+/// Whether `master` signed a self-signing key that signed such a device.
+pub open spec fn signs_to_device(
+    signs: spec_fn(Key, SaysModel) -> bool,
+    master: Key,
+    heard: Heard,
+) -> bool {
+    exists|k: Key| #[trigger]
+        signs(master, SaysModel::SelfSigning { user: heard.from@, key: k }) && signs_device(
+            signs,
+            k,
+            heard,
+        )
+}
+
+/// GV-10 and GV-11. What a name on a message means, in who really signed what.
+proof fn lemma_gv10_what_a_name_means(
+    signs: spec_fn(Key, SaysModel) -> bool,
+    me: Seq<char>,
+    own: Option<Key>,
+    owner: Owner,
+    heard: Heard,
+    checked: Seq<Checked>,
+)
+    requires
+        forall|i: int|
+            0 <= i < checked.len() ==> signs((#[trigger] checked[i]).by, checked[i].says@),
+        spec_sender(me, own, owner, heard, checked) != Sender::Unknown,
+    ensures
+        ({
+            let root = if heard.from@ == me {
+                own
+            } else {
+                owner.master
+            };
+            &&& root is Some
+            &&& signs_to_device(signs, root->0, heard)
+        }),
+        heard.from@ != me && spec_sender(me, own, owner, heard, checked) == Sender::Verified
+            ==> own is Some && exists|k: Key| #[trigger]
+            signs(own->0, SaysModel::UserSigning { user: me, key: k }) && signs(
+                k,
+                SaysModel::Master { user: heard.from@, key: owner.master->0 },
+            ),
+{
+    let root = if heard.from@ == me {
+        own
+    } else {
+        owner.master
+    };
+    let device = choose|device: Seq<char>| #[trigger]
+        spec_owns(checked, root->0, heard.from@, device, heard.signing, heard.agreement);
+    let k = choose|k: Key|
+        {
+            &&& #[trigger] spec_said(
+                checked,
+                root->0,
+                SaysModel::SelfSigning { user: heard.from@, key: k },
+            )
+            &&& spec_said(
+                checked,
+                k,
+                SaysModel::Device {
+                    user: heard.from@,
+                    device,
+                    signing: heard.signing,
+                    agreement: heard.agreement,
+                },
+            )
+        };
+    assert(signs(root->0, SaysModel::SelfSigning { user: heard.from@, key: k }));
+    assert(signs(
+        k,
+        SaysModel::Device {
+            user: heard.from@,
+            device,
+            signing: heard.signing,
+            agreement: heard.agreement,
+        },
+    ));
+    assert(signs_device(signs, k, heard));
+    if heard.from@ != me && spec_sender(me, own, owner, heard, checked) == Sender::Verified {
+        let u = choose|u: Key|
+            {
+                &&& #[trigger] spec_said(
+                    checked,
+                    own->0,
+                    SaysModel::UserSigning { user: me, key: u },
+                )
+                &&& spec_said(
+                    checked,
+                    u,
+                    SaysModel::Master { user: heard.from@, key: owner.master->0 },
+                )
+            };
+        assert(signs(own->0, SaysModel::UserSigning { user: me, key: u }));
+    }
+}
+
+/// GV-10 and GV-11, the other way round: the chain is enough, whatever else is
+/// known of them.
+proof fn lemma_gv11_the_chain_is_enough(
+    me: Seq<char>,
+    own: Option<Key>,
+    owner: Owner,
+    heard: Heard,
+    device: Seq<char>,
+    checked: Seq<Checked>,
+)
+    requires
+        heard.first_hand,
+    ensures
+        heard.from@ == me && own is Some && spec_owns(
+            checked,
+            own->0,
+            me,
+            device,
+            heard.signing,
+            heard.agreement,
+        ) ==> spec_sender(me, own, owner, heard, checked) == Sender::Verified,
+        heard.from@ != me && owner.master is Some && spec_owns(
+            checked,
+            owner.master->0,
+            heard.from@,
+            device,
+            heard.signing,
+            heard.agreement,
+        ) ==> spec_sender(me, own, owner, heard, checked) == (if own is Some && spec_verified(
+            checked,
+            own->0,
+            me,
+            heard.from@,
+            owner.master->0,
+        ) {
+            Sender::Verified
+        } else if owner.verified_as is Some {
+            Sender::Changed
+        } else {
+            Sender::Signed
+        }),
+{
 }
 
 } // verus!

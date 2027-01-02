@@ -321,6 +321,35 @@ pub fn own_master(facts: OwnFacts<'_>) -> (own: Result<OwnMaster, OwnRefusal>)
             && facts.compared->0.covered@[0].name == Some(facts.compared->0.covered@[0].key))),
         own is Err && own->Err_0 == OwnRefusal::OnlySent ==> facts.kept is None && facts.held
             == Some(Held { gives: facts.keys@[0].key, came: Came::Sent }),
+        // OI-2, the other way round: each piece of evidence is enough.
+        facts.of@ == facts.me@ && facts.keys@.len() == 1 && facts.keys@[0].name == Some(
+            facts.keys@[0].key,
+        ) && ({
+            let key = facts.keys@[0].key;
+            ||| facts.kept == Some(key)
+            ||| facts.held == Some(Held { gives: key, came: Came::Made })
+            ||| facts.held == Some(Held { gives: key, came: Came::Recovered })
+            ||| facts.held == Some(Held { gives: key, came: Came::Found }) && facts.kept is None
+            ||| {
+                &&& facts.compared is Some
+                &&& facts.compared->0.with@ == facts.me@
+                &&& facts.compared->0.shown@.len() > 0
+                &&& facts.compared->0.shown@ == facts.compared->0.confirmed@
+                &&& facts.compared->0.covered@ == seq![NamedKey { name: Some(key), key }]
+            }
+        }) ==> own is Ok,
+        // OI-5.
+        own is Err && own->Err_0 == OwnRefusal::OtherPerson <==> own is Err && own->Err_0
+            != OwnRefusal::OtherUser && own->Err_0 != OwnRefusal::NotOneKey
+            && facts.compared is Some && facts.compared->0.with@ != facts.me@,
+        own is Err && own->Err_0 == OwnRefusal::OtherComparison <==> own is Err && own->Err_0
+            != OwnRefusal::OtherUser && own->Err_0 != OwnRefusal::NotOneKey
+            && facts.compared is Some && facts.compared->0.with@ == facts.me@ && !(
+        facts.compared->0.shown@.len() > 0 && facts.compared->0.shown@
+            == facts.compared->0.confirmed@),
+        own is Err && own->Err_0 == OwnRefusal::OtherKey ==> facts.kept is Some || (
+        facts.held is Some && facts.held->0.came != Came::Sent) || (facts.compared is Some
+            && facts.compared->0.covered@.len() == 1),
 {
     if !same_text(facts.of, facts.me) {
         return Err(OwnRefusal::OtherUser);
@@ -431,6 +460,15 @@ pub fn came(arrival: Arrival) -> (how: Came)
         // A new one counts as sent unless something says otherwise.
         arrival.known is None ==> (how == Came::Sent <==> arrival.opened != Some(arrival.gives)
             && !arrival.first_look && !arrival.with_identity),
+        // OI-6. What the recovery key opened is recovered, whatever was noted.
+        arrival.opened == Some(arrival.gives) ==> how == Came::Recovered,
+        // OI-6. Else a key that was there keeps what was noted of it.
+        arrival.opened != Some(arrival.gives) && arrival.known is Some && arrival.known->0.gives
+            == arrival.gives ==> how == arrival.known->0.came,
+        // OI-6. What was noted of another key says nothing of this one.
+        arrival.opened != Some(arrival.gives) && (arrival.known is None || arrival.known->0.gives
+            != arrival.gives) ==> (how == Came::Found <==> arrival.first_look) && (how == Came::Made
+            <==> !arrival.first_look && arrival.with_identity) && how != Came::Recovered,
 {
     if is_key(arrival.opened, arrival.gives) {
         return Came::Recovered;

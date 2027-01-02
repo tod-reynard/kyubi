@@ -93916,3 +93916,72 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   nothing and ends well, as
   [implementation/verus.md](implementation/verus.md#kyubi-gotchas) has
   it; a source was touched before each.
+
+### 2027-01-02, The own master key and what hangs from it, the mutation pass (D84), verified
+
+- **Component and properties**:
+  [238. The own master key](verification.md#238-the-own-master-key),
+  OI-1 to OI-8;
+  [239. What hangs from the own master key](verification.md#239-what-hangs-from-the-own-master-key),
+  GV-1 to GV-11; and KV-26 of
+  [component 25](verification.md#25-verification-actions). No body and
+  no specification function changes. The second statements grow.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Who ran it**: a subagent (`claude-opus-5-6`) that is neither the
+  specifier nor the prover. It wrote the new statements too. The
+  specifier read them against the design and took all.
+
+- **How**: the three files with copies of `SendTo` and `same_text` as a
+  crate of their own, `--no-cheating`, about 3 s a run and 235 runs. A
+  misreading changes the body and the specification function together, a
+  slip the body alone. Unchanged: 58 verified, 0 errors.
+
+- **Refused**: 87 of 146 that change anything. All slips, 7 planned and
+  10 of its own; of the 22 planned in the first entry every one but the
+  nineteenth in its clean form (the own user's messages by the key the
+  homeserver names, only while there is an own master key).
+
+- **Survivors**: 59, all misreadings. 31 change only the reason of a
+  refusal. 28 change an answer, and 8 of those trust or give too much: a
+  name on a message that anybody's signature vouched for; the own user's
+  messages and devices by the key the homeserver names; *verified* for
+  everybody signed, or by the record of an older yes; what was noted of
+  another private key taken over for this one (two); and a room's past
+  for everybody under `all-devices`. The body had none of them. The
+  pattern: the clauses said what a yes implies and seldom what is
+  enough, and those of `sender` named no chain.
+
+- **Repaired**: clauses of `own_master`, `came` and `back_up` that say
+  what is enough and when each reason is given; a wider
+  `lemma_gv8_what_a_yes_means`; and five lemmas in `trust_chain`
+  (`lemma_gv4_all_devices`, `lemma_gv5_own_devices`,
+  `lemma_gv_what_a_refusal_says`, `lemma_gv10_what_a_name_means`,
+  `lemma_gv11_the_chain_is_enough`). With them 63 verified, 0 errors,
+  and all 59 are refused.
+
+- **Second check**: `kyubi-matrix`'s `account/trust/model_tests.rs`, by
+  a second subagent (`claude-opus-5-6`), which is neither Verus role. It
+  had seen scattered lines of the specification functions in the output
+  of a search before it wrote its model, mostly the order of refusals,
+  and says so. Of 53 planted mistakes it caught all. It found one place
+  where the prose said two things: somebody verified once who has no one
+  master key now gets nothing under `all-devices`, as the core has it;
+  the reading in section 239 says so now.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the additions were not audited. They only add to what
+  the specification demands.
+
+- **Left unverified**: what the two sections list under *Not proved*.
+
+- **Notes**: a misreading was not run against the whole gate, as
+  [implementation/verus.md](implementation/verus.md) asks. No other
+  module of the crate uses the three.
