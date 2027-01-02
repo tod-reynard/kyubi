@@ -30,6 +30,7 @@ use kyubi_core::changes::{Leaf, difference};
 use kyubi_core::event_lines::{LinkDeed, SpaceLink, link_deed};
 use kyubi_core::ids as core_ids;
 use kyubi_core::ids::MatrixUri;
+use matrix_sdk::ruma::events::room::member::MembershipChange as Step;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType};
 use matrix_sdk::ruma::{OwnedUserId, RoomId, UserId};
 use matrix_sdk_ui::timeline::{
@@ -114,6 +115,29 @@ impl Deed {
                 MembershipChange::None | MembershipChange::Error | MembershipChange::NotImplemented,
             )
             | None => Self::Unclear,
+        }
+    }
+}
+
+impl Deed {
+    /// What the step from one membership to another did, as ruma tells it. To
+    /// invite somebody who is invited is an invitation.
+    pub(super) fn told(step: &Step<'_>, again: bool) -> Self {
+        match step {
+            Step::Joined | Step::InvitationAccepted => Self::Joined,
+            Step::Left => Self::Left,
+            Step::Banned | Step::KickedAndBanned => Self::Banned,
+            Step::Unbanned => Self::Unbanned,
+            Step::Kicked => Self::Removed,
+            Step::Invited => Self::Invited,
+            Step::None if again => Self::Invited,
+            Step::InvitationRejected => Self::Declined,
+            Step::InvitationRevoked => Self::Uninvited,
+            Step::Knocked => Self::Knocked,
+            Step::KnockAccepted => Self::LetIn,
+            Step::KnockRetracted => Self::Unknocked,
+            Step::KnockDenied => Self::TurnedAway,
+            _ => Self::Unclear,
         }
     }
 }
@@ -485,6 +509,30 @@ impl Change {
         })
     }
 
+    /// What the state event with this `json` did in `room`, other than one that
+    /// sets a membership; `None` for what is no state event.
+    pub(super) fn read(keys: &Keys, room: RoomKey, json: &str) -> Option<Self> {
+        let event: Value = serde_json::from_str(json).ok()?;
+        event.get("state_key")?.as_str()?;
+        let event_type = event.get("type")?.as_str()?;
+        let contents = Contents::read(json)?;
+        Some(Self {
+            event_type: Arc::from(event_type),
+            known: !matches!(StateEventType::from(event_type), StateEventType::_Custom(_)),
+            guarded: guarded(keys, room, event_type),
+            what: if contents.deleted {
+                What::Deleted
+            } else {
+                read((keys, room), event_type, &contents)
+            },
+        })
+    }
+
+    /// What was done to `who`.
+    pub(super) fn of_person(who: Person, deed: Deed, reason: Option<Arc<str>>) -> Self {
+        Self::member(What::Member { who, deed, reason })
+    }
+
     /// Puts the people that `known` names in place of those that only their
     /// user ID stands for.
     pub(super) fn name(&mut self, known: impl Fn(&str) -> Option<Person>) {
@@ -790,6 +838,11 @@ fn pins_named(keys: &Keys, room: RoomKey, pins: Vec<Arc<str>>) -> Vec<PinNamed> 
             PinNamed { id, href }
         })
         .collect()
+}
+
+/// A link to the event `id` of `room`.
+pub(super) fn event_link(keys: &Keys, room: RoomKey, id: &str) -> Option<Arc<str>> {
+    pins_named(keys, room, vec![Arc::from(id)]).pop()?.href
 }
 
 /// The somebody that an entry of a ban list names, unless it is a pattern.

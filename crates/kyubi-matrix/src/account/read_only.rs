@@ -422,6 +422,7 @@ fn asks(command: &Command) -> Asks<'_> {
             | ModerationCommand::ResendState { .. }
             | ModerationCommand::FindMessages { .. }
             | ModerationCommand::FindArrivals { .. }
+            | ModerationCommand::ReadHistory { .. }
             | ModerationCommand::DeleteMessages { .. }
             | ModerationCommand::Own { .. }
             | ModerationCommand::EditSeveral { .. }

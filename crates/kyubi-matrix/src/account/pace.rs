@@ -230,6 +230,7 @@ const fn moderation(command: &ModerationCommand) -> Pace<'_> {
         ModerationCommand::Plan { .. }
         | ModerationCommand::Own { .. }
         | ModerationCommand::LookUpgrade { .. }
+        | ModerationCommand::ReadHistory { .. }
         | ModerationCommand::ResendState { .. }
         // Each asks the homeserver what the store lacks of a room.
         | ModerationCommand::Follow { .. }

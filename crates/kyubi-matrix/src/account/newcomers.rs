@@ -132,7 +132,7 @@ fn before<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Before>, D
 /// Whether the homeserver promises to name what an event replaced, as v1.19
 /// of the specification does (CU-11). One whose versions can't be read
 /// promises nothing.
-async fn names_replaced(client: &Client, stop: &mut Stop) -> bool {
+pub(super) async fn names_replaced(client: &Client, stop: &mut Stop) -> bool {
     let held = client.supported_versions_cached().await.ok().flatten();
     let supported = if let Some(held) = held {
         held

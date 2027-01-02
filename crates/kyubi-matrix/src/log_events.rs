@@ -739,6 +739,10 @@ pub const ACCOUNT_MESSAGES_SEARCHED: &str = "account.messages_searched";
 /// `rooms` of them, `missed` of which could not be read, and in all `read`
 /// events, by which `found` came in and of `unclear` it is not known.
 pub const ACCOUNT_ARRIVALS_READ: &str = "account.arrivals_read";
+/// What moderators did in a room was read one step further (D1267): `pages`
+/// with `read` events, of which `found` entries came. Of `asked` deleted
+/// messages the homeserver was asked whose they were.
+pub const ACCOUNT_MODERATION_READ: &str = "account.moderation_read";
 /// The user deleted several messages (D468): `asked` for, `done` and
 /// `failed`; the rest was refused or not sent.
 pub const ACCOUNT_MESSAGES_DELETED: &str = "account.messages_deleted";
@@ -2082,6 +2086,16 @@ pub const EVENTS: &[EventDecl] = &[
             ("read", "number"),
             ("found", "number"),
             ("missed", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_MODERATION_READ,
+        level: "info",
+        fields: &[
+            ("pages", "number"),
+            ("read", "number"),
+            ("found", "number"),
+            ("asked", "number"),
         ],
     },
     EventDecl {

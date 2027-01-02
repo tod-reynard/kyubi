@@ -58,6 +58,7 @@ use super::deleting;
 use super::encrypted_state::{self, Inside};
 use super::history_share::ahead::{AheadChoice, AheadNote, AheadNotes};
 use super::members::{self, Member};
+use super::moderation_log;
 use super::newcomers;
 use super::own_member::{OwnChange, OwnChanged, OwnError, change_own};
 use super::pictures::Pictures;
@@ -355,6 +356,15 @@ pub enum ModerationCommand {
         stop: Stop,
         /// Whom it found, or `None` once it is stopped.
         done: oneshot::Sender<Option<newcomers::Arrived>>,
+    },
+    /// Reads on in what moderators did in a room (D1267). Only reads.
+    ReadHistory {
+        /// What was read before.
+        log: Box<moderation_log::Log>,
+        /// Ends the reading; what was found until then stays.
+        stop: Stop,
+        /// The same with what was found added.
+        done: oneshot::Sender<Result<Box<moderation_log::Log>, Failure>>,
     },
     /// Deletes messages, each one the core allows (D468).
     DeleteMessages {
@@ -671,6 +681,11 @@ impl Standing {
             users_default: self.levels.users_default.into(),
             deletes: self.levels.user_can_redact_event_of_other(&self.own),
         }
+    }
+
+    /// Whether `user` may delete the messages of others here.
+    pub(super) fn deletes_others(&self, user: &UserId) -> bool {
+        self.levels.user_can_redact_event_of_other(user)
     }
 
     pub(super) fn person(&self, user: &UserId, membership: Option<Membership>) -> Person {
@@ -1749,6 +1764,13 @@ impl Moderation {
                 let stop = stop.at(&self.turns);
                 self.spawn(async move {
                     let _gone = done.send(newcomers::run(&client, &keys, &search, stop).await);
+                });
+            }
+            ModerationCommand::ReadHistory { log, stop, done } => {
+                let (client, keys) = (self.client.clone(), self.keys.clone());
+                let stop = stop.at(&self.turns);
+                self.spawn(async move {
+                    let _gone = done.send(moderation_log::read(&client, &keys, log, stop).await);
                 });
             }
             ModerationCommand::DeleteMessages {
