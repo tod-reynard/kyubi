@@ -291,7 +291,7 @@ fn it_is_paused_and_goes_on(cx: &mut TestAppContext) {
     assert_eq!(w.listed(), ["paused: 0 of 2"]);
     assert_eq!(w.asked(), [], "nothing is asked of it for that");
 
-    w.keys("ctrl-shift-b j p");
+    w.keys("secondary-shift-b j p");
     assert_eq!(w.listed(), ["running: 0 of 2"]);
     assert_eq!(w.asked(), [HistoryCommand::GoOn]);
     w.says(
@@ -329,7 +329,7 @@ fn a_cancel_keeps_what_arrives_only(cx: &mut TestAppContext) {
     let rooms = [1, 2].map(|room| (room, RoomHistory::Since(MARCH)));
     w.says(HistoryStands::Fetches, &rooms);
     w.wait(8);
-    w.keys("ctrl-shift-b j");
+    w.keys("secondary-shift-b j");
     let read = w.read.load(Ordering::Relaxed);
     w.keys("x");
     assert_eq!(w.listed(), [""; 0]);
@@ -377,7 +377,7 @@ fn a_cancel_is_said_where_the_setting_is_held(cx: &mut TestAppContext) {
     let rooms = [1, 2].map(|room| (room, RoomHistory::Since(MARCH)));
     w.says(HistoryStands::Fetches, &rooms);
     w.wait(6);
-    w.keys("ctrl-shift-b j x");
+    w.keys("secondary-shift-b j x");
     assert_eq!(w.asked(), [HistoryCommand::Cancel]);
     assert_eq!(w.setting(), Some("everything".into()));
     let said = w.status();
@@ -398,7 +398,7 @@ fn each_account_is_asked_for_its_own(cx: &mut TestAppContext) {
     w.account_says(1, HistoryStands::Fetches, &rooms);
     w.wait(8);
     assert_eq!(w.listed(), ["running: 0 of 1", "running: 0 of 1"]);
-    w.keys("ctrl-shift-b shift-p");
+    w.keys("secondary-shift-b shift-p");
     assert_eq!(w.listed(), ["paused: 0 of 1", "paused: 0 of 1"]);
     assert_eq!(w.asked(), [HistoryCommand::Pause]);
     assert_eq!(w.other_asked(), [HistoryCommand::Pause]);
@@ -430,7 +430,7 @@ fn a_finished_room_comes_again_in_the_next_task(cx: &mut TestAppContext) {
     w.says(HistoryStands::Fetches, &[(1, RoomHistory::Done)]);
     w.says(HistoryStands::Fetches, &[(1, since)]);
     assert_eq!(w.listed(), ["running: 1 of 2"]);
-    w.keys("ctrl-shift-b j p");
+    w.keys("secondary-shift-b j p");
     w.says(HistoryStands::Fetches, &[(2, RoomHistory::Done)]);
     w.wait(6);
     assert_eq!(w.listed(), ["paused: 0 of 1"], "the pause holds");

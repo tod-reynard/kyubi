@@ -13637,6 +13637,38 @@ Backfilled on 2026-12-19 (issue 2).
   built before the landing is asked for again.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, `a_copy_keeps_its_formatting_unless_asked_for_plain` on macOS, wrong test
+
+- **Check**: `test` of `ci-macos.yml`, run 53279290160, started by hand
+  on a branch.
+- **Change under test**: another one; the test came with formatted
+  copies (D1330).
+- **What failed**: nothing was copied. The run stopped there, with 2,672
+  tests to go.
+- **Cause**: the test pressed `ctrl-c`, and the binding is
+  `secondary-c`, which is Command on macOS. The tests of formatted
+  pastes, spelling, fetching and uploads had the same fault, unseen
+  behind this one.
+- **Bug**: none.
+- **Follow-up**: they press `secondary-`, and a run on macOS goes on
+  after a failure.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, a nextest profile that `tor/` lacks, slip
+
+- **Check**: none failed yet: read from `ci-windows.yml` and tried with
+  the same command.
+- **Change under test**: the profile `every-failure`, by which the
+  Windows runs go on after a failure.
+- **What failed**: nextest refuses the profile in `tor/`, whose
+  configuration is its own. So `just test-non-ui` would have failed once
+  the tests of the root workspace had passed.
+- **Cause**: nextest reads the configuration of the workspace it runs
+  in.
+- **Bug**: none in the program.
+- **Follow-up**: `tor/.config/nextest.toml` has the profile.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, the test of the HTTP/2 pings fails on macOS, wrong test
 
 - **Check**: `test` of `ci-macos.yml`, nightly run 53244744252, on
