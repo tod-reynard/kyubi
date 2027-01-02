@@ -13634,3 +13634,19 @@ Backfilled on 2026-12-19 (issue 2).
   and for no fixed time. It passed with nine pairs of delays up to 2.5
   s. The repair of 2026-12-27 of this test had left the fixed wait in.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_room_joined_again_is_no_longer_refused` on Windows, bug
+
+- **Check**: all tests of the fetching on Windows, `on-ci.yml`, run
+  53270959159.
+- **Change under test**: the repair of the entry before, which doesn't
+  reach it.
+- **What failed**: of a room that was left and joined again, 5 messages
+  were found instead of 20.
+- **Cause**: the account left and came back before the task looked at
+  its rooms again. The test gave it half a second for that.
+- **Bug**: B1445.
+- **Follow-up**: this entry's commit. The test leaves and joins without
+  a wait now, and a second one does both during a request, which failed
+  four times of four before the repair.
+- **Model**: Claude Opus 5.6 in Claude Code.
