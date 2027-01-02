@@ -59,8 +59,8 @@ use super::layouts::Preset;
 use super::session::{DEBOUNCE, FindAsk, FoundCounts, Restored};
 use super::session_file::{
     self, AxisFile, ChildFile, Contexts, Dismissals, Extra, FilterFile, GeometryFile, Homes, Id,
-    KeptTasks, LinksFile, Loaded, NavFile, NodeFile, NodePath, PanelFile, PanelPath, ParseError,
-    RegionFile, RegionName, RegionsFile, SavedLayouts, SplitFile, TabsFile, TargetFile,
+    KeptTasks, LinksFile, Loaded, NavFile, NodeFile, NodePath, OwnWords, PanelFile, PanelPath,
+    ParseError, RegionFile, RegionName, RegionsFile, SavedLayouts, SplitFile, TabsFile, TargetFile,
     VisibilityFile, WindowFile, WindowStateFile, WindowsFile, unavailable_facts,
 };
 use super::session_plan::{Held, ROOM_SETTINGS_VIEW, Saving};
@@ -250,6 +250,7 @@ fn every_kind() -> WindowFile {
         link_browser: None,
         tasks: KeptTasks::default(),
         homes: Homes::default(),
+        own_words: OwnWords::default(),
     }
 }
 
@@ -669,6 +670,7 @@ fn window_file() -> impl Strategy<Value = WindowFile> {
                 link_browser: None,
                 tasks: KeptTasks::default(),
                 homes: Homes::of(&HomeNetworks::restored(&homes)),
+                own_words: OwnWords::default(),
             },
         )
 }
@@ -1326,6 +1328,7 @@ fn what_cannot_be_shown_yet_is_kept_as_written(cx: &mut TestAppContext) {
         link_browser: None,
         tasks: KeptTasks::default(),
         homes: Homes::default(),
+        own_words: OwnWords::default(),
     };
     let restored = workspace.update_in(cx, |ws, window_, cx| {
         ws.restore_window(&window, window_, cx)
@@ -1518,6 +1521,7 @@ fn window_of(groups: Vec<Vec<PanelFile>>) -> WindowFile {
         link_browser: None,
         tasks: KeptTasks::default(),
         homes: Homes::default(),
+        own_words: OwnWords::default(),
     }
 }
 
@@ -2519,6 +2523,7 @@ fn each_profile_keeps_its_own_dismissals(cx: &mut TestAppContext) {
         dismissed: Dismissals::of(marks),
         link_browser: None,
         homes: Homes::default(),
+        own_words: OwnWords::default(),
         ..entry_of(profile, "log")
     };
     let theirs = entry(None, &[mark(Kind::Server, &[there])]);

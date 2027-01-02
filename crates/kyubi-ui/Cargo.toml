@@ -39,6 +39,7 @@ kyubi-platform.workspace = true
 # Plays a video in its own process, and says which picture is now (D851).
 kyubi-player.workspace = true
 kyubi-settings.workspace = true
+kyubi-spelling.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

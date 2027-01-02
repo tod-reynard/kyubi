@@ -291,7 +291,8 @@ impl Workspace {
                         .flex_col()
                         .px(scaled(14.))
                         .children(self.render_link_ask(p, false))
-                        .children(self.render_button_form(p, cx)),
+                        .children(self.render_button_form(p, cx))
+                        .children(self.render_own_words(p, cx)),
                 ),
             )
             .children(

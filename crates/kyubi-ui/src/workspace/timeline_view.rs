@@ -512,6 +512,7 @@ impl Workspace {
                         .children(self.render_poll_dialog(p, cx))
                         .children(self.render_button_form(p, cx))
                         .children(self.render_message_text(p))
+                        .children(self.render_own_words(p, cx))
                         .children(self.render_review(p, model, cx))
                         .children(self.render_paste_ask("timeline", panel)),
                 ),

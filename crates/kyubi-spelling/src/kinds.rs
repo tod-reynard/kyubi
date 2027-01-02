@@ -9,7 +9,26 @@ use kyubi_core::spelling::Kind;
 /// What each character of `text` is, one for one.
 #[must_use]
 pub fn kinds(text: &str) -> Vec<Kind> {
-    text.chars().map(kind).collect()
+    let chars: Vec<char> = text.chars().collect();
+    let mut kinds: Vec<Kind> = chars.iter().copied().map(kind).collect();
+    // The colons around an emoji's name, as in `:tada:`, tie it.
+    let mut opening = None;
+    for (at, c) in chars.iter().enumerate() {
+        match c {
+            ':' => {
+                let named = opening.filter(|from| at - from > 1);
+                for place in named.into_iter().chain(named.map(|_| at)) {
+                    if let Some(kind) = kinds.get_mut(place) {
+                        *kind = Kind::Tie;
+                    }
+                }
+                opening = Some(at);
+            }
+            'a'..='z' | 'A'..='Z' | '0'..='9' | '_' | '-' | '+' => {}
+            _ => opening = None,
+        }
+    }
+    kinds
 }
 
 fn kind(c: char) -> Kind {
@@ -57,8 +76,8 @@ mod tests {
     fn words_are_found_as_the_design_says() {
         for (text, expected) in [
             (
-                "Hello, world! How are you?",
-                &["Hello", "world", "How", "are", "you"][..],
+                "Hello, world! How are they?",
+                &["Hello", "world", "How", "are", "they"][..],
             ),
             (
                 "don't don’t 'quoted' dogs'",
@@ -83,6 +102,10 @@ mod tests {
             ("Cafe\u{301} now", &["Cafe\u{301}", "now"]),
             ("(brackets) “quotes” …dots", &["brackets", "quotes", "dots"]),
             ("👍🏽 nice 1️⃣", &["nice"]),
+            (
+                ":tada: nice :a+1_b-c: note: this",
+                &["nice", "note", "this"],
+            ),
             ("", &[]),
         ] {
             assert_eq!(checked(text), expected, "{text}");

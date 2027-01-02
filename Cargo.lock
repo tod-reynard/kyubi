@@ -5457,6 +5457,7 @@ dependencies = [
  "kyubi-platform",
  "kyubi-player",
  "kyubi-settings",
+ "kyubi-spelling",
  "matrix-sdk",
  "matrix-sdk-test",
  "matrix-sdk-ui",

@@ -723,6 +723,11 @@ The design is in [The composer](../ui-and-keyboard.md#the-composer) and
 its bindings in the
 [Composer keymap table](../ui-and-keyboard.md#composer). In code:
 
+- **Spelling.** Don't use gpui-base's `spell_checker`: it asks its
+  dictionary on the window's thread while it draws, keeps the answer by
+  the text's revision, and its `CorrectSpelling` carries the word. The
+  composer's marks are decorations (`workspace/composer_marks.rs`), and
+  `workspace/spelling.rs` asks in the background (D1386).
 - **Field.** gpui-base's `TextareaState` drawn by `Textarea`. It pushes
   the `Input` key context, so the `Composer > Input` overrides apply.
 - **Send route.** The key binding, never the event route: `enter` and

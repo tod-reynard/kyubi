@@ -1170,6 +1170,10 @@ const UNSUPPORTED_EVENTS: &str = "timeline.unsupported_events";
 pub(crate) const QUICK_REACTIONS: &str = "timeline.quick_reactions";
 /// And how many of the most used stand behind them.
 pub(crate) const MOST_USED: &str = "timeline.most_used_reactions";
+/// Whether the composer checks spelling (D1384).
+pub(crate) const SPELLCHECK: &str = "composer.spellcheck.enabled";
+/// And in which languages.
+pub(crate) const SPELLING_LANGUAGES: &str = "composer.spellcheck.languages";
 
 /// The room-scope setting that says when animated pictures play (D750).
 const ANIMATED_IMAGES: &str = "timeline.animated_images";
@@ -1310,6 +1314,7 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
             .map(str::to_owned),
         )
         .chain([QUICK_REACTIONS, MOST_USED, ANIMATED_IMAGES].map(str::to_owned))
+        .chain([SPELLCHECK, SPELLING_LANGUAGES].map(str::to_owned))
         .collect()
 }
 

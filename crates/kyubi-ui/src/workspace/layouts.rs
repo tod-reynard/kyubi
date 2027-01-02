@@ -344,6 +344,7 @@ impl Workspace {
         self.keep_poll_dialogs(&none, cx);
         self.keep_button_forms(&none);
         self.text_dialogs.keep(&none);
+        self.own_words_dialogs.keep(&none);
         self.keep_review_dialogs(&none);
         self.keep_paste(&[]);
         self.keep_manager(&none);

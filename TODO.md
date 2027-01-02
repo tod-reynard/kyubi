@@ -3468,6 +3468,16 @@ What M6 built is under Done. What is left of the rules in
       *Property tests in the shell*, "A message on one line". Done when
       it stands in `kyubi-matrix` and passes.
 
+- [ ] Spell checking, component 233
+      ([verification.md](docs/verification.md#233-spell-checking), SP-1
+      to SP-9): the independent property test, by neither Verus role and
+      by somebody who has not read `kyubi-core::spelling`'s
+      specification functions (D77), and the mutation pass
+      ([D84](docs/architecture.md#decision-records)). The view tests in
+      `kyubi-ui` and the word lists in `kyubi-spelling` compare it with
+      drafts written by the author of the feature. Done when the test
+      passes and each mutant is killed or explained.
+
 - [ ] Mutate the spec of a message on one line, component 184
       ([verification.md](docs/verification.md#184-a-message-on-one-line),
       OL-1 to OL-8). It was audited

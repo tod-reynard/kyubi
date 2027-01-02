@@ -58,8 +58,20 @@ pub enum NotLoaded {
     Format,
 }
 
+impl NotLoaded {
+    /// The reason as one word for a log.
+    #[must_use]
+    pub const fn reason(self) -> &'static str {
+        match self {
+            Self::Unreadable => "unreadable",
+            Self::Encoding => "encoding",
+            Self::Format => "format",
+        }
+    }
+}
+
 /// Where one dictionary is.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Place {
     /// In the program.
     Bundled(usize),
@@ -69,7 +81,7 @@ enum Place {
 
 /// The dictionaries that can be used, in the order in which they are
 /// preferred: the user's own, those that ship with kyubi, the system's.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shelf {
     tags: Vec<Vec<u8>>,
     places: Vec<Place>,

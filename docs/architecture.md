@@ -23024,6 +23024,9 @@ handed to a program that Kyubi knows nothing of.
   there goes before one that ships.
 - **The system's**, on Linux: `/usr/share/hunspell` and
   `/usr/share/myspell`, after both.
+- **When they are looked for**: once a composer has a word to check, and
+  again after a setting changed. A file that was replaced under its old
+  name is read at the next start.
 - **Nothing is downloaded**, with or without a question. Who wants
   another language puts two files in a folder. A download would be a new
   host for the egress inventory (D16) and would tell it which languages
@@ -23073,8 +23076,8 @@ A list of somebody's own words has the names of people and places in it.
   its start too; one with a capital is accepted as it is.
 - "Your dictionary" lists the words, one a line, to add and to take
   away.
-- The words that were checked are kept in memory until Kyubi ends or
-  another 4,000 have come, never on disk.
+- What the dictionaries said of a word is kept in memory for as long as
+  a composer holds the word, never on disk.
 
 ### D1386. Suggestions are in the menu of the word (accepted as a feature; the choices listed as proposed are proposed)
 
@@ -23094,3 +23097,9 @@ A list of somebody's own words has the names of people and places in it.
 - A suggestion replaces the word only if it still stands where it stood,
   as one step to undo.
 - For a language that is set and has no dictionary, the menu says so.
+- The menu opens once its suggestions are known, so that no entry moves
+  under the pointer. They are looked up away from the window's thread.
+- gpui-base's text fields have a spell checker of their own (release
+  1.0.0). It asks its dictionary on the window's thread while it draws,
+  decides itself which word is meant, and its action carries the word,
+  so Kyubi draws its marks as decorations instead.

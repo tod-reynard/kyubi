@@ -44,9 +44,10 @@
 //! the ones that are ([`Windows::layouts`]); and, read so too, what was
 //! dismissed on its privacy dashboard ([`Dismissals`], D593), and the commands
 //! on several people or rooms that had not ended ([`KeptTasks`], D682) and the
-//! networks marked as home there ([`Homes`], D982).
+//! networks marked as home there ([`Homes`], D982), and the words the user
+//! added to their dictionary ([`OwnWords`], D1385).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use kyubi_core::address_facts::HomeNetworks;
 use kyubi_core::layout::{
@@ -111,6 +112,9 @@ pub(crate) struct WindowFile {
     /// The networks the user marked as their home network there (D982).
     #[serde(default, skip_serializing_if = "Homes::is_empty")]
     pub(crate) homes: Homes,
+    /// The words the user added to the dictionary of the profile (D1385).
+    #[serde(default, skip_serializing_if = "OwnWords::is_empty")]
+    pub(crate) own_words: OwnWords,
 }
 
 /// One layout kept under a name (D480), in the form of a window's own. Its
@@ -171,6 +175,7 @@ impl LayoutFile {
             link_browser: None,
             tasks: KeptTasks::default(),
             homes: Homes::default(),
+            own_words: OwnWords::default(),
         }
     }
 
@@ -326,6 +331,87 @@ impl Homes {
     /// hold.
     pub(crate) fn networks(&self) -> HomeNetworks {
         HomeNetworks::restored(&self.0)
+    }
+}
+
+/// The words a profile's user added to their dictionary (D1385), each once
+/// and in the order of the alphabet. They may be names of people and places,
+/// so the `Debug` form shows how many there are.
+#[derive(Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub(crate) struct OwnWords(BTreeSet<String>);
+
+impl std::fmt::Debug for OwnWords {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "OwnWords({})", self.0.len())
+    }
+}
+
+impl<'de> Deserialize<'de> for OwnWords {
+    /// What is no word is left out, and must not cost the window its layout.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let read = serde_json::Value::deserialize(d)?;
+        let all = read.as_array().into_iter().flatten();
+        Ok(Self::of(all.filter_map(serde_json::Value::as_str)))
+    }
+}
+
+impl OwnWords {
+    /// The most words kept.
+    const MOST: usize = 10_000;
+
+    /// The most characters of a word.
+    const LONGEST: usize = 100;
+
+    /// Whether there is nothing to write.
+    #[must_use]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The words in `lines`, one or several in each.
+    pub(crate) fn of<'a>(lines: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut own = Self::default();
+        for word in lines.into_iter().flat_map(str::split_whitespace) {
+            own.add(word);
+        }
+        own
+    }
+
+    /// Adds `word`. One that is too long, or that finds the list full, is not
+    /// added. Says whether the list has it now.
+    pub(crate) fn add(&mut self, word: &str) -> bool {
+        let word = Self::plain(word);
+        let fits = !word.is_empty()
+            && word.chars().count() <= Self::LONGEST
+            && !word.contains(|c: char| c.is_whitespace() || c.is_control());
+        if fits && self.0.len() < Self::MOST {
+            self.0.insert(word);
+            return true;
+        }
+        self.0.contains(&word)
+    }
+
+    /// Whether the list has `word` as it is written, with whichever
+    /// apostrophe.
+    pub(crate) fn has(&self, word: &str) -> bool {
+        self.0.contains(&Self::plain(word))
+    }
+
+    /// How many words it has.
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// The words, one a line.
+    pub(crate) fn lines(&self) -> String {
+        let words: Vec<&str> = self.0.iter().map(String::as_str).collect();
+        words.join("\n")
+    }
+
+    /// `word` with the apostrophe of a keyboard.
+    fn plain(word: &str) -> String {
+        word.replace(['\u{2019}', '\u{2bc}'], "'")
     }
 }
 
@@ -1375,6 +1461,15 @@ impl Windows {
             .networks()
     }
 
+    /// The words that the user of profile `profile` added to their dictionary
+    /// (D1385), read as [`Self::layouts`] is.
+    pub(crate) fn own_words(&self, profile: Option<&str>) -> OwnWords {
+        let own = self.windows.iter().find(|e| entry_names(e, profile));
+        own.and_then(|entry| entry.get("own_words"))
+            .and_then(|words| OwnWords::deserialize(words).ok())
+            .unwrap_or_default()
+    }
+
     /// The names of the profiles that have an entry, the default's as
     /// [`DEFAULT_PROFILE`].
     pub(crate) fn profiles(&self) -> Vec<String> {
@@ -1641,6 +1736,7 @@ pub(crate) fn to_file(
         link_browser: None,
         tasks: KeptTasks::default(),
         homes: Homes::default(),
+        own_words: OwnWords::default(),
     })
 }
 

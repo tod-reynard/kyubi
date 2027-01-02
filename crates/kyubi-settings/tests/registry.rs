@@ -38,6 +38,7 @@ fn inventory_collects_every_first_setting() {
         "application.start_profile",
         "composer.confirm_send",
         "composer.send_key",
+        "composer.spellcheck.enabled",
         "composer.spellcheck.languages",
         "timeline.show_membership_events",
         "timeline.event_visibility",
@@ -151,6 +152,7 @@ fn defaults_are_the_documented_ones() {
         ("application.start_profile", json!("last")),
         ("composer.confirm_send", json!("never")),
         ("composer.send_key", json!("enter")),
+        ("composer.spellcheck.enabled", json!(true)),
         ("composer.spellcheck.languages", json!([])),
         ("timeline.show_membership_events", json!(true)),
         (

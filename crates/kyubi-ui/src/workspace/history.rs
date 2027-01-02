@@ -139,6 +139,7 @@ impl Workspace {
             || self.buttons.forms.contains_key(&panel)
             || self.review_dialogs.dialogs.contains_key(&panel)
             || self.text_dialogs.is_open(panel)
+            || self.own_words_dialogs.is_open(panel)
             || self.membership.question(panel).is_some()
             || self.room_commands.asks(panel)
             || self.acting.question(panel).is_some()

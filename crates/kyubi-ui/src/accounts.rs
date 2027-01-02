@@ -364,8 +364,30 @@ pub mod composer {
             /// Put a `/` in the empty composer, which lists the slash
             /// commands.
             StartCommand,
+            /// Offer other words for the misspelled one at the caret, or for
+            /// the last one before it (D1386).
+            SuggestSpelling,
+            /// Go to the next misspelled word of the draft.
+            NextMisspelling,
+            /// Go to the previous misspelled word of the draft.
+            PreviousMisspelling,
+            /// Add the misspelled word at the caret, or the last one before
+            /// it, to the profile's dictionary (D1385).
+            AddToDictionary,
+            /// Open the words that you added to your dictionary.
+            OpenDictionary,
         ]
     );
+
+    /// Put a word that the composer's menu suggests in the place of the
+    /// misspelled one that the menu is of (D1386). It names no word, which
+    /// is a part of what somebody writes.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = composer)]
+    pub struct UseSuggestion {
+        /// The suggestion's place in the menu, from 1.
+        pub place: usize,
+    }
 
     /// Run a slash command as if it were typed in the focused composer, and
     /// leave the draft there alone (D462).
