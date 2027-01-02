@@ -6436,6 +6436,28 @@ document in brackets at the end of an entry is the one that raised it.
   button of its own for it. Recommended: (a). Raised 2027-01-01 by the
   audit of component 217. [accounts-and-crypto.md, verification.md]
 
+- **Q1604. Whether the second check on encryption trust is built, and
+  how far.** Recommended: steps 1 to 3 of
+  [the plan](plans/trust-check.md#the-order), the first of which only
+  reports. Raised 2027-01-02 with D1414. *Answered 2027-01-02:* steps 1
+  to 3 are built, in that order. Q1605 is settled before step 2 enforces
+  anything.
+
+- **Q1605. What an account does that is marked as verified while Kyubi
+  has no evidence for it**, once the check is enforced. (a) Ask the user
+  to verify this device or enter the recovery key; under the default
+  `send_to` nothing encrypted is sent until then. (b) Take the mark over
+  once and say so in the account's settings; then a wrong mark from
+  before stays. Recommended: (a), after step 1 has shown how many
+  accounts it meets. Raised 2027-01-02. [plans/trust-check.md]
+
+- **Q1606. Whether the patched copy gets the second hook**, which shows
+  that a finished comparison covered the very keys that are then trusted
+  and signed. For it: two of the four flaws were in verification.
+  Against it: the file it changes moves with nearly every release.
+  Recommended: not at first, and before Kyubi has QR codes. Raised
+  2027-01-02. [plans/trust-check.md]
+
 - **Q1610. Whether Kyubi builds post-quantum sessions of its own before
   Matrix has PQXDH.** (a) In steps: a formal model and the key backup
   first, then the account's own devices, and a look at upstream before
