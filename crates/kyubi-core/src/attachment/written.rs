@@ -105,6 +105,8 @@ pub closed spec fn spec_image_format(extension: Seq<char>) -> Option<MimeKey> {
         Some(MimeKey::Heic)
     } else if extension == "avif"@ {
         Some(MimeKey::Avif)
+    } else if extension == "svg"@ {
+        Some(MimeKey::Svg)
     } else {
         None
     }
@@ -176,7 +178,7 @@ pub open spec fn image_tail(name: Seq<char>) -> int {
         name,
         ".png"@,
         ".PNG"@,
-    ) || ends_in(name, ".gif"@, ".GIF"@) {
+    ) || ends_in(name, ".gif"@, ".GIF"@) || ends_in(name, ".svg"@, ".SVG"@) {
         4
     } else if ends_in(name, ".jpeg"@, ".JPEG"@) || ends_in(name, ".jfif"@, ".JFIF"@) || ends_in(
         name,
@@ -464,6 +466,8 @@ fn image_format(extension: &str) -> (format: Option<MimeKey>)
         Some(MimeKey::Heic)
     } else if same_text(extension, "avif") {
         Some(MimeKey::Avif)
+    } else if same_text(extension, "svg") {
+        Some(MimeKey::Svg)
     } else {
         None
     }
@@ -580,6 +584,7 @@ proof fn lemma_words()
         is_spelt("heic"@, ".heic"@, ".HEIC"@),
         is_spelt("heif"@, ".heif"@, ".HEIF"@),
         is_spelt("avif"@, ".avif"@, ".AVIF"@),
+        is_spelt("svg"@, ".svg"@, ".SVG"@),
 {
     reveal_strlit("jpg");
     reveal_strlit(".jpg");
@@ -614,6 +619,9 @@ proof fn lemma_words()
     reveal_strlit("avif");
     reveal_strlit(".avif");
     reveal_strlit(".AVIF");
+    reveal_strlit("svg");
+    reveal_strlit(".svg");
+    reveal_strlit(".SVG");
     assert(".jpg"@ =~= seq!['.'] + "jpg"@);
     assert(".jpeg"@ =~= seq!['.'] + "jpeg"@);
     assert(".jpe"@ =~= seq!['.'] + "jpe"@);
@@ -625,6 +633,7 @@ proof fn lemma_words()
     assert(".heic"@ =~= seq!['.'] + "heic"@);
     assert(".heif"@ =~= seq!['.'] + "heif"@);
     assert(".avif"@ =~= seq!['.'] + "avif"@);
+    assert(".svg"@ =~= seq!['.'] + "svg"@);
 }
 
 /// The literal terms of WR-5 and WR-6 as the extension a name has.
@@ -656,6 +665,7 @@ proof fn lemma_literal_terms(name: Seq<char>)
     lemma_ends(name, "heic"@, ".heic"@, ".HEIC"@);
     lemma_ends(name, "heif"@, ".heif"@, ".HEIF"@);
     lemma_ends(name, "avif"@, ".avif"@, ".AVIF"@);
+    lemma_ends(name, "svg"@, ".svg"@, ".SVG"@);
     reveal_strlit("jpg");
     reveal_strlit("jpeg");
     reveal_strlit("jpe");
@@ -667,6 +677,7 @@ proof fn lemma_literal_terms(name: Seq<char>)
     reveal_strlit("heic");
     reveal_strlit("heif");
     reveal_strlit("avif");
+    reveal_strlit("svg");
 }
 
 /// The extensions of AT-1 are small letters and digits.
@@ -691,6 +702,7 @@ proof fn lemma_extensions_are_plain(mime: MimeKey)
     reveal_strlit("pdf");
     reveal_strlit("zip");
     reveal_strlit("txt");
+    reveal_strlit("svg");
 }
 
 /// A name with a type's extension put at its end has that extension.
@@ -1015,6 +1027,7 @@ pub proof fn lemma_wr6_every_extension(stem: Seq<char>)
         spec_kept_name(stem + ".heic"@, MimeKey::Jpeg) == stem + ".jpg"@,
         spec_kept_name(stem + ".heif"@, MimeKey::Jpeg) == stem + ".jpg"@,
         spec_kept_name(stem + ".avif"@, MimeKey::Jpeg) == stem + ".jpg"@,
+        spec_kept_name(stem + ".svg"@, MimeKey::Jpeg) == stem + ".jpg"@,
         spec_kept_name(stem + ".jpg"@, MimeKey::Webp) == stem + ".webp"@,
         spec_kept_name(stem + ".jpeg"@, MimeKey::Webp) == stem + ".webp"@,
         spec_kept_name(stem + ".jpe"@, MimeKey::Webp) == stem + ".webp"@,
@@ -1026,6 +1039,7 @@ pub proof fn lemma_wr6_every_extension(stem: Seq<char>)
         spec_kept_name(stem + ".heic"@, MimeKey::Webp) == stem + ".webp"@,
         spec_kept_name(stem + ".heif"@, MimeKey::Webp) == stem + ".webp"@,
         spec_kept_name(stem + ".avif"@, MimeKey::Webp) == stem + ".webp"@,
+        spec_kept_name(stem + ".svg"@, MimeKey::Webp) == stem + ".webp"@,
 {
     lemma_words();
     lemma_kept_image(stem, "jpg"@, ".jpg"@, ".JPG"@, MimeKey::Jpeg);
@@ -1050,6 +1064,8 @@ pub proof fn lemma_wr6_every_extension(stem: Seq<char>)
     lemma_kept_image(stem, "heif"@, ".heif"@, ".HEIF"@, MimeKey::Webp);
     lemma_kept_image(stem, "avif"@, ".avif"@, ".AVIF"@, MimeKey::Jpeg);
     lemma_kept_image(stem, "avif"@, ".avif"@, ".AVIF"@, MimeKey::Webp);
+    lemma_kept_image(stem, "svg"@, ".svg"@, ".SVG"@, MimeKey::Jpeg);
+    lemma_kept_image(stem, "svg"@, ".svg"@, ".SVG"@, MimeKey::Webp);
 }
 
 /// WR-7. A name without a full stop gets the extension, whatever it says.
@@ -1212,6 +1228,38 @@ pub proof fn lemma_wr7_cases_of_other_types()
     lemma_kept_of("a.gif"@, "a"@, "gif"@, "gif"@, MimeKey::Mp4);
     lemma_kept_of("a.mp4"@, "a"@, "mp4"@, "mp4"@, MimeKey::Webm);
     lemma_wr7_a_name_without_a_full_stop("a"@, MimeKey::Pdf);
+}
+
+/// WR-4 to WR-7 for an SVG (D1375): one sent as the picture of it is called after
+/// the picture, as any image is, one sent as an SVG stays called one, and `svgz`
+/// is not the extension of an SVG.
+pub proof fn lemma_wr6_an_svg_in_values()
+    ensures
+        spec_kept_name("logo.svg"@, MimeKey::Webp) == "logo.webp"@,
+        spec_kept_name("logo.SVG"@, MimeKey::Jpeg) == "logo.jpg"@,
+        spec_kept_name("logo.SVG"@, MimeKey::Svg) == "logo.SVG"@,
+        spec_kept_name("logo.png"@, MimeKey::Svg) == "logo.svg"@,
+        spec_kept_name("logo.svgz"@, MimeKey::Webp) == "logo.svgz.webp"@,
+{
+    reveal_strlit("logo");
+    reveal_strlit("svg");
+    reveal_strlit("SVG");
+    reveal_strlit("svgz");
+    reveal_strlit("png");
+    reveal_strlit("jpg");
+    reveal_strlit("webp");
+    reveal_strlit("logo.svg");
+    reveal_strlit("logo.SVG");
+    reveal_strlit("logo.png");
+    reveal_strlit("logo.svgz");
+    reveal_strlit("logo.webp");
+    reveal_strlit("logo.jpg");
+    reveal_strlit("logo.svgz.webp");
+    lemma_kept_of("logo.svg"@, "logo"@, "svg"@, "svg"@, MimeKey::Webp);
+    lemma_kept_of("logo.SVG"@, "logo"@, "SVG"@, "svg"@, MimeKey::Jpeg);
+    lemma_kept_of("logo.SVG"@, "logo"@, "SVG"@, "svg"@, MimeKey::Svg);
+    lemma_kept_of("logo.png"@, "logo"@, "png"@, "png"@, MimeKey::Svg);
+    lemma_kept_of("logo.svgz"@, "logo"@, "svgz"@, "svgz"@, MimeKey::Webp);
 }
 
 } // verus!

@@ -140,7 +140,8 @@ Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
 found (component 193) are `emoji_search`'s.
 
 Received drawings (component 161) are `decoding`'s modules `drawing` and
-`code_block`.
+`code_block`. SVG files the user sends (component 232) are
+`attachment`'s module `svg`.
 
 Property tests of the verified crates do not live in them, so the crates
 keep `vstd` as their only dependency (**proposed**,
@@ -354,7 +355,8 @@ From
   forwarding (component 93).
 - **`MI-`** is the prefix of the message index (component 157).
 - **`DC-`** is the prefix of the decoding process (component 153).
-- **`DS-`** is the prefix of received drawings (component 161).
+- **`DS-`** is the prefix of received drawings (component 161), and
+  **`SG-`** of SVG files the user sends (component 232).
 - **`HF-`** is the prefix of fetching old messages (component 187),
   **`HL-`** of letting go of them (component 191), and **`KR-`** of
   which account keeps a shared room (component 192).
@@ -2156,6 +2158,10 @@ fields of the member event are sent again.
 Component 161 (received drawings) is on it too: DS-1 to DS-3, what may
 be asked of such a process for an SVG picture, which answer is believed,
 and for how long it is let work, and DS-6, which file is drawn.
+
+Component 232 (SVG files the user sends) is on it too: SG-1 to SG-5,
+what an SVG that leaves the machine as one still says, and of component
+17 AT-68, as what one is saved.
 
 Component 153 (the decoding process) is on it too: DC-1, which process
 may be given a file, DC-3 and DC-11, what may be asked of it, and DC-4,

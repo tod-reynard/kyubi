@@ -4,7 +4,7 @@
 //! user wrote.
 //!
 //! Component 17 of [verification.md](../../../docs/verification.md),
-//! properties AT-1 to AT-29 and AT-32 to AT-46. What kyubi sends carries metadata too: a local
+//! properties AT-1 to AT-29, AT-32 to AT-46 and AT-68. What kyubi sends carries metadata too: a local
 //! file name, fallback text in the UI's language, a time that shows the
 //! timezone (D16,
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#metadata-in-content)).
@@ -46,12 +46,16 @@
 //! writes itself ([`orientation_transform`], [`orientation_exif`],
 //! [`orientation_block`], [`orientation_of_block`]; AT-16 and AT-17).
 //! `saved` gives the name the save dialog offers for a file someone sent
-//! ([`saved_name`], AT-18, AT-19, AT-26 to AT-29 and AT-33 to AT-41), and says
+//! ([`saved_name`], AT-18, AT-19, AT-26 to AT-29, AT-33 to AT-41 and AT-68), and says
 //! which characters are bidirectional controls ([`is_bidi`]). `encode` gives the size a re-encoded
 //! image is scaled to and the format it is written in ([`scaled_size`],
 //! [`image_encoding`], [`encoded_as`]; AT-20, AT-21, AT-23 and AT-32). `found` says which
 //! parts of an image are findings: those a strip leaves out, but for a
 //! JPEG's JFIF header ([`jpeg_benign`], [`found_places`]; AT-24 and AT-25).
+//! `svg` is component 232, for D1375 and D1376: what a cleaned SVG keeps, how
+//! large the picture of one is, and which received file claims to be one
+//! ([`svg_element_kept`], [`svg_attribute`], [`svg_property_kept`],
+//! [`svg_picture_side`], [`claims_drawing`]; SG-1 to SG-8).
 //! `written` is component 96, for D290: what a re-encoded image's samples
 //! are cleared of before they are written ([`clear_hidden`]), and what a
 //! kept name becomes ([`kept_name`]; WR-1 to WR-8).
@@ -65,6 +69,7 @@ mod found;
 mod keep;
 mod orient;
 mod saved;
+mod svg;
 mod video;
 mod written;
 
@@ -83,6 +88,13 @@ pub use orient::{
     Transform, orientation_block, orientation_exif, orientation_of_block, orientation_transform,
 };
 pub use saved::{is_bidi, saved_name};
+#[cfg(verus_only)]
+pub(crate) use svg::ends_in_svg;
+pub use svg::{
+    LEAST_SVG_SIDE, SVG_ADDRESSES, SVG_ATTRIBUTES, SVG_ELEMENTS, SVG_PICTURES, SVG_PRESENTATION,
+    SVG_STYLE_ONLY, SvgAttribute, claims_drawing, svg_attribute, svg_element_kept,
+    svg_picture_side, svg_property_kept,
+};
 pub use video::{
     TrackVerdict, apart, brand_known, edit_follows, hidden_pictures, inside, picture_entry_verdict,
     picture_format_known, plain_frame, sound_len, track_verdict, unnamed_parts, video_box_verdict,
@@ -123,6 +135,7 @@ pub closed spec fn spec_extension(mime: MimeKey) -> Seq<char> {
         MimeKey::Pdf => "pdf"@,
         MimeKey::Zip => "zip"@,
         MimeKey::Text => "txt"@,
+        MimeKey::Svg => "svg"@,
     }
 }
 
@@ -578,6 +591,9 @@ pub enum MimeKey {
     Zip,
     /// `text/plain`: `txt`.
     Text,
+    /// `image/svg+xml`: `svg`. Only a file of the user's own is called one
+    /// (D1375); a received one is a text or has no key (AT-68).
+    Svg,
 }
 
 /// The type of a processed item, sniffed from its bytes.
@@ -980,6 +996,7 @@ fn extension(mime: MimeKey) -> (text: &'static str)
         MimeKey::Pdf => "pdf",
         MimeKey::Zip => "zip",
         MimeKey::Text => "txt",
+        MimeKey::Svg => "svg",
     }
 }
 
@@ -1473,6 +1490,7 @@ proof fn lemma_extension_is_plain(mime: MimeKey)
     reveal_strlit("pdf");
     reveal_strlit("zip");
     reveal_strlit("txt");
+    reveal_strlit("svg");
 }
 
 /// AT-1. The extension of each sniffed type, character by character, as the
@@ -1498,12 +1516,15 @@ pub proof fn lemma_at1_the_extension_of_each_type()
         spec_extension(MimeKey::Pdf) == seq!['p', 'd', 'f'],
         spec_extension(MimeKey::Zip) == seq!['z', 'i', 'p'],
         spec_extension(MimeKey::Text) == seq!['t', 'x', 't'],
+        spec_extension(MimeKey::Svg) == seq!['s', 'v', 'g'],
         spec_neutral(Sniffed { stem: Stem::Image, mime: Some(MimeKey::Jpeg) }) == "image.jpg"@,
         spec_neutral(Sniffed { stem: Stem::Video, mime: Some(MimeKey::Mp4) }) == "video.mp4"@,
         spec_neutral(Sniffed { stem: Stem::VoiceMessage, mime: Some(MimeKey::Ogg) })
             == "voice-message.ogg"@,
         spec_neutral(Sniffed { stem: Stem::Audio, mime: Some(MimeKey::Ogg) }) == "audio.ogg"@,
         spec_neutral(Sniffed { stem: Stem::File, mime: Some(MimeKey::Pdf) }) == "file.pdf"@,
+        spec_neutral(Sniffed { stem: Stem::Image, mime: Some(MimeKey::Svg) }) == "image.svg"@,
+        spec_neutral(Sniffed { stem: Stem::File, mime: Some(MimeKey::Svg) }) == "file.svg"@,
 {
     reveal_strlit("jpg");
     reveal_strlit("png");
@@ -1522,6 +1543,7 @@ pub proof fn lemma_at1_the_extension_of_each_type()
     reveal_strlit("pdf");
     reveal_strlit("zip");
     reveal_strlit("txt");
+    reveal_strlit("svg");
     reveal_strlit("image");
     reveal_strlit("video");
     reveal_strlit("audio");
@@ -1532,6 +1554,8 @@ pub proof fn lemma_at1_the_extension_of_each_type()
     reveal_strlit("voice-message.ogg");
     reveal_strlit("audio.ogg");
     reveal_strlit("file.pdf");
+    reveal_strlit("image.svg");
+    reveal_strlit("file.svg");
 }
 
 /// AT-4. The name, `body` and `filename` of an upload.

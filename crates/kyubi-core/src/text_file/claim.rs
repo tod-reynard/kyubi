@@ -7,6 +7,8 @@
 //! The sender chooses both, so a claim says only whether kyubi looks. The
 //! text's bytes say whether it is text ([`super::text_code`] and
 //! [`super::reads_as_text`], after a strict decoding).
+#[cfg(verus_only)]
+use crate::attachment::ends_in_svg;
 use vstd::prelude::*;
 
 verus! {
@@ -230,6 +232,7 @@ pub closed spec fn spec_text_application(named: Seq<char>) -> bool {
     ||| named == "application/javascript"@
     ||| named == "application/x-sh"@
     ||| named == "application/sql"@
+    ||| named == "image/svg+xml"@
 }
 
 /// TF-3. What a declared type claims by itself: its parameters left out, the
@@ -490,7 +493,8 @@ fn type_claim(declared: &[char]) -> (claim: TextClaim)
     } else if head.as_str() == "text/" || named == "application/json" || named
         == "application/x-ndjson" || named == "application/xml" || named == "application/toml"
         || named == "application/yaml" || named == "application/x-yaml" || named
-        == "application/javascript" || named == "application/x-sh" || named == "application/sql" {
+        == "application/javascript" || named == "application/x-sh" || named == "application/sql"
+        || named == "image/svg+xml" {
         TextClaim::Text
     } else {
         TextClaim::Nothing
@@ -509,7 +513,8 @@ fn type_claim(declared: &[char]) -> (claim: TextClaim)
 /// - TF-3, TF-4: a name that claims nothing leaves it to the declared type:
 ///   without its parameters and the spaces about it, in any ASCII case,
 ///   `text/markdown` and `text/x-markdown` are `Markdown`, and any other that
-///   begins with `text/` and nine others are `Text`.
+///   begins with `text/` and ten others are `Text`, an SVG's
+///   (`image/svg+xml`, D1376) among them.
 /// - TF-17: the function has no precondition and never panics.
 pub fn text_claim(name: &str, declared: &str) -> (claim: TextClaim)
     ensures
@@ -1127,7 +1132,9 @@ proof fn lemma_types_in_values_2()
         spec_type_claim("text"@) == TextClaim::Nothing,
         spec_type_claim("textual/plain"@) == TextClaim::Nothing,
         spec_type_claim("; text/plain"@) == TextClaim::Nothing,
-        spec_type_claim("image/svg+xml"@) == TextClaim::Nothing,
+        spec_type_claim("image/svg+xml"@) == TextClaim::Text,
+        spec_type_claim(" Image/SVG+xml ;a=b"@) == TextClaim::Text,
+        spec_type_claim("image/svg"@) == TextClaim::Nothing,
         spec_type_claim("application/JSON"@) == TextClaim::Text,
         spec_type_claim("application/x-ndjson"@) == TextClaim::Text,
         spec_type_claim("application/xml"@) == TextClaim::Text,
@@ -1144,7 +1151,11 @@ proof fn lemma_types_in_values_2()
     lemma_type_named("; text/plain"@, 0, 0, 0, ""@);
     reveal_strlit("image/svg+xml");
     lemma_type_named("image/svg+xml"@, 0, 13, 13, "image/svg+xml"@);
-    assert("image/svg+xml"@.subrange(0, 5)[0] != "text/"@[0]);
+    reveal_strlit(" Image/SVG+xml ;a=b");
+    lemma_type_named(" Image/SVG+xml ;a=b"@, 1, 14, 15, "image/svg+xml"@);
+    reveal_strlit("image/svg");
+    lemma_type_named("image/svg"@, 0, 9, 9, "image/svg"@);
+    assert("image/svg"@.subrange(0, 5)[0] != "text/"@[0]);
     reveal_strlit("application/JSON");
     reveal_strlit("application/json");
     lemma_type_named("application/JSON"@, 0, 16, 16, "application/json"@);
@@ -1702,6 +1713,60 @@ pub proof fn lemma_tf4_the_name_goes_first(
     lemma_type_named(none, 0, 0, 0, none);
 }
 
+/// A name's extension is `svg`, in any ASCII case, exactly when the name ends in
+/// it and its full stop, by places (for SG-7 of component 232).
+pub(crate) proof fn lemma_svg_name(name: Seq<char>)
+    ensures
+        ends_in_svg(name) <==> (spec_last_dot(name) matches Some(at) && spec_folded(
+            name.subrange(at + 1, name.len() as int),
+        ) == "svg"@),
+{
+    reveal_strlit("svg");
+    if ends_in_svg(name) {
+        let stem = name.subrange(0, name.len() - 4);
+        let ext = name.subrange(name.len() - 3, name.len() as int);
+        assert(name =~= (stem + seq!['.']) + ext);
+        lemma_last_dot(stem, ext);
+        assert(spec_folded(ext) =~= "svg"@);
+    }
+    if let Some(at) = spec_last_dot(name) {
+        lemma_last_dot_is_one(name);
+        let ext = name.subrange(at + 1, name.len() as int);
+        if spec_folded(ext) == "svg"@ {
+            assert(spec_folded(ext).len() == 3);
+            assert(spec_folded(ext)[0] == spec_small(name[at + 1]));
+            assert(spec_folded(ext)[1] == spec_small(name[at + 2]));
+            assert(spec_folded(ext)[2] == spec_small(name[at + 3]));
+        }
+    }
+}
+
+/// At the place of the last full stop stands one.
+proof fn lemma_last_dot_is_one(name: Seq<char>)
+    ensures
+        spec_last_dot(name) matches Some(at) ==> 0 <= at < name.len() && name[at] == '.',
+    decreases name.len(),
+{
+    if name.len() > 0 {
+        lemma_last_dot_is_one(name.drop_last());
+    }
+}
+
+/// TF-1, TF-3. What claims to be a drawing (SG-7 of component 232), by its name or
+/// its declared type, claims to be a text, so its source can be shown.
+pub(crate) proof fn lemma_a_drawing_is_a_text(name: Seq<char>, declared: Seq<char>)
+    requires
+        ends_in_svg(name) || spec_folded(
+            spec_without_last_spaces(spec_without_first_spaces(spec_before_parameters(declared))),
+        ) == "image/svg+xml"@,
+    ensures
+        !(spec_text_claim(name, declared) is Nothing),
+{
+    if ends_in_svg(name) {
+        lemma_svg_name(name);
+    }
+}
+
 /// TF-1 to TF-3. The ASCII case of neither text counts.
 pub proof fn lemma_tf4_no_case_counts(name: Seq<char>, declared: Seq<char>)
     ensures
@@ -1766,7 +1831,9 @@ pub proof fn lemma_tf4_claims_in_values()
             &&& claim("report", "text") == TextClaim::Nothing
             &&& claim("report", "textual/plain") == TextClaim::Nothing
             &&& claim("report", "; text/plain") == TextClaim::Nothing
-            &&& claim("report", "image/svg+xml") == TextClaim::Nothing
+            &&& claim("report", "image/svg+xml") == TextClaim::Text
+            &&& claim("report", " Image/SVG+xml ;a=b") == TextClaim::Text
+            &&& claim("report", "image/svg") == TextClaim::Nothing
             &&& claim("report", "application/JSON") == TextClaim::Text
             &&& claim("report", "application/x-ndjson") == TextClaim::Text
             &&& claim("report", "application/xml") == TextClaim::Text
