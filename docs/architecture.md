@@ -16124,7 +16124,7 @@ of a message's time.
 Reason: a clock time is enough while a room is read as it goes, and not
 when somebody looks for when something was said.
 
-### D703. Each of a row's notes has the place of what it is about (accepted; at which line the sending stands superseded by D1400; the choices listed as proposed are proposed)
+### D703. Each of a row's notes has the place of what it is about (accepted; at which line the sending stands superseded by D1400; where the encryption's column stands and its one icon by D1430; the choices listed as proposed are proposed)
 
 The owner saw on 2026-12-23 that the shields of messages under one name
 did not line up with the shield of the first, asked for the shield at
@@ -22713,7 +22713,7 @@ looks like belongs in it. Writing into several themes at once also
 changed themes that the user had not chosen, as soon as a part of them
 was borrowed.
 
-### D1010. One way to tick several things, in every list (accepted; the choices listed as proposed are proposed)
+### D1010. One way to tick several things, in every list (accepted; the margin of a message superseded by D1430; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-26 to act on several messages at once, and
 found that the boxes of the member list did nothing when clicked and
@@ -25702,7 +25702,7 @@ A list of somebody's own words has the names of people and places in it.
   decides itself which word is meant, and its action carries the word,
   so Kyubi draws its marks as decorations instead.
 
-### D1400. A message's readers stand at its end, on its last line (accepted; the choices listed as proposed are proposed)
+### D1400. A message's readers stand at its end, on its last line (accepted; the column kept free on every line superseded by D1431; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-01 for the readers' avatars at the end of a
 message of several lines, at the right edge as before, and said on
@@ -25743,6 +25743,64 @@ This adds to D1010 and D1011.
 
 Reason: the owner's request. A box belongs to the whole message, not to
 its first line.
+
+### D1430. Both sides of a message are as wide, with its box in one and its encryption in the other (accepted)
+
+The owner found on 2027-01-02 that the times looked out of line, since
+nothing stood to the right of most of them while the left side had no
+such space. They proposed equal room on both sides inside the message's
+box, for ticking on one side and for the encryption on the other, and
+one icon for any two about the encryption. This supersedes where D703
+puts the column of the encryption, and the margin outside a message's
+frame that D1010's box stood in.
+
+- **Equal sides.** Inside a row's frame, 25 px on the left and 25 px on
+  the right hold nothing that belongs to the text. What the row shows
+  lies between them. An event's line has the same edges as a message. On
+  cards, 10 px of each side are the card's padding, which the theme or
+  the user can change (D1223); the rest stays, so the box always fits.
+- **The box for ticking** stands in the middle of the left side, in the
+  message's own frame, and still in the middle of its height (D1401).
+  The side is as wide where no box shows, so ticking moves nothing.
+- **The mark of the encryption** stands in the middle of the right side,
+  on the row's first line, beside the time.
+- **One mark for two.** A message with a shield that another account's
+  keys decrypted (D46) has the shield, red or grey, with a small key in
+  the key's own colour at its corner. No other two can meet. The label
+  and the tooltip say both, as before. The shield keeps its exclamation
+  mark and its size, so a warning looks no weaker for the key.
+- **The thickness of icons** (D600) applies to both parts.
+
+Considered and not taken: the key inside the shield, in the place of the
+exclamation mark, which read as "encrypted and well". The mark on the
+other side of the time, with the time at the edge, which left the two
+sides unequal.
+
+Reason: the owner's proposal, which they chose from pictures of four
+layouts on 2027-01-02. The room kept for a mark that is mostly absent
+reads as a margin once the other side has the same.
+
+### D1431. The text of a message has its whole width, and its readers the end of the last line (accepted)
+
+D1400 kept the readers' column free on every line. With D1430 that left
+an empty strip inside the message. This supersedes the third point of
+D1400 and what it did not take.
+
+- **The text runs to the time's right edge** on every line.
+- **The last line leaves room** for the readers and how far the sending
+  is. Where it is too full for them, an empty line follows it, and they
+  stand there. They never lie over the text.
+- **Always**, read or not. So a receipt that comes or goes still moves
+  no message and wraps no line.
+- **What ends a message and is no text**, such as a picture, its
+  reactions or the line of its thread, is as much narrower as the
+  readers are wide, and what stands above it isn't.
+
+The cost: a message whose last line is nearly full is a line higher,
+also while nobody has read it.
+
+Reason: the owner chose it with D1430 on 2027-01-02. A strip on every
+line costs more room than a line on some messages.
 
 ### D1402. Nothing public names the Claude project or account behind it (accepted)
 

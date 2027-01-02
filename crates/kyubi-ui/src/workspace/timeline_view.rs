@@ -77,30 +77,39 @@ use crate::theme::{
     shape::{self, Depth as _},
     spaced, tinted,
 };
-use crate::workspace::message_ticks::{self, MESSAGE_MARGIN};
+use crate::workspace::message_ticks;
 use kyubi_settings::theme::Token;
 use row_notes::{MARK_GAP, Note};
 
 /// How tall a message not drawn yet is taken to be, for the scroll bar.
 pub(super) const ROW_ABOUT: f32 = 44.;
 
-/// How far a row's frame stands from the right edge of its list, and from
-/// the left where no margin is kept for boxes, in design pixels.
+/// How far the frame of a row, a message's or a change's, stands from the
+/// edges of its list, in design pixels.
 pub(super) const FRAME_APART: f32 = 10.;
 
-/// How far what a row shows stands from its frame's left and right edges,
-/// where messages don't lie on cards, in design pixels.
+/// What a row's frame keeps free at its left and right edges where messages
+/// don't lie on cards, in design pixels.
 const FRAME_PAD: f32 = 10.;
 
-/// How far what a row shows stands from its frame's left and right edges, in
-/// design pixels: a message's and a change's alike. On a card it is what the
-/// theme or the user asks for (D1223, bug B1583).
-pub(super) fn frame_pad() -> f32 {
+/// What a row's frame keeps free at its left and right edges, in design
+/// pixels. On a card it is what the theme or the user asks for (D1223, bug
+/// B1583).
+fn frame_pad() -> f32 {
     if shape::message_cards().is_some() {
         shape::card_padding()
     } else {
         FRAME_PAD
     }
+}
+
+/// How wide each side of a row's frame is, in design pixels: the left one,
+/// where a message's box for ticking it stands, and the right one, where the
+/// mark of its encryption does (D1430). What a row shows lies between them,
+/// a message's and a change's alike (B1773). It has room for the box
+/// whatever a card's padding is.
+pub(super) fn row_side() -> f32 {
+    frame_pad() + 15.
 }
 
 /// The space between a message's text and the upper or lower edge of its
@@ -114,17 +123,6 @@ fn row_pad(end: bool) -> f32 {
         ROW_PAD
     } else {
         RUN_PAD
-    }
-}
-
-/// How far the frame of a row of `view` stands from the left of its list, in
-/// design pixels: a message's and a change's alike, so that their texts
-/// start at one place (bug B1773).
-pub(super) fn frame_from(view: &str) -> f32 {
-    if view == "timeline" {
-        MESSAGE_MARGIN
-    } else {
-        FRAME_APART
     }
 }
 
@@ -2137,9 +2135,18 @@ impl Workspace {
         let mut below = below.into_iter();
         let body = below.next().map(|body| match notes.about.as_slice() {
             [] => body,
-            about => row_notes::after_text(body, end, drawn(about)).into_any_element(),
+            about => row_notes::after_text(body, end.clone(), drawn(about)).into_any_element(),
         });
-        let below = body.into_iter().chain(below);
+        let below: Vec<AnyElement> = body.into_iter().chain(below).collect();
+        // The text that ends the message, if one does, and what stands on
+        // its last line besides the readers.
+        let ends = end.filter(|_| below.len() == 1).map(|text| {
+            let state = match &readers {
+                Some(read) if read.len() > 0 => row_notes::sending_width(sending.len()),
+                _ => 0.,
+            };
+            (text, row_notes::about_width(notes.about.len()) + state)
+        });
         let time = short_time(r, run);
         // D264: a message that continues the one above it has its time where
         // the avatar would stand, for as long as it is pointed at or
@@ -2252,9 +2259,7 @@ impl Workspace {
             )
             .relative()
             .w_full()
-            .pl(scaled(frame_from(view)))
-            .pr(scaled(FRAME_APART))
-            .children(tick)
+            .px(scaled(FRAME_APART))
             // The rows of one run stand closer together than two people's.
             .when(first, |d| d.pt(spaced(1.)))
             .when(last, |d| d.pb(spaced(1.)))
@@ -2271,7 +2276,7 @@ impl Workspace {
                     .group(group)
                     .relative()
                     .w_full()
-                    .px(scaled(frame_pad()))
+                    .pl(scaled(row_side()))
                     .pt(spaced(row_pad(first)))
                     .pb(spaced(row_pad(last)))
                     .flex()
@@ -2321,41 +2326,28 @@ impl Workspace {
                                 if readers.is_none() && sending.is_empty() {
                                     return content.children(below);
                                 }
-                                // D185: a column as wide on every row,
-                                // whoever stands in it, level with the last
-                                // line of what the message shows (D1400).
-                                content.child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .items_start()
-                                        .gap(scaled(8.))
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .flex()
-                                                .flex_col()
-                                                .gap(scaled(3.))
-                                                .children(below),
-                                        )
-                                        .child(self.readers_column(
-                                            view,
-                                            (p, key),
-                                            (account, room),
-                                            readers.as_ref(),
-                                            sending,
-                                            line,
-                                        )),
-                                )
+                                // D185, D1431: room as wide on every row,
+                                // whoever stands in it, beside the last line
+                                // of what the message shows.
+                                let column = self.readers_column(
+                                    view,
+                                    (p, key),
+                                    (account, room),
+                                    readers.as_ref(),
+                                    sending,
+                                    line,
+                                );
+                                content.child(row_readers::at_end(below, ends, column))
                             }),
                     )
                     .child(
-                        row_notes::lock_column(lock)
+                        row_notes::lock_side(lock)
                             .mt(over)
                             .debug_selector(|| format!("row-{p}-{key}-lock")),
                     ),
             )
+            // Over the frame, in whose side it stands.
+            .children(tick)
     }
 
     /// The reactions under a message of panel `p`, a `view`. A click sends
@@ -2534,7 +2526,7 @@ impl Workspace {
         // Their right edge is the head's.
         .top(as_.top(r.reply.is_some()))
         .left(scaled(16.))
-        .right(scaled(FRAME_APART + frame_pad() + row_notes::LOCK_APART))
+        .right(scaled(FRAME_APART + row_side()))
         .w_auto()
         .h(scaled(ButtonsAs::HIGH))
         .into_any_element()

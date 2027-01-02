@@ -13096,6 +13096,32 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: on a reply they start where the quote ends.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, `the_lucide_icons_have_one_stroke`, slip
+
+- **Check**: unit test of `kyubi-ui`, on a cloud thread's own machine.
+- **Change under test**: one mark for a shield and a key (D1430), from
+  two new icon files.
+- **What failed**: the new icons kept their thickness whatever
+  `appearance.icons.stroke` said.
+- **Cause**: only files in `icons/lucide/` were given the thickness that
+  was asked for, by their path.
+- **Bug**: none; it had not landed.
+- **Follow-up**: every icon whose lines are as thick as Lucide's gets
+  it, wherever its file lies.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `a_messages_buttons_have_one_place`, wrong check
+
+- **Check**: view test of `kyubi-ui`, in a run of the whole suite on a
+  cloud thread's own machine.
+- **Change under test**: equal sides of a message (D1430).
+- **What failed**: after a click the message had no buttons.
+- **Cause**: the test clicked 60 px from the message's edge, where the
+  sender's avatar now is, which opens the person.
+- **Bug**: none.
+- **Follow-up**: it clicks beside the text.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, `a_frozen_window_leaves_a_report_that_says_where_it_was`, wrong check
 
 - **Check**: a desktop test of `kyubi-e2e`, run for the first time, on a

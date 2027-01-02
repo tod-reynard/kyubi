@@ -476,7 +476,10 @@ The interface's icons ([D210](architecture.md#decision-records)), added
 `kyubi_ui::assets`. `history`, added 2026-12-23, and `sun`, `moon`,
 `contrast` and `pipette`, added 2027-01-01, were not among those
 compared below. Kyubi's own mark, `kamon.svg` beside them, is not
-Lucide's.
+Lucide's. `shield-with-key.svg` beside them, added 2027-01-02, is
+Lucide's `shield-alert` with its corner cut out for `key-of-shield.svg`,
+which is Kyubi's own ([D1430](architecture.md#decision-records)); it
+keeps Lucide's notice.
 
 | Item | Value |
 |---|---|
