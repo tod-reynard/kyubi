@@ -172,7 +172,7 @@ use super::threads::ThreadKeys;
 use super::threads::{
     Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads, next_generic,
 };
-use super::tor_service::{AccountTor, Hop};
+use super::tor_service::{AccountTor, CircuitAsker, Hop};
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
 use super::{BackupDownload, ReceiveFrom, Threading};
@@ -1870,6 +1870,10 @@ impl std::fmt::Debug for RoomNumbers {
     }
 }
 
+/// What asks kyubi's own Tor for the account's circuits, once the actor of a
+/// `tor` account runs.
+type Circuits = Arc<std::sync::OnceLock<CircuitAsker>>;
+
 /// A counter of operations in flight, raised by a [`BusyGuard`].
 #[derive(Clone, Default, Debug)]
 pub struct Busy(Arc<AtomicUsize>);
@@ -1906,6 +1910,7 @@ pub struct ActorHandle {
     halt: Halt,
     table: KeyTable,
     numbers: RoomNumbers,
+    circuits: Circuits,
 }
 
 impl AccountHandle for ActorHandle {
@@ -1923,6 +1928,14 @@ impl AccountHandle for ActorHandle {
                     Some(command) => Command::Quotes(command),
                 }
             }
+            // The homeserver has no part in the answer.
+            Command::TorCircuits { done } => match self.circuits.get() {
+                Some(asker) => {
+                    asker.ask(done);
+                    return Ok(());
+                }
+                None => Command::TorCircuits { done },
+            },
             command => command,
         };
         let stops = matches!(command, Command::Stop { .. });
@@ -2051,6 +2064,7 @@ pub struct Pending {
     halt: Halt,
     table: KeyTable,
     numbers: RoomNumbers,
+    circuits: Circuits,
 }
 
 /// An account's commands: its end of their channel, those taken out of it
@@ -2223,6 +2237,7 @@ pub(super) fn prepare_with(
     let busy = Busy::default();
     let halt = Halt::default();
     let numbers = RoomNumbers::default();
+    let circuits = Circuits::default();
     let handle = ActorHandle {
         acct,
         commands,
@@ -2230,6 +2245,7 @@ pub(super) fn prepare_with(
         halt: halt.clone(),
         table: table.clone(),
         numbers: numbers.clone(),
+        circuits: Arc::clone(&circuits),
     };
     let pending = Pending {
         acct,
@@ -2239,6 +2255,7 @@ pub(super) fn prepare_with(
         halt,
         table,
         numbers,
+        circuits,
     };
     (handle, pending, events_rx)
 }
@@ -2265,7 +2282,11 @@ pub async fn start_prepared(
         halt,
         table,
         numbers,
+        circuits,
     } = pending;
+    if let Some(tor) = &options.tor {
+        let _first = circuits.set(tor.lease().circuit_asker());
+    }
     let halts = Halts {
         own: halt,
         shared: options.halt.clone(),

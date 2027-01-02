@@ -157,6 +157,11 @@ impl Slots {
         self.bridged.store(true, Ordering::Release);
     }
 
+    /// Whether it was said that the client goes through bridges.
+    pub(crate) fn has_bridges(&self) -> bool {
+        self.bridged.load(Ordering::Acquire)
+    }
+
     /// Notes a stream that was just opened for a slot.
     fn opened(&self, slot: u64, stream: &DataStream) {
         let Some(ctrl) = stream.client_stream_ctrl() else {
@@ -186,7 +191,7 @@ impl Slots {
                 seen.push(tunnel);
             }
         }
-        let bridged = self.bridged.load(Ordering::Acquire);
+        let bridged = self.has_bridges();
         seen.iter()
             .flat_map(|tunnel| tunnel.all_paths())
             .map(|path| {

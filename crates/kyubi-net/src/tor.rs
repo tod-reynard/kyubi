@@ -414,11 +414,18 @@ impl TorLease {
     #[must_use]
     pub fn circuits(&self) -> oneshot::Receiver<Vec<Vec<Hop>>> {
         let (done, answer) = oneshot::channel();
-        let _sent = self.tx.send(Msg::Circuits {
-            lease: self.id,
-            done,
-        });
+        self.circuit_asker().ask(done);
         answer
+    }
+
+    /// What asks as [`TorLease::circuits`] does where the lease itself is
+    /// out of reach. It does not keep the slots.
+    #[must_use]
+    pub fn circuit_asker(&self) -> CircuitAsker {
+        CircuitAsker {
+            lease: self.id,
+            tx: self.tx.clone(),
+        }
     }
 
     /// Removes the throwaway slot once the login it served is over
@@ -431,6 +438,31 @@ impl TorLease {
                 slot,
             });
         }
+    }
+}
+
+/// Asks which circuits a lease's account uses, for as long as the lease
+/// lasts.
+#[derive(Clone)]
+pub struct CircuitAsker {
+    lease: u64,
+    tx: mpsc::UnboundedSender<Msg>,
+}
+
+impl std::fmt::Debug for CircuitAsker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CircuitAsker").finish_non_exhaustive()
+    }
+}
+
+impl CircuitAsker {
+    /// Has the helper answer `done` as [`TorLease::circuits`] says. Once
+    /// the lease is gone, `done` is dropped.
+    pub fn ask(&self, done: oneshot::Sender<Vec<Vec<Hop>>>) {
+        let _sent = self.tx.send(Msg::Circuits {
+            lease: self.lease,
+            done,
+        });
     }
 }
 

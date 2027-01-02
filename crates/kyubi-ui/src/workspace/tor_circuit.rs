@@ -86,11 +86,13 @@ struct Kept {
 
 /// The last question about an account.
 struct Question {
-    number: u64,
     run: u64,
     left: Instant,
     /// Whether it has no answer yet.
     out: bool,
+    /// Waits for the answer. Dropped with the question, so that nobody
+    /// waits for one that no longer counts.
+    _answer: Task<()>,
 }
 
 /// The circuits this window knows, by the window's index of the account.
@@ -103,8 +105,6 @@ pub(super) struct Circuits {
     pressed: HashMap<usize, bool>,
     /// What the last frame said of each account.
     said: HashMap<usize, Said>,
-    /// The number of the last question.
-    count: u64,
     /// Looks at the time while a page is on screen.
     look: Option<Task<()>>,
 }
@@ -212,6 +212,10 @@ fn drawn(circuits: Vec<Vec<Hop>>, before: &[Drawn]) -> Vec<Vec<Drawn>> {
 impl Workspace {
     /// The accounts whose page is on screen in this window.
     fn pages_on_screen(&self) -> Vec<usize> {
+        // Another profile may have the window.
+        if !self.shown {
+            return Vec::new();
+        }
         let mut shown: Vec<usize> = self
             .layout
             .panels()
@@ -292,7 +296,7 @@ impl Workspace {
 
     /// Asks again where it is time, and draws anew what now says something
     /// else, such as an answer that has become too old.
-    fn look_at_circuits(&mut self, cx: &mut Context<'_, Self>) {
+    pub(super) fn look_at_circuits(&mut self, cx: &mut Context<'_, Self>) {
         let before = self.account_page.circuits.said.clone();
         self.reconcile_circuits(cx);
         if self.account_page.circuits.said != before {
@@ -311,49 +315,41 @@ impl Workspace {
         // nothing of the account is connected.
         let _gone = model.handle.command(Command::TorCircuits { done });
         let circuits = &mut self.account_page.circuits;
-        circuits.count += 1;
-        let number = circuits.count;
-        let question = Question {
-            number,
-            run,
-            left,
-            out: true,
-        };
-        circuits.asked.insert(index, question);
         let before: Vec<Drawn> = circuits.kept.get(&index).map_or_else(Vec::new, |kept| {
             kept.circuits.iter().flatten().cloned().collect()
         });
-        cx.spawn(async move |this, cx| {
+        let waits = cx.spawn(async move |this, cx| {
             let hops = answer.await.unwrap_or_default();
             let found = cx
                 .background_executor()
                 .spawn(async move { drawn(hops, &before) });
             let circuits = found.await;
             let _closed = this.update(cx, |ws, cx| {
-                ws.circuits_answered(index, number, circuits, cx);
+                ws.circuits_answered(index, circuits, cx);
             });
-        })
-        .detach();
+        });
+        let question = Question {
+            run,
+            left,
+            out: true,
+            _answer: waits,
+        };
+        circuits.asked.insert(index, question);
     }
 
-    /// Takes the answer to question `number` about account `index`, unless a
-    /// later one is out or the page is gone.
+    /// Takes the answer to the last question about account `index`.
     fn circuits_answered(
         &mut self,
         index: usize,
-        number: u64,
         circuits: Vec<Vec<Drawn>>,
         cx: &mut Context<'_, Self>,
     ) {
         let says = self.circuits_said(index, cx);
         let all = &mut self.account_page.circuits;
-        let Some(asked) = all.asked.get_mut(&index).filter(|a| a.number == number) else {
+        let Some(asked) = all.asked.get_mut(&index) else {
             return;
         };
         asked.out = false;
-        if !all.said.contains_key(&index) {
-            return;
-        }
         let kept = Kept {
             run: asked.run,
             left: asked.left,
@@ -372,10 +368,13 @@ impl Workspace {
     }
 
     /// The window came to the front or left it. Addresses that the user had
-    /// shown are hidden then.
+    /// shown are hidden then, and what they had hidden stays so.
     pub(super) fn circuits_window(&mut self, cx: &mut Context<'_, Self>) {
         if !self.rests.is_active() {
-            self.account_page.circuits.pressed.clear();
+            self.account_page
+                .circuits
+                .pressed
+                .retain(|_, shown| !*shown);
         }
         if !self.account_page.circuits.said.is_empty() {
             self.data_revision += 1;

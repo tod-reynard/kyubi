@@ -10,6 +10,7 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_core::account_state::AccountState;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::tor_circuit::STALE_MS;
 use kyubi_matrix::account::actor::Command;
@@ -22,6 +23,7 @@ use super::Workspace;
 use super::account_manager::manager_actions as manager;
 use super::account_page::actions as account;
 use super::account_page_tests::{Sent, keeping, run, shows, status, take};
+use super::reroute::{For, Next};
 use super::stage_tests::Config;
 use super::tor_circuit::CircuitSnap;
 use super::view_tests::{click, workspace_of};
@@ -51,15 +53,17 @@ fn page(cx: &mut TestAppContext) -> (Entity<Workspace>, [Sent; 2], &mut VisualTe
     (workspace, [a_sent, b_sent], cx)
 }
 
-/// Draws a frame, as the page's own look at the time does outside a test.
+/// Draws a frame.
 fn draw(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
     workspace.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
 }
 
+/// Time goes by and the page looks at it, as its timer does outside a test.
 fn later(workspace: &Entity<Workspace>, ms: u64, cx: &mut VisualTestContext) {
     cx.executor().advance_clock(Duration::from_millis(ms));
-    draw(workspace, cx);
+    workspace.update(cx, Workspace::look_at_circuits);
+    cx.run_until_parked();
 }
 
 /// The questions about circuits that were sent, oldest first.
@@ -192,8 +196,10 @@ fn it_is_asked_again_and_an_old_answer_goes(cx: &mut TestAppContext) {
     let again = one(&a);
     answer(again, Vec::new(), cx);
     assert_eq!(says(&workspace, cx), "none_in_use");
-    answer(silent, vec![to_the_web()], cx);
-    assert_eq!(says(&workspace, cx), "none_in_use", "a late answer is none");
+    assert!(
+        silent.send(vec![to_the_web()]).is_err(),
+        "nobody waits for the one that was asked before"
+    );
 }
 
 /// An actor that is gone drops the question: nothing is connected.
@@ -231,6 +237,55 @@ fn only_the_window_in_front_asks(cx: &mut TestAppContext) {
     assert_eq!(says(&workspace, cx), "asking", "what was left is forgotten");
     answer(one(&a), vec![to_the_web()], cx);
     assert!(snap(&workspace, cx).is_some_and(|s| !s.addresses));
+}
+
+/// Another profile in the window ends the looking: nothing is asked any
+/// more, and what was shown is hidden once the user is back.
+#[gpui::test]
+fn another_profile_in_the_window_ends_it(cx: &mut TestAppContext) {
+    let (workspace, [a, _], cx) = page(cx);
+    answer(one(&a), vec![to_the_web()], cx);
+    run(cx, account::ToggleCircuitAddresses);
+    workspace.update_in(cx, Workspace::step_back);
+    later(&workspace, 4_000, cx);
+    assert!(asked(&a).is_empty(), "nobody looks");
+    workspace.update_in(cx, Workspace::come_forward);
+    draw(&workspace, cx);
+    answer(one(&a), vec![to_the_web()], cx);
+    assert!(snap(&workspace, cx).is_some_and(|s| !s.addresses));
+}
+
+/// What the actor before a restart used is never taken for the circuit of
+/// the one after it, whenever its answer comes.
+#[gpui::test]
+fn an_old_actors_circuit_is_not_the_new_ones(cx: &mut TestAppContext) {
+    let (workspace, [a, _], cx) = page(cx);
+    answer(one(&a), vec![to_the_web()], cx);
+    later(&workspace, 3_000, cx);
+    let old = one(&a);
+    let acct = workspace.read_with(cx, |ws, _| ws.accounts[0].acct);
+    let (handle, next_sent) = keeping(acct);
+    workspace.update(cx, |ws, cx| {
+        let next = Next {
+            why: For::Change,
+            handle,
+            policy: NetworkPolicy::Tor,
+            state: AccountState::Starting,
+            enabled: true,
+            held: false,
+            unsaved: false,
+        };
+        ws.take_over(0, next, cx);
+        // Before the next frame, which drops the question.
+        old.send(vec![to_the_web()]).expect("the window waits");
+    });
+    cx.run_until_parked();
+    assert_eq!(says(&workspace, cx), "asking");
+    answer(one(&next_sent), Vec::new(), cx);
+    assert_eq!(says(&workspace, cx), "none_in_use");
+    workspace.update(cx, |ws, _| ws.accounts[0].state = AccountState::Paused);
+    draw(&workspace, cx);
+    assert_eq!(says(&workspace, cx), "not_connected");
 }
 
 /// Over the user's own Tor the page says that it cannot tell, and without
@@ -283,9 +338,15 @@ fn the_setting_says_what_is_drawn(cx: &mut TestAppContext) {
         run(cx, account::ToggleCircuitAddresses);
         let pressed = snap(&workspace, cx).expect("it goes through Tor");
         assert_eq!(pressed.addresses, !addresses, "{value}");
-        // The press is over once the window is left.
+        // Losing the focus hides what was shown, and shows nothing.
         cx.deactivate_window();
         cx.update(|window, _| window.activate_window());
         cx.run_until_parked();
+        let back = snap(&workspace, cx).expect("it goes through Tor");
+        assert!(!back.addresses, "{value}");
+        // The page is left, which ends the press.
+        run(cx, manager::SelectNext);
+        run(cx, manager::SelectPrev);
+        answer(asked(&a).remove(0), vec![to_the_web()], cx);
     }
 }

@@ -33,15 +33,10 @@ impl Bridge {
 
     /// Has the helper answer `done` with the circuits the account's open
     /// connections use (D1350), and nothing else: no request is made. An
-    /// account without kyubi's own Tor gives no answer.
+    /// account without kyubi's own Tor drops it.
     pub(super) fn tell_circuits(&self, done: oneshot::Sender<Vec<Vec<Hop>>>) {
         if let Some(tor) = &self.tor {
-            let answer = tor.lease().circuits();
-            tokio::spawn(async move {
-                if let Ok(circuits) = answer.await {
-                    let _gone = done.send(circuits);
-                }
-            });
+            tor.lease().circuit_asker().ask(done);
         }
     }
 

@@ -22062,7 +22062,9 @@ Browser shows the one of a site.
   the same for months, so its address on a screenshot could tie two of
   them together. `privacy.tor_circuit` changes what is drawn without a
   press, for one account or all: nothing of a relay, its country (the
-  default), or its address and network too.
+  default), or its address and network too. Losing the focus never shows
+  what the user hid. Another profile taking the window counts as leaving
+  the page.
 - **A bridge has no address here**, shown or hidden, and no country. A
   bridge works as long as few know it, and the helper does not even tell
   the window.

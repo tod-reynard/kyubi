@@ -448,3 +448,43 @@ fn percent(frac: f32) -> u8 {
     let p = scaled as u8;
     p
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `configure` with bridges has the first relay of every circuit told
+    /// as the user's bridge from then on, even where arti refuses the lines
+    /// (D1351).
+    #[tokio::test]
+    async fn bridges_are_noted_before_arti_gets_them() {
+        let dir = std::env::temp_dir().join("kyubi-tor-bridges-test");
+        let (out, mut told) = mpsc::unbounded_channel();
+        let map = CredentialMap::new(&[]).expect("an empty map");
+        let mut state = State {
+            base: tor::Base {
+                state_dir: dir.join("state"),
+                cache_dir: dir.join("cache"),
+                network: serde_json::Map::new(),
+            },
+            client: None,
+            map: Arc::new(Mutex::new(map)),
+            slots: tor::Slots::default(),
+            out,
+        };
+        assert!(!state.slots.has_bridges());
+        let message = Incoming::Configure {
+            bridges: vec!["not a bridge line".to_owned()],
+            transports: std::collections::BTreeMap::new(),
+        };
+        state.handle(message).await;
+        assert!(state.slots.has_bridges());
+        assert!(matches!(
+            told.try_recv(),
+            Ok(Outgoing::Error {
+                kind: "configure",
+                ..
+            })
+        ));
+    }
+}
