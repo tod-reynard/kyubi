@@ -856,6 +856,7 @@ impl Workspace {
         let said = format!("Using the theme {}", theme.name);
         if self.save_look(&[(THEME_KEY, Some(id))], said, window, cx) {
             self.tell_theme_troubles(&library, id);
+            self.theme_was_chosen(window, cx);
         }
     }
 

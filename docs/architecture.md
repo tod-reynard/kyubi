@@ -9602,8 +9602,9 @@ room list with the mouse.
 - **A press speaks of its own dock.** A left dock that comes in can make
   the right one yield, by LT-23's order; the right dock's button brings
   that one back.
-- **A dock with no panel** has nothing to draw, and the press is
-  refused.
+- **A dock with no panel** has nothing to draw, and the press is refused
+  (superseded by [D1211](#decision-records), 2027-01-01, where a view
+  belongs in the dock).
 
 The button is lit, and the menu says *Hide*, exactly while the dock is
 drawn. A dock counts as drawn while one of its groups fills the window
@@ -17084,6 +17085,50 @@ dock was without it until it was opened again.
 Reason: the owner's request. The dock is the place these views are
 looked for, and closing a tab in the centre says that it is in the way
 there, not that the view is to be gone.
+
+### D1211. Every profile has the buttons of all docks, and an empty dock gets the view that belongs there (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner found that the button of the right dock, beside
+the window's own buttons, was missing in a second profile. It was drawn
+only for a dock with a panel in it, and a new profile has nothing there.
+
+- **The window bar always has the three docks' buttons**, in the same
+  places in every profile.
+- **A press on an empty dock's button** (**proposed**), its key and its
+  menu's entry open the view that belongs there
+  ([D780](#decision-records)): the inbox in the bottom dock, and the
+  theme editor in the right one. Where that view is open elsewhere, it
+  gets the focus where it is. This supersedes what D491 says of a dock
+  with no panel.
+- **A dock in which no view belongs**, which is the left one once the
+  navigator is moved away, keeps its button. It is faint, as that of a
+  jump that leads nowhere is (D494), and a press says that the dock is
+  empty.
+
+Reason: a button that comes and goes by profile looks broken, and its
+neighbours move to another place under the pointer. One that only
+refuses would be no better (D200).
+
+### D1212. Messages can have a font of their own (accepted as a feature; the choices listed as proposed are proposed)
+
+2027-01-02, asked for by the user: a font for messages apart from the
+interface's, and the same one by default.
+
+- **`appearance.fonts.messages`** is `interface` by default, which means
+  the font of the interface, whichever that is. So whoever changes the
+  interface's font changes both, until they name one for messages. A
+  theme can give it as it gives the other two (D888).
+- **It draws what people write**: the text of messages, captions and
+  notices, and the field they are written in (**proposed**). Code in
+  them keeps the font of code (D1009).
+- **What stands on one line with a name keeps the interface's**: the
+  quote above a reply, the latest reply of a thread, previews in lists
+  (**proposed**). Two fonts on one line don't share a height, and a list
+  is read as part of the interface.
+
+Reason: long text and short labels ask different things of a font. A
+serif or a font for dyslexic readers can suit messages where it would
+make buttons and lists too wide.
 
 ### D790. One kyubi per data directory, by the system's lock on a file (accepted; the choices listed as proposed are proposed)
 

@@ -2413,6 +2413,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("e", theme::Edit, ROWS),
             bare("x", theme::Reset, ROWS),
             all("delete", theme::Reset, ROWS),
+            bare("t", theme::ChooseTheme, ROWS),
             bare("f", theme::Fix, ROWS),
             bare("u", theme::UndoAll, ROWS),
             bare("p", theme::PointAt, ROWS),

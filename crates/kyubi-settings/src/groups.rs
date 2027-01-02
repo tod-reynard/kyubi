@@ -505,10 +505,19 @@ pub struct AppearanceFrom {
 pub struct FontName(String);
 
 impl FontName {
+    /// What `appearance.fonts.messages` says for the font of the interface.
+    pub const INTERFACE: &str = "interface";
+
     /// The name.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// Whether it means the font of the interface.
+    #[must_use]
+    pub fn is_interface(&self) -> bool {
+        self.0.eq_ignore_ascii_case(Self::INTERFACE)
     }
 }
 
@@ -562,6 +571,12 @@ pub struct AppearanceFonts {
     #[setting(max_scope = "profile", keywords = ["theme", "font", "typeface", "text", "dyslexia"])]
     pub interface: FontName,
 
+    /// # Messages font
+    /// The font of messages and of the field you write them in. `interface`
+    /// is the interface font, whichever that is.
+    #[setting(max_scope = "profile", keywords = ["theme", "font", "typeface", "text", "timeline", "chat", "reading", "dyslexia"])]
+    pub messages: FontName,
+
     /// # Code font
     /// The font of code, text files, Matrix IDs, addresses and keys. One
     /// whose characters all have the same width lines up best, and one that
@@ -582,6 +597,7 @@ impl Default for AppearanceFonts {
     fn default() -> Self {
         Self {
             interface: FontName("Source Sans 3".to_owned()),
+            messages: FontName(FontName::INTERFACE.to_owned()),
             code: FontName("Source Code Pro".to_owned()),
             files: BTreeMap::new(),
         }

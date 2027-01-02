@@ -11735,6 +11735,22 @@ Backfilled on 2026-12-19 (issue 2).
   room waits for.
 - **Model**: Claude Opus 5.6 in T3 Code.
 
+### 2027-01-01, `the_bars_field_covers_nothing_in_a_narrow_window`, bug
+
+- **Check**: `kyubi-ui`'s `workspace::zoom_tests`, a view test, in a
+  cloud thread's container.
+- **Change under test**: the window bar has every dock's button in every
+  profile (D1211).
+- **What failed**: at 800 pixels the field ends where the privacy button
+  has begun.
+- **Cause**: what stays free beside the field was a fixed 240 pixels,
+  less than the right end takes with all five buttons and the window's
+  own. Before the change that needed a panel in every dock, which the
+  test did not have.
+- **Bug**: B1573.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, opening an inbox entry whose message has no line, bug
 
 - **Check**: the view test
