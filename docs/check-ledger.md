@@ -11705,6 +11705,21 @@ Backfilled on 2026-12-19 (issue 2).
   took 10 minutes when started again, so nothing is known to be wrong.
 - **Model**: Claude Opus 5.6 in T3 Code.
 
+### 2027-01-02, a test of the wheel presses a section that lies below the window's edge, slip
+
+- **Check**: `a_notch_scrolls_the_settings_as_far_as_a_room`, in
+  `cargo nextest run -p kyubi-ui` on a merge of two features.
+- **Change under test**: D1192's headings in the list of sections,
+  merged with the test of D1310, which pressed "Mouse" there.
+- **What failed**: no entry of that name was drawn: the section's name
+  is `controls.mouse` now, and with the headings above it the entry lies
+  below the edge of a test's window.
+- **Cause**: each side was right by itself. The first repair changed the
+  name alone.
+- **Bug**: none.
+- **Follow-up**: the test presses a section near the top.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-01, a desktop test holds the old label of a room, slip
 
 - **Check**: `gui-linux` of `ci-e2e.yml` and `gui-windows` of
@@ -11731,8 +11746,7 @@ Backfilled on 2026-12-19 (issue 2).
   after 161 seconds, as the last of 59 tests.
 - **Cause**: not found. It passed on the next master, run 53161821215.
 - **Bug**: none known.
-- **Follow-up**: none yet. If it comes back, look at what the second
-  room waits for.
+- **Follow-up**: it came back once; see the entry of 2027-01-02.
 - **Model**: Claude Opus 5.6 in T3 Code.
 
 ### 2027-01-01, a test goes by the order in which people were numbered, wrong check
@@ -11792,6 +11806,83 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the entries are offered where they find something
   (`map_offers`), by the rule the actions themselves go by.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, `the_bars_field_covers_nothing_in_a_narrow_window`, bug
+
+- **Check**: `kyubi-ui`'s `workspace::zoom_tests`, a view test, in a
+  cloud thread's container.
+- **Change under test**: the window bar has every dock's button in every
+  profile (D1211).
+- **What failed**: at 800 pixels the field ends where the privacy button
+  has begun.
+- **Cause**: what stays free beside the field was a fixed 240 pixels,
+  less than the right end takes with all five buttons and the window's
+  own. Before the change that needed a panel in every dock, which the
+  test did not have.
+- **Bug**: B1573.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_theme_with_gaps_is_arranged_too`, wrong check
+
+- **Check**: `kyubi-ui`'s `workspace::walk_tests`, in a cloud thread's
+  container.
+- **Change under test**: the themes stand in a list that opens from one
+  line, merged with a test that landed the same night.
+- **What failed**: the theme had no gaps.
+- **Cause**: the test pressed the place where the theme's button was,
+  which is the list's head now.
+- **Bug**: none.
+- **Follow-up**: the test chooses the theme by its action.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on the theme file's tests, slip
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread's container.
+- **Change under test**: a theme's former names are read, and what is
+  saved passes the schema (B1570).
+- **What failed**: `ok_expect` and `zero_repeat_side_effects` in
+  `kyubi-settings`' tests.
+- **Cause**: clippy had run without `CARGO_BUILD_WARNINGS=deny` before,
+  where warnings end with success.
+- **Bug**: none.
+- **Follow-up**: both are written otherwise.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, clippy on a new test of the Tor helper
+
+- **Check**: `cargo clippy` in `tor/`, warnings denied, on a cloud
+  thread's machine.
+- **Change under test**: the helper tells which circuits an account's
+  connections use (D1351).
+- **What failed**: `clippy::assert_is_empty` on a test's
+  `assert!(circuits.is_empty())`.
+- **Cause**: the lint was not known to the author.
+- **Bug**: none.
+- **Follow-up**: the test compares with an empty list.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-01, the first runs of an account's Tor circuit in the window
+
+- **Check**: `kyubi-ui`'s new view tests, `kyubi-settings`'
+  `the_generated_schemas_are_pinned` and clippy, on a cloud thread's
+  machine.
+- **Change under test**: the Tor circuit on an account's page and
+  `privacy.tor_circuit` (D1350).
+- **What failed**: the view test of the setting, first because its
+  account was not in the settings, then because a value that cannot be
+  read, `7`, showed the relays' countries. The schema test, with
+  `-p kyubi-settings` alone, on the order of every key. And clippy's
+  `map_unwrap_or`.
+- **Cause**: the setting was declared without `safe = "variants"`, so
+  deriving `SafeOrder` alone had no effect and no safest value stood in.
+  Keys keep their order only where `kyubi-ui` is built too.
+- **Bug**: none landed.
+- **Follow-up**: the setting has its order, and the view test holds the
+  value that cannot be read. The snapshots are made with both crates
+  named.
+- **Model**: Claude Opus 5.6.
 
 ### 2027-01-01, `the_settings_editor_follows_the_zoom` holds that a zoom key writes to the profile, wrong check
 
@@ -11892,7 +11983,7 @@ Backfilled on 2026-12-19 (issue 2).
   [gpui.md](implementation/gpui.md#testing) says so.
 - **Model**: several.
 
-### 2027-01-01, the shortcut of app-install has no name, real bug
+### 2027-01-01, the shortcut of app-install has no name, bug
 
 - **Check**: a run of `menu_entry` of `scripts/app-install.py` on
   `on-ci.yml`, Windows, run 53207155157, and a look at the shortcut's
@@ -12070,6 +12161,80 @@ Backfilled on 2026-12-19 (issue 2).
   was proved again.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, the revised clean-up spec without Verus, slip
+
+- **Check**: clippy on `kyubi-core` (`cargo clippy --all-targets`), on
+  the cloud machine.
+- **Change under test**: the second frozen spec of component 209, before
+  its commit.
+- **What failed**: `RangeModel` was not found in `cleanup.rs`.
+- **Cause**: it was imported for Verus alone (`verus_only`), but a
+  `ghost struct` and the types of its fields stay in a build without
+  Verus. Verus itself had taken the file.
+- **Bug**: none.
+- **Follow-up**: the import is unconditional, in the same commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on the picture of a Tor circuit, merge
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread, after a merge of `origin/master`.
+- **Change under test**: the picture of an account's Tor circuit
+  (D1350).
+- **What failed**: `clippy::disallowed_methods` on `.border_1()` for the
+  dot of a relay.
+- **Cause**: master had taken that method away (D1133) while the picture
+  was made.
+- **Bug**: none.
+- **Follow-up**: the dot's line is a `MARK`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_space_invitation_shares_the_history_of_its_rooms` timed out again, bug
+
+- **Check**: `e2e` of `ci-e2e.yml`, run 53214086035, on master, as in
+  run 53005966453. Seven other runs since 2026-12-31 passed, the newest
+  master's (53221689634) among them.
+- **Change under test**: none that touches the sharing of history.
+- **What failed**: "timed out waiting for the second room to be read",
+  after 162 seconds.
+- **Cause**: not proved, since CI keeps no log of the accounts. More
+  than 200 repeats in a cloud thread passed, with delays of the network
+  and inside the task, under load and beside the rest of the tier. What
+  gives exactly this failure is one broken connection while the file
+  with the second room's keys is fetched, which was not tried again.
+- **Bug**: B1498.
+- **Follow-up**: the file is fetched again, and the test passes with
+  that connection cut. A step of `e2ee.rs` that times out now says how
+  many rows the open rooms show, how many are locked, and where their
+  offers stand. If it comes back, that tells a failed fetch from a
+  message that never came to the timeline.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_space_invitation_shares_the_history_of_its_rooms` waits for a message that was sent, wrong check
+
+- **Check**: the same test in a cloud thread, through a proxy that holds
+  each piece back for up to half a second: 10 of 16 rounds.
+- **Change under test**: none.
+- **What failed**: "timed out waiting for the message to be sent".
+- **Cause**: the helper waited for `SendState::Sent`. Where a sync
+  brings the message before the send is answered, its row goes from
+  `Sending` to `Remote` and never is `Sent`.
+- **Bug**: none.
+- **Follow-up**: the four places that wait for a sent message in
+  `e2ee.rs` and `e2ee_mock.rs` take either. 12 of 12 rounds passed.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on a helper of the sync tests, slip
+
+- **Check**: `just check` in a cloud thread.
+- **Change under test**: direct chats drawn as their person (D1380).
+- **What failed**: `map_unwrap_or` in
+  `crates/kyubi-matrix/tests/latest_names.rs`.
+- **Cause**: the helper was written after clippy had last run.
+- **Bug**: none.
+- **Follow-up**: mended as clippy says.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, the first rule for a room's number was one short in a random world, slip
 
 - **Check**: `every_number_agrees_with_the_inbox`, a new property test
@@ -12145,3 +12310,39 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; neither reached `master`.
 - **Follow-up**: both mended.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, packages tried with a newer commit's trials, wrong check
+
+- **Check**: `try-linux` and `try-windows` of `packages.yml`,
+  end-to-end, run 53227970913, jobs 164837521541 and 164837521528, on
+  master.
+- **Change under test**: the packages of 699e62d4e, the landing before
+  the entry in the icon's menu (D1341).
+- **What failed**: "the icon's menu cannot choose a profile" on all
+  seven Linux systems, and "the menu of the icon does not lead to the
+  list of profiles" on Windows.
+- **Cause**: the packages came from 699e62d4e, and the trials from the
+  newest master, d2e71901a, which had landed while the programs were
+  built. Its trials look for the entry, which those packages do not have
+  yet. A run that follows another workflow checks out the newest commit
+  where no other is named.
+- **Bug**: none in kyubi.
+- **Follow-up**: both jobs check out the commit that the packages were
+  made of, as the job that makes them does.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, tests that compiled on Linux alone, test defect
+
+- **Check**: every Windows job that compiles tests in `ci-windows.yml`,
+  run 53229419047, which runs after a landing.
+- **Change under test**: the move to matrix-sdk 0.21 and what landed
+  with it.
+- **What failed**: `row.get(0)` in `kyubi-matrix`'s
+  `tests/databases.rs`, "type annotations needed" (E0283).
+- **Cause**: the row's type was left to be found from a `Vec<u8>` that
+  it is collected into. On Windows `encode_unicode` is among the
+  dependencies, which gives that vector two more types to be collected
+  from.
+- **Bug**: none; no code of the app.
+- **Follow-up**: the type is named.
+- **Model**: not known for the test.

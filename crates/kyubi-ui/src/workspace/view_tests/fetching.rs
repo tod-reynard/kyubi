@@ -208,7 +208,7 @@ impl<'a> Shown<'a> {
         let acct = acct.to_string();
         self.cx.update(|_, cx| {
             let settings = &cx.global::<SettingsGlobal>().0;
-            let values = settings.account_values(&acct, &["search.history".to_owned()]);
+            let values = settings.account_values(&acct, &["messages.search.history".to_owned()]);
             values.into_iter().next().flatten()
         })
     }
@@ -371,7 +371,7 @@ fn a_cancel_keeps_what_arrives_only(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_cancel_is_said_where_the_setting_is_held(cx: &mut TestAppContext) {
     let mut w = Shown::with(cx, |settings| {
-        let held = settings.set_command_line("search.history", "everything".into());
+        let held = settings.set_command_line("messages.search.history", "everything".into());
         held.expect("the command line may set it");
     });
     let rooms = [1, 2].map(|room| (room, RoomHistory::Since(MARCH)));

@@ -4997,8 +4997,9 @@ impl fmt::Debug for crate::notify::Posted {
     }
 }
 
-// The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-24):
-// interned accounts, rooms and spaces, power levels and flags.
+// The navigator's lists, space edits and how a room is drawn (RL-7, RL-8,
+// RL-10 to RL-26): interned accounts, rooms, spaces and pictures, power
+// levels and flags.
 impl fmt::Debug for crate::room_list::Tab {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -5036,6 +5037,15 @@ impl fmt::Debug for crate::room_list::RoomFacts {
             .field("left", &self.left)
             .field("is_space", &self.is_space)
             .field("direct", &self.direct)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::room_list::RoomFace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomFace")
+            .field("person", &self.person)
+            .field("picture", &self.picture)
             .finish()
     }
 }
@@ -12301,6 +12311,58 @@ impl fmt::Debug for crate::topic::TopicShown {
     }
 }
 
+// The picture of a Tor circuit (TR-1 to TR-10): kinds, places and counts, never
+// a relay, its address or its country (D1350).
+debug_variants!(crate::tor_circuit::Hop {
+    Relay,
+    Bridge,
+    Onion
+});
+debug_variants!(crate::tor_circuit::Said {
+    Nothing,
+    Unseen,
+    NotConnected,
+    Asking,
+    NoneInUse,
+    Circuits
+});
+
+impl fmt::Debug for crate::tor_circuit::StopKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Computer => f.write_str("Computer"),
+            Self::Entry => f.write_str("Entry"),
+            Self::Bridge => f.write_str("Bridge"),
+            Self::Middle => f.write_str("Middle"),
+            Self::Meeting => f.write_str("Meeting"),
+            Self::Exit => f.write_str("Exit"),
+            Self::OnionRelays => f.write_str("OnionRelays"),
+            Self::Homeserver { onion } => {
+                f.debug_struct("Homeserver").field("onion", onion).finish()
+            }
+        }
+    }
+}
+
+impl fmt::Debug for crate::tor_circuit::Stop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stop")
+            .field("kind", &self.kind)
+            .field("hop", &self.hop)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::tor_circuit::Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Answer")
+            .field("run", &self.run)
+            .field("circuits", &self.circuits)
+            .field("age_ms", &self.age_ms)
+            .finish()
+    }
+}
+
 // The quick reactions (QR-1 to QR-10): the shell's own numbers, places and
 // counts, never an emoji.
 debug_variants!(crate::quick_reactions::Counting {
@@ -12679,6 +12741,88 @@ impl fmt::Debug for crate::sweep::DeleteStep {
             Self::Ask => f.write_str("Ask"),
             Self::Do(permit) => f.debug_tuple("Do").field(permit).finish(),
         }
+    }
+}
+
+// Cleaning up (CU-1 to CU-13): the shell's own numbers, times and flags. A
+// reading prints how much it holds, and not who came.
+impl fmt::Debug for crate::cleanup::Came {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Done => f.write_str("Done"),
+            Self::Refused(why) => f.debug_tuple("Refused").field(why).finish(),
+            Self::Not => f.write_str("Not"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::cleanup::Acted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Acted")
+            .field("room", &self.room)
+            .field("user", &self.user)
+            .field("came", &self.came)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::cleanup::Wrote {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Wrote")
+            .field("room", &self.room)
+            .field("user", &self.user)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::cleanup::Change {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Change")
+            .field("user", &self.user)
+            .field("at_ms", &self.at_ms)
+            .field("in_now", &self.in_now)
+            .field("before", &self.before)
+            .field("replaces", &self.replaces)
+            .field("own", &self.own)
+            .field("power", &self.power)
+            .field("named", &self.named)
+            .finish()
+    }
+}
+
+debug_variants!(crate::cleanup::Before {
+    Absent,
+    Unreadable,
+    In,
+    NotIn
+});
+
+impl fmt::Debug for crate::cleanup::Seen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Seen")
+            .field("user", &self.user)
+            .field("at_ms", &self.at_ms)
+            .field("in_now", &self.in_now)
+            .field("was_in", &self.was_in)
+            .field("kept_out", &self.kept_out)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::cleanup::Newcomers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Newcomers")
+            .field("entered", &self.entered)
+            .field("unclear", &self.unclear)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::cleanup::Arrivals {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Arrivals")
+            .field("over", &self.over())
+            .finish_non_exhaustive()
     }
 }
 

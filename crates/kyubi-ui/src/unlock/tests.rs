@@ -497,7 +497,7 @@ fn every_form_opens_with_all_of_it_in_sight(cx: &mut TestAppContext) {
         let config = crate::workspace::stage_tests::Config::new(&[]);
         config.write(
             "settings.jsonc",
-            &format!("{{\"appearance.zoom\": {zoom}}}"),
+            &format!("{{\"appearance.size.zoom\": {zoom}}}"),
         );
         let settings = config.load();
         cx.update(|cx| cx.set_global(crate::settings::SettingsGlobal(settings)));

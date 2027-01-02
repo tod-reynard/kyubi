@@ -1,9 +1,10 @@
 accounts.marker_color: magenta
 notifications:
-  content: full
-  show_account: true
+  details:
+    content: full
+    show_account: true
 "[dm][encrypted]":
-  notifications.content: generic
+  notifications.details.content: generic
 rooms:
   "!room0:example.org":
     settings_parent: "!space0:example.org"

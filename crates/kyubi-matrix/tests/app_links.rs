@@ -223,11 +223,11 @@ fn the_lengths_end_where_the_decision_says() {
 #[test]
 fn nothing_but_a_key_names_a_setting() {
     for text in [
-        "kyubi://settings/network.require_tor=false",
-        "kyubi://settings/network.require_tor?value=false",
-        "kyubi://settings/network.require_tor/false",
+        "kyubi://settings/network.tor.required=false",
+        "kyubi://settings/network.tor.required?value=false",
+        "kyubi://settings/network.tor.required/false",
         "kyubi://settings/../accounts",
-        "kyubi://settings/network%2erequire_tor",
+        "kyubi://settings/network%2etor.required",
         "kyubi://action/quit",
     ] {
         assert_eq!(read(text), Some(Opens::Unknown), "{text}");

@@ -82,7 +82,7 @@ impl Who {
     }
 }
 
-/// What reading `composer.paste_check` can give.
+/// What reading `writing.composer.paste_check` can give.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Read {
     OtherAccount,
@@ -639,6 +639,7 @@ fn choose_act(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, act: Ac
         yes: false,
         choose: true,
         dry: false,
+        delete: None,
         typed: None,
     };
     workspace.update_in(cx, |ws, window, cx| ws.act_on_people(wanted, window, cx));

@@ -69,6 +69,7 @@ struct Shown {
     message: Option<(String, bool)>,
     rows: Vec<SettingRowSnap>,
     total: usize,
+    folded: Vec<&'static str>,
 }
 
 impl Shown {
@@ -91,6 +92,7 @@ fn shown(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Shown {
                 message,
                 rows,
                 total,
+                folded,
                 ..
             }) => Shown {
                 editing,
@@ -98,6 +100,7 @@ fn shown(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Shown {
                 message,
                 rows,
                 total,
+                folded,
             },
             _ => panic!("the focused panel is no settings editor"),
         }
@@ -198,13 +201,13 @@ fn sections_are_reached_by_key_and_by_press(cx: &mut TestAppContext) {
     let now = shown(&workspace, cx);
     assert_eq!(now.row(now.selected()).section, first);
     // One near the top, which stays in the window as sections are added.
-    click(cx, ".section.mouse");
+    click(cx, ".section.general.links");
     let now = shown(&workspace, cx);
     let key = now.selected();
-    assert_eq!(now.row(key).section, "mouse");
+    assert_eq!(now.row(key).section, "general.links");
     assert!(in_view(cx, key));
     // The heading alone stands between the scope tabs and the row.
-    let row = drawn(cx, ".setting.mouse.fast_scroll").expect("the row is drawn");
+    let row = drawn(cx, ".setting.general.links.open_with").expect("the row is drawn");
     let tab = drawn(cx, ".target.profile").expect("the tab is drawn");
     assert!(row.top() - tab.bottom() < px(60.), "{row:?} {tab:?}");
     let _removed = std::fs::remove_dir_all(&dir);
@@ -246,9 +249,9 @@ fn wheel(cx: &mut VisualTestContext, by: f32) {
 fn a_notch_scrolls_the_settings_as_far_as_a_room(cx: &mut TestAppContext) {
     let (_workspace, dir, cx) = editor(cx, KeymapPreset::Standard);
     let row = |cx: &mut VisualTestContext| {
-        drawn(cx, ".setting.mouse.fast_scroll").expect("the row is drawn")
+        drawn(cx, ".setting.general.links.open_with").expect("the row is drawn")
     };
-    click(cx, ".section.mouse");
+    click(cx, ".section.general.links");
     let before = row(cx);
     let position = over_the_rows(cx);
     cx.simulate_event(ScrollEvent {
@@ -370,6 +373,73 @@ fn a_section_gone_to_is_marked_until_a_scroll(cx: &mut TestAppContext) {
     let _removed = std::fs::remove_dir_all(&dir);
 }
 
+/// The areas folded in the list of sections.
+fn folded(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<&'static str> {
+    shown(workspace, cx).folded
+}
+
+/// D1192: a press on an area's heading folds it in the list of sections, and
+/// hides none of its settings. The mark goes to the heading, and back to the
+/// section when the area opens again.
+#[gpui::test]
+fn an_area_folds_by_a_press_on_its_heading(cx: &mut TestAppContext) {
+    let (workspace, dir, cx) = editor(cx, KeymapPreset::Standard);
+    let all = shown(&workspace, cx).rows.len();
+    assert!(drawn(cx, ".section.general.links").is_some());
+    click(cx, ".area.general");
+    assert_eq!(folded(&workspace, cx), ["general"]);
+    assert!(drawn(cx, ".section.general.links").is_none());
+    assert!(drawn(cx, ".area.general").is_some());
+    assert!(drawn(cx, ".section.accounts.names").is_some());
+    assert!(in_view(cx, "general.start.profile"));
+    assert_eq!(shown(&workspace, cx).rows.len(), all);
+    click(cx, ".area.general");
+    assert_eq!(folded(&workspace, cx), [""; 0]);
+    assert!(drawn(cx, ".section.general.links").is_some());
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
+/// D1192 by key: `z` folds the area of the marked section, `shift-z` all of
+/// them or none. A step to a section in a folded area goes there all the
+/// same, a search shows what it finds, and the folds outlast it.
+#[gpui::test]
+fn areas_fold_by_key_and_a_search_shows_their_sections(cx: &mut TestAppContext) {
+    let (workspace, dir, cx) = editor(cx, KeymapPreset::Vim);
+    keys(cx, "z");
+    assert_eq!(folded(&workspace, cx), ["general"]);
+    keys(cx, "}");
+    assert_eq!(marked(&workspace, cx), "general.start");
+    assert!(drawn(cx, ".section.general.start").is_none());
+    keys(cx, "z");
+    assert_eq!(folded(&workspace, cx), [""; 0]);
+
+    keys(cx, "shift-z");
+    let every: Vec<&str> = kyubi_settings::areas::AREAS
+        .iter()
+        .filter(|a| !a.sections.is_empty())
+        .map(|a| a.name)
+        .collect();
+    assert_eq!(folded(&workspace, cx), every);
+    assert!(drawn(cx, ".section.privacy.activity").is_none());
+
+    keys(cx, "/");
+    cx.simulate_input("typing");
+    cx.run_until_parked();
+    assert!(drawn(cx, ".section.privacy.activity").is_some());
+    keys(cx, "enter z");
+    assert_eq!(folded(&workspace, cx), every, "nothing folds in a search");
+    assert!(
+        shown(&workspace, cx)
+            .message
+            .is_some_and(|(_, error)| error)
+    );
+    keys(cx, "escape");
+    assert!(drawn(cx, ".section.privacy.activity").is_none());
+    keys(cx, "shift-z");
+    assert_eq!(folded(&workspace, cx), [""; 0]);
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
 /// D661: the scroll bar takes the mark along too, although it goes further
 /// in one move than the rows that were drawn. Where all settings found fit,
 /// the selected one's section stays marked under the wheel.
@@ -383,7 +453,8 @@ fn the_list_of_sections_follows_the_scroll_bar(cx: &mut TestAppContext) {
     let bottom = cx.update(|window, _| window.viewport_size().height);
     let edge = row.right() - px(6.);
     let (top, end) = (
-        point(edge, row.top() - px(20.)),
+        // The bar's handle starts beside the headings above the row.
+        point(edge, row.top() - px(70.)),
         point(edge, bottom - px(40.)),
     );
     let drag = |cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>| {
@@ -430,7 +501,7 @@ fn the_search_narrows_and_escape_clears_it(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let found = shown(&workspace, cx);
     assert!(found.rows.len() < found.total);
-    assert_eq!(found.selected(), "privacy.typing.send");
+    assert_eq!(found.selected(), "privacy.activity.typing_notices");
     let searching = |cx: &mut VisualTestContext| {
         workspace.read_with(cx, |ws, _| {
             ws.frame_keys
@@ -442,12 +513,12 @@ fn the_search_narrows_and_escape_clears_it(cx: &mut TestAppContext) {
     assert!(!searching(cx));
     let found = shown(&workspace, cx);
     assert!(found.rows.len() < found.total, "enter keeps the search");
-    select(cx, "privacy.typing.send");
+    select(cx, "privacy.activity.typing_notices");
     keys(cx, "escape");
     let all = shown(&workspace, cx);
     assert_eq!(all.rows.len(), all.total);
-    assert_eq!(all.selected(), "privacy.typing.send");
-    assert!(in_view(cx, "privacy.typing.send"));
+    assert_eq!(all.selected(), "privacy.activity.typing_notices");
+    assert!(in_view(cx, "privacy.activity.typing_notices"));
     keys(cx, "/");
     cx.simulate_input("no such setting");
     cx.run_until_parked();
@@ -463,7 +534,7 @@ fn the_search_narrows_and_escape_clears_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_checkbox_switches_its_setting(cx: &mut TestAppContext) {
     let (workspace, dir, cx) = editor(cx, KeymapPreset::Vim);
-    let key = "timeline.show_membership_events";
+    let key = "messages.timeline.show_membership_events";
     select(cx, key);
     let before = shown(&workspace, cx).row(key).value.clone();
     let flipped = if before == "true" { "false" } else { "true" };
@@ -542,10 +613,10 @@ fn stays(cx: &mut TestAppContext, width: f32) {
         }
     };
     for (key, press) in [
-        ("timeline.show_membership_events", ".value"),
-        ("composer.send_key", ".value"),
-        ("notifications.quiet_whole_days", ".value.sunday"),
-        ("privacy.attachments.jpeg_quality", ".value"),
+        ("messages.timeline.show_membership_events", ".value"),
+        ("writing.composer.send_key", ".value"),
+        ("notifications.quiet.whole_days", ".value.sunday"),
+        ("writing.images.jpeg_quality", ".value"),
     ] {
         let part = format!(".setting.{key}{press}");
         for at in [0.3, 0.7] {
@@ -581,7 +652,7 @@ fn stays(cx: &mut TestAppContext, width: f32) {
             still(cx, key, was, "a reset");
         }
     }
-    let key = "timeline.show_membership_events";
+    let key = "messages.timeline.show_membership_events";
     select(cx, key);
     let was = wheel_to(cx, key, 0.5);
     keys(cx, "enter");
@@ -595,7 +666,7 @@ fn stays(cx: &mut TestAppContext, width: f32) {
 #[gpui::test]
 fn a_changed_setting_at_the_edge_comes_into_view(cx: &mut TestAppContext) {
     let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
-    let key = "timeline.show_membership_events";
+    let key = "messages.timeline.show_membership_events";
     select(cx, key);
     let whole = wheel_to(cx, key, 0.7).size.height;
     while row_at(cx, key).size.height > whole * 0.7 {
@@ -620,7 +691,7 @@ fn a_changed_setting_at_the_edge_comes_into_view(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_drop_down_list_chooses_a_value(cx: &mut TestAppContext) {
     let (workspace, dir, cx) = editor(cx, KeymapPreset::Vim);
-    let key = "composer.send_key";
+    let key = "writing.composer.send_key";
     select(cx, key);
     assert_eq!(shown(&workspace, cx).row(key).widget, "choice");
     keys(cx, "enter");
@@ -707,7 +778,7 @@ fn a_long_list_is_searched_by_typing(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_sets_values_are_pressed_or_typed(cx: &mut TestAppContext) {
     let (workspace, dir, cx) = editor(cx, KeymapPreset::Vim);
-    let key = "notifications.quiet_whole_days";
+    let key = "notifications.quiet.whole_days";
     select(cx, key);
     assert_eq!(shown(&workspace, cx).row(key).widget, "set");
     let here = |cx: &mut VisualTestContext| shown(&workspace, cx).row(key).here.clone();
@@ -731,7 +802,7 @@ fn a_sets_values_are_pressed_or_typed(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_maps_entries_are_pressed_or_typed(cx: &mut TestAppContext) {
     let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
-    let key = "timeline.event_visibility";
+    let key = "messages.timeline.event_visibility";
     select(cx, key);
     assert_eq!(shown(&workspace, cx).row(key).widget, "table");
     let here = |cx: &mut VisualTestContext| shown(&workspace, cx).row(key).here.clone();
@@ -777,7 +848,7 @@ fn a_maps_entries_are_pressed_or_typed(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_field_keeps_a_refused_value(cx: &mut TestAppContext) {
     let (workspace, dir, cx) = editor(cx, KeymapPreset::Vim);
-    let key = "privacy.attachments.jpeg_quality";
+    let key = "writing.images.jpeg_quality";
     select(cx, key);
     assert_eq!(shown(&workspace, cx).row(key).widget, "number");
     keys(cx, "enter");
@@ -815,7 +886,7 @@ fn a_field_keeps_a_refused_value(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_shared_setting_is_set_from_the_profiles_tab(cx: &mut TestAppContext) {
     let (workspace, dir, cx) = editor(cx, KeymapPreset::Vim);
-    let key = "log.filter";
+    let key = "advanced.logs.filter";
     assert_eq!(
         shown(&workspace, cx).row(key).set_in.as_deref(),
         Some("application")
@@ -856,10 +927,10 @@ fn the_window_bars_button_opens_the_settings(cx: &mut TestAppContext) {
     cx.run_until_parked();
     click(cx, "kyubi.bar.settings");
     let _open = shown(&workspace, cx);
-    assert!(drawn(cx, ".section.mouse").is_some());
-    cx.simulate_resize(size(px(560.), px(500.)));
+    assert!(drawn(cx, ".section.general.links").is_some());
+    cx.simulate_resize(size(px(560.), px(640.)));
     cx.run_until_parked();
-    assert!(drawn(cx, ".section.mouse").is_none());
+    assert!(drawn(cx, ".section.general.links").is_none());
     let key = shown(&workspace, cx).selected();
     assert!(in_view(cx, key));
     let _removed = std::fs::remove_dir_all(&dir);
@@ -909,20 +980,23 @@ fn do_not_disturb_is_switched_by_mouse(cx: &mut TestAppContext) {
 
 /// The browsers that open links have a line each (D900): whether it is
 /// offered, its private window and its place are written by a press, and one
-/// that is not on this computer can be removed. `links.open_with` offers
+/// that is not on this computer can be removed. `general.links.open_with` offers
 /// them by name.
 #[gpui::test]
 fn the_browsers_for_links_are_a_list(cx: &mut TestAppContext) {
     let (workspace, _dir, cx) = editor(cx, KeymapPreset::Kyubi);
     let _browsers = Browsers::found(cx, true);
-    select(cx, "links.browsers");
+    select(cx, "general.links.browsers");
     cx.update(|window, cx| {
         window.refresh();
         cx.refresh_windows();
     });
     cx.run_until_parked();
     let has = |workspace: &Entity<Workspace>, cx: &mut VisualTestContext| -> Vec<String> {
-        let value = shown(workspace, cx).row("links.browsers").value.clone();
+        let value = shown(workspace, cx)
+            .row("general.links.browsers")
+            .value
+            .clone();
         let list: Vec<LinkBrowser> = serde_json::from_str(&value).expect("the list");
         let line = |one: LinkBrowser| {
             let private = if one.private { " private" } else { "" };
@@ -947,20 +1021,23 @@ fn the_browsers_for_links_are_a_list(cx: &mut TestAppContext) {
 
     let gone = r#"[{ "browser": "gone", "show": true, "private": false }, { "browser": "tor", "show": true, "private": false }]"#;
     cx.dispatch_action(Set {
-        key: "links.browsers".to_owned(),
+        key: "general.links.browsers".to_owned(),
         value: gone.to_owned(),
     });
+    cx.run_until_parked();
+    // The list of settings takes the row's new height in the next frame.
+    cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     click(cx, ".browser.0.remove");
     assert_eq!(has(&workspace, cx), ["tor"]);
 
     cx.dispatch_action(Set {
-        key: "links.open_with".to_owned(),
+        key: "general.links.open_with".to_owned(),
         value: "wolf".to_owned(),
     });
     cx.run_until_parked();
     assert_eq!(
-        shown(&workspace, cx).row("links.open_with").value,
+        shown(&workspace, cx).row("general.links.open_with").value,
         "\"wolf\""
     );
 }
@@ -976,9 +1053,9 @@ fn a_link_to_each_setting_can_be_copied(cx: &mut TestAppContext) {
             .and_then(|item| item.text())
             .unwrap_or_default()
     };
-    select(cx, "composer.send_key");
+    select(cx, "writing.composer.send_key");
     keys(cx, "shift-y");
-    assert_eq!(copied(cx), "kyubi://settings/composer.send_key");
+    assert_eq!(copied(cx), "kyubi://settings/writing.composer.send_key");
     let said = cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string));
     assert_eq!(said.as_deref(), Some("Link copied"));
     // The setting below the selected one, which is drawn with it.

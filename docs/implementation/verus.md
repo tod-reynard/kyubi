@@ -79,32 +79,32 @@ and time is never read.
 `reactions`, `link_browser`, `topic`, `knocking`, `taskbar`,
 `log_badge`, `history_share`, `history_ahead`, `history`, `tab_keys`,
 `encrypted_state`, `app_link`, `outside_link`, `choose_profile`,
-`link_registration`, `link_command`, `link_list`, `ticks`, plus
-`trusted`. The names for components 8 to 18 are **proposed**. A new
-decision gets its own module, or a fold into an existing one as
-verification.md proposes, never a helper in the shell crate that needed
-it. Kept sends (component 99) are `send_queue`'s. Message edits and
-forwarding (component 93) are `message_edit`'s, completion (component
-108) is `completion`'s, and a broadcast's message in its room's send
-queue (component 91) is `broadcast_queue`'s. Which rooms a space keeps
-out of a broadcast (BR-21 of component 49) is `broadcast_spaces`'s. What
-a file gives away (component 125) is `exposure`'s. Sealed settings
-(component 129) are `sealed_settings`'s. Key badges (component 154) are
-in `keys`, in its `badges` module. The message a reply answers
-(component 139) is `replied`'s. Vim keys (component 123) are `vim`'s.
-How a sum is spelled (component 164) is `sums`'s. Long messages
-(component 135) are `long_message`'s. Deleting many messages (component
-176) is `sweep`'s. The account's own name and picture in one room
-(component 182) are `own_member`'s. The profile network map (component
-183) is `network_map`'s, and the numbers of its controls (component 215)
-are `map_controls`'s. The redacted source (component 188) is
-`source_copy`'s. One run at a time (component 211) is `reruns`'s. The
-message index (component 157) is `message_index`'s. Beyond the two
-crates, [D18](../architecture.md#decision-records) has agents also try
-*verified islands*: synchronous kernels inside shell crates that touch
-library types. The principle is **decided**; the mechanics and the four
-candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
-`kyubi-media`) are **proposed** in
+`link_registration`, `link_command`, `link_list`, `ticks`,
+`settings_outline`, plus `trusted`. The names for components 8 to 18 are
+**proposed**. A new decision gets its own module, or a fold into an
+existing one as verification.md proposes, never a helper in the shell
+crate that needed it. Kept sends (component 99) are `send_queue`'s.
+Message edits and forwarding (component 93) are `message_edit`'s,
+completion (component 108) is `completion`'s, and a broadcast's message
+in its room's send queue (component 91) is `broadcast_queue`'s. Which
+rooms a space keeps out of a broadcast (BR-21 of component 49) is
+`broadcast_spaces`'s. What a file gives away (component 125) is
+`exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
+Key badges (component 154) are in `keys`, in its `badges` module. The
+message a reply answers (component 139) is `replied`'s. Vim keys
+(component 123) are `vim`'s. How a sum is spelled (component 164) is
+`sums`'s. Long messages (component 135) are `long_message`'s. Deleting
+many messages (component 176) is `sweep`'s. The account's own name and
+picture in one room (component 182) are `own_member`'s. The profile
+network map (component 183) is `network_map`'s, and the numbers of its
+controls (component 215) are `map_controls`'s. The redacted source
+(component 188) is `source_copy`'s. One run at a time (component 211) is
+`reruns`'s. The message index (component 157) is `message_index`'s.
+Beyond the two crates, [D18](../architecture.md#decision-records) has
+agents also try *verified islands*: synchronous kernels inside shell
+crates that touch library types. The principle is **decided**; the
+mechanics and the four candidates (in `kyubi-matrix`, `kyubi-tor`,
+`kyubi-settings` and `kyubi-media`) are **proposed** in
 [verification.md, Verified islands](../verification.md#verified-islands).
 A crate that gains an island sets `verify = true`, pins `vstd` exactly
 as `kyubi-core` does, keeps everything but the island outside
@@ -135,6 +135,7 @@ Changed identities (component 155) are `identity_change`'s.
 How the rails are arranged (component 162) is `rail_order`'s.
 
 The settings of several rooms (component 175) are `several_rooms`'s.
+Cleaning up after a wave of spam (component 209) is `cleanup`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
@@ -343,6 +344,8 @@ From
   `CW-`. It decides what connects, so it is on the list of
   [high-stakes components](#specifications-that-catch-a-wrong-rule):
   CW-1, CW-3 to CW-5, CW-9 to CW-15, CW-17 and CW-18.
+- **`TR-`** is the prefix of the picture of an account's Tor circuit
+  (component 227, the module `tor_circuit`).
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`KW-`** is the prefix of the operating system in a key binding's
@@ -387,10 +390,14 @@ From
   module `network_map`), and **`MC-`** of the numbers of its controls
   (component 215).
 - **`RC-`** is the prefix of the redacted source (component 188).
+- **`CU-`** is the prefix of cleaning up after a wave of spam (component
+  209).
 - **`TQ-`** is the prefix of an account's line (component 229, module
   `task_line`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
   `reruns`).
+- **`OU-`** is the prefix of the settings outline (component 195, module
+  `settings_outline`).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -2208,7 +2215,9 @@ settings a request may be made for, whom a join rule lets in, and that a
 room's power levels go once and last. Component 184 (a message on one
 line) is on it too: OL-2, what is covered on the line over a reply,
 OL-3, what is left out of it, and OL-7, when the plain body may stand
-there instead.
+there instead. Component 209 (cleaning up after a wave of spam) is on it
+too: CU-1 to CU-3, whose messages are deleted after a removal or a ban,
+CU-4 to CU-7, CU-11 and CU-12, who is taken for a newcomer.
 
 ### Checking a spec by mutating it
 

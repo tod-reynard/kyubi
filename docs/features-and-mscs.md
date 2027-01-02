@@ -120,13 +120,12 @@ registry. `StartServices`, `StopServices`, `RefreshServerFacts` and
 carrying the claim set its timeline's filter is built around
 ([Timeline filter composition](#timeline-filter-composition)).
 
-A module crate needs `kyubi-settings` only for settings of its own under
-its `<id>.` prefix, because `#[derive(Setting)]` expands to
-`::kyubi_settings` paths. Its flag needs no such edge:
-`kyubi_feature_api::feature_flag!` builds the setting group through
-`kyubi-feature-api`, and `kyubi_feature_api::register_module!` submits
-the registration through it, so a module needs no direct `inventory`
-edge either.
+A module crate needs `kyubi-settings` only for settings of its own,
+because `#[derive(Setting)]` expands to `::kyubi_settings` paths. Its
+flag needs no such edge: `kyubi_feature_api::feature_flag!` builds the
+setting group through `kyubi-feature-api`, and
+`kyubi_feature_api::register_module!` submits the registration through
+it, so a module needs no direct `inventory` edge either.
 
 Each part runs on a definite executor (see
 [Runtimes and threads](architecture.md#runtimes-and-threads)):
@@ -151,7 +150,7 @@ reference, and this block is its summary.
 pub trait FeatureModule: Send + Sync + 'static {
     /// Stable snake_case identifier: "threads", "polls", "image_packs".
     /// It names an experiment's switch (`labs.<id>`), the action namespace
-    /// (`<id>::Name`) and the settings prefix (`<id>.`).
+    /// (`<id>::Name`).
     fn id(&self) -> ModuleId;
 
     /// Title, one-line description, MSC numbers, docs anchor.
@@ -371,7 +370,7 @@ they are protocol traffic. The classification below is from ruma-events
 | Class | Types | Handling |
 |---|---|---|
 | Shown by the SDK | `m.room.message` with a known `msgtype`, `m.sticker`, `org.matrix.msc3381.poll.start`, `m.call.invite`, `m.rtc.notification`, `m.room.encrypted` | term 1 |
-| Aggregated by the SDK | `m.reaction`, `m.room.redaction`, message edits, `org.matrix.msc3381.poll.response`/`.end`, `m.beacon`, `m.rtc.decline` | no item, whatever the filter says. A message that was deleted keeps its item, redacted, and `timeline.show_deleted_messages` says whether it is drawn ([D1033](architecture.md#decision-records)) |
+| Aggregated by the SDK | `m.reaction`, `m.room.redaction`, message edits, `org.matrix.msc3381.poll.response`/`.end`, `m.beacon`, `m.rtc.decline` | no item, whatever the filter says. A message that was deleted keeps its item, redacted, and `messages.timeline.show_deleted_messages` says whether it is drawn ([D1033](architecture.md#decision-records)) |
 | Protocol, denied | `m.key.verification.{ready,start,cancel,accept,key,mac,done}`, `m.call.{answer,hangup,candidates,negotiate,reject,select_answer,sdp_stream_metadata_changed}` and its `org.matrix.call.` alias, `m.call.notify` (deprecated for `m.rtc.notification`), `m.encrypted` (MSC3956), stable `m.poll.response`/`m.poll.end`, and every `EventRole::Aggregation` type a compiled module declares, active or not | never an item |
 | Fallback | stable `m.poll.start` when `polls` is inactive; extensible-event types `m.message`, `m.emote`, `m.file`, `m.image`, `m.audio`, `m.video`, `m.voice`, `m.location` and their unstable names; `m.room.message` with an unknown `msgtype`; every type ruma does not know | term 3 |
 
@@ -566,9 +565,9 @@ panel's selection and account. Built (2026-12-03) for the threads
 module, and (2026-12-04) for the spaces module's browser; a module that
 needs another request adds its variant. The bridge is
 [D57](architecture.md#decision-records) (proposed). A send the account's
-actor asks the user to confirm (`composer.confirm_send`) goes to the
-host as a typed `HeldSend` through `host::hold_send` (2026-12-05, the
-polls module): the panel, a timeline or (2026-12-06) a thread panel,
+actor asks the user to confirm (`writing.composer.confirm_send`) goes to
+the host as a typed `HeldSend` through `host::hold_send` (2026-12-05,
+the polls module): the panel, a timeline or (2026-12-06) a thread panel,
 holds it behind its send confirmation, and the confirmation calls back
 into the module to send it again confirmed. A handler whose action names
 no row reads the panel's selected row, and a thread panel's thread,
@@ -648,23 +647,24 @@ every other, in a group under "Labs" (D651; the bots module, since
 2026-12-25), and a key a module lists in
 `FeatureModule::start_settings`, read when an account's client is built,
 carries the note "Takes effect at the account's next start"; the threads
-module lists `threads.subscriptions`. The panel, its selection and its
-snapshot take the same order (`kyubi-ui`'s `settings_editor::view`).
+module lists `messages.threads.subscriptions`. The panel, its selection
+and its snapshot take the same order (`kyubi-ui`'s
+`settings_editor::view`).
 
 Rules. Status: **proposed**.
 
-- Every key a module owns starts with `<id>.`, for example `threads.` or
-  `polls.`. The switch of an experiment, `labs.<id>`, is the only key
-  outside that prefix. The key names in this document are illustrative;
-  [configuration.md](configuration.md) fixes the naming convention.
+- A module's settings stand where their topic belongs, as every setting
+  does ([configuration.md](configuration.md#where-a-setting-goes)), and
+  its struct says `feature = "<id>"`. The switch of an experiment is
+  `labs.<id>`. The key names in this document are illustrative.
 - The default `max_scope` is `room`. A module setting that would leak
   data when enabled, such as publishing location or joining a call, uses
   merge kind `tighten-only` with "off" as the safe end. A space
   administrator's room binding can then never switch it on
   ([configuration.md](configuration.md)). The rule covers a module's
-  flag and the keys under its `<id>.` prefix. Publishing the timezone is
-  not a module setting: the core key `privacy.profile.publish_timezone`
-  has max scope `account` and merge kind `replace`, as
+  flag and its other settings. Publishing the timezone is not a module
+  setting: the core key `privacy.profile.publish_timezone` has max scope
+  `account` and merge kind `replace`, as
   [configuration.md](configuration.md#initial-registry-outline)
   registers it. The owner kept it an opt-in on 2026-12-03
   ([Q68](open-questions.md#for-the-user)).
@@ -691,10 +691,10 @@ The composer has commands of its own, and a feature module adds more
 | Command | What it does | Flags |
 |---|---|---|
 | `/me`, `/notice` | send the message as an emote or a notice | |
-| `/plain`, `/markdown` | send it as typed or as Markdown, whatever `composer.markdown` says | |
+| `/plain`, `/markdown` | send it as typed or as Markdown, whatever `writing.composer.markdown` says | |
 | `/spoiler` | hide the message until it is clicked | `-r`, `--reason` |
 | `/paste` | send the text behind it as a file, or the clipboard's once it was looked at ([Long messages](ui-and-keyboard.md#long-messages)) | `-a`, `--as` (`md`, `txt` or another extension), `-c`, `--caption` |
-| `/shrug`, `/tableflip`, `/unflip`, `/lenny` | put the face behind the message, or send it alone; only where `composer.silly_commands` is on (D469) | |
+| `/shrug`, `/tableflip`, `/unflip`, `/lenny` | put the face behind the message, or send it alone; only where `writing.composer.silly_commands` is on (D469) | |
 | `/join` | join rooms by address, and open the room where there is one | `-r`, `--reason`, `--via` (a server that knows the room, for a room ID), `-n`, `--dry-run`, `-y`, `--yes` |
 | `/knock` | ask to join a room that lets people in on request ([D740](architecture.md#decision-records)) | `-r`, `--reason` (or the reason at the end), `--via` (as for `/join`), `-y`, `--yes` |
 | `/leave`, `/part` | leave this room, or the rooms named | `-r`, `--reason`, `-n`, `--dry-run` |
@@ -704,8 +704,9 @@ The composer has commands of its own, and a feature module adds more
 | `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |
 | `/broadcast` (the broadcast module) | send one message to several rooms ([Sending to several rooms](#sending-to-several-rooms)) | `-g`, `--group`, `-s`, `--shown`, `-o`, `--open` |
 | `/invite` | invite people | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
-| `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
-| `/ban`, `/unban` | ban people, or lift their ban | as `/kick` |
+| `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-d`, `--delete` (`30s`, `5m`, `2h`, `1d`: also delete what they wrote in that time, D1261), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/ban` | ban people | as `/kick` |
+| `/unban` | lift people's ban | as `/kick`, without `--delete` |
 | `/delete`, `/purge` | delete people's messages in the room | `-p`, `--past` (`30s`, `5m`, `2h`, `1d`), `-l`, `--last` (a number), `-a`, `--all`, `-t`, `--type`, and those of `/kick` |
 | `/op` | give people a role | `-l`, `--level` (`moderator`, if none is given, `admin` or a number), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/deop` | give people the power level everyone has | `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
@@ -1153,7 +1154,7 @@ a boolean setting that the editor lists under "Labs". The rule is
    once, or the setting's description says when.
 4. **Off hides no content.** What somebody else sent stays, as one plain
    row that says what it is and that the feature is off here, also where
-   `timeline.unsupported_events` is `hide`
+   `messages.timeline.unsupported_events` is `hide`
    ([The generic fallback](#the-generic-fallback-and-view-source)).
 5. **A switch goes no narrower than its off can be kept.** A module that
    decides anything for the whole account, or is offered where no one
@@ -1162,9 +1163,9 @@ a boolean setting that the editor lists under "Labs". The rule is
    with "When off".
 
 A finished feature that somebody may have a good reason to turn off, or
-to turn off a part of, gets an ordinary setting under its own `<id>.`
-prefix that says what it does, such as `threads.subscriptions`. Reaching
-a third party is such a reason
+to turn off a part of, gets an ordinary setting that says what it does,
+such as `messages.threads.subscriptions`. Reaching a third party is such
+a reason
 ([below](#modules-that-reach-third-parties)).
 
 A test over the linked modules (`crates/kyubi/src/features.rs`) holds
@@ -1235,20 +1236,21 @@ flag
 
 A module that contacts any host other than the account's own homeserver
 is off until the user turns it on, whatever its maturity: finished, it
-has the ordinary setting `<id>.enabled` where an experiment has
-`labs.<id>` (**proposed**, D651; no such module is built, and the
-registry has to read that key as the module's flag when the first one
-is). The reason is the third-party egress review that
+has the ordinary setting `privacy.third_parties.<id>` where an
+experiment has `labs.<id>` (**proposed**, D651; no such module is built,
+and the registry has to read that key as the module's flag when the
+first one is). The reason is the third-party egress review that
 [D16](architecture.md#decision-records) requires before such a module is
 merged ([Adding a module](#adding-a-module), step 4). Status:
 **decided** by D16. Its merge kind is `tighten-only`, so an untrusted
 layer such as an unpinned space can never turn it on. Status:
 **proposed**.
 
-`calls.enabled` is off by default whatever the calls module's maturity,
-on every network policy, including after MatrixRTC reaches a released
-spec version. Status: **decided** by D16, because a call reaches the SFU
-and TURN operators, who are third parties (inventory rows 16 and 17 in
+`privacy.third_parties.calls` is off by default whatever the calls
+module's maturity, on every network policy, including after MatrixRTC
+reaches a released spec version. Status: **decided** by D16, because a
+call reaches the SFU and TURN operators, who are third parties
+(inventory rows 16 and 17 in
 [privacy-and-security.md](privacy-and-security.md#the-inventory);
 [Modules that reach third parties](#modules-that-reach-third-parties)).
 On `tor` and `tor-external` accounts a derived policy value also pins it
@@ -1357,10 +1359,10 @@ Calls are blocked on Tor accounts twice, and both mechanisms are in the
 [glossary](architecture.md#glossary). The server check above applies to
 any module whose transport is not `HttpOnly`. The calls module also has
 a [derived policy value](configuration.md#derived-policy-values):
-`calls.enabled = false` for every context of a `tor`, `tor-external` or,
-by D48, `proxy` account. That value pins the flag, so the settings
-editor shows the calls toggle as managed rather than offering a switch
-that could never take effect
+`privacy.third_parties.calls = false` for every context of a `tor`,
+`tor-external` or, by D48, `proxy` account. That value pins the flag, so
+the settings editor shows the calls toggle as managed rather than
+offering a switch that could never take effect
 ([privacy-and-security.md](privacy-and-security.md#calls)). Because the
 flag check comes first, the Labs view gives the *flag* as the reason
 calls are inactive on such an account and names the derived policy value
@@ -1447,9 +1449,10 @@ the decision:
   stage, which for a module is always the running account, because a
   module is active only for an account that exists.
 - `switch` names the setting that turns a `ThirdParty` path on, and is
-  `None` for every other class. It is the module's flag or a key under
-  its `<id>.` prefix (`gifs.enabled`, `location.map_tiles`), as
-  configuration.md's naming convention says
+  `None` for every other class. It is the module's flag or a key of
+  `privacy.third_parties` (`privacy.third_parties.gifs`,
+  `privacy.third_parties.map_tiles`), as configuration.md's naming
+  convention says
   ([configuration.md](configuration.md#initial-registry-outline)). The
   shell resolves it for the context and passes it as `third_party_on`,
   so EG-3 tests the path's own switch, not only the module's flag.
@@ -1473,8 +1476,8 @@ Examples, taken from the inventory in
 | Module | `egress` entries | `transport` |
 |---|---|---|
 | `polls`, `bots` | (`Homeserver`, `Tcp`) | `HttpOnly` |
-| `location` | (`Homeserver`, `Tcp`); (`ThirdParty`, `Tcp`, switch `location.map_tiles`) for the map style and tiles, row 13 | `HttpOnly` |
-| `calls` | (`Homeserver`, `Tcp`) for RTC transport discovery, row 1; (`ThirdParty`, `Tcp`, switch `calls.enabled`) for LiveKit signalling, row 16, and TURN over TCP, row 17; (`ThirdParty`, `Udp`, switch `calls.enabled`) for media through the SFU and TURN, row 17 | `MediaOutsideHttp` |
+| `location` | (`Homeserver`, `Tcp`); (`ThirdParty`, `Tcp`, switch `privacy.third_parties.map_tiles`) for the map style and tiles, row 13 | `HttpOnly` |
+| `calls` | (`Homeserver`, `Tcp`) for RTC transport discovery, row 1; (`ThirdParty`, `Tcp`, switch `privacy.third_parties.calls`) for LiveKit signalling, row 16, and TURN over TCP, row 17; (`ThirdParty`, `Udp`, switch `privacy.third_parties.calls`) for media through the SFU and TURN, row 17 | `MediaOutsideHttp` |
 | `moderation` | (`Homeserver`, `Tcp`); (`ThirdParty`, `Tcp`) for policy-server discovery, row 14, with the switch the module's egress review assigns | `HttpOnly` |
 
 Row 14 is a third party, not another homeserver, for the reason given
@@ -1572,14 +1575,15 @@ A module's flag in a room is a room-scope setting, and the room's ID,
 condition facts and space graph are the actor's
 ([D54](architecture.md#decision-records), built 2026-12-04). The watch
 of a room (`WatchRoomFacts`) names every module flag and
-`timeline.unsupported_events`. The actor reads the room's inputs from
-its client's local state (`kyubi_matrix::account::room_settings`: the
-condition facts, and the child and parent edges, memberships,
-`canonical` flags and power levels of the room and every joined space)
-and sends them to the lookup route the `kyubi` binary serves on the
-window's thread, where `Settings::room_values` resolves them through the
-settings store and the core (the space chain is `kyubi-core`'s). The
-same route carries the account's sealed room settings
+`messages.timeline.unsupported_events`. The actor reads the room's
+inputs from its client's local state
+(`kyubi_matrix::account::room_settings`: the condition facts, and the
+child and parent edges, memberships, `canonical` flags and power levels
+of the room and every joined space) and sends them to the lookup route
+the `kyubi` binary serves on the window's thread, where
+`Settings::room_values` resolves them through the settings store and the
+core (the space chain is `kyubi-core`'s). The same route carries the
+account's sealed room settings
 ([configuration.md](configuration.md#sealed-room-settings)). The actor
 reports the values by `RoomKey` (`AccountEvent::RoomSettings`): when the
 watch starts, when the room's inputs change (its own info, or a sync
@@ -1590,10 +1594,10 @@ active in a room on the strength of another scope's value. It keeps a
 room's facts and settings only while it watches the room (the core's
 `answer_kept`, GT-17, built 2026-12-15): an answer the actor sent before
 it heard that the room's last panel closed is dropped, and the modules'
-hooks hear nothing of it. `timeline.unsupported_events` takes the room's
-value once it arrived and the account's before, since it governs only
-how a row looks. No room ID reaches `kyubi-ui`. Tests: `kyubi-ui`
-`features::tests` (`a_rooms_own_flag_value_takes_effect`),
+hooks hear nothing of it. `messages.timeline.unsupported_events` takes
+the room's value once it arrived and the account's before, since it
+governs only how a row looks. No room ID reaches `kyubi-ui`. Tests:
+`kyubi-ui` `features::tests` (`a_rooms_own_flag_value_takes_effect`),
 `kyubi-settings` `room_values_take_the_rooms_own_table`, and the T1a
 `a_rooms_own_flag_value_comes_back_by_room_key`, where the real actor
 and a real store answer one room's own table.
@@ -1651,7 +1655,7 @@ custom event (`rel_type` `m.replace`), then `body` before `m.text`.
 | Message-like with `m.text` or `org.matrix.msc1767.text`, as a string or a representations array | the `text/plain` representation if present, else the first one, sanitized like formatted messages. Same tag |
 | Message-like with neither | a one-line stub "`<sender>` sent an unsupported `<type>` event" |
 | `m.room.message` with an unknown `msgtype` | `body`, as above |
-| Unknown state event (`OtherState`) | a line "`<sender>` changed `<type>`" that opens to what changed, as every [change of the room](ui-and-keyboard.md#changes-of-the-room) (since 2026-12-26, D1030; `timeline.event_visibility` decides on it, not `timeline.unsupported_events`) |
+| Unknown state event (`OtherState`) | a line "`<sender>` changed `<type>`" that opens to what changed, as every [change of the room](ui-and-keyboard.md#changes-of-the-room) (since 2026-12-26, D1030; `messages.timeline.event_visibility` decides on it, not `messages.timeline.unsupported_events`) |
 | Relation-only event (see [Limits](#limits-of-the-module-path)) | hidden (zero-height row) |
 
 An event of a kind some module draws, where that module is not active,
@@ -1662,10 +1666,10 @@ stands in the way, or "Polls are not ready here yet" until the room's
 settings have arrived; and the stub is "`<sender>` sent a poll". The
 module gives the names (`FeatureModule::item_name`).
 
-The setting `timeline.unsupported_events` controls the first four rows.
-Its values are `show` (the table above), `stub` (the one-line stub for
-every row) and `hide` (a zero-height row), default `show`, max scope
-`room`, merge kind `replace`
+The setting `messages.timeline.unsupported_events` controls the first
+four rows. Its values are `show` (the table above), `stub` (the one-line
+stub for every row) and `hide` (a zero-height row), default `show`, max
+scope `room`, merge kind `replace`
 ([configuration.md](configuration.md#initial-registry-outline)). `hide`
 is for what Kyubi does not know: for an event whose module is not active
 it counts as `stub` (the core's `fallback_setting`, SW-4). An event
@@ -2100,8 +2104,8 @@ The design below is **proposed** unless marked otherwise.
 
 **Client setup.** The actor builds the client with
 `ThreadingSupport::Enabled { with_subscriptions }`. `with_subscriptions`
-is true when `threads.subscriptions` is on. The SDK still checks
-`org.matrix.msc4306` on the server before it uses subscriptions
+is true when `messages.threads.subscriptions` is on. The SDK still
+checks `org.matrix.msc4306` on the server before it uses subscriptions
 ([research/matrix-sdk.md §3](research/matrix-sdk.md#3-matrix-sdk-ui-building-blocks-verified-source);
 [client/mod.rs L4267](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/client/mod.rs#L4267-L4287)).
 
@@ -2129,8 +2133,8 @@ timeline's *thread place*, the target link that D17's "threads open
 beside their timeline and reuse that place" gives every timeline
 ([glossary](architecture.md#glossary);
 [ui-and-keyboard.md](ui-and-keyboard.md#threads-beside-their-timeline)
-has the rules). `threads.open_in` (max scope `profile`, merge kind
-`replace`) takes one of two values:
+has the rules). `messages.threads.open_in` (max scope `profile`, merge
+kind `replace`) takes one of two values:
 
 - `split`, the default: with no thread place yet, the thread opens in
   the split that is there, or in a new tab group beside the timeline's
@@ -2229,18 +2233,21 @@ the user started or replied in and the threads someone mentioned the
 user in, at any time and not only in an unread event, for local badges
 only. That rule is part of the same core decision (TH-2). The fallback
 counts for the badges and the thread list, never for notifications, so
-there a reply notifies only if it mentions the user or `threads.notify`
-is `all` (TH-8). The owner decided both points on 2026-12-03: a mention
-counts as taking part does, and the fallback raises badges only.
+there a reply notifies only if it mentions the user or
+`messages.threads.notify` is `all` (TH-8). The owner decided both points
+on 2026-12-03: a mention counts as taking part does, and the fallback
+raises badges only.
 
-**Settings.** `threads.open_in` (`split` / `tab`, max scope profile, as
+**Settings.** `messages.threads.open_in` (`split` / `tab`, max scope
+profile, as
 [configuration.md](configuration.md#initial-registry-outline) registers
-it), `threads.tab_replaces` (default `true`, max scope profile: whether
-a thread opened as a tab replaces the timeline's earlier thread tab,
-[D60](architecture.md#decision-records); built 2026-12-04 on the core's
-`open_thread_tab`, LT-43), `threads.subscriptions` (default on, D49; max
-scope account, read at account start), `threads.notify` (`subscribed` /
-`all` / `mentions`, max scope room).
+it), `messages.threads.tab_replaces` (default `true`, max scope profile:
+whether a thread opened as a tab replaces the timeline's earlier thread
+tab, [D60](architecture.md#decision-records); built 2026-12-04 on the
+core's `open_thread_tab`, LT-43), `messages.threads.subscriptions`
+(default on, D49; max scope account, read at account start),
+`messages.threads.notify` (`subscribed` / `all` / `mentions`, max scope
+room).
 
 **As built (2026-12-03).** The crate `kyubi-feature-threads` declares
 the gate (spec v1.4, or the stable flag `org.matrix.msc3440.stable`;
@@ -2269,12 +2276,12 @@ key with purpose `kyubi thread memory v1`
 [D58](architecture.md#decision-records), proposed). `kyubi-ui` asks
 `kyubi-core::thread_rules` for every badge (`thread_badge`,
 `room_badge`), the list filter (`listed`) and the subscription toggle
-(`subscription_offered`). `kyubi` reads `threads.subscriptions` for the
-window's profile when it builds the account manager and builds each new
-client with that `ThreadingSupport`. An account restored at start takes
-it as its own context resolves it, its own layer included (since
-2026-12-07; tested 2026-12-07 with an account layer that differs from
-its profile's, TODO.md).
+(`subscription_offered`). `kyubi` reads `messages.threads.subscriptions`
+for the window's profile when it builds the account manager and builds
+each new client with that `ThreadingSupport`. An account restored at
+start takes it as its own context resolves it, its own layer included
+(since 2026-12-07; tested 2026-12-07 with an account layer that differs
+from its profile's, TODO.md).
 **As built (2026-12-04): the main timeline's thread rows.** The actor's
 forwarder fills each main-timeline row's `thread`
 (`kyubi_matrix::account::threads::Roots`): a root's row carries
@@ -2758,14 +2765,14 @@ several. It defines no event type: every message is an ordinary
   ([verification.md §49](verification.md#49-sending-to-several-rooms)):
   which rooms a relation names, who may receive, what a tick does,
   whether to ask, and which send comes next.
-- **A room can be kept out** with `broadcast.keep_out`
+- **A room can be kept out** with `writing.several_rooms.keep_out`
   ([D237](architecture.md#decision-records)): no message, file or
   forward that goes to several rooms reaches it, through any account of
   the profile.
 - **The sends** are `kyubi_matrix::account::broadcast`: one message to
   one room or thread through the account's send-as check and
   matrix-sdk's send queue, answered once the server has it or it has
-  failed. Each room's own `composer.markdown` applies.
+  failed. Each room's own `writing.composer.markdown` applies.
 - **Logs** are `broadcast.planned`, `broadcast.step` and
   `broadcast.done`, with counts only. Not even an `acct-id` is in them,
   since two of them in one record would link the accounts.
@@ -2781,7 +2788,7 @@ the message.
 A message is forwarded to several rooms the same way
 ([D235](architecture.md#decision-records)): the rooms are ticked in the
 list it is forwarded from, and the text goes with how it is read, so a
-room's `composer.markdown` does not apply to it.
+room's `writing.composer.markdown` does not apply to it.
 
 Tests: the module's gate and command, the actor's sends against
 `MatrixMockServer` (`account::broadcast`), and the picker and the run
@@ -2845,7 +2852,7 @@ with what each one reveals and how each network policy routes it.
 | 3489 (+3488) | Live location | In review | `m.beacon_info`, `m.beacon` / `org.matrix.msc3672.beacon_info`, `org.matrix.msc3672.beacon`, `org.matrix.msc3488.*` keys | `Room::start_live_location_share`, `stop_live_location_share`, `send_location_beacon`, `live_locations_observer`; `MsgLikeKind::LiveLocation` | `location` | later | Experimental, off by default, `tighten-only`. Coordinates shown as text; map tiles only on click, after the egress review ([third parties](#modules-that-reach-third-parties)) |
 | 4140 | Delayed events | v1.20 | `m.delayed_events` capability / flag `org.matrix.msc4140` (+`.stable`), `…/unstable/org.matrix.msc4140/…` | `SendRawMessageLikeEvent::into_delayed`, `SendRawStateEvent::into_delayed`, `Client::update_delayed_event` | `calls` (infra); `scheduled_send` | later | Capability checked per account |
 | 4354 | Sticky events | v1.20 | ruma `StickyObject { duration_ms }`, max 1 h (research records `sticky_duration_ms`; wire key unchecked) / flag `org.matrix.msc4354` | `with_sticky_duration`, `Client::supports_sticky_events` (feature `unstable-msc4354`) | `calls` (infra) | later | |
-| 4143, 4195, 4075 | MatrixRTC, LiveKit, RTC notifications | 4143 v1.20; 4195 FCP done; 4075 in review | `m.rtc.slot`, `m.rtc.member`, `m.rtc.encryption_key`, `/v1/rtc/transports`, `m.rtc.notification` / `org.matrix.msc4143.rtc.*`, `io.element.call.encryption_keys`, flags `org.matrix.msc4143`(`.stable`), `org.matrix.msc4195.stable` | `Client::fetch_rtc_transports`, `rtc_livekit_get_token`, `rtc_livekit_delegate_delayed_leave`, `Room::make_decline_call_event`, `TimelineItemContent::RtcNotification` (feature `experimental-widgets` for the widget path) | `calls` | later | **Disabled for `tor` and `tor-external` accounts** (transport `MediaOutsideHttp`, and a derived policy value pins `calls.enabled = false`). Elsewhere `calls.enabled` is off by default whatever the module's maturity ([Flag tier](#flag-tier)), and ICE is relay-only once tested ([Q77](open-questions.md#settled-by-a-test-or-prototype)); passes the egress review ([third parties](#modules-that-reach-third-parties)). ruma-events 0.36 has no `m.rtc.member` type, so the module defines its own ([Q65](open-questions.md#waiting-on-upstream)). Never offered on `proxy` accounts either ([D48](architecture.md#decision-records)) |
+| 4143, 4195, 4075 | MatrixRTC, LiveKit, RTC notifications | 4143 v1.20; 4195 FCP done; 4075 in review | `m.rtc.slot`, `m.rtc.member`, `m.rtc.encryption_key`, `/v1/rtc/transports`, `m.rtc.notification` / `org.matrix.msc4143.rtc.*`, `io.element.call.encryption_keys`, flags `org.matrix.msc4143`(`.stable`), `org.matrix.msc4195.stable` | `Client::fetch_rtc_transports`, `rtc_livekit_get_token`, `rtc_livekit_delegate_delayed_leave`, `Room::make_decline_call_event`, `TimelineItemContent::RtcNotification` (feature `experimental-widgets` for the widget path) | `calls` | later | **Disabled for `tor` and `tor-external` accounts** (transport `MediaOutsideHttp`, and a derived policy value pins `privacy.third_parties.calls = false`). Elsewhere `privacy.third_parties.calls` is off by default whatever the module's maturity ([Flag tier](#flag-tier)), and ICE is relay-only once tested ([Q77](open-questions.md#settled-by-a-test-or-prototype)); passes the egress review ([third parties](#modules-that-reach-third-parties)). ruma-events 0.36 has no `m.rtc.member` type, so the module defines its own ([Q65](open-questions.md#waiting-on-upstream)). Never offered on `proxy` accounts either ([D48](architecture.md#decision-records)) |
 | 4133 (+4175) | Extended profiles, timezone | v1.16 | `m.profile_fields` capability, field `m.tz` / `uk.tcpip.msc4133` | `Account::fetch_profile_field_of`, `set_profile_field`, `delete_profile_field`; `HomeserverCapabilities::extended_profile_fields` | `profiles` | later | Read since 2026-12-22 by the core's [profile view](ui-and-keyboard.md#profile) (D440), which also shows the proposed biography (MSC4440), pronouns (MSC4247), status (MSC4426) and banner (MSC4427) under their stable and unstable names; none is written. Profile fields are public. kyubi never sets `m.tz` by default (R5). Publishing it is opt-in through the core setting `privacy.profile.publish_timezone` (account scope, `replace`); it stays an opt-in, not a fixed "never" ([Q68](open-questions.md#for-the-user), 2026-12-03) |
 | 4153 | Invisible crypto | v1.18 (recommendation) | none / none | `CollectStrategy::IdentityBasedStrategy`, `TrustRequirement::CrossSignedOrLegacy` | core | core | SDK defaults are not strict; [accounts-and-crypto.md](accounts-and-crypto.md) |
 | 4268 | Key history sharing on invite | v1.19 | `m.room_key_bundle`, `shared_history` / `io.element.msc4268.room_key_bundle`, `org.matrix.msc3061.shared_history` | `with_enable_share_history_on_invite` (default on), `Room::invite_user_by_id` | core | core | [D12](architecture.md#decision-records), kept by [D46](architecture.md#decision-records); a failed share is [Q70](open-questions.md#for-the-user) (answered) |
@@ -2887,8 +2894,8 @@ is the source for the table's facts unless a cell says otherwise.
 | URL previews fetched by the client (`privacy.url_previews.client_fetch`, a core setting) | The linked site, and an oEmbed provider if one is used: IP or Tor exit, the full URL, and when it was fetched | SOCKS, a fresh isolation token per destination | through the proxy | direct | Off. If built, a fetch happens only when the sender asks for a preview in the composer, and the result is bundled into the event (MSC4095), so recipients never fetch. Never on receive | not in the first release |
 | GIF search (no module or MSC yet) | The GIF provider: the query, IP or exit, view and send timing, and an app key every kyubi user would share. Tenor stopped accepting new API clients in January 2026; Giphy asks clients to report each view, click and send with a per-user ID (search snippet only) | SOCKS, a token per destination | through the proxy | direct | Off. Searches only on explicit input; the chosen GIF is re-uploaded as `mxc://`, so recipients never contact the provider. A media proxy on the homeserver is preferred to a direct provider | later |
 | Map tiles for `location` | The tile server named by the homeserver's `m.tile_server` well-known (`map_style_url`), and any host its style names: the shown location to within tens of metres at high zoom, and IP or exit | SOCKS, a token per request | through the proxy | direct | Off. Coordinates show as text; "Show map" fetches tiles only on click, and only from `m.tile_server`, never from a key built into kyubi (`Client::tile_server()` in matrix-sdk 0.20) | later |
-| `calls` (MatrixRTC with LiveKit) | The SFU and TURN operators, who may belong to another user's homeserver: the real IP, the call's JWT identity, host candidates (LAN and IPv6 addresses) unless ICE is relay-only, and LiveKit's OS, OS version and device-model fields unless they are removed ([Q80](open-questions.md#waiting-on-upstream)) | inactive: transport `MediaOutsideHttp`, and the derived policy value `calls.enabled = false` | off by default; enabling shows that WebRTC media bypasses the proxy ([Q19](open-questions.md#for-the-user)) | off by default; LiveKit's signalling and HTTP transports are replaced with `kyubi-net` ones; the SFU's server is named before joining | `calls.enabled` off, whatever the module's maturity. Relay-only ICE (`ice_transport_type` `Relay`) on `proxy` and `direct` accounts, once a test shows it works against LiveKit's built-in TURN and settles what it still exposes under split tunnelling ([Q77](open-questions.md#settled-by-a-test-or-prototype)) | later |
-| Widgets and integration managers | An integration manager receives an OpenID token and so learns the MXID; a webview has its own network stack, DNS, WebRTC and cookies | inactive: transport `Webview` | not loaded | not loaded | Never loaded in the first release, and no module exists. A future module would be switched by `widgets.enabled` and `integration_manager.enabled`, each off by default and `tighten-only`, like every switch of a third-party path. Widget state renders as a notice that names the widget type and loads nothing ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)) | not planned |
+| `calls` (MatrixRTC with LiveKit) | The SFU and TURN operators, who may belong to another user's homeserver: the real IP, the call's JWT identity, host candidates (LAN and IPv6 addresses) unless ICE is relay-only, and LiveKit's OS, OS version and device-model fields unless they are removed ([Q80](open-questions.md#waiting-on-upstream)) | inactive: transport `MediaOutsideHttp`, and the derived policy value `privacy.third_parties.calls = false` | off by default; enabling shows that WebRTC media bypasses the proxy ([Q19](open-questions.md#for-the-user)) | off by default; LiveKit's signalling and HTTP transports are replaced with `kyubi-net` ones; the SFU's server is named before joining | `privacy.third_parties.calls` off, whatever the module's maturity. Relay-only ICE (`ice_transport_type` `Relay`) on `proxy` and `direct` accounts, once a test shows it works against LiveKit's built-in TURN and settles what it still exposes under split tunnelling ([Q77](open-questions.md#settled-by-a-test-or-prototype)) | later |
+| Widgets and integration managers | An integration manager receives an OpenID token and so learns the MXID; a webview has its own network stack, DNS, WebRTC and cookies | inactive: transport `Webview` | not loaded | not loaded | Never loaded in the first release, and no module exists. A future module would be switched by `privacy.third_parties.widgets` and `privacy.third_parties.integration_manager`, each off by default and `tighten-only`, like every switch of a third-party path. Widget state renders as a notice that names the widget type and loads nothing ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)) | not planned |
 
 Three paths that look similar reach no third party and are not in the
 table: homeserver-made previews through `/preview_url`

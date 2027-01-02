@@ -56,7 +56,8 @@
 //! clusters are drawn as emoji, and in which face ([`emoji`]), and which of
 //! them a short code finds, also a mistyped one ([`emoji_search`]). For the
 //! settings editor: which settings it lists under a query, and which scope a
-//! setting is set in ([`settings_search`]). For a copy of a message's text:
+//! setting is set in ([`settings_search`]), and how its sections stand under
+//! their areas, which fold ([`settings_outline`]). For a copy of a message's text:
 //! which parts of the stretch are copied as text, and which stand for a
 //! masked spoiler ([`copied`]).
 //! For Vim keys: what a key means in the composer's modes, what a command
@@ -220,6 +221,9 @@
 //!
 //! For a room's topic: which of the forms its event holds is shown ([`topic`]).
 //!
+//! For an account over Tor: the stops of the picture of a circuit, what its page
+//! says where there is none, and when the helper is asked ([`tor_circuit`]).
+//!
 //! For `/calculate` and `/convert`: which commas a sum may hold, which `in` is
 //! the inch, and where the amount of a conversion ends ([`sums`]).
 //!
@@ -230,6 +234,11 @@
 //! For deleting many messages: how far back a room is read, which of its events
 //! are deleted, when enough was read, and whether one message is deleted, asked
 //! about or left ([`sweep`]).
+//!
+//! For cleaning up after a wave of spam: whether the question about a removal or
+//! a ban offers to delete messages, whose messages are deleted once people
+//! were removed or banned, who came into a room in the last minutes, and when
+//! enough of its member events was read ([`cleanup`]).
 //!
 //! For a long message: whether it goes as a message or as a file or is asked
 //! about first, what of the answer is remembered and where, and the file's
@@ -356,6 +365,8 @@ pub mod broadcast_spaces;
 pub mod capture;
 
 pub mod changes;
+
+pub mod cleanup;
 
 pub mod choose_profile;
 
@@ -559,6 +570,8 @@ pub mod send;
 
 pub mod send_queue;
 
+pub mod settings_outline;
+
 pub mod settings_search;
 
 pub mod settle;
@@ -620,6 +633,8 @@ pub mod timeline_list;
 pub mod timing;
 
 pub mod topic;
+
+pub mod tor_circuit;
 
 pub mod vim;
 

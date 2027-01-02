@@ -940,7 +940,7 @@ pub(super) fn watched(hitbox: &Hitbox, window: &mut Window) -> bool {
 }
 
 impl Workspace {
-    /// The `timeline.animated_images` that holds in `room` of account
+    /// The `messages.media.animated_images` that holds in `room` of account
     /// `account`, as its actor resolved it for the panel that is open. While
     /// it has not, nothing moves there that was not pressed (AM-8).
     pub(super) fn animated_images_in(&self, account: usize, room: RoomKey) -> AnimatedImages {

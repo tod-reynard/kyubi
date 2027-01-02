@@ -140,6 +140,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        "settings_editor::ToggleArea",
+        "a press on an area in the list of sections",
+        &["settings_editor::FoldArea", "settings_editor::FoldAreas"],
+    ),
+    (
         "settings_editor::Set",
         "what a click on a checkbox or a listed value does; the keyboard edits \
          the selected setting",
@@ -229,6 +234,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         "moderate::SetLevel",
         "absolute select",
         &["moderate::NextRole", "moderate::PrevRole"],
+    ),
+    (
+        "moderate::SetDelete",
+        "absolute select",
+        &["moderate::NextDelete", "moderate::PrevDelete"],
     ),
     (
         "manage::Select",

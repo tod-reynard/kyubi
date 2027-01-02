@@ -31,7 +31,7 @@ use crate::settings::SettingsGlobal;
 
 /// The setting of how far back rooms are fetched, and its value for an
 /// account whose fetching was cancelled.
-const HISTORY: (&str, &str) = ("search.history", "arriving");
+const HISTORY: (&str, &str) = ("messages.search.history", "arriving");
 
 /// What is said of a cancel, whose task leaves the list at once.
 const CANCELLED: &str =

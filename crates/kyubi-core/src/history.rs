@@ -68,7 +68,7 @@ pub const AGAIN_MOST_MS: u64 = 21_600_000;
 /// closes several of them.
 pub const GATHER_MS: u64 = 60_000;
 
-/// The setting `search.history` as it resolves for a room. `None` stands beside
+/// The setting `messages.search.history` as it resolves for a room. `None` stands beside
 /// it for a setting that was never chosen.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Depth {
@@ -2174,7 +2174,7 @@ pub fn trouble(status: Option<u16>, asked: Asked) -> (trouble: Trouble)
 
 /// Decides whether there is room for more old messages: `used` is what the index
 /// files of the profile's accounts take together, and `limit` what
-/// `search.max_disk` allows, both in bytes.
+/// `messages.search.max_disk` allows, both in bytes.
 ///
 /// HF-13: until the limit is reached. HF-14: the function has no precondition
 /// and never panics.

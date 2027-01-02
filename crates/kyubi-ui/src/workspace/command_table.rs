@@ -76,6 +76,7 @@ pub(super) const IN: &str = "in";
 pub(super) const LEVEL: &str = "level";
 pub(super) const CLEAR: &str = "clear";
 pub(super) const PAST: &str = "past";
+pub(super) const DELETE: &str = "delete";
 pub(super) const LAST: &str = "last";
 pub(super) const ALL: &str = "all";
 pub(super) const TYPE: &str = "type";
@@ -102,6 +103,22 @@ const IN_FLAG: FlagSpec<'static> = FlagSpec {
 const OF_FLAG: FlagSpec<'static> = FlagSpec {
     help: "Change that room, or that space itself, and not this one",
     ..IN_FLAG
+};
+
+/// How far back a command that deletes goes.
+const SPANS: ValueKind<'static> = ValueKind::Suggested(&[
+    ("5m", "The past 5 minutes"),
+    ("1h", "The past hour"),
+    ("1d", "The past day"),
+    ("1w", "The past week"),
+]);
+
+/// `--delete` of `/kick` and `/ban` (D1261).
+const DELETE_FLAG: FlagSpec<'static> = FlagSpec {
+    long: DELETE,
+    short: Some('d'),
+    takes: FlagTakes::One(SPANS, "time"),
+    help: "Also delete what they wrote here in the past 30s, 5m, 2h, 1d or 1w",
 };
 
 const REASON_FLAG: FlagSpec<'static> = FlagSpec {
@@ -132,15 +149,7 @@ const DELETE_FLAGS: [FlagSpec<'static>; 8] = [
     FlagSpec {
         long: PAST,
         short: Some('p'),
-        takes: FlagTakes::One(
-            ValueKind::Suggested(&[
-                ("5m", "The past 5 minutes"),
-                ("1h", "The past hour"),
-                ("1d", "The past day"),
-                ("1w", "The past week"),
-            ]),
-            "time",
-        ),
+        takes: FlagTakes::One(SPANS, "time"),
         help: "Those sent in the past 30s, 5m, 2h, 1d or 1w",
     },
     FlagSpec {
@@ -250,6 +259,18 @@ const fn on_members(
     CommandSpec {
         patterns: true,
         ..with_reason(name, aliases, summary)
+    }
+}
+
+/// One that puts people out of a room, and can take their messages along.
+const fn puts_out(
+    name: &'static str,
+    aliases: &'static [&'static str],
+    summary: &'static str,
+) -> CommandSpec<'static> {
+    CommandSpec {
+        flags: &[REASON_FLAG, DELETE_FLAG, IN_FLAG, DRY_RUN_FLAG, YES_FLAG],
+        ..on_members(name, aliases, summary)
     }
 }
 
@@ -514,11 +535,11 @@ pub(super) static COMMANDS: [OwnCommand; 28] = [
         does: Does::People(PeopleCommand::Invite),
     },
     OwnCommand {
-        spec: on_members("kick", &["remove"], "Remove people from this room"),
+        spec: puts_out("kick", &["remove"], "Remove people from this room"),
         does: Does::People(PeopleCommand::Kick),
     },
     OwnCommand {
-        spec: on_members("ban", &[], "Remove people and keep them out"),
+        spec: puts_out("ban", &[], "Remove people and keep them out"),
         does: Does::People(PeopleCommand::Ban),
     },
     OwnCommand {
@@ -646,7 +667,7 @@ pub(crate) fn names() -> Vec<&'static str> {
 }
 
 /// The setting that offers the commands [`silly`] names.
-pub(super) const SILLY_COMMANDS: &str = "composer.silly_commands";
+pub(super) const SILLY_COMMANDS: &str = "writing.composer.silly_commands";
 
 /// Whether `command` is one of those that only put a face behind the
 /// message, which stay away until the user asks for them (D469).

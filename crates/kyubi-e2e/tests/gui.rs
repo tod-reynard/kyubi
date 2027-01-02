@@ -656,7 +656,7 @@ fn edit_settings(ctl: &Ctl) {
     );
     assert_eq!(editor["targets"][1]["selected"], true);
     assert_eq!(
-        setting(&editor, "composer.send_key").expect("a row")["origin"],
+        setting(&editor, "writing.composer.send_key").expect("a row")["origin"],
         "default"
     );
 
@@ -667,13 +667,13 @@ fn edit_settings(ctl: &Ctl) {
         Some(json!({ "scope": "application" })),
     );
     let file = config.join("settings.toml");
-    let editor = set_in_editor(ctl, "composer.send_key", "ctrl-enter");
+    let editor = set_in_editor(ctl, "writing.composer.send_key", "ctrl-enter");
     assert_eq!(editor["error"], false, "{editor}");
-    let row = setting(&editor, "composer.send_key").expect("a row");
+    let row = setting(&editor, "writing.composer.send_key").expect("a row");
     assert_eq!(row["value"], "\"ctrl-enter\"");
     assert_eq!(row["origin"], "application");
     assert_eq!(row["here"], "\"ctrl-enter\"");
-    let editor = set_in_editor(ctl, "timeline.show_membership_events", "false");
+    let editor = set_in_editor(ctl, "messages.timeline.show_membership_events", "false");
     assert_eq!(editor["error"], false, "{editor}");
     let before = std::fs::read_to_string(&file).expect("the application file");
     assert!(before.contains("send_key = \"ctrl-enter\""), "{before}");
@@ -681,7 +681,7 @@ fn edit_settings(ctl: &Ctl) {
         before.contains("show_membership_events = false"),
         "{before}"
     );
-    let editor = set_in_editor(ctl, "composer.send_key", "enter");
+    let editor = set_in_editor(ctl, "writing.composer.send_key", "enter");
     assert_eq!(editor["error"], false, "{editor}");
     let after = std::fs::read_to_string(&file).expect("the application file");
     assert_eq!(
@@ -689,10 +689,10 @@ fn edit_settings(ctl: &Ctl) {
         before.replacen("\"ctrl-enter\"", "\"enter\"", 1),
         "the edit changed exactly one value"
     );
-    let row = setting(&editor, "composer.send_key").expect("a row");
+    let row = setting(&editor, "writing.composer.send_key").expect("a row");
     assert_eq!(row["value"], "\"enter\"");
     assert_eq!(row["origin"], "application");
-    let row = setting(&editor, "timeline.show_membership_events").expect("a row");
+    let row = setting(&editor, "messages.timeline.show_membership_events").expect("a row");
     assert_eq!(row["value"], "false");
 
     // In the account's file: the tag, which the rail's marker then shows.
@@ -700,10 +700,10 @@ fn edit_settings(ctl: &Ctl) {
         "settings_editor::SetTarget",
         Some(json!({ "scope": "account", "account": 1 })),
     );
-    let editor = set_in_editor(ctl, "accounts.marker_tag", "A1");
+    let editor = set_in_editor(ctl, "accounts.names.tag", "A1");
     assert_eq!(editor["error"], false, "{editor}");
     assert_eq!(editor["account"], "acct:1");
-    let row = setting(&editor, "accounts.marker_tag").expect("a row");
+    let row = setting(&editor, "accounts.names.tag").expect("a row");
     assert_eq!(row["value"], "\"A1\"");
     assert_eq!(row["origin"], "account");
     // Sealed, in the account's data directory, and nothing beside the
@@ -717,14 +717,14 @@ fn edit_settings(ctl: &Ctl) {
     assert_eq!(sealed.len(), 1, "only account 1's settings were written");
     let bytes = std::fs::read(&sealed[0]).expect("account 1's settings");
     let shown = String::from_utf8_lossy(&bytes);
-    assert!(!shown.contains("marker_tag") && !shown.contains("composer"));
+    assert!(!shown.contains("accounts.names") && !shown.contains("composer"));
 
     // A value its type accepts but the schema refuses reaches
     // `Settings::write` and comes back as its `WriteError`: the file is
     // untouched and the field stays open with the typed text.
     ctl.act(
         "settings_editor::Select",
-        Some(json!({ "key": "accounts.marker_tag" })),
+        Some(json!({ "key": "accounts.names.tag" })),
     );
     ctl.act("settings_editor::Edit", None);
     ctl.run(&["type", "ABCD"]);
@@ -754,27 +754,27 @@ fn edit_settings(ctl: &Ctl) {
     });
     assert_eq!(editor["editing"], false);
     assert_eq!(
-        setting(&editor, "accounts.marker_tag").expect("a row")["value"],
+        setting(&editor, "accounts.names.tag").expect("a row")["value"],
         "\"A1\""
     );
     // A setting that every profile shares is never refused: from the
     // account's tab it is written in the application file, and says so
     // (D145).
     assert_eq!(
-        setting(&editor, "log.filter").expect("a row")["set_in"],
+        setting(&editor, "advanced.logs.filter").expect("a row")["set_in"],
         "application"
     );
-    let editor = set_in_editor(ctl, "log.filter", "info");
+    let editor = set_in_editor(ctl, "advanced.logs.filter", "info");
     assert_eq!(editor["error"], false, "{editor}");
     assert_eq!(editor["message"], "Saved Log filter for all profiles");
-    let row = setting(&editor, "log.filter").expect("a row");
+    let row = setting(&editor, "advanced.logs.filter").expect("a row");
     assert_eq!(row["here"], "\"info\"");
     let text = std::fs::read_to_string(&file).expect("the application file");
     assert!(text.contains("filter = \"info\""), "{text}");
     ctl.act("settings_editor::Reset", None);
     let editor = ctl.until("the reset", Duration::from_secs(10), |s| {
         let editor = model(s, "settings")?;
-        setting(editor, "log.filter")?["here"]
+        setting(editor, "advanced.logs.filter")?["here"]
             .is_null()
             .then(|| editor.clone())
     });
@@ -784,17 +784,18 @@ fn edit_settings(ctl: &Ctl) {
 
     // The search narrows the rows and keeps the selected one.
     ctl.act("settings_editor::FocusSearch", None);
-    ctl.run(&["type", "@id:accounts.marker_tag"]);
+    ctl.run(&["type", "@id:accounts.names.tag"]);
     ctl.until("the one setting found", Duration::from_secs(10), |s| {
         let editor = model(s, "settings")?;
         let rows = editor["rows"].as_array()?;
-        (rows.len() == 1 && rows[0]["key"] == "accounts.marker_tag").then_some(())
+        (rows.len() == 1 && rows[0]["key"] == "accounts.names.tag").then_some(())
     });
     ctl.act("settings_editor::ClearSearch", None);
     ctl.until("every setting", Duration::from_secs(10), |s| {
         let editor = model(s, "settings")?;
         let rows = editor["rows"].as_array()?;
-        (editor["total"] == rows.len() as u64 && setting(editor, "log.filter")?["selected"] == true)
+        (editor["total"] == rows.len() as u64
+            && setting(editor, "advanced.logs.filter")?["selected"] == true)
             .then_some(())
     });
 
@@ -804,7 +805,10 @@ fn edit_settings(ctl: &Ctl) {
     // configuration directory when it started.
     let shown = |what: &str, value: &str| {
         ctl.until(what, Duration::from_secs(10), |s| {
-            let row = setting(model(s, "settings")?, "timeline.show_membership_events")?;
+            let row = setting(
+                model(s, "settings")?,
+                "messages.timeline.show_membership_events",
+            )?;
             (row["value"] == value).then_some(())
         });
     };
@@ -982,7 +986,7 @@ fn send_in(ctl: &Ctl, account: &str, room: &str, text: &str) {
 /// gets the key. B's panel shows the message decrypted with A's keys, with
 /// the shared-key badge naming Account 1. Replying as B asks first, and
 /// cancelling sends nothing; continuing sends the reply. With
-/// `key_pool.enabled` off in the profile the row is undecryptable.
+/// `security.key_pool.enabled` off in the profile the row is undecryptable.
 fn key_pool(ctl: &Ctl, fixture: &Fixture) {
     ctl.run(&["peer", "peer-a", "invite", "vault", "kyubi-a"]);
     ctl.run(&["peer", "kyubi-a", "join", "vault"]);
@@ -1067,7 +1071,7 @@ fn key_pool(ctl: &Ctl, fixture: &Fixture) {
         .then_some(())
     });
 
-    // `key_pool.enabled` off in the profile: B's row reverts at once.
+    // `security.key_pool.enabled` off in the profile: B's row reverts at once.
     ctl.act("workspace::OpenSettings", None);
     ctl.until("the settings editor", Duration::from_secs(10), |s| {
         model(s, "settings").map(|_| ())
@@ -1078,7 +1082,7 @@ fn key_pool(ctl: &Ctl, fixture: &Fixture) {
     );
     ctl.act(
         "settings_editor::Set",
-        Some(json!({ "key": "key_pool.enabled", "value": "false" })),
+        Some(json!({ "key": "security.key_pool.enabled", "value": "false" })),
     );
     let editor = ctl.until("the write", Duration::from_secs(10), |s| {
         let editor = model(s, "settings")?;
@@ -1557,12 +1561,12 @@ fn pressing_a_member_selects_it(ctl: &Ctl, selected: &str) {
     );
 }
 
-/// Turns `notifications.when_on_screen` on in the application file. Both
+/// Turns `notifications.messages.when_on_screen` on in the application file. Both
 /// panels show the peer's reply, and where the window is active, as a press
 /// through the OS tree makes it on Windows, such a message notifies only
 /// with this setting (D508).
 fn notify_of_what_is_on_screen(ctl: &Ctl) {
-    const KEY: &str = "notifications.when_on_screen";
+    const KEY: &str = "notifications.messages.when_on_screen";
     ctl.act("workspace::OpenSettings", None);
     ctl.until("the settings editor", Duration::from_secs(10), |s| {
         model(s, "settings").map(|_| ())
@@ -1584,7 +1588,7 @@ fn notify_of_what_is_on_screen(ctl: &Ctl) {
 /// `Delivery::Withheld`): the peer's reply is one the core says to show,
 /// and the snapshot counts it as withheld, with nothing posted to the
 /// operating system. What it would have said is in the snapshot: at the
-/// default `notifications.content = generic` it names an account and not
+/// default `notifications.details.content = generic` it names an account and not
 /// the message's text (NT-2, NT-15).
 fn notifications_withheld(ctl: &Ctl, reply: &str) {
     let notifications = ctl.until("a withheld notification", Duration::from_secs(60), |s| {
@@ -1605,7 +1609,7 @@ fn notifications_withheld(ctl: &Ctl, reply: &str) {
     );
     assert!(
         title.contains("Account") || body.contains("Account"),
-        "it names the account (notifications.show_account): {notifications}"
+        "it names the account (notifications.details.show_account): {notifications}"
     );
 }
 
@@ -3705,7 +3709,7 @@ fn entry_and_row_labels(ctl: &Ctl, sender: &str, text: &str) {
 /// `peer-a` sends there is one notification, which the automation session
 /// withholds and counts. The archive's timeline is open but not focused,
 /// so nothing reads its messages; it is set to "All messages", since by
-/// default only mentions notify (D500). At `notifications.content = sender` the
+/// default only mentions notify (D500). At `notifications.details.content = sender` the
 /// body is "sender: New message"; at `full` it is "sender: text" (the room
 /// is not encrypted). With do-not-disturb on for one minute a message is
 /// shown in the timeline and not counted; once the minute is over, by the
@@ -3738,9 +3742,9 @@ fn with_the_notifier_the_content_levels_and_do_not_disturb_hold_and_labels_read(
             "settings_editor::SetTarget",
             Some(json!({ "scope": "application" })),
         );
-        let editor = set_in_editor(&ctl, "notifications.content", level);
+        let editor = set_in_editor(&ctl, "notifications.details.content", level);
         assert_eq!(editor["error"], false, "{editor}");
-        let row = setting(&editor, "notifications.content").expect("a row");
+        let row = setting(&editor, "notifications.details.content").expect("a row");
         assert_eq!(row["value"], format!("\"{level}\""), "{editor}");
         ctl.act("tab_group::Close", None);
         // Away from the archive's timeline, so nothing reads its messages.
@@ -3968,13 +3972,13 @@ fn unread_move(ctl: &Ctl, thread: &Value, seen: u64, status_before: &str) {
 }
 
 /// The threads module's tab mode and its unread move through the live
-/// window (TODO.md, "Threads: the rest of the module": `threads.open_in =
+/// window (TODO.md, "Threads: the rest of the module": `messages.threads.open_in =
 /// "tab"` and `threads::NextUnread`, their T1b checks). With
-/// `threads.open_in = tab`, `t` on a message in account 1's `general` opens
+/// `messages.threads.open_in = tab`, `t` on a message in account 1's `general` opens
 /// its thread as a tab in the timeline's own group; account 1 replies
 /// there, and subscribes where the server offers subscriptions, so the
 /// thread counts for it (TH-5). `t` on a second message opens its thread in
-/// place of the first's tab (`threads.tab_replaces`). `peer-a` replies in
+/// place of the first's tab (`messages.threads.tab_replaces`). `peer-a` replies in
 /// the first thread, whose root's row then shows it unread, and `n` in the
 /// second thread's panel shows the first thread in the panel's place.
 #[test]
@@ -3993,10 +3997,10 @@ fn with_the_threads_module_threads_open_as_tabs_and_next_unread_moves() {
         "settings_editor::SetTarget",
         Some(json!({ "scope": "application" })),
     );
-    let editor = set_in_editor(&ctl, "threads.open_in", "tab");
+    let editor = set_in_editor(&ctl, "messages.threads.open_in", "tab");
     assert_eq!(editor["error"], false, "{editor}");
     assert_eq!(
-        setting(&editor, "threads.open_in").expect("a row")["value"],
+        setting(&editor, "messages.threads.open_in").expect("a row")["value"],
         "\"tab\"",
         "{editor}"
     );

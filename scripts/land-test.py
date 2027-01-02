@@ -37,6 +37,7 @@ import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+os.environ["TZ"] = "UTC"  # Another zone is refused (D1402).
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 # A cloud machine has git put the privacy guard in every new repository
@@ -199,6 +200,27 @@ def test_a_session_link_stays_out() -> None:
             status, report = box.land()
             expect("a message with a session link does not land", (status, "account" in report), (2, True))
         expect("and nothing was pushed", box.git("ls-remote", "origin"), before)
+
+
+def test_a_threads_name_stays_out() -> None:
+    with sandbox() as box:
+        box.git("checkout", "-q", "-b", "claude/project-" + "thread-a1b2c3")
+        box.commit("step one", b="b1\n")
+        before = box.git("ls-remote", "origin")
+        status, report = box.land()
+        expect("a branch with a Claude thread's name does not land", (status, "git branch -m" in report), (2, True))
+        expect("and its name is not pushed", box.git("ls-remote", "origin"), before)
+
+
+def test_what_the_guard_refuses_stays_behind() -> None:
+    """A request from a clone with an older guard would have the hook of
+    whoever lands refuse the whole batch."""
+    with sandbox() as box:
+        box.ask("two", "Land two\n\nMerge branch 'claude/brave-noether-" + "2MaZ1'\n", c="c\n")
+        box.commit("step one", b="b1\n")
+        status, report = box.land()
+        expect("a landing goes without a request the guard refuses",
+               (status, "land/t3/two holds what the privacy guard refuses" in report, box.waiting()), (0, True, ["t3/two"]))
 
 
 def test_landing() -> None:
@@ -1306,6 +1328,20 @@ def test_since_good() -> None:
             "branches:" in text.split("\njobs:")[0], f"--since-good {name} -- " in text, jobs[0][0],
             {lines for _, lines in jobs[1:]}),
             (False, True, "plan", {"    needs: plan\n    if: needs.plan.outputs.run == 'true'"}))
+    def job(text: str, name: str) -> str:
+        return re.search(rf"^  {name}:\n((?:    .*\n|\n)+)", text, re.M)[1]
+
+    def steps(text: str) -> str:
+        return re.sub(r"save-if: .*", "", text[text.index("    steps:"):]).strip()
+
+    landing, there = job(files["ci.yml"], "clippy-windows"), job(files["ci-windows.yml"], "clippy")
+    expect("a landing compiles on Windows as ci-windows.yml does, whose cache it reads (D1178)",
+           steps(landing), steps(there))
+    settings = re.compile(r"^ +(CARGO_\w+: .+)$", re.M)
+    expect("and with the same settings of cargo, which the cache's key holds",
+           sorted(settings.findall(files["ci.yml"].split("\njobs:")[0] + landing)),
+           sorted(settings.findall(files["ci-windows.yml"].split("\njobs:")[0])))
+    expect("gate waits for it", "clippy-windows" in re.search(r"needs: \[(.+)\]", job(files["ci.yml"], "gate"))[1], True)
     release = asking["release-check.yml"]
     expect("release-check.yml asks about the paths a pull request names", re.findall(r"':\(glob\)(.+?)'", release),
            re.findall(r'^      - "(.+)"$', release, re.M))
@@ -1440,6 +1476,7 @@ def test_local_master() -> None:
 
 TESTS = (test_attention, test_since_good, test_landing, test_a_session_link_stays_out, test_local_master, test_failure, test_unanswered,
          test_lock, test_free, test_refusals, test_two_commits, test_records, test_batch, test_place, test_unblocks,
+         test_a_threads_name_stays_out, test_what_the_guard_refuses_stays_behind,
          test_prepared, test_lock_deleted, test_hurry, test_batch_of_others, test_forgotten_failure, test_leases,
          test_shared_entry, test_additions, test_protocol, test_removals, test_install, test_urls)
 
