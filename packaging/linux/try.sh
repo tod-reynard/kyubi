@@ -93,6 +93,9 @@ as_user() {
     done
     ok "installed, and every library is found"
     desktop-file-validate "$entry" || fail "the menu entry is not valid"
+    [ "$(grep -c "^Exec=.*$app/kyubi" "$entry")" = "$(grep -c '^Exec=' "$entry")" ] ||
+        fail "the icon's menu starts another program"
+    grep -q "^Exec=.*$app/kyubi\"\{0,1\} --choose-profile$" "$entry" || fail "the icon's menu cannot choose a profile"
     [ "$(sed -n 's/^TryExec=//p' "$entry")" = "$app/kyubi" ] || fail "the menu entry names another program"
     [ -f "$HOME/.local/share/icons/hicolor/256x256/apps/kyubi.png" ] || fail "there is no icon"
     [ "$("$HOME/.local/bin/kyubi" config path 2>&1 | grep -c kyubi)" -gt 0 ] || fail "kyubi does not run from its link"
@@ -114,7 +117,7 @@ as_user() {
     ok "the decoder of received pictures starts and can reach nothing"
 
     # As the menu starts it.
-    starts "the version before" sh -c "exec $(sed -n 's/^Exec=//p' "$entry")"
+    starts "the version before" sh -c "exec $(sed -n 's/^Exec=//p' "$entry" | head -n 1)"
     data=$HOME/.local/share/kyubi
     mkdir -p "$data"
     mkdir -p "$HOME/.config/kyubi"

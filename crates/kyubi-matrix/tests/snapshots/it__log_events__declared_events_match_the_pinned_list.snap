@@ -223,6 +223,8 @@ links.way_in_failed warn os_error:number
 links.registered info|warn ok:boolean,matrix:string,kyubi:string
 links.arrived info outcome:string
 links.answered info outcome:string
+profiles.wished info outcome:string
+taskbar.menu_failed warn os_error:number
 session.watch info lock:boolean,sleep:boolean
 accounts.wake_watch debug resume:boolean,network:boolean
 accounts.wake_watch_failed warn os_error:number

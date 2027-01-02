@@ -135,7 +135,8 @@ impl Account {
         let state = SharedObservable::new(state);
         let answers = SharedObservable::new(ListState::Init);
         let (chosen, choice) = watch::channel("everything");
-        let (turns, loads) = (Turns::default(), Loads::default());
+        let turns = Turns::default();
+        let loads = Loads::at(&turns);
         let history = History::start(Parts {
             client: client.clone(),
             acct: AcctId::new_random(),
@@ -144,7 +145,7 @@ impl Account {
             index: index.clone(),
             lookups: Some(settings(choice)),
             indexes: None,
-            turns: turns.clone(),
+            turns: turns.behind(),
             loads: loads.clone(),
             sync: state.subscribe(),
             answers: answers.subscribe(),
@@ -409,6 +410,21 @@ async fn lists_that_were_lost_are_read_again() {
     fetched.expect("in time");
     assert_eq!(stood, [HistoryStands::Done, HistoryStands::Fetches]);
     task.abort();
+}
+
+/// While it stands in line behind a command it still hears what goes on, such
+/// as that the connection is gone.
+#[tokio::test]
+async fn it_hears_what_changes_while_it_stands_in_line() {
+    let mut account = Account::new(State::Running).await;
+    let (_stopper, stop) = stopper();
+    let mut other = stop.at(&account.turns);
+    let _turn = other.turn().await.expect("the turn is free");
+    account.until(HistoryStands::Fetches).await;
+    tokio::time::sleep(LONG).await;
+    account.state.set(State::Offline);
+    account.until(HistoryStands::Offline).await;
+    assert_eq!(account.asked().await, 0);
 }
 
 /// Where nothing is kept for the whole account, nothing stays of a room that

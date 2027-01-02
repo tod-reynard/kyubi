@@ -21,6 +21,8 @@ PanelSnap {
                     label: "Account 1",
                     tag: None,
                     selected: true,
+                    count: 1,
+                    unread: true,
                 },
             ],
             tabs: [

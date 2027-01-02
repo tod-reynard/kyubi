@@ -78,28 +78,28 @@ and time is never read.
 `lock`, `log_file`, `image_packs`, `command_search`, `account_edit`,
 `reactions`, `link_browser`, `topic`, `knocking`, `taskbar`,
 `log_badge`, `history_share`, `history_ahead`, `history`, `tab_keys`,
-`encrypted_state`, `app_link`, `outside_link`, `link_registration`,
-`link_command`, `link_list`, `ticks`, plus `trusted`. The names for
-components 8 to 18 are **proposed**. A new decision gets its own module,
-or a fold into an existing one as verification.md proposes, never a
-helper in the shell crate that needed it. Kept sends (component 99) are
-`send_queue`'s. Message edits and forwarding (component 93) are
-`message_edit`'s, completion (component 108) is `completion`'s, and a
-broadcast's message in its room's send queue (component 91) is
-`broadcast_queue`'s. Which rooms a space keeps out of a broadcast (BR-21
-of component 49) is `broadcast_spaces`'s. What a file gives away
-(component 125) is `exposure`'s. Sealed settings (component 129) are
-`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
-`badges` module. The message a reply answers (component 139) is
-`replied`'s. Vim keys (component 123) are `vim`'s. How a sum is spelled
-(component 164) is `sums`'s. Long messages (component 135) are
-`long_message`'s. Deleting many messages (component 176) is `sweep`'s.
-The account's own name and picture in one room (component 182) are
-`own_member`'s. The profile network map (component 183) is
-`network_map`'s. The redacted source (component 188) is `source_copy`'s.
-One run at a time (component 211) is `reruns`'s. The message index
-(component 157) is `message_index`'s. Beyond the two crates,
-[D18](../architecture.md#decision-records) has agents also try
+`encrypted_state`, `app_link`, `outside_link`, `choose_profile`,
+`link_registration`, `link_command`, `link_list`, `ticks`, plus
+`trusted`. The names for components 8 to 18 are **proposed**. A new
+decision gets its own module, or a fold into an existing one as
+verification.md proposes, never a helper in the shell crate that needed
+it. Kept sends (component 99) are `send_queue`'s. Message edits and
+forwarding (component 93) are `message_edit`'s, completion (component
+108) is `completion`'s, and a broadcast's message in its room's send
+queue (component 91) is `broadcast_queue`'s. Which rooms a space keeps
+out of a broadcast (BR-21 of component 49) is `broadcast_spaces`'s. What
+a file gives away (component 125) is `exposure`'s. Sealed settings
+(component 129) are `sealed_settings`'s. Key badges (component 154) are
+in `keys`, in its `badges` module. The message a reply answers
+(component 139) is `replied`'s. Vim keys (component 123) are `vim`'s.
+How a sum is spelled (component 164) is `sums`'s. Long messages
+(component 135) are `long_message`'s. Deleting many messages (component
+176) is `sweep`'s. The account's own name and picture in one room
+(component 182) are `own_member`'s. The profile network map (component
+183) is `network_map`'s. The redacted source (component 188) is
+`source_copy`'s. One run at a time (component 211) is `reruns`'s. The
+message index (component 157) is `message_index`'s. Beyond the two
+crates, [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
 candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
@@ -125,7 +125,9 @@ The decoding process (component 153) is `kyubi-core`'s `decoding`.
 Previews of rooms not joined (component 143) are `room_preview`'s: their
 properties are `RV-`, and `PreviewPermit` (one request of a preview) is
 one more of the capability tokens below. Text files (component 124) are
-`text_file`'s. Smooth scrolling (component 179) is `glide`'s.
+`text_file`'s. Smooth scrolling (component 179) is `glide`'s. How far
+the wheel scrolls (component 219) is `wheel`'s, and where a zoom is
+saved (component 220) is `appearance`'s.
 
 Changed identities (component 155) are `identity_change`'s.
 
@@ -137,8 +139,11 @@ Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
 
+An account's line (component 229) is `task_line`'s.
+
 Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
-found (component 193) are `emoji_search`'s.
+found (component 193) are `emoji_search`'s. Device trust (component 217)
+is `device_trust`'s.
 
 Received drawings (component 161) are `decoding`'s modules `drawing` and
 `code_block`.
@@ -327,6 +332,8 @@ From
   the room (component 186).
 - **`HA-`** is the prefix of sharing the history of a space's rooms
   ahead with an invitation (component 189).
+- **`HN-`** is the prefix of a room's number (component 205, in
+  `inbox`'s `number` module).
 - **`MR-`** is the prefix of the settings of several rooms (component
   175; `SR-` is the settings resolver's).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
@@ -351,6 +358,8 @@ From
 - **`VI-`** is the prefix of Vim keys (component 123).
 - **`KL-`** is the prefix of app links, in `app_link`, `outside_link`,
   `link_registration`, `link_command` and `link_list` (component 141).
+- **`CP-`** is the prefix of the wish to choose a profile (component
+  225).
 - **`QR-`** is the prefix of quick reactions (component 165).
 - **`ES-`** is the prefix of emoji that are found (component 193).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
@@ -368,12 +377,18 @@ From
 - **`VS-`** is the prefix of the servers that a link names (component
   221, module `link_servers`).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).
+- **`DV-`** is the prefix of device trust (component 217).
 - **`DL-`** is the prefix of deleting many messages (component 176).
+- **`WD-`** is the prefix of how far the wheel scrolls (component 219),
+  and **`ZW-`** of where a zoom is saved (component 220, in
+  `appearance`).
 - **`OM-`** is the prefix of the account's own name and picture in one
   room (component 182).
 - **`NM-`** is the prefix of the profile network map (component 183,
   module `network_map`).
 - **`RC-`** is the prefix of the redacted source (component 188).
+- **`TQ-`** is the prefix of an account's line (component 229, module
+  `task_line`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
   `reruns`).
 - **A new property** goes into its component's section of
@@ -2175,6 +2190,9 @@ when one of the user's own is named, and VS-6, when the user is asked.
 
 Component 173 (fonts a theme brings) is on it too: FT-2, that no such
 file is cleaned, drawn in or handed to the system without a yes.
+
+Component 225 (the wish to choose a profile) is on it too: CP-3, that a
+start with the wish connects nothing.
 
 Component 141 (app links) is on it too: KL-13 to KL-17, which answer
 opens a link that a stranger chose. Component 183 (the profile network
