@@ -749,10 +749,13 @@ mod tests {
             target: "matrix_sdk::http_client::native",
             "Error Reqwest(reqwest::Error {{ kind: Request }}) received, will retry in 1s"
         );
-        tracing::warn!(
-            target: "matrix_sdk::http_client::native",
-            "Error Api(Server(MatrixError(Error {{ status_code: 502 }}))) received, will retry in 1s"
-        );
+        for (status, wait) in [(502, "500ms"), (502, "16.5s"), (429, "7200s")] {
+            tracing::warn!(
+                target: "matrix_sdk::http_client::native",
+                "Error Api(Server(MatrixError(Error {{ status_code: {status} }}))) received, \
+                 will retry in {wait}"
+            );
+        }
         for path in ["sync?timeout=0", "rooms/!qz/messages?dir=b", "keys/upload"] {
             tracing::error!(
                 target: "matrix_sdk::http_client",
@@ -804,6 +807,7 @@ mod tests {
             ("error", "kind: Unrecognized", ""),
             ("error", "status_code: 500", ""),
             ("warn", "redecrypt Http(NotFound)", ""),
+            ("warn", "will retry in 7200s", ""),
             ("error", "/keys/upload", ""),
             ("warn", "unable to stop encryption sync: timed out", ""),
             ("warn", "We looked for a local item", ""),
@@ -832,29 +836,33 @@ mod tests {
             .collect();
         assert_eq!(debug, ["log"], "the font alone, of the four");
         let all = capture(harmless_and_real);
-        assert_eq!(all.len(), 25, "none is lost");
-        assert_eq!(all.iter().filter(|r| r.level == "debug").count(), 14);
+        assert_eq!(all.len(), 27, "none is lost");
+        assert_eq!(all.iter().filter(|r| r.level == "debug").count(), 15);
     }
 
-    /// D1433: a message without a key is a warning for a day after it was
+    /// D1433: a message without a key is a warning for a week after it was
     /// sent, and so is one whose time nobody knows. Another failure to decrypt
     /// an old message stays a warning.
     #[test]
     fn an_old_message_without_a_key_is_left_out() {
         let default = kyubi_settings::groups::Log::default().filter;
         let now = jiff::Timestamp::now();
-        let hours_ago = |hours| (now - jiff::SignedDuration::from_hours(hours)).to_string();
+        let hours_ago = |hours| {
+            // As the SDK writes it.
+            let sent = now - jiff::SignedDuration::from_hours(hours);
+            sent.strftime("%Y-%m-%dT%H:%M:%S.%3fZ").to_string()
+        };
         let no_key = "Can't find the room key to decrypt the event, withheld code: None";
         let too_early = "The message was encrypted using an unknown message index, first known \
                          index 2, index of the message 0";
         let broken = "The room key used to decrypt the message is broken";
         let records = capture_under(&default, || {
             for (at, (sent, error)) in [
-                (hours_ago(23), no_key),
-                (hours_ago(25), no_key),
+                (hours_ago(7 * 24 - 1), no_key),
+                (hours_ago(7 * 24 + 1), no_key),
                 (hours_ago(9_000), too_early),
                 (hours_ago(1), too_early),
-                (hours_ago(25), broken),
+                (hours_ago(9_000), broken),
                 ("no time".to_owned(), no_key),
                 (hours_ago(-48), no_key),
             ]

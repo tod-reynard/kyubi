@@ -38,12 +38,18 @@ enum Only {
     OfOthers,
     /// Only about a message that was sent more than [`OLD`] ago (D1433).
     Old,
+    /// Only where the next attempt comes within [`SOON`].
+    Soon,
 }
 
-/// How long after a message was sent its key may still be on its way. A key
-/// comes with the message or within minutes of it, so the failure to read a
-/// recent one is news.
-const OLD: SignedDuration = SignedDuration::from_hours(24);
+/// The longest that matrix-sdk waits by itself between two attempts
+/// (`http_client/native.rs`, `make_backoff`). A homeserver may have it wait for
+/// hours, and nothing else says so.
+const SOON: SignedDuration = SignedDuration::from_mins(1);
+
+/// How long a message that can't be read is news. Its key should have come
+/// with it, but the account may have been offline for some days.
+const OLD: SignedDuration = SignedDuration::from_hours(7 * 24);
 
 /// How the text of a record is told.
 enum Text {
@@ -137,13 +143,13 @@ const HARMLESS: [Harmless; 15] = [
     //
     // matrix-sdk 0.21.0 (`http_client/native.rs`): one attempt of several,
     // whether nobody answered or a server said that it can't just now, as it
-    // does for a picture that another server doesn't give out. The SDK tries
-    // for 15 minutes at most, and what became of the request follows.
+    // does for a picture that another server doesn't give out. What became of
+    // the request follows, unless the homeserver puts it off for long.
     Harmless {
         target: "matrix_sdk::http_client::native",
         text: Text::Holds("Error ", " received, will retry in "),
         error: None,
-        only: Only::Always,
+        only: Only::Soon,
     },
     // matrix-sdk 0.20.1 (`http_client/mod.rs`, `log_error`): the request had
     // no answer. Of any other request but the sync's it stays an error.
@@ -275,6 +281,7 @@ pub(super) fn is_harmless(
                 Only::Always => true,
                 Only::OfOthers => is_of_others(fields, own),
                 Only::Old => is_old(spans, now),
+                Only::Soon => is_soon(message),
             }
     })
 }
@@ -304,4 +311,17 @@ fn is_old(spans: &[(String, FieldValue)], now: Timestamp) -> bool {
     text(spans, "origin_server_ts")
         .and_then(|sent| sent.trim_matches('"').parse::<Timestamp>().ok())
         .is_some_and(|sent| now.duration_since(sent) > OLD)
+}
+
+/// Whether the wait that `message` ends with, as Rust writes a duration, is no
+/// longer than [`SOON`]. One that can't be read is not.
+fn is_soon(message: &str) -> bool {
+    let Some((_, wait)) = message.rsplit_once(" will retry in ") else {
+        return false;
+    };
+    let number = |unit| wait.strip_suffix(unit).and_then(|n: &str| n.parse().ok());
+    let seconds = number("ms")
+        .map(|n: f64| n / 1000.0)
+        .or_else(|| number("s"));
+    seconds.is_some_and(|seconds| seconds <= SOON.as_secs_f64())
 }

@@ -19,7 +19,7 @@
 //!
 //! No room ID, event ID, token or text is logged here.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -574,6 +574,8 @@ struct Fetcher {
     /// How many messages without a key came of each room since the log said
     /// so.
     no_key: HashMap<OwnedRoomId, u64>,
+    /// The sessions without a key of which one message was tried in this run.
+    tried: HashSet<String>,
     last: Option<Answered>,
     /// What the pause after the latest answer is drawn from.
     seed: u64,
@@ -778,6 +780,7 @@ impl Fetcher {
             not_before_ms: 0,
             runs: HashMap::new(),
             no_key: HashMap::new(),
+            tried: HashSet::new(),
             last: None,
             seed: 0,
             put_off: 0,
@@ -1678,15 +1681,17 @@ impl Fetcher {
         let mut events = Vec::with_capacity(answer.chunk.len());
         let mut sessions = Sessions::default();
         for event in answer.chunk {
-            events.push(sessions.read(room, event).await);
+            events.push(sessions.read(room, event, &mut self.tried).await);
         }
         let no_key = events.iter().filter(|event| event.kind.is_utd()).count();
         let no_key = u64::try_from(no_key).unwrap_or(u64::MAX);
         let line = gap.at.line;
         let oldest = events.iter().filter_map(TimelineEvent::timestamp_raw).min();
+        let (lacking, early) = sessions.unread();
         let read = ReadPage {
             events,
-            lacking: sessions.lacking(),
+            lacking,
+            early,
         };
         let taken = self
             .parts
@@ -1774,19 +1779,31 @@ fn once() -> RequestConfig {
     RequestConfig::new().disable_retry().timeout(ANSWER)
 }
 
-/// The sessions that the events of one page were encrypted with, and whether
-/// the account's client holds a key of each. Asked once for each session, so
-/// that no event without a key is tried (D1432): the history of a room that
-/// the account came to late has hundreds of thousands.
+/// What one page lacks to be read. Each session is asked about once, so that
+/// its events without a key are not all tried (D1432): the history of a room
+/// that the account came to late has hundreds of thousands.
 #[derive(Default)]
-struct Sessions(HashMap<String, bool>);
+struct Sessions {
+    /// Whether the account's client holds a key of each.
+    held: HashMap<String, bool>,
+    /// The events that the key at hand did not open.
+    early: Vec<String>,
+}
 
 impl Sessions {
     /// An event of the page as matrix-sdk hands on those of a sync: decrypted
     /// where its key is here (matrix-sdk 0.21.0, `Room::try_decrypt_event`).
     /// One that cannot be read for want of the store waits as one without a
     /// key does.
-    async fn read(&mut self, room: &Room, event: Raw<AnyTimelineEvent>) -> TimelineEvent {
+    ///
+    /// Of a session without a key that is not in `tried`, one event is tried
+    /// all the same: it has the SDK ask the user's other devices for the key.
+    async fn read(
+        &mut self,
+        room: &Room,
+        event: Raw<AnyTimelineEvent>,
+        tried: &mut HashSet<String>,
+    ) -> TimelineEvent {
         let encrypted = matches!(
             event.deserialize_as::<AnySyncTimelineEvent>(),
             Ok(AnySyncTimelineEvent::MessageLike(
@@ -1805,14 +1822,18 @@ impl Sessions {
             // Only trying it tells what it lacks.
             _ => true,
         };
-        if held {
+        let first = !held && session.iter().any(|session| tried.insert(session.clone()));
+        if held || first {
             let sealed = event.cast_ref_unchecked::<OriginalSyncRoomEncryptedEvent>();
             if let Some(read) = key_pool::read_indexed(room, sealed).await {
+                if held && read.kind.is_utd() {
+                    self.early.push(event.json().get().to_owned());
+                }
                 return read;
             }
             // What the store did not give is asked for once more.
             if let Some(session) = &session {
-                self.0.insert(session.clone(), false);
+                self.held.insert(session.clone(), false);
             }
         }
         let unread = UnableToDecryptInfo {
@@ -1825,18 +1846,19 @@ impl Sessions {
     }
 
     async fn holds(&mut self, room: &Room, session: &str, sender: &UserId) -> bool {
-        if let Some(held) = self.0.get(session) {
+        if let Some(held) = self.held.get(session) {
             return *held;
         }
         let held = key_pool::holds_key(room, session, sender).await;
-        self.0.insert(session.to_owned(), held);
+        self.held.insert(session.to_owned(), held);
         held
     }
 
-    /// Those without a key, which may have come since they were asked about.
-    fn lacking(self) -> Vec<String> {
-        let lacking = self.0.into_iter().filter(|(_, held)| !held);
-        lacking.map(|(session, _)| session).collect()
+    /// The sessions without a key, and the events that the key of theirs did
+    /// not open. A key, or a better one, may have come since.
+    fn unread(self) -> (Vec<String>, Vec<String>) {
+        let lacking = self.held.into_iter().filter(|(_, held)| !held);
+        (lacking.map(|(session, _)| session).collect(), self.early)
     }
 }
 

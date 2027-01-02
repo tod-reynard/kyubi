@@ -97,6 +97,10 @@ const CHANGES: usize = 64;
 /// their keys may have come unheard.
 const KEYS_AGAIN: usize = 500;
 
+/// How long after the index failed to take in what a key opens every session
+/// is asked about again.
+const KEYS_REST: Duration = Duration::from_mins(10);
+
 /// This computer's clock, in milliseconds since the Unix epoch.
 pub(super) fn now_ms() -> u64 {
     super::notify::now_ms().unwrap_or(0)
@@ -116,6 +120,9 @@ pub(super) struct ReadPage {
     pub events: Vec<TimelineEvent>,
     /// The sessions that had no key when they were read.
     pub lacking: Vec<String>,
+    /// The events that the key of their session, which was here, does not
+    /// open: it is one for later events alone.
+    pub early: Vec<String>,
 }
 
 /// The index could not do what it was asked.
@@ -146,8 +153,9 @@ enum Told {
     Lost(Option<OwnedRoomId>),
     /// The keys of these sessions may have come before their events.
     Keys(Vec<(OwnedRoomId, String)>),
-    /// Any key may have come unheard.
-    KeysLost,
+    /// A better key may have come before these events of a room, for which the
+    /// one that was here was no good.
+    Early(OwnedRoomId, Vec<String>),
     /// Read `room` before the others, if it was not read whole. Answers
     /// whether it is now.
     Read {
@@ -505,7 +513,9 @@ impl MessageIndex {
             whole: HashSet::new(),
             unread: VecDeque::new(),
             behind: Behind::default(),
-            keys_from: None,
+            keys_lost: true,
+            keys_at: None,
+            unasked: Vec::new(),
         };
         let serving = async move {
             let _ends = ends;
@@ -679,11 +689,16 @@ impl MessageIndex {
         &self,
         room: &Room,
         line: u64,
-        ReadPage { events, lacking }: ReadPage,
+        read: ReadPage,
         asked: Option<String>,
         next: Option<String>,
         at_ms: u64,
     ) -> Result<Paged, IndexError> {
+        let ReadPage {
+            events,
+            lacking,
+            early,
+        } = read;
         let rules = rules_of(room);
         let id = room.room_id().to_owned();
         let named = id.clone();
@@ -701,10 +716,14 @@ impl MessageIndex {
             .await?;
         self.inner.tell(&id, change);
         if !lacking.is_empty() {
-            // Their keys may have come while the page was read. Of any other
-            // session what the key at hand opens was read.
+            // Their keys may have come while the page was read.
             let sessions = lacking.into_iter().map(|session| (id.clone(), session));
             let _ended = self.inner.told.send(Told::Keys(sessions.collect()));
+        }
+        if !early.is_empty() {
+            // So may a better one. Only the page's own events are tried: what
+            // waited before is when the key is heard of.
+            let _ended = self.inner.told.send(Told::Early(id, early));
         }
         Ok(paged)
     }
@@ -863,9 +882,15 @@ struct Attendant {
     unread: VecDeque<OwnedRoomId>,
     /// What is still to be put on record as missing.
     behind: Behind,
-    /// From where on the sessions are to be tried again that events wait
-    /// for ([`lines::sessions`]).
-    keys_from: Option<i64>,
+    /// A key may have come unheard: every session that events wait for is to
+    /// be asked about. So at each start, since a key can come after the last
+    /// run stopped listening and before this one began to.
+    keys_lost: bool,
+    /// When every session is asked about again, since the index could not be
+    /// read or written when a key came.
+    keys_at: Option<tokio::time::Instant>,
+    /// Those that are still to be asked about, the next last.
+    unasked: Vec<(OwnedRoomId, String)>,
 }
 
 /// What was lost of the syncs and is not on record, since the index could not
@@ -933,8 +958,11 @@ impl Attendant {
                                     self.index.heard_ms.fetch_max(until_ms, Ordering::AcqRel);
                                 }
                                 Told::Lost(room) => self.lost(room).await,
-                                Told::Keys(sessions) => self.keys_came(sessions).await,
-                                Told::KeysLost => self.keys_from = Some(i64::MAX),
+                                Told::Keys(sessions) => self.keys_heard(sessions).await,
+                                Told::Early(room, events) => {
+                                    let opened = self.open(&room, events).await;
+                                    self.keys_taken(opened.is_ok());
+                                }
                                 Told::Read { room, done } => {
                                     let read = self.read(&room).await;
                                     let _gone = done.send(read);
@@ -957,11 +985,15 @@ impl Attendant {
                     None => break None,
                 },
                 Some(came) = keys.next() => match came {
-                    Some(sessions) => self.keys_came(sessions).await,
-                    None => self.keys_from = Some(i64::MAX),
+                    Some(sessions) => self.keys_heard(sessions).await,
+                    None => self.keys_lost = true,
                 },
                 () = &mut reads, if !reading => reading = true,
-                () = std::future::ready(()), if self.keys_from.is_some() => {
+                () = until(self.keys_at) => {
+                    self.keys_at = None;
+                    self.keys_lost = true;
+                }
+                () = std::future::ready(()), if self.keys_lost || !self.unasked.is_empty() => {
                     self.keys_again().await;
                 }
                 () = std::future::ready(()), if reading && !self.unread.is_empty() => {
@@ -1185,25 +1217,46 @@ impl Attendant {
         .boxed()
     }
 
-    /// Tries some more of the events again that wait for any key.
+    /// Asks about some more of the sessions whose key may have come unheard.
     async fn keys_again(&mut self) {
-        let Some(from) = self.keys_from.take() else {
-            return;
-        };
-        let sessions = self.index.write("keys", move |connection| {
-            lines::sessions(connection, from, KEYS_AGAIN)
-        });
-        if let Ok(sessions) = sessions.await {
-            self.keys_came(sessions.some).await;
-            self.keys_from = sessions.next;
+        if std::mem::take(&mut self.keys_lost) {
+            match self
+                .index
+                .write("keys", |index| lines::waiting(index))
+                .await
+            {
+                Ok(waiting) => self.unasked = waiting,
+                Err(_logged) => self.keys_taken(false),
+            }
+        }
+        let rest = self.unasked.len().saturating_sub(KEYS_AGAIN);
+        let sessions = self.unasked.split_off(rest);
+        self.keys_heard(sessions).await;
+    }
+
+    /// Takes in what the keys of `sessions` open, or notes that it is still to
+    /// be done.
+    async fn keys_heard(&mut self, sessions: Vec<(OwnedRoomId, String)>) {
+        let taken = self.keys_came(sessions).await;
+        self.keys_taken(taken);
+    }
+
+    /// Notes whether the index took in what some keys open. If not, every
+    /// session is asked about again in a while.
+    fn keys_taken(&mut self, taken: bool) {
+        if !taken && self.keys_at.is_none() {
+            self.keys_at = Some(tokio::time::Instant::now() + KEYS_REST);
         }
     }
 
     /// Takes in what the keys of `sessions` open. Those that no event waits for
     /// are left out, and so are those whose key is not here: none of their
-    /// events is tried (D1432).
-    async fn keys_came(&self, sessions: Vec<(OwnedRoomId, String)>) {
-        let asked = self.index.write("keys", move |connection| {
+    /// events is tried (D1432). Whether the index did all that it was asked.
+    async fn keys_came(&self, sessions: Vec<(OwnedRoomId, String)>) -> bool {
+        if sessions.is_empty() {
+            return true;
+        }
+        let waiting = self.index.write("keys", move |connection| {
             let mut waiting = Vec::new();
             for (room, session) in sessions {
                 if let Some(event) = lines::one_locked(connection, &room, &session)? {
@@ -1212,40 +1265,46 @@ impl Attendant {
             }
             Ok(waiting)
         });
-        let mut held = Vec::new();
-        for (room, session, event) in asked.await.unwrap_or_default() {
-            if let Some(known) = self.client.get_room(&room)
-                && let Some(sender) = sender_of(event)
-                && key_pool::holds_key(&known, &session, &sender).await
-            {
-                held.push((room, session));
-            }
-        }
-        if held.is_empty() {
-            return;
-        }
-        let asked = self.index.write("keys", move |connection| {
-            held.into_iter()
-                .map(|(room, session)| {
-                    let events = lines::locked(connection, &room, &session)?;
-                    Ok((room, events))
-                })
-                .collect::<rusqlite::Result<Vec<_>>>()
-        });
-        for (room, events) in asked.await.unwrap_or_default() {
+        let Ok(waiting) = waiting.await else {
+            return false;
+        };
+        let mut all = true;
+        for (room, session, event) in waiting {
             let Some(known) = self.client.get_room(&room) else {
                 continue;
             };
-            let mut opened = Vec::new();
-            for event in events {
-                opened.extend(open_event(&known, event).await);
+            let Some(sender) = sender_of(event) else {
+                continue;
+            };
+            if !key_pool::holds_key(&known, &session, &sender).await {
+                continue;
             }
-            if !opened.is_empty()
-                && let Ok(change) = self.take_in(&room, opened).await
-            {
-                self.index.tell(&room, change);
-            }
+            let named = room.clone();
+            let events = self.index.write("keys", move |connection| {
+                lines::locked(connection, &named, &session)
+            });
+            all &= match events.await {
+                Ok(events) => self.open(&room, events).await.is_ok(),
+                Err(_logged) => false,
+            };
         }
+        all
+    }
+
+    /// Takes in those of `events`, which waited in `room`, that a key opens.
+    async fn open(&self, room: &OwnedRoomId, events: Vec<String>) -> Result<(), IndexError> {
+        let Some(known) = self.client.get_room(room) else {
+            return Ok(());
+        };
+        let mut opened = Vec::new();
+        for event in events {
+            opened.extend(open_event(&known, event).await);
+        }
+        if !opened.is_empty() {
+            let change = self.take_in(room, opened).await?;
+            self.index.tell(room, change);
+        }
+        Ok(())
     }
 
     async fn take_in(
@@ -1331,6 +1390,14 @@ impl Attendant {
 /// What a deletion names is in another place in rooms of older versions.
 pub(super) fn rules_of(room: &Room) -> RedactionRules {
     room.clone_info().room_version_rules_or_default().redaction
+}
+
+/// Returns at `at`, and never without one.
+async fn until(at: Option<tokio::time::Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
 }
 
 /// Who sent an event that waits for its key.

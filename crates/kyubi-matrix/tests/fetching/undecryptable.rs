@@ -106,6 +106,72 @@ fn sealed(home: &Home) -> Vec<ExportedRoomKey> {
     keys
 }
 
+/// Keeps `key` in the client's store, as a key that came is.
+async fn import(client: &Client, key: ExportedRoomKey) {
+    let machine = client.olm_machine_for_testing().await;
+    let store = machine.as_ref().expect("its encryption").store();
+    store
+        .import_exported_room_keys(vec![key], |_, _| {})
+        .await
+        .expect("the key is kept");
+}
+
+/// An encrypted room of `many` messages, all of one session, and its key from
+/// its first message on and from that of `later` on.
+fn of_one_session(home: &Home, many: u64, later: usize) -> [ExportedRoomKey; 2] {
+    home.room(TEA, many);
+    let mut session = GroupSession::new(SessionConfig::version_1());
+    let first = exported(&session);
+    let mut from_later = None;
+    home.change(TEA, |room| {
+        room.encrypted = true;
+        for (at, event) in room.events.iter_mut().enumerate() {
+            if at == later {
+                from_later = Some(exported(&session));
+            }
+            seal(event, &mut session);
+        }
+    });
+    [first, from_later.expect("there are as many")]
+}
+
+/// A key that came while nobody listened, after the last run had ended in
+/// order, is asked about at the next start.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_that_came_unheard_is_found_at_the_next_start() {
+    let home = Home::new("everything").await;
+    let [key, _] = of_one_session(&home, 20, 1);
+    home.sync(&[(TEA, 5, true)]);
+    let mut run = home.start().await;
+    run.until(HistoryStands::Done).await;
+    while run.find("tea").await != (0, 20) {}
+    run.stop().await;
+    let (client, beside) = home.restored().await;
+    import(&client, key).await;
+    drop((client, beside));
+
+    let mut run = home.start().await;
+    run.found("tea", 20).await;
+    run.stop().await;
+}
+
+/// A key that opens later messages only opens those, and a better one that
+/// comes after it the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_better_key_opens_the_rest() {
+    let home = Home::new("everything").await;
+    let [first, later] = of_one_session(&home, 20, 12);
+    home.sync(&[(TEA, 5, true)]);
+    let mut run = home.start().await;
+    run.until(HistoryStands::Done).await;
+    while run.find("tea").await != (0, 20) {}
+    import(run.client.as_ref().expect("held"), later).await;
+    run.found("tea", 8).await;
+    import(run.client.as_ref().expect("held"), first).await;
+    run.found("tea", 20).await;
+    run.stop().await;
+}
+
 /// Old messages without a key are fetched and wait, and no try is wasted on
 /// them; the key of one session has its own messages read, each once.
 #[tokio::test(flavor = "multi_thread")]
@@ -118,20 +184,14 @@ async fn a_message_without_a_key_is_not_tried() {
     let mut run = home.start().await;
     run.until(HistoryStands::Done).await;
     while run.find("tea").await != (0, 3_000) {}
-    // matrix-sdk tries what the sync brought itself.
+    // matrix-sdk tries what the sync brought itself, and one message of each
+    // session has it ask the user's other devices for the key.
     let tried = TRIED.load(Ordering::Acquire);
-    assert!(tried <= 5 * 4, "{tried} tries");
+    assert!(tried >= keys.len(), "{tried} tries");
+    assert!(tried <= keys.len() + 5 * 4, "{tried} tries");
 
-    let client = run.client.clone().expect("held");
-    let machine = client.olm_machine_for_testing().await;
-    let store = machine.as_ref().expect("its encryption").store();
     let key = keys.into_iter().next().expect("a key");
-    store
-        .import_exported_room_keys(vec![key], |_, _| {})
-        .await
-        .expect("the key is kept");
-    drop(machine);
-    drop(client);
+    import(run.client.as_ref().expect("held"), key).await;
     run.found("tea", ROTATES).await;
     assert_eq!(run.find("tea").await, (ROTATES, 3_000 - ROTATES));
     assert_eq!(TRIED.load(Ordering::Acquire), tried);

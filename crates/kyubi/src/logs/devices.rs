@@ -38,7 +38,7 @@ fn is_list_of_devices(field: &str) -> bool {
 
 /// The records whose text itself names a device or a key: the module, and the
 /// text up to it.
-const TEXTS: [(&str, &str); 6] = [
+const TEXTS: [(&str, &str); 9] = [
     // `verification/sas/helpers.rs`
     ("matrix_sdk_crypto::verification::sas::helpers", "Key ID "),
     // `verification/mod.rs`
@@ -65,7 +65,26 @@ const TEXTS: [(&str, &str); 6] = [
         "matrix_sdk_crypto::session_manager::sessions",
         "Tried to create an Olm session for ",
     ),
+    // `olm/account.rs`, an error that holds two identity keys
+    (
+        "matrix_sdk_crypto::olm::account",
+        "Failed to create a new Olm session from a pre-key message: ",
+    ),
+    // matrix-sdk's `encryption/backups/mod.rs`
+    (
+        "matrix_sdk::encryption::backups",
+        "Couldn't deserialize a room key we downloaded from backups, session ID: ",
+    ),
+    (
+        "matrix_sdk::encryption::backups",
+        "Couldn't decrypt a room key we downloaded from backups, session ID: ",
+    ),
 ];
+
+/// The errors of a module that name a device or its keys, beside a text that
+/// says what failed: `error` of `session_manager/sessions.rs` ("Error creating
+/// Olm session", `SessionCreationError`).
+const ERRORS: [&str; 1] = ["matrix_sdk_crypto::session_manager::sessions"];
 
 /// `value` as the record may keep it, if `field` of the library's module
 /// `target` holds a device: every device in it replaced by `tag`'s answer.
@@ -86,6 +105,12 @@ pub(super) fn without(
     // The people in it stay, for the redactor.
     if is_list_of_devices(field) {
         return Some(quoted(value, tag));
+    }
+    if field == "error" && ERRORS.contains(&target) {
+        // What kind it is stays: the name that Rust begins an error with.
+        let end = value.find(|c: char| !c.is_ascii_alphanumeric());
+        let (kind, rest) = value.split_at(end.unwrap_or(value.len()));
+        return Some(format!("{kind}{}", tag(rest)));
     }
     is_of_devices(field).then(|| tag(value))
 }
@@ -187,5 +212,9 @@ mod tests {
             Some("Key ID <device::29>")
         );
         assert_eq!(without("elsewhere", "message", &text, tag), None);
+        let error = "OneTimeKeyMissing(\"@a:hs.example.org\", \"QZDEVICE\")";
+        let kept = without(ERRORS[0], "error", error, tag).expect("of a device");
+        assert!(kept.starts_with("OneTimeKeyMissing<device::"), "{kept}");
+        assert!(!kept.contains("QZDEVICE"), "{kept}");
     }
 }

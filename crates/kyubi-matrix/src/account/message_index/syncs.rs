@@ -74,7 +74,6 @@ impl MessageIndex {
         }
         if !matches!(orderly, Ok(true)) {
             let _ended = self.inner.told.send(Told::Lost(None));
-            let _ended = self.inner.told.send(Told::KeysLost);
         }
         let beside = Beside::default();
         let (over, overs) = mpsc::unbounded_channel();

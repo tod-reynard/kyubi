@@ -582,7 +582,8 @@ impl Home {
         route
     }
 
-    async fn start(&self) -> Run {
+    /// The account's client as a start makes it, and what comes with it.
+    async fn restored(&self) -> (Client, kyubi_matrix::account::Beside) {
         let dirs = AccountDirs::new(&self.dir.join("data"), &self.dir.join("cache"), self.acct);
         let uri = self.server.uri();
         let harness = [url_parts(&uri, "harness").expect("harness URL")];
@@ -616,7 +617,11 @@ impl Home {
                 refresh_token: None,
             },
         };
-        let (client, beside) = restore(&spec, session).await.expect("the account's client");
+        restore(&spec, session).await.expect("the account's client")
+    }
+
+    async fn start(&self) -> Run {
+        let (client, beside) = self.restored().await;
         let store = FileStore::new(&self.dir.join("secrets")).expect("fixture store");
         let writer = SessionWriter {
             store: Arc::new(store) as Arc<dyn SecretStore>,

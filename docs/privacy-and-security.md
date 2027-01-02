@@ -4165,9 +4165,10 @@ read by outline without seeing their values.
   `_keys`, but for `state_key`; and so do the three that hold whole
   sessions, `session`, `sessions` and `errors_by_olm_session`. Until
   2026-12-26 these stood in the log and its files in the clear (B787),
-  and the last three until 2027-01-02 (B1826). *Not covered*: a device
-  ID that a library puts under another name or into a text the layer
-  doesn't know, such as the address of a failed request about one
+  and the last three until 2027-01-02 (B1826). The errors of one module
+  that name a device are replaced but for their kind. *Not covered*: a
+  device ID that a library puts under another name or into a text the
+  layer doesn't know, such as the address of a failed request about one
   device.
 - **What a library says again**
   ([D774](architecture.md#decision-records), **proposed**) is held back

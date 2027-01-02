@@ -23562,15 +23562,22 @@ each try.
   the account's client is asked once whether it holds a key
   (`Room::get_encryption_info`). Without one, its messages wait in the
   index and none is tried.
+- **One message of each session is tried once in a run.** That has the
+  SDK ask the user's other devices for the key, as it did before.
 - **What has a message tried again** is a key of its own session: one
   that the client reports, or one that came between the asking and the
   writing of the page, for which the same question is asked again. A key
-  that opens later messages only is a key: its session's messages are
-  tried once.
-- **After a disorderly end** the keys that came may not have been heard
-  of. Then every session that waits is asked about, and only the
-  messages of those with a key are tried. Updates of rooms that were
-  lost say nothing about keys, and no longer have this done.
+  that opens later messages only is a key. What it doesn't open of a
+  page is tried once more after the page is written, since a better one
+  may have come.
+- **At each start** every session that waits is asked about, and the
+  messages of those with a key are tried. A key can come after the last
+  run stopped listening and before this one began to, also where that
+  run ended in order. It costs one look into the client's store for each
+  session and asks no server. The same is done where keys came faster
+  than they were heard, and ten minutes after the index failed to take
+  in what a key opens. Updates of rooms that were lost say nothing about
+  keys, and no longer have it done.
 - **The log says it once** (**proposed**): `history.no_key`, at `info`,
   with the numbers of `messages` and `rooms`, when the fetching is done,
   rests or is paused, and when the account stops. It is no warning:
@@ -23579,9 +23586,10 @@ each try.
 
 Measured on 2027-01-02 with a made-up room of 3,000 messages in 30
 sessions, none with a key, in a debug build: 12,725 tries before and 10
-after, those being what a sync brought and the SDK tried itself; 22.7 s
-of processor time before and 1.9 s after; 25 MB written before and 15 MB
-after, and 68 MB read before and 8 MB after.
+after, those being what a sync brought and the SDK tried itself (the one
+try for each session came later, and makes it 40); 22.7 s of processor
+time before and 1.9 s after; 25 MB written before and 15 MB after, and
+68 MB read before and 8 MB after.
 
 Rejected: trying each message once when it is fetched, which still costs
 one try and one warning for each; and leaving out the encrypted ones,
@@ -23594,18 +23602,21 @@ counts the unseen ones counted them all. Each was read in matrix-sdk
 0.21.0's source. This adds to the list of D772, with a test for each
 beside the record most like it that stays:
 
-- **An old message without a key**: one that was sent more than a day
+- **An old message without a key**: one that was sent more than a week
   ago and whose key isn't here, or opens later messages only. The row
-  says so where the message stands. A message of the last day stays a
-  warning: its key should have come with it.
+  says so where the message stands. A message of the last week stays a
+  warning: its key should have come with it, also where the account was
+  offline for some days.
 - **Other people's devices without one-time keys.** Mostly nobody uses
   them any more, and only their owners can mend them. If one of them
   belongs to an account of the user's, it stays a warning. So does a
   list that was too long to be kept whole.
 - **One attempt of several**, whatever the reason: also an answer such
   as 502, which a homeserver gives when another server doesn't hand out
-  a picture. The SDK gives up after 15 minutes at most and then logs an
-  error, which stays one.
+  a picture. What became of the request follows. Only where the next
+  attempt comes within a minute, the longest that the SDK waits by
+  itself: a homeserver may put a request off for hours, and nothing else
+  says so.
 - **A request for older messages without an answer** (`/messages`).
   Kyubi says so itself in each place that makes one.
 - **An encrypted event of a kind the SDK doesn't know**, sent to this
