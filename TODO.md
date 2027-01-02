@@ -3543,16 +3543,17 @@ What M6 built is under Done. What is left of the rules in
       when it stands in `kyubi-matrix`, fails on the frozen spec's stubs
       and passes on the proved bodies.
 
-- [ ] Prove and mutate the spec of changing a room's addresses,
-      component 210
-      ([verification.md](docs/verification.md#210-changing-a-rooms-addresses)).
-      It is specified since 2027-01-02, with stubs for bodies, and the
+- [ ] Mutate the spec of changing a room's addresses, component 210
+      ([verification.md](docs/verification.md#210-changing-a-rooms-addresses),
+      AD-1 to AD-11). It was audited (D89) and proved on 2027-01-02; the
       entry "Changing a room's addresses, not verified" of the
       [ledger](docs/verification-ledger.md) holds the plan of mutants.
-      Done when it is audited (D89) and proved, the mutation pass (D84)
-      has run with each survivor fixed or explained, and the owner has
-      read its top-level statements, since it is on the high-stakes list
-      of [the companion](docs/implementation/verus.md).
+      What remains is the independent mutation pass (D84), the property
+      test, which is the item above, and the owner's reading. Done when
+      the pass has run with each survivor fixed or explained, and the
+      owner has read the component's top-level statements, since it is
+      on the high-stakes list of
+      [the companion](docs/implementation/verus.md).
 
 - [ ] The property test of a message on one line
       ([verification.md](docs/verification.md#184-a-message-on-one-line),
@@ -7653,6 +7654,16 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Audit and prove the spec of changing a room's addresses (AD-1 to
+      AD-11 of component 210,
+      [D1265](docs/architecture.md#decision-records)), done 2027-01-02.
+      The audit (D89) found no contradiction, and its three doubts are
+      kept as specified. Both bodies are proved against the frozen
+      clauses, with no assumption. Evidence: the entry "Changing a
+      room's addresses, verified" of the
+      [ledger](docs/verification-ledger.md). The mutation pass, the
+      property test and the owner's reading are open items.
 
 - [x] 2027-01-02: The composer's send key setting
       ([D1193](docs/architecture.md#decision-records)). With

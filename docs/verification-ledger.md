@@ -92495,3 +92495,90 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `spec_listed_now(held.take(i))`; the lists are those of one helper, by
   `Part`. `PartialEq` of a `Vec` says nothing in Verus without a lemma,
   so the two lists are best compared place by place.
+
+### 2027-01-02, Changing a room's addresses, verified
+
+- **Component and properties**:
+  [210. Changing a room's addresses](verification.md#210-changing-a-rooms-addresses),
+  AD-1 to AD-11, in `kyubi-core::addresses`: the two bodies, `step` and
+  `stands_when_added`, against the specification frozen in `f2246af6`
+  (entry "Changing a room's addresses, not verified"). All eleven
+  proved. No clause, specification function or lemma changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as its
+  entry says. The proof, `claude-opus-5-6`, as the verus-prover, a
+  subagent of the session that builds the shell (Claude Code harness,
+  cloud container), at a reasoning-effort setting of 8. Nothing went
+  back to the specifier and no other model took over.
+
+- **Size**: 280 exec lines, types and signatures included, and 1,612
+  proof lines (spec, lemmas, clauses, invariants and hints), ratio 5.8;
+  non-blank lines without comments, counted by a script. Nearly all of
+  the proof lines are the specifier's. New are 15 private functions, one
+  for each specification function that `step` needs, a private enum that
+  names a `Part` outside the specification, and one private
+  specification function between the two.
+
+- **Effort**: one session. The bodies are plain loops that carry the
+  specification function over the first entries, and they verified at
+  their first complete run. Runs of Verus in the container:
+  - The `verus` binary on the module alone, as a crate of its own, under
+    5 s each. The first stopped before any proof: a function was called
+    `has`, and `!has(` is read as Verus's operator `!has`. Renamed, 76
+    verified, 0 errors; the same after two `if`s were put into one each.
+  - Eleven more of the same, each without one `assert`, `proof` block or
+    lemma call of the bodies. Each failed, so all of them stay.
+  - The same with `--no-cheating`: 76 verified, 0 errors.
+  - `cargo verus focus -p kyubi-core -- --verify-only-module addresses`,
+    3 min 14 s with the build: 76 verified, 0 errors.
+  - `just verus kyubi-core` (`--no-cheating`, the whole crate) was
+    stopped after 9 min 50 s, before it gave a result. So the crate's
+    gate has not been run on these bodies.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the specifier's entry.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  specifier's entry, and the independent pass is still owed.
+
+- **Second check**: missing: the row "Changing a room's addresses" in
+  verification.md's *Property tests in the shell*, an item in
+  [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: a fresh verus-auditor audited the frozen spec on
+  2027-01-02 (D89). It found no contradiction and had three doubts, all
+  kept as specified:
+  1. An old main address that the directory no longer knows is listed
+     when another takes over, and a homeserver may refuse that event.
+     Kept: the homeserver's answer is shown, and the user can take the
+     address away. For an address of another server nobody here knows
+     whether it leads to the room.
+  2. *Not listed* makes an address of the account's homeserver that the
+     directory does not hold. Kept: it is meant for a new one, and the
+     page offers it only for an address that is new or held.
+  3. Wishes are read as a net result. Kept: the page draws what `step`
+     says, so it shows the same.
+
+  The prover noticed no gap. On the high-stakes list with AD-5 and AD-6;
+  the owner has not read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies and what section 210
+  lists under *Not proved*.
+
+- **Notes**: as the specifier's entry says, the two lists are compared
+  place by place, since `PartialEq` of a `Vec` says nothing in Verus
+  without a lemma.
