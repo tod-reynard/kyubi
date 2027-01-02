@@ -1931,14 +1931,14 @@ nothing is done and the notice says what is true now.
   is no longer.
 - *Block their devices* (reset, broken; [D1301][dr], built 2027-01-02):
   from the next message on no device of theirs gets a room key from this
-  account, nor one they add later, whatever `encryption.send_to` says.
-  It asks first. The block is stored before the change is settled as the
-  two answers above do, so somebody with a broken identity gets no key
-  in between, and the notice stays where it can't be stored. What was
-  said of them may no longer hold by then: then nobody is blocked, and
-  the answer says so, as it says when only some are. It is not offered
-  for the user's own accounts. The block is lifted in the person's
-  profile.
+  account, nor one they add later, whatever
+  `security.encryption.send_to` says. It asks first. The block is stored
+  before the change is settled as the two answers above do, so somebody
+  with a broken identity gets no key in between, and the notice stays
+  where it can't be stored. What was said of them may no longer hold by
+  then: then nobody is blocked, and the answer says so, as it says when
+  only some are. It is not offered for the user's own accounts. The
+  block is lifted in the person's profile.
 - *Verify again* (broken, lapsed): the ordinary verification, after a
   step before it. matrix-sdk sends each step of a verification into the
   direct room like any message, and refuses to encrypt it for exactly

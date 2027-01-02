@@ -1459,10 +1459,10 @@ pub enum PanelModel {
         /// Their devices, as the account knows them.
         devices: Vec<PersonDeviceSnapshot>,
         /// Whether the account blocks them with all their devices, those they
-        /// add later too; none where that is not known (protocol 94).
+        /// add later too; none where that is not known (protocol 95).
         blocked: Option<bool>,
         /// What `person::BlockPerson` does: `block` or `unblock` (protocol
-        /// 94).
+        /// 95).
         block_button: Option<String>,
         /// Whether the account keeps the list of devices up to date.
         devices_followed: bool,
@@ -3216,10 +3216,10 @@ pub struct IdentitySnapshot {
     pub people: usize,
     /// Whether nothing encrypted is sent into the room meanwhile.
     pub holds: bool,
-    /// How many of them `timeline::BlockIdentity` covers (protocol 94).
+    /// How many of them `timeline::BlockIdentity` covers (protocol 95).
     pub blockable: usize,
     /// The question before they are blocked, while it waits, or a length
-    /// marker (protocol 94).
+    /// marker (protocol 95).
     pub asks: Option<String>,
 }
 
@@ -3291,7 +3291,7 @@ pub struct BlockFailedSnapshot {
 }
 
 /// A person view's question about a device (protocol 65), or about all of
-/// them (protocol 94).
+/// them (protocol 95).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct BlockAskSnapshot {
     /// `device:<k>`; none where it is about all devices of the person.

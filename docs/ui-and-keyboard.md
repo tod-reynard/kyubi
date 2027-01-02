@@ -4031,7 +4031,7 @@ is no such button where nobody else is left. A question about an
 identity that has changed once more is gone. The key context is
 `Timeline dialog_open identity_blocking`, or `ThreadPanel` with the same
 two. The snapshot's `identity` has `blockable`, how many the button
-covers, and `asks`, the question's text (protocol 94).
+covers, and `asks`, the question's text (protocol 95).
 
 *Built (2026-12-26, [D1110](architecture.md#decision-records)):* what
 does not go out (`workspace/outages.rs`). Where that bar tells of no
@@ -5047,7 +5047,7 @@ Key context `Navigation Person`, `Navigation Person chat_asking` while
 it asks about the chat, and `Navigation Person block_asking` while it
 asks about a device or about all of them. The snapshot's `person` model
 (automation protocol 51; the accounts, the roles and the spaces since
-64, the blocks since 65, those of a person since 94) names the person by
+64, the blocks since 65, those of a person since 95) names the person by
 key, the shared rooms and the devices by numbers of the window's own,
 and has the texts, redacted unless values are asked for. The user ID and
 the device IDs are drawn and copied and are in no label, accessibility

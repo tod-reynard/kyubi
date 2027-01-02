@@ -2353,14 +2353,14 @@ expression: schema
                 }
               },
               "blocked": {
-                "description": "Whether the account blocks them with all their devices, those they\nadd later too; none where that is not known (protocol 94).",
+                "description": "Whether the account blocks them with all their devices, those they\nadd later too; none where that is not known (protocol 95).",
                 "type": [
                   "boolean",
                   "null"
                 ]
               },
               "block_button": {
-                "description": "What `person::BlockPerson` does: `block` or `unblock` (protocol\n94).",
+                "description": "What `person::BlockPerson` does: `block` or `unblock` (protocol\n95).",
                 "type": [
                   "string",
                   "null"
@@ -4367,13 +4367,13 @@ expression: schema
             "type": "boolean"
           },
           "blockable": {
-            "description": "How many of them `timeline::BlockIdentity` covers (protocol 94).",
+            "description": "How many of them `timeline::BlockIdentity` covers (protocol 95).",
             "type": "integer",
             "format": "uint",
             "minimum": 0
           },
           "asks": {
-            "description": "The question before they are blocked, while it waits, or a length\nmarker (protocol 94).",
+            "description": "The question before they are blocked, while it waits, or a length\nmarker (protocol 95).",
             "type": [
               "string",
               "null"
@@ -5923,7 +5923,7 @@ expression: schema
         ]
       },
       "BlockAskSnapshot": {
-        "description": "A person view's question about a device (protocol 65), or about all of\nthem (protocol 94).",
+        "description": "A person view's question about a device (protocol 65), or about all of\nthem (protocol 95).",
         "type": "object",
         "properties": {
           "device": {

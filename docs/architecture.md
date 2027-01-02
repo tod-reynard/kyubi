@@ -22932,10 +22932,10 @@ identity is to be green before the user took note of that is
 
 The owner asked on 2027-01-01 for a way to block somebody's devices from
 the warning that their identity was reset (D870), whatever
-`encryption.send_to` and `encryption.receive_from` say. Until now that
-warning left two ways on: to verify the person, or to go on and give
-keys to an identity that nobody compared. In a room with others there
-was no way to go on without that one person.
+`security.encryption.send_to` and `security.encryption.receive_from`
+say. Until now that warning left two ways on: to verify the person, or
+to go on and give keys to an identity that nobody compared. In a room
+with others there was no way to go on without that one person.
 
 - **The block is the person's, not their devices'.** Blocking the
   devices that are there (D444) helps nobody here: whoever put the new
@@ -22948,8 +22948,8 @@ was no way to go on without that one person.
   first; they keep what they could already read; others can pass things
   on; and each device is told that it was blocked. The question says so.
 - **What they send is shown as before.** A block is about what goes out.
-  `encryption.receive_from` decides alone which messages are shown, and
-  ignoring somebody is the way not to see them.
+  `security.encryption.receive_from` decides alone which messages are
+  shown, and ignoring somebody is the way not to see them.
 - **In the warning** it is the third answer, for a *reset* and for a
   *broken* identity, for everybody the warning is about. Not for a
   *lapsed* one, where nothing changed on their side. It asks first. Then
@@ -23002,9 +23002,9 @@ was no way to go on without that one person.
 Reason: the warning says that somebody else may be reading along, and
 the answer that fits is to stop giving them keys and to go on with
 everybody else. Not chosen: to leave the person's devices out by
-`encryption.send_to`. It knows signed and verified devices, and the new
-identity signs its own; the strictest value leaves out everybody who was
-never verified.
+`security.encryption.send_to`. It knows signed and verified devices, and
+the new identity signs its own; the strictest value leaves out everybody
+who was never verified.
 
 ### D1320. A copied link names the servers of the room, never the user's own unasked (accepted; the choices listed as proposed are proposed)
 
