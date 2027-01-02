@@ -89356,3 +89356,102 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the dictionaries answer.
 
 - **Notes**: none.
+
+### 2027-01-02, Spell checking, verified
+
+- **Component and properties**:
+  [233. Spell checking](verification.md#233-spell-checking), WD-1 to
+  WD-9, in `kyubi-core::spelling`, against the spec frozen in
+  `b11ed14a`, of the entry "Spell checking, not verified". All proved:
+  the seven contracts and the four lemmas in values. No specification
+  function, contract or lemma's statement was changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as in the
+  entry before. The bodies and the proofs, `claude-opus-5-6`, as the
+  verus-prover, a subagent of the session that builds the feature
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No escalation to the specifier, no switch of model.
+
+- **Size**: 419 exec lines and 1,264 proof lines (239 spec, 1,025
+  proof), ratio 3.0, by a script over the formatted source that counts
+  non-blank, non-comment lines as the entries of 2026-11-29 do. Beside
+  the seven bodies there are 15 private exec functions, 7 private
+  specification functions and 19 private lemmas. The module has 1,949
+  lines, 1,356 more than frozen.
+
+- **Effort**: one session. The module depends on `vstd` alone, so it was
+  proved as a file of its own, 5 to 11 s a run, and then run in the
+  crate. Failed runs, all outside the crate:
+  1. Two that did not get as far as proving: `verus` was not on the
+     path, and `!has(..)` is read as Verus's own `!has` operator, so the
+     helper is `holds` now.
+  2. 50 verified, 13 errors. Nine checks ran out of rlimit for one
+     cause: the last clause of `spec_plain` is triggered by
+     `spec_kind(i)` and speaks of `spec_kind(i - 1)`, so it calls for
+     itself without end. Everything but two small lemmas hides
+     `spec_plain` now and goes by `spec_shape`, which has a trigger of
+     its own. The others were missing invariants: where the inner loop
+     of `effective` may stand for a span that is reversed, and which way
+     `next` goes, and the end of a turn of `offered`.
+  3. 62 verified, 6 errors: that lemma once more, `spec_inner` where it
+     was hidden, a bound on a place, and the end of that turn again.
+  4. Four runs with one error each: the clause of `words` on closed
+     stretches, whose trigger `kinds@[i]` does not stand in its body, so
+     that it is proved from the ends of the two stretches, which have no
+     such `i`; and the split of the lemma on `spec_plain`.
+
+  A scripted trim took out 73 of the hints, and the module's rlimit
+  units went down from 19.9 to 13.8 million. Clippy's seven findings
+  then moved a part of `chosen` into `asked`. The costliest function is
+  `lemma_plain_is_cased` with 6.6 million of 30. It verifies with eight
+  seeds of the solver (`--smt-option smt.random_seed=<n>`), each 73
+  verified and 0 errors.
+
+  In the crate, focused on the module: 73 verified, 0 errors, in 4
+  minutes 34 s. The gate, in the container and not on CI, as the
+  launching session asked:
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`,
+  14,813 verified, 0 errors, in 14 minutes 28 s.
+  `scripts/verus-api-check.py`: 0 findings. verusfmt 0.7.4: passed.
+  Clippy with the workspace's lints, on the module in a scratch crate:
+  no warning.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as verification.md names them under each
+  property, all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan of the
+  entry before stands as it is.
+
+- **Second check**: missing: the property test from the design, for
+  somebody who has not read the specification functions.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the entry before. The prover found no
+  clause that is wrong. One reading is not among those listed: a hyphen
+  does not tie, so the letters of a command's options are words, and
+  `--force` and `-rf` outside code have `force` and `rf` checked.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 233 lists under *Not proved*, and
+  the shell's calls.
+
+- **Notes**: `words` goes through the text a fixed number of times, and
+  once more through each closed stretch, as far as it lies in the text.
+  So its time grows with the text and with the lengths of the closed
+  stretches together, which is more than the text only where many of
+  them overlap. That is no clause of the contract. Tried in a release
+  build with six repeated patterns, 64,000 characters took at most 0.5
+  ms and 640,000 at most 4 ms.
