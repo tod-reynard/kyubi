@@ -44,8 +44,13 @@ processor and the correctness of the specifications to trust.
    answer [R].
 3. **Build with the curve code that is proved.** One compiler flag. It
    costs 7 % on checking signatures and nothing elsewhere [M].
-4. **Compare vodozemac with a second implementation** in the tests, and
-   fuzz its decoders.
+4. **Test the SDK's encryption against a hostile homeserver**: random
+   orders of key answers, verification messages and secrets, after which
+   nothing may count as trusted that the user didn't confirm. Comparing
+   vodozemac with a second implementation would add little: its own
+   tests in 0.12.0 compare it with libolm in eight source files, for
+   messages both ways, Megolm, emoji verification, the backup's
+   encryption and stored state [R].
 5. **Close the [key backup](#the-key-backup-undoes-it)** for rooms whose
    owner wants it. One curve key protects every stored room key today.
    This helps whatever Matrix decides later, and post-quantum sessions
@@ -423,7 +428,8 @@ or "unbreakable".
 - **Faults nobody finds stay uncounted.** That no cipher has failed in
   these advisories may mean that nobody looked as hard. The AVX-512
   fault sat in dalek from 1.1.0 to 5.0.0. *Answer:* that is the argument
-  for steps 3 and 4, which are cheap, and for 7. It isn't one for
+  for step 3, which is cheap, and for 7. vodozemac is compared with
+  libolm by its own tests, on fixed examples. It isn't an argument for
   proving TLS.
 - **Proofs get cheaper by the month.** verissl proved in three weeks
   what took research groups years. Waiting may be right, but so may
