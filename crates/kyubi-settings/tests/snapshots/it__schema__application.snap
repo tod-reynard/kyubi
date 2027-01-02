@@ -3949,6 +3949,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "labs.native_menus": {
+      "type": "boolean",
+      "title": "Menus as Windows draws them",
+      "description": "Open a right-click menu in a small window of its own, with the\ncorners, the shadow and the blur that Windows 11 gives its own menus.\nIt looks at your theme and at your system's transparency. It does\nnothing on an older Windows, on macOS or on Linux.",
+      "markdownDescription": "Open a right-click menu in a small window of its own, with the\ncorners, the shadow and the blur that Windows 11 gives its own menus.\nIt looks at your theme and at your system's transparency. It does\nnothing on an older Windows, on macOS or on Linux.",
+      "default": false,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "messages.media.animated_images": {
       "description": "When animated images, stickers and custom emoji play. One that\nstands still has a badge, which plays it. In the full-screen viewer\nthey always play. Playing one loads the whole file, so your\nhomeserver learns when you looked at it. If your system asks for\nless motion, nothing plays until you press play.",
       "type": "string",
@@ -14284,6 +14294,16 @@ expression: s
           "markdownDescription": "Offer to encrypt a room's name, topic and pinned messages as its\nmessages are, when you create a room and in its Manage view\n(MSC4362, an unfinished proposal). It can't be undone for a room, and\nin most other Matrix apps such a room has no name. Off, nothing\noffers it. Rooms that have it already are shown and kept as they are\neither way.",
           "default": false,
           "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "native_menus": {
+          "type": "boolean",
+          "title": "Menus as Windows draws them",
+          "description": "Open a right-click menu in a small window of its own, with the\ncorners, the shadow and the blur that Windows 11 gives its own menus.\nIt looks at your theme and at your system's transparency. It does\nnothing on an older Windows, on macOS or on Linux.",
+          "markdownDescription": "Open a right-click menu in a small window of its own, with the\ncorners, the shadow and the blur that Windows 11 gives its own menus.\nIt looks at your theme and at your system's transparency. It does\nnothing on an older Windows, on macOS or on Linux.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         }
