@@ -352,6 +352,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("moderate::PrevRole", &[]),
     ("moderate::WithoutHistory", &[]),
     ("moderate::ToggleSpaceRooms", &[]),
+    ("moderate::NextDelete", &[]),
+    ("moderate::PrevDelete", &[]),
     ("share_ahead::ToggleAll", &[]),
     ("share_ahead::ShowRooms", &[]),
     ("share_ahead::NextRoom", &[]),

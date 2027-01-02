@@ -917,7 +917,7 @@ impl PutOut {
                 room.cached_display_name(),
                 None | Some(RoomDisplayName::Empty | RoomDisplayName::EmptyWas(_))
             );
-            let mut shown_as = out_entry(&parts.keys, room);
+            let mut shown_as = out_entry(&parts.keys, room).await;
             let mut named = named;
             if quiet {
                 shown_as.face = parts.keys.room_face(&entry.room, None);
