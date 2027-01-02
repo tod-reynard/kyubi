@@ -17,6 +17,7 @@ use matrix_sdk_base::crypto::store::types::BackupDecryptionKey;
 use matrix_sdk_base::crypto::types::EventEncryptionAlgorithm;
 use matrix_sdk_base::crypto::vodozemac::{Curve25519PublicKey, megolm};
 use matrix_sdk_test::{JoinedRoomBuilder, LeftRoomBuilder};
+use proptest::prelude::*;
 use serde_json::{Value as Json, json};
 use tokio::task::JoinHandle;
 
@@ -472,4 +473,129 @@ async fn an_upload_that_failed_is_made_anew() {
     let (second, request) = machine.backup().await.expect("read").expect("a key");
     assert_ne!(first, second);
     assert_eq!(request.rooms.into_keys().collect::<Vec<_>>(), [goes]);
+}
+
+/// What happens to an account, in any order.
+#[derive(Clone, Debug)]
+enum Step {
+    /// Keys of a room are saved.
+    Save(usize, usize),
+    /// The settings say something else of a room.
+    Set(usize, Answer),
+    /// The SDK asks for a batch. The change comes while the rooms of it are
+    /// asked about.
+    Batch(usize, Option<(usize, Answer)>),
+    /// The state of the backup is reset: no key counts as in it.
+    Reset,
+}
+
+fn answers() -> impl Strategy<Value = Answer> {
+    prop_oneof![
+        2 => Just(Answer::Goes),
+        2 => Just(Answer::Stays),
+        1 => Just(Answer::Unread),
+    ]
+}
+
+fn steps() -> impl Strategy<Value = Vec<Step>> {
+    let change = || (0..ROOMS, answers());
+    let step = prop_oneof![
+        3 => (0..ROOMS, 1..12_usize).prop_map(|(room, many)| Step::Save(room, many)),
+        3 => change().prop_map(|(room, answer)| Step::Set(room, answer)),
+        4 => (1..10_usize, proptest::option::of(change()))
+            .prop_map(|(limit, midway)| Step::Batch(limit, midway)),
+        1 => Just(Step::Reset),
+    ];
+    proptest::collection::vec(step, 1..30)
+}
+
+const ROOMS: usize = 3;
+
+/// Runs `steps` against a store. Every batch holds only keys of rooms that go
+/// by what the settings say once it is handed out; and once all go, every key
+/// does.
+async fn run(steps: Vec<Step>) {
+    let rooms: [OwnedRoomId; ROOMS] = [
+        owned_room_id!("!0:example.org"),
+        owned_room_id!("!1:example.org"),
+        owned_room_id!("!2:example.org"),
+    ];
+    let home = Home::new();
+    let midway: Arc<Mutex<Option<(OwnedRoomId, Answer)>>> = Arc::default();
+    let (route, mut questions) = mpsc::unbounded_channel::<Question>();
+    *locked(&home.rooms.0.route) = Some(route);
+    let (says, change, told) = (
+        Arc::clone(&home.says),
+        Arc::clone(&midway),
+        home.rooms.clone(),
+    );
+    tokio::spawn(async move {
+        while let Some(Question { rooms, answers }) = questions.recv().await {
+            for room in rooms {
+                let said = locked(&says).get(&room).copied();
+                let _gone = answers.send((room, said.unwrap_or(Answer::Unread)));
+                let change = locked(&change).take();
+                if let Some((room, answer)) = change {
+                    locked(&says).insert(room, answer);
+                    told.settings_changed();
+                }
+            }
+        }
+    });
+    let mut saved = 0;
+    for step in steps {
+        match step {
+            Step::Save(room, many) => {
+                saved += many;
+                home.save(&rooms[room], many).await;
+            }
+            Step::Set(room, answer) => home.set(&rooms[room], answer),
+            Step::Reset => {
+                home.store.reset_backup_state().await.expect("reset");
+                home.rooms.keys_changed();
+            }
+            Step::Batch(limit, change) => {
+                *locked(&midway) = change.map(|(room, answer)| (rooms[room].clone(), answer));
+                let keys = home.rooms.next(&home.store, VERSION, limit).await;
+                let keys = keys.expect("read");
+                locked(&midway).take();
+                assert!(keys.len() <= limit);
+                for key in &keys {
+                    let says = locked(&home.says).get(key.room_id()).copied();
+                    assert_eq!(says, Some(Answer::Goes), "a key of a room that stays");
+                }
+                let marks: Vec<_> = keys.iter().map(|k| (k.room_id(), k.session_id())).collect();
+                let marked = home
+                    .store
+                    .mark_inbound_group_sessions_as_backed_up(VERSION, &marks)
+                    .await;
+                marked.expect("marked");
+            }
+        }
+    }
+    for room in &rooms {
+        home.set(room, Answer::Goes);
+    }
+    home.upload().await;
+    let counts = home
+        .store
+        .inbound_group_session_counts(Some(VERSION))
+        .await
+        .expect("counted");
+    assert_eq!((counts.total, counts.backed_up), (saved, saved));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 64, failure_persistence: None, ..ProptestConfig::default() })]
+
+    /// No order of saved keys, settings, syncs and resets hands out a key of a
+    /// room that stays, and none loses one that goes.
+    #[test]
+    fn no_order_of_things_hands_out_a_key_that_stays(steps in steps()) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(run(steps));
+    }
 }

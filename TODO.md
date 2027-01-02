@@ -4550,9 +4550,11 @@ What M6 built is under Done. What is left of the rules in
       setting, the line, the warning, and the export and import of keys
       ([D1422](docs/architecture.md#decision-records)). Left: the filter
       in the store of the second trust check (D1415); the property test
-      of *Property tests in the shell*; the mutation pass (D84). Done
-      when a hostile order of settings and syncs in a test uploads no
-      key of such a room, and an export opens in Element.
+      of *Property tests in the shell*; the mutation pass (D84). Random
+      orders of saved keys, settings, batches and resets are tested
+      since 2027-01-02 against the SDK's store in memory. Done when such
+      a test runs on the account's own store and uploads no key of a
+      room that stays, and an export opens in Element.
 
 - [ ] Keys that a space keeps out of the backup when the room leaves it.
       *Problem:* a room goes by the spaces it is in now
