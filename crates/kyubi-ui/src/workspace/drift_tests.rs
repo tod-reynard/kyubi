@@ -232,6 +232,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["moderate::NextRole", "moderate::PrevRole"],
     ),
     (
+        "moderate::SetDelete",
+        "absolute select",
+        &["moderate::NextDelete", "moderate::PrevDelete"],
+    ),
+    (
         "manage::Select",
         "absolute select",
         &["manage::SelectNext", "manage::SelectPrev"],

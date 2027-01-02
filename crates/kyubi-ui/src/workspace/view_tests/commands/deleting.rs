@@ -5,6 +5,8 @@
 //! question that says whose messages go, by key and by mouse, what `--yes`
 //! and `--dry-run` change, and what the background tasks make of it.
 
+use std::time::Duration;
+
 use kyubi_core::sweep::DeleteRefusal;
 use kyubi_matrix::account::deleting::{
     Answer, Batch, Found, Outcome, Search, Sender, Told, Which, Who,
@@ -319,4 +321,134 @@ fn nothing_is_deleted_by_mistake(cx: &mut TestAppContext) {
         assert_eq!(w.text(), line);
     }
     assert_eq!(w.asked().searches.len(), 0);
+}
+
+/// Each person the last act was about gets this answer, in the list's order.
+fn outcome_of(users: &[u64]) -> Outcome {
+    let mut outcome = found();
+    outcome.found.retain(|found| users.contains(&found.by.0));
+    outcome
+}
+
+/// A ban takes the messages of a wave along: the span is chosen in the
+/// question, by key or by mouse, nothing is looked for before the people are
+/// out, and then it is theirs alone that go, without another question
+/// (D1261).
+#[gpui::test]
+fn a_ban_takes_their_messages_along(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.delete("/ban @*:spam.example raid");
+    let asked = w.acting().expect("it asks");
+    assert!(asked.offers_delete);
+    assert_eq!(asked.delete_past, None, "nothing goes that was not chosen");
+    w.keys("d d shift-d");
+    assert_eq!(
+        w.acting().and_then(|q| q.delete_past).as_deref(),
+        Some("1h")
+    );
+    let panel = w.focused().raw();
+    click(
+        w.cx,
+        &format!("kyubi.panel.timeline.{panel}.acting.delete.1d"),
+    );
+    w.cx.run_until_parked();
+    assert_eq!(
+        w.acting().and_then(|q| q.delete_past).as_deref(),
+        Some("1d")
+    );
+    assert_eq!(w.asked().searches.len(), 0);
+    w.keys("y");
+    assert_eq!(w.asked().acted.len(), 1);
+    let search = w.asked().searches[0].search.clone();
+    assert_eq!(search.rooms, [HOME]);
+    assert!(matches!(
+        search.who[..],
+        [Who::User(UserKey(5)), Who::User(UserKey(6))]
+    ));
+    assert!(search.range.since().is_some() && search.range.last().is_none());
+    // The keys are with the user again.
+    assert_eq!((w.acting(), w.deleting()), (None, None));
+    w.typed("hello");
+    // Whoever else was found stays.
+    let mut outcome = found();
+    outcome.found[1].by = UserKey(1);
+    w.finds(outcome);
+    assert_eq!(w.deleting(), None, "nothing more is asked");
+    let batch = w.deletes(|_| Answer::Done);
+    assert_eq!((batch.agreed, batch.yes, batch.list.len()), (None, true, 3));
+    assert_eq!(batch.reason.as_ref().map(Reason::text), Some("raid"));
+    assert_eq!(w.said().as_deref(), Some("Deleted 3 messages"));
+    assert_eq!(w.text(), "hello");
+}
+
+/// `--delete` chooses the span, and with `--yes` nothing is asked; a span
+/// that is none is refused, and so is the flag of a command that puts nobody
+/// out.
+#[gpui::test]
+fn a_command_names_how_far_back(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.delete("/kick @carol:example.org -d 30m");
+    let asked = w.acting().expect("it asks");
+    assert_eq!(asked.delete_past.as_deref(), Some("30m"));
+    w.keys("n");
+    w.clear();
+    w.delete("/kick @carol:example.org -y -d 30m");
+    assert_eq!(w.acting(), None);
+    w.finds(Outcome::default());
+    assert_eq!(
+        w.said().as_deref(),
+        Some("They wrote nothing there in that time")
+    );
+    assert_eq!(w.asked().deletions.len(), 0);
+    w.delete("/ban @carol:example.org -d soon");
+    assert_eq!(
+        w.said().as_deref(),
+        Some("Refused: /ban: --delete takes a time such as 30s, 5m, 2h, 1d or 1w")
+    );
+    assert_eq!(w.text(), "/ban @carol:example.org -d soon");
+    w.clear();
+    w.delete("/unban @carol:example.org -d 1h");
+    assert!(w.said().is_some_and(|said| said.contains("no flag -d")));
+    assert_eq!(w.asked().acted.len(), 1);
+}
+
+/// A search that is cancelled deletes nothing, also of what it had found.
+#[gpui::test]
+fn a_cancelled_search_deletes_nothing(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.delete("/ban @*:spam.example -y -d 1w");
+    w.workspace.update_in(w.cx, |ws, window, cx| {
+        ws.open_in_bottom_dock(crate::views::ViewKind::Tasks, window, cx);
+    });
+    // What is over at once is on no list, so a task shows after a moment.
+    w.cx.executor().advance_clock(Duration::from_secs(6));
+    w.cx.run_until_parked();
+    w.keys("g g x");
+    assert!(w.asked().searches[0].stop.asked(), "nothing more is read");
+    w.finds(outcome_of(&[5]));
+    assert_eq!(w.asked().deletions.len(), 0);
+}
+
+/// A room that could not be read is looked through again from the tasks.
+#[gpui::test]
+fn a_search_that_failed_is_tried_again(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.delete("/ban @*:spam.example -y -d 1w");
+    w.finds(Outcome {
+        missed: vec![(HOME, Failure::Unreadable)],
+        ..Outcome::default()
+    });
+    assert_eq!(
+        w.said().as_deref(),
+        Some("Their messages could not be looked for; see Tasks")
+    );
+    w.workspace.update_in(w.cx, |ws, window, cx| {
+        ws.open_in_bottom_dock(crate::views::ViewKind::Tasks, window, cx);
+    });
+    // What is over at once is on no list, so a task shows after a moment.
+    w.cx.executor().advance_clock(Duration::from_secs(6));
+    w.cx.run_until_parked();
+    w.keys("shift-g r");
+    w.finds(outcome_of(&[6]));
+    assert_eq!(w.deletes(|_| Answer::Done).list.len(), 1);
 }

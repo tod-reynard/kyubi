@@ -4522,13 +4522,29 @@ marked (D443), and in a space the box for its rooms. `y` or
 (`tasks::ToBackground`) closes the question while the work goes on in
 the [tasks](#tasks), `r` or `tab` goes to the field, where a question
 about people who ask to join begins (D1080), `h` and `l` choose the
-role, `s` or `alt-s` takes the space's rooms in, and `w` or `alt-w`
+role, `s` or `alt-s` takes the space's rooms in, `d` and `shift-d`, or
+`alt-d` and `alt-shift-d` also from the field (`moderate::NextDelete`,
+`PrevDelete`; a click is `SetDelete`), choose how far back the messages
+of whoever is removed or banned are deleted too
+([D1261](architecture.md#decision-records)), and `w` or `alt-w`
 (`moderate::WithoutHistory`) goes on with invitations that failed over
 the room's earlier messages without sharing them. `enter` alone agrees
 to nothing. While requests go out it counts them. Afterwards it closes
 if all were done and otherwise stays with why not, and "Try again" for
 those that failed. The snapshot's `acting` names nobody, and a member's
 `marked` says who is marked (automation protocol 50).
+
+*Built (2027-01-02, [D1261](architecture.md#decision-records)):* "Delete
+their messages" in the question before a removal or a ban, as *None*,
+*Last hour*, *Last day* and *Last week*, where the account may delete
+what others wrote in one of the rooms. It starts at *None*. With a span
+the button says that messages are deleted too, and a line under the
+choice says that this cannot be undone. Once the people are out their
+messages are looked for and then deleted, each as a background task that
+shows in the [tasks](#tasks) when it takes longer than a moment. Nothing
+takes the keys meanwhile, and a search that is cancelled deletes
+nothing. The snapshot's `acting` has `offers_delete` and `delete_past`
+(automation protocol 91).
 
 #### Manage view
 

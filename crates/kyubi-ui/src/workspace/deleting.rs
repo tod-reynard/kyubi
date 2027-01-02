@@ -32,9 +32,10 @@ use kyubi_core::key_pool::{RowAction, needs_confirmation};
 use kyubi_core::sweep::DeleteRefusal;
 use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::deleting::{Answer, Batch, Outcome, Search, Told, Which};
+use kyubi_matrix::account::deleting::{Answer, Batch, Found, Outcome, Search, Sender, Told, Which};
 use kyubi_matrix::account::moderation::{self, Failure, ModerationCommand, Stopper, stopper};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
+use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
 
 use super::Workspace;
@@ -125,6 +126,20 @@ pub(super) struct Wanted {
     /// The composer it was typed in, where it is a command. The command
     /// leaves it once there is something to delete.
     pub(super) typed: Option<TypedIn>,
+}
+
+/// A list on its way to the account.
+struct Sending {
+    account: usize,
+    batch: Batch,
+    /// What the batch lists, in its order.
+    messages: Vec<Message>,
+    events: bool,
+    /// The task that asked again about what it left, which goes.
+    before: Option<u64>,
+    /// The question it comes from, its run, and the places of the messages
+    /// in its list; none where no question is open about it.
+    asked: Option<(u64, u64, Vec<usize>)>,
 }
 
 /// How far a question has come.
@@ -469,6 +484,15 @@ impl DeletingUi {
         self.pending
     }
 
+    /// A search without a question of its own begins, or is over.
+    pub(super) const fn raise(&mut self) {
+        self.pending += 1;
+    }
+
+    pub(super) const fn lower(&mut self) {
+        self.pending = self.pending.saturating_sub(1);
+    }
+
     /// The question drawn in panel `panel`.
     pub(super) fn question(&self, panel: u64) -> Option<&Deleting> {
         self.question.as_ref().filter(|q| q.panel == panel)
@@ -671,7 +695,7 @@ impl Workspace {
     }
 
     /// Whether `command` reached the account `account`.
-    fn sent_to(&self, account: usize, command: Command) -> bool {
+    pub(super) fn sent_to(&self, account: usize, command: Command) -> bool {
         self.accounts
             .get(account)
             .filter(|m| !m.removed)
@@ -711,31 +735,7 @@ impl Workspace {
             });
             return;
         }
-        let senders: HashMap<u64, _> = outcome
-            .senders
-            .into_iter()
-            .map(|sender| (sender.user.0, (sender.name, sender.id)))
-            .collect();
-        let messages = outcome.found.into_iter().map(|found| {
-            let (name, id) = senders
-                .get(&found.by.0)
-                .map_or((None, None), |(name, id)| (name.clone(), Some(id.clone())));
-            Message {
-                by: Target {
-                    room: found.room,
-                    user: found.by,
-                    name,
-                    id,
-                },
-                at_ms: found.at_ms,
-                edit: found.edit,
-                refused: found.refused,
-                // It was read by the account itself.
-                keys_of: None,
-                which: Which::Found(found),
-            }
-        });
-        question.listed = unanswered(messages.collect());
+        question.listed = unanswered(messages_of(outcome.found, outcome.senders));
         question.regroup();
         self.ask_or_delete(window, cx);
     }
@@ -837,21 +837,20 @@ impl Workspace {
             .iter()
             .filter_map(|at| question.listed.get(*at).map(|l| l.message.clone()))
             .collect();
-        let reason = typed(&question.reason, cx);
-        let batch = Batch {
-            list: messages.iter().map(|m| m.which.clone()).collect(),
-            reason: reason.clone(),
-            agreed: agreed.then_some(messages.len()),
-            yes: question.yes,
-            unasked: Vec::new(),
+        let sending = Sending {
+            account: question.account,
+            batch: Batch {
+                list: messages.iter().map(|m| m.which.clone()).collect(),
+                reason: typed(&question.reason, cx),
+                agreed: agreed.then_some(messages.len()),
+                yes: question.yes,
+                unasked: Vec::new(),
+            },
+            messages,
+            events: question.events,
+            before: question.task.take(),
+            asked: Some((question.id, run, places.clone())),
         };
-        let (mut stopper, stop) = stopper();
-        let (answers, mut come) = tokio::sync::mpsc::unbounded_channel();
-        let command = Command::Moderation(ModerationCommand::DeleteMessages {
-            batch,
-            stop,
-            answers,
-        });
         question.run = run;
         question.stage = Stage::Acting;
         for at in &places {
@@ -861,14 +860,72 @@ impl Workspace {
         }
         question.regroup();
         self.status = None;
-        let before = question.task.take();
-        let (id, account, events) = (question.id, question.account, question.events);
-        let mut ways = stopper.ways();
         self.data_revision += 1;
         cx.notify();
-        if !self.sent_to(account, command) {
+        let Some(task) = self.send_deletions(sending, window, cx) else {
             self.close_deleting(window, cx);
             return self.refuse("Refused: the account is not connected", cx);
+        };
+        if let Some(question) = self.deleting.question.as_mut() {
+            question.task = Some(task);
+        }
+    }
+
+    /// Deletes `messages` as `account`, which the user agreed to in another
+    /// question: that about the act on who wrote them (D1261). Nothing is
+    /// asked and nothing takes the keys. Whether it reached the account.
+    pub(super) fn delete_agreed(
+        &mut self,
+        account: usize,
+        messages: Vec<Message>,
+        reason: Option<Reason>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let sending = Sending {
+            account,
+            batch: Batch {
+                list: messages.iter().map(|m| m.which.clone()).collect(),
+                reason,
+                agreed: None,
+                yes: true,
+                unasked: Vec::new(),
+            },
+            messages,
+            events: false,
+            before: None,
+            asked: None,
+        };
+        self.send_deletions(sending, window, cx).is_some()
+    }
+
+    /// Hands a list to the account, as a background task, whose number it
+    /// answers; none where the account is not connected.
+    fn send_deletions(
+        &mut self,
+        sending: Sending,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<u64> {
+        let Sending {
+            account,
+            batch,
+            messages,
+            events,
+            before,
+            asked,
+        } = sending;
+        let reason = batch.reason.clone();
+        let (mut stopper, stop) = stopper();
+        let (answers, mut come) = tokio::sync::mpsc::unbounded_channel();
+        let command = Command::Moderation(ModerationCommand::DeleteMessages {
+            batch,
+            stop,
+            answers,
+        });
+        let mut ways = stopper.ways();
+        if !self.sent_to(account, command) {
+            return None;
         }
         if let Some(before) = before {
             self.drop_task(before, cx);
@@ -877,14 +934,12 @@ impl Workspace {
             act: MessagesAct::Delete { reason },
             events,
         };
+        let count = messages.len();
         let steps = messages.into_iter().map(About::Message).collect();
         let task = self.begin_task(Some(account), what, steps, Some(stopper), cx);
-        if let Some(question) = self.deleting.question.as_mut() {
-            question.task = Some(task);
-        }
         self.deleting.pending += 1;
         cx.spawn_in(window, async move |this, cx| {
-            let mut told: Vec<Option<Answer>> = vec![None; places.len()];
+            let mut told: Vec<Option<Answer>> = vec![None; count];
             loop {
                 let next = match &mut ways {
                     Some(ways) => {
@@ -921,7 +976,9 @@ impl Workspace {
                         let (item, why) = step_of(*answer);
                         this.task_heard(task, *at, item, why, cx);
                     }
-                    if let Some(question) = this.deleting.of_run(id, run) {
+                    if let Some((id, run, places)) = &asked
+                        && let Some(question) = this.deleting.of_run(*id, *run)
+                    {
                         for (at, answer) in &new {
                             let listed = places.get(*at);
                             if let Some(listed) = listed.and_then(|at| question.listed.get_mut(*at))
@@ -938,16 +995,18 @@ impl Workspace {
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.deleting.pending = this.deleting.pending.saturating_sub(1);
                 this.task_gone(task, cx);
-                if this.deleting.of_run(id, run).is_some() {
-                    this.deleting_over(&places, window, cx);
-                } else {
-                    this.say_deleted(&told, events);
+                match &asked {
+                    Some((id, run, places)) if this.deleting.of_run(*id, *run).is_some() => {
+                        this.deleting_over(places, window, cx);
+                    }
+                    _ => this.say_deleted(&told, events),
                 }
                 this.data_revision += 1;
                 cx.notify();
             });
         })
         .detach();
+        Some(task)
     }
 
     /// The run over those at `went` is over: the question closes where all
@@ -1140,6 +1199,34 @@ impl Workspace {
             reason_chars: chars(&q.reason, cx),
         })
     }
+}
+
+/// What a search found, each message with who sent it.
+pub(super) fn messages_of(found: Vec<Found>, senders: Vec<Sender>) -> Vec<Message> {
+    let senders: HashMap<u64, _> = senders
+        .into_iter()
+        .map(|sender| (sender.user.0, (sender.name, sender.id)))
+        .collect();
+    let messages = found.into_iter().map(|found| {
+        let (name, id) = senders
+            .get(&found.by.0)
+            .map_or((None, None), |(name, id)| (name.clone(), Some(id.clone())));
+        Message {
+            by: Target {
+                room: found.room,
+                user: found.by,
+                name,
+                id,
+            },
+            at_ms: found.at_ms,
+            edit: found.edit,
+            refused: found.refused,
+            // It was read by the account itself.
+            keys_of: None,
+            which: Which::Found(found),
+        }
+    });
+    messages.collect()
 }
 
 /// A list nobody has answered for yet.

@@ -30,6 +30,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::future::poll_fn;
 use std::pin::pin;
+use std::rc::Rc;
 use std::task::Poll;
 use std::time::{Duration, Instant};
 
@@ -48,6 +49,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey, UserKey};
 use kyubi_matrix::reason::Reason;
 
 use super::acting::{Target, counted};
+use super::cleaning::CleanUp;
 use super::command_line::sentence;
 use super::deleting::{self, Message};
 use super::inbox::Place;
@@ -254,6 +256,9 @@ pub(super) enum What {
     /// It acts on messages. `events` says that types of events were named,
     /// which may be of anything.
     Messages { act: MessagesAct, events: bool },
+    /// It looks for what people who were removed or banned wrote in these
+    /// rooms, to delete it (D1261).
+    LookFor(Rc<CleanUp>),
     /// It marks rooms read, of one account or of several (D1082).
     Read,
     /// It saves settings of this room, and of the rooms of its space.
@@ -292,7 +297,7 @@ impl What {
     const fn kind(&self) -> Kind {
         match self {
             Self::People { .. } => Kind::People,
-            Self::Rooms { .. } | Self::Ahead { .. } | Self::Read => Kind::Rooms,
+            Self::Rooms { .. } | Self::Ahead { .. } | Self::Read | Self::LookFor(_) => Kind::Rooms,
             Self::Messages { .. } | Self::OnMessages { .. } => Kind::Messages,
             Self::Settings(_) | Self::Several(_) => Kind::Settings,
             Self::Broadcast { .. } => Kind::Broadcast,
@@ -438,6 +443,9 @@ impl Task {
         Entry {
             quiet: match self.what {
                 What::Read => !marks_listed(self.steps.len()),
+                // A search is a step on the way, unless a room has to be looked
+                // through again.
+                What::LookFor(_) => self.work.left().is_empty(),
                 _ => quiet(self.what.kind(), self.steps.len()),
             },
             began_ms: self.began,
@@ -1399,6 +1407,7 @@ impl Workspace {
             What::People { .. }
             | What::Rooms { .. }
             | What::Messages { .. }
+            | What::LookFor(_)
             | What::OnMessages { .. }
             | What::Read
             | What::Settings(_)
@@ -1493,6 +1502,7 @@ impl Workspace {
                     yes: false,
                     choose: true,
                     dry: false,
+                    delete: None,
                     typed: None,
                 };
                 self.act_on_the_rest(id, (wanted, *unshared), window, cx);
@@ -1531,6 +1541,16 @@ impl Workspace {
                     typed: None,
                 };
                 self.delete_the_rest(id, wanted, window, cx);
+            }
+            What::LookFor(wanted) => {
+                let rooms = left
+                    .filter_map(|step| match &step.about {
+                        About::Room(Which::Room(room)) => Some(*room),
+                        _ => None,
+                    })
+                    .collect();
+                let wanted = Rc::clone(wanted);
+                self.look_again(id, &wanted, rooms, window, cx);
             }
             What::Read => {
                 let rooms: Vec<Place> = left
@@ -1782,6 +1802,16 @@ impl Workspace {
                 };
                 format!("Delete {} in {place}", amount.words(*events))
             }
+            What::LookFor(wanted) => format!(
+                "Look for messages of {} in {}",
+                counted(wanted.people(), "person", "people"),
+                match task.steps.first().map(|step| &step.about) {
+                    Some(About::Room(Which::Room(room))) if steps == 1 => {
+                        self.task_room_name(task.account, *room)
+                    }
+                    _ => counted(steps, "room", "rooms"),
+                }
+            ),
             What::Read => format!("Mark {} read", counted(steps, "room", "rooms")),
             What::Settings(room) => format!(
                 "Save {} of {}",

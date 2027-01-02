@@ -754,6 +754,7 @@ fn members_asking(cx: &mut TestAppContext, power: i64) -> Window<'_> {
                 power_levels: 100,
             },
             users_default: 0,
+            deletes: true,
         }),
     }));
     w

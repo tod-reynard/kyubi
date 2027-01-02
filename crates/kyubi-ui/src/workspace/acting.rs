@@ -44,6 +44,7 @@ use kyubi_matrix::account::reach::OwnAsked;
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::rows::{Membership, RoomKey, TimelineRow, UserKey};
 
+use super::cleaning::{self, CleanUp};
 use super::reason_field::{one_line, reason_field, typed};
 use super::share_ahead::{Ahead, AheadSnap};
 use super::staged::InPlace as _;
@@ -85,8 +86,26 @@ pub mod actions {
             /// Take in the rooms of the space the question is about, or
             /// leave them out again.
             ToggleSpaceRooms,
+            /// Choose the next span for deleting their messages too: none,
+            /// the last hour, the last day or the last week.
+            NextDelete,
+            /// Choose the previous span for deleting their messages too.
+            PrevDelete,
         ]
     );
+
+    /// Choose how far back the messages of whoever is removed or banned are
+    /// deleted too.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[action(namespace = moderate)]
+    #[serde(deny_unknown_fields)]
+    pub struct SetDelete {
+        /// A time such as `1h`, `1d` or `1w`; none deletes nothing.
+        #[serde(default)]
+        pub past: Option<String>,
+    }
 
     /// Choose the power level the question gives.
     #[derive(
@@ -128,6 +147,15 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
     }))
     .on_action(cx.listener(|this, _: &actions::ToggleSpaceRooms, w, cx| {
         this.toggle_space_rooms(w, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::NextDelete, _, cx| {
+        this.step_delete(Step::Next, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::PrevDelete, _, cx| {
+        this.step_delete(Step::Prev, cx);
+    }))
+    .on_action(cx.listener(|this, a: &actions::SetDelete, _, cx| {
+        this.set_delete(a.past.as_deref(), cx);
     }))
 }
 
@@ -207,6 +235,9 @@ pub(super) struct Wanted {
     /// Whether to show only what would happen: the question then has nothing
     /// to agree to.
     pub(super) dry: bool,
+    /// How far back a command has their messages deleted too, as it was
+    /// typed and read by `cleaning::past`.
+    pub(super) delete: Option<String>,
     /// The composer it was typed in, where it is a command. The command
     /// leaves it once this is under way.
     pub(super) typed: Option<TypedIn>,
@@ -238,6 +269,7 @@ impl Wanted {
             yes: false,
             choose: false,
             dry: false,
+            delete: None,
             typed: None,
         }
     }
@@ -320,6 +352,12 @@ pub(super) struct Acting {
     /// The rooms of the space the list is about, where it is about one.
     pub(super) space_rooms: Vec<RoomKey>,
     pub(super) with_rooms: bool,
+    /// How far back their messages are deleted too, as `cleaning::past`
+    /// reads it; none deletes nothing (D1261).
+    pub(super) delete: Option<String>,
+    /// Whether a run has had messages deleted, so that the next one leaves
+    /// out whoever was gone before the first.
+    cleaned: bool,
     /// Whether it answers people who asked to join.
     answers: bool,
     pattern: bool,
@@ -594,6 +632,10 @@ pub struct ActingSnap {
     /// Whether the rooms of the space are taken in; none where the
     /// question is not about a space.
     pub space_rooms: Option<bool>,
+    /// How far back their messages are deleted too, as a time such as `1h`.
+    pub delete_past: Option<String>,
+    /// Whether the question can have their messages deleted.
+    pub offers_delete: bool,
     /// How many characters the reason has.
     pub reason_chars: usize,
     /// What goes with invitations to a space, where the account has rooms
@@ -795,6 +837,8 @@ impl Workspace {
             asking: self.all_ask(wanted.account, &wanted.targets),
             space_rooms: self.rooms_under(wanted.account, &wanted.targets),
             with_rooms: false,
+            delete: wanted.delete,
+            cleaned: false,
             listed: listed(&wanted.targets),
             asked_for: wanted.targets,
             answers: wanted.answers,
@@ -992,6 +1036,18 @@ impl Workspace {
             return;
         };
         question.drop_check();
+        let account = question.account;
+        if dry && matches!(question.act, Act::Remove | Act::Ban) {
+            let rooms: BTreeSet<u64> = question.listed.iter().map(|l| l.target.room.0).collect();
+            for room in rooms {
+                if self.rights_of(account, RoomKey(room)).is_none() {
+                    self.read_rights(account, RoomKey(room), cx);
+                }
+            }
+        }
+        let Some(question) = self.acting.question.as_mut() else {
+            return;
+        };
         let places: Vec<usize> = question
             .listed
             .iter()
@@ -1037,6 +1093,21 @@ impl Workspace {
             .filter(|(at, _)| !places.contains(at))
             .filter_map(|(_, l)| Some((l.target.clone(), l.answer?)))
             .collect();
+        // The span counts from the moment of the agreement.
+        let range = question
+            .delete
+            .as_deref()
+            .filter(|_| !dry)
+            .and_then(|past| cleaning::past(past).ok());
+        let mut gone = Vec::new();
+        if range.is_some() && !std::mem::replace(&mut question.cleaned, true) {
+            gone.extend(
+                others
+                    .iter()
+                    .filter(|(_, answer)| matches!(answer, Answer::Refused(_)))
+                    .cloned(),
+            );
+        }
         let batch = Batch {
             act: question.act,
             pairs,
@@ -1101,7 +1172,7 @@ impl Workspace {
         } else {
             let what = What::People {
                 act,
-                reason,
+                reason: reason.clone(),
                 pattern,
                 unshared,
                 answers: answers_requests,
@@ -1187,6 +1258,15 @@ impl Workspace {
                         .map(|(target, _)| (target.room, target.user));
                     this.requests_answered(account, &done.collect::<Vec<_>>());
                     this.reread_members(account, answers_requests, &targets, &told, cx);
+                    if let Some(range) = range {
+                        let acted = targets
+                            .iter()
+                            .zip(&told)
+                            .map(|(target, answer)| (target, *answer))
+                            .chain(gone.iter().map(|(target, answer)| (target, Some(*answer))));
+                        let wanted = CleanUp::new((account, act), acted, range, reason);
+                        this.clean_up(wanted, window, cx);
+                    }
                 }
                 if this
                     .acting
@@ -1546,6 +1626,57 @@ impl Workspace {
         self.run_acting(true, window, cx);
     }
 
+    /// Whether the open question can have their messages deleted too: it puts
+    /// somebody out who was in the room, and the account may delete what
+    /// others wrote in one of its rooms.
+    pub(super) fn offers_delete(&self, question: &Acting) -> bool {
+        matches!(question.act, Act::Remove | Act::Ban)
+            && !question.asking
+            && !question.dry
+            && matches!(question.stage, Stage::Checking | Stage::Asked)
+            && question.listed.iter().any(|listed| {
+                self.rights_of(question.account, listed.target.room)
+                    .is_some_and(|rights| rights.deletes)
+            })
+    }
+
+    /// `moderate::SetDelete`.
+    fn set_delete(&mut self, past: Option<&str>, cx: &mut Context<'_, Self>) {
+        if self.focused_acting(cx).is_none() {
+            return;
+        }
+        let question = self.acting.question.as_ref();
+        if !question.is_some_and(|question| self.offers_delete(question)) {
+            return self.refuse(
+                "Refused: this question has no messages of theirs to delete",
+                cx,
+            );
+        }
+        let past = past.map(str::trim);
+        if let Some(Err(why)) = past.map(cleaning::past) {
+            return self.refuse(format!("Refused: this {why}"), cx);
+        }
+        if let Some(question) = self.acting.question.as_mut() {
+            question.delete = past.map(str::to_owned);
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `moderate::NextDelete` and `PrevDelete`.
+    fn step_delete(&mut self, step: Step, cx: &mut Context<'_, Self>) {
+        let Some(question) = self.focused_acting(cx) else {
+            return;
+        };
+        let spans = cleaning::spans(question.delete.as_deref());
+        let at = spans
+            .iter()
+            .position(|span| span.past == question.delete.as_deref());
+        let to = move_in(at, spans.len(), step).and_then(|at| spans.get(at));
+        let past = to.and_then(|span| span.past).map(str::to_owned);
+        self.set_delete(past.as_deref(), cx);
+    }
+
     /// What `account` may do in `room`, as last read.
     pub(super) fn rights_of(&self, account: usize, room: RoomKey) -> Option<Rights> {
         self.acting.rights.get(&(account, room)).copied()
@@ -1617,6 +1748,8 @@ impl Workspace {
             going: q.going(),
             dry_run: q.dry,
             space_rooms: (!q.space_rooms.is_empty()).then_some(q.with_rooms),
+            delete_past: q.delete.clone(),
+            offers_delete: self.offers_delete(q),
             reason_chars: q.reason.read(cx).value().chars().count(),
             ahead: q.ahead().map(Ahead::snap),
         })
@@ -1660,7 +1793,7 @@ fn listed(targets: &[Target]) -> Vec<Listed> {
 }
 
 /// `text` with its first letter small, to follow a colon.
-fn lowered(text: &str) -> String {
+pub(super) fn lowered(text: &str) -> String {
     let mut chars = text.chars();
     chars.next().map_or_else(String::new, |first| {
         first.to_lowercase().chain(chars).collect()

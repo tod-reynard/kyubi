@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 90;
+pub const PROTOCOL_VERSION: u32 = 91;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -509,6 +509,14 @@ pub struct ActingSnapshot {
     /// Whether the rooms of the space are taken in; none where the question
     /// is not about a space.
     pub space_rooms: Option<bool>,
+    /// How far back their messages are deleted too, as a time such as `1h`
+    /// (protocol 91).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_past: Option<String>,
+    /// Whether the question can have their messages deleted too
+    /// (protocol 91).
+    #[serde(default)]
+    pub offers_delete: bool,
     /// The reason's length.
     pub reason_chars: usize,
     /// The older messages that go along with an invitation to a space;

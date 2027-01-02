@@ -107,6 +107,7 @@ pub(super) fn rights() -> Rights {
             power_levels: 100,
         },
         users_default: 0,
+        deletes: true,
     }
 }
 
