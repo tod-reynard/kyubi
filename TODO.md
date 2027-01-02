@@ -3533,6 +3533,26 @@ What M6 built is under Done. What is left of the rules in
       top-level statements, since it is on the high-stakes list of
       [the companion](docs/implementation/verus.md).
 
+- [ ] The property test of a room's addresses
+      ([verification.md](docs/verification.md#210-changing-a-rooms-addresses),
+      AD-1 to AD-11 of component 210, D1265), by neither Verus role and
+      by somebody who has not read `addresses`'s specification functions
+      (D77). What it covers is in verification.md,
+      *Property tests in the shell*, "Changing a room's addresses". Done
+      when it stands in `kyubi-matrix`, fails on the frozen spec's stubs
+      and passes on the proved bodies.
+
+- [ ] Prove and mutate the spec of changing a room's addresses,
+      component 210
+      ([verification.md](docs/verification.md#210-changing-a-rooms-addresses)).
+      It is specified since 2027-01-02, with stubs for bodies, and the
+      entry "Changing a room's addresses, not verified" of the
+      [ledger](docs/verification-ledger.md) holds the plan of mutants.
+      Done when it is audited (D89) and proved, the mutation pass (D84)
+      has run with each survivor fixed or explained, and the owner has
+      read its top-level statements, since it is on the high-stakes list
+      of [the companion](docs/implementation/verus.md).
+
 - [ ] The property test of a message on one line
       ([verification.md](docs/verification.md#184-a-message-on-one-line),
       OL-1 to OL-8 of component 184, D696), by neither Verus role and by

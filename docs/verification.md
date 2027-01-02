@@ -202,6 +202,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [201. What the system says of looks](#201-what-the-system-says-of-looks)
   - [202. The top of a window and the edges in it](#202-the-top-of-a-window-and-the-edges-in-it)
   - [209. Cleaning up after a wave of spam](#209-cleaning-up-after-a-wave-of-spam)
+  - [210. Changing a room's addresses](#210-changing-a-rooms-addresses)
   - [217. Device trust](#217-device-trust)
   - [218. Person block](#218-person-block)
   - [219. How far the wheel scrolls](#219-how-far-the-wheel-scrolls)
@@ -403,6 +404,7 @@ attempt, successful or not, is recorded in
 | 202 | The top of a window and the edges in it | `kyubi-core::window_chrome` | WC-1 to WC-7 | A title bar of the system's has the window's buttons whatever is asked for, and otherwise they are in the look and at the end asked for, those of macOS where they are what is asked for, or nowhere; buttons that were moved are all still there, each once, with the one that closes the window at its edge; a tab closes on the side asked for or on the one its look has; a header stands in the window's bar only where that is wanted, one panel is alone there and the bar has room; the navigator is embedded or floats only alone in a dock beside the centre; and the frame that marks the focus is drawn whatever is said of borders, while only what stands apart has another line, which a theme can't take away in high contrast ([D1223](architecture.md#decision-records)); specified and proved 2027-01-01 |
 | 205 | A room's number | `kyubi-core::inbox::number` | HN-1 to HN-4 | What an account has heard in a room and not read is counted once each, outside of threads and in them, as a mention, another loud message or an ordinary one; a room's number is what its account counts at the level, never less than what was heard there, with the replies in threads and the messages that only a rule of the user's own names on top; so a room with an unread message in the inbox has a number, and a muted one has none; and one message more or less heard changes it by one at most, the right way ([D1240](architecture.md#decision-records)); specified and proved 2027-01-01, not audited |
 | 209 | Cleaning up after a wave of spam | `kyubi-core::cleanup` | CU-1 to CU-13 | After people were removed or banned, a message is deleted only if the user chose so and the act on its sender in its own room was done or had nothing left to do, never for what came of it in another room and never where one of its outcomes is a failure; the choice is offered only for a removal and a ban that answer no request, where the account may delete others' messages; somebody came into a room only where an event in the span has them in it and they were not before, which a silent event says only on a homeserver known to name what an event replaced; a removal takes those who are still there and a ban also who left again, the account, who has more power than everybody and whom the command does not name are never taken, and of whom it is not known is counted and not taken; and the reading ends where a deletion's does, after 200 events in a row older than the span ([D1261, D1262](architecture.md#decision-records)); specified and proved 2027-01-01, audited, and frozen again and proved 2027-01-02 for the newcomers |
+| 210 | Changing a room's addresses | `kyubi-core::addresses` | AD-1 to AD-11 | Only what the user wants of an address changes it, whatever others did meanwhile: what is to lead to the room and doesn't is made, on the account's own homeserver alone; there is one main address at most, and an old one is listed; the list keeps its order, and the event is written only where it changes; an address is freed only if it is to be gone, once nothing names it, and after the user agreed to all that are; and a change that stopped anywhere goes on with exactly what was not done ([D1265](architecture.md#decision-records)); specified 2027-01-02, not proved yet |
 | 217 | Device trust | `kyubi-core::device_trust` | DV-1 to DV-8 | The mark of a device says who vouches for it, whatever it is sent: blocked, not signed, owner changed, own identity not verified, signed or verified, the first that holds; only the last two are green, and no trust set by hand but a block counts; this device is verified only when the account's identity signed it and it has verified that identity ([D1300](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 218 | Person block | `kyubi-core::person_block` | PB-1 to PB-6 | The one button for all devices of a person lifts the block exactly where the account blocks them and they are not its own user, whoever they are in the profile, and sets one exactly where it does not and they are no user of an account there; the warning about a changed identity offers the block for a reset and a broken one only, and never for the user of an account of the profile; the block settles the change as "OK" or "Go on without verifying" would, and nothing is blocked or settled where the key or the standing is no longer the one that was shown ([D1301](architecture.md#decision-records)); specified 2027-01-01, audited, revised and proved 2027-01-02 |
 | 219 | How far the wheel scrolls | `kyubi-core::wheel` | WD-1 to WD-7 | A line is 100/3 pixels times the zoom times the speed, to a 1024th of a pixel, as far up as down; the parts of a glide scroll never more than the whole, and less by at most a unit for each; a turn of a million lines or more is pages, three quarters of the view for each notch, whatever the zoom and the speed, never longer and less than a pixel shorter ([D1310](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
@@ -795,6 +797,7 @@ existing one:
 | How far back a deletion of many messages reads a room, which events it deletes, in which order, and when it has read enough; whether one message of the list is deleted, asked about first or left | [176. Deleting many messages](#176-deleting-many-messages) | [D467, D468](architecture.md#decision-records) |
 | Whether the account's own name or picture in one room is written, as what, and which fields of its member event go along | [182. The account's own name and picture in one room](#182-the-accounts-own-name-and-picture-in-one-room) | [D469](architecture.md#decision-records) |
 | Which servers a link to a room or a message names, whether the user is asked first, and whether the member list is read for it | [221. Which servers a link names](#221-which-servers-a-link-names) | [D1320](architecture.md#decision-records) |
+| Which requests change a room's addresses, in which order, and whether the user is asked first; what an address is to be that they add | [210. Changing a room's addresses](#210-changing-a-rooms-addresses) | [D1265](architecture.md#decision-records) |
 | Which nodes, directed canonical/listed space edges, dual scores, people caps, canonical hulls, keyboard steps and multi-account room-open decisions the active profile's network map shows | [183. The profile network map](#183-the-profile-network-map) | [D1070](architecture.md#decision-records), [plans/network-map.md](plans/network-map.md) |
 | What a typed number, a press of − or + and a place on a slider make of a number in the map's controls | [215. The numbers of the map's controls](#215-the-numbers-of-the-maps-controls) | [D1293](architecture.md#decision-records) |
 | When the network map reads an account again, and when it builds its graph again | [211. One run at a time](#211-one-run-at-a-time) | [D1274](architecture.md#decision-records) |
@@ -59479,6 +59482,152 @@ machine, as first proved).
 
 **Effort.** The ledger entry gives it.
 
+### 210. Changing a room's addresses
+
+**Purpose.** A room's addresses are in two places that have to agree:
+the directory of the account's homeserver and the room's event
+`m.room.canonical_alias`. Which requests follow from what the user wants
+and what the two hold is a choice over plain data
+([D1265](architecture.md#decision-records)), so under D15 the core makes
+it: `kyubi-core::addresses`.
+
+**Status.** Specified on 2027-01-02 by the verus-specifier (ledger entry
+"Changing a room's addresses, not verified"). The two bodies are stubs,
+so nothing is proved of them yet; every lemma on the specification is.
+Not audited yet ([D89](architecture.md#decision-records)). It decides
+which address is given up for good, so it is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule)
+with AD-5 and AD-6.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Stands { Main, Listed, Unlisted, Gone }
+pub struct Held { pub address: u64, pub here: bool, pub main: bool, pub listed: bool }
+pub struct Wanted { pub address: u64, pub own: bool, pub stands: Stands }
+pub struct Event { pub main: Option<u64>, pub others: Vec<u64> }
+pub struct Plan { pub create: Vec<u64>, pub event: Option<Event>, pub free: Vec<u64> }
+pub enum Step { Ask(Vec<u64>), Do(Plan) }
+pub fn step(held: &[Held], wanted: &[Wanted], agreed: &[u64]) -> Step;
+pub fn stands_when_added(held: &[Held], wanted: &[Wanted]) -> Stands;
+```
+
+**What the shell supplies** (planned: the account's actor in
+`kyubi-matrix`, for the page of D1265 in "Manage room"):
+
+- A number for each address, the same one in all three lists and in no
+  other address's place. Two addresses are the same if all their
+  characters are.
+- `held` is every address as it was found, in any number of entries: one
+  for `alias`, one for each of `alt_aliases` in the event's order, one
+  for each that `GET /rooms/{roomId}/aliases` names. Nothing has to be
+  put together first, and an address that stands in several places, or
+  twice in one, may have an entry for each. `here` is set by the
+  directory's answer alone. Where the directory or the event could not
+  be read, `step` is not asked.
+- `wanted` is what the user changed and nothing else, in the order in
+  which they did. `own` is that the address is on the server of the
+  account's own user ID.
+- `agreed` is what the question named that the user said yes to. After
+  `Ask` the shell asks about all that is named, and calls again with the
+  answer and with what is held then.
+- The parts of a plan are done in their order, and the next one only
+  once the one before went through. If one fails, or something else
+  happened meanwhile, `step` is asked again with what is held then.
+- That an address of another homeserver leads to the room is checked
+  before it goes into `wanted`.
+
+**Properties**, for any arguments. The second statements say the rule in
+terms of the entries, by `spec_last_word` (no later entry is on the same
+address) and not by the function the rule is computed with.
+
+- AD-1. Made are exactly the addresses of the account's homeserver that
+  are to be anything but gone and that its directory doesn't lead to the
+  room. Each once, in the order the user first named them. Second
+  statements: `lemma_ad1_what_is_made`, `lemma_one_wish_in_values`.
+- AD-2. The main address is the last one that is to be it. Without one,
+  the room keeps the one it has, unless the user wants something else of
+  that; then it has none. Second statements: `lemma_ad2_the_main_one`,
+  `lemma_several_wishes_in_values`.
+- AD-3. The list keeps its order, without what is to be in no list.
+  Behind it comes the old main address if it isn't that any more, unless
+  it is to be in no list, and then what is newly listed, in the order
+  the user first named it. An address that is made the main one stays in
+  the list if it was there, and isn't added if it was not. Nothing is
+  there twice. Second statements: `lemma_ad3_who_is_listed`,
+  `lemma_ad3_the_order_stays`, and both lemmas in values.
+- AD-4. The event is written exactly where its main address or its list
+  would change. Second statements:
+  `lemma_ad4_when_the_event_is_written`, `lemma_one_wish_in_values`.
+- AD-5. Freed are exactly the addresses of the account's homeserver that
+  are to be gone and that its directory leads to the room. Each once;
+  none that the event names afterwards, and none that is made. Second
+  statements: `lemma_ad5_what_is_freed`, `lemma_one_wish_in_values`.
+- AD-6. The user is asked exactly where an address would be freed that
+  they did not agree to, and is told of all that would be. Nothing is
+  done then, the new addresses and the event neither. Second statement:
+  the literal clause of `step`, which `lemma_ad6_when_the_user_is_asked`
+  shows to follow.
+- AD-7. What the user did not touch is never made, freed, listed or
+  taken from the list, and it is the main address afterwards only if it
+  was; but the old main address is listed where another took over.
+  Without any wish there is nothing to do. This is a second statement of
+  AD-1 to AD-5: `lemma_ad7_what_nobody_touched`.
+- AD-8. A change that stopped goes on where it stopped. After any of the
+  new addresses were made, with the event written or not, and after any
+  were freed, what is left is exactly what was not done. After all of it
+  nothing is left, and after only the new ones were made, the same event
+  and the same addresses to free. Relational:
+  `lemma_ad8_goes_on_where_it_stopped`, `lemma_ad8_done_is_done`,
+  `lemma_ad8_only_made`, over `spec_partly_done`, which says what the
+  room has then.
+- AD-9. Of an address of another homeserver, *not listed* and *gone* are
+  the same: the plan is the same, and it makes and frees nothing of it.
+  Relational: `lemma_ad9_another_server`.
+- AD-10. An address that the user adds is to be the main one exactly
+  where the room would have none after what else they want, and listed
+  otherwise. Second statements: the literal clauses of
+  `stands_when_added`, which `lemma_ad10_without_a_main_one` shows to
+  follow.
+- AD-11. Totality and one answer. No precondition, no panic, and each
+  contract allows one answer.
+
+*Determinacy.* A `step` that always asks fails where nothing is to be
+freed, and one that never does anything where something is to be done.
+
+**Readings chosen**, where D1265 is silent:
+
+- **What any entry says of an address holds**, so an address with
+  several entries is no mistake. If two are said to be the main one, the
+  first is, and the other is in the event only if it is listed too.
+- **The last word on an address counts**, its `own` included.
+- **Of several that are to be the main one the last is**, and the others
+  are listed, as an old main address is.
+- **An address that stands twice in the event** is there once in what is
+  written, but for that alone nothing is written.
+- **The main address may stand in the list too.** Where the event has it
+  so, Kyubi leaves it there; it does not put it there.
+- **The old main address comes right behind the old list**, before what
+  is newly listed.
+- **The old main address is listed though the directory no longer knows
+  it.** It is the same with everything the user did not touch.
+- **A wish for an address of the account's homeserver makes it** also
+  where the event names it already and only the directory does not.
+- **An address that is to be gone and that no directory here leads
+  anywhere** leaves the event and is not asked about: nothing is given
+  up that wasn't already.
+- **An address that is not the account's own is never freed**, also if
+  the directory should name it.
+
+**Not proved.** That the shell's facts are true and the plan is carried
+out in its order; that the homeserver takes what it is asked for. It may
+refuse an event for an address in it that leads nowhere, which can be
+one the user did not touch; what it says is shown, and the way out is to
+take that one off the list. And that between the look and the request
+nobody else changed the event.
+
+**Cost.** At most the square of the number of entries.
+
 ### 217. Device trust
 
 **Purpose.** What the mark of a device says of it, which marks are
@@ -61380,6 +61529,7 @@ island lands.
 | Recently run commands | `kyubi-ui` | `tests/core/recent_props.rs` (2026-12-23), by neither Verus role ([D77](architecture.md#decision-records)), from D334 and without reading `recent`'s specification functions: random runs of a few commands from an empty history, against a model that keeps every run and reads off the last ones; histories no run makes, with a command twice, longer than ten or with numbers no entry has; random entries with a number at several of them against the standard library's stable sort; and both functions with `command_order`: with something typed a recent command stands first among those that fit equally well and never before one that fits better. It caught each of nineteen wrong variants of the two functions. The palette itself is in `workspace/palette_tests.rs`: the commands just run stand first, the latest ahead, each with its own arguments; a command run by its key or naming a place changes nothing; and the entries that count places say so. Not tested: that two profiles' workspaces have a history each, which follows from the history being a field of the workspace |
 | VPN exits | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of VPN exits"), by neither Verus role and by somebody who has not read `vpn_exits`' specification functions ([D77](architecture.md#decision-records)), from D1390, D1391 and the prose of VX-1 to VX-10: both ends of every range and the addresses beside them, with the ports 0, 1079, 1080 and 1081, for each list; random lists of up to eight entries over few endpoints, some twice, and few countries, one of them unknown, with up to six exits of other accounts and every kind of rule, against a model that takes entries away step by step, each asked for as many seeds as it has entries, and accounts that draw one after the other until nothing is left; `changes_itself` and `fetch_route` for every input, with every permit that `egress::route` gives, each list built through a `match` with no wildcard; `take_list` at both limits, one below and one above, with no usable entry and with one |
 | Cleaning up after a wave of spam (CU-1 to CU-13) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of cleaning up after a wave of spam"), by neither Verus role and by somebody who has not read `cleanup`'s specification functions ([D77](architecture.md#decision-records)), from D1261, D1262 and the prose of section 209: random batches over a few rooms and people, with every reason of `moderation::Refusal`, pairs listed twice and every act, with and without the choice, against a plain filter; random histories of one room made by a small model of it, in which people come, are invited, change their names, leave, are banned and come back while it knows who is in, with times dated back and forth, told by homeservers of three kinds (one that promises `replaces_state`, one that gives it without a promise, one that never does) which hide `prev_content` at random, with moderators, creators, the account itself and people whom the command does not name among them, against what the model knows: nobody is taken who was there before, and who came in is taken or unclear; `offers_to_delete` over every act, both values of its flag and every list of up to four rooms, the acts through a `match` with no wildcard; runs of 199, 200 and 201 older events, broken by one in the span, over pages of every size; and beside the callers, that each `Answer` of a batch is handed over as what it was, and what an event's `unsigned`, the room's power levels and `/versions` are handed over as |
+| Changing a room's addresses (AD-1 to AD-11) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a room's addresses"), by neither Verus role and by somebody who has not read `addresses`'s specification functions ([D77](architecture.md#decision-records)), from D1265 and the prose of section 210: random rooms and wishes over at most five addresses, with entries that repeat and wishes that contradict each other, against a reference that keeps for each address one state and turns the whole into an event; the plan carried out on a small model of a homeserver that refuses an event for a new address that leads nowhere, stopped at every place and gone on with, ends where the whole plan ends; and nothing that the model frees was not agreed to |
 | What a paste puts in | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property tests of pasted and copied formatting"), by neither Verus role ([D77](architecture.md#decision-records)), from D1331 and the prose of section 223 and not from the specification functions. Exhaustive: all 32 places with every outcome of the clipboard, each list built through a `match` with no wildcard; `line_gaps` with zero to three line ends and `usize::MAX` on each side, text or none, against a reference that puts the strings together and looks for an empty line |
 | The shape of a formatted copy | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property tests of pasted and copied formatting"), by neither Verus role ([D77](architecture.md#decision-records)), from D1330 and the prose of section 224 and not from the specification functions. Random trees of containers with parts at their leaves, and any stretch of the parts: the steps written as HTML and parsed again give the tree back. Random paths over few numbers, some twice in a path, against a stack. `copy_shape` over every list of up to three parts, plain and not. `link_shown` against a reference that paints each character of a short text, for every link and up to three masks, empty and reversed ones too |
 | What the picture of a Tor circuit says | `kyubi-ui` | Built 2027-01-01 in `tests/core/tor_circuit.rs` by the verus-prover, who had read the specification functions, so not yet the independent check of [D77](architecture.md#decision-records): that it be written or gone through by neither Verus role and by somebody who has not read them is an open item of [TODO.md](../TODO.md) ("The property test of the picture of a Tor circuit"). From D1350, D1351 and the prose of section 227: `stops` over every list of up to nine hops (29,524), built through a `match` with no wildcard, against a reader that takes the list apart from its two ends; `said` over every policy, every state, `unsettled`, and no answer or one about the same, an earlier and a later run with 0, 1 and the largest number of circuits, of age 0, 10,000, 10,001 and the largest, and `asks_now` over everything `said` can say, `watched`, `out`, and no question or one 0, 2,999, 3,000, 9,999, 10,000 and the largest number of milliseconds ago, against a table of D1350's sentences. Passes on the proved bodies; all three tests fail on the frozen stubs |

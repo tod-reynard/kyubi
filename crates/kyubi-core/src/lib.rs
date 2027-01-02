@@ -359,6 +359,8 @@ pub mod add_account;
 
 pub mod address_facts;
 
+pub mod addresses;
+
 pub mod animation;
 
 pub mod announce;

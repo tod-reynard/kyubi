@@ -24134,6 +24134,54 @@ picture, for which one had to open another client.
 Reason: every other client has it, and it is the one setting here whose
 preparation leaves something behind on a server.
 
+### D1265. A room's addresses are managed in "Manage room" (accepted; the choices listed as proposed are proposed)
+
+2027-01-02. A room's addresses (`#tea:example.org`) could be seen in
+"About this room" and changed only in another client.
+
+Matrix keeps them in two places, and a client has to make them agree. A
+homeserver's directory says which room an address of that server leads
+to (`PUT` and `DELETE /directory/room/{roomAlias}`,
+`GET /rooms/{roomId}/aliases`;
+[v1.19](https://spec.matrix.org/v1.19/client-server-api/#room-aliases),
+read 2027-01-02). The room's event `m.room.canonical_alias` says which
+of them the room shows: a main one and others (`alias`, `alt_aliases`).
+A homeserver refuses an event that names an address which does not lead
+to the room, so the order of the requests matters.
+
+- **One line for each address**, whichever of the two places it is in:
+  the main address, those the room's event lists, and those only the
+  account's homeserver knows. The last are said to be on no list, since
+  nobody looks after them.
+- **Each address is in one of four states** that the user chooses: the
+  main one, listed, not listed, or gone. There is at most one main one:
+  a new one leaves the old one listed. "Not listed" is offered only for
+  an address of the account's own homeserver, which still leads to the
+  room then. For one of another server it is the same as gone, since
+  Kyubi can't change that server's directory.
+- **A new address** is typed without `#` and server, and gets the
+  account's homeserver; a whole one of another server can be listed if
+  it leads to the room already. It is listed, and the main one where the
+  room has none (**proposed**).
+- **The order is: make the new ones, write the event, free the old
+  ones.** So the event never names an address that does not lead to the
+  room, and an address is freed only once nothing names it. Each step is
+  judged again from what the homeserver holds, so a change that stopped
+  halfway goes on where it stopped.
+- **Freeing an address asks first, and names it.** Links to it stop
+  working at once, and anybody of that server can take it for another
+  room, where those who follow the old link then end up. Nothing else
+  here asks: it can be taken back.
+- **What others did meanwhile stays**: only the addresses the user
+  changed are changed, on top of the event as it is then.
+- **Who may**: whoever may send `m.room.canonical_alias`. Homeservers
+  also have rules of their own for their directory, which Kyubi can't
+  know before it asks; what they say is shown.
+
+Which requests follow from what was chosen and what is held is a choice
+over plain data, so the core makes it
+([component 210](verification.md#210-changing-a-rooms-addresses)).
+
 ### D1280. The network map's layout is computed in the background, and a closed map holds nothing (accepted)
 
 Amends [D1070](#decision-records) on 2027-01-01. The owner found that
