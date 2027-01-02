@@ -7831,6 +7831,16 @@ document in brackets at the end of an entry is the one that raised it.
   focused window's profile. [ui-and-keyboard.md,
   plans/settings-scopes.md]
 
+- **Q1580. Do the VPN exits work inside Mullvad's and IVPN's tunnels as
+  their pages say?** Kyubi was tried against stand-ins only, as it had
+  no subscription (2027-01-02): whether the SOCKS5 proxy at
+  `10.64.0.1:1080` and at `10.1.0.1:1080` lets the list be fetched, and
+  whether two accounts on two exits reach their homeservers from two
+  addresses. To try: connect the VPN, fetch its list in the sheet of VPN
+  exits, give two test accounts an exit each, and compare the addresses
+  in each account's list of devices
+  ([D1390, D1391](architecture.md#decision-records)).
+
 ## Waiting on upstream
 
 - **Q6. arti in process.** arti 0.49.0 of 2026-12-01 takes `rusqlite`

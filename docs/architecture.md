@@ -12775,6 +12775,106 @@ as Tor Browser has one for a site.
 - **For one account.** No command does it for several at once (D11).
 - It is offered only for an account under a Tor policy (AE-2).
 
+### D1390. An account can have a VPN exit of its own (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-01 for the
+[plan of 2026-12-09](plans/per-account-vpn-proxies.md) to be built.
+Mullvad and IVPN run a SOCKS5 proxy on every server, reachable from
+inside their VPN alone. Through one tunnel each account can so leave by
+another server, and homeservers do not see one address for all of them.
+
+- **A proxy, not a fifth policy.** An account with an exit has the
+  policy `proxy`, with the exit's address as its URL. Everything that
+  holds for a proxy holds for it: no calls (D48), no fetches by the
+  operating system (EG-9), no start under `network.require_tor` (NP-4).
+  The registry's entry also keeps which list the exit came from and what
+  the list calls it, so that the page can name it and draw another.
+- **Nothing is chosen unasked.** No account gets an exit until the user
+  presses for one, in the form that adds an account or in the one that
+  changes its connection.
+- **The core draws** (component 234, VX-1 to VX-9). An exit is drawn at
+  random from those that the list says are up, that the account's
+  country settings allow and that no other account has, in any profile,
+  paused ones included. Where none is left, none is drawn and nothing
+  changes. Two accounts never share one.
+- **Two preferences** (proposed). An exit that another account had
+  before comes last, since a homeserver or a log that saw both could
+  join them by it. Then, with `network.vpn_exits.different_countries` on
+  (the default), a country in which no other account has its exit comes
+  before one that has.
+- **It stays.** An account keeps its exit until the user presses "New
+  exit", or changes the connection. With
+  `network.vpn_exits.change = "when-connecting"` it also gets another
+  each time its profile is activated, before it connects; where there is
+  no other, it keeps the one it has. The default is `by-hand`: an
+  address that changes often stands out at the homeserver, and each
+  change is another chance to meet an address of one's own. No exit
+  changes while the account is connected, nor for each request.
+- **It fails closed.** The addresses are private ones, which lead
+  nowhere without the VPN. An exit that does not answer leaves its
+  account unconnected. Kyubi never goes to another exit, to the server
+  that the computer is connected to, or around the VPN by itself.
+- **Changing it** is a change of the connection (D541): the account
+  stops, the registry is written, and it starts again.
+- **What it does not do**, which the sheet of exits and the page say:
+  the VPN provider sees that all the accounts come from one customer,
+  and the server the computer is connected to can see which servers each
+  of them talks to, as it takes the SOCKS5 connection out of the tunnel.
+  Accounts that connect and sleep together still look alike in time.
+
+Not chosen: an exit for each request or room, which breaks long
+connections and shows a homeserver one account at many addresses at
+once; WireGuard inside kyubi; and a setting that lets accounts share an
+exit, since a proxy typed by hand does that already.
+
+### D1391. Lists of exits are fetched on a press, through the VPN alone (accepted; the choices listed as proposed are proposed)
+
+- **Three lists.** Mullvad's
+  (`https://api.mullvad.net/network/v1-beta1/socks-proxies`, which
+  Mullvad's own browser extension reads), IVPN's
+  (`https://api.ivpn.net/v5/servers/stats`, which IVPN's status page
+  names), and one that the user loads from a file. Each is replaced as a
+  whole.
+- **Only on a press** of the button that fetches it, beside the name of
+  the host that is asked. Nothing refreshes a list by itself.
+  `network.vpn_exits.fetch_lists = "never"` refuses the press too.
+- **Only through the VPN.** The request goes to the SOCKS5 proxy of the
+  server that the computer is connected to: `10.64.0.1:1080` for Mullvad
+  and `10.1.0.1:1080` for IVPN, which the core names (VX-2). It answers
+  inside that VPN alone, and the host's name is resolved behind it. So
+  the provider's web server sees one of its own exits, and nothing is
+  sent while the VPN is off. The permit is the core's for a third party
+  under the policy `proxy` after the user's act (EG-3, EG-11), and so
+  refused under `network.require_tor`.
+- **What is taken from it.** The core keeps an entry only if its address
+  lies in the provider's own range and on port 1080 (VX-1): `10.124.0.0`
+  to `10.124.255.255` for Mullvad, and `10.1.0.0` to `10.1.255.255` but
+  for the gateway for IVPN. A list that was tampered with can so send no
+  account to a host outside the VPN. An answer of more than 4 MiB or
+  20,000 entries is refused, and one without a usable entry changes
+  nothing.
+- **The user's own list** has one exit a line: an address with its port,
+  as `10.0.0.5:1080` or `socks5h://127.0.0.1:1080`, then a country code
+  and a name if wanted. It takes private and loopback addresses only,
+  for VPNs of one's own and programs such as `wireproxy` or
+  `nym-socks5-client` on this computer. A public proxy does not stop
+  working with the VPN and would see the computer's address, so it is
+  refused here with that reason; one can still be typed as an account's
+  proxy, where the form warns.
+- **IPv4 addresses only** (proposed), for the proxies themselves. A
+  homeserver with IPv6 is reached all the same, from the exit.
+- **Sealed** (D32). The lists, and which exit an account had before, are
+  in `<data>/exits.enc` under the state key. Which VPN somebody uses is
+  nobody's business either. An account that is removed leaves its former
+  exits there without its `acct-id`, until the list they are of is
+  forgotten.
+
+The providers' terms, read on 2027-01-01, have no clause against it
+([Mullvad's](https://mullvad.net/en/help/terms-service), of 2026-01-20;
+[IVPN's](https://www.ivpn.net/en/tos/), of 2021-01-21). Kyubi was not
+tried inside either VPN
+([Q1580](open-questions.md#settled-by-a-test-or-prototype)).
+
 ### D543. The account's devices are listed on request, and can be renamed and signed out (accepted; the choices listed as proposed are proposed)
 
 - **The list** is the homeserver's (`GET /devices`), asked for when the
