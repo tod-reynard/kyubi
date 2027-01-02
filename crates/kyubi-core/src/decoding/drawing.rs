@@ -5,7 +5,8 @@
 //! answer is believed, and how long it may take.
 //!
 //! Component 161 of [verification.md](../../../../docs/verification.md),
-//! "Received drawings", properties DS-1 to DS-7, for D930 and D931 of
+//! "Received drawings", properties DS-1 to DS-7, DS-14 and DS-15, for D930, D931,
+//! D1202 and D1203 of
 //! [architecture.md](../../../../docs/architecture.md#decision-records). A
 //! drawing goes to a process of its own like every received file
 //! ([`super`], component 153). It differs from a picture in three things: it
@@ -20,6 +21,8 @@
 //!   a picture ([`super::request`]).
 //! - [`request_drawing`] for the [`DrawingRequest`] of a file that is one,
 //!   which spends the [`DecodePermit`].
+//! - [`is_packed`], in the decoding process, whether the file it was handed for a
+//!   drawing is to be unpacked first.
 //! - [`DrawingRequest::limit_ms`] for how long the process may take, from
 //!   being handed the file to the last byte of its answer.
 //! - [`DrawingRequest::answer_bytes`] with the size an answer names, before a
@@ -35,6 +38,9 @@ use vstd::prelude::*;
 use super::{Bound, PROTOCOL, spec_answer_bytes, spec_askable, spec_pixel_bytes, spec_side};
 use super::{DecodePermit, MOST_LONGER_SIDE};
 use crate::egress::{PreviewFetch, PreviewFile};
+use crate::media_limits::MediaLimits;
+#[cfg(verus_only)]
+use crate::media_limits::{lemma_bl4_the_defaults_in_values, spec_default_limits};
 use crate::text_file::{characters, folded, type_places};
 #[cfg(verus_only)]
 use crate::text_file::{
@@ -44,17 +50,16 @@ use crate::text_file::{
 
 verus! {
 
-/// DS-1. The most bytes a drawing may have: 1 MiB. Component 82 fetches no
-/// drawing declared larger, and holds its body to the same number.
-pub const MOST_DRAWING_BYTES: u64 = 1024 * 1024;
-
-/// DS-3. How long a process may take over a drawing: two seconds.
-pub const DRAWING_LIMIT_MS: u64 = 2_000;
+/// DS-15. The most bytes that a packed drawing may have once the decoding process
+/// has unpacked it: 16 MiB. One with more is refused there, before it is read as a
+/// drawing. No decision here reads it: it is the decoding process's.
+pub const MOST_UNPACKED_BYTES: u64 = 16 * 1024 * 1024;
 
 /// DS-1. Whether a drawing of so many bytes may be asked for, with neither
-/// side over `side` pixels: where a picture might be, and the drawing is small.
-pub closed spec fn spec_drawable(side: u32, bytes: u64) -> bool {
-    spec_askable(Bound::Longer(side), bytes) && bytes <= MOST_DRAWING_BYTES
+/// side over `side` pixels: where a picture might be, and the drawing has no more
+/// than a drawing may.
+pub closed spec fn spec_drawable(side: u32, bytes: u64, limits: MediaLimits) -> bool {
+    spec_askable(Bound::Longer(side), bytes) && bytes <= limits.spec_svg_bytes()
 }
 
 /// DS-2. How many bytes of pixels follow an answer to a drawing, or none when it
@@ -103,8 +108,21 @@ pub closed spec fn spec_without_white(bytes: Seq<u8>) -> Seq<u8>
     }
 }
 
-/// DS-6. Whether a file is drawn: it is no homeserver's thumbnail, and what is
-/// left of it after a byte order mark and white space begins with `<`.
+/// DS-6. Whether a file is a drawing as it is: what is left of it after a byte
+/// order mark and white space begins with `<`.
+pub closed spec fn spec_opens_as_a_drawing(file: Seq<u8>) -> bool {
+    let text = spec_without_white(spec_without_mark(file));
+    text.len() > 0 && text[0] == 0x3C
+}
+
+/// DS-14. Whether a file begins as a gzip member does: with its two bytes and
+/// then deflate, the one method there is.
+pub closed spec fn spec_is_packed(file: Seq<u8>) -> bool {
+    file.len() >= 3 && file.take(3) == seq![0x1Fu8, 0x8B, 0x08]
+}
+
+/// DS-6. Whether a file is drawn: it is no homeserver's thumbnail, and it begins
+/// as a drawing does, or as a packed file.
 pub closed spec fn spec_is_drawing(fetch: PreviewFetch, file: Seq<u8>) -> bool {
     match fetch {
         PreviewFetch::Fetch(PreviewFile::ServerThumbnail)
@@ -115,10 +133,7 @@ pub closed spec fn spec_is_drawing(fetch: PreviewFetch, file: Seq<u8>) -> bool {
             | PreviewFile::Image
             | PreviewFile::Drawing,
         )
-        | PreviewFetch::Stored => {
-            let text = spec_without_white(spec_without_mark(file));
-            text.len() > 0 && text[0] == 0x3C
-        },
+        | PreviewFetch::Stored => spec_opens_as_a_drawing(file) || spec_is_packed(file),
     }
 }
 
@@ -188,8 +203,9 @@ pub closed spec fn spec_svg_at(declared: Seq<char>, at: int, end: int) -> bool {
 /// use kyubi_core::decoding::drawing::{DrawingRequest, request_drawing};
 /// use kyubi_core::decoding::{Again, DecodePermit, NextStep, Request, Unanswered};
 /// use kyubi_core::decoding::{after_unanswered, request_again};
+/// use kyubi_core::media_limits::MediaLimits;
 /// fn drawing(permit: DecodePermit) -> Option<DrawingRequest> {
-///     request_drawing(permit, 640, 1)
+///     request_drawing(permit, 640, 1, &MediaLimits::defaults())
 /// }
 /// fn asked(request: &DrawingRequest) -> (u32, u64, u64, Option<u64>) {
 ///     let answer = request.answer_bytes(640, 480);
@@ -209,9 +225,10 @@ pub closed spec fn spec_svg_at(declared: Seq<char>, at: int, end: int) -> bool {
 /// ```compile_fail,E0382
 /// use kyubi_core::decoding::DecodePermit;
 /// use kyubi_core::decoding::drawing::{DrawingRequest, request_drawing};
+/// use kyubi_core::media_limits::MediaLimits;
 /// fn twice(permit: DecodePermit) -> Option<DrawingRequest> {
-///     request_drawing(permit, 640, 1);
-///     request_drawing(permit, 640, 1)
+///     request_drawing(permit, 640, 1, &MediaLimits::defaults());
+///     request_drawing(permit, 640, 1, &MediaLimits::defaults())
 /// }
 /// ```
 ///
@@ -220,8 +237,9 @@ pub closed spec fn spec_svg_at(declared: Seq<char>, at: int, end: int) -> bool {
 /// ```compile_fail,E0382
 /// use kyubi_core::decoding::drawing::request_drawing;
 /// use kyubi_core::decoding::{Bound, DecodePermit, Request, request};
+/// use kyubi_core::media_limits::MediaLimits;
 /// fn both(permit: DecodePermit) -> Option<Request> {
-///     request_drawing(permit, 640, 1);
+///     request_drawing(permit, 640, 1, &MediaLimits::defaults());
 ///     request(permit, Bound::Longer(640), 1)
 /// }
 /// ```
@@ -273,6 +291,7 @@ pub closed spec fn spec_svg_at(declared: Seq<char>, at: int, end: int) -> bool {
 pub struct DrawingRequest {
     side: u32,
     bytes: u64,
+    limit_ms: u64,
 }
 
 impl DrawingRequest {
@@ -286,10 +305,17 @@ impl DrawingRequest {
         self.bytes
     }
 
-    /// DS-1. No request is for more than may be asked.
+    /// DS-3. How many milliseconds the process may take.
+    pub closed spec fn spec_limit_ms(self) -> u64 {
+        self.limit_ms
+    }
+
+    /// DS-1, DS-3. No request is for more than the settings may allow.
     #[verifier::type_invariant]
     spec fn within_the_most(self) -> bool {
-        spec_drawable(self.side, self.bytes)
+        &&& spec_askable(Bound::Longer(self.side), self.bytes)
+        &&& self.bytes <= 16_777_216
+        &&& 1_000 <= self.limit_ms <= 30_000
     }
 
     /// The most pixels either side may have, for the message to the process,
@@ -311,12 +337,12 @@ impl DrawingRequest {
     /// How many bytes the file has, and so how many are written after the
     /// request.
     ///
-    /// DS-1: the length that was asked for, and never more than 1 MiB. DS-5:
+    /// DS-1: the length that was asked for, and never more than 16 MiB. DS-5:
     /// no precondition, never panics.
     pub fn bytes(&self) -> (bytes: u64)
         ensures
             bytes == self.spec_bytes(),
-            bytes <= 1_048_576,
+            bytes <= 16_777_216,
     {
         proof {
             use_type_invariant(self);
@@ -328,18 +354,17 @@ impl DrawingRequest {
     /// to the last byte of its answer. After them the shell ends it, and the
     /// drawing has no answer.
     ///
-    /// DS-3: two seconds, whatever was asked. DS-5: no precondition, never
-    /// panics.
-    #[expect(
-        clippy::unused_self,
-        reason = "the limit is the request's, and all have the same one"
-    )]
+    /// DS-3: what the settings said when it was asked for, from one second to
+    /// thirty. DS-5: no precondition, never panics.
     pub fn limit_ms(&self) -> (limit: u64)
         ensures
-            limit == DRAWING_LIMIT_MS,
-            limit == 2_000,
+            limit == self.spec_limit_ms(),
+            1_000 <= limit <= 30_000,
     {
-        DRAWING_LIMIT_MS
+        proof {
+            use_type_invariant(self);
+        }
+        self.limit_ms
     }
 
     /// Decides whether an answer of `width` by `height` pixels fits what was
@@ -447,7 +472,8 @@ pub fn declares_drawing(declared: &str) -> (r: bool)
 ///
 /// - DS-6: a homeserver's thumbnail never is. Any other file is exactly when
 ///   its first byte is `<`, after a UTF-8 byte order mark and XML's white space
-///   (space, tab, line feed, carriage return) if there are any. Nothing else is
+///   (space, tab, line feed, carriage return) if there are any; or when it begins
+///   with 1F 8B 08, as a gzip member does (D1203; [`is_packed`]). Nothing else is
 ///   looked at, so not what the message declared, nor how long the file is. An
 ///   answer for which nothing is fetched has no bytes, and none is drawn.
 /// - DS-5: no precondition, never panics.
@@ -460,9 +486,15 @@ pub fn is_drawing(fetch: PreviewFetch, file: &[u8]) -> (r: bool)
                 &&& fetch is Fetch
                 &&& fetch != PreviewFetch::Fetch(PreviewFile::ServerThumbnail)
             }
-            &&& exists|at: int| #[trigger] spec_opens_at(file@, at)
+            &&& {
+                ||| exists|at: int| #[trigger] spec_opens_at(file@, at)
+                ||| file@.len() > 2 && file@[0] == 31 && file@[1] == 139 && file@[2] == 8
+            }
         },
 {
+    proof {
+        lemma_ds14_as_it_is_or_packed(file@);
+    }
     match fetch {
         PreviewFetch::Fetch(PreviewFile::ServerThumbnail)
         | PreviewFetch::NeedsClick
@@ -472,18 +504,36 @@ pub fn is_drawing(fetch: PreviewFetch, file: &[u8]) -> (r: bool)
             | PreviewFile::Image
             | PreviewFile::Drawing,
         )
-        | PreviewFetch::Stored => opens_as_a_drawing(file),
+        | PreviewFetch::Stored => opens_as_a_drawing(file) || is_packed(file),
     }
+}
+
+/// Says whether a file that is a drawing ([`is_drawing`]) has to be unpacked
+/// first. The decoding process asks it of the file it was handed for one, and
+/// then unpacks up to [`MOST_UNPACKED_BYTES`]. What comes out is a drawing as it
+/// is, or none: it is not unpacked once more.
+///
+/// - DS-14: exactly when its first three bytes are 1F 8B 08: a gzip member, packed
+///   with deflate, the one method there is.
+/// - DS-5: no precondition, never panics.
+pub fn is_packed(file: &[u8]) -> (r: bool)
+    ensures
+        r == spec_is_packed(file@),
+        // DS-14. Byte by byte.
+        r <==> file@.len() > 2 && file@[0] == 31 && file@[1] == 139 && file@[2] == 8,
+        // DS-14. So it is no drawing as it is.
+        r ==> !spec_opens_as_a_drawing(file@),
+{
+    // A stub, for the frozen spec.
+    let _ = file;
+    false
 }
 
 /// Whether a file's first byte is `<`, after a byte order mark and white space
 /// (DS-6).
-fn opens_as_a_drawing(file: &[u8]) -> (r: bool)
+pub(super) fn opens_as_a_drawing(file: &[u8]) -> (r: bool)
     ensures
-        r == {
-            let text = spec_without_white(spec_without_mark(file@));
-            text.len() > 0 && text[0] == 0x3C
-        },
+        r == spec_opens_as_a_drawing(file@),
         r <==> exists|at: int| #[trigger] spec_opens_at(file@, at),
 {
     let marked = file.len() >= 3 && file[0] == 0xEF && file[1] == 0xBB && file[2] == 0xBF;
@@ -520,22 +570,27 @@ fn opens_as_a_drawing(file: &[u8]) -> (r: bool)
 /// The permit is spent, also where there is no request.
 ///
 /// - DS-1: there is a request exactly when the drawing has at most
-///   [`MOST_DRAWING_BYTES`] bytes and `side` is at most
+///   [`MediaLimits::svg_bytes`] bytes, as it was sent, and `side` is at most
 ///   [`super::MOST_LONGER_SIDE`], for what was asked and nothing else; and there
 ///   is none without a permit, so none for a process that is not confined or
 ///   speaks another version. `None` means that the drawing is shown as a file.
+/// - DS-3: it may take [`MediaLimits::svg_ms`].
 /// - DS-4: the permit is taken, so there is no second request under it.
 /// - DS-5: no precondition, never panics.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "the permission is spent, so that the process gets one file"
 )]
-pub fn request_drawing(permit: DecodePermit, side: u32, bytes: u64) -> (r: Option<DrawingRequest>)
+pub fn request_drawing(permit: DecodePermit, side: u32, bytes: u64, limits: &MediaLimits) -> (r:
+    Option<DrawingRequest>)
     ensures
-        r is Some <==> spec_drawable(side, bytes),
+        r is Some <==> spec_drawable(side, bytes, *limits),
         // DS-1. In literal terms, and nothing else than what was asked.
-        r is Some <==> bytes <= 1_048_576 && side <= 8_192,
+        r is Some <==> bytes <= limits.spec_svg_bytes() && side <= 8_192,
+        r is Some ==> bytes <= 16_777_216,
         r is Some ==> r->0.spec_side() == side && r->0.spec_bytes() == bytes,
+        // DS-3. With the time the settings give a drawing.
+        r is Some ==> r->0.spec_limit_ms() == limits.spec_svg_ms(),
         // DS-1. Whatever is asked is asked of a process that could do nothing.
         ({
             let report = permit.report();
@@ -552,8 +607,8 @@ pub fn request_drawing(permit: DecodePermit, side: u32, bytes: u64) -> (r: Optio
         use_type_invariant(&permit);
     }
     let _ = permit;
-    if side <= MOST_LONGER_SIDE && bytes <= MOST_DRAWING_BYTES {
-        Some(DrawingRequest { side, bytes })
+    if side <= MOST_LONGER_SIDE && bytes <= limits.svg_bytes() {
+        Some(DrawingRequest { side, bytes, limit_ms: limits.svg_ms() })
     } else {
         None
     }
@@ -638,39 +693,66 @@ proof fn lemma_places_declare(declared: Seq<char>, at: int, end: int)
     assert(spec_folded(declared.subrange(at, at + 13)) =~= named);
 }
 
-/// DS-1. What may be asked for, in values: 1 MiB is 1,048,576 bytes, and the
+/// DS-1, DS-3. What may be asked for where no setting says anything, in values: 1
+/// MiB is 1,048,576 bytes, for two seconds, and the
 /// sides are those of a message, of the viewer, and either side of the limit.
 pub proof fn lemma_ds1_what_may_be_asked_in_values()
     ensures
-        MOST_DRAWING_BYTES == 1_048_576,
-        spec_drawable(640, 452_000),
-        spec_drawable(2_560, 452_000),
-        spec_drawable(640, 1_048_576),
-        spec_drawable(8_192, 1_048_576),
-        spec_drawable(0, 0),
-        !spec_drawable(640, 1_048_577),
-        !spec_drawable(1, 8_388_608),
-        !spec_drawable(1, u64::MAX),
-        !spec_drawable(8_193, 1),
-        !spec_drawable(u32::MAX, 1),
+        spec_default_limits().spec_svg_bytes() == 1_048_576,
+        spec_default_limits().spec_svg_ms() == 2_000,
+        MOST_UNPACKED_BYTES == 16_777_216,
+        spec_drawable(640, 452_000, spec_default_limits()),
+        spec_drawable(2_560, 452_000, spec_default_limits()),
+        spec_drawable(640, 1_048_576, spec_default_limits()),
+        spec_drawable(8_192, 1_048_576, spec_default_limits()),
+        spec_drawable(0, 0, spec_default_limits()),
+        !spec_drawable(640, 1_048_577, spec_default_limits()),
+        !spec_drawable(1, 8_388_608, spec_default_limits()),
+        !spec_drawable(1, u64::MAX, spec_default_limits()),
+        !spec_drawable(8_193, 1, spec_default_limits()),
+        !spec_drawable(u32::MAX, 1, spec_default_limits()),
 {
+    lemma_bl4_the_defaults_in_values();
 }
 
 /// DS-1. A drawing against a picture, under the same bound: what may be asked
 /// for as a drawing might be as a picture; a file that might be as a picture may
 /// be as a drawing up to some length and no further, whatever the side; and a
 /// drawing that may be asked for may be at a smaller side, and with fewer bytes.
-pub proof fn lemma_ds1_a_drawing_is_a_small_picture(side: u32, bytes: u64, smaller: u32, fewer: u64)
+pub proof fn lemma_ds1_a_drawing_is_a_small_picture(
+    side: u32,
+    bytes: u64,
+    smaller: u32,
+    fewer: u64,
+    limits: MediaLimits,
+)
     ensures
-        spec_drawable(side, bytes) ==> spec_askable(Bound::Longer(side), bytes),
-        spec_askable(Bound::Longer(side), bytes) && spec_drawable(smaller, bytes) ==> spec_drawable(
-            side,
-            bytes,
-        ),
-        spec_drawable(side, bytes) && smaller <= side && fewer <= bytes ==> spec_drawable(
+        spec_drawable(side, bytes, limits) ==> spec_askable(Bound::Longer(side), bytes),
+        spec_askable(Bound::Longer(side), bytes) && spec_drawable(smaller, bytes, limits)
+            ==> spec_drawable(side, bytes, limits),
+        spec_drawable(side, bytes, limits) && smaller <= side && fewer <= bytes ==> spec_drawable(
             smaller,
             fewer,
+            limits,
         ),
+{
+}
+
+/// DS-1, under higher limits: a drawing that might be asked for still may be, and
+/// under any other limits than the defaults it is their number that counts, not 1
+/// MiB: with 3 MiB, just that and no more.
+pub proof fn lemma_ds1_a_higher_limit_refuses_nothing_more(
+    side: u32,
+    bytes: u64,
+    lower: MediaLimits,
+    higher: MediaLimits,
+)
+    requires
+        lower.spec_nowhere_over(higher),
+    ensures
+        spec_drawable(side, bytes, lower) ==> spec_drawable(side, bytes, higher),
+        lower.spec_svg_bytes() == 3_145_728 ==> spec_drawable(2_560, 3_145_728, lower)
+            && !spec_drawable(2_560, 3_145_729, lower),
 {
 }
 
@@ -740,13 +822,39 @@ pub proof fn lemma_ds2_a_drawing_reaches_its_bound(side: u32, width: int, height
     }
 }
 
+/// DS-6, DS-14. An image's own file is drawn as it is or unpacked first, and never
+/// both: for [`super::code_block`], where only the first counts.
+pub(super) proof fn lemma_ds14_as_it_is_or_packed(file: Seq<u8>)
+    ensures
+        ({
+            let packed = file.len() > 2 && file[0] == 31 && file[1] == 139 && file[2] == 8;
+            &&& spec_is_drawing(PreviewFetch::Fetch(PreviewFile::Image), file) <==> {
+                ||| spec_opens_as_a_drawing(file)
+                ||| packed
+            }
+            &&& packed ==> !spec_opens_as_a_drawing(file)
+            &&& packed <==> spec_is_packed(file)
+        }),
+{
+    reveal_with_fuel(spec_without_white, 1);
+    if file.len() >= 3 {
+        let begins = file.take(3);
+        assert(begins[0] == file[0] && begins[1] == file[1] && begins[2] == file[2]);
+        if file[0] == 31 && file[1] == 139 && file[2] == 8 {
+            assert(begins =~= seq![0x1Fu8, 0x8B, 0x08]);
+        }
+    }
+}
+
 /// DS-6, in values. First where bytes may come from, with the shortest drawing
 /// there is; then how a file may begin, read from the message's own file: with
 /// `<svg`, `<?xml`, a byte order mark, white space of each kind and both; and
 /// what is none: nothing, white space or the mark alone, half a mark, a mark that
 /// is not first or comes twice, the other bytes that some count as white space,
 /// letters, two marks of UTF-16, and the first bytes of PNG, JPEG, GIF, WebP,
-/// BMP, gzip and AVIF.
+/// BMP and AVIF. And a packed file, from the same places: with the three bytes,
+/// and not with two of them, another method, the bytes in another order, or
+/// anything before them.
 pub proof fn lemma_ds6_files_in_values()
     ensures
         ({
@@ -758,6 +866,18 @@ pub proof fn lemma_ds6_files_in_values()
             &&& spec_is_drawing(PreviewFetch::Stored, seq![0x3Cu8])
             &&& !spec_is_drawing(PreviewFetch::NeedsClick, seq![0x3Cu8])
             &&& !spec_is_drawing(PreviewFetch::TooLarge, seq![0x3Cu8])
+        }),
+        // A packed one, by the same conditions.
+        ({
+            let packed = seq![0x1Fu8, 0x8B, 0x08];
+            let from = |file: PreviewFile| spec_is_drawing(PreviewFetch::Fetch(file), packed);
+            &&& from(PreviewFile::Drawing)
+            &&& from(PreviewFile::Image)
+            &&& from(PreviewFile::SenderThumbnail)
+            &&& !from(PreviewFile::ServerThumbnail)
+            &&& spec_is_drawing(PreviewFetch::Stored, packed)
+            &&& !spec_is_drawing(PreviewFetch::NeedsClick, packed)
+            &&& !spec_is_drawing(PreviewFetch::TooLarge, packed)
         }),
         ({
             let drawn = |file: Seq<u8>|
@@ -785,11 +905,20 @@ pub proof fn lemma_ds6_files_in_values()
             &&& !drawn(seq![0x47u8, 0x49, 0x46, 0x38])
             &&& !drawn(seq![0x52u8, 0x49, 0x46, 0x46])
             &&& !drawn(seq![0x42u8, 0x4D, 0x3C, 0x3C])
-            &&& !drawn(seq![0x1Fu8, 0x8B, 0x08, 0x3C])
+            &&& drawn(seq![0x1Fu8, 0x8B, 0x08])
+            &&& drawn(seq![0x1Fu8, 0x8B, 0x08, 0x00, 0x3C])
+            &&& !drawn(seq![0x1Fu8, 0x8B])
+            &&& !drawn(seq![0x1Fu8, 0x8B, 0x00, 0x3C])
+            &&& !drawn(seq![0x8Bu8, 0x1F, 0x08])
+            &&& !drawn(seq![0x20u8, 0x1F, 0x8B, 0x08])
+            &&& !drawn(seq![0xEFu8, 0xBB, 0xBF, 0x1F, 0x8B, 0x08])
             &&& !drawn(seq![0x00u8, 0x00, 0x00, 0x3C])
         }),
 {
     reveal_with_fuel(spec_without_white, 6);
+    lemma_ds14_as_it_is_or_packed(seq![0x1Fu8, 0x8B, 0x08]);
+    lemma_ds14_as_it_is_or_packed(seq![0x1Fu8, 0x8B, 0x08, 0x00, 0x3C]);
+    lemma_ds14_as_it_is_or_packed(seq![0x1Fu8, 0x8B, 0x00, 0x3C]);
     assert(seq![0x20u8, 0x0A].drop_first().drop_first().len() == 0);
 }
 

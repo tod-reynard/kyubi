@@ -4352,6 +4352,44 @@ What M6 built is under Done. What is left of the rules in
       audited, proved and given its exhaustive test on 2027-01-01. Done
       when no mutant is left unexplained.
 
+- [ ] The tests of the limits of received media (component 197, BL-1 to
+      BL-7, and with it PI-11, RF-18, TF-22, AM-12, DS-1 and DS-3;
+      [D1202](docs/architecture.md#decision-records);
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by an agent that has not read the
+      specification functions of those components. *Problem:* the only
+      reading of D1202's table is the specifier's. *Outcome:* the tests
+      that the rows describe, with their expected values from D1202
+      alone. *Done when* those of `MediaLimits::of` and `defaults` fail
+      on the frozen stubs, all pass on the proved bodies, and the
+      existing tests of components 82, 97, 124, 145 and 161 pass with
+      the defaults and their expected values unchanged.
+
+- [ ] The tests of packed drawings, of one account's places and of who
+      asks about a person (DS-6, DS-14 and DS-15 of component 161, DC-19
+      of component 153, PV-39 of component 111;
+      [D1201, D1203, D1204](docs/architecture.md#decision-records);
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and without reading the three components'
+      specification functions. *Outcome:* `is_packed` and `is_drawing`
+      over every first byte, every beginning of up to four of the bytes
+      1F, 8B, 08, 3C, 20, EF, BB and BF, and each kind of fetch; in
+      `kyubi-decoder` a packed drawing that unpacks to 16 MiB, to one
+      byte more, to another packed one, and one that is cut off;
+      `of_one_account` over 0 to 20 and the largest number; and
+      `others_asked` over all 24 inputs, built through a `match` with no
+      wildcard arm. *Done when* each fails on the frozen stubs and
+      passes on the proved bodies, and `drawing_rules.rs` no longer says
+      that only `<` begins a drawing.
+
+- [ ] The independent mutation pass of the limits of received media,
+      packed drawings, one account's places and who asks about a person
+      (components 197, 82, 97, 124, 145, 161, 153 and 111;
+      [D84](docs/architecture.md#decision-records)): the mutants planned
+      in the ledger entry "The limits of received media as settings,
+      packed drawings and who asks about a person, not verified".
+      *Done when* each is rejected by Verus or explained.
+
 ## Testing and automation
 
 - [ ] Two account tests that fail on a busy machine. *Problem:* seen on

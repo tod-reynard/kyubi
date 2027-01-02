@@ -4,7 +4,8 @@
 //! which answers of it are believed, and what follows when it fails.
 //!
 //! Component 153 of [verification.md](../../../docs/verification.md), "The
-//! decoding process", properties DC-1 to DC-13, for D841, D850 and D1005 of
+//! decoding process", properties DC-1 to DC-13 and DC-19, for D841, D850,
+//! D1005 and D1201 of
 //! [architecture.md](../../../docs/architecture.md#decision-records). All
 //! received media is hostile, and so is a font file that a theme brings, so
 //! each is read in a confined process, and that process counts as hostile too
@@ -74,8 +75,10 @@ pub const MOST_CLEAN_BYTES: u64 = 64 * 1024 * 1024;
 /// asked: 256 MiB.
 pub const MOST_PIXEL_BYTES: u64 = 256 * 1024 * 1024;
 
-/// The most processes that work on a file at once, beside the animations that
-/// are open already. No decision here reads it: it is the shell's.
+/// How many processes work on a file at once where the setting
+/// `advanced.decoding.at_once` says nothing (D1201), beside the animations that are
+/// open already. No decision here reads it: [`of_one_account`] is given the number
+/// that holds.
 pub const MOST_IN_HAND: u32 = 3;
 
 /// DC-7. The wait after one failed start: a second.
@@ -244,6 +247,15 @@ pub closed spec fn spec_count_of_run(permitted: Seq<bool>) -> nat
         0
     } else {
         spec_counted(spec_count_of_run(permitted.drop_last()), permitted.last())
+    }
+}
+
+/// DC-19. How many of so many places one account may have.
+pub closed spec fn spec_of_one_account(at_once: int) -> int {
+    if at_once <= 1 {
+        1
+    } else {
+        at_once - 1
     }
 }
 
@@ -661,6 +673,43 @@ impl Starts {
     {
         self.failures
     }
+}
+
+/// Says how many of the `at_once` files that are worked on at once, over all
+/// accounts, may be one account's (D1201). `at_once` is the setting
+/// `advanced.decoding.at_once` as it holds now, or [`MOST_IN_HAND`].
+///
+/// - DC-19: one fewer than there are, so that the others have a place left
+///   whatever this account was sent; and the one place where there is only one,
+///   since an account with none would never see a picture. 0 places count as one.
+/// - DC-9: no precondition, never panics, never overflows.
+pub fn of_one_account(at_once: u32) -> (most: u32)
+    ensures
+        most == spec_of_one_account(at_once as int),
+        // DC-19. What it is for: each account has a place, and leaves one.
+        most >= 1,
+        at_once >= 2 ==> most < at_once,
+        // DC-19. And not fewer than it has to.
+        most + 1 >= at_once,
+        at_once <= 1 ==> most == 1,
+{
+    // A stub, for the frozen spec.
+    let _ = at_once;
+    1
+}
+
+/// DC-19, in values: the default, where one account has two of three places as
+/// before; the ends of the setting's range; and what no setting says.
+pub proof fn lemma_dc19_places_in_values()
+    ensures
+        MOST_IN_HAND == 3,
+        spec_of_one_account(3) == 2,
+        spec_of_one_account(1) == 1,
+        spec_of_one_account(2) == 1,
+        spec_of_one_account(16) == 15,
+        spec_of_one_account(0) == 1,
+        spec_of_one_account(u32::MAX as int) == 4_294_967_294,
+{
 }
 
 /// Counts one start of a process, and decides whether a file may be handed to
