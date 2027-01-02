@@ -2042,8 +2042,9 @@ this machine.
   `http://<name>.onion` with an empty allowlist, the production rule.
   Each takes a lease from the supervisor, calls `login_password` (the
   onboarding client on the throwaway slot, then the account's client on
-  its own slot behind its gate), checks `whoami` on the account's
-  client, and checks that the supervisor's log, the helper's stderr
+  its own slot behind its gate), checks `whoami` on the account's client
+  and, since 2027-01-02, that the helper then tells the circuit it uses
+  (D1351), and checks that the supervisor's log, the helper's stderr
   included, names neither the host nor any slot credential nor the user.
   The log is written to `target/e2e/artifacts/tor-<test>-<run-id>.log`.
 - **Results.** The tier prints `RAN tier=tor tests=2`, `SKIPPED` with
