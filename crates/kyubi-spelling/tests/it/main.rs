@@ -85,7 +85,7 @@ static ALL: LazyLock<BTreeMap<String, Dictionary>> = LazyLock::new(|| {
     let shelf = Shelf::new(None);
     let load = |(at, tag): (usize, &Vec<u8>)| {
         let loaded = shelf.load(at).expect("a dictionary that ships loads");
-        (String::from_utf8(tag.clone()).unwrap(), loaded)
+        (String::from_utf8(tag.clone()).expect("a tag"), loaded)
     };
     shelf
         .tags()

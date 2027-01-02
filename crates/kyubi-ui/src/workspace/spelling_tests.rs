@@ -93,7 +93,7 @@ fn waved(workspace: &Entity<Workspace>, panel: PanelId, cx: &mut VisualTestConte
         let text = state.value();
         let all = state.decorations().iter();
         all.filter(|one| one.style.underline.is_some_and(|line| line.wavy))
-            .map(|one| text[one.range.clone()].to_owned())
+            .map(|one| text.get(one.range.clone()).expect("whole words").to_owned())
             .collect()
     })
 }

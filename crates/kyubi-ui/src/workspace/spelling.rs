@@ -163,8 +163,10 @@ impl Default for Spelling {
 /// What the dictionaries are asked, away from the window's thread.
 #[derive(Default)]
 struct Asked {
-    /// Where to look for dictionaries, if that is to be done.
-    look: Option<Option<PathBuf>>,
+    /// Whether to look which dictionaries there are, before anything else.
+    look: bool,
+    /// Where the user's own are looked for.
+    own: Option<PathBuf>,
     shelf: Option<Arc<Shelf>>,
     /// The dictionaries, each with the words to look up in it; one that is
     /// not read yet is read first.
@@ -173,29 +175,33 @@ struct Asked {
     suggest: Option<Question>,
 }
 
+/// What one dictionary, by its place on the shelf, says of words, or why it
+/// can't be used.
+type Said = (
+    usize,
+    Result<Arc<Dictionary>, NotLoaded>,
+    Vec<(String, Heard)>,
+);
+
 /// What came of [`Asked`].
 #[derive(Default)]
 struct Answered {
     shelf: Option<Shelf>,
-    each: Vec<(
-        usize,
-        Result<Arc<Dictionary>, NotLoaded>,
-        Vec<(String, Heard)>,
-    )>,
+    each: Vec<Said>,
     suggested: Option<(Question, Vec<String>)>,
 }
 
 impl Asked {
     fn is_empty(&self) -> bool {
-        self.look.is_none() && self.each.is_empty() && self.suggest.is_none()
+        !self.look && self.each.is_empty() && self.suggest.is_none()
     }
 
     /// Reads dictionaries and looks the words up. It may take a tenth of a
     /// second and more.
     fn answer(self) -> Answered {
-        if let Some(own) = self.look {
+        if self.look {
             return Answered {
-                shelf: Some(Shelf::new(own.as_deref())),
+                shelf: Some(Shelf::new(self.own.as_deref())),
                 ..Answered::default()
             };
         }
@@ -367,13 +373,18 @@ impl Spelling {
 
     /// What is still to be found out for drafts with these words, each with
     /// what checks it. Forgets what no draft needs any more.
-    fn to_ask(&mut self, drafts: &[(Checks, BTreeSet<String>)], own: Option<PathBuf>) -> Asked {
+    fn next_question(
+        &mut self,
+        drafts: &[(Checks, BTreeSet<String>)],
+        own: Option<PathBuf>,
+    ) -> Asked {
         let wanted = drafts
             .iter()
             .any(|(checks, words)| checks.unknown && (!words.is_empty() || self.wish.is_some()));
         if (self.shelf.is_none() && wanted) || (self.shelf.is_some() && self.look_again) {
             return Asked {
-                look: Some(own),
+                look: true,
+                own,
                 ..Asked::default()
             };
         }
@@ -412,7 +423,8 @@ impl Spelling {
             }
         }
         Asked {
-            look: None,
+            look: false,
+            own: None,
             shelf: self.shelf.clone(),
             each,
             suggest,
@@ -536,7 +548,7 @@ impl Workspace {
         let own = cx
             .try_global::<SettingsGlobal>()
             .map(|settings| settings.0.config_dir().join(OWN_FOLDER));
-        let asked = self.spelling.to_ask(drafts, own);
+        let asked = self.spelling.next_question(drafts, own);
         if asked.is_empty() {
             if self.spelling.wish.is_some() {
                 cx.defer_in(window, Self::try_wish);
@@ -695,7 +707,7 @@ impl Workspace {
             },
             |closed| self.spelling.read(&draft.text, closed, None, &checks),
         );
-        let found = self.found_word(&want, &read, &composer.field, &draft.text, cx);
+        let found = Self::found_word(&want, &read, &composer.field, &draft.text, cx);
         let suggests = matches!(want, Want::Menu(_) | Want::Suggest);
         let question = found.as_ref().filter(|_| suggests).map(|range| {
             let word = draft.text.get(range.clone()).unwrap_or_default();
@@ -762,7 +774,6 @@ impl Workspace {
     /// The marked word of `read` that `want` is about, as the core says
     /// (SP-6, SP-7).
     fn found_word(
-        &self,
         want: &Want,
         read: &Read,
         field: &gpui::Entity<TextareaState>,
@@ -817,9 +828,7 @@ impl Workspace {
         Attention {
             panel: self.layout.focused_panel(),
             focus: window.focused(cx),
-            selected: composer
-                .map(|composer| composer.field.read(cx).selected_range())
-                .unwrap_or_default(),
+            selected: composer.map_or_default(|composer| composer.field.read(cx).selected_range()),
         }
     }
 

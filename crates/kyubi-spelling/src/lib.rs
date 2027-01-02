@@ -93,7 +93,7 @@ impl Dictionary {
             .collect();
         let read = unbroken(|| spellbook::Dictionary::new(affixes, words))?;
         Ok(Self {
-            words: read.map_err(|_| NotLoaded::Format)?,
+            words: read.map_err(|_parse| NotLoaded::Format)?,
             letters,
             apostrophes: with_apostrophe > stems / RARE_APOSTROPHE || affixes.contains(APOSTROPHES),
         })
@@ -167,7 +167,7 @@ impl Dictionary {
 /// library panics over one, that dictionary fails and not kyubi.
 fn unbroken<T>(ask: impl FnOnce() -> T) -> Result<T, NotLoaded> {
     // What a panic leaves half done is not used again.
-    catch_unwind(AssertUnwindSafe(ask)).map_err(|_| NotLoaded::Broken)
+    catch_unwind(AssertUnwindSafe(ask)).map_err(|_panic| NotLoaded::Broken)
 }
 
 /// `affixes` without two rules that spellbook 0.4.2 fails over (upstream wait

@@ -173,7 +173,7 @@ fn unpacked(small: &[u8]) -> Result<String, NotLoaded> {
     let mut text = String::new();
     Decompressor::new(small, 64 * 1024)
         .read_to_string(&mut text)
-        .map_err(|_| NotLoaded::Unreadable)?;
+        .map_err(|_broken| NotLoaded::Unreadable)?;
     Ok(text)
 }
 
