@@ -25170,6 +25170,133 @@ Not taken: arti's RPC interface, which is a second listening socket with
 rights over every stream; and a push from the helper whenever a circuit
 changes, which would send relays over the pipe while nobody looks.
 
+### D1382. Spelling is checked by Kyubi itself, with Hunspell dictionaries, and never by the system (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner found on 2027-01-01 that `writing.spelling.languages` did
+nothing, and asked for no more than that it works; the rule for a choice
+was "configurable, with the private choice as the default".
+
+- **Who checks.** The crate `kyubi-spelling`, with
+  [`spellbook`](https://crates.io/crates/spellbook) 0.4.2 (2026-06-03,
+  MPL-2.0, one dependency; its `unsafe` is a compact string type and
+  slices of text at places it has found), which reads Hunspell's `.aff`
+  and `.dic` files. It has no network, writes no file and is asked off
+  the window's thread. Nothing of a draft leaves the process.
+- **Why not the system's checker.** On Windows
+  ([documentation](https://learn.microsoft.com/en-us/windows/win32/intl/about-the-spell-checker-api),
+  read 2027-01-01) `ISpellChecker` hands each text to whichever provider
+  is registered for the language, in another process, and a program of
+  anybody's can register one; an added word is written as plain text
+  below `%AppData%\Microsoft\Spelling`, for every program. Windows also
+  keeps a word list of what is typed that is tied to the Microsoft
+  account
+  ([Microsoft](https://support.microsoft.com/windows/speech-voice-activation-inking-typing-and-privacy-149e0e60-7c93-dedd-a0d8-5731b71a4fef),
+  read 2027-01-01); whether the checker feeds it is not documented. On
+  macOS `NSSpellChecker` learns a word for every program too, in a plain
+  file of the user's library
+  ([TidBITS](https://tidbits.com/2016/02/03/how-to-unlearn-misspellings-and-sync-your-user-dictionary-in-os-x/),
+  2016). Linux has no checker of the system's. So none can be shown to
+  keep a text to itself, and there would be three to look after.
+- **What it costs.** Measured on 2027-01-01 in a release build: a
+  dictionary loads in 8 ms (`en-US`) to 120 ms (`pl`) and takes 3 to 20
+  MB while it is in use; a word is checked in 1 to 50 µs; suggestions
+  take 1 to 250 ms a word, and longer for a word of 30 letters, for
+  which none are looked for. Dictionaries are loaded when a composer
+  first needs them.
+- **Rejected:** Hunspell or Nuspell in C++ (a native library that reads
+  files of others), `zspell` (no suggestions), `symspell` (a list of
+  words without grammar, which fails for German or Polish), Harper
+  (English alone).
+
+Reason: a message in an encrypted room is worth little if its draft was
+handed to a program that Kyubi knows nothing of.
+
+### D1383. Sixteen dictionaries ship with Kyubi, others are the user's or the system's, and none is downloaded (accepted as a feature; the choices listed as proposed are proposed)
+
+- **With Kyubi**: `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`,
+  `de-CH`, `fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`,
+  `pl-PL`, `ru-RU` and `sv-SE`, compressed in the program, from
+  [LibreOffice's collection](https://github.com/LibreOffice/dictionaries)
+  (commit `79195b017`, 2026-11-24), unchanged but for their encoding.
+  Each is under a licence that GPL-3.0 can take in (D27), named in
+  [dependencies.md](dependencies.md). Left out: Ukrainian (MPL-1.1
+  alone), Norwegian and Czech (GPL-2.0), Danish and Turkish (`spellbook`
+  0.4.2 cannot read them).
+- **The user's own**: `<config>/dictionaries/<tag>.aff` and `.dic`. One
+  there goes before one that ships.
+- **The system's**, on Linux: `/usr/share/hunspell` and
+  `/usr/share/myspell`, after both.
+- **Nothing is downloaded**, with or without a question. Who wants
+  another language puts two files in a folder. A download would be a new
+  host for the egress inventory (D16) and would tell it which languages
+  somebody writes.
+- **Which one a tag means** (SP-8): the one of that very tag, else the
+  first of its language, in the order above. So `en` is `en-US`, and
+  `de-LI` is `de-DE`.
+
+### D1384. What is marked, and when (accepted as a feature; the choices listed as proposed are proposed)
+
+- **`writing.spelling.enabled`** (room scope, on) turns it on or off;
+  **`writing.spelling.languages`** (room scope, a union as before) says
+  in which languages. While it is empty, the language of the system is
+  used if there is a dictionary for it. It is on by default, since
+  nothing leaves the computer (**proposed**).
+- **A word is right if any dictionary in use has it**, so a room in two
+  languages works with both. It is marked only if one of them has words
+  in its alphabet: with English alone, Russian is left in peace.
+- **Not marked**: mentions, links, room aliases and user IDs, code,
+  Markdown's signs, custom emoji, slash commands; anything that is
+  joined without a space, hyphens included, to a digit or a sign of
+  names and paths; a word with a capital behind its first letter and
+  behind no apostrophe (`NASA`, `GitHub`, but not `O'Neil`); single
+  letters; and the word that the caret is at the end of, which is still
+  being typed.
+- **Where.** The composers of rooms and threads, edits included, which
+  are where messages are written. Not in fields for names, searches or
+  passphrases.
+- The wavy line is under the word, in the theme's colour for errors, and
+  the word keeps its own.
+- The rules are the core's (component 233). The shell says what kind
+  each character is, which stretches are closed and what the
+  dictionaries answer.
+
+### D1385. Words the user adds are kept for the profile, sealed (accepted as a feature; the choices listed as proposed are proposed)
+
+A list of somebody's own words has the names of people and places in it.
+
+- It stands in the profile's entry of `session/windows.enc`, sealed
+  under the state key (D32) and renamed and deleted with the profile
+  (D243, D244). It is in no settings file, no log and no snapshot.
+- It is the profile's and not the account's or the room's: a word added
+  while writing as one account is accepted for another of the same
+  profile, which no homeserver can notice. Another profile does not know
+  it (D134).
+- A word that was added in small letters is accepted with a capital at
+  its start too; one with a capital is accepted as it is.
+- "Your dictionary" lists the words, one a line, to add and to take
+  away.
+- The words that were checked are kept in memory until Kyubi ends or
+  another 4,000 have come, never on disk.
+
+### D1386. Suggestions are in the menu of the word (accepted as a feature; the choices listed as proposed are proposed)
+
+- **Mouse**: a right click on a marked word opens the composer's menu
+  with up to five suggestions first, then "Add to your dictionary".
+- **Keys**: `secondary-.` opens the same menu for the marked word at the
+  caret, or else the last one before it, or else the first one after it
+  (`composer::SuggestSpelling`); `f7` and `shift-f7` go to the next and
+  the previous one (`composer::NextMisspelling`,
+  `composer::PreviousMisspelling`), as in office programs. In Vim's
+  Normal mode they are Vim's own: `z =`, `] s`, `[ s` and `z g`, which
+  adds the word.
+- No action carries a word: it says which suggestion, by its number. So
+  neither a log nor `kyubi-ctl` gets to hold one.
+- With two languages the suggestions of each take turns, best first
+  (SP-9).
+- A suggestion replaces the word only if it still stands where it stood,
+  as one step to undo.
+- For a language that is set and has no dictionary, the menu says so.
+
 ### D1400. A message's readers stand at its end, on its last line (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-01 for the readers' avatars at the end of a

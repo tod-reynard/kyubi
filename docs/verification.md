@@ -213,6 +213,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [227. What the picture of a Tor circuit says](#227-what-the-picture-of-a-tor-circuit-says)
   - [229. An account's line](#229-an-accounts-line)
   - [231. The same file again](#231-the-same-file-again)
+  - [233. Spell checking](#233-spell-checking)
   - [234. VPN exits](#234-vpn-exits)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
@@ -416,6 +417,7 @@ attempt, successful or not, is recorded in
 | 229 | An account's line | `kyubi-core::task_line` | TQ-1 to TQ-10 | What the user waits for on screen is under way at once and is counted against nothing; of an account's commands and of what goes on behind no more than the line's width is under way together; a command goes before what goes on behind, and of one rank the one that stood first, so two commands take turns step by step; what goes on behind begins only once nothing awaited and no command has been in the line for half a second; the homeserver's pause holds for both, and never gets shorter; where there is room somebody is always next, at once or after exactly the time that is named, and nobody who left holds anybody up ([D1361](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 231 | The same file again | `kyubi-core::same_file` | SF-1 to SF-4 | A message to another room names the address and key of a received file only if the same account received it and sends it, the file is encrypted, on a server and not known to be altered, the setting is on for both rooms, the room it goes to is known to be encrypted and does not refuse what was not found clean; the permit is for one account, one room and one file, and is spent; and the review opens on the file itself only where this holds for every room it goes to ([D1372](architecture.md#decision-records)); specified and proved 2027-01-02 |
 | 232 | SVG files the user sends | `kyubi-core::attachment` (`svg`) | SG-1 to SG-8 | Of an SVG that is sent as one, exactly the elements, attributes and style properties on fixed lists stay, those that kyubi draws; no style sheet and no `class` stays, and an `id` only where something kept refers to it; an address stays only when it points into the file, and an embedded JPEG, PNG, GIF or WebP is cleaned as a file of its own; the picture sent in its place has twice the SVG's own side, at least 512 pixels, at most the setting and at most 8192; and a file somebody sent as a file claims to be a drawing exactly when its type is `image/svg+xml` or its name ends in `.svg`, and then claims to be a text too ([D1375, D1376](architecture.md#decision-records)); specified, audited and revised 2027-01-01, proved 2027-01-02; SG-4 extended that day, and its body not proved against that yet |
+| 233 | Spell checking | `kyubi-core::spelling` | SP-1 to SP-9 | Of a draft exactly the runs of letters are checked that are written as a word is, and none that lies in a mention, a link, code or markup, touches a digit or a sign of names, or is still being typed; a word is marked only if a dictionary reads its alphabet, none has it and the user did not add it; which marked word a caret means, and the next one; which dictionaries a setting means, each once; and suggestions come in turn from each, none twice and none left out while there is room ([D1384 to D1386](architecture.md#decision-records)); specified 2027-01-02 |
 | 234 | VPN exits | `kyubi-core::vpn_exits` | VX-1 to VX-10 | A list of exits holds only addresses inside its provider's VPN, and the user's own only private and loopback ones; an exit is drawn only from entries that are up and in an allowed country, never the one the account has nor one that another account has, and none exactly when nothing fits; one that no other account had comes first, then, where that is preferred, one in a country without another account's exit, and each of those alike can be drawn; an exit changes without a press exactly when its profile is activated and the setting says so; a list is fetched only after a press, by the proxy inside that VPN and under a permit for a third party by a proxy; and one that is too large or has no usable entry changes nothing ([D1390, D1391](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-02 |
 
 Components 8 to 39 are decisions that
@@ -853,6 +855,7 @@ existing one:
 | Whether a paste asks for the clipboard's HTML, whether it puts in Markdown or the plain text, and how many line ends stand around it | [223. What a paste puts in](#223-what-a-paste-puts-in) | [D1331](architecture.md#decision-records) |
 | Whether a copy has HTML beside its text, whether that holds blocks, which links keep their address, and in which order the containers around its parts are opened and closed | [224. The shape of a formatted copy](#224-the-shape-of-a-formatted-copy) | [D1330](architecture.md#decision-records) |
 | What a second start may hand to the Kyubi that runs, a link or the wish to choose a profile, and in which bytes; that a launch with the wish activates nothing; and what a Kyubi that runs does about it | [225. The wish to choose a profile](#225-the-wish-to-choose-a-profile) | [D1340](architecture.md#decision-records) |
+| Which stretches of a draft are words to check, which are marked as misspelled, which one a caret means, which dictionaries a setting means, and the order of suggestions | [233. Spell checking](#233-spell-checking) | [D1383, D1384, D1386](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -61362,6 +61365,132 @@ through leaves the machine.
   attribute on the list is not foreseen.
 
 **Effort.** The ledger entry gives it.
+
+### 233. Spell checking
+
+**Purpose.** The composer marks misspelled words and offers others
+([D1382 to D1386](architecture.md#decision-records)). Which stretches of
+a draft are words, what is marked, which marked word a key means, which
+dictionaries are asked and how their suggestions are put together are
+choices over plain data, so under D15 the core makes them:
+`kyubi-core::spelling`. What it must rule out is a mark on something
+that is no word of a language, such as a name or a link, and a word that
+is passed over for no reason.
+
+**Status.** Specified on 2027-01-02 (ledger entry "Spell checking, not
+verified").
+
+*Sketch:*
+
+```rust
+pub enum Kind { Small, Large, Joint, Dash, Tie, Stop, Gap }
+pub struct Span { pub from: usize, pub to: usize }
+pub struct Heard { pub reads: bool, pub knows: bool }
+
+pub fn words(kinds: &[Kind], closed: &[Span], caret: Option<usize>) -> Vec<Span>;
+pub fn marked(heard: &[Heard], own: bool, own_small: bool) -> bool;
+pub fn meant(found: &[Span], at: usize, near: bool) -> Option<usize>;
+pub fn next(found: &[Span], at: usize, ahead: bool) -> Option<usize>;
+pub fn dictionary(want: &[u8], have: &[Vec<u8>]) -> Option<usize>;
+pub fn chosen(on: bool, set: &[Vec<u8>], system: &[u8], have: &[Vec<u8>]) -> Vec<usize>;
+pub fn offered(lists: &[Vec<u64>], most: usize) -> Vec<u64>;
+```
+
+**What the shell supplies.** The caller is `kyubi-ui`'s
+`workspace/spelling.rs`. The core assumes, and does not prove:
+
+- `kinds` has one entry for each character of the draft. A letter is
+  `Large` if Unicode says that it is upper case, and every other one is
+  `Small`, as is a mark that combines with the letter before it. `'`,
+  `’` and `ʼ` are `Joint`; `-` and its relatives without a space's
+  width, U+2010 and U+2011, are `Dash`. Decimal digits and the other
+  numbers, `_ / \ @ # $ % & = + ~ ^ |` and `<` and `>` are `Tie`; `.`
+  and `:` are `Stop`.
+- `closed` holds each mention and custom emoji, each link typed or
+  marked up, code, and the signs of Markdown where the room has it on,
+  as places of characters. For a slash command `words` is not called but
+  for the part of it that is sent as text.
+- `caret` is the caret's place while nothing is selected, for what is
+  drawn. The key that offers suggestions gives none, so that the word
+  just typed can be meant too.
+- `found` of `meant` and `next` is what `words` gave for the draft as it
+  stands, without those that are not marked.
+- `heard` has one entry for each dictionary in use. `reads` is true if
+  every letter of the word is in some word of the dictionary.
+- `system` is a BCP-47 tag as `sys-locale` gives it, and empty where the
+  system names none.
+- A number of `offered` stands for one text, and the same text has the
+  same number in every list.
+
+**Properties.**
+
+- SP-1. Closed stretches. A character in a closed stretch counts as a
+  gap. No word has one in it, and one right beside a word ends the word
+  and does not tie it. Second statements: the clause of `words` by the
+  places of both, and `lemma_sp1_in_values`.
+- SP-2. Whole runs. A word is a run of letters, and of apostrophes that
+  stand between two letters, with no such character before or behind it.
+  The words come in their order, with a character between any two.
+  Second statements: the clause that a word has no `Dash`, `Tie`, `Stop`
+  or `Gap`, and `lemma_sp3_in_values`.
+- SP-3. What is written as a word. A run is checked exactly if, going
+  from it either way until the first gap, there is no `Tie`, and no
+  `Stop` that stands between two letters or `Tie`s; it has two
+  characters or more, one of them `Small`; and each `Large` in it is its
+  first character or right behind an apostrophe. Second statements: the
+  clauses on the characters before and behind a word, and
+  `lemma_sp3_in_values`, thirteen texts.
+- SP-4. The word being typed. A run that ends at the caret is not
+  checked, nor one with only an apostrophe between its end and the
+  caret, and with the caret anywhere else it is. Second statements: the
+  clause of `words` on the caret, and the lines with a caret of
+  `lemma_sp3_in_values`.
+- SP-5. The mark. A word is marked exactly if a dictionary reads it,
+  none has it, and the user's own words have it neither as it is typed
+  nor with a small first letter. Second statements: the clauses of
+  `marked` for no, one and two dictionaries.
+- SP-6. Which one is meant: the first that the place touches, its ends
+  included. For a key (`near`) it is else the last that ends before it,
+  else the first, and with one or more there is always one. For a click
+  it is none.
+- SP-7. The next one, ahead and back, and round at either end. A word
+  that the caret stands at the start of is not the next one. SP-6 and
+  SP-7 have no spec function: their clauses are the rule in cases, which
+  leave one answer.
+- SP-8. Dictionaries. A tag means the first dictionary of that tag,
+  compared without case and with `_` as `-`; else the first of its
+  language, which is what stands before the first `-`; else none. None
+  is used while checking is off. With languages set each is asked for
+  and the system's is not; with none set the system's is. Each
+  dictionary is used once, in the order of `have`. Second statements:
+  the clauses of `chosen`, and `lemma_sp8_tags_in_values`.
+- SP-9. Suggestions. The first of each list in the order of the lists,
+  then the second of each, and so on; none twice, and no more than
+  `most`. Second statements: the clauses of `offered` that nothing is
+  made up, nothing twice, and nothing left out while there is room, and
+  `lemma_sp9_in_values`.
+
+**Readings chosen**, where D1384 is silent:
+
+1. **A hyphen ends a word and joins names.** The parts of `well-known`
+   are checked each by itself, and the mark is under the one that is
+   wrong; `covid-19` and `#rust-users` are not checked at all.
+2. **`and/or` is not checked**, since a `/` is more often a path's.
+3. **`end.Start`, without a space, is not checked**, since it can't be
+   told from `example.org`.
+4. **`PDFs` and `iPhone` are not checked**, nor `HEllo`. `O'Neil` is.
+5. **A caret at a word's start or inside it does not hide its mark.**
+   Somebody who goes back to a word wants to see it.
+6. **A word beside a mention or a link is checked by itself**, and
+   markup inside a word (`un**fair**`) leaves two words.
+7. **Two lists that are no lists of tags give what they give.** An empty
+   tag means no dictionary unless one has an empty tag too.
+
+**Not proved.** Everything under *What the shell supplies*, and that a
+dictionary is right.
+
+**Cost.** No property. `words` is to take time in proportion to the
+text, not its square: one way through it after marking what is closed.
 
 ### 234. VPN exits
 
