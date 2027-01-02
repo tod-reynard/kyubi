@@ -616,6 +616,7 @@ impl Workspace {
                     .and_then(|row| self.drawing_code(panel, row, nth))
                     .map(|text| Command::ViewDrawing {
                         text: CodeText(text),
+                        room,
                         palette,
                         done,
                     });

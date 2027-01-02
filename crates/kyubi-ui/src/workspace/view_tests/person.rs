@@ -19,6 +19,7 @@ use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Comma
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::device_blocks::act_name;
 use kyubi_matrix::account::downloads::FileKey;
+use kyubi_matrix::account::identities::IdentityCommand;
 use kyubi_matrix::account::members::{ChatError, MembersCommand, Membership, Power, Role};
 use kyubi_matrix::account::person::{
     Asked, CutText, DeviceOf, OtherField, PersonCommand, PersonDetails, PersonEvent, PersonIn,
@@ -91,6 +92,10 @@ impl AccountHandle for Knowing {
                 format!("block turn {id}{online}")
             }
             Command::Person(PersonCommand::EndBlock { .. }) => "end block".to_owned(),
+            Command::Identities(IdentityCommand::BlockPerson { who, act, done }) => {
+                let _answered = done.send(Ok(()));
+                format!("{} all of {}", act_name(act), who.0)
+            }
             Command::Person(PersonCommand::LookAsk { cause, turn, .. }) => {
                 let mut said = format!("turn {}", why(cause));
                 for (on, what) in [
@@ -240,6 +245,7 @@ pub(in crate::workspace) fn details() -> PersonDetails {
                 DeviceReads::NotSigned,
             ),
         ],
+        blocked: Some(false),
         devices_followed: true,
         devices_askable: false,
         devices_asked: Asked::No,

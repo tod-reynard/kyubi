@@ -59,6 +59,7 @@ impl AccountHandle for Holding {
                 text,
                 palette,
                 done,
+                ..
             } => asked.viewed.push((text.0.to_string(), palette, done)),
             _ => {}
         }

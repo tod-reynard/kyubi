@@ -338,6 +338,7 @@ mod requests;
 mod require_tor;
 mod reroute;
 mod resend_state;
+mod rich_paste;
 mod rich_rows;
 mod room_commands;
 pub use room_commands::RoomsSnap;
@@ -720,6 +721,9 @@ pub struct Workspace {
     unread_counts: kyubi_settings::groups::UnreadCounts,
     /// How wide pages in panels get (`interface.panels.page_width`, D1260).
     page_width: crate::theme::PageWidth,
+    /// The longest a picture in a message is drawn on either side, in design
+    /// pixels (`messages.media.picture_size`, D1207).
+    picture_size: f32,
     /// Whether a count with a mention among it says so by more than its
     /// colour (D1220).
     without_colour: bool,
@@ -744,6 +748,10 @@ pub struct Workspace {
     notice: Option<StatusLine>,
     /// What the last screen-capture call put in [`Self::notice`].
     capture_said: Option<CaptureSaid>,
+    /// Whether the copy and the paste being made are of plain text (D1330,
+    /// D1331).
+    plain_copy: bool,
+    plain_paste: bool,
     /// The time the message on screen has left (D420).
     message_clock: status_bar::MessageClock,
     /// `appearance.status_bar` (D420), as of the last read.
@@ -1210,6 +1218,7 @@ impl Workspace {
             focus_mark: kyubi_settings::groups::FocusMark::default(),
             unread_counts: kyubi_settings::groups::UnreadCounts::default(),
             page_width: crate::theme::PageWidth::default(),
+            picture_size: previews::MOST,
             without_colour: false,
             behind: crate::theme::behind::BehindWindow::default(),
             brought_fonts: Vec::new(),
@@ -1218,6 +1227,8 @@ impl Workspace {
             status,
             notice: None,
             capture_said: None,
+            plain_copy: false,
+            plain_paste: false,
             edge_press: std::rc::Rc::default(),
             message_clock: status_bar::MessageClock::default(),
             status_bar: kyubi_settings::groups::StatusBar::default(),
@@ -1564,18 +1575,24 @@ impl Workspace {
             Wanted::with_theme(self.window_profile(), draft, cx)
         };
         self.identity_colours = wanted.identity_colours.clone();
-        self.status_bar = cx
-            .try_global::<SettingsGlobal>()
-            .and_then(|settings| {
-                settings
-                    .0
-                    .stack(&kyubi_settings::store::Context::Window {
-                        profile: self.window_profile(),
-                    })
-                    .ok()
-            })
+        let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
+            settings
+                .0
+                .stack(&kyubi_settings::store::Context::Window {
+                    profile: self.window_profile(),
+                })
+                .ok()
+        });
+        let stack = stack.as_ref();
+        self.status_bar = stack
             .and_then(|stack| stack.group().ok())
             .unwrap_or_default();
+        let media: kyubi_settings::groups::MessageMedia = stack
+            .and_then(|stack| stack.group().ok())
+            .unwrap_or_default();
+        let pictures = f32::from(u16::try_from(media.picture_size.get()).unwrap_or(u16::MAX));
+        let resized = (self.picture_size - pictures).abs() > f32::EPSILON;
+        self.picture_size = pictures;
         self.focus_mark = wanted.panels.focus_mark;
         self.unread_counts = wanted.appearance.unread_counts;
         self.page_width = crate::theme::PageWidth(wanted.panels.page_width.get());
@@ -1617,7 +1634,7 @@ impl Workspace {
         self.tell_theme_faults(faults);
         self.which_key
             .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));
-        if self.drawn_size != size || reshaped {
+        if self.drawn_size != size || reshaped || resized {
             self.drawn_size = size;
             // The lists keep each row's height, and every height changed.
             self.lists.remeasure();
@@ -2987,6 +3004,7 @@ impl Workspace {
             || self.deleting.question(panel).is_some()
             || self.knocking.question(panel).is_some()
             || self.share_history.question(panel).is_some()
+            || self.identity_asking(panel)
     }
 
     /// Runs one core edit, as [`Self::edited`] does.
@@ -3022,7 +3040,7 @@ impl Workspace {
                     self.on_network_map_opened(cx);
                 } else {
                     if nm_was_open && !self.network_map_is_open() {
-                        self.cancel_network_member_sync();
+                        self.network_map_closed();
                     }
                     self.sync_network_pulse_watch(cx);
                 }
@@ -3976,6 +3994,9 @@ impl Workspace {
                     ],
                     panel.raw(),
                 ),
+                PanelKind::Timeline(..) if self.identity_asking(panel.raw()) => {
+                    "Timeline dialog_open identity_blocking"
+                }
                 PanelKind::Timeline(..) if self.dialog_open(panel.raw()) => "Timeline dialog_open",
                 PanelKind::Timeline(..) if self.topics.is_open(panel.raw()) => {
                     "Timeline topic_open"
@@ -4016,6 +4037,9 @@ impl Workspace {
                     ],
                     panel.raw(),
                 ),
+                PanelKind::Thread(..) if self.identity_asking(panel.raw()) => {
+                    "ThreadPanel dialog_open identity_blocking"
+                }
                 PanelKind::Thread(..) if self.buttons.forms.contains_key(&panel.raw()) => {
                     "ThreadPanel dialog_open"
                 }
@@ -4182,7 +4206,8 @@ impl Workspace {
                 // Before the composer's own paste, which knows only text.
                 .capture_action(cx.listener(move |this, _: &Paste, w, cx| {
                     if this.has_a_composers_keys(panel, w, cx)
-                        && this.paste_attachment(panel, w, cx)
+                        && (this.paste_attachment(panel, w, cx)
+                            || this.paste_formatted(panel, w, cx))
                     {
                         cx.stop_propagation();
                     }
@@ -4824,6 +4849,7 @@ impl Render for Workspace {
         self.reconcile_circuits(cx);
         self.follow_open_room(None, cx);
         self.reconcile_composers(window, cx);
+        self.reconcile_identity_asks(window, cx);
         self.reconcile_new_tabs(window, cx);
         self.reconcile_lists(cx);
         let live: Vec<u64> = self.layout.panels().iter().map(PanelId::raw).collect();
@@ -5013,7 +5039,10 @@ impl Render for Workspace {
                 w.toggle_fullscreen();
             }))
             .on_action(cx.listener(|this, _: &composer::Paste, w, cx| {
-                this.paste_into_composer(w, cx);
+                this.paste_into_composer(false, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &composer::PastePlain, w, cx| {
+                this.paste_plain(w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::SwapNext, w, cx| {
                 let g = this.layout.focus();
@@ -5874,6 +5903,21 @@ impl Render for Workspace {
                     this.accept_identity(cx);
                 },
             ))
+            .on_action(
+                cx.listener(|this, _: &identity_notice::actions::BlockIdentity, w, cx| {
+                    this.ask_to_block_identity(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &identity_notice::actions::ConfirmBlock, w, cx| {
+                    this.block_identity(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &identity_notice::actions::CancelBlock, w, cx| {
+                    this.drop_identity_ask(w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &accounts::Quote, w, cx| {
                 this.row_action(Act::Quote, w, cx);
             }))
@@ -5924,6 +5968,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &accounts::CopyText, w, cx| {
                 this.copy_text(w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &accounts::CopyPlain, w, cx| {
+                this.copy_plain(a.message, w, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::SelectText, w, cx| {
                 this.open_message_text(w, cx);
@@ -6466,6 +6513,11 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, a: &person::actions::BlockDevice, _, cx| {
                     this.ask_to_block(a.device, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::BlockPerson, _, cx| {
+                    this.ask_to_block_all(cx);
                 }),
             )
             .on_action(cx.listener(|this, _: &person::actions::BlockHere, _, cx| {

@@ -868,6 +868,8 @@ pub enum Command {
     ViewDrawing {
         /// The code.
         text: super::drawings::CodeText,
+        /// The room it is shown in.
+        room: RoomKey,
         /// The colours of the reader's theme.
         palette: Palette,
         /// Answered with its pixels, or with why there are none.
@@ -1130,6 +1132,9 @@ pub enum Command {
         /// Answered with this account's opaque local snapshot.
         done: oneshot::Sender<NetworkMapSnapshot>,
     },
+    /// The network map closed: forget the members that were read for it
+    /// (D1282).
+    LeaveNetworkMap,
     /// Enable or disable forwarding live synced message signals as
     /// [`AccountEvent::NetworkPulse`] while a network map panel is open
     /// (D1070).
@@ -3033,7 +3038,8 @@ pub async fn start_prepared(
         events.clone(),
         options.room_settings.clone(),
         pictures.clone(),
-    );
+    )
+    .with_seat(seat.clone());
     let packs = Packs::new(
         client.clone(),
         keys.clone(),
@@ -3049,7 +3055,8 @@ pub async fn start_prepared(
         busy.clone(),
         options.room_settings.clone(),
         pictures.clone(),
-    );
+    )
+    .with_seat(seat.clone());
     let texts = Texts::new(
         client.clone(),
         acct,
@@ -3057,7 +3064,8 @@ pub async fn start_prepared(
         events.clone(),
         busy.clone(),
         options.room_settings.clone(),
-    );
+    )
+    .with_seat(seat.clone());
     let file_looks = FileLooks::new(
         client.clone(),
         acct,
@@ -3148,6 +3156,7 @@ pub async fn start_prepared(
             index,
             notify_ids,
             network_pulses,
+            network_known: Arc::default(),
             pulse_rx,
             focused,
             links,
@@ -3343,6 +3352,8 @@ struct Actor {
     notify_ids: ProfileIds,
     /// Whether synced messages emit [`AccountEvent::NetworkPulse`].
     network_pulses: Arc<AtomicBool>,
+    /// The rooms' members, while the network map is open.
+    network_known: Arc<tokio::sync::Mutex<network_map::Known>>,
     /// Bounded lossy queue carrying live synced message pulses (capacity 64).
     pulse_rx: mpsc::Receiver<NetworkPulse>,
     /// The open event-focused timelines (D68).
@@ -3876,9 +3887,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             } => actor.downloads.view(file, room, palette, done),
             Command::ViewDrawing {
                 text,
+                room,
                 palette,
                 done,
-            } => actor.downloads.view_drawing(text, palette, done),
+            } => actor.downloads.view_drawing(text, room, palette, done),
             Command::PlayFile { file, room, done } => actor.downloads.play(file, room, done),
             Command::Join { room, done } => {
                 let _busy = actor.busy.raise();
@@ -4451,6 +4463,16 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let result = actor.identities.answer(answer, people).await;
                 let _answered = done.send(logged("settle_identity", result));
             }
+            Command::Identities(IdentityCommand::Block { people, done }) => {
+                let _busy = actor.busy.raise();
+                let result = actor.identities.block(people).await;
+                let _answered = done.send(logged("settle_identity_by_block", result));
+            }
+            Command::Identities(IdentityCommand::BlockPerson { who, act, done }) => {
+                let _busy = actor.busy.raise();
+                let result = actor.identities.block_person(who, act).await;
+                let _answered = done.send(logged("block_person", result));
+            }
             Command::Identities(IdentityCommand::NoteOwn { shown, done }) => {
                 let _busy = actor.busy.raise();
                 let result = actor.identities.note_own(shown).await;
@@ -4672,16 +4694,33 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 );
                 let _answered = done.send(ok);
             }
-            Command::CollectNetworkMap { cutoff_ms, done } => {
+            Command::CollectNetworkMap {
+                cutoff_ms,
+                mut done,
+            } => {
                 let client = actor.client.clone();
                 let index = actor.index.clone();
                 let ids = actor.notify_ids.clone();
                 let keys = actor.keys.clone();
+                let known = Arc::clone(&actor.network_known);
                 actor.tasks.retain(|task| !task.is_finished());
                 actor.tasks.push(tokio::spawn(async move {
-                    let snap = network_map::collect(&client, &index, &ids, &keys, cutoff_ms).await;
+                    let collected = async {
+                        let mut known = known.lock().await;
+                        network_map::collect(&client, &index, &ids, &keys, &mut known, cutoff_ms)
+                            .await
+                    };
+                    // A map that has closed waits for no answer.
+                    let snap = tokio::select! {
+                        biased;
+                        () = done.closed() => return,
+                        snap = collected => snap,
+                    };
                     let _answered = done.send(snap);
                 }));
+            }
+            Command::LeaveNetworkMap => {
+                actor.network_known = Arc::default();
             }
             Command::WatchNetworkPulses { enabled } => {
                 actor.network_pulses.store(enabled, Ordering::Relaxed);

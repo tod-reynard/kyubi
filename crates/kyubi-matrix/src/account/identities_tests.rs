@@ -12,7 +12,8 @@ use kyubi_core::attachment::NameMode;
 use kyubi_core::device_trust::DeviceTrust;
 use kyubi_core::identity_change::{Answer, Outgoing, Seen};
 use kyubi_core::moderation::{History, Warning};
-use kyubi_core::person::Cause;
+use kyubi_core::person::{BlockAct, Cause};
+use matrix_sdk::encryption::LocalTrust;
 use matrix_sdk::ruma::events::room::member::RoomMemberEvent;
 use matrix_sdk::ruma::events::{AnyStrippedStateEvent, AnySyncStateEvent, StateEventType};
 use matrix_sdk::ruma::serde::Raw;
@@ -131,6 +132,14 @@ impl Pair {
         let identity = identity.expect("the store is open").expect("known");
         identity.verify().await.expect("the mock takes it");
         learn(&self.server, &self.alice, self.bob()).await;
+    }
+
+    /// Whether Alice blocks every device of Bob's.
+    async fn bob_gets_nothing(&self) -> bool {
+        let devices = self.alice.encryption().get_user_devices(self.bob()).await;
+        let devices = devices.expect("the store is open");
+        assert!(devices.devices().count() > 0);
+        devices.devices().all(|device| device.is_blacklisted())
     }
 
     /// Bob resets his identity, and Alice hears of it.
@@ -383,6 +392,138 @@ async fn going_on_without_opens_the_room() {
     let _seen = rig.about_bob(IdentityChange::Reset, false).await;
 }
 
+/// Blocking Bob settles what was said of him, a reset or a broken identity,
+/// and opens the room; his device gets no key any more, nor does one of an
+/// identity that comes later (D1301).
+#[tokio::test(flavor = "multi_thread")]
+async fn blocking_settles_the_change() {
+    for (verified, change) in [
+        (false, IdentityChange::Reset),
+        (true, IdentityChange::Broken),
+    ] {
+        let pair = Pair::new(true).await;
+        if verified {
+            pair.verify().await;
+        }
+        let mut rig = pair.start(SendTo::AllDevices);
+        rig.quiet().await;
+        pair.bob_resets().await;
+        let seen = rig.about_bob(change, verified).await;
+        assert_eq!(rig.identities.blocks(pair.bob()).await, Some(false));
+        let told = rig.identities.owed_changes();
+        let people = vec![(rig.keys.user(pair.bob()), seen)];
+        rig.identities
+            .block(people)
+            .await
+            .expect("the store is open");
+        assert_eq!(rig.says().await, None, "{change:?}");
+        assert!(told.has_changed().expect("it runs"));
+        assert_eq!(rig.check(Outgoing::Message).await, Ok(()));
+        assert_eq!(rig.identities.blocks(pair.bob()).await, Some(true));
+        assert!(pair.bob_gets_nothing().await);
+
+        pair.bob_resets().await;
+        let _seen = rig.about_bob(IdentityChange::Reset, false).await;
+        assert!(pair.bob_gets_nothing().await);
+        let bob = rig.keys.user(pair.bob());
+        let lifted = rig.identities.block_person(bob, BlockAct::Lift).await;
+        lifted.expect("the store is open");
+        assert!(!pair.bob_gets_nothing().await);
+    }
+}
+
+/// An answer about an identity that is no longer Bob's blocks nobody, and
+/// one that cannot be stored leaves the warning and the room as they are.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_block_that_does_not_come_about_settles_nothing() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    rig.quiet().await;
+    pair.bob_resets().await;
+    let seen = rig.about_bob(IdentityChange::Broken, true).await;
+    let bob = rig.keys.user(pair.bob());
+    let stale = Seen {
+        key: seen.key + 1000,
+        ..seen
+    };
+    let moved = rig.identities.block(vec![(bob, stale)]).await;
+    assert!(
+        matches!(moved, Err(CryptoError::NobodyBlocked)),
+        "{moved:?}"
+    );
+    assert_eq!(rig.identities.blocks(pair.bob()).await, Some(false));
+    assert!(!pair.bob_gets_nothing().await);
+
+    let machine = pair.alice.olm_machine_for_testing().await.clone();
+    let store = machine.expect("Alice is signed in").store().clone();
+    let broken = store.set_custom_value("blocked_users.v1", b"?".to_vec());
+    broken.await.expect("the store is open");
+    let failed = rig.identities.block(vec![(bob, seen)]).await;
+    assert!(
+        matches!(failed, Err(CryptoError::Failed { .. })),
+        "{failed:?}"
+    );
+    assert_eq!(rig.identities.blocks(pair.bob()).await, None);
+    rig.quiet().await;
+    assert_eq!(
+        rig.check(Outgoing::Message).await,
+        Err(HeldBack::IdentityBroken)
+    );
+}
+
+/// The user took note of the change and then answered the same notice with a
+/// block, before it went: nobody is blocked, and that is what they are told.
+/// So they are where nothing is known of the person. Of two people the one who
+/// stands as shown is blocked, and the answer says that it is not both.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_block_that_comes_too_late_is_not_said_to_be_set() {
+    let pair = Pair::new(true).await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    rig.quiet().await;
+    pair.bob_resets().await;
+    let seen = rig.about_bob(IdentityChange::Reset, false).await;
+    let bob = rig.keys.user(pair.bob());
+    let stranger = rig.keys.user(ruma::user_id!("@nobody:example.org"));
+    rig.answer(Answer::Dismiss, pair.bob(), seen).await;
+    for who in [bob, stranger] {
+        let late = rig.identities.block(vec![(who, seen)]).await;
+        assert!(matches!(late, Err(CryptoError::NobodyBlocked)), "{late:?}");
+    }
+    assert_eq!(rig.identities.blocks(pair.bob()).await, Some(false));
+    assert!(!pair.bob_gets_nothing().await);
+    assert_eq!(rig.says().await, None);
+
+    pair.bob_resets().await;
+    let seen = rig.about_bob(IdentityChange::Reset, false).await;
+    let both = vec![(stranger, seen), (bob, seen)];
+    let part = rig.identities.block(both).await;
+    assert!(matches!(part, Err(CryptoError::BlockedInPart)), "{part:?}");
+    assert_eq!(rig.identities.blocks(pair.bob()).await, Some(true));
+}
+
+/// Another identity of Bob's that came in while the block was stored is not
+/// settled with it: the user was not shown that one.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_identity_that_comes_in_during_the_block_is_not_settled() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    rig.quiet().await;
+    pair.bob_resets().await;
+    let seen = rig.about_bob(IdentityChange::Broken, true).await;
+    pair.bob_resets().await;
+    let settled = rig.identities.settle_blocked(pair.bob(), seen).await;
+    assert!(
+        matches!(settled, Err(CryptoError::HeldBack(HeldBack::IdentityMoved))),
+        "{settled:?}"
+    );
+    let now = rig.about_bob(IdentityChange::Broken, true).await;
+    assert_ne!(now, seen);
+    let settled = rig.identities.settle_blocked(pair.bob(), now).await;
+    settled.expect("it is the one shown");
+}
+
 /// D873: once a new verification is asked for, matrix-sdk no longer refuses
 /// Bob, and the room is held back all the same: after a restart too, until
 /// he is verified.
@@ -482,6 +623,63 @@ async fn a_person_whose_verification_is_owed_is_not_trusted_again() {
     assert_eq!(first, DeviceTrust::OwnerChanged);
     rig.answer(Answer::GoOn, pair.bob(), seen).await;
     assert_eq!(read(Verified::No).await, DeviceTrust::Signed);
+    people.stop().await;
+}
+
+/// The profile says that Bob is blocked as soon as he is, also where his
+/// device was blocked before and nothing else changes, and again when he no
+/// longer is (D1301).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_says_that_the_person_is_blocked() {
+    let pair = Pair::new(true).await;
+    let rig = pair.start(SendTo::AllDevices);
+    let bobs = pair.alice.encryption().get_user_devices(pair.bob()).await;
+    for device in bobs.expect("the store is open").devices() {
+        let blocked = device.set_local_trust(LocalTrust::BlackListed).await;
+        blocked.expect("the store is open");
+    }
+    let (events, mut received) = mpsc::unbounded_channel();
+    let mut people = People::new(
+        pair.alice.clone(),
+        rig.keys.clone(),
+        events,
+        Busy::default(),
+        SendTo::AllDevices,
+    )
+    .with_identities(rig.identities.clone());
+    let user = rig.keys.user(pair.bob());
+    let room = rig.keys.room(tea());
+    people.command(PersonCommand::Open {
+        person: PersonIn { room, user },
+        cause: Cause::Restored,
+    });
+    let mut read = async |blocked: bool, trust: DeviceTrust| {
+        let read = async {
+            loop {
+                let event = received.recv().await.expect("he is followed");
+                if let AccountEvent::Person(PersonEvent::Read {
+                    details: Some(read),
+                    ..
+                }) = event
+                    && read.blocked == Some(blocked)
+                    && read.devices[0].trust == trust
+                {
+                    return;
+                }
+            }
+        };
+        let read = tokio::time::timeout(Duration::from_secs(20), read).await;
+        read.expect("a reading in time");
+    };
+    read(false, DeviceTrust::Blocked).await;
+    for (act, blocked, trust) in [
+        (BlockAct::Set, true, DeviceTrust::Blocked),
+        (BlockAct::Lift, false, DeviceTrust::Signed),
+    ] {
+        let done = rig.identities.block_person(user, act).await;
+        done.expect("the store is open");
+        read(blocked, trust).await;
+    }
     people.stop().await;
 }
 
