@@ -150,6 +150,8 @@ is `device_trust`'s.
 Received drawings (component 161) are `decoding`'s modules `drawing` and
 `code_block`.
 
+VPN exits (component 234) are `vpn_exits`'s.
+
 Property tests of the verified crates do not live in them, so the crates
 keep `vstd` as their only dependency (**proposed**,
 [Property tests in the shell](../verification.md#property-tests-in-the-shell)).
@@ -390,6 +392,8 @@ From
   module `network_map`), and **`MC-`** of the numbers of its controls
   (component 215).
 - **`RC-`** is the prefix of the redacted source (component 188).
+- **`VX-`** is the prefix of VPN exits (component 234, module
+  `vpn_exits`).
 - **`CU-`** is the prefix of cleaning up after a wave of spam (component
   209).
 - **`TQ-`** is the prefix of an account's line (component 229, module
@@ -2011,6 +2015,16 @@ the ledger entry is "Quick reactions, verified".
   look at the rlimit units before and after a removal are cheap; put a
   hint back whose removal multiplies the cost.
 
+### Findings of 2027-01-02, VPN exits
+
+Found by the verus-prover's run on VX-1 to VX-10, at the pinned release;
+the ledger entry is "VPN exits, verified".
+
+- **`u8::from` of a `bool` has no specification**, unlike `u32::from` of
+  a `u8`: `u8::from(had) * 2 + u8::from(near)` was refused as a possible
+  overflow. A `match` on the pair of booleans verifies and passes clippy
+  (`vpn_exits::Question::cost`).
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)
@@ -2217,7 +2231,11 @@ line) is on it too: OL-2, what is covered on the line over a reply,
 OL-3, what is left out of it, and OL-7, when the plain body may stand
 there instead. Component 209 (cleaning up after a wave of spam) is on it
 too: CU-1 to CU-3, whose messages are deleted after a removal or a ban,
-CU-4 to CU-7, CU-11 and CU-12, who is taken for a newcomer.
+CU-4 to CU-7, CU-11 and CU-12, who is taken for a newcomer. Component
+234 (VPN exits) is on it too: VX-1, which addresses an account may be
+sent to, VX-3 and VX-4, which exit is never given to it, VX-7, when its
+address changes without a press, VX-8, when and how a list is fetched,
+and VX-10, which list is refused.
 
 ### Checking a spec by mutating it
 

@@ -3371,6 +3371,18 @@ What M6 built is under Done. What is left of the rules in
       the test stands in `kyubi-ui` and passes on the proved body, and
       the ledger says what became of each mutant.
 
+- [ ] The property test of VPN exits
+      ([verification.md](docs/verification.md#234-vpn-exits)), by
+      neither Verus role and by an agent that has not read `vpn_exits`'
+      specification functions (D77), and its mutation pass (D84).
+      `belongs`, `gateway`, `Country::new`, `draw`, `still_free`,
+      `changes_itself`, `fetch_route` and `take_list` are specified and
+      have no check that does not come from the specification. What the
+      test covers is in verification.md, *Property tests in the shell*,
+      "VPN exits". Done when it stands in `kyubi-matrix`, fails on the
+      frozen spec's stubs and passes on the proved bodies, and the
+      ledger says what became of each mutant.
+
 - [ ] The property test of quick reactions
       ([verification.md](docs/verification.md#165-quick-reactions)), by
       neither Verus role and by an agent that has not read
