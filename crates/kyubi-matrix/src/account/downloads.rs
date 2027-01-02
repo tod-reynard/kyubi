@@ -447,17 +447,23 @@ impl Downloads {
     }
 
     /// Draws the code `text` large for the media viewer, and answers `done`
-    /// (D932). The user asked for it, and no server is.
+    /// (D932), within the limits of `room`. The user asked for it, and no
+    /// server is.
     pub fn view_drawing(
         &mut self,
         CodeText(text): CodeText,
+        room: RoomKey,
         palette: Palette,
         done: oneshot::Sender<PreviewAnswer>,
     ) {
-        let pictures = self.loader.pictures.clone();
+        let loader = self.loader.clone();
         self.run(done, async move {
-            let drawn = pictures
-                .drawing(DrawnFor::Viewer, palette, Svg::Code(text))
+            let Some(limits) = loader.gate.limits(room).await else {
+                return PreviewAnswer::Failed;
+            };
+            let drawn = loader
+                .pictures
+                .drawing(DrawnFor::Viewer, palette, Svg::Code(text), limits)
                 .await;
             match drawn {
                 Ok((image, shown)) => PreviewAnswer::Drawn(image.into(), shown),
@@ -539,12 +545,16 @@ impl Loader {
         let Some(file) = self.keys.sent_file(key) else {
             return PreviewAnswer::Failed;
         };
+        let Some(limits) = self.gate.limits(room).await else {
+            return PreviewAnswer::Failed;
+        };
         let measured = locked(&self.measured).get(&key).copied();
         let request = whole(&file);
-        let (bytes, fetched) = match image_fetch(&ReceivedImage {
+        let image = ReceivedImage {
             pending: file.pending,
             size: measured.or(file.bytes),
-        }) {
+        };
+        let (bytes, fetched) = match image_fetch(&image, &limits) {
             WholeFetch::TooLarge => return PreviewAnswer::TooLarge,
             WholeFetch::Stored => match waiting(&self.client, &request).await {
                 Some(bytes) => (bytes, false),
@@ -561,7 +571,11 @@ impl Loader {
                 },
             },
         };
-        if !image_kept(len(&bytes)) {
+        // The file may have been long on its way.
+        let Some(limits) = self.gate.limits(room).await else {
+            return PreviewAnswer::Failed;
+        };
+        if !image_kept(len(&bytes), &limits) {
             locked(&self.measured).insert(key, len(&bytes));
             return PreviewAnswer::TooLarge;
         }
@@ -571,6 +585,7 @@ impl Loader {
             side: VIEW_SIDE,
             drawing: DrawnFor::Viewer,
             palette,
+            limits,
         };
         let answer = decoded(&self.pictures, itself, Arc::clone(&bytes), made).await;
         if fetched && answer.has_pixels() {

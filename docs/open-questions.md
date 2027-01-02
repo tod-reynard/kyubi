@@ -3816,6 +3816,11 @@ document in brackets at the end of an entry is the one that raised it.
   They hold for the file of any image, sticker or custom emoji that is
   to play, encrypted or not, whose size the event may not say.
 
+  *The sizes answered 2027-01-01
+  ([D1202](architecture.md#decision-records)):* they are settings, with
+  the values there were as defaults. The decode limits protect the
+  process that reads a hostile file and stay fixed (D1200).
+
   *Proposed 2026-12-21, not answered:* the core's spec of image previews
   ([verification.md §82](verification.md#82-image-previews)) takes 8 MiB
   without a click and 64 MiB on one, for the encrypted image and for its
@@ -5212,6 +5217,9 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): the sizes stay, 256 KiB
   and 4 MiB.
+
+  *Answered 2027-01-01* ([D1202](architecture.md#decision-records)):
+  they are the defaults of two settings.
 
 - **Q861. Are the joiners and the variation selectors named in a text
   file?** (Raised 2026-12-23 with the specification of

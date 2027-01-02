@@ -19447,6 +19447,58 @@ found is answered under I or V, which would have come before it.
   last buttons go as before (`TODO.md`, "The window bar in a very narrow
   window").
 
+### B1560. 2027-01-01, "Load the profile" has every account ask about the person
+
+- **Found by**: the `shell-reviewer`, before the landing of D1204.
+- **Where**: `kyubi_ui::workspace::person` (`refresh_person`),
+  unverified shell.
+- **What goes wrong**: a panel that came back with its window offers
+  "Load the profile". It was sent as a refresh, which by default has the
+  profile's other accounts ask their homeservers too, and the panel
+  didn't say that they had not been asked before.
+- **Since**: the change that made it a setting, which had not landed.
+  Before, every account asked in any case.
+- **Would have caught it first**: random runs of what a user can do with
+  a person panel (open, restore, load, refresh, ask for devices, change
+  the setting), judged by one rule: while nobody pressed "Refresh", no
+  other account sends anything ([E](#checks-the-entries-call-for)). It
+  doesn't exist.
+- **Regression test**:
+  `loading_a_restored_profile_has_no_other_account_ask`.
+- **Fixed by**: this entry's commit.
+
+### B1561. 2027-01-01, accounts go on asking about a person after the user forbade it
+
+- **Found by**: the `shell-reviewer`, before the landing of D1204.
+- **Where**: `kyubi_ui::workspace::shared_rooms` (`person_turn`),
+  unverified shell.
+- **What goes wrong**: the accounts take turns, seconds apart. Setting
+  `privacy.people.other_accounts` to `never` while some still waited
+  stopped none of them.
+- **Since**: the same change.
+- **Would have caught it first**: the runs of B1560, with the setting
+  changed between any two steps ([E](#checks-the-entries-call-for)).
+- **Regression test**: `never_counts_for_turns_that_wait`.
+- **Fixed by**: this entry's commit.
+
+### B1562. 2027-01-01, a raised limit does nothing for a picture that was too large
+
+- **Found by**: the `shell-reviewer`, before the landing of D1202.
+- **Where**: `kyubi_ui::workspace::previews` and `texts` (`ask_again`),
+  and `kyubi_matrix::account::previews`, unverified shell.
+- **What goes wrong**: "too large" was kept until Kyubi was started
+  again, since no setting could change it. With the limits as settings
+  one can. And a preview that waited for its turn went by the limits
+  from before the wait.
+- **Since**: the same change.
+- **Would have caught it first**: for every setting, a run that changes
+  it while a view is open, and compares the view with one opened after
+  the change ([E](#checks-the-entries-call-for)). It doesn't exist.
+- **Regression test**: `a_held_image_loads_when_asked_for`,
+  `the_limits_of_the_room_count` and
+  `limits_lowered_while_a_preview_waits_count`.
+- **Fixed by**: this entry's commit.
+
 ### B1580. 2027-01-01, a system that asks for less motion gets none of it
 
 - **Found by**: reading, for

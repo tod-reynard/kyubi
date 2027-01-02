@@ -584,9 +584,13 @@ impl PreviewsUi {
         let stays = |(account, ..): &Place, entry: Option<&Entry>| {
             of.is_some_and(|of| of != *account)
                 || entry.is_some_and(|entry| {
-                    // Of a code block that was refused nothing else can come:
-                    // no server and no setting has a part in it.
-                    entry.refused || matches!(entry.shown, Shown::Picture(_) | Shown::TooLarge)
+                    // A code block that was refused is drawn again only when
+                    // the user asks: no server has a part in it. What was too
+                    // large may not be by another setting (D1202), and no
+                    // account's state changes that.
+                    entry.refused
+                        || matches!(entry.shown, Shown::Picture(_))
+                        || (matches!(entry.shown, Shown::TooLarge) && of.is_some())
                 })
         };
         self.asked.borrow_mut().retain(|place, asked| {

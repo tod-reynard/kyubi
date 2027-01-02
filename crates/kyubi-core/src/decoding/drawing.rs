@@ -524,9 +524,10 @@ pub fn is_packed(file: &[u8]) -> (r: bool)
         // DS-14. So it is no drawing as it is.
         r ==> !spec_opens_as_a_drawing(file@),
 {
-    // A stub, for the frozen spec.
-    let _ = file;
-    false
+    proof {
+        lemma_ds14_as_it_is_or_packed(file@);
+    }
+    file.len() > 2 && file[0] == 0x1F && file[1] == 0x8B && file[2] == 0x08
 }
 
 /// Whether a file's first byte is `<`, after a byte order mark and white space

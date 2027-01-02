@@ -854,6 +854,8 @@ pub enum Command {
     ViewDrawing {
         /// The code.
         text: super::drawings::CodeText,
+        /// The room it is shown in.
+        room: RoomKey,
         /// The colours of the reader's theme.
         palette: Palette,
         /// Answered with its pixels, or with why there are none.
@@ -3781,9 +3783,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             } => actor.downloads.view(file, room, palette, done),
             Command::ViewDrawing {
                 text,
+                room,
                 palette,
                 done,
-            } => actor.downloads.view_drawing(text, palette, done),
+            } => actor.downloads.view_drawing(text, room, palette, done),
             Command::PlayFile { file, room, done } => actor.downloads.play(file, room, done),
             Command::Join { room, done } => {
                 let _busy = actor.busy.raise();

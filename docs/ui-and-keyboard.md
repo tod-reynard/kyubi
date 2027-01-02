@@ -4945,17 +4945,20 @@ view says while an account still asks, when one failed, and when one is
 offline.
 
 Opening it asks the homeserver for the profile and for the shared rooms,
-and so does *Refresh*. The other accounts ask their own homeservers in
-turns, seconds apart; for somebody the panel's account knew of no shared
-room with when the view opened, as a link may name them, only on
-*Refresh*, which the view says
-([D714](architecture.md#decision-records)). A view that comes back with
-a saved window asks nothing, says so, and offers *Load the profile*. The
-devices are asked for only by *Ask for the devices*, which is there
-where the account does not keep their list up to date by itself (D441).
-Names of devices that the panel's account was not given come through an
-account of yours on the person's homeserver, if there is one, and the
-view says which.
+and so does *Refresh*. The other accounts ask nothing when it opens, and
+their rooms are those this computer knows of, which the view says. On
+*Refresh* they ask their own homeservers in turns, seconds apart
+([D1204](architecture.md#decision-records)). With
+`privacy.people.other_accounts` set to `always` they ask when it opens
+too, but not for somebody the panel's account knew of no shared room
+with at that moment, as a link may name them
+([D714](architecture.md#decision-records)); with `never` they don't ask
+at all. A view that comes back with a saved window asks nothing, says
+so, and offers *Load the profile*. The devices are asked for only by
+*Ask for the devices*, which is there where the account does not keep
+their list up to date by itself (D441). Names of devices that the
+panel's account was not given come through an account of yours on the
+person's homeserver, if there is one, and the view says which.
 
 Since 2026-12-23 each device of another person has a **Block** button
 (D444). It asks first, under the device, and says what a block does and
@@ -6711,14 +6714,17 @@ the [media viewer](#media-viewer), which fetches the image itself.
   one file a preview is made from: the homeserver's thumbnail for an
   image that is not encrypted, else the sender's encrypted thumbnail,
   else the encrypted image. An encrypted file declared over 8 MiB waits
-  for a click, and one over 64 MiB is not fetched
-  ([Q355](open-questions.md#for-the-user)); an image known to have 8 MiB
-  or fewer is fetched in place of a thumbnail that has more. The core's
-  `media_loads` then says whether that file may load, as for an avatar.
-  The account's own image that is still being sent is read from the
-  store the SDK put it in. An image whose event declares an SVG is
-  always fetched itself, up to 1 MiB, and one over that is not, clicked
-  or not ([D931](architecture.md#decision-records)).
+  for a click, and one over 64 MiB is not fetched, unless the settings
+  of the room give other sizes
+  ([D1202](architecture.md#decision-records)); an image known to have 8
+  MiB or fewer is fetched in place of a thumbnail that has more. The
+  core's `media_loads` then says whether that file may load, as for an
+  avatar. The account's own image that is still being sent is read from
+  the store the SDK put it in. An image whose event declares an SVG is
+  always fetched itself, up to 1 MiB or what the settings say, and one
+  over that is not, clicked or not
+  ([D931](architecture.md#decision-records)). It may be packed, as
+  `.svgz` is ([D1203](architecture.md#decision-records)).
 - **Where it comes from.** As [avatars](#avatars) do: drawing the row
   asks the actor of the panel's account once, naming the image by an
   interned key and the room it is shown in; a request nobody clicked for
@@ -7105,11 +7111,11 @@ beside the image closes the viewer.
   frame is without either. The place is that of the size the sender
   declares. Where they declare none, or one of another shape, a preview
   that was shrunk is taken to be of an image that fills the window. The
-  actor fetches that up to 64 MiB, decodes it as it does a preview and
-  hands over at most 4096 pixels a side. The scale in the head counts
-  those pixels, so a larger photo at 100 % is not drawn at its camera's
-  pixels; saving it gives the file as it was sent. An animation plays
-  ([Animated pictures](#animated-pictures)).
+  actor fetches that up to 64 MiB, or what the settings say, decodes it
+  as it does a preview and hands over at most 4096 pixels a side. The
+  scale in the head counts those pixels, so a larger photo at 100 % is
+  not drawn at its camera's pixels; saving it gives the file as it was
+  sent. An animation plays ([Animated pictures](#animated-pictures)).
 - **What it fetches** is the image it shows and never its neighbours.
 - **A drawing** ([Drawings](#drawings)) is stepped to like an image. It
   is all of the drawing, on white where it has to be, and follows a
