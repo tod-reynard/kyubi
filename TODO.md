@@ -1041,6 +1041,17 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The property tests of pasted and copied formatting (PM-1 to PM-5,
+      component 223; FC-1 to FC-12, component 224;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      in `kyubi-ui`, by neither Verus role and by somebody who has not
+      read the specification functions of `kyubi-core::rich_paste` and
+      `kyubi-core::formatted_copy` (D77), written from
+      [D1330 and D1331](docs/architecture.md#decision-records) and the
+      prose of sections 223 and 224, as their two rows there describe.
+      Done when they fail on the frozen specs' stub bodies and pass on
+      the proved ones.
+
 - [ ] The property test of the settings outline (OU-1 to OU-6, component
       195;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -1082,17 +1093,6 @@ What M6 built is under Done. What is left of the rules in
       `kyubi-core::choose_profile`
       ([D77](docs/architecture.md#decision-records)). Done when it fails
       on the frozen spec's stub bodies and passes on the proved ones.
-
-- [ ] The property tests of pasted and copied formatting (PM-1 to PM-5,
-      component 223; FC-1 to FC-12, component 224;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      in `kyubi-ui`, by neither Verus role and by somebody who has not
-      read the specification functions of `kyubi-core::rich_paste` and
-      `kyubi-core::formatted_copy` (D77), written from
-      [D1330 and D1331](docs/architecture.md#decision-records) and the
-      prose of sections 223 and 224, as their two rows there describe.
-      Done when they fail on the frozen specs' stub bodies and pass on
-      the proved ones.
 
 - [ ] The property test of the poll form (PO-1 to PO-9, component 181;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),

@@ -4501,6 +4501,48 @@ first
 Nothing of it is written beside the text on the clipboard, where every
 other program could read it.
 
+*Formatted text, built 2027-01-01 (D1330 to D1332).* A copy of a
+message's text has the same text as HTML beside it, where something in
+it is formatted. What the HTML may say:
+
+- of a selection, nothing the plain text does not say, but for the
+  address of a link that has a label. An address is left out where a
+  masked spoiler hides any part of the link. Of a whole message, the
+  text the window shows: the plain text beside it is the one its sender
+  wrote for programs without formatting, which may differ;
+- not who copied it, from which account or room, or with which program
+  (D23). A person is their name. A link in the message to a room or a
+  message keeps its address as any other link does, and that holds the
+  room's ID. A code block names its language, as its sender wrote it. On
+  Windows the format's `SourceURL` field is left out.
+
+A paste reads HTML that another program, and so any web page, put there.
+It is treated as a received message's:
+
+- it goes through the same parser and the same verified sanitizer
+  (component 16), and what comes out is Markdown text in the composer.
+  Nothing is loaded: a picture becomes its description, and scripts,
+  styles and buttons are dropped. So is what an element's own style or
+  its `hidden` attribute hides (`display`, `visibility`, `opacity`, a
+  font size of 0). Text hidden in another way, such as in the colour of
+  its background, is pasted and stands in the draft;
+- more than 512 KiB or 40,000 nodes, or what the sanitizer would
+  shorten, is given up, and the plain text is pasted. So is work that
+  has taken a quarter of a second, which is looked at while the HTML is
+  parsed and between its blocks. Another program that does not hand its
+  text over within 200 ms is not waited for;
+- the address of a link is in the draft, where the user reads it before
+  they send it;
+- the question before a paste as another account goes by the plain text
+  and comes first, whichever of the two is pasted.
+
+On a Wayland compositor without data-control (GNOME's Mutter) the HTML
+of kyubi's last copy stays in kyubi's memory, with a hash of the plain
+text it belongs to, until the next copy. Other programs get the plain
+text there, and their formatting is not read. On X11 and Wayland kyubi
+serves a formatted copy itself, so it is gone once kyubi quits, unless a
+clipboard manager has taken it.
+
 *A redacted source, built 2026-12-26
 ([D1120](architecture.md#decision-records)).* The source panel copies a
 message's source with stand-ins for names, IDs, servers, files and

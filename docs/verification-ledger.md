@@ -89281,6 +89281,253 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2027-01-01, Formatted copy and paste, not verified
+
+- **Component and properties**: two new components from
+  [D1330 and D1331](architecture.md#decision-records),
+  [223. What a paste puts in](verification.md#223-what-a-paste-puts-in),
+  PM-1 to PM-5, in `kyubi-core::rich_paste`, and
+  [224. The shape of a formatted copy](verification.md#224-the-shape-of-a-formatted-copy),
+  FC-1 to FC-12, in `kyubi-core::formatted_copy`. Attempted: all,
+  specified, frozen with stub bodies, audited and amended. Not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D1330 and D1331
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. Prover: not yet.
+
+- **Size**: `rich_paste.rs`, 186 lines: four types, three closed
+  specification functions, three stubs. `formatted_copy.rs`, 384 lines:
+  three types, sixteen closed specification functions (two of them for
+  the examples), one lemma with an empty body, three stubs. `Debug`
+  impls in `fmt.rs`.
+
+- **Effort**: one session. The first focused run of the two modules
+  refused the trigger of FC-9's clause, which did not name `part` and
+  `level`; it is written with `matches` since. In the second, every
+  error is a postcondition of a stub or of the empty lemma, none of
+  names, types or triggers. So it is in the third, after the audit: 10
+  verified, 7 with errors. The whole crate was not verified again: no
+  other module changed.
+
+- **Exec bugs a failed proof exposed**: none. The bodies are not
+  written.
+
+- **Second statements**: PM-1 to PM-4, FC-1 to FC-9, FC-11 and FC-12:
+  the literal clauses under each ID in the contracts of
+  `looks_for_formatting`, `puts_in`, `line_gaps`, `copy_shape`,
+  `link_shown` and `nest`. FC-5 to FC-9 also
+  `lemma_fc_copies_in_values`. PM-5 and FC-10: the signatures, and the
+  same clauses, which allow one answer.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the body and to the specification
+  function named:
+  - (1) PM-1, `spec_takes`: a slash command takes formatting: the clause
+    that names the one place;
+  - (2) PM-1, `spec_takes`: any field takes it while `composer.markdown`
+    is on: the same;
+  - (3) PM-2, `spec_puts_in`: HTML that formats nothing is put in as
+    Markdown: the clause on `formatted: false`;
+  - (4) PM-2, `spec_puts_in`: Markdown that does not give the formatting
+    again is put in: the clause on `faithful: false`;
+  - (5) PM-3, `spec_gap`: one line end sets blocks apart: the clause
+    that the sum is at least two;
+  - (6) PM-3, `spec_gap`: two are written whatever stands there: the
+    clause that the sum is then two;
+  - (7) PM-3, `spec_gap`: they are written at the edge of the draft too:
+    the same clause, which asks for text;
+  - (8) PM-4, `spec_gap`: a single line is set apart like a block: the
+    clause on `!blocks`;
+  - (9) FC-1, `spec_shape`: a whole heading without marks is plain: the
+    clause on a whole block that is not bare;
+  - (10) FC-2, `spec_shape`: three words out of a heading are a heading:
+    the clause on a part without marks;
+  - (11) FC-3, `spec_shape`: a whole marked paragraph is a block: the
+    clause on `bare` and `marked`;
+  - (12) FC-4, `spec_shape`: `whole` counts with several parts: the
+    clause on several;
+  - (13) FC-5, `spec_written`: a part whose path is that of the one
+    before is joined to it: the clause on the parts;
+  - (14) FC-6, `spec_opens`: the innermost container is opened first:
+    the clause over `spec_open` and the example of a list;
+  - (15) FC-7, `spec_nest`: what is open at the end is left open: the
+    clause on the end;
+  - (16) FC-8, `spec_shared`: containers count as shared wherever the
+    numbers agree, level by level, whatever is around them: the clause
+    on `Open` and the example under another container;
+  - (17) FC-8, `spec_written`: everything is closed after each part: the
+    clause on `Open` and the example of a list;
+  - (18) FC-9, `spec_opens`: the container is named by the part before
+    it: the clause on the distance;
+  - (32) FC-11, `spec_link_shown`: an address is left out only where the
+    whole link is hidden: the clause on the ends;
+  - (33) FC-11, `spec_link_shown`: only where the link's first offset is
+    hidden: the same;
+  - (34) FC-11, `spec_hides`: the offset a mask ends before is hidden
+    too: the same, for a link that starts where a mask ends;
+  - (35) FC-11, `spec_hides`: only the first mask is read: the same;
+  - (36) FC-12, `spec_shape`: a plain copy of several parts keeps its
+    blocks: the clause on `plain`.
+
+  Slips, the body alone:
+  - (19) PM-1, `composer` not asked; (20) PM-2, `faithful` not asked;
+    (21) PM-3, the two sides the wrong way round; (22) PM-4, `blocks`
+    asked for one side only;
+  - (23) FC-1, no part gives `Blocks`; (24) FC-2, `whole` the wrong way
+    round; (25) FC-3, only `marked` asked; (26) FC-4, only the first
+    part read;
+  - (27) FC-5, the last part left out; (28) FC-6, one container too few
+    closed; (29) FC-7, one too many closed at the end; (30) FC-8, the
+    comparison stops one level early; (31) FC-9, `level` counted from
+    the first one opened;
+  - (37) FC-11, an empty mask inside the link counts; (38) FC-11, masks
+    after the first that starts past the link's end are not read, though
+    they come in any order; (39) FC-12, `plain` not asked where there is
+    one part.
+
+- **Second check**: the rows "What a paste puts in" and "The shape of a
+  formatted copy" of *Property tests in the shell*: not built. A
+  `TODO.md` item, "The property tests of pasted and copied formatting",
+  for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D1330, D1331 and the
+  brief of the session that wrote them. A transcription in Python, not
+  kept: the literal clauses of `nest` hold of `spec_nest` for all 400
+  lists of up to three paths of up to two levels over two numbers, and
+  for 37 short ones sequences of steps were tried one by one, up to at
+  most one step more than the answer has, and none but the answer
+  passes; `spec_shape` agrees with the table of cases for up to three
+  parts. Verus computed the seven examples. The callers are planned for
+  the same change in `kyubi-ui` and not written. `link_shown` was
+  compared in the same way: both of its statements agree for 16,275
+  links and lists of up to two masks. Component 224 is on the
+  high-stakes list for FC-11 since the audit; the owner has not read its
+  top-level statements.
+
+  The verus-auditor (D89), `claude-fable-5-2`, audited the frozen commit
+  `ef0797d` the same day: no WRONG, two WEAK and three DOUBT, answered
+  by the specifier:
+  1. WEAK, 224: an address is at no offset, so PC-1 does not cover the
+     address of a link that meets a masked spoiler. Changed: FC-11 and
+     `link_shown` are new, D1330 says it, and `marked` is defined over
+     the text pieces of component 86.
+  2. WEAK, 224: that a plain copy has no HTML was nowhere. Changed:
+     `copy_shape` takes `plain`, and FC-12 is new.
+  3. DOUBT, 224: a block that is cut, among several parts, is copied as
+     its block. Kept, and listed as a reading.
+  4. DOUBT, 223: two paragraphs, or one with a line break, count as
+     blocks. Kept, and listed as a reading.
+  5. DOUBT, 223: a heading pasted after white space alone could become
+     an indented code block. Changed: `Beside::text` counts white space
+     as text. No clause changed.
+
+  The amended clauses have not been audited again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemma, the verus-prover's;
+  what the shell does with the answers (*Not proved* in both sections).
+
+- **Notes**: until the proof lands the stubs look for no formatting, put
+  in plain text, copy plain text, show no link and give no step, so copy
+  and paste behave as before.
+
+### 2027-01-01, Formatted copy and paste, verified
+
+- **Component and properties**:
+  [223. What a paste puts in](verification.md#223-what-a-paste-puts-in),
+  PM-1 to PM-5, in `kyubi-core::rich_paste`, and
+  [224. The shape of a formatted copy](verification.md#224-the-shape-of-a-formatted-copy),
+  FC-1 to FC-12, in `kyubi-core::formatted_copy`. Attempted and proved:
+  all, as frozen in `4c0ef3a`. The specification is the entry "Formatted
+  copy and paste, not verified" of the same day.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, `claude-opus-5-6`, in that entry.
+  Bodies and proofs, `claude-opus-5-6`, as the verus-prover, a subagent
+  of the same session (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No escalation to the specifier and no
+  switch of model.
+
+- **Size**: `rich_paste.rs`, 66 exec and 64 proof lines (26 spec, 38
+  proof), ratio 1.0. `formatted_copy.rs`, 115 exec and 572 proof lines
+  (125 spec, 447 proof), ratio 5.0. Counted by a script: lines neither
+  blank nor comment; contracts, invariants, asserts and `proof` blocks
+  are proof, and types are exec.
+
+- **Effort**: one agent session. Runs were made outside cargo on a crate
+  root of the two modules, 3 to 7 s each. `rich_paste`, `copy_shape` and
+  `link_shown` went through on the first run. Failed runs of
+  `formatted_copy`:
+  1. Three functions of the first draft failed. `shared_levels` lacked
+     the equalities of `skip(0)` and of `skip` and `drop_first`; one
+     lemma for FC-8 and FC-9 together passed the resource limit and is
+     two since; the seven copies need `by (compute)`.
+  2. `nest` passed the resource limit, with the loops and the use of the
+     lemma in one body. `write_nested` has the loops since.
+  3. After a trim, with three seeds, `lemma_written` passed the limit as
+     soon as empty branches elsewhere were removed. What one part adds
+     is `lemma_part` since, with the specification functions that it
+     only passes on hidden.
+
+  The module then verified with ten random seeds, the heaviest function
+  at 2.8 million rlimit units (`lemma_fc_copies_in_values`). With
+  `assert(false)` at the end of each of the nine lemmas under `nest` all
+  nine fail, so none rests on a contradiction. The gate of the whole
+  crate, `just verus kyubi-core` (`--no-cheating`), run once: 14,776
+  verified, 0 errors, in 15 minutes on four cores, `vstd` built first.
+  `just api-check`: 0 findings. Clippy on the crate, warnings denied:
+  none.
+
+- **Exec bugs a failed proof exposed**: none. Every failed run lacked a
+  hint or passed the limit.
+
+- **Second statements**: as in the specification's entry; none changed.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  specification's entry.
+
+- **Second check**: not built; the `TODO.md` item "The property tests of
+  pasted and copied formatting".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier's and the auditor's, in the
+  specification's entry. The prover changed no specification function
+  and no contract, and found no gap. The clauses amended after the audit
+  have not been audited again, and the owner has not read the top-level
+  statements of component 224, which is on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell does with the answers
+  (*Not proved* in both sections).
+
+- **Notes**: `nest` makes one pass. It compares each path with the one
+  before it up to the first difference, and writes each step once, so
+  its time grows with the paths' total length and the steps. That is
+  read off the body and is not proved.
+
 ### 2027-01-01, App links with the settings' new names, verified
 
 - **Component and properties**: the links that open Kyubi (`app_link`),
@@ -91594,166 +91841,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what section 225 lists under "Not proved".
 - **Notes**: none.
-
-### 2027-01-01, Formatted copy and paste, not verified
-
-- **Component and properties**: two new components from
-  [D1330 and D1331](architecture.md#decision-records),
-  [223. What a paste puts in](verification.md#223-what-a-paste-puts-in),
-  PM-1 to PM-5, in `kyubi-core::rich_paste`, and
-  [224. The shape of a formatted copy](verification.md#224-the-shape-of-a-formatted-copy),
-  FC-1 to FC-12, in `kyubi-core::formatted_copy`. Attempted: all,
-  specified, frozen with stub bodies, audited and amended. Not proved.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that wrote D1330 and D1331
-  (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8. Prover: not yet.
-
-- **Size**: `rich_paste.rs`, 186 lines: four types, three closed
-  specification functions, three stubs. `formatted_copy.rs`, 384 lines:
-  three types, sixteen closed specification functions (two of them for
-  the examples), one lemma with an empty body, three stubs. `Debug`
-  impls in `fmt.rs`.
-
-- **Effort**: one session. The first focused run of the two modules
-  refused the trigger of FC-9's clause, which did not name `part` and
-  `level`; it is written with `matches` since. In the second, every
-  error is a postcondition of a stub or of the empty lemma, none of
-  names, types or triggers. So it is in the third, after the audit: 10
-  verified, 7 with errors. The whole crate was not verified again: no
-  other module changed.
-
-- **Exec bugs a failed proof exposed**: none. The bodies are not
-  written.
-
-- **Second statements**: PM-1 to PM-4, FC-1 to FC-9, FC-11 and FC-12:
-  the literal clauses under each ID in the contracts of
-  `looks_for_formatting`, `puts_in`, `line_gaps`, `copy_shape`,
-  `link_shown` and `nest`. FC-5 to FC-9 also
-  `lemma_fc_copies_in_values`. PM-5 and FC-10: the signatures, and the
-  same clauses, which allow one answer.
-
-- **Mutants**: planned for the independent mutation pass (D84); none
-  run. Misreadings, applied to the body and to the specification
-  function named:
-  - (1) PM-1, `spec_takes`: a slash command takes formatting: the clause
-    that names the one place;
-  - (2) PM-1, `spec_takes`: any field takes it while `composer.markdown`
-    is on: the same;
-  - (3) PM-2, `spec_puts_in`: HTML that formats nothing is put in as
-    Markdown: the clause on `formatted: false`;
-  - (4) PM-2, `spec_puts_in`: Markdown that does not give the formatting
-    again is put in: the clause on `faithful: false`;
-  - (5) PM-3, `spec_gap`: one line end sets blocks apart: the clause
-    that the sum is at least two;
-  - (6) PM-3, `spec_gap`: two are written whatever stands there: the
-    clause that the sum is then two;
-  - (7) PM-3, `spec_gap`: they are written at the edge of the draft too:
-    the same clause, which asks for text;
-  - (8) PM-4, `spec_gap`: a single line is set apart like a block: the
-    clause on `!blocks`;
-  - (9) FC-1, `spec_shape`: a whole heading without marks is plain: the
-    clause on a whole block that is not bare;
-  - (10) FC-2, `spec_shape`: three words out of a heading are a heading:
-    the clause on a part without marks;
-  - (11) FC-3, `spec_shape`: a whole marked paragraph is a block: the
-    clause on `bare` and `marked`;
-  - (12) FC-4, `spec_shape`: `whole` counts with several parts: the
-    clause on several;
-  - (13) FC-5, `spec_written`: a part whose path is that of the one
-    before is joined to it: the clause on the parts;
-  - (14) FC-6, `spec_opens`: the innermost container is opened first:
-    the clause over `spec_open` and the example of a list;
-  - (15) FC-7, `spec_nest`: what is open at the end is left open: the
-    clause on the end;
-  - (16) FC-8, `spec_shared`: containers count as shared wherever the
-    numbers agree, level by level, whatever is around them: the clause
-    on `Open` and the example under another container;
-  - (17) FC-8, `spec_written`: everything is closed after each part: the
-    clause on `Open` and the example of a list;
-  - (18) FC-9, `spec_opens`: the container is named by the part before
-    it: the clause on the distance;
-  - (32) FC-11, `spec_link_shown`: an address is left out only where the
-    whole link is hidden: the clause on the ends;
-  - (33) FC-11, `spec_link_shown`: only where the link's first offset is
-    hidden: the same;
-  - (34) FC-11, `spec_hides`: the offset a mask ends before is hidden
-    too: the same, for a link that starts where a mask ends;
-  - (35) FC-11, `spec_hides`: only the first mask is read: the same;
-  - (36) FC-12, `spec_shape`: a plain copy of several parts keeps its
-    blocks: the clause on `plain`.
-
-  Slips, the body alone:
-  - (19) PM-1, `composer` not asked; (20) PM-2, `faithful` not asked;
-    (21) PM-3, the two sides the wrong way round; (22) PM-4, `blocks`
-    asked for one side only;
-  - (23) FC-1, no part gives `Blocks`; (24) FC-2, `whole` the wrong way
-    round; (25) FC-3, only `marked` asked; (26) FC-4, only the first
-    part read;
-  - (27) FC-5, the last part left out; (28) FC-6, one container too few
-    closed; (29) FC-7, one too many closed at the end; (30) FC-8, the
-    comparison stops one level early; (31) FC-9, `level` counted from
-    the first one opened;
-  - (37) FC-11, an empty mask inside the link counts; (38) FC-11, masks
-    after the first that starts past the link's end are not read, though
-    they come in any order; (39) FC-12, `plain` not asked where there is
-    one part.
-
-- **Second check**: the rows "What a paste puts in" and "The shape of a
-  formatted copy" of *Property tests in the shell*: not built. A
-  `TODO.md` item, "The property tests of pasted and copied formatting",
-  for neither Verus role.
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none, and none is needed.
-
-- **Spec review**: checked by the specifier against D1330, D1331 and the
-  brief of the session that wrote them. A transcription in Python, not
-  kept: the literal clauses of `nest` hold of `spec_nest` for all 400
-  lists of up to three paths of up to two levels over two numbers, and
-  for 37 short ones sequences of steps were tried one by one, up to at
-  most one step more than the answer has, and none but the answer
-  passes; `spec_shape` agrees with the table of cases for up to three
-  parts. Verus computed the seven examples. The callers are planned for
-  the same change in `kyubi-ui` and not written. `link_shown` was
-  compared in the same way: both of its statements agree for 16,275
-  links and lists of up to two masks. Component 224 is on the
-  high-stakes list for FC-11 since the audit; the owner has not read its
-  top-level statements.
-
-  The verus-auditor (D89), `claude-fable-5-2`, audited the frozen commit
-  `ef0797d` the same day: no WRONG, two WEAK and three DOUBT, answered
-  by the specifier:
-  1. WEAK, 224: an address is at no offset, so PC-1 does not cover the
-     address of a link that meets a masked spoiler. Changed: FC-11 and
-     `link_shown` are new, D1330 says it, and `marked` is defined over
-     the text pieces of component 86.
-  2. WEAK, 224: that a plain copy has no HTML was nowhere. Changed:
-     `copy_shape` takes `plain`, and FC-12 is new.
-  3. DOUBT, 224: a block that is cut, among several parts, is copied as
-     its block. Kept, and listed as a reading.
-  4. DOUBT, 223: two paragraphs, or one with a line break, count as
-     blocks. Kept, and listed as a reading.
-  5. DOUBT, 223: a heading pasted after white space alone could become
-     an indented code block. Changed: `Beside::text` counts white space
-     as text. No clause changed.
-
-  The amended clauses have not been audited again.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the bodies and the lemma, the verus-prover's;
-  what the shell does with the answers (*Not proved* in both sections).
-
-- **Notes**: until the proof lands the stubs look for no formatting, put
-  in plain text, copy plain text, show no link and give no step, so copy
-  and paste behave as before.

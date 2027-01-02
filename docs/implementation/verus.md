@@ -2014,6 +2014,22 @@ the ledger entry is "Quick reactions, verified".
   look at the rlimit units before and after a removal are cheap; put a
   hint back whose removal multiplies the cost.
 
+### Findings of 2027-01-01, formatted copy and paste
+
+Found by the verus-prover's run on FC-5 to FC-9, at the pinned release;
+the ledger entry is "Formatted copy and paste, verified".
+
+- **Some recursive functions over `Seq` literals do compute.** Each of
+  the seven copies of `lemma_fc_copies_in_values`, lists of up to three
+  paths of up to two numbers, is one `assert(..) by (compute)`, and the
+  lemma takes 0.4 s. Two others, above, did not end. Try it once, with a
+  limit on the time, before any fuel.
+- **Hide what an induction only carries.** `lemma_opens` adds one step
+  through a lemma for one step, and names three specification functions
+  that it need not look into. With those hidden it took 0.4 million
+  units instead of 7.2 million. The case of nothing to add then needs
+  its equality of the two lists asserted.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)

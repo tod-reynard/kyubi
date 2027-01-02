@@ -462,6 +462,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("secondary-k", actions::switcher::Open, "Workspace"),
         vim("space space", actions::switcher::Open, WS),
         all("ctrl-q", actions::Quit, "Workspace"),
+        all(
+            "secondary-shift-c",
+            accounts::CopyPlain::default(),
+            "Workspace",
+        ),
         // `escape` is out of reach (D569). In a field the copy of what is
         // selected there comes first, but in Vim, where `y` copies.
         kyubi("ctrl-c", actions::Escape, "Workspace"),
@@ -805,6 +810,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             accounts::composer::Paste,
             "Workspace && !Input",
         ),
+        // A field pastes plain text already where it is no composer.
+        all("secondary-shift-v", accounts::composer::PastePlain, "Input"),
         all("up", edits::EditLast, "(Composer && empty) > Input"),
         all("tab", accounts::composer::Complete, "Composer > Input"),
         all("secondary-e", accounts::composer::PickEmoji, "Composer"),

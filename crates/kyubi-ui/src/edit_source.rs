@@ -24,6 +24,8 @@ use kyubi_core::rich_text::{HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sani
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
 use kyubi_matrix::markdown::{Named, Outgoing, emoji_text, render_with, typed_with};
 
+pub(crate) mod pasted;
+
 /// The draft an edit of a message starts from, or `None` where every draft
 /// would show what the message hides. `body` and `html` are the message's,
 /// `hides` says whether it may hold a spoiler, and `markdown` whether the
@@ -226,22 +228,21 @@ impl Laid {
     /// [`Self::of`], with only `units` left.
     fn by(body: &str, html: Option<&str>, units: Units) -> Self {
         let Some(html) = html else {
-            let mut laid = Self::empty();
-            for node in &plain_tree(body) {
-                laid.node(node, false);
-            }
-            laid.end();
-            return laid;
+            return Self::of_nodes(&plain_tree(body), false);
         };
         let (mut nodes, shortened) = parsed(html);
         name_units(&mut nodes, units);
+        Self::of_nodes(&nodes, shortened)
+    }
+
+    fn of_nodes(nodes: &[Node], shortened: bool) -> Self {
         let mut laid = Self::empty();
-        for node in &nodes {
+        for node in nodes {
             laid.node(node, false);
         }
         laid.end();
         laid.shortened = shortened;
-        laid.hidden = hidden(&nodes, false);
+        laid.hidden = hidden(nodes, false);
         laid
     }
 
@@ -587,7 +588,11 @@ fn tree(html: &str) -> Vec<Node> {
 /// cut it short. The sanitizer keeps no more than 32 levels, so what walks
 /// the tree may recurse.
 fn parsed(html: &str) -> (Vec<Node>, bool) {
-    let input = crate::html::tokens(html);
+    tree_of(&crate::html::tokens(html))
+}
+
+/// [`parsed`] of what the parser gave.
+fn tree_of(input: &[HtmlToken]) -> (Vec<Node>, bool) {
     // The colours are kept, so that a coloured text counts as one.
     let white = Rgb {
         red: 255,
@@ -598,7 +603,7 @@ fn parsed(html: &str) -> (Vec<Node>, bool) {
         background: white,
         high_contrast: false,
     };
-    let rich = sanitize(&input, Limits::standard(), theme);
+    let rich = sanitize(input, Limits::standard(), theme);
     let mut open: Vec<(Shape, Vec<Node>)> = Vec::new();
     let mut top = Vec::new();
     for token in rich.tokens() {
