@@ -14036,7 +14036,7 @@ room's threads one by one is what the list is for.
 - The rule is the core's (`kyubi_core::room_sidebar::thread_width`,
   RB-7); the widths are the shell's.
 
-### D614. A thread's messages take reactions as the room's do (accepted; the choices listed as proposed are proposed)
+### D614. A thread's messages take reactions as the room's do (accepted; its two proposed points superseded by D1436)
 
 The owner asked on 2026-12-23 for a thread view that is polished and can
 be used with the mouse. Its messages showed no reactions and took none.
@@ -14051,10 +14051,10 @@ This supersedes the part of D303's last point that says so.
 - **The buttons beside a message** come when it is pointed at or
   selected, as in the room. A thread's are the thumb and, on an image,
   *Save* (proposed): what is written in the panel answers the thread,
-  and the menu has the rest.
+  and the menu has the rest. Superseded by D1436.
 - **`r` stays "write in the thread"** there, where the room's timeline
   has the emoji picker on it in the `kyubi` preset (proposed): the
-  thread's key came first, and `+` picks in both.
+  thread's key came first, and `+` picks in both. Superseded by D1436.
 - **The reaction goes through the thread's own timeline**, so it is
   looked up among the thread's messages and never among the room's, and
   where the account is only read there, it is refused as a thread's
@@ -23544,3 +23544,78 @@ and archives of public events may keep it.
   up everybody's.
 - **What it can't do**: stop a program that talks to GitHub by itself,
   or a push from a clone that has no hooks and a name of another shape.
+
+### D1436. A message in a thread takes every action it has in its room (accepted)
+
+On 2027-01-02 the owner found that many things don't work in threads:
+the buttons on a message offered a reaction alone, and `enter` started
+no reply. Most actions on a message worked in a room alone: each asked
+for the focused *timeline* and found none. This supersedes the two
+proposed points of D614.
+
+- **The same buttons, menu, keys and palette entries.** A message in a
+  thread has the buttons *Reply*, *React*, *Source* and *Save*, and its
+  menu, its keys in each preset and the palette offer what they offer in
+  the room: reply, quote, mention, copy a link or the source, select its
+  text, pin, report, share older messages, see who has read it, and the
+  rest.
+- **Two things are left out**, because a thread has no use for them:
+  *Reply in thread*, as a thread has no thread of its own, and folding
+  room changes, as a thread holds only messages. `g r` selects the
+  thread's root in both, by an action of each.
+- **`r` picks a reaction** in a thread too. It wrote in the thread
+  before; `i` and `a` do that now, as they go to the composer in a room.
+  With Vim keys `shift-r` replies and no longer marks the thread read.
+  `g shift-u` does, as in a room. The `kyubi` preset keeps `shift-r` for
+  it besides.
+- **Questions stand in the panel they are about.** One that an action
+  asks first (a message that another account's keys decrypted, a link, a
+  report) waits in the thread's panel and takes its keys there.
+- **An action finds its message through the panel it was given in**, a
+  room's or a thread's (`messages_at`). None looks for the focused
+  timeline, which is how they came to be missing.
+- **Two tests compare the two places**, one the buttons and the menu,
+  one the palette and the keys of every preset. An action that is left
+  out of a thread has to be named there with its reason.
+
+Reason: a thread is a conversation like the room it hangs in. Somebody
+who learnt what a message can do shouldn't have to learn it again.
+
+### D1437. A reply inside a thread names the message it answers (accepted)
+
+What was written in a thread's panel answered the thread and no message
+of it. Matrix has both
+([the specification](https://spec.matrix.org/v1.19/client-server-api/#replies-within-threads),
+read 2027-01-02).
+
+- **A reply sent from a thread's panel** has the thread's relation with
+  `m.in_reply_to` for the chosen message and `is_falling_back` false, so
+  other clients show the quote. What is written without choosing one
+  still names the latest message as a fallback, for clients without
+  threads.
+- **The composer shows it** as in a room: the quoted line, the bell that
+  decides whether the person is notified, and the cross that ends the
+  reply. Files and stickers answer the chosen message too.
+- **Two things are asked about by themselves**: the thread's root and
+  the message answered, where another account's keys decrypted them
+  (D46, KS-24). A yes to one is no yes to the other.
+- **A room that an account only reads** is asked about for the thread
+  (`LookupFor::Thread`), not for the room.
+
+Reason: in a thread with several people, an answer is often to one of
+them, and the bell would otherwise have nobody to ring for.
+
+### D1438. Several messages of a thread are selected as a room's are (accepted)
+
+D1011 left a thread's panel out. It has the boxes, the keys, the bar and
+the menu of several messages now, by the same rules
+(`kyubi_core::ticks`) and with the same acts.
+
+- **The bar takes the place of the thread's title**, or of the strip
+  under the tabs where that holds the title, so no message moves when it
+  comes (D1011).
+- **Each panel has its own ticks.** A message that is ticked in a room
+  isn't ticked in a thread that shows it too.
+- **Event panels and the pinned list** still have no boxes.
+
+Reason: as D1436.

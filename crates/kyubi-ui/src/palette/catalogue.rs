@@ -63,7 +63,7 @@ pub(crate) struct Row {
 const APP: &str = "App";
 const GO: &str = "Go to";
 const ROOM: &str = "Room";
-const MESSAGE: &str = "Message";
+pub(crate) const MESSAGE: &str = "Message";
 const MEMBERS: &str = "Members";
 const ACCOUNTS: &str = "Accounts";
 const NAVIGATOR: &str = "Navigator";
@@ -1301,7 +1301,7 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ShowLinks",
         "Show what the selected message's links name",
     ),
-    on_room_message(
+    on_message(
         "timeline::ShowReaders",
         "Show who has read the selected message",
     ),
@@ -1339,7 +1339,7 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         ROOM,
-        "Timeline || ThreadPanel || ((Timeline || ThreadPanel) > Composer > Input)",
+        "Timeline || ThreadPanel || (Timeline > Composer > Input) || (ThreadPanel > Composer > Input)",
         "timeline::SelectNewestRow",
         "Go to the newest message",
     ),

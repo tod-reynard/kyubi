@@ -2180,6 +2180,10 @@ mod ticks;
 /// (`view_tests/several_messages.rs`, D1011).
 mod several_messages;
 
+/// Acting on a thread's messages as on a room's
+/// (`view_tests/thread_messages.rs`, D1436 to D1438).
+mod thread_messages;
+
 /// What leads into the composer and out of it in the `standard` preset
 /// (`into_composer.rs`).
 mod standard;

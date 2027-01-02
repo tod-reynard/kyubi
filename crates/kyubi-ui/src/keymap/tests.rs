@@ -680,12 +680,11 @@ fn the_message_keys_rest_while_something_waits() {
         .into_iter()
         .partition(|d| d.context.starts_with("MediaViewer"));
     assert_eq!(viewer.len(), 3 + 1 + 1);
-    // A thread's messages have all but the answer: what is written there
-    // answers the thread (D614).
+    // A thread's messages have the same (D1436).
     let (thread, rows): (Vec<_>, Vec<_>) = rows
         .into_iter()
         .partition(|d| d.context.starts_with("ThreadPanel"));
-    assert_eq!(thread.len(), 3 + 9 + 1);
+    assert_eq!(thread.len(), 3 + 9 + 2 + 1);
     assert_eq!(rows.len(), 3 + 9 + 2 + 1);
     for row in viewer {
         let picking = ["Workspace", "MediaViewer", "EmojiPicker", "Input"];
@@ -696,8 +695,10 @@ fn the_message_keys_rest_while_something_waits() {
         assert!(holds(row.context, &["Workspace", "ThreadPanel"]));
         for panel in [
             &["Workspace", "ThreadPanel", "Composer", "Input"][..],
+            &["Workspace", "ThreadPanel confirming"],
             &["Workspace", "ThreadPanel send_confirming"],
             &["Workspace", "ThreadPanel link_asking"],
+            &["Workspace", "ThreadPanel dialog_open"],
             &["Workspace", "Timeline"],
         ] {
             assert!(!holds(row.context, panel), "{}: {panel:?}", row.keystrokes);

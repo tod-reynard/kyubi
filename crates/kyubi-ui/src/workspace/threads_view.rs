@@ -266,6 +266,7 @@ impl Workspace {
             .children(self.render_who_reacted(panel))
             .children(self.render_emoji_card(panel))
             .children(self.render_links_card(panel, cx))
+            .children(self.render_readers(panel, cx))
             // One taller than the panel scrolls, as in a timeline.
             .children(self.render_review(p, model, cx).map(|review| {
                 scrolled(

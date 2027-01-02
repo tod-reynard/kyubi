@@ -134,7 +134,7 @@ impl Workspace {
     ) -> Option<(MessagesAt, TimelineRow)> {
         let chosen = self.focused_message().map(|(at, row)| (at, row.clone()));
         if chosen.is_none() {
-            self.refuse("Refused: no message selected", cx);
+            self.refuse("Refused: select a message first", cx);
         }
         chosen
     }

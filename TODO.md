@@ -1397,16 +1397,14 @@ What M6 built is under Done. What is left of the rules in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
 
-- [ ] Several messages in a thread's panel, and their files forwarded
-      ([D1011](docs/architecture.md#decision-records)). *Problem:* only
-      the messages of a room's timeline are ticked; a thread's panel, an
-      event's and the pinned list have no boxes. Of several messages
-      only the texts are forwarded, and the menu says how many.
-      *Intended outcome:* boxes, keys, bar and menu in a thread's panel
-      as in the room's; and the files of several messages forwarded
-      after one review, each fetched and cleaned as one is. *Done when:*
-      view tests tick, copy and react in a thread, and forward two files
-      with a text, by mouse alone and by keys alone.
+- [ ] The files of several messages forwarded
+      ([D1011](docs/architecture.md#decision-records)). A thread's
+      messages are ticked as a room's since 2027-01-02 (D1438).
+      *Problem:* of several messages only the texts are forwarded, and
+      the menu says how many. *Intended outcome:* the files of several
+      messages forwarded after one review, each fetched and cleaned as
+      one is. *Done when:* view tests forward two files with a text from
+      a room and from a thread, by mouse alone and by keys alone.
 
 - [ ] The second check of the log table's selection
       ([D77](docs/architecture.md#decision-records),
@@ -2408,7 +2406,8 @@ What M6 built is under Done. What is left of the rules in
   - a link is refused while a question already waits in its panel, by a
     rule of the shell: a decision for the core beside `hold_send`
     (SA-15, D15);
-  - a permalink from a thread panel or an event panel;
+  - a permalink from an event panel (a thread's messages have it since
+    2027-01-02, D1436);
   - a T1b step for the join and the chat a link asks for;
   - an upstream report that ruma-common 0.21.0's
     `MatrixId::parse_with_sigil` panics on an empty piece of a

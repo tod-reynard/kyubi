@@ -936,7 +936,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // And what its links open (D713).
         bare("g k", accounts::ShowLinks, BOTH),
         // And who has read up to it, in the same card.
-        bare("g v", accounts::ShowReaders, TL),
+        bare("g v", accounts::ShowReaders, BOTH),
         all("escape", reactions::Close, REACTED),
         all("pagedown", reactions::ScrollDown, REACTED),
         all("pageup", reactions::ScrollUp, REACTED),

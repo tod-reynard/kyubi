@@ -2161,7 +2161,12 @@ account. Key context: `ThreadPanel`, around the panel's `Timeline`
   panel opened another way (the thread list, a move to the next unread
   thread) holds such a reply behind its confirmation dialog, which sends
   it again confirmed (built 2026-12-13).
-- `threads::ReplyInThread` focuses the thread composer.
+- `threads::ReplyInThread` focuses the thread composer. Answering one
+  message of the thread is `timeline::Reply`, as in a room: what is sent
+  then names that message with `is_falling_back` false
+  ([D1437](architecture.md#decision-records), built 2027-01-02). Every
+  other action on a room's message acts on a thread's too
+  ([D1436](architecture.md#decision-records)).
 - `threads::Close`.
 - `threads::ToggleSubscription`.
 - `threads::NextUnread` / `threads::PrevUnread`.
