@@ -42,6 +42,9 @@ use crate::log_events;
 use crate::storage::StoreKey;
 use crate::storage::sealed::{Purpose, open, seal};
 
+/// Why the record could not be read or written.
+type Failure = Box<dyn std::error::Error + Send + Sync>;
+
 type Result<T, E = <SqliteCryptoStore as CryptoStore>::Error> = std::result::Result<T, E>;
 
 /// The key-store key of the record. It names no identifier, and not the
@@ -99,18 +102,26 @@ impl SessionSender {
 }
 
 /// What the store remembers while the account runs.
+#[derive(Default)]
 struct Noted {
-    /// The record, none where it could not be read.
+    /// The record, none as long as it could not be read.
     record: Option<Record>,
+    /// Whether the record is stored as it is here.
+    stored: bool,
     /// The key that the recovery key opened, while the recovery runs.
     opened: Option<Key>,
+    /// Whether a private key was stored while there was no record to note it
+    /// in: what is here then is no find of a first look.
+    missed: bool,
+    /// Whether the log has it that the record could not be read.
+    said: bool,
 }
 
 /// The account's key store with Kyubi's record beside it.
 pub struct TrustStore {
     inner: SqliteCryptoStore,
     key: StoreKey,
-    noted: Mutex<Option<Noted>>,
+    noted: Mutex<Noted>,
     /// Whose devices were told since they last changed.
     told: Lock<HashSet<OwnedUserId>>,
     looks: mpsc::UnboundedSender<Look>,
@@ -137,7 +148,7 @@ impl TrustStore {
         Self {
             inner,
             key,
-            noted: Mutex::new(None),
+            noted: Mutex::default(),
             told: Lock::default(),
             looks,
             looking: Lock::new(Some(looking)),
@@ -148,6 +159,12 @@ impl TrustStore {
     /// other.
     pub(super) fn inner(&self) -> &SqliteCryptoStore {
         &self.inner
+    }
+
+    /// Begins anew with what is stored, as after a restart.
+    #[cfg(test)]
+    pub(super) async fn forget(&self) {
+        *self.noted.lock().await = Noted::default();
     }
 
     /// What to look at, for the one who asks first.
@@ -164,133 +181,126 @@ impl TrustStore {
     /// The record as it is now, none where it could not be read.
     pub(super) async fn record(&self) -> Option<Record> {
         let mut noted = self.noted.lock().await;
-        self.noted(&mut noted).await.record.clone()
+        self.read(&mut noted).await;
+        noted.record.clone()
     }
 
-    /// Changes the record and stores it where that changed anything. One that
-    /// could not be read is left as it is.
+    /// Changes the record and stores it, if that changed anything or an
+    /// earlier write failed; says whether it is stored now. One that could not
+    /// be read is left as it is.
     pub(super) async fn change(&self, change: impl FnOnce(&mut Record) + Send) -> bool {
         let mut noted = self.noted.lock().await;
-        let noted = self.noted(&mut noted).await;
+        self.read(&mut noted).await;
+        self.change_in(&mut noted, change).await
+    }
+
+    async fn change_in(&self, noted: &mut Noted, change: impl FnOnce(&mut Record) + Send) -> bool {
         let Some(record) = &mut noted.record else {
             return false;
         };
         let before = record.clone();
         change(record);
-        if *record == before {
-            return false;
+        // Said before the write, which may be given up half-way.
+        noted.stored &= *record == before;
+        if !noted.stored {
+            noted.stored = self.write(record).await;
         }
-        if self.write(record).await {
-            return true;
-        }
-        *record = before;
-        false
+        noted.stored
     }
 
     /// Notes what the user's recovery key opened, from before the recovery
-    /// until [`Self::recovered`].
+    /// until [`Self::recovered`]. Where the private key is here already, it is
+    /// the recovered one from now on (OI-6).
     pub(super) async fn opened(&self, master: Option<Key>, backup: Option<Key>) {
-        if let Some(backup) = backup {
-            self.change(|record| record.backup = Some(backup.into()))
-                .await;
-        }
         let mut noted = self.noted.lock().await;
-        self.noted(&mut noted).await.opened = master;
+        self.read(&mut noted).await;
+        noted.opened = master;
+        self.change_in(&mut noted, |record| {
+            if let Some(backup) = backup {
+                record.backup = Some(backup.into());
+            }
+            let gives = record.held.map(|held| Held::from(held).gives);
+            record.held = note(record.held, gives, master, false, false);
+        })
+        .await;
     }
 
     /// The recovery is over, however it ended.
     pub(in crate::account) async fn recovered(&self) {
-        let mut noted = self.noted.lock().await;
-        self.noted(&mut noted).await.opened = None;
+        self.noted.lock().await.opened = None;
         self.ask(Look::Own);
         self.ask(Look::Backup);
     }
 
-    /// What is noted, read from the store the first time. Without a record
-    /// this is Kyubi's first look at the account: the private master key that
-    /// is here counts as found (D1417), and a record is written whatever
-    /// there is.
-    async fn noted<'a>(&self, noted: &'a mut Option<Noted>) -> &'a mut Noted {
-        if noted.is_none() {
-            let record = self.read_or_begin().await;
-            *noted = Some(Noted {
-                record,
-                opened: None,
-            });
+    /// Reads what is noted from the store, until that went well once. Without
+    /// a record this is Kyubi's first look at the account: the private master
+    /// key that is here counts as found (D1417), and a record is written
+    /// whatever there is. One that can't be written is kept here, and written
+    /// with the next change.
+    async fn read(&self, noted: &mut Noted) {
+        if noted.record.is_some() {
+            return;
         }
-        noted.get_or_insert(Noted {
-            record: None,
-            opened: None,
-        })
+        match self.read_or_begin(noted.missed).await {
+            Ok((record, as_stored)) => {
+                noted.stored = as_stored || self.write(&record).await;
+                noted.record = Some(record);
+            }
+            Err((step, error)) => {
+                if !std::mem::replace(&mut noted.said, true) {
+                    failed(step, &*error);
+                }
+            }
+        }
     }
 
-    async fn read_or_begin(&self) -> Option<Record> {
-        let sealed = match self.inner.get_custom_value(RECORD_KEY).await {
-            Ok(sealed) => sealed,
-            Err(error) => {
-                failed("read", &error);
-                return None;
-            }
-        };
-        let first_look = sealed.is_none();
+    /// The record, and whether it is stored as it is.
+    async fn read_or_begin(
+        &self,
+        missed: bool,
+    ) -> std::result::Result<(Record, bool), (&'static str, Failure)> {
+        let sealed = self.inner.get_custom_value(RECORD_KEY).await;
+        let sealed = sealed.map_err(|error| ("read", error.into()))?;
+        let none = sealed.is_none();
         // One that doesn't open is no word that Kyubi never looked.
-        let mut record = match sealed {
+        let before = match sealed {
             None => Record::default(),
-            Some(sealed) => match self.opened_record(&sealed) {
-                Ok(record) => record,
-                Err(error) => {
-                    failed("read", &*error);
-                    return None;
-                }
-            },
+            Some(sealed) => self
+                .opened_record(&sealed)
+                .map_err(|error| ("read", error))?,
         };
-        let gives = match self.inner.load_identity().await {
-            Ok(private) => gives(private.as_ref()).await,
-            Err(error) => {
-                failed("first_look", &error);
-                return None;
-            }
-        };
+        let private = self.inner.load_identity().await;
+        let private = private.map_err(|error| ("first_look", error.into()))?;
+        let gives = gives(private.as_ref()).await;
         // A key that is here and was not noted, since a write failed, is one
         // nobody knows the way of.
-        let before = record.clone();
-        record.held = note(record.held, gives, None, first_look, false);
-        if !first_look && record == before {
-            return Some(record);
-        }
-        self.write(&record).await.then_some(record)
+        let mut record = before.clone();
+        record.held = note(record.held, gives, None, none && !missed, false);
+        let as_stored = !none && record == before;
+        Ok((record, as_stored))
     }
 
-    fn opened_record(
-        &self,
-        sealed: &[u8],
-    ) -> std::result::Result<Record, Box<dyn std::error::Error + Send + Sync>> {
+    fn opened_record(&self, sealed: &[u8]) -> std::result::Result<Record, Failure> {
         let json = open(self.key.as_bytes(), Purpose::TrustRecord, sealed)?;
         Ok(serde_json::from_slice(&json)?)
     }
 
     async fn write(&self, record: &Record) -> bool {
-        let sealed = match serde_json::to_vec(record) {
-            Ok(json) => seal(self.key.as_bytes(), Purpose::TrustRecord, &json),
-            Err(error) => {
-                failed("write", &error);
-                return false;
-            }
+        let sealed = serde_json::to_vec(record)
+            .map_err(Failure::from)
+            .and_then(|json| Ok(seal(self.key.as_bytes(), Purpose::TrustRecord, &json)?));
+        let written = match sealed {
+            Ok(sealed) => self
+                .inner
+                .set_custom_value(RECORD_KEY, sealed)
+                .await
+                .map_err(Failure::from),
+            Err(error) => Err(error),
         };
-        let sealed = match sealed {
-            Ok(sealed) => sealed,
-            Err(error) => {
-                failed("write", &error);
-                return false;
-            }
-        };
-        match self.inner.set_custom_value(RECORD_KEY, sealed).await {
-            Ok(()) => true,
-            Err(error) => {
-                failed("write", &error);
-                false
-            }
+        if let Err(error) = &written {
+            failed("write", &**error);
         }
+        written.is_ok()
     }
 
     /// Notes how the private master key in `private`, about to be stored,
@@ -298,12 +308,20 @@ impl TrustStore {
     async fn note_private(&self, private: &PrivateCrossSigningIdentity, with_identity: bool) {
         let gives = gives(Some(private)).await;
         let mut noted = self.noted.lock().await;
-        let opened = self.noted(&mut noted).await.opened;
-        drop(noted);
-        self.change(|record| {
+        self.read(&mut noted).await;
+        noted.missed |= noted.record.is_none();
+        let opened = noted.opened;
+        self.change_in(&mut noted, |record| {
             record.held = note(record.held, gives, opened, false, with_identity);
         })
         .await;
+    }
+
+    /// Stores a record that could not be stored before the private key it
+    /// tells of was, since a key without a note would count as found at the
+    /// next start.
+    async fn catch_up(&self) {
+        self.change(|_| {}).await;
     }
 
     /// Tells the looks for what was just stored.
@@ -395,8 +413,7 @@ impl CryptoStore for TrustStore {
         let account = self.inner.load_account().await?;
         // The first look, if there was none: the private keys can be read
         // once the account is, and nothing has been stored since.
-        let mut noted = self.noted.lock().await;
-        self.noted(&mut noted).await;
+        self.read(&mut *self.noted.lock().await).await;
         Ok(account)
     }
 
@@ -405,18 +422,21 @@ impl CryptoStore for TrustStore {
     }
 
     async fn save_changes(&self, changes: Changes) -> Result<()> {
+        let private = changes.private_identity.is_some();
         if let Some(private) = &changes.private_identity {
-            let identities = &changes.identities;
-            let with_identity = identities
-                .new
-                .iter()
-                .chain(&identities.changed)
-                .any(|one| one.own().is_some());
-            self.note_private(private, with_identity).await;
+            // matrix-sdk stores an identity as a new one where it has just
+            // made it, and as a changed one in a recovery and after a key
+            // query, which say nothing of how the key came.
+            let made = changes.identities.new.iter();
+            let made = made.into_iter().any(|one| one.own().is_some());
+            self.note_private(private, made).await;
         }
         let looks = looks_of(&changes);
         let senders = senders_of(&changes.inbound_group_sessions);
         self.inner.save_changes(changes).await?;
+        if private {
+            self.catch_up().await;
+        }
         self.tell(looks);
         self.tell_sessions(senders);
         Ok(())

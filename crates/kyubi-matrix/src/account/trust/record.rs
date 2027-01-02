@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use kyubi_core::own_master::{Came, Held, Key};
 use matrix_sdk::ruma::OwnedUserId;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::signed::{bytes, key};
 
@@ -88,6 +89,9 @@ pub(super) struct Record {
     /// The public key of the backup whose private key the recovery key
     /// opened last.
     pub(super) backup: Option<StoredKey>,
+    /// What the homeserver said of a backup that the own master key signed,
+    /// signatures and all, so that it isn't asked at every start.
+    pub(super) backup_says: Option<Value>,
     /// Who the account verified, and under which master key, until the user
     /// lets that go (D870).
     pub(super) people: BTreeMap<OwnedUserId, StoredKey>,

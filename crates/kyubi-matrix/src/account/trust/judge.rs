@@ -31,8 +31,7 @@ pub(super) fn own(
     let master = Signed::read(identity.master_key());
     let keys = master
         .as_ref()
-        .map(|master| master.cross_signing_keys("master"))
-        .unwrap_or_default();
+        .map_or_default(|master| master.cross_signing_keys("master"));
     own_master(OwnFacts {
         me: me.as_str(),
         of: master.as_ref().and_then(Signed::user).unwrap_or_default(),

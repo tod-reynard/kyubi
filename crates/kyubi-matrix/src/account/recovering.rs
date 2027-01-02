@@ -236,9 +236,14 @@ async fn new_key(client: &Client) -> RecoveryOutcome {
 
 /// Recovers with the user's key. Under `OneShot` the SDK downloads the whole
 /// backup inside this call (`Backups::maybe_enable_backups`).
-async fn use_key(client: &Client, trust: Option<&TrustStore>, key: &SecretString) -> CryptoOutcome {
+pub(super) async fn use_key(
+    client: &Client,
+    trust: Option<&TrustStore>,
+    key: &SecretString,
+) -> CryptoOutcome {
+    let mut opened = false;
     if let Some(trust) = trust {
-        trust.before_recovery(client, key.expose_secret()).await;
+        opened = trust.opens(client, key.expose_secret()).await;
     }
     let recovered = client
         .encryption()
@@ -246,6 +251,9 @@ async fn use_key(client: &Client, trust: Option<&TrustStore>, key: &SecretString
         .recover(key.expose_secret())
         .await;
     if let Some(trust) = trust {
+        if !opened && recovered.is_ok() {
+            trust.opens(client, key.expose_secret()).await;
+        }
         trust.recovered().await;
     }
     recovered.map_err(CryptoError::at("recovery"))

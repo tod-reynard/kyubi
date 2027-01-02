@@ -1877,18 +1877,24 @@ SQLite store. On the way it notes how the private master key came: made
 here, opened with the recovery key, found at the first look, or sent by
 another device. That goes into the same database as one sealed value, a
 record with the account's own master key, the backup key that the
-recovery key opened, and who was verified under which key. A record that
-can't be read is left as it is, and no answer is given without one.
+recovery key opened, what the homeserver said of a backup that the
+master key signed, and who was verified under which key. A record that
+can't be read is left as it is and read again later, and no answer is
+given without one. One that can't be written stays in memory and is
+written with the next change. A private key that arrived while there was
+no record counts as sent, never as found.
 
 The actor adds what no store sees: what the user's recovery key opens,
 read from the account data of the last sync before matrix-sdk uses the
-key, and a comparison of emoji that has ended well. `watch.rs` looks 5
-seconds after something changed, checks the signatures itself with
-`aws-lc-rs`, asks the core, and compares with matrix-sdk's answer: for
-the own identity, for a person and each of their devices, for the
-backup, and for who sent a room key. What differs then and again 30
-seconds later is logged once in a run as `account.trust_differs`, with
-what it is about and the core's reason.
+key, and once more after that where it opened nothing, and a comparison
+of emoji that has ended well. `watch.rs` looks 5 seconds after something
+changed, checks the signatures itself with `aws-lc-rs`, asks the core,
+and compares with matrix-sdk's answer: for the own identity, for a
+person and each of their devices, for the backup, and for who sent a
+room key. What differs then and again 30 seconds later is logged once in
+a run as `account.trust_differs`, with what it is about and the core's
+reason. The look at the key backup comes up to a minute later still,
+since it may ask the homeserver, once for each backup.
 
 One thing holds already: the yes to the emoji. The panel gives back the
 numbers of the emoji it drew, which stay the first that the flow showed,

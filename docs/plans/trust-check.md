@@ -297,6 +297,12 @@ change the order in which the SDK's own tasks run:
 came from that order, and no proof about single decisions finds such a
 fault.
 
+*Built on 2027-01-02* as `account/trust/hostile_tests.rs`, with Hana's
+two devices, Yuki's one, and an identity and a device that the
+homeserver made for each of them. It judges by who made which key. Of
+the list above it leaves out secrets, backups and the order of the SDK's
+tasks (`TODO.md`, "Encryption under random input").
+
 **Worth doing, small: a fuzz target for vodozemac's readers** of keys
 and messages. It depends on vodozemac alone, so it fits the fuzz
 workspace. Upstream has AFL harnesses; whether anybody runs them

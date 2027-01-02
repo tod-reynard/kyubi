@@ -21,10 +21,11 @@ use kyubi_core::person::{DeviceReads, device_reads};
 use kyubi_core::trust_chain::{GiveRefusal, Sender};
 use matrix_sdk::Client;
 use matrix_sdk::encryption::backups::BackupState;
-use matrix_sdk::ruma::api::client::backup::{BackupAlgorithm, get_latest_backup_info};
+use matrix_sdk::ruma::api::client::backup::get_latest_backup_info;
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 use matrix_sdk_base::crypto::UserIdentityData;
 use matrix_sdk_base::crypto::store::CryptoStore as _;
+use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until};
 use zeroize::Zeroizing;
@@ -39,6 +40,9 @@ use crate::log_events;
 
 /// How long after a change it is looked at.
 const SOON: Duration = Duration::from_secs(5);
+/// The look at the backup, which may ask the homeserver, comes up to this
+/// much later, so that the time of it tells nothing (D23).
+const SPREAD: Duration = Duration::from_secs(60);
 /// How long after a disagreement it is looked at once more.
 const AGAIN: Duration = Duration::from_secs(30);
 
@@ -67,6 +71,13 @@ struct Own {
     record: Record,
 }
 
+/// What the last look at the own identity found.
+#[derive(Default)]
+struct Last {
+    looked: bool,
+    master: Option<Key>,
+}
+
 impl Watch {
     /// For the account of `client`, whose keys are in `store`; `None` when
     /// another looks already.
@@ -84,7 +95,7 @@ impl Watch {
     pub(crate) async fn run(mut self) {
         let mut turns = HashMap::from([(Look::Own, turn(SOON, false))]);
         let mut said = HashSet::new();
-        let mut master = None;
+        let mut last = Last::default();
         let mut backups = std::pin::pin!(self.client.encryption().backups().state_stream());
         loop {
             let next = turns.values().map(|turn: &Turn| turn.due).min();
@@ -101,7 +112,8 @@ impl Watch {
                 }
                 Some(state) = backups.next() => {
                     if matches!(state, Ok(BackupState::Enabled)) {
-                        turns.entry(Look::Backup).or_insert_with(|| turn(SOON, false));
+                        let after = SOON + some_of(SPREAD);
+                        turns.entry(Look::Backup).or_insert_with(|| turn(after, false));
                     }
                 }
                 () = due => {
@@ -110,7 +122,7 @@ impl Watch {
                         .extract_if(|_, turn| turn.due <= now)
                         .map(|(look, turn)| (look, turn.differed))
                         .collect();
-                    for look in self.turn(ready, &mut turns, &mut said, &mut master).await {
+                    for look in self.turn(ready, &mut turns, &mut said, &mut last).await {
                         turns.entry(look).or_insert_with(|| turn(SOON, false));
                     }
                 }
@@ -125,7 +137,7 @@ impl Watch {
         ready: Vec<(Look, bool)>,
         turns: &mut HashMap<Look, Turn>,
         said: &mut HashSet<(Look, Difference)>,
-        master: &mut Option<Option<Key>>,
+        last: &mut Last,
     ) -> Vec<Look> {
         let Some(mut own) = self.own().await else {
             return Vec::new();
@@ -137,8 +149,11 @@ impl Watch {
             .as_ref()
             .ok()
             .and_then(|own_| own_.key_for(own.me.as_str()));
-        if *master != Some(now) {
-            *master = Some(now);
+        if !last.looked || last.master != now {
+            *last = Last {
+                looked: true,
+                master: now,
+            };
             more = self.everybody(&own).await;
         }
         let judge = Judge::new(&own.me, own.identity.as_ref(), mine.ok(), &own.record);
@@ -350,29 +365,38 @@ impl Watch {
         let Some(gives) = opens_as(&Zeroizing::new(private.to_base64())) else {
             return vec![("backup", "no_key")];
         };
-        if own.record.backup.map(Into::into) == Some(gives) {
-            let ours = judge.backup(gives, None::<&()>);
-            return differs(true, ours, ("backup", "not_vouched"));
+        // What was said of this key before still holds if it did: the
+        // signature is checked again, and nobody is asked.
+        let said = own.record.backup_says.as_ref();
+        if judge.backup(gives, None::<&()>) || judge.backup(gives, said) {
+            return Vec::new();
         }
         let answer = self
             .client
             .send(get_latest_backup_info::v3::Request::new())
             .await;
-        let algorithm = match answer.map(|answer| answer.algorithm.deserialize()) {
-            Ok(Ok(algorithm)) => algorithm,
-            Ok(Err(error)) => {
-                failed("backup", &error);
-                return Vec::new();
-            }
+        let algorithm = match answer {
+            Ok(answer) => answer.algorithm,
             Err(error) => {
                 failed("backup", &error);
                 return Vec::new();
             }
         };
-        let BackupAlgorithm::MegolmBackupV1Curve25519AesSha2(auth_data) = algorithm else {
-            return Vec::new();
+        // Read as it came: a backup may say more than ruma knows of, and the
+        // signatures are over all of it.
+        let says = match algorithm.get_field::<Value>("auth_data") {
+            Ok(says) => says.unwrap_or_default(),
+            Err(error) => {
+                failed("backup", &error);
+                return Vec::new();
+            }
         };
-        let ours = judge.backup(gives, Some(&auth_data));
+        let ours = judge.backup(gives, Some(&says));
+        if ours {
+            self.store
+                .change(|record| record.backup_says = Some(says))
+                .await;
+        }
         differs(true, ours, ("backup", "not_vouched"))
     }
 
@@ -406,6 +430,13 @@ impl Watch {
             .inspect_err(|error| failed("identity", error))
             .ok()?
     }
+}
+
+/// A random part of `most`; all of it where the system gives no randomness.
+fn some_of(most: Duration) -> Duration {
+    let mut random = [0_u8; 1];
+    let random = getrandom::fill(&mut random).map_or(u8::MAX, |()| random[0]);
+    most * u32::from(random) / u32::from(u8::MAX)
 }
 
 fn turn(after: Duration, differed: bool) -> Turn {

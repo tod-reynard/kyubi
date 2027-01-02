@@ -5830,13 +5830,11 @@ impl Actor {
         shown: Vec<u8>,
     ) -> CryptoOutcome {
         // Read from the very comparison that is confirmed.
-        let there = match sas.state() {
-            SasState::KeysExchanged {
-                emojis: Some(there),
-                ..
-            } => Vec::from(there.indices),
-            _ => Vec::new(),
+        let SasState::KeysExchanged { emojis, .. } = sas.state() else {
+            // The other side has just ended it.
+            return Err(CryptoError::NotAllowed);
         };
+        let there = emojis.map_or_else(Vec::new, |there| Vec::from(there.indices));
         if !key_verification::same_emoji(&shown, &there) {
             tracing::warn!(name: log_events::ACCOUNT_EMOJI_CHANGED, step = "confirm");
             sas.cancel()

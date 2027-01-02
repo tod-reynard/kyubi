@@ -6307,9 +6307,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 - [ ] Encryption under random input
       ([plan](docs/plans/trust-check.md#fuzzing-and-libolm)). *Problem:*
       no fuzz target or property test of Kyubi's reaches the encryption.
-      *Proposal:* (a) a property test that plays a hostile homeserver
-      against an `OlmMachine`, with the rules of components 238 and 239
-      as its judge, so after them; (b) a fuzz target for vodozemac's
+      *Built (2027-01-02):* (a) a property test that plays a hostile
+      homeserver against an `OlmMachine` (`kyubi-matrix`,
+      `account/trust/hostile_tests.rs`): false identities and devices,
+      old and mixed answers about keys, verification messages held back,
+      repeated, reordered and under other senders. It knows who made
+      each key, and judges Kyubi's answers and matrix-sdk's by that.
+      *Owed:* in (a) secrets and key backups, comparisons that the
+      homeserver begins again under the same number, and the order in
+      which the SDK's own tasks run; (b) a fuzz target for vodozemac's
       readers of keys and messages. Not proposed: a comparison with
       libolm. Done when both run in CI.
 

@@ -61,6 +61,7 @@ use kyubi_matrix::account::rows::{
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::steer::stopper;
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
+use kyubi_matrix::account::trust::TrustStore;
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, login_password, restore, url_parts,
 };
@@ -186,6 +187,8 @@ struct Account {
     lacking: HashMap<RoomKey, Vec<LackingKeys>>,
     /// What the open rooms say of changed identities.
     notices: HashMap<RoomKey, IdentityNotice>,
+    /// Kyubi's own record of who is trusted, where the account has one.
+    trust: Option<Arc<TrustStore>>,
 }
 
 impl Account {
@@ -241,19 +244,26 @@ impl Account {
                 .expect("kyubi logs in to the harness through its own constructors");
         let mut history = None;
         let mut own_users = None;
-        if how.shares_history {
+        let mut trust = None;
+        let mut beside = None;
+        if how.shares_history || how.keeps_record {
             // As the account manager does it: sharing needs the store that
             // the client holds, and the list of the user's own accounts.
+            // Kyubi's record of who is trusted is in front of that store.
             drop(client);
             let restored = restore(&spec, session).await.expect("the session restores");
             client = restored.0;
+            trust = Some(Arc::clone(&restored.1.trust));
+            beside = Some(restored.1);
+        }
+        if how.shares_history {
             // Of the accounts in this test each kyubi holds its own alone.
             let held = vec![user.user_id.clone()];
             let every = EveryAccount::new(move || {
                 let held = held.clone();
                 async move { Some(held) }
             });
-            history = Some(restored.1.history.with_accounts(every));
+            history = beside.map(|beside| beside.history.with_accounts(every));
             let users = OwnUsers::new();
             users.record(acct, "own", &user.user_id);
             own_users = Some(users.profile("own"));
@@ -292,6 +302,7 @@ impl Account {
             tor: None,
             halt: None,
             decoder: kyubi_decoder::Decoder::in_process(),
+            trust: trust.clone(),
         };
         let (handle, events) = actor::start_with(acct, client, writer, options)
             .await
@@ -313,6 +324,7 @@ impl Account {
             ahead: Vec::new(),
             lacking: HashMap::new(),
             notices: HashMap::new(),
+            trust,
         }
     }
 
@@ -617,17 +629,28 @@ impl Account {
             .expect("the step was seen")
     }
 
-    /// Says yes to the emoji the flow showed last.
-    async fn confirm(&mut self, flow: FlowKey) {
+    /// The numbers of the emoji the flow showed last.
+    fn emoji(&self, flow: FlowKey) -> Vec<u8> {
         let shown = self.steps.iter().rev().find_map(|(f, step)| match step {
             VerificationStep::Emoji(emoji) if *f == flow => {
                 Some(emoji.iter().map(|emoji| emoji.number).collect())
             }
             _ => None,
         });
-        let shown = shown.expect("the flow shows emoji");
+        shown.expect("the flow shows emoji")
+    }
+
+    /// Says yes to the emoji the flow showed last.
+    async fn confirm(&mut self, flow: FlowKey) {
+        let shown = self.emoji(flow);
         self.flow_command(|done| Command::ConfirmSas { flow, shown, done })
             .await;
+    }
+
+    /// Whether Kyubi's own record speaks for the account's identity.
+    async fn vouches(&self, user: &User) -> bool {
+        let trust = self.trust.as_ref().expect("the account keeps a record");
+        trust.vouches_for_own(&user.user_id).await
     }
 
     async fn flow_command(&mut self, make: impl FnOnce(oneshot::Sender<CryptoOutcome>) -> Command) {
@@ -729,6 +752,8 @@ struct How {
     confirm_send: Option<&'static str>,
     /// Whether it can share a room's older messages and take them (D1100).
     shares_history: bool,
+    /// Whether Kyubi's own record of who is trusted is kept (D1414).
+    keeps_record: bool,
 }
 
 impl How {
@@ -1201,9 +1226,64 @@ async fn verify_each_other(
     flow: FlowKey,
     request: &VerificationRequest,
 ) -> SasVerification {
+    let sas = compare_with_the_peer(pair, flow, request).await;
     let Pair {
         peer,
         peer_user,
+        kyubi,
+        kyubi_user,
+        ..
+    } = pair;
+    kyubi.confirm(flow).await;
+    sas.confirm().await.expect("the peer confirms");
+    peer_until_within(peer, "the peer's SAS to finish", IN_ROOM_STEP, async || {
+        sas.is_done()
+    })
+    .await;
+    kyubi
+        .until_within("kyubi's SAS to finish", IN_ROOM_STEP, |a| {
+            a.steps
+                .iter()
+                .any(|(f, s)| *f == flow && matches!(s, VerificationStep::SasDone { .. }))
+        })
+        .await;
+    assert!(
+        kyubi.steps.iter().any(|(f, s)| *f == flow
+            && matches!(
+                s,
+                VerificationStep::SasDone {
+                    other_device_verified: true
+                }
+            )),
+        "kyubi trusts the peer's device"
+    );
+
+    // Each side's trust in the other's identity is its own user-signing
+    // signature over the other's master key, which its store holds once its
+    // homeserver serves the signature back.
+    kyubi
+        .identity_until(
+            &peer_user.user_id,
+            "kyubi to trust the peer's identity",
+            |s| s == IdentityStatus::Verified,
+        )
+        .await;
+    peer_until(peer, "the peer to trust kyubi's identity", async || {
+        peer_trusts_identity(peer, &kyubi_user.user_id).await
+    })
+    .await;
+    sas
+}
+
+/// Takes kyubi's `request` through SAS, until both sides show the emoji.
+/// Returns the peer's SAS.
+async fn compare_with_the_peer(
+    pair: &mut Pair,
+    flow: FlowKey,
+    request: &VerificationRequest,
+) -> SasVerification {
+    let Pair {
+        peer,
         kyubi,
         kyubi_user,
         ..
@@ -1265,45 +1345,6 @@ async fn verify_each_other(
         .collect();
     assert_eq!(kyubi_emoji.len(), 7, "seven emoji");
     assert_eq!(kyubi_emoji, peer_emoji, "both sides show the same emoji");
-
-    kyubi.confirm(flow).await;
-    sas.confirm().await.expect("the peer confirms");
-    peer_until_within(peer, "the peer's SAS to finish", IN_ROOM_STEP, async || {
-        sas.is_done()
-    })
-    .await;
-    kyubi
-        .until_within("kyubi's SAS to finish", IN_ROOM_STEP, |a| {
-            a.steps
-                .iter()
-                .any(|(f, s)| *f == flow && matches!(s, VerificationStep::SasDone { .. }))
-        })
-        .await;
-    assert!(
-        kyubi.steps.iter().any(|(f, s)| *f == flow
-            && matches!(
-                s,
-                VerificationStep::SasDone {
-                    other_device_verified: true
-                }
-            )),
-        "kyubi trusts the peer's device"
-    );
-
-    // Each side's trust in the other's identity is its own user-signing
-    // signature over the other's master key, which its store holds once its
-    // homeserver serves the signature back.
-    kyubi
-        .identity_until(
-            &peer_user.user_id,
-            "kyubi to trust the peer's identity",
-            |s| s == IdentityStatus::Verified,
-        )
-        .await;
-    peer_until(peer, "the peer to trust kyubi's identity", async || {
-        peer_trusts_identity(peer, &kyubi_user.user_id).await
-    })
-    .await;
     sas
 }
 
@@ -1331,6 +1372,54 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
         .expect("the device")
         .expect("kyubi's device");
     assert!(kyubi_device.is_verified(), "the peer trusts kyubi's device");
+}
+
+/// A yes is for the emoji that the user saw (KV-26, D1416): one that names
+/// others ends the verification, and nobody is verified by it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_yes_to_other_emoji_verifies_nobody() {
+    let fixture = fixture();
+    let mut pair = pair(&fixture, &fixture.homeserver).await;
+    let (flow, request) = ask_the_peer(&mut pair).await;
+    let sas = compare_with_the_peer(&mut pair, flow, &request).await;
+    let Pair {
+        peer,
+        peer_user,
+        kyubi,
+        ..
+    } = &mut pair;
+    let there = kyubi.emoji(flow);
+    let mut other = there.clone();
+    other[6] = (other[6] + 1) % 64;
+    let refused: CryptoOutcome = kyubi
+        .ask(|done| Command::ConfirmSas {
+            flow,
+            shown: other,
+            done,
+        })
+        .await;
+    assert!(
+        matches!(refused, Err(CryptoError::OtherEmoji)),
+        "{refused:?}"
+    );
+    peer_until_within(peer, "the peer to hear the end", IN_ROOM_STEP, async || {
+        sas.is_cancelled()
+    })
+    .await;
+    let after: CryptoOutcome = kyubi
+        .ask(|done| Command::ConfirmSas {
+            flow,
+            shown: there,
+            done,
+        })
+        .await;
+    assert!(after.is_err(), "it is over");
+    kyubi
+        .identity_until(&peer_user.user_id, "the peer to stay unverified", |s| {
+            s != IdentityStatus::Verified
+        })
+        .await;
 }
 
 /// Somebody the account verified resets their identity (D870 to D873): the
@@ -1871,8 +1960,13 @@ async fn a_second_device_recovers_and_reads_old_messages_from_the_backup() {
     let key = key.expect("recovery is set up, every key backed up");
     assert!(!key.expose().is_empty(), "a recovery key is given out");
 
-    let mut second =
-        Account::login(&fixture.homeserver, &user, "backup-2", BackupDownload::Once).await;
+    let recorded = How {
+        backup: BackupDownload::Once,
+        keeps_record: true,
+        ..How::default()
+    };
+    let mut second = Account::login_with(&fixture.homeserver, &user, "backup-2", recorded).await;
+    assert!(!second.vouches(&user).await, "nothing speaks for it yet");
     let recovered: CryptoOutcome = second
         .ask(|done| Command::Recover {
             key: SecretString::from(key.expose().to_owned()),
@@ -1891,6 +1985,7 @@ async fn a_second_device_recovers_and_reads_old_messages_from_the_backup() {
             |a| a.device == Some(DeviceStatus::Verified),
         )
         .await;
+    assert!(second.vouches(&user).await, "the recovery key opened it");
     let room = second.room("backup-room").await;
     second.open(room);
     second
@@ -2036,13 +2131,13 @@ async fn a_second_device_verified_by_the_first_reads_old_messages() {
         "an only device has no other to ask"
     );
 
-    let mut second = Account::login(
-        &fixture.homeserver,
-        &user,
-        "own-verify-2",
-        BackupDownload::Once,
-    )
-    .await;
+    let recorded = How {
+        backup: BackupDownload::Once,
+        keeps_record: true,
+        ..How::default()
+    };
+    let mut second =
+        Account::login_with(&fixture.homeserver, &user, "own-verify-2", recorded).await;
     second
         .until("the second device reported unverified", |a| {
             a.device == Some(DeviceStatus::Unverified)
@@ -2055,6 +2150,10 @@ async fn a_second_device_verified_by_the_first_reads_old_messages() {
     let again: FlowOutcome = second
         .ask(|done| Command::RequestOwnVerification { done })
         .await;
+    assert!(
+        !second.vouches(&user).await,
+        "nothing speaks for the identity yet"
+    );
     assert!(
         matches!(again, Err(CryptoError::AlreadyVerifying)),
         "a second request would have the SDK cancel both"
@@ -2135,6 +2234,7 @@ async fn a_second_device_verified_by_the_first_reads_old_messages() {
             |a| a.device == Some(DeviceStatus::Verified),
         )
         .await;
+    assert!(second.vouches(&user).await, "the comparison speaks for it");
     let room = second.room("own-verify-room").await;
     second.open(room);
     second

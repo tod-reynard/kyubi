@@ -178,6 +178,28 @@ enum Said {
     },
 }
 
+impl Said {
+    fn says(&self) -> Says<'_> {
+        match *self {
+            Said::SelfSigning { ref user, key } => Says::SelfSigning { user, key },
+            Said::UserSigning { ref user, key } => Says::UserSigning { user, key },
+            Said::Master { ref user, key } => Says::Master { user, key },
+            Said::Device {
+                ref user,
+                ref device,
+                signing,
+                agreement,
+            } => Says::Device {
+                user,
+                device,
+                signing,
+                agreement,
+            },
+            Said::Backup { key } => Says::Backup { key },
+        }
+    }
+}
+
 /// The signatures that held, for the core's `trust_chain`. Nothing gets in
 /// but by [`Signed::signed_by`].
 #[derive(Default)]
@@ -264,28 +286,11 @@ impl Held {
 
     /// As the core takes them.
     pub(super) fn checked(&self) -> Vec<Checked<'_>> {
-        let says = |said| match said {
-            &Said::SelfSigning { ref user, key } => Says::SelfSigning { user, key },
-            &Said::UserSigning { ref user, key } => Says::UserSigning { user, key },
-            &Said::Master { ref user, key } => Says::Master { user, key },
-            &Said::Device {
-                ref user,
-                ref device,
-                signing,
-                agreement,
-            } => Says::Device {
-                user,
-                device,
-                signing,
-                agreement,
-            },
-            &Said::Backup { key } => Says::Backup { key },
-        };
         self.0
             .iter()
             .map(|(by, said)| Checked {
                 by: *by,
-                says: says(said),
+                says: said.says(),
             })
             .collect()
     }

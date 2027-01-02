@@ -11,7 +11,7 @@
 //! and nothing is held back by one. [`TrustStore`] stands before the
 //! account's key store, `watch` compares, and the account's actor tells the
 //! two facts that no store sees: what the user's recovery key opened
-//! ([`TrustStore::before_recovery`]) and which emoji they said yes to
+//! ([`TrustStore::opens`]) and which emoji they said yes to
 //! ([`TrustStore::compared`]).
 
 mod judge;
@@ -54,9 +54,7 @@ pub(super) struct Compared {
 
 /// The `keys` of the master key of `identity`, as Kyubi reads them.
 pub(super) fn named_keys(identity: &UserIdentityData) -> Vec<NamedKey> {
-    Signed::read(identity.master_key())
-        .map(|master| master.cross_signing_keys("master"))
-        .unwrap_or_default()
+    Signed::read(identity.master_key()).map_or_default(|master| master.cross_signing_keys("master"))
 }
 
 impl TrustStore {
@@ -97,6 +95,17 @@ impl TrustStore {
         self.ask(Look::Own);
     }
 
+    /// Whether something speaks for the identity that the account's user has
+    /// now: Kyubi's own answer, whatever matrix-sdk says (OI-1).
+    pub async fn vouches_for_own(&self, me: &UserId) -> bool {
+        let Some(record) = self.record().await else {
+            return false;
+        };
+        let identity = self.inner().get_user_identity(me).await;
+        let identity = identity.inspect_err(|error| failed("identity", error));
+        matches!(identity, Ok(Some(identity)) if judge::own(me, &identity, &record, None).is_ok())
+    }
+
     /// The user goes on without the verification of `user` (D870).
     pub(super) async fn let_go(&self, user: &UserId) {
         self.change(|record| {
@@ -105,9 +114,11 @@ impl TrustStore {
         .await;
     }
 
-    /// Notes what the recovery key opens before matrix-sdk imports it
-    /// (D1417). [`Self::recovered`] ends it.
-    pub(super) async fn before_recovery(&self, client: &Client, recovery_key: &str) {
+    /// Notes what the recovery key opens (D1417), and says whether that was
+    /// the private master key. It is asked before matrix-sdk imports the key,
+    /// and where nothing was opened once more after that: the account data may
+    /// have come with a sync meanwhile. [`Self::recovered`] ends it.
+    pub(super) async fn opens(&self, client: &Client, recovery_key: &str) -> bool {
         let secrets = Secrets::open(client, recovery_key).await;
         let (master, backup) = match &secrets {
             None => (None, None),
@@ -121,13 +132,15 @@ impl TrustStore {
             ),
         };
         self.opened(master, backup).await;
+        master.is_some()
     }
 }
 
 /// The account's secret storage, as the last sync left it: nothing here asks
 /// the homeserver. matrix-sdk fetches the same account data again for the
 /// recovery itself; where that is newer than the last sync, the key it opens
-/// is not the one noted here, and counts for nothing until the next recovery.
+/// is not the one noted here, and counts as sent until the user enters the
+/// recovery key again or compares emoji.
 struct Secrets(SecretStorageKey);
 
 impl Secrets {
@@ -170,5 +183,7 @@ async fn account_data(client: &Client, event_type: GlobalAccountDataEventType) -
     content.deserialize_as_unchecked().ok()
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod model_tests;
