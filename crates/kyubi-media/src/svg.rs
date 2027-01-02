@@ -46,7 +46,7 @@ const MOST_WRITTEN: usize = 16 << 20;
 /// The most bytes that the entities of a document type may become.
 const MOST_GROWTH: usize = 64 << 20;
 /// The most elements that the selectors of a file's style sheets may look at.
-const MOST_STEPS: u64 = 40_000_000;
+const MOST_STEPS: u64 = 20_000_000;
 
 const SVG: &str = "http://www.w3.org/2000/svg";
 const XLINK: &str = "http://www.w3.org/1999/xlink";

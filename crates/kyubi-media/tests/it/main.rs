@@ -26,6 +26,12 @@ mod processing;
 mod reencode;
 #[path = "../saved.rs"]
 mod saved;
+#[path = "../svg.rs"]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the tests read pictures they made"
+)]
+mod svg;
 #[path = "../traces.rs"]
 #[expect(clippy::disallowed_methods, reason = "the tests parse files they made")]
 mod traces;

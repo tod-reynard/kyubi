@@ -486,6 +486,7 @@ fn ext(mime: Option<MimeKey>) -> &'static str {
         Some(MimeKey::Pdf) => "pdf",
         Some(MimeKey::Zip) => "zip",
         Some(MimeKey::Text) => "txt",
+        Some(MimeKey::Svg) => "svg",
         None => "bin",
     }
 }

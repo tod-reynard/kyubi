@@ -11,7 +11,7 @@ use std::sync::Arc;
 use image::RgbaImage;
 use kyubi_core::decoding::MOST_IN_HAND;
 use kyubi_decoder::film::Opening;
-use kyubi_decoder::{Decoded, Decoder, Kind, NotDecoded, Palette};
+use kyubi_decoder::{Decoded, Decoder, Drawing, Kind, NotDecoded, Palette};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::drawings::{DrawnAs, DrawnFor};
@@ -103,6 +103,17 @@ impl Pictures {
                 .map(|drawing| wanted.shown(drawing, palette))
         })
         .await
+    }
+
+    /// The SVG in `bytes`, which the user sends, drawn whole at `side` pixels
+    /// and as on paper (D1375). It waits as [`Self::picture`] does.
+    pub(super) async fn own_drawing(
+        &self,
+        side: u32,
+        bytes: Arc<Vec<u8>>,
+    ) -> Result<Drawing, NotDecoded> {
+        self.in_turn(move |decoder| decoder.drawing(side, Palette::PAPER, &bytes))
+            .await
     }
 
     /// What `work` gives, once the account and kyubi have a place for it.

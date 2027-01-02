@@ -26,7 +26,7 @@ use kyubi_core::attachment::{
 };
 use kyubi_core::key_pool::AcctId;
 use kyubi_media::{
-    Done, EncodeTarget, ImageFormat, MediaError, Outcome, OutputFormat, Prepared, Settings,
+    Done, EncodeTarget, ImageFormat, MediaError, Outcome, OutputFormat, Pixels, Prepared, Settings,
     examine, inventory, prepare, process, sniff,
 };
 
@@ -838,7 +838,10 @@ fn a_decoded_heic_picture_is_written_anew() {
     let mut heic = b"\0\0\0\x18ftypheic\0\0\0\0mif1heic".to_vec();
     heic.extend(b"\0\0\0\x1ameta\0\0\0\0\0\0\0\x0eiinf\0\0\0\0\0\0");
     heic.extend(b"\0\0\0\x0efreeStreet");
-    let red = |alpha| RgbaImage::from_pixel(3000, 1500, Rgba([200, 30, 30, alpha]));
+    let red = |alpha| Pixels {
+        image: RgbaImage::from_pixel(3000, 1500, Rgba([200, 30, 30, alpha])),
+        own_side: None,
+    };
 
     for (alpha, mime) in [(255, MimeKey::Jpeg), (128, MimeKey::Webp)] {
         for (original, size) in [(false, (2048, 1024)), (true, (3000, 1500))] {
