@@ -1481,6 +1481,35 @@ fn a_narrow_manage_view_shows_its_lines_whole(cx: &mut TestAppContext) {
     assert!(long.size.height > short.size.height, "{long:?} {short:?}");
 }
 
+/// The Manage view fills its panel, however wide that is, unless
+/// `appearance.page_width` says how wide a page gets (D1260).
+#[gpui::test]
+fn a_page_fills_its_panel_unless_a_width_is_set(cx: &mut TestAppContext) {
+    use super::super::stage_tests::Config;
+    use crate::settings::SettingsGlobal;
+
+    let (workspace, _heard, cx) = open(cx);
+    open_manage(&workspace, cx, 100);
+    cx.simulate_resize(gpui::size(gpui::px(2400.), gpui::px(900.)));
+    let mut width = |file: &str| {
+        let config = Config::new(&[]);
+        config.write("settings.jsonc", file);
+        let settings = config.load();
+        cx.update(|_, cx| cx.set_global(SettingsGlobal(settings)));
+        workspace.update_in(cx, Workspace::apply_appearance);
+        cx.run_until_parked();
+        let heading = cx.debug_bounds("manage-section-Access");
+        f32::from(heading.expect("the section is drawn").size.width)
+    };
+    let whole = width("{}");
+    assert!(whole > 1500., "{whole}");
+    // The page's own padding is in its width.
+    let set = width(r#"{ "appearance.page_width": 600 }"#);
+    assert!((560.0..600.0).contains(&set), "{set}");
+    assert!((width(r#"{ "appearance.page_width": "auto" }"#) - whole).abs() < 1.);
+    assert!((width(r#"{ "appearance.page_width": 4000 }"#) - whole).abs() < 1.);
+}
+
 /// Who can join names the rooms whose members it lets in, and those are the
 /// ones it is saved with.
 #[gpui::test]

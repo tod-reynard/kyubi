@@ -5,29 +5,35 @@
 //! and what is drawn where there is no image
 //! ([ui-and-keyboard.md, Avatars](../../../../docs/ui-and-keyboard.md#avatars)).
 //!
-//! Drawing an avatar whose image is not here asks for it: the element that
-//! draws sends an [`AvatarWant`] down a channel, and one foreground task
-//! gathers what a frame asked for and gives each account's actor its own
-//! (`Command::LoadAvatars`), never another account's (D11), and the actors
-//! spread their requests so that two showing one room do not ask together.
-//! The actor decides through the core whether each may be fetched at all, and only an
-//! image it fetched comes back. Until then, and for good where none does,
-//! the name's initials stand on a colour: the sender's for a person, the
-//! marker's for an account.
+//! Drawing an avatar whose image is not here asks for it: each frame names
+//! all that it draws and lacks, and one foreground task gives each account's
+//! actor its own (`Command::LoadAvatars`), never another account's (D11), and
+//! only where that is not what the frame before said. So the actor knows what
+//! is on the screen and loads that first (D1155), and the actors spread their
+//! requests so that two showing one room do not ask together. The actor
+//! decides through the core whether each may be fetched at all, and only an
+//! image it fetched comes back. Until then, and for good where none does, the
+//! name's initials stand on a colour: the sender's for a person, the marker's
+//! for an account.
+//!
+//! The window keeps so many images and drops the one drawn longest ago
+//! (`kyubi_core::avatar_queue::lets_go`). It asks for that again when it draws
+//! it, and the account's own store has it.
 //!
 //! An image is decoded from a PNG kyubi wrote, never from a server's bytes,
 //! and drawn resized to the device pixels it covers (D143, `picture`).
 
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
     Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     Styled as _, div, prelude::FluentBuilder as _, relative,
 };
+use kyubi_core::avatar_queue::{Tell, lets_go, tell};
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::avatars::{AvatarImage, AvatarKey, AvatarWant, Face};
+use kyubi_matrix::account::avatars::{AvatarAsk, AvatarImage, AvatarKey, AvatarWant, Face};
 use kyubi_matrix::account::rows::RoomKey;
 use tokio::sync::mpsc;
 use unicode_segmentation::UnicodeSegmentation as _;
@@ -36,7 +42,7 @@ use super::Workspace;
 use super::identity::Element;
 use crate::picture::{Cut, Picture, pictured};
 use crate::theme::shape::{self, Corner};
-use crate::theme::{Tokens, scaled};
+use crate::theme::{OUTLINE, Tokens, scaled};
 
 /// The size of an account's avatar as a badge on another (D496).
 const BADGE: f32 = 11.;
@@ -57,37 +63,42 @@ pub(super) enum Shape {
 /// An avatar an account's view wants: the account's index, and which.
 type Want = (usize, AvatarWant);
 
-/// The window's avatar images.
+/// An image, and the frame that last drew it.
+struct Kept {
+    picture: Rc<Picture>,
+    drawn: Cell<u64>,
+}
+
+/// An avatar that the frame `frame` drew without an image.
+struct Lacking {
+    frame: u64,
+    account: usize,
+    ask: AvatarAsk,
+}
+
+/// The window's avatar images. Drawing only reads the workspace, so what a
+/// frame notes is behind cells. Frames are counted by the workspace.
 pub(super) struct AvatarsUi {
     /// The images, by the account that fetched them.
-    images: HashMap<(usize, AvatarKey), Rc<Picture>>,
-    /// What was asked for and is not asked for again, whether or not it
-    /// came. Drawing only reads the workspace, so it is behind a cell.
-    asked: RefCell<HashSet<Want>>,
-    wants: mpsc::UnboundedSender<Want>,
+    images: HashMap<(usize, AvatarKey), Kept>,
+    /// What was asked for, whether or not it came, and the frame that last
+    /// drew it without an image.
+    asked: RefCell<HashMap<Want, u64>>,
+    /// What the frames drew and lacked since the actors were last told.
+    lacking: RefCell<Vec<Lacking>>,
+    /// What each account was told last.
+    told: HashMap<usize, Vec<AvatarWant>>,
+    /// Wakes the task that tells the actors.
+    wake: mpsc::UnboundedSender<()>,
 }
 
 impl AvatarsUi {
     /// No images yet, with the task that carries the asks to the actors.
     pub(super) fn new(cx: &mut Context<'_, Workspace>) -> Self {
-        let (wants, mut asked) = mpsc::unbounded_channel::<Want>();
+        let (wake, mut woken) = mpsc::unbounded_channel::<()>();
         cx.spawn(async move |this, cx| {
-            while let Some(first) = asked.recv().await {
-                let mut by_account: HashMap<usize, Vec<AvatarWant>> = HashMap::new();
-                let mut next = Some(first);
-                while let Some((account, want)) = next {
-                    by_account.entry(account).or_default().push(want);
-                    next = asked.try_recv().ok();
-                }
-                let told = this.update(cx, |this, _| {
-                    for (account, wants) in by_account {
-                        if let Some(model) = this.accounts.get(account).filter(|m| !m.removed) {
-                            // A stopped account shows initials.
-                            let _stopped = model.handle.command(Command::LoadAvatars { wants });
-                        }
-                    }
-                });
-                if told.is_err() {
+            while woken.recv().await.is_some() {
+                if this.update(cx, |this, _| this.tell_lacking()).is_err() {
                     break;
                 }
             }
@@ -96,8 +107,41 @@ impl AvatarsUi {
         Self {
             images: HashMap::new(),
             asked: RefCell::default(),
-            wants,
+            lacking: RefCell::default(),
+            told: HashMap::new(),
+            wake,
         }
+    }
+
+    /// What each account is to be told, one list for each frame, in their
+    /// order: all that the frame drew and lacked, unless that is what the
+    /// account was told last.
+    fn take_news(&mut self) -> Vec<(usize, Vec<AvatarAsk>)> {
+        let mut frames: Vec<(u64, usize, Vec<AvatarAsk>)> = Vec::new();
+        for Lacking {
+            frame,
+            account,
+            ask,
+        } in self.lacking.take()
+        {
+            let list = frames
+                .iter_mut()
+                .find(|(of, by, _)| (*of, *by) == (frame, account));
+            match list {
+                Some((_, _, asks)) => asks.push(ask),
+                None => frames.push((frame, account, vec![ask])),
+            }
+        }
+        let mut tell = Vec::new();
+        for (_, account, asks) in frames {
+            let wants: Vec<AvatarWant> = asks.iter().map(|ask| ask.want).collect();
+            let news = asks.iter().any(|ask| ask.anew);
+            if news || self.told.get(&account) != Some(&wants) {
+                self.told.insert(account, wants);
+                tell.push((account, asks));
+            }
+        }
+        tell
     }
 
     /// Takes an image `account`'s actor fetched. A PNG that does not decode
@@ -106,11 +150,44 @@ impl AvatarsUi {
         clippy::disallowed_methods,
         reason = "kyubi wrote this PNG from pixels it got from the decoding process"
     )]
-    fn loaded(&mut self, account: usize, avatar: AvatarKey, image: &AvatarImage) {
+    fn loaded(&mut self, account: usize, avatar: AvatarKey, image: &AvatarImage, frame: u64) {
         let decoded = kyubi_media::prepare(kyubi_media::ImageFormat::Png, &image.0);
         if let Ok(decoded) = decoded {
-            let picture = Picture::new(decoded.into_rgba8());
-            self.images.insert((account, avatar), Rc::new(picture));
+            let picture = Rc::new(Picture::new(decoded.into_rgba8()));
+            // No frame drew it yet, and the next one is to find it.
+            let drawn = Cell::new(frame);
+            self.images
+                .insert((account, avatar), Kept { picture, drawn });
+            self.let_go(frame);
+        }
+    }
+
+    /// Drops images while there are too many, by the core's answer. What is
+    /// dropped is asked for again when it is drawn.
+    fn let_go(&mut self, frame: u64) {
+        loop {
+            let (places, drawn): (Vec<_>, Vec<_>) = self
+                .images
+                .iter()
+                .map(|(place, kept)| (*place, kept.drawn.get()))
+                .unzip();
+            let Some(place) = lets_go(&drawn, frame).and_then(|at| places.get(at)) else {
+                return;
+            };
+            self.images.remove(place);
+            self.asked
+                .borrow_mut()
+                .retain(|(account, want), _| (*account, want.avatar) != *place);
+        }
+    }
+
+    /// Lets `wants` of `account` be asked for again when they are drawn: its
+    /// actor put them off. Nothing is drawn for that, or a window that shows
+    /// more than may wait would never come to rest.
+    pub(super) fn put_off(&self, account: usize, wants: &[AvatarWant]) {
+        let mut asked = self.asked.borrow_mut();
+        for want in wants {
+            asked.remove(&(account, *want));
         }
     }
 
@@ -119,7 +196,7 @@ impl AvatarsUi {
     /// changed, and either may be why it did not. One account's state
     /// never makes another ask (D11).
     pub(super) fn ask_again(&self, of: Option<usize>) {
-        self.asked.borrow_mut().retain(|(account, want)| {
+        self.asked.borrow_mut().retain(|(account, want), _| {
             of.is_some_and(|of| of != *account)
                 || self.images.contains_key(&(*account, want.avatar))
         });
@@ -128,24 +205,43 @@ impl AvatarsUi {
     /// Drops a removed account's images and what was asked for it.
     pub(super) fn forget_account(&mut self, account: usize) {
         self.images.retain(|(of, _), _| *of != account);
-        self.asked.borrow_mut().retain(|(of, _)| *of != account);
+        self.asked.borrow_mut().retain(|(of, _), _| *of != account);
+        self.lacking
+            .borrow_mut()
+            .retain(|lacking| lacking.account != account);
+        self.told.remove(&account);
     }
 
-    /// The image, or none, having asked for it.
-    fn image(&self, account: usize, want: AvatarWant) -> Option<Rc<Picture>> {
-        if let Some(image) = self.held(account, want.avatar) {
+    /// The image, or none, having asked for it, for the frame `frame`.
+    fn image(&self, account: usize, want: AvatarWant, frame: u64) -> Option<Rc<Picture>> {
+        if let Some(image) = self.held(account, want.avatar, frame) {
             return Some(image);
         }
-        if self.asked.borrow_mut().insert((account, want)) {
+        let last = self.asked.borrow_mut().insert((account, want), frame);
+        let anew = match tell(last, frame) {
+            Tell::Ask => true,
+            Tell::Still => false,
+            Tell::Nothing => return None,
+        };
+        let mut lacking = self.lacking.borrow_mut();
+        if lacking.is_empty() {
             // The task ends only with the workspace.
-            let _closed = self.wants.send((account, want));
+            let _closed = self.wake.send(());
         }
+        lacking.push(Lacking {
+            frame,
+            account,
+            ask: AvatarAsk { want, anew },
+        });
         None
     }
 
-    /// The image if it is here; it is not asked for.
-    fn held(&self, account: usize, avatar: AvatarKey) -> Option<Rc<Picture>> {
-        self.images.get(&(account, avatar)).map(Rc::clone)
+    /// The image if it is here, which the frame `frame` draws; it is not
+    /// asked for.
+    fn held(&self, account: usize, avatar: AvatarKey, frame: u64) -> Option<Rc<Picture>> {
+        let kept = self.images.get(&(account, avatar))?;
+        kept.drawn.set(frame);
+        Some(Rc::clone(&kept.picture))
     }
 
     /// Whether `account`'s image of `avatar` is here.
@@ -226,7 +322,9 @@ impl Tile {
 fn lettered(frame: Div, letters: String, size: f32, tile: &Tile) -> Div {
     frame
         .bg(tile.back)
-        .when_some(tile.edge, |frame, edge| frame.border_1().border_color(edge))
+        .when_some(tile.edge, |frame, edge| {
+            frame.border(OUTLINE).border_color(edge)
+        })
         .text_color(tile.ink)
         .font_weight(FontWeight::BOLD)
         .text_size(scaled((size * 0.42).max(7.5)))
@@ -265,11 +363,21 @@ impl Portrait {
 }
 
 impl Workspace {
+    /// Gives each account's actor what the last frames drew and lacked.
+    fn tell_lacking(&mut self) {
+        for (account, asks) in self.avatars.take_news() {
+            if let Some(model) = self.accounts.get(account).filter(|m| !m.removed) {
+                // A stopped account shows initials.
+                let _stopped = model.handle.command(Command::LoadAvatars { asks });
+            }
+        }
+    }
+
     /// Takes an image `account`'s actor fetched, unless the account has
     /// been removed since: its images are gone for good.
     pub(super) fn avatar_loaded(&mut self, account: usize, avatar: AvatarKey, image: &AvatarImage) {
         if self.accounts.get(account).is_some_and(|m| !m.removed) {
-            self.avatars.loaded(account, avatar, image);
+            self.avatars.loaded(account, avatar, image, self.frames);
         }
     }
 
@@ -318,21 +426,12 @@ impl Workspace {
         let image = face.avatar.and_then(|avatar| {
             let room = Some(room);
             self.avatars
-                .image(account, AvatarWant { avatar, room, asks })
+                .image(account, AvatarWant { avatar, room, asks }, self.frames)
         });
         if let Some(image) = image {
             with_picture(frame, Shape::Person, size, image)
         } else {
             lettered(frame, initials(name), size, &self.fallback_tile(face.seed))
-        }
-    }
-
-    /// Account `account` as a person among others: its avatar as
-    /// [`Self::account_face`] has it, but round.
-    pub(super) fn account_portrait(&self, account: usize) -> Portrait {
-        match self.account_image(account) {
-            Some(image) => Portrait::Image(image),
-            None => Portrait::Letters(self.account_initials(account), self.own_tile(account)),
         }
     }
 
@@ -349,7 +448,7 @@ impl Workspace {
         let frame = frame(Shape::Person, size);
         let image = face
             .avatar
-            .and_then(|avatar| self.avatars.held(account, avatar));
+            .and_then(|avatar| self.avatars.held(account, avatar, self.frames));
         if let Some(image) = image {
             with_picture(frame, Shape::Person, size, image)
         } else {
@@ -378,7 +477,7 @@ impl Workspace {
     pub(super) fn held_room_face(&self, account: usize, face: Face, name: &str, size: f32) -> Div {
         let image = face
             .avatar
-            .and_then(|avatar| self.avatars.held(account, avatar));
+            .and_then(|avatar| self.avatars.held(account, avatar, self.frames));
         self.room_tile(image, face, name, size)
     }
 
@@ -422,7 +521,7 @@ impl Workspace {
             .accounts
             .get(account)
             .and_then(|model| model.own_profile.as_ref()?.face.avatar)
-            .and_then(|avatar| self.avatars.held(account, avatar));
+            .and_then(|avatar| self.avatars.held(account, avatar, self.frames));
         self.account_tile(image, account, size)
     }
 
@@ -494,7 +593,7 @@ impl Workspace {
         let avatar = face.avatar?;
         let asks = true;
         self.avatars
-            .image(account, AvatarWant { avatar, room, asks })
+            .image(account, AvatarWant { avatar, room, asks }, self.frames)
     }
 }
 

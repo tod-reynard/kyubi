@@ -244,7 +244,7 @@ pub(super) fn workspace_in(
         crate::keymap::keep_libraries(cx);
         crate::keymap::bind_preset(cx, preset);
         // A test looks at where a scroll ends; `smooth` looks at the way.
-        cx.set_reduce_motion(true);
+        crate::os_window::pretend_less_motion(true, cx);
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
     workspace.update(cx, |ws, _| {

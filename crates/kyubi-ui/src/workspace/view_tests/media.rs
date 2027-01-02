@@ -611,7 +611,9 @@ fn the_viewer_zooms_and_moves(cx: &mut TestAppContext) {
     let middle = stage.center();
     let none = Modifiers::default();
     // A notch is a step at once, also with motion (D1040).
-    shown.cx.update(|_, cx| cx.set_reduce_motion(false));
+    shown
+        .cx
+        .update(|_, cx| crate::os_window::pretend_less_motion(false, cx));
     shown.cx.simulate_event(ScrollEvent {
         position: middle,
         delta: ScrollDelta::Lines(point(0., 1.)),
@@ -964,7 +966,7 @@ fn the_viewer_reacts_to_the_message_it_shows(cx: &mut TestAppContext) {
             key: "\u{2764}\u{fe0f}".to_owned(),
             count: 2,
             own: false,
-            others: Vec::new(),
+            people: Vec::new(),
         }];
     });
     assert!(shown.cx.debug_bounds("media-viewer-quick.2").is_none());

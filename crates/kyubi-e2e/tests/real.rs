@@ -424,6 +424,7 @@ impl Kyubi {
                 | AccountEvent::AccountMuted(_)
                 | AccountEvent::Profile(_)
                 | AccountEvent::Avatar { .. }
+                | AccountEvent::AvatarsPutOff { .. }
                 | AccountEvent::Quotes { .. }
                 | AccountEvent::Preview { .. }
                 | AccountEvent::TextPreview { .. }

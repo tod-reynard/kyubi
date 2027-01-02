@@ -22,6 +22,7 @@ use kyubi_core::see_through::{
     ANYTHING, Behind, Drawn, Effect, Ground, Opacities, Overlays, Wanted, cover, grain, overlays,
     panel_opacity, parts, readable_through, seen, window_effect,
 };
+use kyubi_core::system_looks::Seen;
 use kyubi_core::theme_lookup::{Contrast, readable};
 use kyubi_settings::groups::{AppearanceWindow, WindowEffect};
 
@@ -217,11 +218,11 @@ mod backdrop {
 pub(super) struct Making<'a> {
     /// `appearance.window`.
     pub(super) wanted: &'a AppearanceWindow,
-    /// Whether the opacity of menus is the user's own and not the theme's
-    /// (D1133).
-    pub(super) own_overlays: bool,
-    /// Whether the effect is the user's own and not the theme's (D1008).
-    pub(super) own_effect: bool,
+    /// What counts of the system's word on transparency for the effect,
+    /// which may be the user's own and not the theme's (D1008, D1220).
+    pub(super) effect: Seen,
+    /// The same for the opacity of menus (D1133).
+    pub(super) menus: Seen,
     /// Whether the user chose an accent colour themselves, which the system's
     /// never replaces.
     pub(super) own_accent: bool,
@@ -250,16 +251,16 @@ impl Tokens {
         };
         let percent = |n: u32| u8::try_from(n).unwrap_or(100);
         let mut made = Made::SOLID;
-        made.picture = making.picture.filter(|_| !plain);
+        made.picture = making.picture.filter(|_| !plain && making.effect.picture);
         made.effect = window_effect(
             Wanted {
                 effect,
-                own: making.own_effect,
+                own: making.effect.own,
                 in_high_contrast: wanted.in_high_contrast,
             },
             self.high_contrast,
             made.has_picture(),
-            making.system.transparency,
+            making.effect.transparency,
             making.system.can,
         );
         made.wanted = Opacities {
@@ -284,11 +285,11 @@ impl Tokens {
         let menus = overlays(
             Overlays {
                 opacity: wanted.overlays_opacity.get().map(percent),
-                own: making.own_overlays,
+                own: making.menus.own,
                 in_high_contrast: wanted.in_high_contrast,
             },
             self.high_contrast,
-            making.system.transparency,
+            making.menus.transparency,
         );
         let covered = |opacity: u8, behind: Behind| {
             let [background, surface] =

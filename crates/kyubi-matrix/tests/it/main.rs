@@ -217,6 +217,8 @@ mod room_list_whole;
 mod room_settings;
 #[path = "../saved_find.rs"]
 mod saved_find;
+#[path = "../sealed_changes.rs"]
+mod sealed_changes;
 #[path = "../search.rs"]
 mod search;
 #[path = "../send.rs"]

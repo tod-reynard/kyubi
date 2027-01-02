@@ -2449,7 +2449,7 @@ impl Workspace {
                     div()
                         .id(SharedString::from(format!("row-buttons-{p}-{row}")))
                         .debug_selector(|| format!("row-buttons-{p}-{row}"))
-                        .occlude()
+                        .block_mouse_except_scroll()
                         .on_hover(pointed)
                         .flex()
                         .flex_row()

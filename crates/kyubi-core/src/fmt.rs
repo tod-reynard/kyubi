@@ -489,6 +489,19 @@ debug_variants!(crate::appearance::RowMark {
     Outline
 });
 debug_variants!(crate::appearance::ZoomStep { In, Out, Reset });
+
+// Where a zoom is saved (ZW-1 to ZW-6): a percentage.
+impl fmt::Debug for crate::appearance::ZoomWrite {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::InProfile(zoom) => f.debug_tuple("InProfile").field(zoom).finish(),
+            Self::InApplication(zoom) => f.debug_tuple("InApplication").field(zoom).finish(),
+            Self::TakeAway => f.write_str("TakeAway"),
+        }
+    }
+}
+
 debug_variants!(crate::dirs::BuildKind {
     Development,
     Release
@@ -11672,6 +11685,41 @@ debug_variants!(crate::tab_keys::TabKeys {
     Messages,
     List
 });
+
+// Which avatars load (AV-1 to AV-10): interned numbers, which name nothing.
+debug_variants!(crate::avatar_queue::Tell {
+    Ask,
+    Still,
+    Nothing
+});
+
+impl fmt::Debug for crate::avatar_queue::Want {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Want")
+            .field("avatar", &self.avatar)
+            .field("room", &self.room)
+            .field("asks", &self.asks)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::avatar_queue::Ask {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ask")
+            .field("want", &self.want)
+            .field("anew", &self.anew)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::avatar_queue::Run {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Run")
+            .field("want", &self.want)
+            .field("number", &self.number)
+            .finish()
+    }
+}
 
 // The room's sidebar (RB-1 to RB-7): which list and a flag, which name
 // nothing.

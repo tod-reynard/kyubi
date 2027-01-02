@@ -47,7 +47,7 @@ use crate::emoji::faces::EmojiFaces as _;
 use crate::live_region::{self, LiveRegion};
 use crate::settings::SettingsGlobal;
 use crate::settings_editor;
-use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, scaled};
+use crate::theme::{MARK, OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, line_colour, scaled};
 use crate::workspace::UNKNOWN_LINK;
 
 /// What the card says to somebody whose key or click came too early.
@@ -765,8 +765,12 @@ impl Render for Outside {
                     .py(scaled(6.))
                     .rounded(RADIUS_CONTROL)
                     .cursor_pointer()
-                    .border_1()
-                    .border_color(if selected { t.accent } else { t.divider })
+                    .border(MARK)
+                    .border_color(if selected {
+                        t.accent
+                    } else {
+                        line_colour(t.divider)
+                    })
                     .when(selected, |d| d.bg(t.selection))
                     .hover(|d| d.bg(t.hover))
                     .flex()
@@ -817,7 +821,7 @@ impl Render for Outside {
             .font_family(SANS)
             .emoji_faces()
             .text_size(scaled(crate::theme::TEXT))
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .rounded(RADIUS_OVERLAY)
             .shadow_lg()

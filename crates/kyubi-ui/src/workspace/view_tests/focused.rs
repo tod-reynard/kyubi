@@ -601,9 +601,9 @@ fn the_keys_move_the_selection_and_page_through_the_watch(cx: &mut TestAppContex
 
     // With motion the list slides to where it goes without (D1040).
     let mut newest = |less: bool| {
-        cx.update(|_, cx| cx.set_reduce_motion(true));
+        cx.update(|_, cx| crate::os_window::pretend_less_motion(true, cx));
         cx.dispatch_action(event::SelectOldestRow);
-        cx.update(|_, cx| cx.set_reduce_motion(less));
+        cx.update(|_, cx| crate::os_window::pretend_less_motion(less, cx));
         cx.executor()
             .advance_clock(std::time::Duration::from_secs(1));
         cx.dispatch_action(event::SelectNewestRow);

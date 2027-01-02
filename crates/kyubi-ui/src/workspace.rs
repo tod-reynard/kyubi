@@ -450,6 +450,8 @@ mod unread;
 mod verification;
 #[cfg(test)]
 mod window_tests;
+#[cfg(test)]
+mod wishes_tests;
 pub use verification::{FlowSnap, ResetSnap, VerificationSnap};
 #[cfg(test)]
 mod contract_tests;
@@ -705,13 +707,20 @@ pub struct Workspace {
     /// The colour of counts without a mention (`appearance.unread_counts`,
     /// D1146).
     unread_counts: kyubi_settings::groups::UnreadCounts,
+    /// How wide pages in panels get (`appearance.page_width`, D1260).
+    page_width: crate::theme::PageWidth,
+    /// Whether a count with a mention among it says so by more than its
+    /// colour (D1220).
+    without_colour: bool,
     /// The picture behind the window, where there is one (D1004).
     behind: crate::theme::behind::BehindWindow,
     /// The fonts of a theme that the settings name (D1006).
     brought_fonts: Vec<crate::theme::fonts::Brought>,
-    /// `appearance.zoom` (D170), as of the last read: what everything is
-    /// drawn at.
+    /// `appearance.zoom` (D170), as of the last read.
     zoom: kyubi_settings::groups::Zoom,
+    /// What everything is drawn at, in percent: the zoom and the system's
+    /// text size together (D1220).
+    drawn_size: u32,
     /// What the last action said, refused or not, shown in the status line.
     status: Option<StatusLine>,
     /// Whether the mouse button that is down was pressed at the window's edge
@@ -1186,9 +1195,12 @@ impl Workspace {
             theme_faults: Vec::new(),
             focus_mark: kyubi_settings::groups::FocusMark::default(),
             unread_counts: kyubi_settings::groups::UnreadCounts::default(),
+            page_width: crate::theme::PageWidth::default(),
+            without_colour: false,
             behind: crate::theme::behind::BehindWindow::default(),
             brought_fonts: Vec::new(),
             zoom: kyubi_settings::groups::Zoom::default(),
+            drawn_size: 100,
             status,
             notice: None,
             capture_said: None,
@@ -1565,9 +1577,13 @@ impl Workspace {
         let setting = &wanted.appearance;
         self.focus_mark = setting.focus_mark;
         self.unread_counts = setting.unread_counts;
+        self.page_width = crate::theme::PageWidth(setting.page_width.get());
         crate::emoji::set_style(setting.emoji);
         crate::assets::set_icon_stroke(setting.icon_stroke);
-        let zoom = setting.zoom;
+        self.zoom = setting.zoom;
+        self.without_colour = wanted.tells_without_colour(cx);
+        wanted.tell_gpui(cx);
+        let size = wanted.drawn_size(cx);
         let fonts = wanted.draw_fonts(cx);
         let mut missing = fonts.faults;
         self.brought_fonts = fonts.brought;
@@ -1575,8 +1591,10 @@ impl Workspace {
         let look = crate::theme::Look::wanted(&wanted.appearance, window, cx);
         let reshaped = shape::set(&wanted.shape) || fonts.changed;
         let ground = wanted.colour(look, Token::Background, cx);
-        let picture = (!look.high_contrast || wanted.window.in_high_contrast)
-            .then_some((&wanted.window, ground.into()));
+        let less = os_window::now(cx).transparency;
+        let may_show = wanted.transparency(less, false).picture
+            && (!look.high_contrast || wanted.window.in_high_contrast);
+        let picture = may_show.then_some((&wanted.window, ground.into()));
         self.behind
             .ask(picture, Self::behind, Self::apply_appearance, window, cx);
         let (look, tokens, mut faults) =
@@ -1598,8 +1616,8 @@ impl Workspace {
         self.tell_theme_faults(faults);
         self.which_key
             .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));
-        if self.zoom != zoom || reshaped {
-            self.zoom = zoom;
+        if self.drawn_size != size || reshaped {
+            self.drawn_size = size;
             // The lists keep each row's height, and every height changed.
             self.lists.remeasure();
             self.threads.remeasure();
@@ -1612,7 +1630,7 @@ impl Workspace {
                 editor.remeasure();
             }
         }
-        crate::theme::apply_to_components(&self.tokens, look.mode, zoom, window, cx);
+        crate::theme::apply_to_components(&self.tokens, look.mode, size, window, cx);
         cx.notify();
     }
 
@@ -4441,7 +4459,7 @@ impl Workspace {
                 })
             })
             .collect();
-        crate::features::diagnostics::render(&accounts, panel.raw(), &self.tokens)
+        crate::features::diagnostics::render(&accounts, panel.raw(), self.page_width, &self.tokens)
     }
 
     /// The account manager: each account with its name and state.
@@ -7299,6 +7317,11 @@ impl Workspace {
         if self.accounts.get(index).is_none_or(|a| a.removed) {
             return;
         }
+        // It changes nothing that is drawn: no frame is asked for (D1155).
+        if let kyubi_matrix::account::actor::AccountEvent::AvatarsPutOff { wants } = &event {
+            self.avatars.put_off(index, wants);
+            return;
+        }
         let this = self;
         // The announcer hears what failed to send, read against the rows
         // held before the event, and a lost Tor connection (`announcer.rs`).
@@ -7625,10 +7648,10 @@ impl Workspace {
             if rooms {
                 this.inbox.rooms_changed();
                 this.privacy_rooms_changed(index, cx);
-                this.network_map_changed(cx);
+                this.network_map_changed(index, cx);
             }
             if space_children {
-                this.network_map_changed(cx);
+                this.network_map_changed(index, cx);
             }
             // Two accounts may have one name now.
             if named {
@@ -7650,7 +7673,7 @@ impl Workspace {
                 // asked about again (D110).
                 this.account_synced(index, cx);
                 this.privacy_account_changed(index, cx);
-                this.network_map_changed(cx);
+                this.network_map_changed(index, cx);
             }
             if let Some(s) = state
                 && matches!(
@@ -7664,7 +7687,7 @@ impl Workspace {
             if let Some(batch) = spaces_batch {
                 this.spaces_changed(index, &batch);
                 this.browse_found(index, &batch, cx);
-                this.network_map_changed(cx);
+                this.network_map_changed(index, cx);
             }
             if let Some((room, batch)) = timeline {
                 this.timeline_batch(index, room, &batch, cx);

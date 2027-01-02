@@ -600,6 +600,12 @@ impl Account {
                 self.focus_rows = rows.into();
                 return;
             }
+            AccountEvent::Focused(FocusEvent::Timeline { diffs, .. }) => {
+                for diff in diffs {
+                    diff.apply(&mut self.focus_rows);
+                }
+                return;
+            }
             _ => return,
         };
         if room != self.room {

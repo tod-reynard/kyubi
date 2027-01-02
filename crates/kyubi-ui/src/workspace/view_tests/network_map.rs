@@ -34,8 +34,10 @@ use super::super::network_map::actions::{
     ToggleHierarchy, ToggleHulls, ToggleInspector, ToggleLegend, TogglePeople, TogglePin,
     WindowArg,
 };
+use super::super::stage_tests::Config;
 use super::super::{PanelKind, Workspace};
 use super::workspace_of;
+use crate::settings::SettingsGlobal;
 use crate::snapshot::ModelSnap;
 use crate::views::ViewKind;
 
@@ -52,6 +54,9 @@ struct Recorded {
     watch_calls: Vec<bool>,
     sync_calls: Vec<SyncCall>,
     snapshot: Option<NetworkMapSnapshot>,
+    /// Whether the readings that are asked for wait in `held`.
+    slow: bool,
+    held: Vec<oneshot::Sender<NetworkMapSnapshot>>,
     gone: bool,
 }
 
@@ -75,7 +80,9 @@ impl AccountHandle for FakeAccount {
         match command {
             Command::CollectNetworkMap { done, .. } => {
                 rec.collects += 1;
-                if let Some(snap) = rec.snapshot.clone() {
+                if rec.slow {
+                    rec.held.push(done);
+                } else if let Some(snap) = rec.snapshot.clone() {
                     let _sent = done.send(snap);
                 }
             }
@@ -275,7 +282,7 @@ fn map_snap(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> NetworkMapSna
 #[gpui::test]
 fn open_toggle_collects_and_watches_pulses(cx: &mut TestAppContext) {
     let (ws, logs, cx) = setup_two_accounts(cx);
-    cx.update(|_, cx| cx.set_reduce_motion(false));
+    cx.update(|_, cx| crate::os_window::pretend_less_motion(false, cx));
 
     cx.dispatch_action(Open);
     cx.run_until_parked();
@@ -402,7 +409,7 @@ fn shared_room_asks_which_account_to_open_and_opens_explicit_choice(cx: &mut Tes
 #[gpui::test]
 fn keyboard_stepping_pinning_and_reduced_motion(cx: &mut TestAppContext) {
     let (ws, logs, cx) = setup_two_accounts(cx);
-    cx.update(|_, cx| cx.set_reduce_motion(true));
+    cx.update(|_, cx| crate::os_window::pretend_less_motion(true, cx));
 
     cx.dispatch_action(Open);
     cx.run_until_parked();
@@ -507,7 +514,7 @@ fn open_selected_as_respects_account_filter_and_d11(cx: &mut TestAppContext) {
 #[gpui::test]
 fn pulses_do_not_misattribute_hidden_third_party_senders(cx: &mut TestAppContext) {
     let (ws, _logs, cx) = setup_two_accounts(cx);
-    cx.update(|_, cx| cx.set_reduce_motion(false));
+    cx.update(|_, cx| crate::os_window::pretend_less_motion(false, cx));
     cx.dispatch_action(Open);
     cx.dispatch_action(TogglePeople); // hide all Person nodes
     cx.run_until_parked();
@@ -635,7 +642,7 @@ fn window_change_isolates_stale_counts_and_fallback_skips_invited(cx: &mut TestA
 #[gpui::test]
 fn profile_step_back_and_account_removal_keep_map_clean(cx: &mut TestAppContext) {
     let (ws, logs, cx) = setup_two_accounts(cx);
-    cx.update(|_, cx| cx.set_reduce_motion(false));
+    cx.update(|_, cx| crate::os_window::pretend_less_motion(false, cx));
     cx.dispatch_action(Open);
     cx.dispatch_action(SetAccountFilter { account: Some(2) });
     cx.run_until_parked();
@@ -1068,4 +1075,166 @@ fn canvas_pointer_move_drag_and_scroll_do_not_reenter_canvas_entity(cx: &mut Tes
         map_snap(&ws, cx).zoom_pct > zoom_before,
         "scroll wheel over the canvas should zoom in without re-entering NetworkMapCanvas"
     );
+}
+
+/// How often account `log` was asked for its rooms.
+fn readings(log: &Log) -> usize {
+    log.lock().unwrap_or_else(PoisonError::into_inner).collects
+}
+
+/// Answers the one reading that account `log` keeps waiting.
+fn answer_reading(log: &Log, snapshot: NetworkMapSnapshot, cx: &mut VisualTestContext) {
+    let held = {
+        let mut rec = log.lock().unwrap_or_else(PoisonError::into_inner);
+        assert_eq!(rec.held.len(), 1, "one reading at a time");
+        rec.held.remove(0)
+    };
+    assert!(held.send(snapshot).is_ok(), "the map waits for the reading");
+    cx.run_until_parked();
+}
+
+/// A setting that is written, such as whether the window may be captured,
+/// leaves the map as the user has set it in the panel. One of the map's own
+/// settings that changes is taken over, and it alone (B1630).
+#[gpui::test]
+fn a_written_setting_leaves_the_map_as_it_is(cx: &mut TestAppContext) {
+    let config = Config::new(&[]);
+    let settings = config.load();
+    cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
+    let (ws, logs, cx) = setup_two_accounts(cx);
+    cx.dispatch_action(Open);
+    cx.dispatch_action(SetPeopleCaps {
+        per_room: Some(1),
+        total: Some(1),
+    });
+    cx.dispatch_action(SetLabels {
+        labels: LabelsArg::All,
+    });
+    cx.dispatch_action(SetWindow {
+        window: WindowArg::Days30,
+    });
+    cx.run_until_parked();
+    let chosen = map_snap(&ws, cx);
+    assert_eq!(
+        (chosen.people, chosen.labels, chosen.window),
+        (1, "all", "30d")
+    );
+    let before = logs.iter().map(readings).collect::<Vec<_>>();
+
+    let write = |text: &str, cx: &mut VisualTestContext| {
+        config.write("settings.jsonc", text);
+        let settings = config.load();
+        cx.update(|_, cx| cx.set_global(SettingsGlobal(settings)));
+        ws.update(cx, Workspace::settings_written_elsewhere);
+        cx.run_until_parked();
+    };
+    write(r#"{ "privacy.screen_capture.exclude": false }"#, cx);
+    assert_eq!(map_snap(&ws, cx), chosen);
+    assert_eq!(logs.iter().map(readings).collect::<Vec<_>>(), before);
+
+    write(
+        r#"{ "network_map.max_people_total": 2, "network_map.max_people_per_room": 7 }"#,
+        cx,
+    );
+    let taken = map_snap(&ws, cx);
+    assert_eq!(
+        (taken.people, taken.labels, taken.window),
+        (2, "all", "30d")
+    );
+}
+
+/// Changes that come faster than a reading ends neither start another beside
+/// it nor throw its answer away: the map shows the answer, and the account is
+/// read once more. Another account isn't read for them, and one that doesn't
+/// answer holds nobody back (B1631).
+#[gpui::test]
+fn changes_during_a_reading_lead_to_one_more(cx: &mut TestAppContext) {
+    let (ws, logs, cx) = setup_two_accounts(cx);
+    for log in &logs {
+        log.lock().unwrap_or_else(PoisonError::into_inner).slow = true;
+    }
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+    assert_eq!((readings(&logs[0]), readings(&logs[1])), (1, 1));
+
+    for _ in 0..6 {
+        ws.update(cx, |ws, cx| ws.network_map_changed(0, cx));
+        cx.executor().advance_clock(Duration::from_millis(500));
+        cx.run_until_parked();
+    }
+    assert_eq!((readings(&logs[0]), readings(&logs[1])), (1, 1));
+
+    answer_reading(&logs[0], snap_for_acct_1(), cx);
+    assert_eq!(map_snap(&ws, cx).spaces, 2, "the answer is shown");
+    assert_eq!(readings(&logs[0]), 1, "a pause comes first");
+    cx.executor().advance_clock(Duration::from_millis(500));
+    cx.run_until_parked();
+    assert_eq!((readings(&logs[0]), readings(&logs[1])), (2, 1));
+
+    // Nothing changed since, so nothing follows.
+    answer_reading(&logs[0], snap_for_acct_1(), cx);
+    cx.executor().advance_clock(Duration::from_secs(5));
+    cx.run_until_parked();
+    assert_eq!((readings(&logs[0]), readings(&logs[1])), (2, 1));
+}
+
+/// A map that closes while an account is read starts no second reading beside
+/// the first when it opens again, and reads anew once that has ended.
+#[gpui::test]
+fn a_map_that_opens_again_waits_for_the_reading_on_its_way(cx: &mut TestAppContext) {
+    let (ws, logs, cx) = setup_two_accounts(cx);
+    let log = &logs[0];
+    log.lock().unwrap_or_else(PoisonError::into_inner).slow = true;
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+    cx.dispatch_action(Toggle);
+    cx.run_until_parked();
+    ws.update(cx, |ws, cx| ws.network_map_changed(0, cx));
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.dispatch_action(Toggle);
+    cx.run_until_parked();
+    assert_eq!(readings(log), 1);
+
+    answer_reading(log, snap_for_acct_1(), cx);
+    assert_eq!(readings(log), 2, "the map that opened reads at once");
+
+    // While another profile is shown nothing is read, whatever happens.
+    let other = readings(&logs[1]);
+    ws.update_in(cx, Workspace::step_back);
+    ws.update(cx, |ws, cx| {
+        ws.network_map_changed(1, cx);
+        ws.collect_network_map_now(cx);
+    });
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(readings(&logs[1]), other);
+    ws.update_in(cx, Workspace::come_forward);
+    cx.run_until_parked();
+    assert_eq!(readings(&logs[1]), other + 1);
+}
+
+/// A notch of the wheel zooms the map by one step while scrolling is smooth
+/// too: the parts of a glide would each be a step (B1670).
+#[gpui::test]
+fn a_notch_zooms_the_map_by_one_step(cx: &mut TestAppContext) {
+    let (ws, _logs, cx) = setup_two_accounts(cx);
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let size = cx.update(|window, _| window.viewport_size());
+    let before = map_snap(&ws, cx).zoom_pct;
+    for less in [true, false] {
+        cx.update(|_, cx| cx.set_reduce_motion(less));
+        for (lines, now) in [(3., before * 112 / 100), (-3., before)] {
+            cx.simulate_event(ScrollEvent {
+                position: point(size.width * 0.5, size.height * 0.5),
+                delta: ScrollDelta::Lines(point(0., lines)),
+                ..ScrollEvent::default()
+            });
+            super::smooth::frames(&ws, cx);
+            let zoom = map_snap(&ws, cx).zoom_pct;
+            assert!(zoom.abs_diff(now) <= 1, "{less} {lines}: {zoom} {now}");
+        }
+    }
 }

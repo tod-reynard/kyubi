@@ -12,6 +12,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use kyubi_core::appearance::{ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
+use kyubi_core::wheel::{SPEED_DEFAULT, SPEED_MAX, SPEED_MIN};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
@@ -551,8 +552,9 @@ impl JsonSchema for FontName {
 
 /// # Fonts
 /// The fonts Kyubi is drawn in, by the names your system lists them under,
-/// or by the name of a folder in a theme that brings them. What you don't
-/// set comes from the theme (D888, D1006, D1009).
+/// or by the name of a folder in a theme that brings them. `system` is the
+/// font your system uses itself. What you don't set comes from the theme
+/// (D888, D1006, D1009, D1220).
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance.fonts", order = 101)]
 pub struct AppearanceFonts {
@@ -682,6 +684,84 @@ impl Default for AppearanceShape {
             shadows: Within::default(),
             panel_shadows: Within::default(),
             raised: false,
+        }
+    }
+}
+
+/// Whether something is done where the system's settings ask for it, or
+/// whatever they say (D1220).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum FollowSystem {
+    /// As the system says.
+    #[default]
+    System,
+    /// Always.
+    On,
+    /// Never.
+    Off,
+}
+
+/// How scroll bars show (D1220).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ScrollBars {
+    /// As the system shows its own.
+    #[default]
+    System,
+    /// Only when they are needed, and then they go.
+    Overlay,
+    /// Always.
+    Always,
+}
+
+/// # Accessibility
+/// What your system's settings ask of every program, and whether Kyubi
+/// does it (D1220). High contrast is `appearance.contrast`.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "appearance.accessibility", order = 103)]
+pub struct AppearanceAccessibility {
+    /// # Less motion
+    /// Whether scrolling, the network map and everything else that moves by
+    /// itself holds still. Animated pictures then wait for a press.
+    #[setting(max_scope = "profile", keywords = ["accessibility", "animation", "reduce motion", "vestibular", "effects", "gif"])]
+    pub reduce_motion: FollowSystem,
+
+    /// # Less transparency
+    /// Whether the window and menus are solid and no picture lies behind
+    /// them. `on` counts even against an effect or an opacity of your own.
+    /// With `system`, your own still counts and a theme's doesn't.
+    #[setting(max_scope = "profile", keywords = ["accessibility", "transparency", "transparent", "reduce transparency", "solid", "opaque", "blur", "mica"])]
+    pub reduce_transparency: FollowSystem,
+
+    /// # Follow the system's text size
+    /// Whether Kyubi grows with the text size of the system's settings. It
+    /// multiplies the zoom.
+    #[setting(max_scope = "profile", keywords = ["accessibility", "text size", "font size", "scale", "larger", "zoom"])]
+    pub follow_text_scale: bool,
+
+    /// # Scroll bars
+    /// Whether scroll bars show as the system's do, only when they are
+    /// needed, or always.
+    #[setting(max_scope = "profile", keywords = ["accessibility", "scrollbar", "scroll", "overlay", "hide"])]
+    pub scrollbars: ScrollBars,
+
+    /// # Don't tell things apart by colour alone
+    /// Whether a count of unread messages with a mention among them has an
+    /// `@` in front, which its colour alone says otherwise.
+    #[setting(max_scope = "profile", keywords = ["accessibility", "colour blind", "color blind", "differentiate", "shapes", "mention", "badge"])]
+    pub differentiate_without_colour: FollowSystem,
+}
+
+impl Default for AppearanceAccessibility {
+    /// D1220: each follows the system.
+    fn default() -> Self {
+        Self {
+            reduce_motion: FollowSystem::default(),
+            reduce_transparency: FollowSystem::default(),
+            follow_text_scale: true,
+            scrollbars: ScrollBars::default(),
+            differentiate_without_colour: FollowSystem::default(),
         }
     }
 }
@@ -892,6 +972,13 @@ pub struct Appearance {
     #[setting(max_scope = "profile", keywords = ["focus", "border", "frame", "colour"])]
     pub focus_mark: FocusMark,
 
+    /// # Width of pages
+    /// How wide settings, lists and facts run in a panel, such as where you
+    /// manage a room or look at a person, from 320 to 4000. `auto` fills the
+    /// panel. Messages always do.
+    #[setting(max_scope = "profile", keywords = ["width", "wide", "narrow", "column", "margin", "panel", "manage", "info"])]
+    pub page_width: OrAuto<320, 4000>,
+
     /// # More identity colours
     /// Whether the theme's few identity colours grow to as many as it
     /// allows, so that fewer people, rooms and spaces share one. Off, the
@@ -913,7 +1000,7 @@ pub struct Appearance {
 
     /// # Smooth scrolling
     /// The mouse wheel and jumps to a message glide instead of being there
-    /// at once. Off by itself while the system asks for less motion.
+    /// at once. Off by itself while less motion is asked for.
     #[setting(max_scope = "profile", keywords = ["scroll", "wheel", "mouse", "animation", "motion", "glide", "jump"])]
     pub smooth_scrolling: bool,
 
@@ -935,6 +1022,7 @@ impl Default for Appearance {
             contrast: Contrast::default(),
             zoom: Zoom::default(),
             focus_mark: FocusMark::default(),
+            page_width: OrAuto::Auto,
             expand_palette: true,
             emoji: EmojiStyle::default(),
             icon_stroke: IconStroke::default(),
@@ -1196,6 +1284,12 @@ pub struct Mouse {
     /// 1 to 20.
     #[setting(max_scope = "profile", keywords = ["wheel", "scroll", "speed", "alt"])]
     pub fast_scroll: ScrollFactor,
+    /// # Wheel speed
+    /// How far the wheel scrolls, in percent, from 10 to 1000. At 100 it
+    /// goes as far as in a browser. The number of lines is the system's. A
+    /// touchpad has its own way.
+    #[setting(max_scope = "profile", keywords = ["wheel", "scroll", "speed", "lines", "distance"])]
+    pub wheel_speed: WheelSpeed,
     /// # Zoom with the wheel
     /// Scrolling with `ctrl` held, or `cmd` on macOS, draws everything
     /// larger or smaller.
@@ -1207,6 +1301,7 @@ impl Default for Mouse {
     fn default() -> Self {
         Self {
             fast_scroll: ScrollFactor::default(),
+            wheel_speed: WheelSpeed::default(),
             wheel_zoom: true,
         }
     }
@@ -1323,6 +1418,66 @@ impl From<ScrollFactor> for u32 {
 impl JsonSchema for ScrollFactor {
     fn schema_name() -> Cow<'static, str> {
         "ScrollFactor".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
+    }
+}
+
+/// How far the wheel scrolls, in percent: from 10 to 1000 (D1310).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct WheelSpeed(u32);
+
+impl WheelSpeed {
+    /// The least value.
+    pub const MIN: u32 = SPEED_MIN;
+    /// The greatest value.
+    pub const MAX: u32 = SPEED_MAX;
+
+    /// The speed in percent.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for WheelSpeed {
+    /// A notch of three lines goes 100 pixels then, as in a browser.
+    fn default() -> Self {
+        Self(SPEED_DEFAULT)
+    }
+}
+
+impl TryFrom<u32> for WheelSpeed {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (Self::MIN..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds {
+                min: Self::MIN,
+                max: Self::MAX,
+            })
+        }
+    }
+}
+
+impl From<WheelSpeed> for u32 {
+    fn from(value: WheelSpeed) -> Self {
+        value.0
+    }
+}
+
+impl JsonSchema for WheelSpeed {
+    fn schema_name() -> Cow<'static, str> {
+        "WheelSpeed".into()
     }
 
     fn inline_schema() -> bool {
@@ -2325,6 +2480,24 @@ pub enum LeaveUnasked {
     Tor,
 }
 
+/// Whether a link may name a homeserver of the user's own (D1320). Variants
+/// are listed from the safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum OwnServerInLinks {
+    /// Never. Where nobody else's server is in the room, the link names none
+    /// and opens only for those who are in the room already.
+    Never,
+    /// Only where the room's own address is on it, or where no other server is
+    /// in the room and you agree.
+    #[default]
+    Ask,
+    /// Like any other server.
+    Allow,
+}
+
 /// One browser of `links.browsers`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(inline)]
@@ -2346,7 +2519,8 @@ fn shown() -> bool {
 }
 
 /// # Links
-/// Which browser opens a link in a message.
+/// Which browser opens a link in a message, and what a link you copy says of
+/// you.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "links", order = 480)]
 pub struct Links {
@@ -2363,6 +2537,13 @@ pub struct Links {
     /// asks before that happens, unless you allow it here.
     #[setting(restricted, safe = "variants", tags = ["privacy"], keywords = ["browser", "link", "tor", "proxy", "address", "ask", "warning"], order = 20)]
     pub leave_unasked: LeaveUnasked,
+    /// # Your homeserver in links
+    /// A link to a message names servers that others can join the room
+    /// through, and a homeserver of yours among them can tell who you are.
+    /// Kyubi takes the servers of the room's address and of its other
+    /// members. Choose what it does with yours.
+    #[setting(safe = "variants", tags = ["privacy"], keywords = ["permalink", "copy", "via", "matrix.to", "homeserver", "server", "leak", "share"], order = 25)]
+    pub own_server: OwnServerInLinks,
     /// # Browsers
     /// The browsers offered for a link, in this order. Browsers Kyubi finds
     /// and you have not listed come after them.
