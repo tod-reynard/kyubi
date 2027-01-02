@@ -21055,7 +21055,7 @@ Rejected: leaving out branches by name, since threads name them after
 their task and the developer's own may begin with `claude/` too; and
 `[skip ci]` in each message, which every thread would have to remember.
 
-### D1177. The slow checks of master run every few hours, and name the landings they cover (accepted; the times proposed)
+### D1177. The slow checks of master run every few hours, and name the landings they cover (accepted; the times proposed; what starts them superseded by D1179)
 
 2027-01-02. This changes when the checks of D93 that follow a landing
 run, and nothing of what a landing waits for. Each landing of code
@@ -21213,6 +21213,35 @@ and no reader (B1552, [Q318](open-questions.md#for-the-user)).
 - **A room's value counts for the room**, and until it is read the
   profile's does.
 - **The dialogs with a field of their own** keep the keys they say.
+
+### D1179. Landings start the slow checks of master, one at a time (accepted; the times proposed)
+
+2027-01-02. GitHub started none of the four schedules that D1177 added:
+by 07:50 UTC not one run had come of them, due from 02:37 on, while the
+five older schedules ran that night. Switching three of them off and on
+did not help. GitHub promises no run of a schedule, so what must happen
+no longer hangs on one. This supersedes the schedules of D1177. The rest
+of it stays.
+
+- **`master-checks.yml` starts them.** It runs after each landing of
+  code, after each of the four checks, and after `kani.yml`, which runs
+  at night. `scripts/start_checks.py` decides.
+- **One at a time.** It starts the check that waits longest, so the four
+  never ask for their runners at once beside a landing's.
+- **Each at most every four hours**, and only if master changed what it
+  checks since its last good run, or after a week.
+- **A full run on master counts**, also one started by hand, since these
+  four take no options.
+- **A run on Windows goes on after a failed test**, since it covers
+  several landings and the first failure would hide the others.
+- **`just attention` names a schedule that is silent**, once two of its
+  runs and four hours have passed without one.
+- **The cost:** where no landing follows, the last one of a day waits
+  for the night.
+
+Rejected: a service outside GitHub that starts them, one more thing to
+trust and to keep alive; and each check looking by itself at each
+landing, since a run that only looked would count as a good one.
 
 ### D1230. The user's own accounts are shown by name, like anybody else (accepted; the choices listed as proposed are proposed)
 
