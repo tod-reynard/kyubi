@@ -430,7 +430,7 @@ attempt, successful or not, is recorded in
 | 236 | What a change names | `kyubi-core::event_lines` | EL-1 to EL-10 | The names in a change of the room have their colours always, never, or while the pointer or the selection is on the line; a link between a space and a room is told as added only where none is known to have stood, so one that is sent again with another `suggested` or `order` is told as recommended or moved; a server is asked about a room that is named exactly where the account is neither in it nor invited nor asking to join, and its information opens exactly where it is in it ([D1406 to D1408](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
 | 240 | The post-quantum upgrade of a session | `kyubi-core::pq_session` | PQ-1 to PQ-9 | Once two devices use an upgraded session, no message and no order of messages sends a key through another, only the user can allow it, and a key needs a permit that names the session and is checked again when it is used; a session is installed only for an answer with a right tag to the offer that waits; no offer gets two keys; the one that answered keeps the session until it is used or a newer one replaces it; of two offers at once one counts; starting over after a lost session asks first; a device with the secret of own devices insists on it ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
 | 241 | What is said of post-quantum protection | `kyubi-core::pq_claim` | PQ-10 to PQ-13 | A message is called protected exactly where this device sent it, every device that got its key got it through an upgraded session, none is dehydrated, and no backup that Kyubi knows or has to expect holds it; else the first reason is named ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
-| 244 | Upgrading a room | `kyubi-core::room_upgrade` | UP-1 to UP-12 | A room is never upgraded without the user's yes to a question that says what it means in this room as it is now, and a yes to another question is none; offered is only a version that is known and newer than the room's, finished numbers first and from the newest down, and never chosen by itself is an unfinished one; only the creators of a room, or where its version has none with unlimited power the others who may upgrade it, can be made creators of the new one; the others are to be invited exactly where they can't all get in by themselves; and the new room is in a space before the old one is taken out, so that at no point neither is ([D1266](architecture.md#decision-records)); specified 2027-01-02, not proved yet |
+| 244 | Upgrading a room | `kyubi-core::room_upgrade` | UP-1 to UP-12 | A room is never upgraded without the user's yes to a question that says what it means in this room as it is now, and a yes to another question is none; offered is only a version that is known and newer than the room's, finished numbers first and from the newest down, and never chosen by itself is an unfinished one; only the creators of a room, or where its version has none with unlimited power the others who may upgrade it, can be made creators of the new one; the others are to be invited exactly where they can't all get in by themselves; and the new room is in a space before the old one is taken out, so that at no point neither is ([D1266](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
 | 248 | The rooms a space lists | `kyubi-core::space_list` | CH-1 to CH-7 | The browser of a space lists, each once, the rooms that a page of the homeserver's answer listed, those the space names and the account is in, and until the answer is whole those that were kept of the last one and that the space still names; a room the account is in is drawn from its own store, and another from the newest answer there is; the rooms stand in the space's order, and no page moves a row that is there; what the space names and nothing is known of is counted until the answer is whole; and what is kept is what the pages listed and, until then, what was kept before ([D1440](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
 
 Components 8 to 39 are decisions that
@@ -62293,13 +62293,18 @@ asked and what, and what follows after are choices over plain data
 them: `kyubi-core::room_upgrade`.
 
 **Status.** Specified on 2027-01-02 by the verus-specifier (ledger entry
-"Upgrading a room, not verified"). The six bodies are stubs, so nothing
-is proved of them yet; every lemma on the specification is. Not audited
-yet ([D89](architecture.md#decision-records)). It decides when a request
+"Upgrading a room, not verified"), and proved the same day as frozen,
+with no assumption (ledger entry "Upgrading a room, verified"). The
+audit of the frozen spec ([D89](architecture.md#decision-records)) is
+done (ledger entry "Upgrading a room, audited"): no clause changed, and
+five readings went into D1266 and this section. The independent mutation
+pass (D84) is owed, and so is a property test by somebody who has not
+read the module; the shell's author wrote one. It decides when a request
 goes out that cannot be undone, and who gets power that nobody can take
 away, so it is on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule)
-with UP-1, UP-4 to UP-8 and UP-10.
+with UP-1, UP-4 to UP-8 and UP-10; the owner has not read its top-level
+statements.
 
 *Sketch (as frozen):*
 
@@ -62333,9 +62338,9 @@ pub fn place_step(old_listed: bool, new_listed: bool, may: bool) -> PlaceStep;
 pub fn line(own: Own, needed: i64, replaced: bool, in_new_room: bool, newer: Option<bool>) -> Line;
 ```
 
-**What the shell supplies** (planned: the account's actor in
-`kyubi-matrix` for the facts and the requests, and the page of D1266 in
-"Manage room" for the rest):
+**What the shell supplies** (`account/room_upgrade.rs` in `kyubi-matrix`
+for the facts and the requests, and `workspace/upgrade.rs` in `kyubi-ui`
+for the question):
 
 - `available` is `m.room_versions` of the homeserver's `/capabilities`,
   and `default` its default. In ruma-client-api 0.26.0 (the locked
@@ -62346,8 +62351,11 @@ pub fn line(own: Own, needed: i64, replaced: bool, in_new_room: bool, newer: Opt
   whether these give creators unlimited power
   (`explicitly_privilege_room_creators`). A homeserver that says nothing
   of its versions is taken by ruma for one that has version 1 alone.
-- As long as `/capabilities` was not read, `line` gets `None`, and
+- As long as `/capabilities` was not read, the room's version is not
+  held, or ruma has no rules for it, `line` gets `None`, and
   `upgrade_step` is not asked.
+- `in_new_room` is true only where the account is in the room that the
+  tombstone names, and that one names this room as its predecessor.
 - `own`, `power` and `needed` are as for [moderation](#115-moderation):
   `Power::Creator` only in a room whose version gives creators unlimited
   power. `needed` is the level for the state event `m.room.tombstone`.
@@ -62355,8 +62363,14 @@ pub fn line(own: Own, needed: i64, replaced: bool, in_new_room: bool, newer: Opt
   where it names no room that can be found.
 - `people` has an entry for each creator of the room, whether they are
   in it or not, and for each other member who has the level; more of
-  them do no harm. `others` counts those who have joined the room,
-  without the account.
+  them do no harm. Past 100 it has only the creators first and then the
+  others in the order of their keys, the same ones each time: where the
+  level is 0 everybody has it, and nobody picks from thousands. `others`
+  counts those who have joined the room, without the account.
+- For the second call, after the yes, the level, the join rule, whether
+  the room is encrypted, the mark and the members are read from the
+  homeserver, in one turn of the account with the request: no sync may
+  have brought yet what somebody else just changed.
 - `encrypted` is true also where it is not known.
 - After `Ask` the shell shows the question, and hands the same one in
   when the user says yes, with the same wish and with the facts as they
@@ -62467,11 +62481,11 @@ listed.
 - **A replaced room is refused before the level is looked at**: a
   homeserver raises levels in a room it replaced, and the level would be
   the wrong reason.
-- **A change of the number alone asks nothing again.** D1266 has "if
-  anything of it has changed, it asks again". In a large room people
-  come and go by the minute, and a question that is stale before it is
-  read would never be answered. Nobody and somebody are different
-  sentences, so that change asks again, in both directions.
+- **A change of the number alone asks nothing again**, as D1266 says
+  since the audit. In a large room people come and go by the minute, and
+  a question that is stale before it is read would never be answered.
+  Nobody and somebody are different sentences, so that change asks
+  again, in both directions.
 - **The question names the account.** A yes given for one account is
   none for another that is in the same room.
 - **"This account gets unlimited power" is said of every version that
@@ -62986,7 +63000,7 @@ island lands.
 | VPN exits | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of VPN exits"), by neither Verus role and by somebody who has not read `vpn_exits`' specification functions ([D77](architecture.md#decision-records)), from D1390, D1391 and the prose of VX-1 to VX-10: both ends of every range and the addresses beside them, with the ports 0, 1079, 1080 and 1081, for each list; random lists of up to eight entries over few endpoints, some twice, and few countries, one of them unknown, with up to six exits of other accounts and every kind of rule, against a model that takes entries away step by step, each asked for as many seeds as it has entries, and accounts that draw one after the other until nothing is left; `changes_itself` and `fetch_route` for every input, with every permit that `egress::route` gives, each list built through a `match` with no wildcard; `take_list` at both limits, one below and one above, with no usable entry and with one |
 | Cleaning up after a wave of spam (CU-1 to CU-13) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of cleaning up after a wave of spam"), by neither Verus role and by somebody who has not read `cleanup`'s specification functions ([D77](architecture.md#decision-records)), from D1261, D1262 and the prose of section 209: random batches over a few rooms and people, with every reason of `moderation::Refusal`, pairs listed twice and every act, with and without the choice, against a plain filter; random histories of one room made by a small model of it, in which people come, are invited, change their names, leave, are banned and come back while it knows who is in, with times dated back and forth, told by homeservers of three kinds (one that promises `replaces_state`, one that gives it without a promise, one that never does) which hide `prev_content` at random, with moderators, creators, the account itself and people whom the command does not name among them, against what the model knows: nobody is taken who was there before, and who came in is taken or unclear; `offers_to_delete` over every act, both values of its flag and every list of up to four rooms, the acts through a `match` with no wildcard; runs of 199, 200 and 201 older events, broken by one in the span, over pages of every size; and beside the callers, that each `Answer` of a batch is handed over as what it was, and what an event's `unsigned`, the room's power levels and `/versions` are handed over as |
 | Changing a room's addresses (AD-1 to AD-11) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a room's addresses"), by neither Verus role and by somebody who has not read `addresses`'s specification functions ([D77](architecture.md#decision-records)), from D1265 and the prose of section 210: random rooms and wishes over at most five addresses, with entries that repeat and wishes that contradict each other, against a reference that keeps for each address one state and turns the whole into an event; the plan carried out on a small model of a homeserver that refuses an event for a new address that leads nowhere, stopped at every place and gone on with, ends where the whole plan ends; and nothing that the model frees was not agreed to |
-| Upgrading a room (UP-1 to UP-12) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of upgrading a room"), by neither Verus role and by somebody who has not read `room_upgrade`'s specification functions ([D77](architecture.md#decision-records)), from D1266 and the prose of section 244: random lists of versions, numbers, names, nearly numbers, repeated, unknown and unfinished ones among them, against a reference that sorts with the standard library, with its parser for the numbers; random rooms of up to five people, for who can be a creator; for the question a table of every sentence of it against the fact that makes it true, every single change of a fact between the question and the yes, and no request without a question shown before; the join rules and the eight cases of a space through a `match` with no wildcard; a space on a small model of a homeserver, stopped after every request and gone on with, which has one of the two rooms at every point; and "Upgrade" beside the version exactly where some wish is not refused |
+| Upgrading a room (UP-1 to UP-12) | `kyubi-matrix`, `tests/room_upgrade_props.rs` | Built 2027-01-02, from D1266 and the prose of section 244, by the author of the shell, who is neither Verus role but had read the module, so only partly independent ([D77](architecture.md#decision-records)); one by somebody who has not is an open item of [TODO.md](../TODO.md) ("The property test of upgrading a room"): random lists of versions, numbers, names, nearly numbers, repeated, unknown and unfinished ones among them, against a reference that sorts with the standard library, with its parser for the numbers; random rooms of up to five people, for who can be a creator; for the question a table of every sentence of it against the fact that makes it true, every single change of a fact between the question and the yes, and no request without a question shown before; the join rules and the eight cases of a space through a `match` with no wildcard; a space on a small model of a homeserver, stopped after every request and gone on with, which has one of the two rooms at every point; and "Upgrade" beside the version exactly where some wish is not refused |
 | What a paste puts in | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property tests of pasted and copied formatting"), by neither Verus role ([D77](architecture.md#decision-records)), from D1331 and the prose of section 223 and not from the specification functions. Exhaustive: all 32 places with every outcome of the clipboard, each list built through a `match` with no wildcard; `line_gaps` with zero to three line ends and `usize::MAX` on each side, text or none, against a reference that puts the strings together and looks for an empty line |
 | The shape of a formatted copy | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property tests of pasted and copied formatting"), by neither Verus role ([D77](architecture.md#decision-records)), from D1330 and the prose of section 224 and not from the specification functions. Random trees of containers with parts at their leaves, and any stretch of the parts: the steps written as HTML and parsed again give the tree back. Random paths over few numbers, some twice in a path, against a stack. `copy_shape` over every list of up to three parts, plain and not. `link_shown` against a reference that paints each character of a short text, for every link and up to three masks, empty and reversed ones too |
 | What the picture of a Tor circuit says | `kyubi-ui` | Built 2027-01-01 in `tests/core/tor_circuit.rs` by the verus-prover, who had read the specification functions, so not yet the independent check of [D77](architecture.md#decision-records): that it be written or gone through by neither Verus role and by somebody who has not read them is an open item of [TODO.md](../TODO.md) ("The property test of the picture of a Tor circuit"). From D1350, D1351 and the prose of section 227: `stops` over every list of up to nine hops (29,524), built through a `match` with no wildcard, against a reader that takes the list apart from its two ends; `said` over every policy, every state, `unsettled`, and no answer or one about the same, an earlier and a later run with 0, 1 and the largest number of circuits, of age 0, 10,000, 10,001 and the largest, and `asks_now` over everything `said` can say, `watched`, `out`, and no question or one 0, 2,999, 3,000, 9,999, 10,000 and the largest number of milliseconds ago, against a table of D1350's sentences. Passes on the proved bodies; all three tests fail on the frozen stubs |

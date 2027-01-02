@@ -146,7 +146,7 @@ impl AccountHandle for Editing {
                 child, edit, done, ..
             } => {
                 let (sent, account) = match edit {
-                    SpaceEdit::Add(permit) => {
+                    SpaceEdit::Add(permit) | SpaceEdit::AddLike(permit, _) => {
                         let home = permit.parent();
                         (Sent::Add { home }, permit.account())
                     }

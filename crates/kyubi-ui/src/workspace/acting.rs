@@ -623,7 +623,7 @@ fn was_done(answer: Answer) -> bool {
 
 /// How an answer leaves its step of the background task, and why where it
 /// was not done, or not all of it.
-fn step_of(answer: Answer) -> (Item, Option<String>) {
+pub(super) fn step_of(answer: Answer) -> (Item, Option<String>) {
     let item = match answer {
         Answer::Done => Item::Done,
         Answer::Refused(_) => Item::Refused,

@@ -195,6 +195,7 @@ account.messages_deleted info|warn asked:number,done:number,failed:number
 account.own_member_changed info|warn what:string,accounts:boolean,outcome:string
 account.message_acted info|warn act:string,outcome:string
 account.room_edited info|warn edit:string,outcome:string
+account.room_upgraded info|warn step:string,outcome:string
 account.room_admin_read debug|warn outcome:string
 account.several_rooms_read debug|warn rooms:number,unread:number
 account.permalink_written debug room:number

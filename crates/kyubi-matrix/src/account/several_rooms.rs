@@ -1086,7 +1086,8 @@ impl Run {
                 | EditKind::Listed
                 | EditKind::Levels
                 | EditKind::Addresses
-                | EditKind::Servers => {}
+                | EditKind::Servers
+                | EditKind::Upgrade => {}
             }
             contents.insert(kind, held.unwrap_or_default());
         }

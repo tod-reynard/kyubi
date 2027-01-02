@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 99,
+  "protocol_version": 100,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1959,7 +1959,7 @@ expression: schema
                 "minimum": 0
               },
               "saving": {
-                "description": "How far a save is: `checking`, `asked` or `saving`.",
+                "description": "How far a save is: `checking`, `asked` or `saving`. Or how far an\nupgrade of the room is: `upgrade_looking`, `upgrade_asked` or\n`upgrade_running`.",
                 "type": [
                   "string",
                   "null"

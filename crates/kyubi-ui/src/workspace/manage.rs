@@ -67,6 +67,7 @@ use super::several::Side;
 use super::status::StatusLine;
 use super::tasks::job::{Job, Ready, next_answers};
 use super::tasks::{About, What, failed_item};
+use super::upgrade::{self, Upgrading};
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
 use crate::edit_source::topic_draft;
@@ -319,6 +320,8 @@ pub(super) enum Line {
     Encrypt,
     /// Encryption of the name, the topic and the rest of the state.
     EncryptState,
+    /// The version, with the upgrade to a newer one.
+    Version,
     Join,
     History,
     Listed,
@@ -342,9 +345,12 @@ pub(super) enum Line {
 impl Line {
     pub(super) const fn section(&self) -> Section {
         match self {
-            Self::Picture | Self::Name | Self::Topic | Self::Encrypt | Self::EncryptState => {
-                Section::Overview
-            }
+            Self::Picture
+            | Self::Name
+            | Self::Topic
+            | Self::Encrypt
+            | Self::EncryptState
+            | Self::Version => Section::Overview,
             Self::Join | Self::History | Self::Listed => Section::Access,
             Self::NewAddress | Self::Address(_) => Section::Addresses,
             Self::Level(_) => Section::Permissions,
@@ -362,6 +368,7 @@ impl Line {
             Self::Topic => EditKind::Topic,
             Self::Encrypt => EditKind::Encrypt,
             Self::EncryptState => EditKind::EncryptState,
+            Self::Version => EditKind::Upgrade,
             Self::Join => EditKind::Join,
             Self::History => EditKind::History,
             Self::Listed => EditKind::Listed,
@@ -383,6 +390,7 @@ impl Line {
             Self::Topic => "topic".to_owned(),
             Self::Encrypt => "encrypt".to_owned(),
             Self::EncryptState => "encrypt_state".to_owned(),
+            Self::Version => "version".to_owned(),
             Self::Join => "join".to_owned(),
             Self::History => "history".to_owned(),
             Self::Listed => "listed".to_owned(),
@@ -786,6 +794,8 @@ pub(super) struct PanelState {
     /// saved, and no change any more.
     saved: Vec<EditKind>,
     pub(super) saving: Option<Saving>,
+    /// The upgrade that is asked about or under way (`upgrade.rs`).
+    pub(super) upgrading: Option<Upgrading>,
     /// Why the last save did not do everything.
     pub(super) problems: Vec<String>,
     /// The panel's number, for what listens to the fields: another panel
@@ -854,14 +864,17 @@ impl PanelState {
         }
     }
 
-    /// Whether a save is asked about or under way.
-    pub(super) const fn is_saving(&self) -> bool {
-        self.saving.is_some()
+    /// Whether a save or an upgrade is asked about or under way.
+    pub(super) const fn is_busy(&self) -> bool {
+        self.saving.is_some() || self.upgrading.is_some()
     }
 
     fn drop_check(&self) {
         if let Some(saving) = &self.saving {
             saving.drop_check();
+        }
+        if let Some(upgrading) = &self.upgrading {
+            upgrading.drop_check();
         }
     }
 
@@ -930,6 +943,8 @@ impl ManageUi {
         if let Some(mut state) = self.panels.remove(&panel) {
             state.drop_check();
             state.saving.take_if(|s| s.stage != Stage::Saving);
+            // An upgrade under way goes on as its task.
+            state.upgrading = None;
             self.aside.insert(state.at, state);
         }
     }
@@ -1004,12 +1019,37 @@ impl ManageUi {
         self.panels.get(&panel)
     }
 
+    pub(super) fn panel_mut(&mut self, panel: u64) -> Option<&mut PanelState> {
+        self.panels.get_mut(&panel)
+    }
+
+    pub(super) fn panels_mut(&mut self) -> impl Iterator<Item = (u64, &mut PanelState)> {
+        self.panels.iter_mut().map(|(panel, state)| (*panel, state))
+    }
+
+    /// The number of something new that the account is asked for, which the
+    /// idle signal waits for until [`Self::end_run`].
+    pub(super) const fn begin_run(&mut self) -> u64 {
+        self.runs += 1;
+        self.hold_idle();
+        self.runs
+    }
+
+    pub(super) const fn hold_idle(&mut self) {
+        self.pending += 1;
+    }
+
+    pub(super) const fn end_run(&mut self) {
+        self.pending = self.pending.saturating_sub(1);
+    }
+
     /// Whether panel `panel` asks before a save.
     pub(super) fn asking(&self, panel: u64) -> bool {
         self.panels
             .get(&panel)
             .and_then(|s| s.saving.as_ref())
             .is_some_and(|s| s.stage == Stage::Asked)
+            || self.upgrade_asks(panel)
     }
 
     /// Whether a panel holds what the user typed for `room`.
@@ -1031,9 +1071,7 @@ impl ManageUi {
     /// Whether panel `panel` holds a question or a save under way, which a
     /// jump would drop.
     pub(super) fn busy(&self, panel: u64) -> bool {
-        self.panels
-            .get(&panel)
-            .is_some_and(|state| state.saving.is_some())
+        self.panels.get(&panel).is_some_and(PanelState::is_busy)
     }
 
     /// What the views say at their foot of changes that were not made.
@@ -1065,6 +1103,7 @@ const fn setting_name(kind: EditKind) -> &'static str {
         EditKind::Addresses => "The addresses",
         EditKind::Levels => "Permissions",
         EditKind::Servers => "The server list",
+        EditKind::Upgrade => "The version",
     }
 }
 
@@ -1439,7 +1478,7 @@ impl Workspace {
                     draft.servers = ServersEdit::default();
                     draft.rooms = false;
                 }
-                EditKind::Name | EditKind::Topic => {}
+                EditKind::Name | EditKind::Topic | EditKind::Upgrade => {}
             }
         }
         settle(draft, admin);
@@ -1627,8 +1666,8 @@ impl Workspace {
         let (panel, account, room) = self.managed()?;
         let state = self.manage.panels.get(&panel)?;
         let line = self.manage_lines(panel).get(state.selected)?.clone();
-        if state.saving.is_some() {
-            self.refuse("Refused: the changes are being saved", cx);
+        if let Some(why) = state.holds_up() {
+            self.refuse(why, cx);
             return None;
         }
         let admin = self.admin_of(account, room)?;
@@ -1788,6 +1827,13 @@ impl Workspace {
     /// `manage::Edit`: goes into the selected line's field, or turns it on
     /// or off.
     fn edit_line(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some((panel, ..)) = self.managed()
+            && let Some(state) = self.manage.panel(panel)
+            && state.lines.get(state.selected) == Some(&Line::Version)
+        {
+            self.ask_upgrade(window, cx);
+            return;
+        }
         let Some((panel, line)) = self.editable_line(cx) else {
             return;
         };
@@ -1864,6 +1910,8 @@ impl Workspace {
                 self.take_off(cx);
                 return;
             }
+            // Above: bringing the others along takes no level.
+            Line::Version => return,
         };
         window.focus(&handle, cx);
         self.data_revision += 1;
@@ -2117,7 +2165,7 @@ impl Workspace {
                     entry(admin, draft, Half::Deny, name, there);
                 }
             }
-            Line::Name | Line::Topic | Line::NewAddress | Line::NewEntry => {}
+            Line::Name | Line::Topic | Line::Version | Line::NewAddress | Line::NewEntry => {}
         });
     }
 
@@ -2261,13 +2309,8 @@ impl Workspace {
             self.refuse("Refused: go to a room's Manage view first", cx);
             return;
         };
-        if self
-            .manage
-            .panels
-            .get(&panel)
-            .is_some_and(|s| s.saving.is_some())
-        {
-            self.refuse("Refused: the changes are being saved", cx);
+        if let Some(why) = self.manage.panel(panel).and_then(PanelState::holds_up) {
+            self.refuse(why, cx);
             return;
         }
         if self
@@ -2293,6 +2336,10 @@ impl Workspace {
         let Some((panel, ..)) = self.managed() else {
             return;
         };
+        if self.manage.upgrade_asks(panel) {
+            self.confirm_upgrade(panel, window, cx);
+            return;
+        }
         if !self.manage.asking(panel) {
             self.refuse("Refused: no question is waiting", cx);
             return;
@@ -2344,7 +2391,7 @@ impl Workspace {
                 state.drop_check();
                 state.saving = None;
             }
-            None => {}
+            None => self.cancel_upgrade(panel, cx),
         }
         self.data_revision += 1;
         self.sync_focus(window, cx);
@@ -2359,8 +2406,8 @@ impl Workspace {
         let Some(state) = self.manage.panels.get_mut(&panel) else {
             return;
         };
-        if state.saving.is_some() {
-            self.refuse("Refused: the changes are being saved", cx);
+        if let Some(why) = state.holds_up() {
+            self.refuse(why, cx);
             return;
         }
         state.draft = Draft::default();
@@ -2627,7 +2674,7 @@ impl Workspace {
             .lines
             .get(state.selected)
             .filter(|line| admin.refuses(room, line.kind()).is_none())
-            .filter(|_| state.saving.is_none());
+            .filter(|_| !state.is_busy());
         let takes = |line: &Line| match line {
             Line::Entry(..) | Line::Address(_) => true,
             Line::Picture => admin.picture || state.draft.picture.is_some(),
@@ -2637,11 +2684,12 @@ impl Workspace {
             _ => false,
         };
         Offers {
-            save: state.saving.is_none() && self.manage_count(panel, cx) > 0,
+            save: !state.is_busy() && self.manage_count(panel, cx) > 0,
             revert: line.is_some_and(|line| self.line_changed(panel, line, cx)),
             take_off: line.is_some_and(takes),
-            picture: state.saving.is_none() && admin.refuses(room, EditKind::Picture).is_none(),
-            resend: admin.state_encrypted && state.saving.is_none(),
+            picture: !state.is_busy() && admin.refuses(room, EditKind::Picture).is_none(),
+            resend: admin.state_encrypted && !state.is_busy(),
+            upgrade: !state.is_busy() && upgrade::offered(admin).is_ok(),
         }
     }
 
@@ -2678,7 +2726,10 @@ impl Workspace {
                     line: line.id(at),
                     value,
                     changed: self.line_changed(panel, line, cx),
-                    locked: admin.is_some_and(|a| a.refuses(room, line.kind()).is_some()),
+                    locked: admin.is_some_and(|a| match line {
+                        Line::Version => upgrade::offered(a).is_err(),
+                        _ => a.refuses(room, line.kind()).is_some(),
+                    }),
                 }
             })
             .collect();
@@ -2698,7 +2749,8 @@ impl Workspace {
             changes: self.manage_count(panel, cx),
             saving: state
                 .and_then(|s| s.saving.as_ref())
-                .map(|s| s.stage.name()),
+                .map(|s| s.stage.name())
+                .or_else(|| Some(state?.upgrading.as_ref()?.stage_name())),
             questions: state
                 .and_then(|s| s.saving.as_ref())
                 .filter(|s| s.stage == Stage::Asked)
@@ -2737,6 +2789,7 @@ impl Workspace {
                 .to_owned(),
             Line::Encrypt => on(admin.now.encrypted || state.draft.encrypt),
             Line::EncryptState => on(admin.state_encrypted || state.draft.encrypt_state),
+            Line::Version => upgrade::version_text(&admin.version),
             Line::Listed => state
                 .draft
                 .listed
@@ -2806,7 +2859,7 @@ impl Workspace {
                     }
             }
             Line::Server(at) => state.standing.get(at).is_some_and(|s| s.out != s.was),
-            Line::NewAddress | Line::NewEntry | Line::Rooms => false,
+            Line::Version | Line::NewAddress | Line::NewEntry | Line::Rooms => false,
         }
     }
 
@@ -2831,6 +2884,9 @@ pub(super) struct Offers {
     pub(super) picture: bool,
     /// The room has an encrypted name, topic and so on to send again.
     pub(super) resend: bool,
+    /// The room can be upgraded, or the others brought along into the one
+    /// that replaced it.
+    pub(super) upgrade: bool,
 }
 
 /// The list as edited so far.
@@ -3066,7 +3122,7 @@ fn lines(admin: &RoomAdmin, draft: &Draft, shows: &Shows<'_>) -> (Vec<Line>, Unl
             lines.push(Line::EncryptState);
         }
     }
-    lines.extend([Line::Join, Line::History]);
+    lines.extend([Line::Version, Line::Join, Line::History]);
     lines.extend(admin.listed.map(|_| Line::Listed));
     let mut unlisted = Unlisted::default();
     if let Some(edited) = shows.edited {
@@ -3262,6 +3318,7 @@ fn new_panel(
         cleaning: None,
         saved: Vec::new(),
         saving: None,
+        upgrading: None,
         problems: Vec::new(),
         panel: shown_in,
         _changes: [on_name, on_topic, on_address, on_entry],

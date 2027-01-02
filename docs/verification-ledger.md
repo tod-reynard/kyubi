@@ -95642,144 +95642,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   sound comes or the file jumps; and that the process gives sound half a
   second ahead.
 
-### 2027-01-02, Post-quantum sessions, not verified
-
-- **Component and properties**: 240, `kyubi-core::pq_session`, PQ-1 to
-  PQ-9, and 241, `kyubi-core::pq_claim`, PQ-10 to PQ-13
-  ([verification.md §240](verification.md#240-the-post-quantum-upgrade-of-a-session)).
-
-- **Kind**: specification with stub bodies, frozen before any proof
-  (D71). The four bodies fail their contracts on purpose.
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: `claude-opus-5-6` (Claude Code harness, cloud
-  container), which also wrote D1420, the exchange and its formal model.
-
-- **Size**: 1,181 lines with comments, none of them proved exec code.
-
-- **Effort**: one session, written twice and repaired once more. Each
-  version was tried on a scratch copy of both modules with trial bodies,
-  by the `verus` binary in 3 to 10 s a run. The first came to 28
-  verified, 0 errors, and was audited (below). The second came to 41
-  verified, 0 errors. The trial bodies are not in the repository. What
-  failed on the way: clauses of PQ-6 and PQ-7 for pairs that no run of
-  `step` makes, so they now speak of sound or pinned pairs; and the
-  contract of `step` together with its body, which went over the default
-  `rlimit`. With the body in a private function that ensures only
-  `spec_step`, called by `step`, both pass under it.
-
-- **Exec bugs a failed proof exposed**: none, there is no code yet.
-  Specifying and auditing showed three flaws of the exchange as first
-  written. A request to start over named nothing, so a homeserver could
-  have held one back and used it later. An answerer gave its session up
-  after a while or for an older offer that came late, and then the other
-  device sent in a session that nobody could read. And an offer could be
-  answered with two keys.
-
-- **Second statements**: for every property, named in sections 240 and
-  241.
-
-- **Mutants**: 31 on the scratch copy of the last version, all refused.
-  Misreadings, in the body and the specification together: a loss unpins
-  (PQ-1); the tag is ignored, and any number matches (PQ-2); an older
-  offer is answered, a repeated one anew, and the numbers are forgotten
-  when the user goes on without (PQ-3); both offers are answered, and
-  the larger key wins (PQ-4); the answerer uses its session at once, and
-  a new try drops it (PQ-5); offers go to anybody (PQ-6); another
-  session counts while pinned, the setting is ignored, one damaged
-  message is a loss, a wrong session goes unanswered, an answer from
-  outside outlives the question, and the user's word does not last
-  (PQ-7); the waiver is ignored, and the shared secret is recorded
-  wrongly (PQ-8); a lost session sends the old way, and an old permit
-  still serves (PQ-9); an unknown backup counts as none, a received
-  message is protected, and the own backup is named first (PQ-10,
-  PQ-11). Slips, in the body alone: tries are not counted, an offer
-  waits on after a loss, a read keeps the count, the permit serves any
-  device, offers go out while the exchange is off, a room's requirement
-  is ignored, and the last device is missed. The independent pass is
-  owed (D84).
-
-- **Second check**: planned as a property test, see
-  *Property tests in the shell*. Not written. The model of two devices
-  (`docs/models/post-quantum-sessions/two_devices.py`), by the author of
-  the specification, has the same rules in Python and checks that the
-  two agree in the end.
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: audited twice by `claude-opus-5-6` as the
-  verus-auditor (D89), which did not write it. The first audit, of the
-  first version, had ten findings. The ones that mattered: the answerer
-  could drop the session of its answer while the offerer used it; a
-  received message could be called protected; a key that was in another
-  device's backup became protected once that device turned its backup
-  off; and an offer could get two keys. The specification was written
-  again. The second audit called the ten settled, two of them but for a
-  rest, and had five more: an answer made through a classical session
-  while the two start over outlived the message that ended the question;
-  a permit could be spent after the pair had changed; a device without
-  Kyubi could get "can't read" every hour; the user's word to go on
-  without did not last; and numbers that fall end the exchange in
-  silence. The first four are repaired, the last is reading 11. That
-  repair was not audited again. On the high-stakes list; the owner has
-  not read its top-level statements.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: every body, and what the two sections list under
-  *Not proved*.
-
-### 2027-01-02, Post-quantum sessions, verified
-
-- **Component and properties**: 240, `kyubi-core::pq_session`, PQ-1 to
-  PQ-9, and 241, `kyubi-core::pq_claim`, PQ-10 to PQ-13
-  ([verification.md §240](verification.md#240-the-post-quantum-upgrade-of-a-session)).
-
-- **Kind**: proof of the frozen specification. No clause changed.
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: `claude-opus-5-6`, the one that wrote the
-  specification, and not a verus-prover of its own as D71 has it: the
-  bodies with which the specification was tried passed as they were.
-
-- **Size**: 1,540 lines in the two modules, comments included. The proof
-  of the bodies is the loop invariant of `claim` and one `assert`.
-
-- **Effort**: none beyond the entry above. Runs of the `verus` binary on
-  a copy of both modules, about 4 s each: one syntax error, since `via`
-  is a word of Verus and can't name a result, then 42 verified, 0
-  errors. `just verus kyubi-core` (`--no-cheating`), about 20 min with
-  the build: 15,545 verified, 0 errors. After it clippy asked for doc
-  comments on fields and for two conditions to be joined in `decide`;
-  the two modules verified again on the copy, and CI runs the whole
-  crate before it lands.
-
-- **Exec bugs a failed proof exposed**: none.
-
-- **Second statements, mutants, second check, spec review**: as in the
-  entry above. The last repair of the specification has not been
-  audited, and the property test is not written.
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: what the two sections list under *Not proved*.
-
-- **Notes**: nothing in the app calls these functions.
-
 ### 2027-01-02, Upgrading a room, not verified
 
 - **Component and properties**:
@@ -95926,3 +95788,275 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   numbers. `lemma_up5_why_it_is_refused`, `lemma_up6_what_is_asked`,
   `lemma_up1_what_is_offered` and `lemma_each_once` give the literal
   clauses of `upgrade_step` from its first one.
+
+### 2027-01-02, Upgrading a room, verified
+
+- **Component and properties**:
+  [244. Upgrading a room](verification.md#244-upgrading-a-room), UP-1 to
+  UP-12, in `kyubi-core::room_upgrade`: the six bodies, `offers`,
+  `creators_offer`, `upgrade_step`, `invite_at_first`, `place_step` and
+  `line`, against the specification frozen in `c51855a1` (entry
+  "Upgrading a room, not verified"). All twelve proved. No clause,
+  specification function or lemma of it changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as its
+  entry says. The proof, `claude-opus-5-6`, as the verus-prover, a
+  subagent of the session that builds the shell (Claude Code harness,
+  cloud container), at a reasoning-effort setting of 8. Nothing went
+  back to the specifier and no other model took over.
+
+- **Size**: 459 exec lines, types and signatures included, and 1,709
+  proof lines (spec, lemmas, clauses, invariants and hints), ratio 3.7;
+  non-blank lines without comments and without the unit tests, counted
+  by a script. Most of the proof lines are the specifier's. New are 20
+  private functions, nearly each for one specification function, and one
+  private lemma, `lemma_put_in`: a place put in before the first one
+  that is not shown before it keeps the list in order.
+
+- **Effort**: one session. Runs of Verus in the container:
+  - The `verus` binary on the module, with stand-ins for what it
+    imports, about 4 s each. The first stopped before any proof, since
+    `u8::is_ascii_digit` has no specification. The second had 86
+    verified and 2 errors: the loops of `first` and `outsider` return
+    from inside, where what a lemma said before the loop is not known.
+    With the lemma called at the return, 88 verified, 0 errors.
+  - The same without one hint at a time, for each `assert`, `proof`
+    block and lemma call of the new code. Some ten were not needed and
+    are gone.
+  - Clippy then asked for other forms: two nested `if`s as one with a
+    `let` in its condition, which Verus refuses, so both became a
+    `match` with a guard. 88 verified, 0 errors, also with
+    `--no-cheating`.
+  - `cargo verus focus -p kyubi-core -- --verify-only-module room_upgrade`:
+    84 verified, 0 errors, 3 min 47 s with the build; the same of
+    `moderation`, 92 verified, 0 errors, 3 min 54 s.
+  - The whole crate's gate (`cargo verus verify -p kyubi-core` with
+    `--no-cheating` and `--check-toolchain`, as `just verus` runs it):
+    15,665 verified, 0 errors, 19 min 17 s, the first part of it with
+    other runs beside it.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the specifier's entry.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  specifier's entry, and the independent pass is still owed.
+
+- **Second check**: missing: the row "Upgrading a room" in
+  verification.md's *Property tests in the shell*, an item in
+  [TODO.md](../TODO.md). The prover wrote eight unit tests in values
+  after reading the specification, so they are not that check.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `let` in a condition beside another
+  (written as a `match` with a guard), and `u8::is_ascii_digit` (written
+  with `checked_sub`).
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit of the frozen spec (D89) is under way and
+  its findings are not in yet. The prover noticed no gap. On the
+  high-stakes list with UP-1, UP-4 to UP-8 and UP-10; the owner has not
+  read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies and what section 244
+  lists under *Not proved*.
+
+- **Notes**: the unit tests stood in `kyubi-core` itself at first. They
+  are in `kyubi-matrix`'s `tests/room_upgrade_props.rs` now, since the
+  core holds no tests.
+
+### 2027-01-02, Upgrading a room, audited
+
+- **Component and properties**:
+  [244. Upgrading a room](verification.md#244-upgrading-a-room), UP-1 to
+  UP-12, as frozen in `c51855a1` and proved (the two entries before).
+
+- **Kind**: core (`kyubi-core`). Nothing was verified anew: no clause,
+  specification function or body changed.
+
+- **Versions**: as in the entry before.
+
+- **Model and effort**: the audit (D89), `claude-opus-5-6`, as the
+  verus-auditor, a subagent of the session that builds the shell (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. It
+  had written neither the specification nor the proof.
+
+- **Findings**: no input gives a permit without a yes to what would be
+  asked then. What was to be settled, and how:
+  - The section did not say what is asked of the core while the room's
+    own version is not known. It says so now, and the shell does not ask
+    for an upgrade then.
+  - A change of the number of others alone asks nothing again, against
+    the letter of D1266. The record says so now, with its reason.
+  - "They need an invitation" is also said where members of certain
+    rooms can join or people can ask to. D1266 says now that only a rule
+    that lets in anybody is enough.
+  - A version that is a name has no order. What is offered then is in
+    D1266 now, as proposed.
+  - A member who marks the room as replaced can name any other, and the
+    others could be invited there. The shell takes a room for the new
+    one only if it names the old one as its predecessor.
+  - One yes could give two permits if it were handed in twice. The shell
+    sends the request once, without the client's own retries, and after
+    a lost answer it reads the old room's mark instead of sending again.
+  - Two more are readings that the section has already.
+
+- **Second check**: `kyubi-matrix`'s `tests/room_upgrade_props.rs`,
+  written 2027-01-02 by the author of the shell, who had read the
+  module, so only partly independent. It passes on the proved bodies. Of
+  27 single mistakes in the bodies, each put in by a script in a crate
+  outside the tree, it found 26. The last one, a yes that counts for
+  another account, is found since a case was added for it.
+
+- **Human help**: none.
+
+- **Left unverified**: as in the entry before. The independent mutation
+  pass of the specification (D84), a property test by somebody who has
+  not read the module, and the owner's reading are owed.
+
+### 2027-01-02, Post-quantum sessions, not verified
+
+- **Component and properties**: 240, `kyubi-core::pq_session`, PQ-1 to
+  PQ-9, and 241, `kyubi-core::pq_claim`, PQ-10 to PQ-13
+  ([verification.md §240](verification.md#240-the-post-quantum-upgrade-of-a-session)).
+
+- **Kind**: specification with stub bodies, frozen before any proof
+  (D71). The four bodies fail their contracts on purpose.
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, cloud
+  container), which also wrote D1420, the exchange and its formal model.
+
+- **Size**: 1,181 lines with comments, none of them proved exec code.
+
+- **Effort**: one session, written twice and repaired once more. Each
+  version was tried on a scratch copy of both modules with trial bodies,
+  by the `verus` binary in 3 to 10 s a run. The first came to 28
+  verified, 0 errors, and was audited (below). The second came to 41
+  verified, 0 errors. The trial bodies are not in the repository. What
+  failed on the way: clauses of PQ-6 and PQ-7 for pairs that no run of
+  `step` makes, so they now speak of sound or pinned pairs; and the
+  contract of `step` together with its body, which went over the default
+  `rlimit`. With the body in a private function that ensures only
+  `spec_step`, called by `step`, both pass under it.
+
+- **Exec bugs a failed proof exposed**: none, there is no code yet.
+  Specifying and auditing showed three flaws of the exchange as first
+  written. A request to start over named nothing, so a homeserver could
+  have held one back and used it later. An answerer gave its session up
+  after a while or for an older offer that came late, and then the other
+  device sent in a session that nobody could read. And an offer could be
+  answered with two keys.
+
+- **Second statements**: for every property, named in sections 240 and
+  241.
+
+- **Mutants**: 31 on the scratch copy of the last version, all refused.
+  Misreadings, in the body and the specification together: a loss unpins
+  (PQ-1); the tag is ignored, and any number matches (PQ-2); an older
+  offer is answered, a repeated one anew, and the numbers are forgotten
+  when the user goes on without (PQ-3); both offers are answered, and
+  the larger key wins (PQ-4); the answerer uses its session at once, and
+  a new try drops it (PQ-5); offers go to anybody (PQ-6); another
+  session counts while pinned, the setting is ignored, one damaged
+  message is a loss, a wrong session goes unanswered, an answer from
+  outside outlives the question, and the user's word does not last
+  (PQ-7); the waiver is ignored, and the shared secret is recorded
+  wrongly (PQ-8); a lost session sends the old way, and an old permit
+  still serves (PQ-9); an unknown backup counts as none, a received
+  message is protected, and the own backup is named first (PQ-10,
+  PQ-11). Slips, in the body alone: tries are not counted, an offer
+  waits on after a loss, a read keeps the count, the permit serves any
+  device, offers go out while the exchange is off, a room's requirement
+  is ignored, and the last device is missed. The independent pass is
+  owed (D84).
+
+- **Second check**: planned as a property test, see
+  *Property tests in the shell*. Not written. The model of two devices
+  (`docs/models/post-quantum-sessions/two_devices.py`), by the author of
+  the specification, has the same rules in Python and checks that the
+  two agree in the end.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited twice by `claude-opus-5-6` as the
+  verus-auditor (D89), which did not write it. The first audit, of the
+  first version, had ten findings. The ones that mattered: the answerer
+  could drop the session of its answer while the offerer used it; a
+  received message could be called protected; a key that was in another
+  device's backup became protected once that device turned its backup
+  off; and an offer could get two keys. The specification was written
+  again. The second audit called the ten settled, two of them but for a
+  rest, and had five more: an answer made through a classical session
+  while the two start over outlived the message that ended the question;
+  a permit could be spent after the pair had changed; a device without
+  Kyubi could get "can't read" every hour; the user's word to go on
+  without did not last; and numbers that fall end the exchange in
+  silence. The first four are repaired, the last is reading 11. That
+  repair was not audited again. On the high-stakes list; the owner has
+  not read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: every body, and what the two sections list under
+  *Not proved*.
+
+### 2027-01-02, Post-quantum sessions, verified
+
+- **Component and properties**: 240, `kyubi-core::pq_session`, PQ-1 to
+  PQ-9, and 241, `kyubi-core::pq_claim`, PQ-10 to PQ-13
+  ([verification.md §240](verification.md#240-the-post-quantum-upgrade-of-a-session)).
+
+- **Kind**: proof of the frozen specification. No clause changed.
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, the one that wrote the
+  specification, and not a verus-prover of its own as D71 has it: the
+  bodies with which the specification was tried passed as they were.
+
+- **Size**: 1,540 lines in the two modules, comments included. The proof
+  of the bodies is the loop invariant of `claim` and one `assert`.
+
+- **Effort**: none beyond the entry above. Runs of the `verus` binary on
+  a copy of both modules, about 4 s each: one syntax error, since `via`
+  is a word of Verus and can't name a result, then 42 verified, 0
+  errors. `just verus kyubi-core` (`--no-cheating`), about 20 min with
+  the build: 15,545 verified, 0 errors. After it clippy asked for doc
+  comments on fields and for two conditions to be joined in `decide`;
+  the two modules verified again on the copy, and CI runs the whole
+  crate before it lands.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements, mutants, second check, spec review**: as in the
+  entry above. The last repair of the specification has not been
+  audited, and the property test is not written.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the two sections list under *Not proved*.
+
+- **Notes**: nothing in the app calls these functions.

@@ -29,6 +29,7 @@ use super::avatars::Face;
 use super::encrypted_state::{ENCRYPTED, StateMarks, known_on, room_name};
 use super::faces;
 use super::members::{self, Power, Role};
+use super::room_upgrade::{self, Linked};
 use super::rows::{Keys, RoomKey};
 use super::spaces::JoinRule;
 use super::topic::{self, Topic};
@@ -110,6 +111,8 @@ pub struct RoomDetails {
     pub version: Option<String>,
     /// How it has its name, topic and picture, if its state is encrypted.
     pub sealed: Option<StateMarks>,
+    /// The room that replaced it, and the one it replaced (D1266).
+    pub linked: Linked,
 }
 
 impl std::fmt::Debug for RoomDetails {
@@ -275,6 +278,7 @@ async fn read(keys: &Keys, room: &Room, topic: &mut topic::Held) -> RoomDetails 
         own,
         version: room.version().map(|version| version.to_string()),
         sealed: keys.sealed_state().marks(room.room_id()),
+        linked: room_upgrade::linked(keys, room).await,
     }
 }
 

@@ -151,8 +151,8 @@ impl Workspace {
             return self.refuse("Refused: the account is not connected", cx);
         };
         // The dialog may have been open for long.
-        if self.manage.panel(panel).is_some_and(PanelState::is_saving) {
-            return self.refuse("Refused: the changes are being saved", cx);
+        if let Some(why) = self.manage.panel(panel).and_then(PanelState::holds_up) {
+            return self.refuse(why, cx);
         }
         let Some(asked) = self.manage.cleans_picture(panel, at) else {
             return;

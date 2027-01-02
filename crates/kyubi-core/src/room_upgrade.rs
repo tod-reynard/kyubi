@@ -8,15 +8,16 @@
 //! versions there are to choose from, [`creators_offer`] who can have unlimited
 //! power in the new room, and [`upgrade_step`] gives the permission for the
 //! request only after the user agreed to what it means. Around it,
-//! [`line`] says what "Manage room" shows, [`invite_at_first`] whether the
+//! [`line()`] says what "Manage room" shows, [`invite_at_first`] whether the
 //! others are to be invited, and [`place_step`] how the new room takes the old
 //! one's place in a space. Rooms and people are the shell's interned keys,
 //! never Matrix identifiers.
 use crate::membership::JoinRule;
 #[cfg(verus_only)]
 use crate::moderation::spec_reaches;
-use crate::moderation::{Own, Power};
+use crate::moderation::{Own, Power, reaches};
 use vstd::prelude::*;
+use vstd::slice::slice_to_vec;
 
 verus! {
 
@@ -858,8 +859,52 @@ pub fn offers(now: &[u8], default: &[u8], available: &[Version]) -> (offers: Off
         offers.chosen matches Some(at) ==> at < available@.len() && available@[at as int].stable
             && offers.places@.contains(at),
 {
-    let _ = (now, default, available);
-    Offers { places: Vec::new(), chosen: None }
+    let ghost all = spec_versions(available@);
+    let mut places: Vec<usize> = Vec::new();
+    let mut next: usize = 0;
+    while next < available.len()
+        invariant
+            next <= available@.len(),
+            all == spec_versions(available@),
+            forall|i: int| 0 <= i < places@.len() ==> #[trigger] places@[i] < available@.len(),
+            spec_in_order(all, spec_places(places@)),
+            forall|at: int| #[trigger]
+                spec_places(places@).contains(at) <==> spec_offered(now@, all, at) && at < next,
+        decreases available@.len() - next,
+    {
+        if offered(now, available, next) {
+            let at = place_for(available, places.as_slice(), next);
+            proof {
+                lemma_put_in(now@, all, spec_places(places@), next as int, at as int);
+                assert(spec_places(places@.insert(at as int, next)) =~= spec_places(places@).insert(
+                    at as int,
+                    next as int,
+                ));
+            }
+            places.insert(at, next);
+        }
+        next += 1;
+    }
+    let chosen = chosen(default, now, available, places.as_slice());
+    proof {
+        let shown = spec_places(places@);
+        assert forall|i: int| 0 <= i < places@.len() implies spec_offered(
+            now@,
+            all,
+            #[trigger] places@[i] as int,
+        ) by {
+            assert(shown.contains(shown[i]));
+        }
+        assert forall|i: int, j: int|
+            0 <= i < j < places@.len()
+                && available@[#[trigger] places@[j] as int].stable implies available@[#[trigger] places@[i] as int].stable by {
+            assert(spec_before(all, shown[i], shown[j]));
+        }
+        if let Some(at) = chosen {
+            assert(shown.contains(at as int));
+        }
+    }
+    Offers { places, chosen }
 }
 
 /// Says who can be a creator of the new room beside the account. `unlimited` is
@@ -883,8 +928,10 @@ pub fn creators_offer(facts: &Facts<'_>, unlimited: bool) -> (offer: CreatorsOff
                 0 <= k < facts.people@.len() && (#[trigger] facts.people@[k]).user == user && (
                 facts.people@[k].power is Creator || !facts.unlimited && facts.people@[k].joined),
 {
-    let _ = (facts, unlimited);
-    CreatorsOffer { people: Vec::new(), on: false }
+    proof {
+        lemma_creators(facts@, unlimited, facts@.people.len());
+    }
+    CreatorsOffer { people: creators(facts, unlimited), on: unlimited && facts.unlimited }
 }
 
 /// Decides what the wish to upgrade a room leads to. `facts` are read just
@@ -965,8 +1012,40 @@ pub fn upgrade_step(
             })
         },
 {
-    let _ = (room, facts, wish, agreed);
-    UpgradeStep::Refuse(Refusal::NotInRoom)
+    let ghost given = UpgradeFacts { facts: facts@, wish: wish@, agreed: spec_agreed(agreed) };
+    if !facts.own.joined {
+        return UpgradeStep::Refuse(Refusal::NotInRoom);
+    }
+    if facts.replaced {
+        return UpgradeStep::Refuse(Refusal::Replaced);
+    }
+    if !reaches(facts.own.power, facts.needed) {
+        return UpgradeStep::Refuse(Refusal::Level(facts.needed));
+    }
+    let Some(at) = wanted(facts, wish.version.as_slice()) else {
+        return UpgradeStep::Refuse(Refusal::Version);
+    };
+    let version = &facts.available[at];
+    let offered = creators(facts, version.creators);
+    if let Some(user) = outsider(offered.as_slice(), wish.creators.as_slice()) {
+        return UpgradeStep::Refuse(Refusal::Creator(user));
+    }
+    proof {
+        lemma_each_once(wish@.creators);
+    }
+    let question = question(room, facts, version, wish.creators.as_slice());
+    if answered(&question, agreed) {
+        UpgradeStep::Do(
+            UpgradePermit {
+                room,
+                version: question.version,
+                creators: question.creators,
+                _issued: Ghost(given),
+            },
+        )
+    } else {
+        UpgradeStep::Ask(question)
+    }
 }
 
 /// Says whether the others are to be invited to the new room, before the user
@@ -984,8 +1063,7 @@ pub fn invite_at_first(join: JoinRule, others: u64) -> (invite: bool)
         others != 0 && (join is Knock || join is Restricted || join is KnockRestricted
             || join is Invite || join is Private || join is Other) ==> invite,
 {
-    let _ = (join, others);
-    false
+    shut(join, others)
 }
 
 /// Says the next request that puts the new room into the old one's place in one
@@ -1005,8 +1083,15 @@ pub fn place_step(old_listed: bool, new_listed: bool, may: bool) -> (step: Place
         step is Put <==> old_listed && !new_listed && may,
         step is Refuse <==> old_listed && !may,
 {
-    let _ = (old_listed, new_listed, may);
-    PlaceStep::Done
+    if !old_listed {
+        PlaceStep::Done
+    } else if !may {
+        PlaceStep::Refuse
+    } else if new_listed {
+        PlaceStep::TakeOut
+    } else {
+        PlaceStep::Put
+    }
 }
 
 /// Says what "Manage room" has beside the room's version. `needed` is the level
@@ -1034,8 +1119,492 @@ pub fn line(own: Own, needed: i64, replaced: bool, in_new_room: bool, newer: Opt
         line == Line::Nothing(Why::NotInNewRoom) <==> own.joined && replaced && !in_new_room,
         line matches Line::Nothing(Why::Level(level)) ==> level == needed,
 {
-    let _ = (own, needed, replaced, in_new_room, newer);
-    Line::Nothing(Why::NotInRoom)
+    if !own.joined {
+        Line::Nothing(Why::NotInRoom)
+    } else if replaced {
+        if in_new_room {
+            Line::BringAlong
+        } else {
+            Line::Nothing(Why::NotInNewRoom)
+        }
+    } else if !reaches(own.power, needed) {
+        Line::Nothing(Why::Level(needed))
+    } else {
+        match newer {
+            None => Line::Nothing(Why::NotRead),
+            Some(false) => Line::Nothing(Why::Newest),
+            Some(true) => Line::Upgrade,
+        }
+    }
+}
+
+/// Whether two names are the same, byte by byte.
+fn same_text(one: &[u8], other: &[u8]) -> (same: bool)
+    ensures
+        same == (one@ == other@),
+{
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut next: usize = 0;
+    while next < one.len()
+        invariant
+            next <= one@.len() == other@.len(),
+            forall|k: int| 0 <= k < next ==> (#[trigger] one@[k]) == other@[k],
+        decreases one@.len() - next,
+    {
+        if one[next] != other[next] {
+            return false;
+        }
+        next += 1;
+    }
+    assert(one@ =~= other@);
+    true
+}
+
+/// Whether two lists of people are the same, place by place.
+fn same_people(one: &[u64], other: &[u64]) -> (same: bool)
+    ensures
+        same == (one@ == other@),
+{
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut next: usize = 0;
+    while next < one.len()
+        invariant
+            next <= one@.len() == other@.len(),
+            forall|k: int| 0 <= k < next ==> (#[trigger] one@[k]) == other@[k],
+        decreases one@.len() - next,
+    {
+        if one[next] != other[next] {
+            return false;
+        }
+        next += 1;
+    }
+    assert(one@ =~= other@);
+    true
+}
+
+/// Whether somebody is in a list of people.
+fn holds(list: &[u64], user: u64) -> (holds: bool)
+    ensures
+        holds == list@.contains(user),
+{
+    let mut next: usize = 0;
+    while next < list.len()
+        invariant
+            next <= list@.len(),
+            forall|k: int| 0 <= k < next ==> (#[trigger] list@[k]) != user,
+        decreases list@.len() - next,
+    {
+        if list[next] == user {
+            return true;
+        }
+        next += 1;
+    }
+    false
+}
+
+/// A list of people with one more, whom it has once.
+fn with(list: Vec<u64>, user: u64) -> (more: Vec<u64>)
+    ensures
+        more@ == spec_with(list@, user),
+{
+    let mut more = list;
+    if !holds(more.as_slice(), user) {
+        more.push(user);
+    }
+    more
+}
+
+/// People, each once, where they were first.
+fn each_once(people: &[u64]) -> (once: Vec<u64>)
+    ensures
+        once@ == spec_each_once(people@),
+{
+    let mut once: Vec<u64> = Vec::new();
+    let mut next: usize = 0;
+    while next < people.len()
+        invariant
+            next <= people@.len(),
+            once@ == spec_each_once(people@.take(next as int)),
+        decreases people@.len() - next,
+    {
+        proof {
+            assert(people@.take(next + 1).drop_last() =~= people@.take(next as int));
+        }
+        once = with(once, people[next]);
+        next += 1;
+    }
+    assert(people@.take(next as int) =~= people@);
+    once
+}
+
+/// UP-1. The number that a version is.
+fn number(text: &[u8]) -> (number: Option<u64>)
+    ensures
+        match number {
+            Some(value) => spec_number(text@) == Some(value as nat),
+            None => spec_number(text@) is None,
+        },
+{
+    if text.is_empty() || text.len() > 18 || text[0] == b'0' {
+        return None;
+    }
+    let mut value: u64 = 0;
+    let mut next: usize = 0;
+    while next < text.len()
+        invariant
+            next <= text@.len() <= 18,
+            forall|i: int| 0 <= i < next ==> 0x30 <= #[trigger] text@[i] <= 0x39,
+            value == spec_value(text@.take(next as int)),
+        decreases text@.len() - next,
+    {
+        let digit = match text[next].checked_sub(b'0') {
+            Some(digit) if digit <= 9 => digit,
+            _ => return None,
+        };
+        proof {
+            let more = text@.take(next + 1);
+            assert(more.drop_last() =~= text@.take(next as int));
+            lemma_value(more);
+            lemma_ten_grows((next + 1) as nat, 18);
+            assert(spec_ten(18) == 1_000_000_000_000_000_000) by (compute_only);
+        }
+        value = value * 10 + u64::from(digit);
+        next += 1;
+    }
+    assert(text@.take(next as int) =~= text@);
+    Some(value)
+}
+
+/// UP-1. Whether a version is newer than the room's.
+fn is_newer(now: &[u8], version: &Version) -> (newer: bool)
+    ensures
+        newer == spec_newer(now@, version@),
+{
+    match (number(now), number(version.text.as_slice())) {
+        (Some(old), Some(new)) => new > old,
+        _ => version.stable && !same_text(version.text.as_slice(), now),
+    }
+}
+
+/// The first place at which a version is in the list.
+fn first(available: &[Version], text: &[u8]) -> (first: Option<usize>)
+    ensures
+        spec_place_or_none(first) == spec_first(spec_versions(available@), text@),
+        first matches Some(at) ==> at < available@.len(),
+{
+    proof {
+        lemma_first(spec_versions(available@), text@);
+    }
+    let mut next: usize = 0;
+    while next < available.len()
+        invariant
+            next <= available@.len(),
+            forall|k: int|
+                0 <= k < next ==> (#[trigger] spec_versions(available@)[k]).text != text@,
+        decreases available@.len() - next,
+    {
+        assert(spec_versions(available@)[next as int] == available@[next as int]@);
+        if same_text(available[next].text.as_slice(), text) {
+            proof {
+                lemma_first(spec_versions(available@), text@);
+            }
+            return Some(next);
+        }
+        next += 1;
+    }
+    None
+}
+
+/// UP-1. Whether the version at a place is offered.
+fn offered(now: &[u8], available: &[Version], at: usize) -> (offered: bool)
+    requires
+        at < available@.len(),
+    ensures
+        offered == spec_offered(now@, spec_versions(available@), at as int),
+{
+    let version = &available[at];
+    version.known && is_newer(now, version) && first(available, version.text.as_slice()) == Some(at)
+}
+
+/// UP-2. Which part of the list a version is in.
+fn part(version: &Version) -> (part: u8)
+    ensures
+        part == spec_part(version@),
+{
+    if version.stable {
+        match number(version.text.as_slice()) {
+            Some(_) => 0,
+            None => 1,
+        }
+    } else {
+        2
+    }
+}
+
+/// UP-2. Whether the version at one place is shown before the one at another.
+fn is_before(available: &[Version], one: usize, other: usize) -> (before: bool)
+    requires
+        one < available@.len(),
+        other < available@.len(),
+    ensures
+        before == spec_before(spec_versions(available@), one as int, other as int),
+{
+    let (a, b) = (&available[one], &available[other]);
+    let (part_a, part_b) = (part(a), part(b));
+    if part_a != part_b {
+        return part_a < part_b;
+    }
+    match (number(a.text.as_slice()), number(b.text.as_slice())) {
+        (Some(number_a), Some(number_b)) if part_a == 0 && number_a != number_b => number_a
+            > number_b,
+        _ => one < other,
+    }
+}
+
+/// UP-2. Where in the list so far a place goes: before the first that is not
+/// shown before it.
+fn place_for(available: &[Version], places: &[usize], new: usize) -> (at: usize)
+    requires
+        new < available@.len(),
+        forall|i: int| 0 <= i < places@.len() ==> #[trigger] places@[i] < available@.len(),
+    ensures
+        at <= places@.len(),
+        forall|i: int|
+            0 <= i < at ==> spec_before(
+                spec_versions(available@),
+                #[trigger] spec_places(places@)[i],
+                new as int,
+            ),
+        at < places@.len() ==> !spec_before(
+            spec_versions(available@),
+            spec_places(places@)[at as int],
+            new as int,
+        ),
+{
+    let mut at: usize = 0;
+    while at < places.len()
+        invariant
+            at <= places@.len(),
+            new < available@.len(),
+            forall|i: int| 0 <= i < places@.len() ==> #[trigger] places@[i] < available@.len(),
+            forall|i: int|
+                0 <= i < at ==> spec_before(
+                    spec_versions(available@),
+                    #[trigger] spec_places(places@)[i],
+                    new as int,
+                ),
+        decreases places@.len() - at,
+    {
+        if !is_before(available, places[at], new) {
+            return at;
+        }
+        at += 1;
+    }
+    at
+}
+
+/// UP-3. Which of the offered places is chosen at first.
+fn chosen(default: &[u8], now: &[u8], available: &[Version], places: &[usize]) -> (chosen: Option<
+    usize,
+>)
+    requires
+        forall|i: int| 0 <= i < places@.len() ==> #[trigger] places@[i] < available@.len(),
+    ensures
+        spec_place_or_none(chosen) == spec_chosen(
+            default@,
+            now@,
+            spec_versions(available@),
+            spec_places(places@),
+        ),
+{
+    match first(available, default) {
+        Some(at) if offered(now, available, at) && available[at].stable => Some(at),
+        _ => if !places.is_empty() && part(&available[places[0]]) == 0 {
+            Some(places[0])
+        } else {
+            None
+        },
+    }
+}
+
+/// UP-4. Whether somebody can be a creator of a new room that has any with
+/// unlimited power.
+fn can_create(facts: &Facts<'_>, other: Other) -> (can: bool)
+    ensures
+        can == spec_can_create(facts@, other),
+{
+    other.user != facts.me && if facts.unlimited {
+        matches!(other.power, Power::Creator)
+    } else {
+        other.joined && reaches(other.power, facts.needed)
+    }
+}
+
+/// UP-4. Who can be a creator of the new room.
+fn creators(facts: &Facts<'_>, unlimited: bool) -> (creators: Vec<u64>)
+    ensures
+        creators@ == spec_creators(facts@, unlimited, facts@.people.len()),
+{
+    let mut creators: Vec<u64> = Vec::new();
+    if !unlimited {
+        return creators;
+    }
+    let mut next: usize = 0;
+    while next < facts.people.len()
+        invariant
+            next <= facts.people@.len(),
+            unlimited,
+            creators@ == spec_creators(facts@, unlimited, next as nat),
+        decreases facts.people@.len() - next,
+    {
+        let other = facts.people[next];
+        if can_create(facts, other) {
+            creators = with(creators, other.user);
+        }
+        next += 1;
+    }
+    creators
+}
+
+/// UP-5. The first of some people who is none of the offered ones.
+fn outsider(offered: &[u64], people: &[u64]) -> (outsider: Option<u64>)
+    ensures
+        outsider == spec_outsider(offered@, people@),
+{
+    proof {
+        lemma_outsider(offered@, people@);
+    }
+    let mut next: usize = 0;
+    while next < people.len()
+        invariant
+            next <= people@.len(),
+            forall|k: int| 0 <= k < next ==> offered@.contains(#[trigger] people@[k]),
+        decreases people@.len() - next,
+    {
+        if !holds(offered, people[next]) {
+            proof {
+                lemma_outsider(offered@, people@);
+            }
+            return Some(people[next]);
+        }
+        next += 1;
+    }
+    None
+}
+
+/// UP-5. The place of the version the user wants, if it is offered.
+fn wanted(facts: &Facts<'_>, text: &[u8]) -> (wanted: Option<usize>)
+    ensures
+        match wanted {
+            Some(at) => {
+                &&& at < facts.available@.len()
+                &&& spec_offered(facts@.version, facts@.available, at as int)
+                &&& spec_wanted(facts@, text@) == Some(facts@.available[at as int])
+                &&& facts@.available[at as int].text == text@
+            },
+            None => spec_wanted(facts@, text@) is None,
+        },
+{
+    proof {
+        lemma_first(facts@.available, text@);
+    }
+    match first(facts.available, text) {
+        Some(at) if offered(facts.version, facts.available, at) => Some(at),
+        _ => None,
+    }
+}
+
+/// UP-9. Whether there are others whom the rule to join keeps out.
+fn shut(join: JoinRule, others: u64) -> (shut: bool)
+    ensures
+        shut == spec_shut(join, others),
+{
+    others > 0 && !matches!(join, JoinRule::Public)
+}
+
+/// UP-6. What the user is asked.
+fn question(room: u64, facts: &Facts<'_>, version: &Version, creators: &[u64]) -> (question:
+    Question)
+    ensures
+        question@ == spec_question(room, facts@, version@, creators@),
+{
+    Question {
+        room,
+        account: facts.me,
+        version: slice_to_vec(version.text.as_slice()),
+        unstable: !version.stable,
+        others: facts.others,
+        shut: shut(facts.join, facts.others),
+        encrypted: facts.encrypted,
+        unlimited: version.creators,
+        creators: each_once(creators),
+    }
+}
+
+/// UP-7. Whether what the user agreed to is what they would be asked now.
+fn answered(now: &Question, agreed: Option<&Question>) -> (answered: bool)
+    ensures
+        answered == spec_answered(now@, spec_agreed(agreed)),
+{
+    match agreed {
+        Some(shown) => {
+            shown.room == now.room && shown.account == now.account && same_text(
+                shown.version.as_slice(),
+                now.version.as_slice(),
+            ) && shown.unstable == now.unstable && (shown.others == 0) == (now.others == 0)
+                && shown.shut == now.shut && shown.encrypted == now.encrypted && shown.unlimited
+                == now.unlimited && same_people(shown.creators.as_slice(), now.creators.as_slice())
+        },
+        None => false,
+    }
+}
+
+/// UP-2. With a new place put in where it goes, the places are in order still.
+proof fn lemma_put_in(
+    now: Seq<u8>,
+    available: Seq<VersionModel>,
+    places: Seq<int>,
+    new: int,
+    at: int,
+)
+    requires
+        spec_in_order(available, places),
+        forall|k: int| #[trigger]
+            places.contains(k) <==> spec_offered(now, available, k) && k < new,
+        spec_offered(now, available, new),
+        0 <= at <= places.len(),
+        forall|i: int| 0 <= i < at ==> spec_before(available, #[trigger] places[i], new),
+        at < places.len() ==> !spec_before(available, places[at], new),
+    ensures
+        spec_in_order(available, places.insert(at, new)),
+        forall|k: int| #[trigger]
+            places.insert(at, new).contains(k) <==> spec_offered(now, available, k) && k < new + 1,
+{
+    let more = places.insert(at, new);
+    assert forall|i: int| at <= i < places.len() implies spec_before(
+        available,
+        new,
+        #[trigger] places[i],
+    ) by {
+        assert(places.contains(places[at]));
+    }
+    assert forall|k: int| #[trigger]
+        more.contains(k) <==> spec_offered(now, available, k) && k < new + 1 by {
+        if k == new {
+            assert(more[at] == new);
+        } else if places.contains(k) {
+            let i = places.index_of(k);
+            assert(more[if i < at {
+                i
+            } else {
+                i + 1
+            }] == k);
+        }
+    }
 }
 
 // What the recursive functions come to. For the proofs below and for those of

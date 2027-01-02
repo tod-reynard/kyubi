@@ -2952,6 +2952,9 @@ kyubi's code must follow these rules:
 - **State resolution 2.1 (MSC4297)** is server-side. The client only
   renders the resulting state.
 - **Upgrades.** Room upgrades to v12 produce a tombstone and a successor
-  room. The timeline links predecessor and successor. Settings bound to
-  the old room ID are offered for copy to the new one
+  room. A bar over the composer of the old room leads to the new one,
+  and "About this room" to either; "Manage room" upgrades a room, and
+  can make others creators of the new one (built 2027-01-02,
+  [D1266](architecture.md#decision-records)). Not built: settings bound
+  to the old room ID are offered for copy to the new one
   ([configuration.md](configuration.md)).

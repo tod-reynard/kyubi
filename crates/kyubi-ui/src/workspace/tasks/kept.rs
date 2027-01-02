@@ -77,8 +77,11 @@ impl Task {
     fn is_kept(&self) -> bool {
         // What is unread is still unread at the next start (D1082), and a
         // list that is not there can be asked for again (D1270).
-        !matches!(self.what, What::Read | What::Look | What::Members)
-            && kept(self.what.kind(), self.steps.len(), self.phase())
+        // And a room that is half upgraded says so itself (D1266).
+        !matches!(
+            self.what,
+            What::Read | What::Look | What::Members | What::Upgrade { .. }
+        ) && kept(self.what.kind(), self.steps.len(), self.phase())
     }
 
     /// The step that is read back at `at`, which the account has not answered
@@ -302,6 +305,7 @@ impl Workspace {
             | What::Read
             | What::Look
             | What::Settings(_)
+            | What::Upgrade { .. }
             | What::Several(_)
             | What::Broadcast { .. }
             | What::Save { .. }
