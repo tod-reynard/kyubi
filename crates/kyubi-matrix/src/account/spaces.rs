@@ -36,20 +36,22 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use eyeball_im::VectorDiff;
-use futures_util::StreamExt as _;
 use kyubi_core::space::{BrowserContext, HierarchyPermit, PreviewSource, preview_source};
 use matrix_sdk::room_preview::RoomPreview;
 use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::room::{JoinRuleSummary, RoomType};
 use matrix_sdk::ruma::{OwnedRoomId, OwnedServerName, RoomId, RoomOrAliasId};
 use matrix_sdk::{Client, RoomState};
+use matrix_sdk_ui::spaces::SpaceService;
 use matrix_sdk_ui::spaces::leave::LeaveSpaceHandle;
 use matrix_sdk_ui::spaces::room_list::{SpaceRoomList, SpaceRoomListPaginationState};
-use matrix_sdk_ui::spaces::{SpaceRoom, SpaceService};
-use tokio::sync::mpsc;
+use serde::{Deserialize, Serialize};
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
+use tracing::Instrument as _;
 
 use super::actor::AccountEvent;
 use super::avatars::Face;
@@ -57,9 +59,11 @@ use super::encrypted_state::room_name;
 use super::membership::MembershipError;
 use super::room_preview::{PreviewError, PreviewOutcome, Target};
 use super::rows::{Keys, RoomKey};
+use super::space_list::{Listing, Paged, Parts};
 use crate::fault;
 use crate::log_events;
 use crate::reason::Reason;
+use crate::storage::StoreKey;
 
 /// A space, or a space's child, as the UI may hold it: an opaque handle
 /// with equality, so one room seen through two accounts is recognised as
@@ -179,7 +183,8 @@ impl Membership {
 }
 
 /// A child's join rule, as the hierarchy reports it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum JoinRule {
     /// Anyone may join.
     Public,
@@ -237,8 +242,6 @@ pub struct SpaceChild {
     pub membership: Membership,
     /// Whether the space's administrators suggest it.
     pub suggested: bool,
-    /// How many children it has, if it is a space.
-    pub children: u64,
 }
 
 impl std::fmt::Debug for SpaceChild {
@@ -348,6 +351,10 @@ pub enum HierarchyUpdate {
     },
     /// The children changed, in order.
     Rooms(Vec<VectorDiff<SpaceChild>>),
+    /// How many more rooms the space names, of which nothing is known until
+    /// the homeserver has answered (CH-5). It goes before the rows it is
+    /// about.
+    Waiting(usize),
     /// The paging state changed.
     Paging(Paging),
 }
@@ -400,12 +407,15 @@ impl HierarchyError {
     }
 }
 
-/// The children's `via` servers, by key, as the last page gave them.
-type Vias = Arc<Mutex<HashMap<RoomKey, Vec<OwnedServerName>>>>;
+/// The `via` servers of the children that have a row, by key.
+pub(super) type Vias = Arc<Mutex<HashMap<RoomKey, Vec<OwnedServerName>>>>;
 
 /// One open browser.
 struct Open {
     list: Arc<SpaceRoomList>,
+    /// Tells the listing that a page came. Once the browser closes nobody
+    /// hears it, which ends a page that is still asked for.
+    paged: mpsc::UnboundedSender<Paged>,
     /// The browser's space.
     space: OwnedRoomId,
     /// The SDK's leave handle while the leave question is open.
@@ -421,6 +431,9 @@ struct Open {
 #[derive(Default)]
 pub struct Hierarchies {
     open: HashMap<u64, Open>,
+    /// The account's store key, which seals the answers that are kept; none
+    /// keeps nothing.
+    key: Option<Arc<StoreKey>>,
 }
 
 impl std::fmt::Debug for Hierarchies {
@@ -445,7 +458,7 @@ pub(super) fn join_rule(rule: Option<&JoinRuleSummary>) -> JoinRule {
 }
 
 /// Converts the SDK's room state.
-fn membership(state: Option<RoomState>) -> Membership {
+pub(super) fn membership(state: Option<RoomState>) -> Membership {
     match state {
         Some(RoomState::Joined) => Membership::Joined,
         Some(RoomState::Invited) => Membership::Invited,
@@ -453,23 +466,6 @@ fn membership(state: Option<RoomState>) -> Membership {
         Some(RoomState::Left) => Membership::Left,
         Some(RoomState::Banned) => Membership::Banned,
         None => Membership::None,
-    }
-}
-
-/// Converts a hierarchy room for the UI.
-fn child(keys: &Keys, room: &SpaceRoom) -> SpaceChild {
-    SpaceChild {
-        room: keys.room(&room.room_id),
-        handle: SpaceRef(room.room_id.clone()),
-        face: keys.room_face(&room.room_id, None),
-        name: room.display_name.clone(),
-        topic: room.topic.clone(),
-        members: room.num_joined_members,
-        join_rule: join_rule(room.join_rule.as_ref()),
-        is_space: matches!(room.room_type, Some(RoomType::Space)),
-        membership: membership(room.state),
-        suggested: room.suggested,
-        children: room.children_count,
     }
 }
 
@@ -488,94 +484,62 @@ fn preview(preview: &RoomPreview) -> ChildPreview {
 }
 
 /// Converts the SDK's paging state.
-fn paging(state: &SpaceRoomListPaginationState) -> Paging {
+pub(super) fn paging(state: &SpaceRoomListPaginationState) -> Paging {
     match state {
         SpaceRoomListPaginationState::Idle { end_reached } => Paging::Idle { end: *end_reached },
         SpaceRoomListPaginationState::Loading => Paging::Loading,
     }
 }
 
-/// Forwards a browser's children, paging state and space summary to the
-/// UI until the browser closes.
-async fn forward(
-    list: Arc<SpaceRoomList>,
-    browser: u64,
-    keys: Keys,
-    vias: Vias,
-    events: mpsc::UnboundedSender<AccountEvent>,
-) {
-    let send = |update: HierarchyUpdate| {
-        events
-            .send(AccountEvent::Hierarchy { browser, update })
-            .is_ok()
-    };
-    let note_vias = |rooms: &[&SpaceRoom]| {
-        if let Ok(mut map) = vias.lock() {
-            for room in rooms {
-                map.insert(keys.room(&room.room_id), room.via.clone());
-            }
-        }
-    };
-    let (initial, rooms) = list.subscribe_to_room_updates().await;
-    note_vias(&initial.iter().collect::<Vec<_>>());
-    let values = initial.iter().map(|r| child(&keys, r)).collect();
-    if !send(HierarchyUpdate::Rooms(vec![VectorDiff::Reset { values }])) {
-        return;
+/// Whether the homeserver refused a page because it no longer knows the token
+/// that a page before gave: Synapse forgets it after some minutes, and then
+/// refuses the same request for ever.
+fn forgotten(error: &matrix_sdk::Error) -> bool {
+    error
+        .as_client_api_error()
+        .is_some_and(|e| e.status_code == 400)
+}
+
+/// Asks for the next page of `list`. Where the homeserver no longer knows how
+/// far the pages came, they start over (B1862), up to the first that lists
+/// more rooms than were listed.
+async fn next_page(list: &SpaceRoomList) -> Result<(), matrix_sdk::Error> {
+    let listed = list.rooms().await.len();
+    let asked = list.paginate().await;
+    match &asked {
+        Err(error) if listed > 0 && forgotten(error) => {}
+        _ => return asked,
     }
-    let mut rooms = std::pin::pin!(rooms);
-    let mut states = std::pin::pin!(list.subscribe_to_pagination_state_updates());
-    let mut spaces = std::pin::pin!(list.subscribe_to_space_updates());
+    list.reset().await;
     loop {
-        let update = tokio::select! {
-            diffs = rooms.next() => {
-                let Some(diffs) = diffs else { break };
-                let mut seen: Vec<&SpaceRoom> = Vec::new();
-                for diff in &diffs {
-                    match diff {
-                        VectorDiff::Append { values } | VectorDiff::Reset { values } => {
-                            seen.extend(values.iter());
-                        }
-                        VectorDiff::PushFront { value }
-                        | VectorDiff::PushBack { value }
-                        | VectorDiff::Insert { value, .. }
-                        | VectorDiff::Set { value, .. } => seen.push(value),
-                        _ => {}
-                    }
-                }
-                note_vias(&seen);
-                HierarchyUpdate::Rooms(
-                    diffs
-                        .into_iter()
-                        .map(|diff| diff.map(|r| child(&keys, &r)))
-                        .collect(),
-                )
-            }
-            state = states.next() => {
-                let Some(state) = state else { break };
-                HierarchyUpdate::Paging(paging(&state))
-            }
-            space = spaces.next() => {
-                let Some(space) = space else { break };
-                let Some(space) = space else { continue };
-                HierarchyUpdate::Space {
-                    name: space.display_name,
-                    topic: space.topic,
-                    members: space.num_joined_members,
-                }
-            }
-        };
-        if !send(update) {
-            break;
+        list.paginate().await?;
+        let end = matches!(
+            list.pagination_state(),
+            SpaceRoomListPaginationState::Idle { end_reached: true }
+        );
+        if end || list.rooms().await.len() > listed {
+            return Ok(());
         }
     }
 }
 
 impl Hierarchies {
+    /// The browsers of an account whose store key is `key`. What the
+    /// homeserver answers is kept in the account's store, sealed under it.
+    #[must_use]
+    pub fn keeping(key: Arc<StoreKey>) -> Self {
+        Self {
+            open: HashMap::new(),
+            key: Some(key),
+        }
+    }
+
     /// Opens browser `browser` on `target` for the context (account and
-    /// space) the UI's layout gave it, and starts forwarding its
-    /// hierarchy as [`AccountEvent::Hierarchy`]. Nothing is requested yet:
-    /// the first page waits for a permit. A browser already open under the
-    /// number is closed first.
+    /// space) the UI's layout gave it, tells the UI what the account holds of
+    /// the space ([`Listing`]), and goes on telling it what changes, as
+    /// [`AccountEvent::Hierarchy`]. Nothing is requested yet: the first page
+    /// waits for a permit. A browser already open under the number is closed
+    /// first.
     ///
     /// # Errors
     ///
@@ -605,17 +569,24 @@ impl Hierarchies {
         });
         let list = Arc::new(SpaceRoomList::new(client.clone(), room_id.clone()).await);
         let vias: Vias = Arc::default();
-        let task = tokio::spawn(forward(
-            Arc::clone(&list),
+        let (paged, pages) = mpsc::unbounded_channel();
+        let listing = Listing::open(Parts {
+            client: client.clone(),
+            keys: keys.clone(),
+            events: events.clone(),
+            key: self.key.clone(),
             browser,
-            keys.clone(),
-            Arc::clone(&vias),
-            events.clone(),
-        ));
+            space: room_id.clone(),
+            list: Arc::clone(&list),
+            vias: Arc::clone(&vias),
+        })
+        .await;
+        let task = tokio::spawn(listing.follow(pages).in_current_span());
         self.open.insert(
             browser,
             Open {
                 list,
+                paged,
                 space: room_id,
                 leave: None,
                 context,
@@ -632,61 +603,62 @@ impl Hierarchies {
     /// last page is loaded, paging again requests nothing (the SDK's
     /// `paginate` returns at once).
     ///
+    /// The future holds nothing of the account, so that it runs beside the
+    /// account's other commands: a homeserver that asks other servers can
+    /// take half a minute (B1860). It is done once the UI was told, or as soon
+    /// as the browser closes.
+    ///
     /// # Errors
     ///
     /// [`HierarchyError::NotOpen`], [`HierarchyError::WrongPermit`], or
     /// [`HierarchyError::Failed`] when the request failed; the UI then sees
     /// [`Paging::Failed`].
-    pub async fn page(
+    pub fn page(
         &self,
         events: &mpsc::UnboundedSender<AccountEvent>,
         browser: u64,
         permit: HierarchyPermit,
-    ) -> Result<(), HierarchyError> {
-        let open = self.open.get(&browser).ok_or(HierarchyError::NotOpen)?;
-        let report = |paging: Paging| {
-            let _sent = events.send(AccountEvent::Hierarchy {
-                browser,
-                update: HierarchyUpdate::Paging(paging),
-            });
-        };
-        if permit.account() != open.context.account || permit.space() != open.context.space {
+    ) -> impl Future<Output = Result<(), HierarchyError>> + Send + use<> {
+        let open = self.open.get(&browser).ok_or(HierarchyError::NotOpen);
+        let allowed = open.and_then(|open| {
+            if permit.account() == open.context.account && permit.space() == open.context.space {
+                return Ok((Arc::clone(&open.list), open.paged.clone()));
+            }
             // The UI marked the browser loading when it sent the permit.
-            report(Paging::Failed);
-            return Err(HierarchyError::WrongPermit);
-        }
-        let list = Arc::clone(&open.list);
-        let result = list.paginate().await;
-        let state = list.pagination_state();
-        let end = matches!(
-            state,
-            SpaceRoomListPaginationState::Idle { end_reached: true }
-        );
-        log_events::ended!(
-            result.is_ok(), debug | warn,
-            name: log_events::ACCOUNT_HIERARCHY_PAGED,
-            ok = result.is_ok(), end
-        );
-        if let Err(error) = &result {
-            fault::failed("page_hierarchy", error);
-            report(Paging::Failed);
-            return Err(HierarchyError::Failed);
-        }
-        // The state as paging left it, and the space's summary, also when
-        // the forwarding task subscribed after the change, or `paginate`
-        // returned at once because the last page was loaded.
-        report(paging(&state));
-        if let Some(space) = list.space() {
             let _sent = events.send(AccountEvent::Hierarchy {
                 browser,
-                update: HierarchyUpdate::Space {
-                    name: space.display_name,
-                    topic: space.topic,
-                    members: space.num_joined_members,
-                },
+                update: HierarchyUpdate::Paging(Paging::Failed),
             });
+            Err(HierarchyError::WrongPermit)
+        });
+        async move {
+            let (list, paged) = allowed?;
+            let asked = Instant::now();
+            let result = tokio::select! {
+                result = next_page(&list) => result,
+                () = paged.closed() => return Ok(()),
+            };
+            let end = matches!(
+                list.pagination_state(),
+                SpaceRoomListPaginationState::Idle { end_reached: true }
+            );
+            let ms = u64::try_from(asked.elapsed().as_millis()).unwrap_or(u64::MAX);
+            log_events::ended!(
+                result.is_ok(), debug | warn,
+                name: log_events::ACCOUNT_HIERARCHY_PAGED,
+                ok = result.is_ok(), end, ms
+            );
+            let (told, heard) = oneshot::channel();
+            let _closed = paged.send(Paged {
+                ok: result.is_ok(),
+                told,
+            });
+            let _told = heard.await;
+            result.map_err(|error| {
+                fault::failed("page_hierarchy", &error);
+                HierarchyError::Failed
+            })
         }
-        Ok(())
     }
 
     /// Child `room` of browser `browser` by its ID, with the `via` servers
@@ -714,7 +686,8 @@ impl Hierarchies {
     }
 
     /// Joins child `room` of browser `browser` through this account, over
-    /// the `via` servers its `m.space.child` event names.
+    /// the `via` servers its `m.space.child` event names. Like [`Self::page`],
+    /// the future runs beside the account's other commands.
     ///
     /// # Errors
     ///
@@ -722,26 +695,30 @@ impl Hierarchies {
     /// browser does not list the room, [`HierarchyError::Forbidden`] when the
     /// homeserver does not allow the account to join it, or
     /// [`HierarchyError::Failed`] when the join failed.
-    pub async fn join(
+    pub fn join(
         &self,
         client: &Client,
         keys: &Keys,
         browser: u64,
         room: RoomKey,
-    ) -> Result<(), HierarchyError> {
-        let (room_id, via) = self.child(keys, browser, room)?;
-        client
-            .join_room_by_id_or_alias(<&RoomOrAliasId>::from(&*room_id), &via)
-            .await
-            .map(|_room| ())
-            .map_err(|error| {
-                fault::failed("join_child", &error);
-                if matches!(error.client_api_error_kind(), Some(ErrorKind::Forbidden)) {
-                    HierarchyError::Forbidden
-                } else {
-                    HierarchyError::Failed
-                }
-            })
+    ) -> impl Future<Output = Result<(), HierarchyError>> + Send + use<> {
+        let child = self.child(keys, browser, room);
+        let client = client.clone();
+        async move {
+            let (room_id, via) = child?;
+            client
+                .join_room_by_id_or_alias(<&RoomOrAliasId>::from(&*room_id), &via)
+                .await
+                .map(|_room| ())
+                .map_err(|error| {
+                    fault::failed("join_child", &error);
+                    if matches!(error.client_api_error_kind(), Some(ErrorKind::Forbidden)) {
+                        HierarchyError::Forbidden
+                    } else {
+                        HierarchyError::Failed
+                    }
+                })
+        }
     }
 
     /// Child `room` of browser `browser` and the `via` servers of its
@@ -771,33 +748,38 @@ impl Hierarchies {
     ///
     /// [`HierarchyError::NotOpen`], [`HierarchyError::UnknownChild`] when the
     /// browser does not list the room, or [`HierarchyError::Failed`] when the
-    /// server gave no summary.
-    pub async fn preview(
+    /// server gave no summary. Like [`Self::page`], the future runs beside the
+    /// account's other commands.
+    pub fn preview(
         &self,
         client: &Client,
         keys: &Keys,
         browser: u64,
         room: RoomKey,
-    ) -> Result<ChildPreview, HierarchyError> {
-        let (room_id, via) = self.child(keys, browser, room)?;
-        let id = <&RoomOrAliasId>::from(&*room_id);
-        // Where the preview comes from is the core's answer, over the
-        // account's membership as the SDK holds it (SH-8).
-        let held = client
-            .get_room(&room_id)
-            .map(|r| super::actor::membership(r.state()));
-        let found = match preview_source(held) {
-            // matrix-sdk 0.20.0 answers from its store for a joined or a
-            // banned room, with no request (`Client::get_room_preview`).
-            PreviewSource::Store => client.get_room_preview(id, via).await,
-            PreviewSource::Summary => {
-                RoomPreview::from_room_summary(client, room_id.clone(), id, via).await
-            }
-        };
-        found.map(|p| preview(&p)).map_err(|error| {
-            fault::failed("preview_child", &error);
-            HierarchyError::Failed
-        })
+    ) -> impl Future<Output = Result<ChildPreview, HierarchyError>> + Send + use<> {
+        let child = self.child(keys, browser, room);
+        let client = client.clone();
+        async move {
+            let (room_id, via) = child?;
+            let id = <&RoomOrAliasId>::from(&*room_id);
+            // Where the preview comes from is the core's answer, over the
+            // account's membership as the SDK holds it (SH-8).
+            let held = client
+                .get_room(&room_id)
+                .map(|r| super::actor::membership(r.state()));
+            let found = match preview_source(held) {
+                // matrix-sdk 0.20.0 answers from its store for a joined or a
+                // banned room, with no request (`Client::get_room_preview`).
+                PreviewSource::Store => client.get_room_preview(id, via).await,
+                PreviewSource::Summary => {
+                    RoomPreview::from_room_summary(&client, room_id.clone(), id, via).await
+                }
+            };
+            found.map(|p| preview(&p)).map_err(|error| {
+                fault::failed("preview_child", &error);
+                HierarchyError::Failed
+            })
+        }
     }
 
     /// Opens the leave question for browser `browser`'s space: the SDK's
@@ -910,19 +892,13 @@ pub type JoinOutcome = Result<(), HierarchyError>;
 
 /// A reply channel for [`super::actor::Command::JoinChild`], so the UI
 /// needs no tokio of its own.
-pub fn join_reply() -> (
-    tokio::sync::oneshot::Sender<JoinOutcome>,
-    tokio::sync::oneshot::Receiver<JoinOutcome>,
-) {
-    tokio::sync::oneshot::channel()
+pub fn join_reply() -> (oneshot::Sender<JoinOutcome>, oneshot::Receiver<JoinOutcome>) {
+    oneshot::channel()
 }
 
 /// A reply channel for the other browser commands that answer
 /// ([`super::actor::Command::PreviewChild`], `PrepareLeave`, `LeaveSpace`),
 /// so the UI needs no tokio of its own.
-pub fn space_reply<T>() -> (
-    tokio::sync::oneshot::Sender<T>,
-    tokio::sync::oneshot::Receiver<T>,
-) {
-    tokio::sync::oneshot::channel()
+pub fn space_reply<T>() -> (oneshot::Sender<T>, oneshot::Receiver<T>) {
+    oneshot::channel()
 }

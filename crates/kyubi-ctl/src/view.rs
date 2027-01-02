@@ -718,6 +718,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             space,
             space_name,
             paging,
+            waiting,
             entries,
             confirm,
             preview,
@@ -741,6 +742,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("account", account.clone())
                 .attr("space", space.clone())
                 .attr("paging", paging.clone())
+                .attr("waiting", waiting.to_string())
                 .child(rooms);
             if let Some(room) = confirm {
                 panel = panel.child(Node::new("alertdialog", "join").attr("room", room.clone()));

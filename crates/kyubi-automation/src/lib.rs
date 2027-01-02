@@ -1967,6 +1967,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             space,
             space_name,
             paging,
+            waiting,
             entries,
             confirm,
             preview,
@@ -1978,6 +1979,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             space: format!("space:{space}"),
             space_name: shown(space_name, clear),
             paging: (*paging).to_owned(),
+            waiting: *waiting,
             entries: entries
                 .iter()
                 .map(|e| SpaceEntrySnapshot {

@@ -212,7 +212,6 @@ pub(super) fn child(
         is_space,
         membership,
         suggested: false,
-        children: u64::from(is_space),
     }
 }
 

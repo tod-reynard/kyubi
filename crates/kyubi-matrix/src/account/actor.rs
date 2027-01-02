@@ -3139,7 +3139,7 @@ pub async fn start_prepared(
             rooms,
             gate,
             rail,
-            hierarchies: Hierarchies::default(),
+            hierarchies: Hierarchies::keeping(Arc::clone(&thread_key)),
             spaces,
             pins,
             members,
@@ -4199,35 +4199,39 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 hierarchy_logged("open_hierarchy", &result);
             }
             Command::PageHierarchy { browser, permit } => {
-                let _busy = actor.busy.raise();
-                let result = actor.hierarchies.page(&actor.events, browser, permit).await;
-                hierarchy_logged("page_hierarchy", &result);
+                let page = actor.hierarchies.page(&actor.events, browser, permit);
+                actor.asked_beside(async move {
+                    hierarchy_logged("page_hierarchy", &page.await);
+                });
             }
             Command::JoinChild {
                 browser,
                 room,
                 done,
             } => {
-                let _busy = actor.busy.raise();
                 let join = actor
                     .hierarchies
                     .join(&actor.client, &actor.keys, browser, room);
-                let result = actor.joining(room, join).await;
-                hierarchy_logged("join_child", &result);
-                let _answered = done.send(result);
+                let join = actor.joining(room, join);
+                actor.asked_beside(async move {
+                    let result = join.await;
+                    hierarchy_logged("join_child", &result);
+                    let _answered = done.send(result);
+                });
             }
             Command::PreviewChild {
                 browser,
                 room,
                 done,
             } => {
-                let _busy = actor.busy.raise();
-                let result = actor
+                let preview = actor
                     .hierarchies
-                    .preview(&actor.client, &actor.keys, browser, room)
-                    .await;
-                hierarchy_logged("preview_child", &result);
-                let _answered = done.send(result);
+                    .preview(&actor.client, &actor.keys, browser, room);
+                actor.asked_beside(async move {
+                    let result = preview.await;
+                    hierarchy_logged("preview_child", &result);
+                    let _answered = done.send(result);
+                });
             }
             Command::PrepareLeave { browser, done } => {
                 let _busy = actor.busy.raise();
@@ -5351,8 +5355,22 @@ impl Actor {
 
     /// Runs `join`, a join of `room` by the SDK, and tells the account's
     /// history that this device joined, if it did.
-    fn joining<T>(&self, room: RoomKey, join: impl Future<Output = T>) -> impl Future<Output = T> {
+    fn joining<T, J: Future<Output = T>>(
+        &self,
+        room: RoomKey,
+        join: J,
+    ) -> impl Future<Output = T> + use<T, J> {
         history_share::joining(self.sharing.own_joins(), self.keys.room_id(room), join)
+    }
+
+    /// Runs `work`, which the user asked for, beside the account's other
+    /// commands, which then don't wait for the homeserver's answer (B1860).
+    fn asked_beside(&mut self, work: impl Future<Output = ()> + Send + 'static) {
+        let busy = self.busy.raise();
+        self.beside(async move {
+            work.await;
+            drop(busy);
+        });
     }
 
     async fn join(&self, room: RoomKey) -> CryptoOutcome {

@@ -379,7 +379,6 @@ fn a_browser_row_marks_the_accounts_that_joined_it(cx: &mut TestAppContext) {
         is_space: false,
         membership: Membership::None,
         suggested: false,
-        children: 0,
     };
     let mut rows = eyeball_im::Vector::new();
     rows.push_back(child(lobby, "lobby"));
@@ -1741,7 +1740,6 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
         is_space,
         membership,
         suggested: false,
-        children: 0,
     };
     let mut rows = eyeball_im::Vector::new();
     rows.push_back(child(sub, true, Membership::None));
