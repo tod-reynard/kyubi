@@ -21,6 +21,7 @@ use tokio::task::JoinHandle;
 
 use super::actor::{AccountEvent, BusyGuard, Command, logged};
 use super::crypto::{self, CryptoError, CryptoOutcome, Incoming, RecoveryOutcome};
+use super::trust::TrustStore;
 use crate::log_events;
 
 /// What is asked of the account's recovery.
@@ -161,9 +162,11 @@ impl Ended {
     }
 }
 
-/// Carries out `ask`, once `may_begin` allows it.
+/// Carries out `ask`, once `may_begin` allows it. `trust` keeps what the
+/// user's recovery key opens (D1417).
 pub(super) async fn carry_out(
     client: &Client,
+    trust: Option<&TrustStore>,
     ask: Ask,
     may_begin: impl Future<Output = Result<(), CryptoError>>,
     events: &mpsc::UnboundedSender<AccountEvent>,
@@ -186,7 +189,7 @@ pub(super) async fn carry_out(
         }
         Ask::UseKey(key, done) => {
             let result = match allowed {
-                Ok(()) => use_key(client, &key).await,
+                Ok(()) => use_key(client, trust, &key).await,
                 Err(why) => Err(why),
             };
             Ended::UseKey(result, done)
@@ -233,13 +236,27 @@ async fn new_key(client: &Client) -> RecoveryOutcome {
 
 /// Recovers with the user's key. Under `OneShot` the SDK downloads the whole
 /// backup inside this call (`Backups::maybe_enable_backups`).
-async fn use_key(client: &Client, key: &SecretString) -> CryptoOutcome {
-    client
+pub(super) async fn use_key(
+    client: &Client,
+    trust: Option<&TrustStore>,
+    key: &SecretString,
+) -> CryptoOutcome {
+    let mut opened = false;
+    if let Some(trust) = trust {
+        opened = trust.opens(client, key.expose_secret()).await;
+    }
+    let recovered = client
         .encryption()
         .recovery()
         .recover(key.expose_secret())
-        .await
-        .map_err(CryptoError::at("recovery"))
+        .await;
+    if let Some(trust) = trust {
+        if !opened && recovered.is_ok() {
+            trust.opens(client, key.expose_secret()).await;
+        }
+        trust.recovered().await;
+    }
+    recovered.map_err(CryptoError::at("recovery"))
 }
 
 #[cfg(test)]

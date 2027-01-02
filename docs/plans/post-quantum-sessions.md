@@ -512,7 +512,7 @@ Funds such as NLnet and OSTIF pay for such reviews for free software
 1. **The backup, and the truth about today.** Room info says what
    protects a room's keys now. A setting leaves chosen rooms out of the
    backup, with the encrypted export beside it. *Useful even if* nothing
-   after this is built.
+   after this is built. (Built 2027-01-02, D1421 and D1422.)
 2. **Own devices.** The upgrade, with the secret that own devices share,
    the pin and the tests for downgrades, between two Kyubis of one
    account. Learn what it does to sync, storage and the next SDK update.

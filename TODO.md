@@ -4547,14 +4547,14 @@ What M6 built is under Done. What is left of the rules in
       *Outcome:* `security.encryption.backup_upload` keeps a room's keys
       on this device, room info says where they go, and removing an
       account warns of keys that are nowhere else. Built 2027-01-02: the
-      setting, the line, the warning, and the export and import of keys
-      ([D1422](docs/architecture.md#decision-records)). Left: the filter
-      in the store of the second trust check (D1415); the property test
-      of *Property tests in the shell*; the mutation pass (D84). Random
-      orders of saved keys, settings, batches and resets are tested
-      since 2027-01-02 against the SDK's store in memory. Done when such
-      a test runs on the account's own store and uploads no key of a
-      room that stays, and an export opens in Element.
+      setting, the filter in the account's store (D1415), the line, the
+      warning, and the export and import of keys
+      ([D1422](docs/architecture.md#decision-records)). Left: the
+      property test of *Property tests in the shell*; the mutation pass
+      (D84). Random orders of saved keys, settings, batches and resets
+      are tested since 2027-01-02 against the SDK's store in memory.
+      Done when such a test runs on the account's own store and uploads
+      no key of a room that stays, and an export opens in Element.
 
 - [ ] Keys that a space keeps out of the backup when the room leaves it.
       *Problem:* a room goes by the spaces it is in now
@@ -6369,22 +6369,31 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       default is no part of it.
 
 - [ ] A second check on encryption trust
-      ([plan](docs/plans/trust-check.md), D1414 to D1416; Q1605 and
+      ([plan](docs/plans/trust-check.md), D1414 to D1417; Q1605 and
       Q1606). *Problem:* who is verified and who gets a room key is
       matrix-sdk-crypto's word alone, and four flaws in that were fixed
       on 2026-12-17. *Intended outcome:* the core decides it again from
       keys and signatures, and where the two differ nothing is trusted
-      or sent. Steps 1 to 3 are approved (Q1604) and none is built. Done
-      when steps 1 to 3 of the plan are built, components 238 and 239
-      are proved, and the old behaviour of each flaw that the plan says
-      is caught fails a test.
+      or sent. Steps 1 to 3 are approved (Q1604). Step 1 is built
+      (2027-01-02): components 238 and 239 and KV-26 are proved, every
+      disagreement is in the log as `account.trust_differs`, and the
+      confirm button holds for the emoji that were shown. Nothing else
+      is held back yet. Owed: steps 2 and 3, Q1605 before step 2. Done
+      when they are built and the old behaviour of each flaw that the
+      plan says is caught fails a test.
 
 - [ ] Encryption under random input
       ([plan](docs/plans/trust-check.md#fuzzing-and-libolm)). *Problem:*
       no fuzz target or property test of Kyubi's reaches the encryption.
-      *Proposal:* (a) a property test that plays a hostile homeserver
-      against an `OlmMachine`, with the rules of components 238 and 239
-      as its judge, so after them; (b) a fuzz target for vodozemac's
+      *Built (2027-01-02):* (a) a property test that plays a hostile
+      homeserver against an `OlmMachine` (`kyubi-matrix`,
+      `account/trust/hostile_tests.rs`): false identities and devices,
+      old and mixed answers about keys, verification messages held back,
+      repeated, reordered and under other senders. It knows who made
+      each key, and judges Kyubi's answers and matrix-sdk's by that.
+      *Owed:* in (a) secrets and key backups, comparisons that the
+      homeserver begins again under the same number, and the order in
+      which the SDK's own tasks run; (b) a fuzz target for vodozemac's
       readers of keys and messages. Not proposed: a comparison with
       libolm. Done when both run in CI.
 

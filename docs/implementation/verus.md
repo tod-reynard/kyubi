@@ -436,6 +436,9 @@ From
   212, module `member_lists`).
 - **`OU-`** is the prefix of the settings outline (component 195, module
   `settings_outline`).
+- **`OI-`** is the prefix of the own master key (component 238, module
+  `own_master`), and **`GV-`** of what hangs from it (component 239,
+  module `trust_chain`).
 - **`PM-`** is the prefix of what a paste puts in (component 223), and
   **`FC-`** of the shape of a formatted copy (component 224).
 - **A new property** goes into its component's section of
@@ -2308,8 +2311,8 @@ over a reply, OL-3, what is left out of it, and OL-7, when the plain
 body may stand there instead. Component 209 (cleaning up after a wave of
 spam) is on it too: CU-1 to CU-3, whose messages are deleted after a
 removal or a ban, CU-4 to CU-7, CU-11 and CU-12, who is taken for a
-newcomer.
-
+newcomer. Components 238 and 239 (the second check on encryption trust)
+are on it with every property but OI-7, and component 25 with KV-26.
 Component 210 (changing a room's addresses) is on it too: AD-5, which
 address is given up for good, and AD-6, when the user is asked first.
 

@@ -73,6 +73,12 @@ impl StoreKey {
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
+
+    /// The same key once more, for a part of the account that outlives the
+    /// borrow it was built with.
+    pub(crate) fn again(&self) -> Self {
+        Self(SecretKey::copied(&self.0))
+    }
 }
 
 impl fmt::Debug for StoreKey {

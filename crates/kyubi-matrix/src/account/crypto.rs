@@ -23,6 +23,7 @@ use futures_util::{FutureExt as _, StreamExt as _, stream};
 use kyubi_core::device_trust::{ThisDevice, this_device};
 use kyubi_core::identity_reset::OwnDevice;
 use kyubi_core::key_verification::{self, FlowStep, RequestPhase, SasPhase};
+use kyubi_core::own_master::NamedKey;
 use matrix_sdk::Client;
 use matrix_sdk::encryption::VerificationState;
 use matrix_sdk::encryption::backups::BackupState;
@@ -39,6 +40,7 @@ use super::actor::AccountEvent;
 use super::actor::sync::AccountSync;
 use super::identities::Identities;
 use super::person::{beats, own_identity};
+use super::trust::named_keys;
 use crate::log_events;
 
 /// The end of the work the SDK does for an account's encryption when its
@@ -86,6 +88,9 @@ pub struct InviteKey(pub u64);
 /// One of the seven emoji of a SAS comparison.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SasEmoji {
+    /// Its number in the specification's table, which the user's yes gives
+    /// back (KV-26).
+    pub number: u8,
     /// The emoji itself.
     pub symbol: String,
     /// Its English name from the specification's table.
@@ -309,6 +314,10 @@ pub enum CryptoError {
     /// (`kyubi_core::key_verification::permits_with`); nothing was sent.
     #[error("the verification does not take that action at its step")]
     NotAllowed,
+    /// The emoji the user said yes to are not those of the comparison that
+    /// would have been confirmed (KV-26); the verification was cancelled.
+    #[error("the emoji changed after they were shown, so the verification was cancelled")]
+    OtherEmoji,
     /// The other user is another of the profile's accounts, which kyubi
     /// never verifies with interactively, since the direct room would link
     /// the two on both homeservers
@@ -388,6 +397,7 @@ impl CryptoError {
             Self::NoDirectRoom => "no_direct_room",
             Self::UnknownFlow => "unknown_flow",
             Self::NotAllowed => "not_allowed",
+            Self::OtherEmoji => "other_emoji",
             Self::OwnAccount => "own_account",
             Self::NoSession => "no_session",
             Self::Resetting => "resetting",
@@ -471,6 +481,9 @@ pub(super) enum Incoming {
     Request(VerificationRequest),
     /// A flow moved to SAS.
     Sas(FlowKey, SasVerification),
+    /// A flow's comparison ended well; with the master keys it covered of the
+    /// account's own identity.
+    Compared(FlowKey, Vec<NamedKey>),
     /// A flow's watcher stopped: the flow finished or was cancelled.
     Ended(FlowKey),
     /// A call of the account's identity reset ended.
@@ -494,6 +507,16 @@ pub(super) enum Incoming {
 pub(super) struct Flow {
     pub(super) request: VerificationRequest,
     pub(super) sas: Option<SasVerification>,
+    /// What the user said yes to.
+    pub(super) agreed: Option<Agreed>,
+}
+
+/// The emoji of a comparison the user said yes to, by their numbers.
+pub(super) struct Agreed {
+    /// Those they saw.
+    pub(super) shown: Vec<u8>,
+    /// Those of the comparison that was confirmed.
+    pub(super) confirmed: Vec<u8>,
 }
 
 /// Where a flow stands, as `kyubi_core::key_verification::flow_step` reads
@@ -574,7 +597,9 @@ fn sas_step(sas: &SasVerification, state: &SasState) -> VerificationStep {
                 emoji
                     .emojis
                     .iter()
-                    .map(|e| SasEmoji {
+                    .zip(emoji.indices)
+                    .map(|(e, number)| SasEmoji {
+                        number,
                         symbol: e.symbol.to_owned(),
                         description: e.description.to_owned(),
                     })
@@ -655,7 +680,7 @@ async fn watch_request(
         if let VerificationRequestState::Transitioned { verification } = &state {
             if let Verification::SasV1(sas) = verification {
                 let _sent = incoming.send(Incoming::Sas(flow, sas.clone()));
-                watch_sas(flow, sas, events, moved).await;
+                watch_sas(flow, sas, events, incoming, moved).await;
             }
             break;
         }
@@ -681,12 +706,25 @@ async fn watch_sas(
     flow: FlowKey,
     sas: &SasVerification,
     events: &mpsc::UnboundedSender<AccountEvent>,
+    incoming: &mpsc::UnboundedSender<Incoming>,
     moved: &Notify,
 ) {
     let mut changes = std::pin::pin!(sas.changes());
     let mut state = sas.state();
     loop {
         let ended = matches!(state, SasState::Done { .. } | SasState::Cancelled(_));
+        if let SasState::Done {
+            verified_identities,
+            ..
+        } = &state
+        {
+            let covered = verified_identities
+                .iter()
+                .filter(|identity| identity.user_id() == sas.own_user_id())
+                .flat_map(named_keys)
+                .collect();
+            let _sent = incoming.send(Incoming::Compared(flow, covered));
+        }
         send_step(events, flow, sas_step(sas, &state));
         if ended {
             break;

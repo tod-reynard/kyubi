@@ -26067,6 +26067,28 @@ Reason: a wrong refusal of the own identity stops every encrypted
 message under the default `send_to`, so there has to be a way on that
 doesn't need a new version of Kyubi.
 
+### D1417. A private key that another device sent is no evidence by itself (accepted)
+
+Accepted on 2027-01-02, when D1414 was specified; narrows its evidence.
+
+- **The private master key counts** as evidence when it was made on this
+  device, when the user's recovery key opened this very key, or when
+  Kyubi found it at its first look at the account. Kyubi notes that it
+  has looked, even if it found nothing. That a recovery ran or went well
+  is no evidence.
+- **One that another device sent counts for nothing**, however often
+  matrix-sdk stores it again. The comparison of emoji that goes before
+  it is evidence by itself.
+- **A comparison counts for the one key it covered.**
+- **A key backup whose very key the recovery key didn't open** needs the
+  own master key's signature, wherever its key comes from.
+- **Somebody verified whose identity was replaced** is given nothing
+  encrypted under any `encryption.send_to`, as D871 has it for the room.
+
+Reason: matrix-sdk takes such a key from a device it holds as verified.
+If that is wrong, the false device could send the private half of a
+false identity, and the check would vouch for it.
+
 ### D1420. Kyubi builds post-quantum sessions between its own devices, in steps, before Matrix has them (accepted; the choices listed as proposed are proposed)
 
 Messages between people rest on Curve25519, and Matrix has neither a

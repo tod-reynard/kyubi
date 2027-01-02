@@ -1,12 +1,16 @@
 # A second check on encryption trust
 
 **Written on 2027-01-02. Steps 1 to 3 of [the order](#the-order) were
-approved the same day (Q1604). Nothing here is built yet, and nothing is
-proved.** Kyubi relies on matrix-sdk-crypto for who is trusted and who
-gets a key. This plan has `kyubi-core` decide both a second time, from
-the keys and signatures themselves, and also whose message it is. Where
-the two answers differ, nothing is trusted or sent. The records are
-[D1414 to D1416](../architecture.md#decision-records), the questions
+approved the same day (Q1604), and step 1 is built: it compares and
+logs, and holds nothing back but a yes to other emoji than those that
+were shown.** The specification is now
+[sections 238 and 239](../verification.md#238-the-own-master-key) of
+verification.md, which win over the draft. Kyubi relies on
+matrix-sdk-crypto for who is trusted and who gets a key. This plan has
+`kyubi-core` decide both a second time, from the keys and signatures
+themselves, and also whose message it is. Where the two answers differ,
+nothing is trusted or sent. The records are
+[D1414 to D1417](../architecture.md#decision-records), the questions
 Q1605 and Q1606, and a draft of the specification lies beside this file
 ([trust-check-draft.rs](trust-check-draft.rs)).
 
@@ -41,7 +45,8 @@ SDK. The second answer needs facts of its own:
   the record of owed verifications (D873), and only on evidence: the
   private key on this device gives exactly this public key, the user
   compared emoji with an own device, or this device scanned the code of
-  a device that trusts the key already.
+  a device that trusts the key already. A private key that another
+  device sent is none ([D1417](../architecture.md#decision-records)).
 - **Signatures Kyubi checks itself**, from the same bytes it then reads
   the keys from, with `aws-lc-rs`, which the root workspace has for TLS.
   vodozemac uses `ed25519-dalek`, so an error in one library's check
@@ -291,6 +296,12 @@ change the order in which the SDK's own tasks run:
 [B387](../bug-ledger.md#entries) and [B729](../bug-ledger.md#entries)
 came from that order, and no proof about single decisions finds such a
 fault.
+
+*Built on 2027-01-02* as `account/trust/hostile_tests.rs`, with Hana's
+two devices, Yuki's one, and an identity and a device that the
+homeserver made for each of them. It judges by who made which key. Of
+the list above it leaves out secrets, backups and the order of the SDK's
+tasks (`TODO.md`, "Encryption under random input").
 
 **Worth doing, small: a fuzz target for vodozemac's readers** of keys
 and messages. It depends on vodozemac alone, so it fits the fuzz

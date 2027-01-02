@@ -1833,6 +1833,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         )),
         sharing: Some(beside.history.with_accounts(every_account(&shared))),
         backup: Some(beside.backup),
+        trust: Some(beside.trust),
         decoder: shared.decoder.clone(),
     };
     if let Err(error) = actor::start_prepared(pending, state.clone(), client, writer, options).await
