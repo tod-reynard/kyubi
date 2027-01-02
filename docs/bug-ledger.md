@@ -71,7 +71,7 @@ found is answered under I or V, which would have come before it.
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 8: B810, B811, B812, B813, B814, B932, B966, B1300 | yes for the packages, but for an update under a running app, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 14: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B865, B1015, B1314, B1336 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 29: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1307, B1312, B1410, B1681, B1682 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
-| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 6: B16, B93, B126, B269, B350, B1051 | nightly only on macOS |
+| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 11: B16, B93, B126, B269, B350, B1051, B1540, B1541, B1542, B1543, B1544 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 13: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411, B1683 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 80: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B867, B900, B902, B904, B905, B921, B922, B926, B929, B953, B959, B1070, B1081, B1090, B1111, B1114, B1182, B1184, B1200, B1201, B1202, B1203, B1204, B1206, B1241, B1315, B1316, B1318, B1321, B1335, B1338, B1346, B1400, B1480, B1481, B1510, B1670, B1671, B1672 | yes, with every change |
@@ -19262,6 +19262,94 @@ found is answered under I or V, which would have come before it.
 - **Regression test**:
   `a_homeserver_that_does_not_forget_holds_nothing_up`.
 - **Fixed by**: this entry's commit.
+
+### B1540. 2027-01-01, on macOS a second Kyubi never hears that its link was taken
+
+- **Found by**: the tests of the handing over, in the first run on macOS
+  that reached them (check ledger, 2027-01-01, "106 tests on macOS").
+- **Where**: `kyubi_platform::unix` (`read_until`), unverified shell.
+- **What goes wrong**: the running Kyubi takes the link and answers, and
+  the second start reads that answer with a time limit. macOS refuses to
+  set the limit (`EINVAL`) once both ends have stopped writing, which
+  the running one has by then. So the second start reports an error for
+  a link that was taken.
+- **Since**: D711, 2026-12-30 on this history.
+- **Would have caught it first**: the same tests on macOS
+  ([O](#checks-the-entries-call-for)), which run there only at night,
+  and were not reached while the build was stopped.
+- **Regression test**: `handover` in `kyubi-platform`, nine tests.
+- **Fixed by**: this entry's commit: on macOS that refusal is passed
+  over, since no read waits on such a connection.
+
+### B1541. 2027-01-01, on macOS a data directory with a long path takes no links
+
+- **Found by**:
+  `links::tests::a_link_reaches_the_kyubi_that_runs_or_starts_one`
+  (check ledger, 2027-01-01, "106 tests on macOS").
+- **Where**: `kyubi`'s `links.rs` (`place`), unverified shell.
+- **What goes wrong**: macOS has no runtime directory, so the socket
+  could only lie in the data directory, and its path holds at most 103
+  bytes there. With a longer one a second start found nobody and no link
+  reached the Kyubi that ran.
+- **Since**: D711, 2026-12-30 on this history.
+- **Would have caught it first**: the same test on macOS
+  ([O](#checks-the-entries-call-for)).
+- **Regression test**: the same.
+- **Fixed by**: this entry's commit (D1180): the user's own temporary
+  directory is the last place to meet.
+
+### B1542. 2027-01-01, on macOS Cmd+Shift+F in the composer does not search
+
+- **Found by**:
+  `every_workspace_chord_of_the_kyubi_preset_holds_in_the_composer`
+  (check ledger, 2027-01-01, "106 tests on macOS").
+- **Where**: `kyubi_ui::keymap`, unverified shell.
+- **What goes wrong**: gpui-base's text field binds the chord to its own
+  Replace on macOS alone. A composer has none, so the press did nothing,
+  where it searches all rooms everywhere else in the window.
+- **Since**: the binding of the search of all rooms, before this history
+  begins.
+- **Would have caught it first**: the same test on macOS
+  ([O](#checks-the-entries-call-for)).
+- **Regression test**: the same.
+- **Fixed by**: this entry's commit: the chord is bound in the composer
+  too, in the presets `standard` and `kyubi`.
+
+### B1543. 2027-01-01, on macOS the window bar misjudges its room at another zoom
+
+- **Found by**: a view test of the bar's field (check ledger,
+  2027-01-01, "106 tests on macOS").
+- **Where**: `kyubi_ui::workspace::chrome` (`bar_is_crowded`),
+  unverified shell.
+- **What goes wrong**: the system's own buttons take 80 px at every
+  zoom, and the bar reckoned them as 80 units that grow with it. So its
+  field moved between its two places at the wrong width when zoomed.
+- **Since**: the bar's field in the middle, before this history begins.
+- **Would have caught it first**: the same test on macOS
+  ([O](#checks-the-entries-call-for)).
+- **Regression test**: the same.
+- **Fixed by**: this entry's commit.
+
+### B1544. 2027-01-01, a narrow window pushes the bar's last buttons out of sight
+
+- **Found by**:
+  `marks::a_dock_s_button_shows_and_hides_it_at_any_width`, which failed
+  on macOS at 400 px (check ledger, 2027-01-01, "106 tests on macOS").
+- **Where**: `kyubi_ui::workspace::chrome` (`render_window_bar`),
+  unverified shell, on every system.
+- **What goes wrong**: the field in the middle never became narrower
+  than its words, since the row of gpui-component's `TitleBar` takes at
+  least the width of what stands in it. Below some 400 px, and 480 px on
+  macOS, the docks' buttons left the window at its right.
+- **Since**: the bar's field in the middle, before this history begins.
+- **Would have caught it first**: the same test on macOS
+  ([O](#checks-the-entries-call-for)), where the system's buttons leave
+  less room.
+- **Regression test**: the same, now at 320 px too.
+- **Fixed by**: this entry's commit: the field lies over the space that
+  the bar's ends leave, down to 60 px. In a window narrower still, the
+  last buttons go as before (`TODO.md`, "The window bar in a very narrow
+  window").
 
 ### B1580. 2027-01-01, a system that asks for less motion gets none of it
 

@@ -11790,6 +11790,50 @@ Backfilled on 2026-12-19 (issue 2).
   `every_lint_exception_is_a_sanctioned_site` failed.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-31, the nightly macOS run got no machine, environment
+
+- **Check**: `ci-macos.yml`, nightly, run 52897759137.
+- **Change under test**: `master` of that night.
+- **What failed**: both jobs ended without a step: GitHub had no macOS
+  runner for them.
+- **Cause**: GitHub's capacity. It says nothing of the code.
+- **Bug**: none.
+- **Follow-up**: none.
+- **Model**: none.
+
+### 2027-01-01, `ci-macos` does not build, slip
+
+- **Check**: `ci-macos.yml`, nightly, run 53085537865, clippy and test.
+- **Change under test**: `master` of that night.
+- **What failed**: clippy's `default_constructed_unit_structs` for
+  `Place::default()` in `kyubi-ui`'s `taskbar.rs`, and two fields of
+  `Wants` in `kyubi`'s `links.rs` that are never read. Warnings are
+  errors there.
+- **Cause**: both are so on macOS alone, where the taskbar's place holds
+  nothing and no pass registers link types yet. No other job builds for
+  macOS.
+- **Bug**: none.
+- **Follow-up**: mended in this entry's commit.
+- **Model**: not known.
+
+### 2027-01-01, 106 tests on macOS, wrong check and bug
+
+- **Check**: `ci-macos.yml` started by hand, run 53201570077, job
+  164749686165, with warnings allowed: 106 of 5,891 tests failed.
+- **Change under test**: the two slips above, mended. No macOS run had
+  got as far as the tests since the repository was made anew.
+- **What failed**: 95 tests of `kyubi-ui`, 10 of `kyubi-platform` and
+  one of `kyubi`.
+- **Cause**: most tests of `kyubi-ui` press `ctrl-` where the binding is
+  `secondary-`, which is Command there, or expect keys and a corner of
+  the window that macOS has otherwise. One test of `kyubi-platform` is
+  about desktop entries, which macOS has not. The others found five
+  bugs.
+- **Bug**: B1540, B1541, B1542, B1543, B1544.
+- **Follow-up**: this entry's commit. The tests press `secondary-`, and
+  [gpui.md](implementation/gpui.md#testing) says so.
+- **Model**: several.
+
 ### 2027-01-01, opening an inbox entry whose message has no line, bug
 
 - **Check**: the view test
@@ -11987,3 +12031,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: none; CI runs the test.
 - **Model**: not known for the test.
+
+### 2027-01-01, an import nobody uses, and a field that gave way to nothing, slip
+
+- **Check**: clippy in `ci-macos.yml`, run 53212904135, job
+  164785687997; and
+  `zoom_tests::the_bars_field_covers_nothing_in_a_narrow_window`, in the
+  thread's own test run.
+- **Change under test**: the repair of the 106 tests above, and of
+  B1544.
+- **What failed**: `vim.rs` imported `MAC` and did not use it. And the
+  window bar's field was 10 px wide in a window of 320 px, where the
+  test wants 60.
+- **Cause**: clippy had not been run again after the last edits, and
+  only the test of the docks' buttons after the first repair of the bar.
+- **Bug**: none; neither reached `master`.
+- **Follow-up**: both mended.
+- **Model**: Claude Opus 5.6.

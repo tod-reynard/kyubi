@@ -56,7 +56,7 @@ fn a_dock_s_button_shows_and_hides_it_at_any_width(cx: &mut TestAppContext) {
                 side: actions::Side::Left,
             });
         }
-        for width in [1600., 900., 600., 480., 400.] {
+        for width in [1600., 900., 600., 480., 400., 320.] {
             cx.simulate_resize(size(px(width), px(700.)));
             open(&workspace, cx, 1, OpenKind::Target);
             let stored = |ws: &Workspace| ws.layout.dock_visibility(Region::Left);
