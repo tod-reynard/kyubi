@@ -794,6 +794,21 @@ fn named(connection: &Connection, query: &str) -> Result<BTreeSet<OwnedRoomId>> 
         .collect()
 }
 
+/// One of the events of `room` that wait for the key of `session`.
+pub(super) fn one_locked(
+    connection: &Connection,
+    room: &RoomId,
+    session: &str,
+) -> Result<Option<String>> {
+    let Some(id) = known_room(connection, room)? else {
+        return Ok(None);
+    };
+    connection
+        .prepare_cached("SELECT event FROM locked WHERE room = ?1 AND session = ?2 LIMIT 1")?
+        .query_row(params![id, session], |row| row.get(0))
+        .optional()
+}
+
 /// The events of `room` that wait for the key of `session`, as they came.
 pub(super) fn locked(connection: &Connection, room: &RoomId, session: &str) -> Result<Vec<String>> {
     let Some(id) = known_room(connection, room)? else {
@@ -805,31 +820,18 @@ pub(super) fn locked(connection: &Connection, room: &RoomId, session: &str) -> R
         .collect()
 }
 
-/// Some of the sessions that events wait for, and where those after them
-/// begin.
-#[derive(Debug, Default)]
-pub(super) struct Sessions {
-    pub some: Vec<(OwnedRoomId, String)>,
-    /// None once these are the last.
-    pub next: Option<i64>,
-}
-
-/// The sessions that events wait for, those of the newest events first, `most`
-/// of them, from where `next` of the call before says.
-pub(super) fn sessions(connection: &Connection, from: i64, most: usize) -> Result<Sessions> {
+/// Every session that an event waits for, that of the newest event last.
+pub(super) fn waiting(connection: &Connection) -> Result<Vec<(OwnedRoomId, String)>> {
     let mut asked = connection.prepare_cached(
-        "SELECT room.room, locked.session, max(locked.id) AS newest
+        "SELECT room.room, locked.session
          FROM locked JOIN room ON room.id = locked.room
-         GROUP BY locked.room, locked.session HAVING newest < ?1
-         ORDER BY newest DESC LIMIT ?2",
+         GROUP BY locked.room, locked.session ORDER BY max(locked.id)",
     )?;
-    let most = i64::try_from(most).unwrap_or(i64::MAX);
-    let mut rows = asked.query([from, most])?;
-    let mut sessions = Sessions::default();
+    let mut rows = asked.query([])?;
+    let mut sessions = Vec::new();
     while let Some(row) = rows.next()? {
-        sessions.next = Some(row.get(2)?);
         if let Ok(room) = RoomId::parse(row.get_ref(0)?.as_str()?) {
-            sessions.some.push((room, row.get(1)?));
+            sessions.push((room, row.get(1)?));
         }
     }
     Ok(sessions)

@@ -1204,6 +1204,9 @@ struct KeysInner {
     sent_files: HashMap<FileKey, Arc<SentFile>>,
     /// The files that claim to be text.
     text_files: HashSet<FileKey>,
+    /// The encrypted files whose last fetch gave other bytes than were sent,
+    /// by their address.
+    altered: HashSet<OwnedMxcUri>,
     /// The events of list entries that were opened on their own.
     opened: HashMap<RowKey, OwnedEventId>,
     /// The account's own devices, as its homeserver lists them.
@@ -1409,6 +1412,22 @@ impl Keys {
     /// Whether `key` is that of a file that claims to be text.
     pub(crate) fn claims_text(&self, key: FileKey) -> bool {
         self.inner.lock().unwrap().text_files.contains(&key)
+    }
+
+    /// Notes how the last whole fetch of the encrypted file at `uri` ended:
+    /// whether its bytes were `altered`, by the hash its event gives.
+    pub(super) fn note_altered(&self, uri: &MxcUri, altered: bool) {
+        let mut inner = self.inner.lock().unwrap();
+        if altered {
+            inner.altered.insert(uri.to_owned());
+        } else {
+            inner.altered.remove(uri);
+        }
+    }
+
+    /// Whether the file at `uri` was altered when it was last fetched.
+    pub(super) fn was_altered(&self, uri: &MxcUri) -> bool {
+        self.inner.lock().unwrap().altered.contains(uri)
     }
 
     /// The file a key names, if it was made here.
@@ -2191,6 +2210,7 @@ pub(super) struct NamedFile<'a> {
     bytes: Option<u64>,
     mime: Option<&'a str>,
     captioned: bool,
+    message: &'a MessageType,
 }
 
 impl<'a> NamedFile<'a> {
@@ -2250,6 +2270,7 @@ impl<'a> NamedFile<'a> {
             bytes: bytes.map(u64::from),
             mime,
             captioned,
+            message,
         })
     }
 
@@ -2263,6 +2284,7 @@ impl<'a> NamedFile<'a> {
             pending,
             own,
             picture: super::downloads::declares_picture(self.kind, self.mime),
+            said: super::same_file::Said::of(self.message),
         }
     }
 }
@@ -2281,6 +2303,7 @@ fn file(keys: &Keys, said: Said<'_>, whose: Whose<'_>) -> Option<RowFile> {
                 // Mostly a pack's and sent many times: looked at when it is
                 // asked for, and not fetched for it (D581).
                 picture: false,
+                said: None,
             }),
             kind: FileKind::Image,
             name: Arc::from(content.body.as_str()),

@@ -23,7 +23,7 @@ use clap::{Parser, Subcommand};
 use interprocess::local_socket::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, Stream};
 use kyubi_automation_proto::{
-    DISCOVERY_DIR, Discovery, PROTOCOL_VERSION, Reply, Request, Response, Stamp,
+    DISCOVERY_DIR, Discovery, LONGEST_STALL_MS, PROTOCOL_VERSION, Reply, Request, Response, Stamp,
 };
 use kyubi_core::ctl::{
     AccountSeen, ActionSeen, DiscoveryFile, EnvRoot, FocusSeen, LoginSeen, RootGiven, RootRefusal,
@@ -98,6 +98,11 @@ enum Command {
         /// Actions, snapshots and screenshots work in all three.
         #[arg(long, default_value = "minimized", value_parser = ["minimized", "background", "shown"])]
         window: String,
+        /// Keep reports of freezes and panics, as a user's kyubi does
+        /// (D1160). Off otherwise: a debug build on a busy machine stops
+        /// for seconds, and the notice would take the status bar.
+        #[arg(long)]
+        reports: bool,
     },
     /// List every action: its name, documentation, argument schema, the
     /// binding that runs it from the focused element, and whether that
@@ -302,6 +307,12 @@ enum Command {
     Screenshot {
         /// Where to write it; by default under `<target>/kyubi-ctl/screenshots/`.
         file: Option<PathBuf>,
+    },
+    /// Block the app's window for a time, as a defect would, to try the
+    /// report of a freeze (`launch --reports`). Returns once it goes on.
+    Stall {
+        /// For how long, with a unit; at most 30 seconds.
+        time: String,
     },
     /// Ask the app to quit.
     Shutdown,
@@ -576,6 +587,7 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             profile,
             timeout,
             window,
+            reports,
         } => launch(
             &root()?,
             cli.fixture_file.as_deref(),
@@ -583,7 +595,10 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             instance_name(cli),
             profile,
             *timeout,
-            window,
+            Started {
+                window,
+                reports: *reports,
+            },
         ),
         Command::Actions {
             name,
@@ -744,10 +759,25 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             session::replay(file, *stop_on_diff, &instance)
         }
         Command::Screenshot { file } => screenshot(&root()?, file.as_deref()),
+        Command::Stall { time } => stall(&root()?, parse_duration(time)?),
         Command::Shutdown => {
             expect_done(call(&root()?, &Request::Shutdown)?).map(|()| json!({ "shutdown": true }))
         }
         Command::A11y { op, timeout } => a11y::run(&root()?, op, parse_duration(timeout)?),
+    }
+}
+
+/// `stall`: blocks the app's main thread for `time`.
+fn stall(root: &Path, time: Duration) -> Result<Value, Failure> {
+    let ms = u32::try_from(time.as_millis())
+        .ok()
+        .filter(|ms| *ms <= LONGEST_STALL_MS)
+        .ok_or_else(|| Failure::new(2, "Usage", "give a time of at most 30 seconds"))?;
+    let d = discover(root)?;
+    let within = time.saturating_add(REQUEST_TIMEOUT);
+    match request_within(&d, &Request::Stall { ms }, within)? {
+        Response::Error { code, message } => Err(app_error(code, &message)),
+        other => expect_done(other).map(|()| json!({ "stalled_ms": ms })),
     }
 }
 
@@ -822,6 +852,15 @@ fn target_dir() -> PathBuf {
     kyubi_e2e_peer::workspace_root().join("target")
 }
 
+/// How `launch` starts the app, and `fixture reset` starts it again.
+#[derive(Clone, Copy)]
+struct Started<'a> {
+    /// `--window`.
+    window: &'a str,
+    /// `--reports`.
+    reports: bool,
+}
+
 /// Copies a built program to where an instance runs it. A copy that already
 /// holds this build is used as it is: Windows keeps a just-exited process's
 /// executable locked for a moment, and a relaunch of the same build
@@ -857,8 +896,9 @@ fn launch(
     instance: &str,
     profile: &str,
     timeout: u64,
-    window: &str,
+    started: Started<'_>,
 ) -> Result<Value, Failure> {
+    let Started { window, reports } = started;
     // `empty` needs no homeserver; any other scenario is the one `just
     // e2e-up` seeded, whose fixture file names the harness.
     let (run_id, homeserver) = if fixture == "empty" {
@@ -962,6 +1002,15 @@ fn launch(
         }
     }
 
+    // On Windows a report names the program's functions from the symbols
+    // beside it (D1160), under the name that the build gave them. Without
+    // them, or where another instance holds the earlier ones open, the
+    // report has offsets alone.
+    let symbols = exe.with_file_name("kyubi.pdb");
+    if reports && symbols.exists() {
+        let _offsets = std::fs::copy(&symbols, run_dir.join("kyubi.pdb"));
+    }
+
     let stderr_path = root.join(DISCOVERY_DIR).join("launch-stderr.log");
     let stderr = std::fs::File::create(&stderr_path)
         .map_err(|e| Failure::new(1, "Failed", format!("could not create the stderr log: {e}")))?;
@@ -976,12 +1025,18 @@ fn launch(
             root.as_os_str(),
             std::ffi::OsStr::new("--window"),
             std::ffi::OsStr::new(window),
+            std::ffi::OsStr::new("--set"),
+            std::ffi::OsStr::new(if reports {
+                "advanced.logs.reports=true"
+            } else {
+                "advanced.logs.reports=false"
+            }),
         ],
         &["KYUBI_DATA_ROOT"],
         Some(stderr),
     )
     .map_err(|e| Failure::new(3, "CannotDetach", format!("could not start the app: {e}")))?;
-    session::note_launch(root, profile, fixture, instance, window);
+    session::note_launch(root, profile, fixture, instance, started);
 
     let deadline = Instant::now() + Duration::from_secs(timeout);
     loop {

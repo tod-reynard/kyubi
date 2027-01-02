@@ -81,6 +81,8 @@ mod file_facts;
 mod file_replies;
 #[path = "../filter.rs"]
 mod filter;
+#[path = "../first_screen_rule.rs"]
+mod first_screen_rule;
 #[path = "../focused.rs"]
 mod focused;
 #[path = "../held_by.rs"]
@@ -115,6 +117,8 @@ mod matrix_uri;
 mod media;
 #[path = "../media_on_disk.rs"]
 mod media_on_disk;
+#[path = "../member_lists_properties.rs"]
+mod member_lists_properties;
 #[path = "../members.rs"]
 mod members;
 #[path = "../membership.rs"]
@@ -137,6 +141,8 @@ mod moderation_props;
 mod network_map;
 #[path = "../network_map_properties.rs"]
 mod network_map_properties;
+#[path = "../network_members.rs"]
+mod network_members;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../notify_apart.rs"]
@@ -211,6 +217,8 @@ mod removal_effects;
 mod reporting;
 #[path = "../require_tor.rs"]
 mod require_tor;
+#[path = "../reruns_properties.rs"]
+mod reruns_properties;
 #[path = "../resend_state.rs"]
 mod resend_state;
 #[path = "../restore.rs"]
@@ -221,6 +229,8 @@ mod room_list;
 mod room_list_whole;
 #[path = "../room_settings.rs"]
 mod room_settings;
+#[path = "../same_file.rs"]
+mod same_file;
 #[path = "../saved_find.rs"]
 mod saved_find;
 #[path = "../sealed_changes.rs"]

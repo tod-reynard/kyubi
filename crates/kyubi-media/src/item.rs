@@ -30,6 +30,12 @@ use crate::{MediaError, sniff};
 /// The next handle; 0 is never given out.
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
+/// A new handle, unlike that of any other item, for a file that is sent
+/// without the processing step: one that is forwarded as it is (D1372).
+pub fn handle() -> u64 {
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 /// What the processing step did with an item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Done {

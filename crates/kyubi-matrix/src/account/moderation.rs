@@ -800,18 +800,27 @@ impl Tries {
             Ok(answer) => return Ok(Sent::Got(answer)),
             Err(error) => error,
         };
-        if let Some(ErrorKind::LimitExceeded(limit)) = error.client_api_error_kind() {
-            let again = self.stop.put_off(limit.retry_after.as_ref(), self.put_off);
-            self.put_off = self.put_off.saturating_add(1);
-            if again {
-                for place in &self.places {
-                    self.stop.tell(*place, Way::PutOff);
-                }
-                return Ok(Sent::Paused);
-            }
+        if self.put_off_by(&error) {
+            return Ok(Sent::Paused);
         }
         fault::failed("manage_room", &error);
         Err(failure(&error))
+    }
+
+    /// Whether `error` is the homeserver asking for a pause after which the
+    /// request goes again. The account's bulk work waits for it then.
+    pub(super) fn put_off_by(&mut self, error: &matrix_sdk::Error) -> bool {
+        let Some(ErrorKind::LimitExceeded(limit)) = error.client_api_error_kind() else {
+            return false;
+        };
+        let again = self.stop.put_off(limit.retry_after.as_ref(), self.put_off);
+        self.put_off = self.put_off.saturating_add(1);
+        if again {
+            for place in &self.places {
+                self.stop.tell(*place, Way::PutOff);
+            }
+        }
+        again
     }
 }
 
