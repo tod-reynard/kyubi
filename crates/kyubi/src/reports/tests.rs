@@ -206,8 +206,10 @@ fn a_panic_leaves_a_report() {
         texts[0]
     );
     assert!(texts[0].contains("Message: a fixed text\n"), "{}", texts[0]);
+    // A build for macOS names it without its module, and one without line tables
+    // without its file.
     assert!(
-        texts[0].contains("reports::tests::this_fails"),
+        texts[0].contains("this_fails\n") || texts[0].contains("this_fails ("),
         "{}",
         texts[0]
     );

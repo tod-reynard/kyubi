@@ -24353,7 +24353,11 @@ How the stack is read (proposed):
   inside the system and takes no signal is reported as such.
 - The functions' names come from the build's symbols, which are beside
   the program that `just app-install` installs. A package without them
-  still gives file and offset.
+  still gives file and offset. On macOS they name the functions of
+  kyubi's own crates without their modules (a CI run of 2027-01-02); the
+  source file and line beside each say which one is meant. In the
+  system's libraries the name there is that of the nearest exported
+  function, which may be another one.
 
 Not in it: what is no panic and ends the process at once, such as an
 access violation or a full stack

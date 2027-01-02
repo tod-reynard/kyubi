@@ -185,7 +185,7 @@ fn a_right_click_corrects_a_word(cx: &mut TestAppContext) {
         format!("The {first} is nicce today ")
     );
     // One step takes it back.
-    press(cx, "ctrl-z");
+    press(cx, "secondary-z");
     assert_eq!(text(&workspace, panel, cx), "The wether is nicce today ");
     // A word that is spelled right has the menu as ever.
     let at = over(0..3, cx);
@@ -297,7 +297,7 @@ fn the_users_own_words_are_right_and_kept(cx: &mut TestAppContext) {
         cx.update(|_, cx| open.read(cx).value().to_string()),
         "foobarr"
     );
-    press(cx, "ctrl-a");
+    press(cx, "secondary-a");
     cx.simulate_input("wether");
     press(cx, "secondary-enter");
     assert!(list(cx).is_none());
@@ -323,7 +323,7 @@ fn a_word_added_beside_the_open_list_stays(cx: &mut TestAppContext) {
         ws.add_to_dictionary(panel, window, cx);
     });
     cx.run_until_parked();
-    press(cx, "ctrl-a");
+    press(cx, "secondary-a");
     cx.simulate_input("older newer");
     press(cx, "secondary-enter");
     let own = workspace.read_with(cx, |ws, _| ws.spelling.own.lines());

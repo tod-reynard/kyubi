@@ -11,7 +11,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eyeball_im::{Vector, VectorDiff};
 use kyubi_core::attachment::NameMode;
@@ -2472,6 +2472,8 @@ async fn a_read_only_account_s_actor_sends_nothing() {
 /// above `last` a reply in the thread of the first one.
 struct Threaded {
     last: u64,
+    /// The message each page was asked from, and when.
+    asked: Arc<Mutex<Vec<(u64, Instant)>>>,
 }
 
 /// `message`, the room's `n`th, as a reply in the thread of the first one.
@@ -2488,6 +2490,10 @@ fn in_thread(mut message: Value) -> Value {
 impl Respond for Threaded {
     fn respond(&self, request: &Request) -> ResponseTemplate {
         let (from, limit) = asked_page(request);
+        self.asked
+            .lock()
+            .expect("one test")
+            .push((from, Instant::now()));
         let mut body = page_below(from, limit);
         if let Some(chunk) = body["chunk"].as_array_mut() {
             for (event, n) in chunk.iter_mut().zip((1..=from).rev()) {
@@ -2502,7 +2508,9 @@ impl Respond for Threaded {
 
 /// B709: a room whose newest messages are all replies in a thread, more of
 /// them than a first screen loads, goes on loading until it has a message of
-/// its own to show, and asks for no more than that.
+/// its own to show, and asks for no more than that. Each page gets its time
+/// to show before the next is asked for, also where the room's list was
+/// cleared meanwhile and two tasks wait for a message (B1446).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_room_of_thread_replies_loads_until_it_shows_a_message() {
     let mut first = first_sync(200, 5);
@@ -2515,10 +2523,14 @@ async fn a_room_of_thread_replies_loads_until_it_shows_a_message() {
     let syncs = Syncs {
         first: Mutex::new(Some(first)),
     };
+    let asked = Arc::new(Mutex::new(Vec::new()));
     let mut account =
         Account::start_over("threaded", syncs, Options::default(), async |_| {}).await;
     Mock::given(path_regex("/messages$"))
-        .respond_with(Threaded { last: 100 })
+        .respond_with(Threaded {
+            last: 100,
+            asked: Arc::clone(&asked),
+        })
         .with_priority(1)
         .mount(account.server.server())
         .await;
@@ -2528,10 +2540,23 @@ async fn a_room_of_thread_replies_loads_until_it_shows_a_message() {
     account.settle().await;
     let shown = account.shown();
     assert_eq!(shown.last(), Some(&100), "the newest message of the room");
+    // The same page comes twice where the sync clears the list while it is
+    // on its way.
+    let mut pages: Vec<(u64, Instant)> = Vec::new();
+    for (from, at) in asked.lock().expect("one test").drain(..) {
+        if pages.iter().all(|(known, _)| *known != from) {
+            pages.push((from, at));
+        }
+    }
     // 95 replies are left out by the sync, 30 are asked for at a time, and
     // a page may be on its way when the message comes.
-    let asked = account.messages_requests().await;
-    assert!((4..=5).contains(&asked), "{asked} pages");
+    assert!((4..=5).contains(&pages.len()), "{} pages", pages.len());
+    // The opening and the clearing may ask for one page each at once. A slow
+    // machine makes the times after them longer, never shorter.
+    for pair in pages[2..].windows(2) {
+        let waited = pair[1].1.duration_since(pair[0].1);
+        assert!(waited >= Duration::from_millis(250), "after {waited:?}");
+    }
     account.stop().await;
 }
 

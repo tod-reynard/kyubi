@@ -13530,6 +13530,38 @@ Backfilled on 2026-12-19 (issue 2).
   reason beside it.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, a report's functions on macOS, slip
+
+- **Check**: `a_panic_leaves_a_report` of `kyubi`, in `ci-macos.yml`
+  started by hand, run 53261625935: the first time the recorder's tests
+  ran on macOS, after it had landed.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: the report was whole, but named the function
+  `this_fails` where the test looked for its module as well.
+- **Cause**: a build for macOS with line tables alone names the
+  functions of kyubi's own crates without their modules. The source file
+  and line are beside each, so the report still says which one it was.
+- **Bug**: none.
+- **Follow-up**: this entry's commit has the tests look for the function
+  without its module, also in `kyubi-platform`'s tests of the stack
+  reader, which that run did not reach, and D1160 says it.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, the calls of a waiting thread on macOS, bug
+
+- **Check**: `a_waiting_thread_says_what_it_waits_in` of
+  `kyubi-platform`, on macOS, run 53277474083 of `ci-macos.yml`, which
+  ran that crate alone for it. A run before had passed without these
+  tests: they need the crate's feature `stack`, which only the workspace
+  turns on.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: the calls began with the signal's handler.
+- **Cause**: the unwinder there does not name the place that the signal
+  interrupted, by which the handler was told from the thread.
+- **Bug**: B1475.
+- **Follow-up**: this entry's commit; its run 53278421263 passed.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, `the_workspace_holds_under_a_random_walk`, older bug
 
 - **Check**: the random walk of `kyubi-ui`, in a cloud thread's run of
@@ -13605,6 +13637,38 @@ Backfilled on 2026-12-19 (issue 2).
   built before the landing is asked for again.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, `a_copy_keeps_its_formatting_unless_asked_for_plain` on macOS, wrong test
+
+- **Check**: `test` of `ci-macos.yml`, run 53279290160, started by hand
+  on a branch.
+- **Change under test**: another one; the test came with formatted
+  copies (D1330).
+- **What failed**: nothing was copied. The run stopped there, with 2,672
+  tests to go.
+- **Cause**: the test pressed `ctrl-c`, and the binding is
+  `secondary-c`, which is Command on macOS. The tests of formatted
+  pastes, spelling, fetching and uploads had the same fault, unseen
+  behind this one.
+- **Bug**: none.
+- **Follow-up**: they press `secondary-`, and a run on macOS goes on
+  after a failure.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, a nextest profile that `tor/` lacks, slip
+
+- **Check**: none failed yet: read from `ci-windows.yml` and tried with
+  the same command.
+- **Change under test**: the profile `every-failure`, by which the
+  Windows runs go on after a failure.
+- **What failed**: nextest refuses the profile in `tor/`, whose
+  configuration is its own. So `just test-non-ui` would have failed once
+  the tests of the root workspace had passed.
+- **Cause**: nextest reads the configuration of the workspace it runs
+  in.
+- **Bug**: none in the program.
+- **Follow-up**: `tor/.config/nextest.toml` has the profile.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, the test of the HTTP/2 pings fails on macOS, wrong test
 
 - **Check**: `test` of `ci-macos.yml`, nightly run 53244744252, on
@@ -13659,4 +13723,37 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test waits for each of the two gaps by its moment
   and for no fixed time. It passed with nine pairs of delays up to 2.5
   s. The repair of 2026-12-27 of this test had left the fixed wait in.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_room_joined_again_is_no_longer_refused` on Windows, bug
+
+- **Check**: all tests of the fetching on Windows, `on-ci.yml`, run
+  53270959159.
+- **Change under test**: the repair of the entry before, which doesn't
+  reach it.
+- **What failed**: of a room that was left and joined again, 5 messages
+  were found instead of 20.
+- **Cause**: the account left and came back before the task looked at
+  its rooms again. The test gave it half a second for that.
+- **Bug**: B1445.
+- **Follow-up**: this entry's commit. The test leaves and joins without
+  a wait now, and a second one does both during a request, which failed
+  four times of four before the repair.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_room_of_thread_replies_loads_until_it_shows_a_message` on Windows, bug
+
+- **Check**: `kyubi-matrix`'s test in `ci-windows.yml` on `master`, run
+  53268597863, job 164963708590.
+- **Change under test**: none that it needs to fail. The test has had
+  the fault since B709.
+- **What failed**: 6 pages were asked for, where 4 hold the newest
+  message outside the thread and the test allows 5.
+- **Cause**: two tasks loaded on side by side, and the first page was
+  asked for twice. With random waits of up to half a second between the
+  pages, 1 run of 60 asked for 6 on Linux.
+- **Bug**: B1446.
+- **Follow-up**: this entry's commit. The test counts a page asked for
+  twice once, and fails where a page is asked for before the one before
+  it had its quarter of a second, which no slow machine can cause.
 - **Model**: Claude Opus 5.6 in Claude Code.
