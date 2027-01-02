@@ -12155,3 +12155,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, the map's reading of members after the move to matrix-sdk 0.21, slip
+
+- **Check**: the type check of `kyubi-matrix`, in a cloud container,
+  after a merge of `origin/master`.
+- **Change under test**: members kept while the map is open (D1282),
+  written for matrix-sdk 0.20.1, on a master that has 0.21.
+- **What failed**: "expected tuple struct or tuple variant, found struct
+  variant `RoomMembersUpdate::Partial`".
+- **Cause**: 0.21 also says whether the power levels changed. The merge
+  had no conflict, since nobody else touches that line.
+- **Bug**: none.
+- **Follow-up**: the variant's users are read by name. The map keeps
+  nobody's power level, so the new flag changes nothing in it.
+- **Model**: Claude Opus 5.6 in a Claude project.

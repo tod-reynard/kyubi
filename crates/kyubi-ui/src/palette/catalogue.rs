@@ -718,6 +718,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         NETWORK_MAP,
         IN_NETWORK_MAP,
+        "network_map::FindNode",
+        "Find a room, a space or a person in the network map",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
         "network_map::Fit",
         "Fit the network map to view",
     ),

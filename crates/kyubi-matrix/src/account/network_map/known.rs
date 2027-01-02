@@ -104,7 +104,8 @@ impl KnownRoom {
     fn stale(&mut self, mut heard: HashSet<OwnedUserId>) -> Stale {
         loop {
             match self.updates.try_recv() {
-                Ok(RoomMembersUpdate::Partial(users)) => heard.extend(users),
+                // The map shows nobody's power level.
+                Ok(RoomMembersUpdate::Partial { user_ids, .. }) => heard.extend(user_ids),
                 Ok(RoomMembersUpdate::FullReload)
                 | Err(TryRecvError::Lagged(_) | TryRecvError::Closed) => return Stale::All,
                 Err(TryRecvError::Empty) => break,

@@ -352,6 +352,48 @@ fn arrows_go_to_the_nearest_node(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_node_is_found_by_its_name(cx: &mut TestAppContext) {
+    let (ws, cx) = controls(cx);
+    cx.dispatch_action(ToggleControls);
+    let named = |ws: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        map_snap(ws, cx).selected.map(|node| node.kind)
+    };
+
+    // With the keys alone: what is typed is no key of the map.
+    cx.simulate_keystrokes("/");
+    cx.run_until_parked();
+    cx.simulate_input("harness");
+    cx.run_until_parked();
+    assert_eq!(named(&ws, cx), None);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(named(&ws, cx), Some("room"));
+    let (at, middle) = cx.update(|_, cx| {
+        let ws = ws.read(cx);
+        let canvas = ws.network_map.canvas_bounds.get();
+        (ws.network_node_place().expect("a node"), canvas.center())
+    });
+    assert!((at.x - middle.x).abs() < px(2.) && (at.y - middle.y).abs() < px(2.));
+
+    // The field is shut, so the map has its keys again.
+    cx.simulate_keystrokes("escape");
+    assert_eq!(named(&ws, cx), None);
+
+    // Escape shuts the field and selects nothing.
+    cx.simulate_keystrokes("/");
+    cx.run_until_parked();
+    cx.simulate_input("harness");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(named(&ws, cx), None);
+
+    // With the mouse: the button, and a click on what was found.
+    press(place("find.toggle", cx).center(), cx);
+    cx.simulate_input("matrix");
+    press(place("find.item.0", cx).center(), cx);
+    assert_eq!(named(&ws, cx), Some("space"));
+}
+
+#[gpui::test]
 fn a_space_and_a_person_are_shown_in_the_map(cx: &mut TestAppContext) {
     let (ws, _logs, cx) = setup_two_accounts(cx);
     cx.dispatch_action(Open);

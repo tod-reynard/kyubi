@@ -25,11 +25,11 @@ use kyubi_core::network_map::{
 };
 
 use super::actions::{
-    BurstSignals, CancelChooseAccount, ClearSelection, Fit, LabelsArg, NodeKindArg, OpenSelected,
-    OpenSelectedAs, ResetLayout, SelectNode, SetAccountFilter, SetLabels, SetSizeMode, SetWindow,
-    SizeModeArg, SyncMembers, Toggle, ToggleControls, ToggleHierarchy, ToggleHulls,
-    ToggleInspector, ToggleLegend, TogglePeople, TogglePin, ToggleSignals, ToggleTalk, WindowArg,
-    ZoomIn, ZoomOut,
+    BurstSignals, CancelChooseAccount, ClearSelection, FindNode, Fit, LabelsArg, LeaveFind,
+    NodeKindArg, OpenSelected, OpenSelectedAs, ResetLayout, SelectNode, SetAccountFilter,
+    SetLabels, SetSizeMode, SetWindow, SizeModeArg, SyncMembers, Toggle, ToggleControls,
+    ToggleHierarchy, ToggleHulls, ToggleInspector, ToggleLegend, TogglePeople, TogglePin,
+    ToggleSignals, ToggleTalk, WindowArg, ZoomIn, ZoomOut,
 };
 use super::{format_rate, look, node_kind_name};
 use crate::a11y::Pressable as _;
@@ -130,6 +130,7 @@ impl Workspace {
                     .items_start()
                     .gap(scaled(6.))
                     .child(self.render_network_hud_stats(p))
+                    .children(self.render_map_find(p, &base, cx))
                     .children(self.render_map_filter(p, &base)),
             )
             .children(controls_popover)
@@ -255,6 +256,22 @@ impl Workspace {
             None
         };
 
+        let finding = nm.find.has_keys();
+        let find_btn = self
+            .nm_toolbar_button(
+                p,
+                format!("{base}.find.toggle"),
+                "Find a room, a space or a person in the map".to_owned(),
+                finding,
+                if finding {
+                    Box::new(LeaveFind)
+                } else {
+                    Box::new(FindNode)
+                },
+            )
+            .child(icon(Icon::Search, 13.).text_color(if finding { t.text } else { t.text_muted }))
+            .child("Find");
+
         let controls_btn = self
             .nm_toolbar_button(
                 p,
@@ -323,6 +340,7 @@ impl Workspace {
                     .items_center()
                     .gap(scaled(6.))
                     .children(member_sync_btn)
+                    .child(find_btn)
                     .child(controls_btn)
                     .child(inspector_btn),
             )

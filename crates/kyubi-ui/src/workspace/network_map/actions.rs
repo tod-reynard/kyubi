@@ -318,6 +318,15 @@ pub struct SelectNumber {
     pub number: NumberArg,
 }
 
+/// Select a node that the search of the map found, and bring it into the middle.
+#[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct TakeFound {
+    /// Its place in the list, from 1; the one the keys are on when absent.
+    #[serde(default)]
+    pub place: Option<usize>,
+}
+
 /// A direction on the screen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -379,6 +388,14 @@ gpui::actions!(
         /// Show the person of the focused panel, or the one selected in it, in
         /// the map.
         ShowPerson,
+        /// Find a room, a space or a person in the map by its name.
+        FindNode,
+        /// Go to the next node that was found.
+        FoundNext,
+        /// Go to the node before that was found.
+        FoundPrev,
+        /// Close the search of the map.
+        LeaveFind,
         /// Select the next node in canonical order.
         StepNext,
         /// Select the previous node in canonical order.

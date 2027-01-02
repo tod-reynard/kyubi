@@ -476,11 +476,14 @@ impl Workspace {
         panel: PanelId,
         cx: &App,
     ) -> Option<FocusHandle> {
+        if self.panel_kind(panel) != PanelKind::View(ViewKind::NetworkMap) {
+            return None;
+        }
+        if let Some(find) = self.map_find_handle(cx) {
+            return Some(find);
+        }
         let numbers = &self.network_map.numbers;
-        if !numbers.typed
-            || !self.network_map.controls_open
-            || self.panel_kind(panel) != PanelKind::View(ViewKind::NetworkMap)
-        {
+        if !numbers.typed || !self.network_map.controls_open {
             return None;
         }
         Some(numbers.typing.as_ref()?.input.read(cx).focus_handle(cx))

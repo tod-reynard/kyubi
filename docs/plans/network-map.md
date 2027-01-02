@@ -540,7 +540,8 @@ is built names its record; the rest is planned in this order.
    and people closer to the rooms they write in more (D1292).
 5. *Built*, from the audit of 2027-01-01: the inspector lists the most
    active people and rooms first, and the arrow keys go to the nearest
-   node in their direction (D1296). `/` is to search.
+   node in their direction (D1296). `/` finds a node by its name
+   (D1297).
 
 ## 7. Candidate open questions
 

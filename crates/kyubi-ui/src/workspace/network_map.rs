@@ -21,6 +21,7 @@ pub mod actions;
 mod building;
 mod draw;
 mod filter;
+mod find;
 mod look;
 mod numbers;
 mod paint;
@@ -266,6 +267,8 @@ pub(super) struct NetworkMapUi {
     pub(super) max_people_total: usize,
     /// How the numbers of the controls are being changed.
     pub(super) numbers: numbers::NumbersUi,
+    /// The search by name.
+    find: find::FindUi,
     /// The settings as last read. A choice made in the panel stays until the
     /// setting behind it changes.
     pub(super) settings: Option<NetworkMapSettings>,
@@ -490,6 +493,7 @@ impl Default for NetworkMapUi {
             max_people_per_room: 50,
             max_people_total: 1500,
             numbers: numbers::NumbersUi::default(),
+            find: find::FindUi::default(),
             settings: None,
             max_lines: 20_000,
             choice: filter::Choice::default(),
@@ -557,7 +561,7 @@ impl Default for NetworkMapUi {
 
 /// Registers every `network_map::*` action handler on the workspace root (D25).
 pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Workspace>) -> E {
-    let root = look::on_actions(numbers::on_actions(root, cx), cx);
+    let root = look::on_actions(numbers::on_actions(find::on_actions(root, cx), cx), cx);
     shown::on_actions(show::on_actions(root, cx), cx)
         .on_action(cx.listener(|this, _: &actions::Open, w, cx| this.open_network_map(w, cx)))
         .on_action(cx.listener(|this, _: &actions::Toggle, w, cx| this.toggle_network_map(w, cx)))

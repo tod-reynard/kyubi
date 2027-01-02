@@ -22284,6 +22284,17 @@ internal numbers, which has nothing to do with where they are drawn.
 Reason: who uses the keyboard looks at the same picture as who uses the
 mouse (D200).
 
+### D1297. `/` finds a node of the map by its name (accepted)
+
+2027-01-02. `/`, or "Find" in the map's header, opens a field over the
+map. Up to eight of the nodes that are shown are listed by how well
+their name fits, with the order of every searched list (D551). The
+arrows move in the list, `enter` or a click selects the node and brings
+it into the middle, and `escape` or a click on the map shuts the field.
+Only what the map shows is searched, so that what is found can be seen:
+a room that the limits or a filter leave out is reached by "Show in
+network map" (D1293), which widens them. What is typed is kept nowhere.
+
 ### D1090. Kyubi reads encrypted room state itself, in every room that says it has it (accepted; the choices listed as proposed are proposed)
 
 2026-12-26. The owner asked for encrypted state (MSC4362, an open draft)

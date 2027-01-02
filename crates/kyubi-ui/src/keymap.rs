@@ -2443,12 +2443,19 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const NODES: &str = "NetworkMap && !choosing && !numbers && !Input";
         const NUMBERS: &str = "NetworkMap && numbers && !Input";
         const TYPED: &str = "MapNumber > Input";
+        const FIND: &str = "MapFind > Input";
         const CHOOSING: &str = "NetworkMap && choosing && !Input";
         rows.extend([
             all("secondary-shift-g", network_map::Open, "Workspace"),
             vim("space o g", network_map::Open, WS),
             vim("space g r", network_map::ShowRoom::default(), WS),
             vim("space g p", network_map::ShowPerson, WS),
+            bare("/", network_map::FindNode, IN),
+            all("secondary-f", network_map::FindNode, IN),
+            all("down", network_map::FoundNext, FIND),
+            all("up", network_map::FoundPrev, FIND),
+            all("enter", network_map::TakeFound::default(), FIND),
+            all("escape", network_map::LeaveFind, FIND),
             bare("n", network_map::StepNext, IN),
             bare("p", network_map::StepPrev, IN),
             all("pagedown", network_map::StepSpaceNext, IN),
