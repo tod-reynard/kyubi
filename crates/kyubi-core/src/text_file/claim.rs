@@ -277,7 +277,7 @@ pub(crate) fn characters(text: &str) -> (characters: Vec<char>)
 }
 
 /// An ASCII capital as its small letter, and any other character as it is.
-fn small(c: char) -> (r: char)
+pub(crate) fn small(c: char) -> (r: char)
     ensures
         r == spec_small(c),
 {

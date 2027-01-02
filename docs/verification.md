@@ -367,7 +367,7 @@ attempt, successful or not, is recorded in
 | 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
-| 232 | SVG files the user sends | `kyubi-core::attachment` (`svg`) | SG-1 to SG-8 | Of an SVG that is sent as one, exactly the elements, attributes and style properties on fixed lists stay, those that kyubi draws; no style sheet and no `class` stays, and an `id` only where something kept refers to it; an address stays only when it points into the file, and an embedded JPEG, PNG, GIF or WebP is cleaned as a file of its own; the picture sent in its place has twice the SVG's own side, at least 512 pixels, at most the setting and at most 8192; and a file somebody sent as a file claims to be a drawing exactly when its type is `image/svg+xml` or its name ends in `.svg`, and then claims to be a text too ([D1375, D1376](architecture.md#decision-records)); specified, audited and revised 2027-01-01, not proved |
+| 232 | SVG files the user sends | `kyubi-core::attachment` (`svg`) | SG-1 to SG-8 | Of an SVG that is sent as one, exactly the elements, attributes and style properties on fixed lists stay, those that kyubi draws; no style sheet and no `class` stays, and an `id` only where something kept refers to it; an address stays only when it points into the file, and an embedded JPEG, PNG, GIF or WebP is cleaned as a file of its own; the picture sent in its place has twice the SVG's own side, at least 512 pixels, at most the setting and at most 8192; and a file somebody sent as a file claims to be a drawing exactly when its type is `image/svg+xml` or its name ends in `.svg`, and then claims to be a text too ([D1375, D1376](architecture.md#decision-records)); specified, audited and revised 2027-01-01, proved 2027-01-02 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -57241,14 +57241,18 @@ which file that somebody else sent as a file claims to be a drawing
 **Status.** Specified with stub bodies on 2027-01-01 by the
 verus-specifier (ledger entry "SVG files the user sends, not verified").
 Audited by the verus-auditor and revised the same night, with the bodies
-still stubs; not proved yet. The same change gave
+still stubs. Proved on 2027-01-02 by the verus-prover against the
+revised text, SG-1 to SG-8 with every second statement and no assumption
+(ledger entry "SVG files the user sends, verified"). The mutation pass
+(D84), the property test and the owner's reading of the top-level
+statements are open (`TODO.md`). The first change gave
 [component 17](#17-attachment-decisions) a type for an SVG (AT-1, AT-9,
 AT-68), [component 96](#96-what-a-re-encoded-picture-is-written-with)
 one more extension (WR-6) and [component 124](#124-text-files) one more
 declared type (TF-3), and the revision a second argument to
 `image_encoding` (AT-32); those are proved.
 
-*Sketch (as frozen again):*
+*Sketch (as frozen again, and proved):*
 
 ```rust
 pub const SVG_ELEMENTS: [&str; 52];

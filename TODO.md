@@ -7006,6 +7006,18 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       none of the seeds is in what comes out, nor any finding; the table
       of property tests says so, and the test fails on the frozen stubs.
 
+- [ ] **The mutation pass of component 232**
+      ([verification.md §232](docs/verification.md#232-svg-files-the-user-sends),
+      [D84](docs/architecture.md#decision-records)). Problem: the five
+      functions are proved, but nobody has tried a wrong rule against
+      their specification, and what SG-1 to SG-5 let through leaves the
+      machine. Done when an agent that is neither the specifier nor the
+      prover has run the 38 mutants planned in the ledger entry "SVG
+      files the user sends, not verified", each survivor is fixed or
+      explained there, and the ledger says whether the owner has read
+      the top-level statements, since SG-1 to SG-5 are on the
+      high-stakes list.
+
 - [ ] **The property test of shared history** (HX-1 to HX-20,
       [verification.md §186](docs/verification.md#186-sharing-history-with-somebody-already-in-the-room)),
       in `kyubi-matrix`, by neither Verus role (D77), from D1100 to
