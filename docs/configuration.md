@@ -1381,6 +1381,10 @@ security-ordered, with the safe end first.
 | `privacy.screen_capture.exclude` | `false`, `true`; **`true`** on Windows, **`false`** elsewhere ([D42](architecture.md#decision-records)) | profile | replace | `true` in the built-in `private` profile; on Windows a first-time notice explains a blank share |
 | `network.direct.ipv4_only` | **`false`**, `true` | account | replace | [D43](architecture.md#decision-records): `direct` clients connect over IPv4 only, for an IPv4-only VPN; an input of the egress decision. While it is on, such a client also verifies certificates against bundled roots, so that the operating system fetches no revocation data (EG-29). Its safe value is `true`, which stands in for one that [cannot be read](#what-cannot-be-read). An account may set its own ([D145](architecture.md#decision-records)); read when kyubi starts |
 | `network.key_exchange` | **`post-quantum`**, `classical` | account | replace | ordered `post-quantum` ⊑ `classical`; [D720](architecture.md#decision-records): which key exchange TLS connections offer, on every route and from a login's first request ([privacy-and-security.md](privacy-and-security.md#http2-and-tls)). The default refuses no server; `classical` never uses a post-quantum one. Read when kyubi starts, when a profile is activated and at a login, as `network.direct.ipv4_only`; a connected account keeps what it started with |
+| `network.vpn_exits.fetch_lists` | **`when-asked`**, `never` | profile | tighten-only | ordered `never` ⊑ `when-asked`; [D1391](architecture.md#decision-records): whether the button in the account manager's "VPN exits" may ask Mullvad or IVPN for its list, through that VPN alone. Nothing asks without the button. A list from a file is taken either way |
+| `network.vpn_exits.change` | **`by-hand`**, `when-connecting` | account | replace | ordered `by-hand` ⊑ `when-connecting`; [D1390](architecture.md#decision-records): whether an account that has a VPN exit also gets another one each time its profile is activated. Read then; a value that cannot be read changes nothing |
+| `network.vpn_exits.countries`, `network.vpn_exits.avoid_countries` | lists of two-letter country codes, default empty | account | replace | [D1390](architecture.md#decision-records): where an exit may stand, and where none may, which counts first. An empty first list means any country. Read when an exit is drawn; an exit the account has stays. Where one of them cannot be read, or holds something that is no code, no exit is drawn |
+| `network.vpn_exits.different_countries` | **`true`**, `false` | account | replace | [D1390](architecture.md#decision-records): whether a country in which no other account has its exit comes first. Read when an exit is drawn |
 | `privacy.clipboard.mark_messages` | **`false`**, `true` | room | replace | ordered `true` ⊑ `false`; secrets are always marked. Registered 2026-12-12 and read by nothing yet: copied message text is not marked (TODO.md) |
 | `privacy.clipboard.secret_clear_secs` | seconds, bounded, default 45 | profile | replace | Registered 2026-12-12 as a `u32`, whose range is its only bound so far ([Q268](open-questions.md#for-the-user)); read at each secret copy for the clear step's timer ([privacy-and-security.md](privacy-and-security.md#clipboard)) |
 | `notifications.enabled` | **`true`**, `false` | room | replace | session allowed; effect account |
@@ -2040,7 +2044,8 @@ While kyubi runs, a saved settings or keymap file is in force at once
   kyubi's next start (`log.filter`, `network.tor.bridges`,
   `network.tor.detect_environment`,
   `privacy.timing.startup_delay_max_secs`), for their profile's next
-  activation (`privacy.timing.within_profile`) or for an account's start
+  activation (`network.vpn_exits.change`,
+  `privacy.timing.within_profile`) or for an account's start
   (`encryption.backup_download`, `encryption.receive_from`,
   `encryption.send_to`, `network.direct.ipv4_only`, and those that
   feature modules name).

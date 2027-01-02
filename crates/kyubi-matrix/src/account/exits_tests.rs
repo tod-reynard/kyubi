@@ -92,14 +92,14 @@ async fn through_stand_in(status: &str, body: Vec<u8>) -> (Result<Vec<u8>, NoExi
 }
 
 /// The list comes through the proxy of the VPN alone, which resolves the
-/// name too, and the request names neither kyubi nor an account.
+/// name too, and the request names neither kyubi, nor Matrix, nor an account.
 #[tokio::test]
 async fn a_list_comes_through_the_proxy_of_its_vpn() {
     let (read, asked) = through_stand_in("200 OK", b"[]".to_vec()).await;
     assert_eq!(read, Ok(b"[]".to_vec()));
     assert_eq!((asked.host.as_str(), asked.port), ("lists.test", 80));
     assert!(asked.head.starts_with("get /exits http/1.1"));
-    for word in ["kyubi", "cookie", "authorization", "referer"] {
+    for word in ["kyubi", "matrix", "cookie", "authorization", "referer"] {
         assert!(!asked.head.contains(word), "{word}");
     }
 }

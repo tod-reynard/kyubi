@@ -12063,3 +12063,28 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; neither reached `master`.
 - **Follow-up**: both mended.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, an `if` inside an `if` in `vpn_exits`, slip
+
+- **Check**: clippy on `kyubi-core` (`collapsible_if`), in the thread's
+  own run.
+- **Change under test**: the proved bodies of component 234.
+- **What failed**: two nested conditions in `apart` that clippy wants as
+  one.
+- **Cause**: the body was written for Verus, and clippy ran only after
+  the proof.
+- **Bug**: none.
+- **Follow-up**: one condition, proved again.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `the_settings_choose_the_country`, wrong test
+
+- **Check**: a new test of `kyubi-matrix`, in the thread's own run.
+- **Change under test**: the exits that forms and accounts hold (D1390).
+- **What failed**: the second draw found no exit in the only country
+  allowed.
+- **Cause**: the test had not given back what its first form held, and
+  an exit that a form holds is rightly offered to nobody else.
+- **Bug**: none.
+- **Follow-up**: the test releases the first exit.
+- **Model**: Claude Opus 5.6.

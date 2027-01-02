@@ -261,6 +261,8 @@ MXID, a room ID or a homeserver name.
   session/windows.enc            per profile, the layout restored at start, the
                                  layouts saved under a name (D480) and the commands
                                  that had not ended (D682); sealed (D32)
+  exits.enc                      the lists of VPN exits, and which exits accounts
+                                 had before; sealed (D32, D1391)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
   kyubi.lock                     empty; the running kyubi holds its lock (D790)
   tor/state/                     arti state (guard selection)
@@ -283,10 +285,11 @@ serialized OAuth session may exceed Windows Credential Manager's
 only the key in the keyring.
 
 The files kyubi writes that name accounts, homeservers or contexts
-(`accounts.enc`, `session/windows.enc`) are sealed under the
-installation's state key in the keyring (D32). The files the user edits
-stay plain text, and kyubi writes no room ID into them (D146, D480); an
-account's settings file may still hold the room tables of before D146.
+(`accounts.enc`, `exits.enc`, `session/windows.enc`) are sealed under
+the installation's state key in the keyring (D32). The files the user
+edits stay plain text, and kyubi writes no room ID into them (D146,
+D480); an account's settings file may still hold the room tables of
+before D146.
 
 ## Glossary
 
@@ -12847,9 +12850,12 @@ exit, since a proxy typed by hand does that already.
   and `10.1.0.1:1080` for IVPN, which the core names (VX-2). It answers
   inside that VPN alone, and the host's name is resolved behind it. So
   the provider's web server sees one of its own exits, and nothing is
-  sent while the VPN is off. The permit is the core's for a third party
-  under the policy `proxy` after the user's act (EG-3, EG-11), and so
-  refused under `network.require_tor`.
+  sent while the VPN is off. The request has no cookie and no account's
+  token, and its User-Agent is `Mozilla/5.0` and not the one homeservers
+  see (**proposed**), which would tell the provider that this customer
+  uses a Matrix client. The permit is the core's for a third party under
+  the policy `proxy` after the user's act (EG-3, EG-11), and so refused
+  under `network.require_tor`.
 - **What is taken from it.** The core keeps an entry only if its address
   lies in the provider's own range and on port 1080 (VX-1): `10.124.0.0`
   to `10.124.255.255` for Mullvad, and `10.1.0.0` to `10.1.255.255` but

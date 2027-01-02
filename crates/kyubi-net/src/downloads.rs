@@ -24,6 +24,10 @@ impl fmt::Debug for Downloads {
     }
 }
 
+/// The User-Agent of a request to a server that is no homeserver: what every
+/// browser's begins with, and nothing after it.
+const NAMES_NOTHING: &str = "Mozilla/5.0";
+
 /// Why a file was not read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum DownloadError {
@@ -65,8 +69,9 @@ impl Downloads {
             })
     }
 
-    /// Reads the file at `url`, which asks for no token, as [`Self::read`]
-    /// does.
+    /// Reads the file at `url`, which asks for no token and is not of a
+    /// homeserver, as [`Self::read`] does. The request says nothing of what
+    /// asks: the User-Agent a homeserver sees would name a Matrix client.
     ///
     /// # Errors
     ///
@@ -76,7 +81,9 @@ impl Downloads {
         url: &str,
         goes_on: impl Fn(u64) -> bool,
     ) -> Result<Vec<u8>, DownloadError> {
-        Self::receive(self.inner.get(url), goes_on).await
+        let request = self.inner.get(url);
+        let request = request.header(reqwest::header::USER_AGENT, NAMES_NOTHING);
+        Self::receive(request, goes_on).await
     }
 
     async fn receive(
