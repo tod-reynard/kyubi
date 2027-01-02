@@ -105,7 +105,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `notifications.invites` of account `account`. Where it cannot be read
+    /// `notifications.messages.invites` of account `account`. Where it cannot be read
     /// nobody is told, as of a request to join.
     fn inviters(&self, account: usize, cx: &App) -> Inviters {
         let setting = |settings: &SettingsGlobal| {

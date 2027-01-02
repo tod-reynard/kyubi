@@ -579,7 +579,8 @@ impl Workspace {
             // The browsed account is joined to what is under it.
             .when(selected, |d| d.child(underline))
             .children(
-                self.open_account_dot
+                self.nav_style()
+                    .open_account_dot
                     .then(|| self.presence_dot(presence, open, (p, i + 1)))
                     .flatten(),
             )

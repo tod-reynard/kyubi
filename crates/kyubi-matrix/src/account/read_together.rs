@@ -19,7 +19,7 @@
 //! receipt. So what was handed over is kept for a while, and looked at again
 //! whenever the account's event cache of the room changes.
 //!
-//! Nothing is sent, unless `notifications.read_together` is `private`. Then the
+//! Nothing is sent, unless `notifications.messages.read_together` is `private`. Then the
 //! account's homeserver is told by a private receipt, after the wait that the
 //! window drew for it (D11), and only where the account sends receipts at all
 //! (SA-9, WA-2).
@@ -48,7 +48,7 @@ use crate::fault::{self, Cause};
 use crate::log_events;
 
 /// The setting that says what reading in one account does in the others.
-const SETTING: &str = "notifications.read_together";
+const SETTING: &str = "notifications.messages.read_together";
 
 /// At most as many events are named to the other accounts, the newest.
 const EVENTS: usize = 1_000;

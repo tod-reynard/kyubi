@@ -47,7 +47,7 @@ pub enum Level {
 /// What the level of a room is decided from.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct LevelFacts {
-    /// `notifications.level` as it applies in a room that sets it itself;
+    /// `notifications.messages.level` as it applies in a room that sets it itself;
     /// `None` where the room does not.
     pub own: Option<Level>,
     /// What the room's own push rule on the homeserver lets through, which
@@ -55,16 +55,16 @@ pub struct LevelFacts {
     pub rule: Option<RoomMode>,
     /// Whether it is a direct room.
     pub direct: bool,
-    /// `notifications.direct_level`; `None` for "as other rooms".
+    /// `notifications.messages.direct_level`; `None` for "as other rooms".
     pub direct_level: Option<Level>,
-    /// `notifications.level` as it applies in the room without a value of
+    /// `notifications.messages.level` as it applies in the room without a value of
     /// the room's own: that of the space, the account, the profile or all
     /// profiles, or the default.
     pub outer: Level,
-    /// Whether the account is muted: `notifications.level` is `mute` in the
+    /// Whether the account is muted: `notifications.messages.level` is `mute` in the
     /// account as a whole, by the account's own value or one outside it.
     pub account_muted: bool,
-    /// Whether a policy sets `notifications.level`, so that `outer` is what
+    /// Whether a policy sets `notifications.messages.level`, so that `outer` is what
     /// it says.
     pub pinned: bool,
 }
@@ -76,9 +76,9 @@ pub enum LevelFrom {
     Room,
     /// The room's own push rule on the homeserver.
     Homeserver,
-    /// `notifications.direct_level`.
+    /// `notifications.messages.direct_level`.
     Direct,
-    /// `notifications.level` outside the room.
+    /// `notifications.messages.level` outside the room.
     Outer,
 }
 
@@ -154,7 +154,7 @@ pub closed spec fn spec_matched(rule: Option<RuleFacts>, predefined: bool) -> Ma
 }
 
 /// NL-3. Whether a level lets a message through. An ordinary reply in a
-/// thread passes under every level but `Mute`, since `threads.notify`
+/// thread passes under every level but `Mute`, since `messages.threads.notify`
 /// decides about it.
 pub closed spec fn spec_lets_through(level: Level, matched: Matched, in_thread: bool) -> bool {
     match (level, matched) {
@@ -315,7 +315,7 @@ pub closed spec fn spec_room_push(level: Level, all_off: Option<bool>) -> RoomPu
 ///
 /// NL-1: a policy decides for every room. Without one the room's own comes
 /// first, then what another client set for the room on the homeserver, then
-/// `notifications.direct_level` in a direct room, and then what the scopes
+/// `notifications.messages.direct_level` in a direct room, and then what the scopes
 /// outside the room give. Muting an account silences its direct rooms and
 /// those another client set, and leaves alone only a room with a level of its
 /// own in kyubi and the rooms of a space with a louder one, which are as they
@@ -565,7 +565,7 @@ fn number(badge: RoomBadge) -> (n: u64)
 
 /// Decides whether a room's number has a mention's look, over the marks that it
 /// shows. `direct` is whether it is a direct chat, and `wanted` whether the
-/// user wants these to look so (`appearance.direct_counts`).
+/// user wants these to look so (`appearance.colours.direct_counts`).
 ///
 /// NL-15: where a mention is among the number, and in a direct chat with any
 /// number while that is wanted; so never without a number, and nowhere in a

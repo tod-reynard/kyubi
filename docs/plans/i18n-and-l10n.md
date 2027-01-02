@@ -259,7 +259,7 @@ Require every `.ftl` entry to follow `<domain>-<widget>-<role>`:
    **small in-repo codegen script** on `fluent-syntax` (10.7M recent dl,
    zero extra third-party macro crate)?
 2. Should `appearance.language` have max scope `application` (matching
-   `appearance.mode`) or `profile`?
+   `appearance.colours.mode`) or `profile`?
 3. When switching away from English, should the command palette still
    match English command titles alongside localised titles?
    (Recommended: yes, ranked below exact localised matches.)

@@ -188,7 +188,7 @@ fn opening_it_goes_to_the_message_and_reads_it(cx: &mut TestAppContext) {
 }
 
 /// Opens an entry whose message stood at row 7 of a room with `value` for
-/// `timeline.show_deleted_messages`, before the room's rows are here. Gives
+/// `messages.timeline.show_deleted_messages`, before the room's rows are here. Gives
 /// the row it selects, and what the status bar says.
 fn opened_where(cx: &mut TestAppContext, value: &str) -> (Option<u64>, Option<String>) {
     cx.update(|cx| crate::features::install(Modules::collect(), cx));

@@ -642,7 +642,7 @@ fn colours(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(St
 }
 
 /// Both composers colour Markdown as it is typed (D180), once the room's
-/// `composer.markdown` is known to be on; a slash command, which is never
+/// `writing.composer.markdown` is known to be on; a slash command, which is never
 /// sent, takes no colours, and an escaped one's stretches stand where they
 /// are typed. Turning the setting off takes the colours away, but not a
 /// link's (D269).
@@ -657,8 +657,12 @@ fn markdown_is_coloured_as_it_is_typed(cx: &mut TestAppContext) {
     let markdown = |cx: &mut VisualTestContext, on: bool| {
         workspace.update_in(cx, |ws, _, cx| {
             let handle = Arc::clone(&ws.accounts.first().expect("the account").handle);
-            let values =
-                || RoomSettingValues(vec![("composer.markdown".to_owned(), Some(on.into()))]);
+            let values = || {
+                RoomSettingValues(vec![(
+                    "writing.composer.markdown".to_owned(),
+                    Some(on.into()),
+                )])
+            };
             let event = AccountEvent::RoomSettings {
                 room: RoomKey(1),
                 values: values(),

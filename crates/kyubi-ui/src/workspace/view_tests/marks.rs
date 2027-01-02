@@ -761,7 +761,9 @@ fn the_rail_marks_open_accounts_where_asked_for(cx: &mut TestAppContext) {
     let part = |what: &str| -> &'static str { format!("rail-{}-1-{what}", panel.raw()).leak() };
     for wanted in [false, true] {
         workspace.update(cx, |ws, cx| {
-            ws.open_account_dot = wanted;
+            for model in &mut ws.accounts {
+                model.navigator.open_account_dot = wanted;
+            }
             cx.notify();
         });
         draw(cx);

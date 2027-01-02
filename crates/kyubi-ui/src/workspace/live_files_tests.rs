@@ -46,17 +46,17 @@ fn a_saved_file_is_read_again_and_a_mistake_is_said(cx: &mut TestAppContext) {
     let config = Config::new(&[("work", "{}")]);
     let (stage, cx) = staged(cx, &config, None);
     let ws = show(&stage, cx, "work");
-    config.write(FILE, r#"{ "composer.markdown": false }"#);
+    config.write(FILE, r#"{ "writing.composer.markdown": false }"#);
     reported(cx);
-    assert_eq!(value(cx, "composer.markdown"), false);
+    assert_eq!(value(cx, "writing.composer.markdown"), false);
     assert_eq!(said(&ws, cx), "Settings read again");
 
     config.write(
         FILE,
-        "{\n  \"composer.markdown\": true,\n  \"log.filter\" }",
+        "{\n  \"writing.composer.markdown\": true,\n  \"advanced.logs.filter\" }",
     );
     reported(cx);
-    assert_eq!(value(cx, "composer.markdown"), false);
+    assert_eq!(value(cx, "writing.composer.markdown"), false);
     assert_eq!(
         said(&ws, cx),
         "The settings for the profile work cannot be read, from line 3 on. Until that is \
@@ -66,13 +66,13 @@ fn a_saved_file_is_read_again_and_a_mistake_is_said(cx: &mut TestAppContext) {
     // The status line never repeats what is in the file.
     config.write(
         FILE,
-        "{\n  \"composer.markdown\": true,\n  \"log.filter\": 5,\n  \"@alice:example.org\": 1 }",
+        "{\n  \"writing.composer.markdown\": true,\n  \"advanced.logs.filter\": 5,\n  \"@alice:example.org\": 1 }",
     );
     reported(cx);
-    assert_eq!(value(cx, "composer.markdown"), true);
+    assert_eq!(value(cx, "writing.composer.markdown"), true);
     assert_eq!(
         said(&ws, cx),
-        "Line 3 of the settings for the profile work has a mistake in log.filter. The rest is \
+        "Line 3 of the settings for the profile work has a mistake in advanced.logs.filter. The rest is \
          in use. Run \"kyubi config check\" to see more"
     );
     config.write(FILE, "{\n  \"@alice:example.org\": 1 }");
@@ -116,16 +116,16 @@ fn settings_that_wait_for_a_start_are_named(cx: &mut TestAppContext) {
     {
         assert!(title(cx, key).is_some(), "{key} is a setting");
     }
-    config.write("settings.jsonc", r#"{ "log.filter": "debug" }"#);
+    config.write("settings.jsonc", r#"{ "advanced.logs.filter": "debug" }"#);
     reported(cx);
-    let log = title(cx, "log.filter").expect("a title");
+    let log = title(cx, "advanced.logs.filter").expect("a title");
     assert_eq!(
         said(&ws, cx),
         format!("Settings read again. Changes once Kyubi starts again: {log}")
     );
-    config.write(FILE, r#"{ "network.direct.ipv4_only": true }"#);
+    config.write(FILE, r#"{ "network.connections.ipv4_only": true }"#);
     reported(cx);
-    let ipv4 = title(cx, "network.direct.ipv4_only").expect("a title");
+    let ipv4 = title(cx, "network.connections.ipv4_only").expect("a title");
     assert_eq!(
         said(&ws, cx),
         format!("Settings read again. Changes at an account's next start: {ipv4}")
@@ -141,7 +141,7 @@ fn a_new_profile_waits_for_nothing(cx: &mut TestAppContext) {
     let ws = show(&stage, cx, "work");
     config.write(
         "profiles/home/settings.jsonc",
-        r#"{ "network.direct.ipv4_only": true }"#,
+        r#"{ "network.connections.ipv4_only": true }"#,
     );
     reported(cx);
     assert_eq!(said(&ws, cx), "Settings read again");
@@ -150,8 +150,11 @@ fn a_new_profile_waits_for_nothing(cx: &mut TestAppContext) {
 /// A file that is gone only at the second look waits for one of its own.
 #[gpui::test]
 fn a_file_gone_at_the_second_look_waits_too(cx: &mut TestAppContext) {
-    let config = Config::new(&[("work", r#"{ "network.require_tor": true }"#)]);
-    config.write("settings.jsonc", r#"{ "composer.markdown": false }"#);
+    let config = Config::new(&[("work", r#"{ "network.tor.required": true }"#)]);
+    config.write(
+        "settings.jsonc",
+        r#"{ "writing.composer.markdown": false }"#,
+    );
     let (stage, cx) = staged(cx, &config, None);
     let _ws = show(&stage, cx, "work");
     let second = |cx: &mut VisualTestContext| {
@@ -163,17 +166,17 @@ fn a_file_gone_at_the_second_look_waits_too(cx: &mut TestAppContext) {
     std::fs::remove_file(config.path().join(FILE)).expect("removed");
     cx.executor().advance_clock(Duration::from_millis(1100));
     cx.run_until_parked();
-    assert_eq!(value(cx, "composer.markdown"), true, "gone twice");
-    assert_eq!(value(cx, "network.require_tor"), true, "gone once");
+    assert_eq!(value(cx, "writing.composer.markdown"), true, "gone twice");
+    assert_eq!(value(cx, "network.tor.required"), true, "gone once");
     second(cx);
-    assert_eq!(value(cx, "network.require_tor"), false);
+    assert_eq!(value(cx, "network.tor.required"), false);
 }
 
 /// A file that is gone for a moment, as while an editor replaces it, changes
 /// nothing; one that stays away sets nothing any more.
 #[gpui::test]
 fn a_file_that_is_gone_is_believed_at_the_second_look(cx: &mut TestAppContext) {
-    let text = r#"{ "network.require_tor": true }"#;
+    let text = r#"{ "network.tor.required": true }"#;
     let config = Config::new(&[("work", text)]);
     let (stage, cx) = staged(cx, &config, None);
     let _ws = show(&stage, cx, "work");
@@ -184,16 +187,16 @@ fn a_file_that_is_gone_is_believed_at_the_second_look(cx: &mut TestAppContext) {
     };
     std::fs::remove_file(&file).expect("removed");
     reported(cx);
-    assert_eq!(value(cx, "network.require_tor"), true);
+    assert_eq!(value(cx, "network.tor.required"), true);
     config.write(FILE, text);
     second(cx);
-    assert_eq!(value(cx, "network.require_tor"), true, "it is back");
+    assert_eq!(value(cx, "network.tor.required"), true, "it is back");
 
     std::fs::remove_file(&file).expect("removed");
     reported(cx);
-    assert_eq!(value(cx, "network.require_tor"), true);
+    assert_eq!(value(cx, "network.tor.required"), true);
     second(cx);
-    assert_eq!(value(cx, "network.require_tor"), false, "it stayed away");
+    assert_eq!(value(cx, "network.tor.required"), false, "it stayed away");
 }
 
 /// The keymap file is read again too, and keeps its shortcuts at a mistake.

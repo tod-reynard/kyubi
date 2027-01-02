@@ -54,8 +54,8 @@ fn mode(mode: &str) -> Vec<(&'static str, Value)> {
 /// what it takes to send without a question.
 fn settings(values: Vec<(&'static str, Value)>) -> RoomSettingsLookups {
     let mut known: HashMap<&str, Value> = HashMap::from([
-        ("composer.markdown", json!(true)),
-        ("composer.confirm_send", json!("never")),
+        ("writing.composer.markdown", json!(true)),
+        ("writing.composer.confirm_send", json!("never")),
         (READ_ONLY, json!(false)),
         (KEEP_OUT, json!(false)),
         (attachments::STRIP, json!(true)),

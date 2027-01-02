@@ -16,7 +16,7 @@ use crate::notify::ContentLevel;
 
 verus! {
 
-/// Whose invitations notify: `notifications.invites`.
+/// Whose invitations notify: `notifications.messages.invites`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Inviters {
     /// Everybody's.
@@ -34,11 +34,11 @@ pub struct Invited {
     /// Whether the account is joined to a direct chat with whoever invites it.
     pub known: bool,
     /// Whether another account of the profile invites it, and
-    /// `notifications.from_own_accounts` is off.
+    /// `notifications.messages.from_own_accounts` is off.
     pub own: bool,
     /// Whose invitations notify.
     pub inviters: Inviters,
-    /// `notifications.enabled`.
+    /// `notifications.messages.enabled`.
     pub enabled: bool,
     /// Whether the account is muted, by its level or for a while, or the room.
     pub muted: bool,
@@ -46,9 +46,9 @@ pub struct Invited {
     pub quiet_hours: bool,
     /// Whether the account is in do-not-disturb.
     pub do_not_disturb: bool,
-    /// `notifications.content`.
+    /// `notifications.details.content`.
     pub content: ContentLevel,
-    /// `notifications.show_room`.
+    /// `notifications.details.show_room`.
     pub show_room: bool,
 }
 
@@ -68,7 +68,7 @@ pub enum Kept {
     Inviter,
     /// Another account of the profile sent it.
     OwnAccount,
-    /// `notifications.enabled` is off.
+    /// `notifications.messages.enabled` is off.
     Disabled,
     /// The account or the room is muted.
     Muted,

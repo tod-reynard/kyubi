@@ -719,7 +719,7 @@ pub enum WorkStep {
     /// write of the registry that is made whole or not at all.
     WriteRegistry,
     /// A rename: change what else refers to the old name, which is the record
-    /// of the profile shown last, `application.start_profile` and the
+    /// of the profile shown last, `general.start.profile` and the
     /// `extends` of other profiles, and take it out of
     /// `privacy.timing.apart`, where the copy put the new name beside it.
     References,
@@ -753,7 +753,7 @@ pub enum WorkStep {
     MoveAll,
     /// A deletion: delete the profile's saved layout.
     EraseLayout,
-    /// A deletion: reset `application.start_profile` where it names the
+    /// A deletion: reset `general.start.profile` where it names the
     /// profile.
     ClearStart,
     /// A deletion, the last step: delete the profile's settings folder.

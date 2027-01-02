@@ -310,7 +310,7 @@ fn another_connection_has_no_circuit_to_show(cx: &mut TestAppContext) {
     assert!(status(&workspace, cx).is_some_and(|s| s.contains("no relay")));
 }
 
-/// `privacy.tor_circuit` says what is drawn without a press, and a press
+/// `network.tor.circuit` says what is drawn without a press, and a press
 /// turns it round.
 #[gpui::test]
 fn the_setting_says_what_is_drawn(cx: &mut TestAppContext) {
@@ -327,7 +327,7 @@ fn the_setting_says_what_is_drawn(cx: &mut TestAppContext) {
         (r#""addresses""#, true, true),
         ("7", false, false),
     ] {
-        let text = format!(r#"{{ "privacy.tor_circuit": {value} }}"#);
+        let text = format!(r#"{{ "network.tor.circuit": {value} }}"#);
         let mut settings = Config::new(&[("default", &text)]).load();
         settings.set_account(&acct, info.clone());
         cx.update(|_, cx| cx.set_global(SettingsGlobal(settings)));

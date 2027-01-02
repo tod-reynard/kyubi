@@ -87,7 +87,7 @@ fn route(together: &'static str, sends: &'static str) -> (String, RoomSettingsLo
                 let of = |key: &String| {
                     Some(match key.as_str() {
                         READ_ONLY => json!(false),
-                        "notifications.read_together" => json!(together),
+                        "notifications.messages.read_together" => json!(together),
                         _ => json!(sends),
                     })
                 };

@@ -101,8 +101,8 @@ for the second:
 
 | Setting | Values | Default |
 |---|---|---|
-| `notifications.invites` | `all`, `known` (somebody the account shares a direct chat with), `none` | question 3 |
-| `notifications.requests` | `on`, `off` | `on`, as today |
+| `notifications.messages.invites` | `all`, `known` (somebody the account shares a direct chat with), `none` | question 3 |
+| `notifications.messages.requests` | `on`, `off` | `on`, as today |
 
 - An invitation's sender chooses the room's name and their own, and
   anybody can send one. So its notification says "You were invited to a
@@ -142,7 +142,7 @@ receipts at the same moment tie them together, private ones included
 (`m.read.private` is private from the room, not from the server). That
 is what D11 and D134 guard against. So the default is local alone.
 
-`notifications.read_together`, max scope `profile`:
+`notifications.messages.read_together`, max scope `profile`:
 
 | Value | In the other accounts |
 |---|---|
@@ -151,7 +151,7 @@ is what D11 and D134 guard against. So the default is local alone.
 | `private` | also a private receipt, after a random delay from the core's schedule (D11) |
 
 - `private` says in its description what it gives away. An account whose
-  `privacy.receipts.send` sends none sends none here either.
+  `privacy.activity.read_receipts` sends none sends none here either.
 - With `local`, other clients of B still show the message as unread. A
   receipt that B sends later, when the user does open the room in it,
   covers it as usual.

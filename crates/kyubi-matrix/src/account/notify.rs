@@ -20,7 +20,7 @@
 //! the users of the profile's local accounts, and the settings resolved for
 //! the event's (account, room) through the room-scope lookups (D54). For a
 //! reply in a thread, where the threads module is active in the event's
-//! room, it adds the room's `threads.notify` and the thread's subscription
+//! room, it adds the room's `messages.threads.notify` and the thread's subscription
 //! from the local store. Nothing here decides whether a notification is shown or what it
 //! says: the UI's notifier asks `kyubi_core::notify::decide_notification`.
 //!
@@ -102,14 +102,14 @@ use crate::storage::AcctId;
 
 /// The settings a notification's facts carry, in the order they are asked.
 const KEYS: [&str; 8] = [
-    "notifications.enabled",
-    "notifications.content",
-    "notifications.images",
-    "notifications.show_account",
-    "notifications.from_own_accounts",
-    "threads.notify",
-    "notifications.show_encrypted_text",
-    "notifications.show_room",
+    "notifications.messages.enabled",
+    "notifications.details.content",
+    "notifications.details.images",
+    "notifications.details.show_account",
+    "notifications.messages.from_own_accounts",
+    "messages.threads.notify",
+    "notifications.details.show_encrypted_text",
+    "notifications.details.show_room",
 ];
 
 /// One number for each event ID, each room ID and each user, the same for every local
@@ -1066,7 +1066,7 @@ fn flag(value: Option<&Value>) -> SettingRead<bool> {
 /// - where nothing serves the lookups any more (`Reads::Gone`) every read
 ///   failed;
 /// - in an answer, a `notifications.*` value that is missing, or is none
-///   the setting has, is a failed read. `threads.notify` is registered by
+///   the setting has, is a failed read. `messages.threads.notify` is registered by
 ///   the threads module alone, and the lookup does not say why a key has
 ///   no value: with no value it is absent, and with a value that is none
 ///   of its three it is a failed read.
@@ -1136,7 +1136,7 @@ enum Reads<'a> {
 
 /// The settings of an (account, room), as read.
 pub(super) struct SettingsRead {
-    /// The notification settings and `threads.notify` (NT-12).
+    /// The notification settings and `messages.threads.notify` (NT-12).
     pub(super) as_read: AsRead,
     /// The quiet hours (D341).
     pub(super) hours: QuietHours,

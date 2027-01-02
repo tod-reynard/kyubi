@@ -310,9 +310,9 @@ Key query parameters on `mockups/workspace.html`:
 | Multi-account split | [mockups/workspace-split-dark.png](mockups/workspace-split-dark.png) | Side-by-side splits across accounts with room avatars and D92 composers |
 | Nested 3-panel split | [mockups/workspace-split-nested.png](mockups/workspace-split-nested.png) | Nested vertical + horizontal splits with `On screen` list |
 | Wide rail & multi-select | [mockups/workspace-split-multi.png](mockups/workspace-split-multi.png) | Wide named space rail, `+ Create or join` row, multi-account room tree |
-| More tabs than fit, scrolling | [mockups/workspace-tabs-scroll.png](mockups/workspace-tabs-scroll.png) | `tabs.overflow = "scroll"`: the button that counts the hidden tabs, its list, and two pinned tabs |
-| More tabs than fit, shrinking | [mockups/workspace-tabs-shrink.png](mockups/workspace-tabs-shrink.png) | `tabs.overflow = "shrink"`, and a pinned tab's menu |
-| More tabs than fit, in rows | [mockups/workspace-tabs-wrap.png](mockups/workspace-tabs-wrap.png) | `tabs.overflow = "wrap"`, and pinned tabs with their names |
+| More tabs than fit, scrolling | [mockups/workspace-tabs-scroll.png](mockups/workspace-tabs-scroll.png) | `interface.tabs.overflow = "scroll"`: the button that counts the hidden tabs, its list, and two pinned tabs |
+| More tabs than fit, shrinking | [mockups/workspace-tabs-shrink.png](mockups/workspace-tabs-shrink.png) | `interface.tabs.overflow = "shrink"`, and a pinned tab's menu |
+| More tabs than fit, in rows | [mockups/workspace-tabs-wrap.png](mockups/workspace-tabs-wrap.png) | `interface.tabs.overflow = "wrap"`, and pinned tabs with their names |
 | Thread inbox | [mockups/workspace-threads-dark.png](mockups/workspace-threads-dark.png) | Cross-account inbox, per-thread policies, standalone thread panel |
 | Attachment redaction | [mockups/workspace-redact-dark.png](mockups/workspace-redact-dark.png) | Pre-send redaction editor and hashed filename controls |
 | Videos and sounds in a room | [mockups/workspace-video-room-dark.png](mockups/workspace-video-room-dark.png) | A video's card with its thumbnail, length and size, a voice message that plays, a sound file |

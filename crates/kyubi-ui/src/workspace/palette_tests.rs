@@ -1180,7 +1180,7 @@ fn a_theme_entry_saves_the_mode_and_draws_in_it(cx: &mut TestAppContext) {
             settings.0.write(&SettingsEdit {
                 target: Target::Profile(kyubi_core::settings::DEFAULT_PROFILE.to_owned()),
                 condition: None,
-                key: "appearance.mode".to_owned(),
+                key: "appearance.colours.mode".to_owned(),
                 op: EditOp::Set("dark".into()),
             })
         })
@@ -1345,7 +1345,7 @@ fn a_theme_that_is_gone_is_told(cx: &mut TestAppContext) {
     let write = |theme: &str| SettingsEdit {
         target: Target::Profile(kyubi_core::settings::DEFAULT_PROFILE.to_owned()),
         condition: None,
-        key: "appearance.theme".to_owned(),
+        key: "appearance.colours.theme".to_owned(),
         op: EditOp::Set(theme.into()),
     };
     cx.update(|_, cx| {
@@ -1385,7 +1385,7 @@ fn the_pending_keys_are_listed_when_the_delay_is_over(cx: &mut TestAppContext) {
     assert_eq!(after(0, cx), None, "the sequence ended");
 }
 
-/// `appearance.contrast` follows the system unless it names a contrast
+/// `appearance.colours.contrast` follows the system unless it names a contrast
 /// (D401): a change of the system's draws the window again, and is nothing
 /// to a window that asked for one itself.
 #[gpui::test]

@@ -19,7 +19,7 @@ additions yet. Tracked in
 [features-and-mscs.md](../features-and-mscs.md#threads)):
 
 - `ThreadingSupport::Enabled { with_subscriptions }`, with subscriptions
-  when `threads.subscriptions` is on
+  when `messages.threads.subscriptions` is on
   ([D49](../architecture.md#decision-records): MSC4306/MSC4308 enabled
   by default when the server advertises `org.matrix.msc4306`).
 - `TimelineFocus::Live { hide_threaded_events: true }` with root
@@ -163,7 +163,7 @@ key) with a `ThreadPolicy` enum per `(room, thread_root)`:
 
 | Policy | Desktop notifications | Sidebar & unread badge | MSC4306 server call (when supported) | Auto-resubscribe on mention? |
 |---|---|---|---|---|
-| `Default` | Follows `threads.notify` and server MSC4306 status | Shown when MSC4306-subscribed or participated/mentioned | Managed by SDK automatic rules | Yes |
+| `Default` | Follows `messages.threads.notify` and server MSC4306 status | Shown when MSC4306-subscribed or participated/mentioned | Managed by SDK automatic rules | Yes |
 | `FollowAll` | **Every reply notifies**, overriding room mentions-only (and muted room if `threads.follow_overrides_mute` is true) | **Yes** — full unread count + listed in sidebar | `PUT /subscription` (manual) | Already subscribed |
 | `WatchQuiet` | Mentions only (never pings on ordinary replies) | **Yes** — listed in sidebar with unread count/dot | `DELETE /subscription` (so mobile isn't spammed), tracked locally | **No** (stays `WatchQuiet` so a mention notifies once without flipping to loud) |
 | `MentionsOnly` | Mentions only | Hidden from sidebar unless unread mention or pinned | `DELETE /subscription` | Yes (returns to auto-follow if mentioned again) |

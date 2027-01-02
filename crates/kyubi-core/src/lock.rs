@@ -70,12 +70,12 @@ pub closed spec fn spec_idle_wait_ms(
 /// The resolved settings of the lock.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct LockSettings {
-    /// `privacy.at_rest.auto_lock_minutes`: the minutes without a key, click or
+    /// `security.lock.auto_lock_minutes`: the minutes without a key, click or
     /// pointer movement in a window of kyubi's; 0 for never.
     pub idle_minutes: u32,
-    /// `privacy.at_rest.lock_on_screen_lock`.
+    /// `security.lock.lock_on_screen_lock`.
     pub on_screen_lock: bool,
-    /// `privacy.at_rest.lock_on_sleep`.
+    /// `security.lock.lock_on_sleep`.
     pub on_sleep: bool,
 }
 

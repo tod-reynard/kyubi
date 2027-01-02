@@ -5,7 +5,8 @@
 //! metadata rules of configuration.md that the derive cannot check from the
 //! attributes alone.
 
-use kyubi_settings::groups::{Application, Attachments, JpegQuality, MaxDimension, Timeline};
+use kyubi_settings::areas;
+use kyubi_settings::groups::{Application, JpegQuality, MaxDimension, SentImages, Timeline};
 use kyubi_settings::{
     MergeKind, Registry, SafeOrderDecl, Scope, Setting, SettingMeta, Storage, SyncMode, Tag,
 };
@@ -27,37 +28,37 @@ fn value_schema(meta: &SettingMeta) -> Value {
 fn inventory_collects_every_first_setting() {
     let keys: Vec<&str> = registry().settings().map(|m| m.key).collect();
     for key in [
-        "log.filter",
-        "appearance.mode",
-        "appearance.zoom",
-        "keymap.preset",
-        "keyboard.hint_alphabet",
-        "accounts.marker_tag",
-        "accounts.start_mode",
-        "accounts.idle_pause_minutes",
-        "application.start_profile",
-        "composer.confirm_send",
-        "composer.send_key",
-        "composer.spellcheck.languages",
-        "timeline.show_membership_events",
-        "timeline.event_visibility",
-        "timeline.show_deleted_messages",
-        "timeline.unsupported_events",
-        "timeline.animated_images",
-        "broadcast.confirm_accounts",
-        "broadcast.preselect",
-        "links.open_with",
-        "links.leave_unasked",
-        "links.own_server",
-        "links.browsers",
-        "privacy.device_name",
-        "privacy.expect_vpn",
-        "privacy.tor_circuit",
+        "advanced.logs.filter",
+        "appearance.colours.mode",
+        "appearance.size.zoom",
+        "controls.keyboard.preset",
+        "controls.keyboard.hint_alphabet",
+        "accounts.names.tag",
+        "accounts.connection.start_mode",
+        "accounts.connection.idle_pause_minutes",
+        "general.start.profile",
+        "writing.composer.confirm_send",
+        "writing.composer.send_key",
+        "writing.spelling.languages",
+        "messages.timeline.show_membership_events",
+        "messages.timeline.event_visibility",
+        "messages.timeline.show_deleted_messages",
+        "messages.timeline.unsupported_events",
+        "messages.media.animated_images",
+        "writing.several_rooms.confirm_accounts",
+        "writing.several_rooms.preselect",
+        "general.links.open_with",
+        "general.links.leave_unasked",
+        "privacy.links.own_server",
+        "general.links.browsers",
+        "accounts.names.device",
+        "network.connections.expect_vpn",
+        "network.tor.circuit",
         "privacy.media.autoload",
         "privacy.media.autoload_other_servers",
         "privacy.media.check_own",
         "privacy.media.mark_exposed",
-        "privacy.receipts.send",
+        "privacy.activity.read_receipts",
         "privacy.attachments.strip",
         "privacy.attachments.original_quality",
         "privacy.attachments.filename_mode",
@@ -71,38 +72,38 @@ fn inventory_collects_every_first_setting() {
         "privacy.timing.apart",
         "privacy.timing.apart_min_minutes",
         "privacy.timing.apart_max_minutes",
-        "profile.label",
-        "privacy.typing.send",
-        "encryption.backup_download",
-        "encryption.receive_from",
-        "encryption.send_to",
-        "encryption.share_after_join",
+        "general.profile.label",
+        "privacy.activity.typing_notices",
+        "security.encryption.backup_download",
+        "security.encryption.receive_from",
+        "security.encryption.send_to",
+        "security.encryption.share_after_join",
         "labs.encrypted_state",
-        "key_pool.enabled",
-        "network.require_tor",
-        "network.direct.ipv4_only",
-        "network.key_exchange",
+        "security.key_pool.enabled",
+        "network.tor.required",
+        "network.connections.ipv4_only",
+        "network.connections.key_exchange",
         "network.tor.detect_environment",
-        "notifications.enabled",
-        "notifications.content",
-        "notifications.show_encrypted_text",
-        "notifications.show_room",
-        "notifications.images",
-        "notifications.show_account",
-        "notifications.from_own_accounts",
-        "notifications.when_on_screen",
-        "notifications.read_together",
-        "notifications.invites",
-        "notifications.requests",
-        "notifications.quiet_hours",
-        "notifications.quiet_from",
-        "notifications.quiet_to",
-        "notifications.quiet_days",
-        "notifications.quiet_whole_days",
-        "notifications.badge",
-        "notifications.badge_profiles",
-        "notifications.badge_unread",
-        "notifications.flash",
+        "notifications.messages.enabled",
+        "notifications.details.content",
+        "notifications.details.show_encrypted_text",
+        "notifications.details.show_room",
+        "notifications.details.images",
+        "notifications.details.show_account",
+        "notifications.messages.from_own_accounts",
+        "notifications.messages.when_on_screen",
+        "notifications.messages.read_together",
+        "notifications.messages.invites",
+        "notifications.messages.requests",
+        "notifications.quiet.hours",
+        "notifications.quiet.from",
+        "notifications.quiet.to",
+        "notifications.quiet.days",
+        "notifications.quiet.whole_days",
+        "notifications.taskbar.badge",
+        "notifications.taskbar.badge_profiles",
+        "notifications.taskbar.badge_unread",
+        "notifications.taskbar.flash",
     ] {
         assert!(keys.contains(&key), "{key} is not registered");
     }
@@ -117,29 +118,29 @@ fn defaults_are_the_documented_ones() {
         .defaults()
         .expect("every default should serialize");
     let expect = [
-        ("log.filter", json!("warn,kyubi=info")),
-        ("links.open_with", json!("ask")),
-        ("links.leave_unasked", json!("never")),
-        ("links.own_server", json!("ask")),
-        ("links.browsers", json!([])),
-        ("appearance.mode", json!("system")),
-        ("appearance.contrast", json!("system")),
-        ("appearance.zoom", json!(100)),
-        ("appearance.focus_mark", json!("room")),
-        ("appearance.page_width", json!("auto")),
-        ("appearance.expand_palette", json!(true)),
-        ("appearance.emoji", json!("system")),
-        ("appearance.icon_stroke", json!(100)),
-        ("appearance.smooth_scrolling", json!(true)),
-        ("appearance.unread_counts", json!("dot")),
-        ("appearance.direct_counts", json!("mention")),
-        ("appearance.open_account_dot", json!(false)),
-        ("appearance.status_bar.shown", json!(true)),
-        ("appearance.status_bar.keys", json!(true)),
-        ("appearance.status_bar.log", json!(true)),
-        ("appearance.status_bar.tasks", json!(true)),
-        ("appearance.status_bar.accounts", json!(true)),
-        ("appearance.status_bar.keep_messages", json!(false)),
+        ("advanced.logs.filter", json!("warn,kyubi=info")),
+        ("general.links.open_with", json!("ask")),
+        ("general.links.leave_unasked", json!("never")),
+        ("privacy.links.own_server", json!("ask")),
+        ("general.links.browsers", json!([])),
+        ("appearance.colours.mode", json!("system")),
+        ("appearance.colours.contrast", json!("system")),
+        ("appearance.size.zoom", json!(100)),
+        ("interface.panels.focus_mark", json!("room")),
+        ("interface.panels.page_width", json!("auto")),
+        ("appearance.identity_colours.expand_palette", json!(true)),
+        ("appearance.icons.emoji", json!("system")),
+        ("appearance.icons.stroke", json!(100)),
+        ("controls.mouse.smooth_scrolling", json!(true)),
+        ("appearance.colours.unread_counts", json!("dot")),
+        ("appearance.colours.direct_counts", json!("mention")),
+        ("interface.navigator.open_account_dot", json!(false)),
+        ("interface.status_bar.shown", json!(true)),
+        ("interface.status_bar.keys", json!(true)),
+        ("interface.status_bar.log", json!(true)),
+        ("interface.status_bar.tasks", json!(true)),
+        ("interface.status_bar.accounts", json!(true)),
+        ("interface.status_bar.keep_messages", json!(false)),
         ("appearance.identity_colours.avatars", json!(true)),
         ("appearance.identity_colours.room_list_name", json!(true)),
         ("appearance.identity_colours.composer_user_id", json!(false)),
@@ -149,40 +150,43 @@ fn defaults_are_the_documented_ones() {
         ),
         ("appearance.identity_colours.timeline_mentions", json!(true)),
         ("appearance.identity_colours.account_marker", json!(true)),
-        ("keymap.preset", json!("kyubi")),
-        ("keyboard.hint_alphabet", json!("asdfghjklqwertyuiop")),
-        ("accounts.marker_tag", json!("")),
-        ("accounts.start_mode", json!("auto")),
-        ("accounts.idle_pause_minutes", json!(0)),
-        ("application.start_profile", json!("last")),
-        ("composer.confirm_send", json!("never")),
-        ("composer.send_key", json!("enter")),
-        ("composer.spellcheck.languages", json!([])),
-        ("timeline.show_membership_events", json!(true)),
+        ("controls.keyboard.preset", json!("kyubi")),
         (
-            "timeline.event_visibility",
+            "controls.keyboard.hint_alphabet",
+            json!("asdfghjklqwertyuiop"),
+        ),
+        ("accounts.names.tag", json!("")),
+        ("accounts.connection.start_mode", json!("auto")),
+        ("accounts.connection.idle_pause_minutes", json!(0)),
+        ("general.start.profile", json!("last")),
+        ("writing.composer.confirm_send", json!("never")),
+        ("writing.composer.send_key", json!("enter")),
+        ("writing.spelling.languages", json!([])),
+        ("messages.timeline.show_membership_events", json!(true)),
+        (
+            "messages.timeline.event_visibility",
             json!({"m.room.power_levels": "shown"}),
         ),
-        ("timeline.show_deleted_messages", json!("own")),
-        ("timeline.unsupported_events", json!("show")),
-        ("timeline.animated_images", json!("hover")),
-        ("broadcast.confirm_accounts", json!("ask")),
-        ("broadcast.preselect", json!("room")),
-        ("privacy.device_name", json!("")),
-        ("privacy.expect_vpn", json!(false)),
-        ("privacy.tor_circuit", json!("countries")),
+        ("messages.timeline.show_deleted_messages", json!("own")),
+        ("messages.timeline.unsupported_events", json!("show")),
+        ("messages.media.animated_images", json!("hover")),
+        ("writing.several_rooms.confirm_accounts", json!("ask")),
+        ("writing.several_rooms.preselect", json!("room")),
+        ("accounts.names.device", json!("")),
+        ("network.connections.expect_vpn", json!(false)),
+        ("network.tor.circuit", json!("countries")),
         ("privacy.media.autoload", json!("joined")),
         ("privacy.media.autoload_other_servers", json!(true)),
         ("privacy.media.check_own", json!("downloaded")),
         ("privacy.media.mark_exposed", json!(false)),
-        ("privacy.receipts.send", json!("private")),
+        ("privacy.activity.read_receipts", json!("private")),
         ("privacy.attachments.strip", json!(true)),
         ("privacy.attachments.original_quality", json!(false)),
         ("privacy.attachments.filename_mode", json!("neutral")),
         ("privacy.attachments.unstrippable", json!("ask")),
         ("privacy.attachments.review", json!("always")),
-        ("privacy.attachments.max_dimension", json!(2048)),
-        ("privacy.attachments.jpeg_quality", json!(85)),
+        ("writing.images.max_dimension", json!(2048)),
+        ("writing.images.jpeg_quality", json!(85)),
         ("privacy.screen_capture.exclude", json!(cfg!(windows))),
         ("privacy.clipboard.secret_clear_secs", json!(45)),
         ("privacy.clipboard.mark_messages", json!(false)),
@@ -191,40 +195,40 @@ fn defaults_are_the_documented_ones() {
         ("privacy.timing.apart", json!([])),
         ("privacy.timing.apart_min_minutes", json!(5)),
         ("privacy.timing.apart_max_minutes", json!(30)),
-        ("profile.label", json!("")),
-        ("privacy.typing.send", json!(false)),
-        ("encryption.backup_download", json!("once")),
+        ("general.profile.label", json!("")),
+        ("privacy.activity.typing_notices", json!(false)),
+        ("security.encryption.backup_download", json!("once")),
         // D135: decrypt from any device, with a warning shield.
-        ("encryption.receive_from", json!("any-device")),
-        ("encryption.send_to", json!("cross-signed-devices")),
+        ("security.encryption.receive_from", json!("any-device")),
+        ("security.encryption.send_to", json!("cross-signed-devices")),
         // D1104: nothing goes by itself.
-        ("encryption.share_after_join", json!("ask")),
+        ("security.encryption.share_after_join", json!("ask")),
         // D1093.
         ("labs.encrypted_state", json!(false)),
-        ("key_pool.enabled", json!(true)),
-        ("network.require_tor", json!(false)),
-        ("network.direct.ipv4_only", json!(false)),
-        ("network.default_policy", json!("direct")),
+        ("security.key_pool.enabled", json!(true)),
+        ("network.tor.required", json!(false)),
+        ("network.connections.ipv4_only", json!(false)),
+        ("network.connections.default_policy", json!("direct")),
         // D720.
-        ("network.key_exchange", json!("post-quantum")),
+        ("network.connections.key_exchange", json!("post-quantum")),
         ("network.tor.detect_environment", json!(true)),
         ("network.tor.bridges", json!([])),
-        ("notifications.enabled", json!(true)),
-        ("notifications.content", json!("generic")),
-        ("notifications.show_encrypted_text", json!(true)),
-        ("notifications.show_room", json!(false)),
-        ("notifications.images", json!(false)),
-        ("notifications.show_account", json!(true)),
-        ("notifications.from_own_accounts", json!(false)),
-        ("notifications.when_on_screen", json!(false)),
-        ("notifications.read_together", json!("local")),
-        ("notifications.invites", json!("known")),
-        ("notifications.requests", json!(true)),
-        ("notifications.quiet_hours", json!(false)),
-        ("notifications.quiet_from", json!("22:00")),
-        ("notifications.quiet_to", json!("08:00")),
+        ("notifications.messages.enabled", json!(true)),
+        ("notifications.details.content", json!("generic")),
+        ("notifications.details.show_encrypted_text", json!(true)),
+        ("notifications.details.show_room", json!(false)),
+        ("notifications.details.images", json!(false)),
+        ("notifications.details.show_account", json!(true)),
+        ("notifications.messages.from_own_accounts", json!(false)),
+        ("notifications.messages.when_on_screen", json!(false)),
+        ("notifications.messages.read_together", json!("local")),
+        ("notifications.messages.invites", json!("known")),
+        ("notifications.messages.requests", json!(true)),
+        ("notifications.quiet.hours", json!(false)),
+        ("notifications.quiet.from", json!("22:00")),
+        ("notifications.quiet.to", json!("08:00")),
         (
-            "notifications.quiet_days",
+            "notifications.quiet.days",
             json!([
                 "monday",
                 "tuesday",
@@ -235,11 +239,11 @@ fn defaults_are_the_documented_ones() {
                 "sunday"
             ]),
         ),
-        ("notifications.quiet_whole_days", json!([])),
-        ("notifications.badge", json!("number")),
-        ("notifications.badge_profiles", json!("active")),
-        ("notifications.badge_unread", json!(false)),
-        ("notifications.flash", json!("brief")),
+        ("notifications.quiet.whole_days", json!([])),
+        ("notifications.taskbar.badge", json!("number")),
+        ("notifications.taskbar.badge_profiles", json!("active")),
+        ("notifications.taskbar.badge_unread", json!(false)),
+        ("notifications.taskbar.flash", json!("brief")),
     ];
     for (key, value) in expect {
         assert_eq!(defaults.get(key), Some(&value), "default of {key}");
@@ -260,44 +264,50 @@ fn documented_scopes_and_merge_kinds() {
         .collect();
     let mut expected = [
         "appearance.fonts.files",
-        "log.filter",
-        "keymap.preset",
-        "application.start_profile",
+        "advanced.logs.filter",
+        "controls.keyboard.preset",
+        "general.start.profile",
         "network.tor.bridges",
         "network.tor.detect_environment",
-        "notifications.badge",
-        "notifications.badge_profiles",
-        "notifications.badge_unread",
-        "notifications.flash",
+        "notifications.taskbar.badge",
+        "notifications.taskbar.badge_profiles",
+        "notifications.taskbar.badge_unread",
+        "notifications.taskbar.flash",
         "privacy.timing.startup_delay_max_secs",
         "privacy.timing.apart",
         "privacy.timing.apart_min_minutes",
         "privacy.timing.apart_max_minutes",
-        "privacy.at_rest.key_storage",
-        "privacy.at_rest.auto_lock_minutes",
-        "privacy.at_rest.lock_on_screen_lock",
-        "privacy.at_rest.lock_on_sleep",
-        "privacy.logs.to_file",
-        "links.system.kyubi",
-        "links.system.matrix",
+        "security.lock.key_storage",
+        "security.lock.auto_lock_minutes",
+        "security.lock.lock_on_screen_lock",
+        "security.lock.lock_on_sleep",
+        "advanced.logs.to_file",
+        "general.outside_links.kyubi",
+        "general.outside_links.matrix",
     ];
     expected.sort_unstable();
     assert_eq!(application, expected);
     for key in [
-        "appearance.mode",
-        "appearance.contrast",
-        "appearance.focus_mark",
-        "appearance.expand_palette",
-        "appearance.emoji",
+        "appearance.colours.mode",
+        "appearance.colours.contrast",
+        "interface.panels.focus_mark",
+        "appearance.identity_colours.expand_palette",
+        "appearance.icons.emoji",
         "appearance.identity_colours.avatars",
-        "network.require_tor",
-        "profile.label",
+        "network.tor.required",
+        "general.profile.label",
         "privacy.clipboard.secret_clear_secs",
     ] {
         assert_eq!(meta(key).max_scope, Scope::Profile, "{key}");
     }
-    assert_eq!(meta("network.direct.ipv4_only").max_scope, Scope::Account);
-    assert_eq!(meta("network.key_exchange").max_scope, Scope::Account);
+    assert_eq!(
+        meta("network.connections.ipv4_only").max_scope,
+        Scope::Account
+    );
+    assert_eq!(
+        meta("network.connections.key_exchange").max_scope,
+        Scope::Account
+    );
     // D134: a profile or one account turns the delays on.
     assert_eq!(
         meta("privacy.timing.within_profile").max_scope,
@@ -324,7 +334,7 @@ fn documented_scopes_and_merge_kinds() {
     // configuration.md: a device name the user types, account scope,
     // replace, default none, and no safety order; nothing bounds its length
     // in the schema while Q261 (2) is open.
-    let device_name = meta("privacy.device_name");
+    let device_name = meta("accounts.names.device");
     assert_eq!(device_name.max_scope, Scope::Account);
     assert_eq!(device_name.merge, MergeKind::Replace);
     assert!(device_name.safe_order.is_none());
@@ -332,19 +342,29 @@ fn documented_scopes_and_merge_kinds() {
     let schema = value_schema(device_name);
     assert_eq!(schema.get("type"), Some(&json!("string")));
     assert_eq!(schema.get("maxLength"), None, "no bound before Q261");
-    assert_eq!(meta("accounts.marker_tag").max_scope, Scope::Account);
+    assert_eq!(meta("accounts.names.tag").max_scope, Scope::Account);
     // D595: each account has a start mode of its own.
-    assert_eq!(meta("accounts.start_mode").max_scope, Scope::Account);
-    assert_eq!(meta("encryption.backup_download").max_scope, Scope::Account);
+    assert_eq!(
+        meta("accounts.connection.start_mode").max_scope,
+        Scope::Account
+    );
+    assert_eq!(
+        meta("security.encryption.backup_download").max_scope,
+        Scope::Account
+    );
     // accounts-and-crypto.md, MSC4153: account scope, tighten-only, the
     // values in their safety order.
-    assert_eq!(meta("encryption.receive_from").max_scope, Scope::Account);
     assert_eq!(
-        meta("encryption.receive_from").merge,
+        meta("security.encryption.receive_from").max_scope,
+        Scope::Account
+    );
+    assert_eq!(
+        meta("security.encryption.receive_from").merge,
         MergeKind::TightenOnly
     );
-    let Some(SafeOrderDecl::Variants(order)) = meta("encryption.receive_from").safe_order else {
-        panic!("encryption.receive_from is ordered by its variants");
+    let Some(SafeOrderDecl::Variants(order)) = meta("security.encryption.receive_from").safe_order
+    else {
+        panic!("security.encryption.receive_from is ordered by its variants");
     };
     assert_eq!(
         order().expect("variants serialize"),
@@ -354,10 +374,17 @@ fn documented_scopes_and_merge_kinds() {
             json!("any-device")
         ]
     );
-    assert_eq!(meta("encryption.send_to").max_scope, Scope::Account);
-    assert_eq!(meta("encryption.send_to").merge, MergeKind::TightenOnly);
-    let Some(SafeOrderDecl::Variants(order)) = meta("encryption.send_to").safe_order else {
-        panic!("encryption.send_to is ordered by its variants");
+    assert_eq!(
+        meta("security.encryption.send_to").max_scope,
+        Scope::Account
+    );
+    assert_eq!(
+        meta("security.encryption.send_to").merge,
+        MergeKind::TightenOnly
+    );
+    let Some(SafeOrderDecl::Variants(order)) = meta("security.encryption.send_to").safe_order
+    else {
+        panic!("security.encryption.send_to is ordered by its variants");
     };
     assert_eq!(
         order().expect("variants serialize"),
@@ -367,11 +394,20 @@ fn documented_scopes_and_merge_kinds() {
             json!("all-devices")
         ]
     );
-    assert_eq!(meta("key_pool.enabled").max_scope, Scope::Profile);
-    assert_eq!(meta("composer.send_key").max_scope, Scope::Room);
-    assert_eq!(meta("timeline.unsupported_events").max_scope, Scope::Room);
-    assert_eq!(meta("timeline.animated_images").max_scope, Scope::Room);
-    assert_eq!(meta("privacy.typing.send").max_scope, Scope::Room);
+    assert_eq!(meta("security.key_pool.enabled").max_scope, Scope::Profile);
+    assert_eq!(meta("writing.composer.send_key").max_scope, Scope::Room);
+    assert_eq!(
+        meta("messages.timeline.unsupported_events").max_scope,
+        Scope::Room
+    );
+    assert_eq!(
+        meta("messages.media.animated_images").max_scope,
+        Scope::Room
+    );
+    assert_eq!(
+        meta("privacy.activity.typing_notices").max_scope,
+        Scope::Room
+    );
     assert_eq!(meta("privacy.media.autoload").max_scope, Scope::Room);
     assert_eq!(
         meta("privacy.media.autoload_other_servers").max_scope,
@@ -379,58 +415,73 @@ fn documented_scopes_and_merge_kinds() {
     );
     assert_eq!(meta("privacy.media.check_own").max_scope, Scope::Room);
     assert_eq!(meta("privacy.media.mark_exposed").max_scope, Scope::Room);
-    assert_eq!(meta("composer.confirm_send").max_scope, Scope::Room);
-    assert_eq!(meta("broadcast.confirm_accounts").max_scope, Scope::Profile);
-    assert_eq!(meta("broadcast.preselect").max_scope, Scope::Profile);
+    assert_eq!(meta("writing.composer.confirm_send").max_scope, Scope::Room);
+    assert_eq!(
+        meta("writing.several_rooms.confirm_accounts").max_scope,
+        Scope::Profile
+    );
+    assert_eq!(
+        meta("writing.several_rooms.preselect").max_scope,
+        Scope::Profile
+    );
     // configuration.md's notification rows: room scope but for the label.
-    assert_eq!(meta("notifications.content").max_scope, Scope::Room);
-    assert_eq!(meta("notifications.images").max_scope, Scope::Room);
+    assert_eq!(meta("notifications.details.content").max_scope, Scope::Room);
+    assert_eq!(meta("notifications.details.images").max_scope, Scope::Room);
     assert_eq!(
-        meta("notifications.show_encrypted_text").max_scope,
+        meta("notifications.details.show_encrypted_text").max_scope,
         Scope::Room
     );
-    assert_eq!(meta("notifications.show_room").max_scope, Scope::Room);
     assert_eq!(
-        meta("notifications.from_own_accounts").max_scope,
+        meta("notifications.details.show_room").max_scope,
         Scope::Room
     );
-    assert_eq!(meta("notifications.show_account").max_scope, Scope::Account);
+    assert_eq!(
+        meta("notifications.messages.from_own_accounts").max_scope,
+        Scope::Room
+    );
+    assert_eq!(
+        meta("notifications.details.show_account").max_scope,
+        Scope::Account
+    );
     // D66: an account's mute is set at account scope.
     // D341: quiet hours can be set for one room, and a more specific set of
     // days replaces the wider one.
     for key in [
-        "notifications.quiet_hours",
-        "notifications.quiet_from",
-        "notifications.quiet_to",
-        "notifications.quiet_days",
-        "notifications.quiet_whole_days",
+        "notifications.quiet.hours",
+        "notifications.quiet.from",
+        "notifications.quiet.to",
+        "notifications.quiet.days",
+        "notifications.quiet.whole_days",
     ] {
         assert_eq!(meta(key).max_scope, Scope::Room, "{key}");
         assert_eq!(meta(key).merge, MergeKind::Replace, "{key}");
     }
-    assert_eq!(meta("composer.confirm_send").merge, MergeKind::Replace);
-    assert_eq!(meta("privacy.typing.send").merge, MergeKind::Replace);
     assert_eq!(
-        meta("timeline.unsupported_events").merge,
+        meta("writing.composer.confirm_send").merge,
+        MergeKind::Replace
+    );
+    assert_eq!(
+        meta("privacy.activity.typing_notices").merge,
+        MergeKind::Replace
+    );
+    assert_eq!(
+        meta("messages.timeline.unsupported_events").merge,
         MergeKind::Replace
     );
     assert_eq!(
         meta("privacy.screen_capture.exclude").max_scope,
         Scope::Profile
     );
+    assert_eq!(meta("writing.spelling.languages").merge, MergeKind::Union);
     assert_eq!(
-        meta("composer.spellcheck.languages").merge,
-        MergeKind::Union
-    );
-    assert_eq!(
-        meta("timeline.event_visibility").merge,
+        meta("messages.timeline.event_visibility").merge,
         MergeKind::DeepMerge
     );
     assert_eq!(
         meta("privacy.attachments.unstrippable").merge,
         MergeKind::TightenOnly
     );
-    assert_eq!(meta("network.require_tor").merge, MergeKind::TightenOnly);
+    assert_eq!(meta("network.tor.required").merge, MergeKind::TightenOnly);
     assert_eq!(
         meta("privacy.timing.startup_delay_max_secs").merge,
         MergeKind::Replace
@@ -441,7 +492,7 @@ fn documented_scopes_and_merge_kinds() {
         meta("grants.share_with").nonempty_scopes,
         Some(&[Scope::Space, Scope::Room][..])
     );
-    assert!(meta("notifications.enabled").session);
+    assert!(meta("notifications.messages.enabled").session);
 }
 
 /// configuration.md's attachment rows and privacy-and-security.md's
@@ -467,8 +518,8 @@ fn attachment_settings_have_their_documented_scopes_and_orders() {
         assert!(!meta(key).restricted, "{key}");
     }
     for (key, scope) in [
-        ("privacy.attachments.max_dimension", Scope::Room),
-        ("privacy.attachments.jpeg_quality", Scope::Room),
+        ("writing.images.max_dimension", Scope::Room),
+        ("writing.images.jpeg_quality", Scope::Room),
     ] {
         assert_eq!(meta(key).max_scope, scope, "{key}");
         assert_eq!(meta(key).merge, MergeKind::Replace, "{key}");
@@ -505,8 +556,8 @@ fn attachment_settings_have_their_documented_scopes_and_orders() {
     assert!(check("privacy.attachments.review", json!("when-unclean")));
     assert!(!check("privacy.attachments.review", json!("never")));
     for (key, min, max) in [
-        ("privacy.attachments.max_dimension", 1, 16_384),
-        ("privacy.attachments.jpeg_quality", 1, 100),
+        ("writing.images.max_dimension", 1, 16_384),
+        ("writing.images.jpeg_quality", 1, 100),
     ] {
         assert!(check(key, json!(min)), "{key} takes {min}");
         assert!(check(key, json!(max)), "{key} takes {max}");
@@ -527,7 +578,7 @@ fn attachment_settings_have_their_documented_scopes_and_orders() {
 #[test]
 fn a_typed_read_keeps_the_attachment_bounds() {
     let read = |values: [(&str, Value); 2]| {
-        Attachments::from_values(&mut |key| {
+        SentImages::from_values(&mut |key| {
             values
                 .iter()
                 .find(|(k, _)| *k == key)
@@ -535,18 +586,18 @@ fn a_typed_read_keeps_the_attachment_bounds() {
         })
     };
     let ok = read([
-        ("privacy.attachments.max_dimension", json!(16_384)),
-        ("privacy.attachments.jpeg_quality", json!(1)),
+        ("writing.images.max_dimension", json!(16_384)),
+        ("writing.images.jpeg_quality", json!(1)),
     ])
     .expect("in bounds");
     assert_eq!(ok.max_dimension.get(), MaxDimension::MAX);
     assert_eq!(ok.jpeg_quality.get(), JpegQuality::MIN);
     for (key, value) in [
-        ("privacy.attachments.max_dimension", json!(0)),
-        ("privacy.attachments.max_dimension", json!(16_385)),
-        ("privacy.attachments.jpeg_quality", json!(0)),
-        ("privacy.attachments.jpeg_quality", json!(101)),
-        ("privacy.attachments.jpeg_quality", json!(356)),
+        ("writing.images.max_dimension", json!(0)),
+        ("writing.images.max_dimension", json!(16_385)),
+        ("writing.images.jpeg_quality", json!(0)),
+        ("writing.images.jpeg_quality", json!(101)),
+        ("writing.images.jpeg_quality", json!(356)),
     ] {
         let err = read([(key, value.clone()), ("", Value::Null)]).expect_err("out of bounds");
         assert_eq!(err.key, Some(key), "{key} = {value}");
@@ -661,7 +712,7 @@ fn metadata_rules_hold_for_every_setting() {
 #[test]
 fn from_values_reads_typed_values_and_keeps_defaults() {
     let timeline = Timeline::from_values(&mut |key| match key {
-        "timeline.show_membership_events" => Some(json!(false)),
+        "messages.timeline.show_membership_events" => Some(json!(false)),
         _ => None,
     })
     .expect("a valid value reads");
@@ -673,13 +724,13 @@ fn from_values_reads_typed_values_and_keeps_defaults() {
 
     let err =
         Application::from_values(&mut |_| Some(json!(3))).expect_err("a number is no profile name");
-    assert_eq!(err.key, Some("application.start_profile"));
+    assert_eq!(err.key, Some("general.start.profile"));
 }
 
 #[test]
 fn check_reports_the_path_inside_a_value() {
     let meta = registry()
-        .get("timeline.event_visibility")
+        .get("messages.timeline.event_visibility")
         .expect("registered");
     let err = (meta.check)(json!({ "m.room.member": "folded" })).expect_err("not a variant");
     assert_eq!(err.path, "m.room.member");
@@ -693,28 +744,34 @@ fn typed_text_becomes_the_settings_type() {
     let meta = |key: &str| registry.get(key).expect("registered");
     let read = |key: &str, text: &str| meta(key).value_from_text(text);
     assert_eq!(
-        read("timeline.show_membership_events", "false"),
+        read("messages.timeline.show_membership_events", "false"),
         Ok(json!(false))
     );
-    assert_eq!(read("log.filter", "warn"), Ok(json!("warn")));
+    assert_eq!(read("advanced.logs.filter", "warn"), Ok(json!("warn")));
     assert_eq!(
-        read("log.filter", "123"),
+        read("advanced.logs.filter", "123"),
         Ok(json!("123")),
         "a string stays one"
     );
-    assert_eq!(read("log.filter", "\"quoted\""), Ok(json!("quoted")));
     assert_eq!(
-        read("composer.send_key", "ctrl-enter"),
+        read("advanced.logs.filter", "\"quoted\""),
+        Ok(json!("quoted"))
+    );
+    assert_eq!(
+        read("writing.composer.send_key", "ctrl-enter"),
         Ok(json!("ctrl-enter"))
     );
     assert_eq!(
-        read("composer.spellcheck.languages", "[\"en-GB\"]"),
+        read("writing.spelling.languages", "[\"en-GB\"]"),
         Ok(json!(["en-GB"]))
     );
-    let refused =
-        read("timeline.show_membership_events", "maybe").expect_err("a boolean is not `maybe`");
-    assert_eq!(refused.key, Some("timeline.show_membership_events"));
-    let _refused = read("composer.send_key", "shift").unwrap_err();
+    let refused = read("messages.timeline.show_membership_events", "maybe")
+        .expect_err("a boolean is not `maybe`");
+    assert_eq!(
+        refused.key,
+        Some("messages.timeline.show_membership_events")
+    );
+    let _refused = read("writing.composer.send_key", "shift").unwrap_err();
 }
 
 /// The settings D147 can stand in for: a value that could not be read counts
@@ -779,7 +836,7 @@ fn free_text_says_whether_it_identifies_someone() {
             );
         }
         // A browser the user added is named by its place, their home folder.
-        if meta.key == "links.open_with" {
+        if meta.key == "general.links.open_with" {
             assert_eq!(meta.identifies, Some(true));
             continue;
         }
@@ -788,9 +845,9 @@ fn free_text_says_whether_it_identifies_someone() {
         }
     }
     let pinned = [
-        "accounts.marker_tag",
-        "privacy.device_name",
-        "timeline.quick_reactions",
+        "accounts.names.device",
+        "accounts.names.tag",
+        "messages.reactions.quick",
     ];
     assert_eq!(identifying, pinned);
 }
@@ -803,9 +860,75 @@ fn renamed_settings_have_a_new_name() {
         assert!(registry.get(old).is_none(), "{old} is a setting");
         match registry.named(old) {
             Some(named) => assert_eq!(named.key, *new),
-            // An experiment's switch is registered with its module (D651),
-            // and there is none here.
-            None => assert!(new.starts_with("labs."), "{new} is no setting"),
+            // Those of a module, an experiment's switch among them, are
+            // registered with it (D651), and there is none here.
+            None => assert!(
+                new.starts_with("labs.") || new.starts_with("messages.threads."),
+                "{new} is no setting"
+            ),
         }
+    }
+}
+
+/// The groups that only the tests of this binary register.
+const MADE_UP: [&str; 5] = [
+    "allow.",
+    "fixture.",
+    "grants.",
+    "privacy.third_parties.",
+    "privacy.url_previews.",
+];
+
+/// Every setting has its place in the tree of areas and sections, and says
+/// so in its key: `area.section.name`, or `labs.name` for an experiment
+/// (D1190).
+#[test]
+fn every_key_is_an_area_a_section_and_a_name() {
+    for meta in registry().settings() {
+        if MADE_UP.iter().any(|group| meta.key.starts_with(group)) {
+            continue;
+        }
+        let (group, name) = meta.key.rsplit_once('.').expect("a group");
+        assert!(
+            areas::spot(group).is_some(),
+            "{}: add `{group}` to kyubi_settings::areas (docs/configuration.md, \"Where a setting goes\")",
+            meta.key
+        );
+        assert_ne!(name, "");
+    }
+}
+
+/// The names in the tree are each there once, and none of them, nor a key,
+/// stands where another key would have its group: a file could then not hold
+/// both nested.
+#[test]
+fn no_key_lies_under_another() {
+    let registry = registry();
+    let mut groups = Vec::new();
+    for area in areas::AREAS {
+        assert_eq!(
+            area.sections.is_empty(),
+            area.name == areas::LABS,
+            "{}",
+            area.name
+        );
+        groups.push(area.name.to_owned());
+        groups.extend(
+            area.sections
+                .iter()
+                .map(|s| format!("{}.{}", area.name, s.name)),
+        );
+    }
+    let mut once = groups.clone();
+    once.sort_unstable();
+    once.dedup();
+    assert_eq!(once.len(), groups.len());
+    let former = kyubi_settings::RENAMED.iter().map(|(old, _)| *old);
+    let keys: Vec<&str> = registry.settings().map(|m| m.key).chain(former).collect();
+    for key in &keys {
+        assert!(!groups.iter().any(|group| group == key), "{key} is a group");
+        let under = format!("{key}.");
+        let inside = keys.iter().find(|other| other.starts_with(&under));
+        assert_eq!(inside, None, "inside {key}");
     }
 }

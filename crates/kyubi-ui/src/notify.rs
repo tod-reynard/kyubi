@@ -202,7 +202,7 @@ pub mod actions {
 
     /// Mark a room of the inbox read for its own account only: the other
     /// accounts that have its messages keep them unread, whatever
-    /// `notifications.read_together` says (D1249).
+    /// `notifications.messages.read_together` says (D1249).
     #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = notifications)]
     pub struct MarkReadAlone {

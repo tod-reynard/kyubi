@@ -7,7 +7,7 @@
 //! Every read receipt of an account passes `goes`: the ones that follow
 //! what is on screen (`super::receipts`), a thread's (`super::threads`) and
 //! those of "mark read" (`super::mark_read`). It reads
-//! `privacy.receipts.send` and asks the read-only gate, and the core says
+//! `privacy.activity.read_receipts` and asks the read-only gate, and the core says
 //! from both whether the receipt is public, private or not sent
 //! (`kyubi_core::send::receipt_goes`, SA-9). `sent_as` has no type for a
 //! receipt that is not sent, so none can reach the SDK's receipt calls,
@@ -49,7 +49,7 @@ use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use crate::log_events;
 
 /// The setting that says who learns of what the account read.
-const RECEIPTS_SEND: &str = "privacy.receipts.send";
+const RECEIPTS_SEND: &str = "privacy.activity.read_receipts";
 
 /// The type of a receipt that is kept on this computer.
 const KEPT: &str = "local.read";
@@ -59,7 +59,7 @@ const KEPT: &str = "local.read";
 const SETTLES: usize = 8;
 
 /// Where a read receipt the account would send in `room`, or for a thread
-/// of it, goes, as `privacy.receipts.send` resolves there now (SA-9) and the
+/// of it, goes, as `privacy.activity.read_receipts` resolves there now (SA-9) and the
 /// read-only gate lets it (WA-2).
 pub(super) async fn goes(
     client: &Client,

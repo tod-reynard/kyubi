@@ -7,7 +7,7 @@
 //! properties WA-1 to WA-8 (D350, D351). The shell
 //!
 //! - asks [`act_check`] before the account's actor carries out a command of the
-//!   window, with what reading `composer.read_only` gave, and does what the
+//!   window, with what reading `writing.composer.read_only` gave, and does what the
 //!   answer says;
 //! - makes a [`CopyNote`] for each copy, asks [`CopyNote::check`] before a text
 //!   is pasted into a composer, and tells it with [`CopyNote::allow`] that the
@@ -52,7 +52,7 @@ pub open(crate) spec fn spec_speaks(act: Act) -> bool {
 }
 
 /// WA-1, WA-3 and WA-4. Why an act that speaks is refused, by what reading
-/// `composer.read_only` gave: the setting is on, or it could not be read. None
+/// `writing.composer.read_only` gave: the setting is on, or it could not be read. None
 /// where it is off, which is also its default and so the answer for an actor
 /// without settings.
 pub open(crate) spec fn spec_held_for(read: PrivacyRead) -> Option<ActRefusal> {
@@ -146,9 +146,9 @@ pub enum Act {
 /// Why an act is refused.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ActRefusal {
-    /// `composer.read_only` is on there.
+    /// `writing.composer.read_only` is on there.
     ReadOnly,
-    /// `composer.read_only` could not be read.
+    /// `writing.composer.read_only` could not be read.
     Unread,
 }
 
@@ -159,10 +159,10 @@ pub enum ActAnswer {
     /// notice its own setting then decides (SA-9, SA-10).
     Allowed,
     /// The read receipt is private at most: a private one is sent where
-    /// `privacy.receipts.send` is `public` or `private`, and none where it is
+    /// `privacy.activity.read_receipts` is `public` or `private`, and none where it is
     /// `none` or could not be read ([`crate::send::receipt_goes`], D522).
     Private,
-    /// No typing notice is turned on, whatever `privacy.typing.send` says,
+    /// No typing notice is turned on, whatever `privacy.activity.typing_notices` says,
     /// and one that is on is ended.
     Withheld,
     /// The act is not done, and the user is told why.
@@ -180,7 +180,7 @@ pub struct Place {
     pub account: AcctId,
 }
 
-/// The values of `composer.paste_check`, from the safest to the least safe.
+/// The values of `writing.composer.paste_check`, from the safest to the least safe.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PasteCheck {
     /// Ask before text copied as one account is pasted as another.
@@ -191,7 +191,7 @@ pub enum PasteCheck {
     Never,
 }
 
-/// What reading `composer.paste_check` for the composer's room gave.
+/// What reading `writing.composer.paste_check` for the composer's room gave.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PasteRead {
     /// The setting's resolved value.
@@ -218,7 +218,7 @@ pub struct CopyNote {
 }
 
 /// Says what becomes of an act of an account. `read` is what reading
-/// `composer.read_only` gave for the act's room, or for the account where the
+/// `writing.composer.read_only` gave for the act's room, or for the account where the
 /// act has no room.
 ///
 /// - WA-1: where the setting is on, messages, reactions, polls, pins,
@@ -337,7 +337,7 @@ impl CopyNote {
 
     /// Says whether pasting at `into` asks first. `holds` says whether the
     /// clipboard still holds the text this note is of, and `read` what reading
-    /// `composer.paste_check` for the composer's room gave.
+    /// `writing.composer.paste_check` for the composer's room gave.
     ///
     /// - WA-5: it asks only while the clipboard holds the text, about another
     ///   account than the copy's, and one the user has not allowed this copy.
@@ -410,7 +410,7 @@ impl CopyNote {
 }
 
 /// WA-2, with SA-9: what becomes of a read receipt under each read of
-/// `privacy.receipts.send` and of `composer.read_only`. It is public only where
+/// `privacy.activity.read_receipts` and of `writing.composer.read_only`. It is public only where
 /// the first is `public` and the second is off or has no route to be read. A
 /// read-only room makes a public receipt private and changes nothing else: it
 /// never makes a receipt where the setting sends none.

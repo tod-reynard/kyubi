@@ -56,10 +56,11 @@ Kyubi's own
 [theme.toml](../crates/kyubi-ui/assets/themes/kyubi/theme.toml), which
 the app reads as it reads any other theme. gpui-component's own theme is
 set from the same tokens, so its inputs and tooltips match. The file has
-the two high-contrast schemes too, and `appearance.contrast` chooses
-them ([D400](architecture.md#decision-records)). Other themes change the
-colours described here ([D880](architecture.md#decision-records)), but
-not those of the marks for encryption and verification
+the two high-contrast schemes too, and `appearance.colours.contrast`
+chooses them ([D400](architecture.md#decision-records)). Other themes
+change the colours described here
+([D880](architecture.md#decision-records)), but not those of the marks
+for encryption and verification
 ([D885](architecture.md#decision-records)).
 
 Text is Source Sans 3 at 13.5; code, times, key caps and counts of votes
@@ -70,14 +71,14 @@ room names stay in the text face
 ([D123](architecture.md#decision-records)). Both are in the binary
 ([dependencies.md](dependencies.md#bundled-fonts)), so kyubi looks the
 same on every system. Emoji are drawn in an emoji face, the system's or
-one of the four bundled ones, as `appearance.emoji` says
+one of the four bundled ones, as `appearance.icons.emoji` says
 ([D133](architecture.md#decision-records)). Panels are square with 1 px
 dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
 These are the values of Kyubi's own theme, and others change them
 ([D886](architecture.md#decision-records)).
 
 Icons are Lucide's outlines, as thick as Lucide draws them unless
-`appearance.icon_stroke` says otherwise, and in the colour of the text
+`appearance.icons.stroke` says otherwise, and in the colour of the text
 they stand with ([D210, D600, D601](architecture.md#decision-records));
 only the nine-tails mark is kyubi's own
 ([how to add one](dependencies.md#bundled-icons)).

@@ -666,7 +666,7 @@ fn loud() -> NotifySettings {
     }
 }
 
-/// D342: the session's "do not disturb" turns `notifications.enabled` off
+/// D342: the session's "do not disturb" turns `notifications.messages.enabled` off
 /// for the window, which passes both. It is named as itself for a message
 /// and for a room, also while a mute holds; the setting alone is named as
 /// the setting.

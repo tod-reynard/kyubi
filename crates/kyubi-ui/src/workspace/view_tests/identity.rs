@@ -182,7 +182,9 @@ fn timeline(workspace: &gpui::Entity<Workspace>, cx: &mut VisualTestContext, roo
 fn opened(cx: &mut TestAppContext) -> (gpui::Entity<Workspace>, &mut VisualTestContext) {
     let (handle, _) = hearing();
     let (workspace, cx) = browsing(cx, handle);
-    workspace.update(cx, |ws, _| ws.open_account_dot = true);
+    workspace.update(cx, |ws, _| {
+        ws.accounts[0].navigator.open_account_dot = true;
+    });
     seed(&workspace, cx);
     for room in [2, 1] {
         cx.dispatch_action(crate::actions::OpenNavigator);
@@ -559,7 +561,7 @@ fn a_link_has_the_colour_of_what_it_names(cx: &mut TestAppContext) {
 
 /// With the centre split, the focused group's frame is the colour of the
 /// room its active panel shows, by default; the accent or the text as
-/// `appearance.focus_mark` says; the accent where the panel shows no
+/// `interface.panels.focus_mark` says; the accent where the panel shows no
 /// room; and nothing for a group not focused (D117). Each is mixed into
 /// the theme's ordinary border (D141).
 #[gpui::test]
@@ -1274,7 +1276,9 @@ fn no_account_takes_a_colour_from_its_place(cx: &mut TestAppContext) {
     let handles = (0..3).map(|_| hearing().0).collect();
     let (workspace, cx) = super::workspace_of(cx, handles);
     workspace.update_in(cx, |ws, window, cx| {
-        ws.open_account_dot = true;
+        for model in &mut ws.accounts {
+            model.navigator.open_account_dot = true;
+        }
         ws.open_view(ViewKind::Navigator, window, cx);
     });
     draw(cx);

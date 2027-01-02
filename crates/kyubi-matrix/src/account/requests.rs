@@ -109,7 +109,7 @@ pub struct Notices {
     pub settings: NotifySettings,
     /// Its quiet hours (D341).
     pub hours: QuietHours,
-    /// `notifications.requests` for the room (D1248).
+    /// `notifications.messages.requests` for the room (D1248).
     pub wanted: bool,
 }
 
@@ -785,13 +785,13 @@ async fn read(parts: &Parts, id: &OwnedRoomId, start: bool, followed: bool) -> R
     }))
 }
 
-/// `notifications.requests` for `room`; `None` where it could not be read.
+/// `notifications.messages.requests` for `room`; `None` where it could not be read.
 async fn wanted(parts: &Parts, room: &Room) -> Option<bool> {
     let Some(lookups) = &parts.lookups else {
         return Some(true);
     };
     let inputs = room_settings::read_inputs(&parts.client, room).await;
-    let keys = ["notifications.requests".to_owned()];
+    let keys = ["notifications.messages.requests".to_owned()];
     let answer = lookups.ask(&parts.acct.to_string(), &inputs, &keys).await?;
     answer.first()?.as_ref()?.as_bool()
 }

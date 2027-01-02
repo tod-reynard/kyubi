@@ -92,7 +92,7 @@ pub fn caught_up(events: &[After]) -> (n: usize)
 }
 
 /// What the profile does in its other accounts once one of them read a message:
-/// `notifications.read_together`.
+/// `notifications.messages.read_together`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Together {
     /// Nothing.
@@ -114,7 +114,7 @@ pub struct Follows {
 }
 
 /// Decides what another account does once one account read something.
-/// `sends` is whether its own `privacy.receipts.send` sends any receipt in the
+/// `sends` is whether its own `privacy.activity.read_receipts` sends any receipt in the
 /// room, which the read-only gate can refuse too.
 ///
 /// - RR-19: nothing at `off`; else it counts the messages as read.

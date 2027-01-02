@@ -157,10 +157,10 @@ fn the_user_says_whose_invitations_notify(cx: &mut TestAppContext) {
     assert_eq!(w.posts(stranger()), None);
     assert_eq!(w.posts(from_known(3)).as_deref(), Some(ONE));
     w.later();
-    w.set("notifications.invites", "all".into());
+    w.set("notifications.messages.invites", "all".into());
     assert_eq!(w.posts(stranger()).as_deref(), Some(ONE));
     w.later();
-    w.set("notifications.invites", "none".into());
+    w.set("notifications.messages.invites", "none".into());
     assert_eq!(w.posts(from_known(4)), None);
 }
 

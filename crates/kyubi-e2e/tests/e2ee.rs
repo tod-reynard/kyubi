@@ -275,8 +275,8 @@ impl Account {
             send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
             room_settings: how.confirm_send.map(|value| {
                 settings_route(vec![
-                    ("composer.confirm_send", json!(value)),
-                    ("composer.markdown", json!(true)),
+                    ("writing.composer.confirm_send", json!(value)),
+                    ("writing.composer.markdown", json!(true)),
                 ])
             }),
             notify: None,
@@ -425,8 +425,26 @@ impl Account {
     async fn until_within(&mut self, what: &str, within: Duration, done: impl Fn(&Self) -> bool) {
         assert!(
             self.reaches(within, done).await,
-            "timed out waiting for {what}"
+            "timed out waiting for {what}; the open rooms show {}",
+            self.outline()
         );
+    }
+
+    /// What the open rooms show, in counts and without a name: the messages,
+    /// the rows without a key and the others, and where each offer of older
+    /// messages stands.
+    fn outline(&self) -> String {
+        let rooms = self.rows.iter().map(|(room, rows)| {
+            let count =
+                |of: fn(&RowContent) -> bool| rows.iter().filter(|r| of(&r.content)).count();
+            let messages = count(|c| matches!(c, RowContent::Message { .. }));
+            let locked = count(|c| matches!(c, RowContent::Undecryptable));
+            let others = rows.len() - messages - locked;
+            let offers = self.offers.get(room).into_iter().flatten();
+            let offers: Vec<_> = offers.map(|offer| offer.phase).collect();
+            format!("{messages} messages, {locked} locked, {others} others, offers {offers:?}")
+        });
+        rooms.collect::<Vec<_>>().join("; ")
     }
 
     /// Applies events until `done` holds or `within` passes, and tells
@@ -542,7 +560,7 @@ impl Account {
         self.until("the message to be sent", |a| {
             a.rows.get(&room).is_some_and(|rows| {
                 rows.iter().any(|r| {
-                    r.send_state == SendState::Sent
+                    matches!(r.send_state, SendState::Sent | SendState::Remote)
                         && matches!(&r.content, RowContent::Message { body: b, .. } if b == body)
                 })
             })
@@ -686,7 +704,7 @@ struct How {
     receive_from: ReceiveFrom,
     /// The pool, the account's profile and its registry order.
     pool: Option<(KeyPool, &'static str, u32)>,
-    /// `composer.confirm_send` for every room; none, and the account has no
+    /// `writing.composer.confirm_send` for every room; none, and the account has no
     /// settings route.
     confirm_send: Option<&'static str>,
     /// Whether it can share a room's older messages and take them (D1100).
@@ -1861,7 +1879,7 @@ async fn a_second_device_recovers_and_reads_old_messages_from_the_backup() {
         .await;
 }
 
-/// `encryption.backup_download`: a second device recovers while the server
+/// `security.encryption.backup_download`: a second device recovers while the server
 /// fails the download of the whole backup, so it holds the backup's key and
 /// no room key. Under `once-and-per-message` each row it then opens has its
 /// key fetched from the backup, and shows its message (KS-42); under `once`
@@ -3378,7 +3396,7 @@ fn shown_by(row: &TimelineRow, by: AcctId) -> bool {
 /// B the message and B's device never got its key. B's row is shown
 /// decrypted by A's client and marked with A as the decrypter. Replying to
 /// and reacting to it is refused until confirmed (KS-24). With
-/// `key_pool.enabled` off the row reverts to undecryptable at once; on
+/// `security.key_pool.enabled` off the row reverts to undecryptable at once; on
 /// again, it is asked again and shown. B confirms its first send of a
 /// session: the pool's question comes before that one, so a reply the pool
 /// refuses leaves the session unconfirmed (bug B57).
@@ -3584,7 +3602,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
     second
         .until("the reply sent", |s| {
             s.row_of(at_b, &reply)
-                .is_some_and(|r| r.send_state == SendState::Sent)
+                .is_some_and(|r| matches!(r.send_state, SendState::Sent | SendState::Remote))
         })
         .await;
 
@@ -3798,7 +3816,7 @@ async fn key_pool_asks_again_when_another_account_receives_the_key() {
 /// logged out, as the T1b `kyubi-ctl` session left `kyubi-b`'s. A second
 /// login on a fresh data root is a device that identity never signed, and
 /// it holds none of the identity's private keys: under
-/// `IdentityBasedStrategy` (MSC4153, `encryption.send_to`'s default) the
+/// `IdentityBasedStrategy` (MSC4153, `security.encryption.send_to`'s default) the
 /// SDK refuses to encrypt from it (`SendingFromUnverifiedDevice`). The
 /// account says its device is unverified, and the row says why it was not
 /// sent, while the first device sends in the same room.
@@ -3926,7 +3944,7 @@ async fn key_pool_decrypts_a_thread_for_another_account() {
     first
         .until("A's reply sent in its thread", |s| {
             s.threads.values().flatten().any(|r| {
-                r.send_state == SendState::Sent
+                matches!(r.send_state, SendState::Sent | SendState::Remote)
                     && matches!(&r.content, RowContent::Message { body, .. } if *body == reply)
             })
         })

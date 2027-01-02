@@ -84,7 +84,7 @@ grain = 0.09
    `appearance.shape.corners` (D886).
 2. The theme that part is taken from, `appearance.from.<part>`, with
    what it extends.
-3. The chosen theme, `appearance.theme`, with what it extends.
+3. The chosen theme, `appearance.colours.theme`, with what it extends.
 4. Kyubi's own theme, which has every value.
 
 Each value is looked up by itself, so one missing or changed value never

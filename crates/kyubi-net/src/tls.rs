@@ -23,7 +23,7 @@ use rustls::crypto::CryptoProvider;
 use crate::{ClientError, Verifier};
 
 /// Which key exchange a client's TLS handshakes offer
-/// (`network.key_exchange`).
+/// (`network.connections.key_exchange`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum KeyExchange {
     /// rustls's own default since 0.23.49: X25519MLKEM768, then P-384,

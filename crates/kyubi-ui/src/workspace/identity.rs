@@ -5,7 +5,7 @@
 //! [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#hashed-colours)):
 //! which elements take the colour of the account, room or space they name,
 //! each behind its own switch in `appearance.identity_colours`, and the
-//! colour of the focused panel's border, by `appearance.focus_mark`.
+//! colour of the focused panel's border, by `interface.panels.focus_mark`.
 //!
 //! Which colour a seed gets is the core's (`kyubi_core::identity::identity_colour`,
 //! through [`Tokens::hashed`](crate::theme::Tokens::hashed)), and so is
@@ -133,7 +133,7 @@ impl Element {
     }
 }
 
-/// `appearance.focus_mark`'s value as the settings file writes it.
+/// `interface.panels.focus_mark`'s value as the settings file writes it.
 pub(super) fn focus_mark_name(mark: FocusMark) -> &'static str {
     match mark {
         FocusMark::Room => "room",
@@ -165,6 +165,7 @@ pub(super) fn quiet_frame(t: &Tokens, colour: Hsla) -> Hsla {
 #[cfg(test)]
 pub(super) fn switches(on: bool) -> IdentityColours {
     IdentityColours {
+        expand_palette: true,
         avatars: on,
         account_rail_open_panel: on,
         account_rail_indicator: on,

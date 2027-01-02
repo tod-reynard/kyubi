@@ -176,7 +176,7 @@ fn nt2_content_follows_the_level_and_encryption() {
                 ..event()
             };
             // The table is of the rule before NT-21, which is NT-21 with
-            // `notifications.show_encrypted_text` off.
+            // `notifications.details.show_encrypted_text` off.
             let s = NotifySettings {
                 content,
                 encrypted_text: false,
@@ -641,7 +641,7 @@ fn nt11_a_room_of_unknown_encryption_counts_as_encrypted() {
             encrypted: counts_as_encrypted(RoomEncryption::Unknown, false),
             ..event()
         };
-        // With `notifications.show_encrypted_text` off: the rule before
+        // With `notifications.details.show_encrypted_text` off: the rule before
         // NT-21.
         let s = NotifySettings {
             content: level,
@@ -893,7 +893,7 @@ fn nt15_the_posted_text_holds_what_the_notification_names() {
 /// A room name no other field of the tests holds.
 const ROOM_NAME: &str = "the garden room";
 
-/// NT-21: the NT-2 table again with `notifications.show_encrypted_text` on
+/// NT-21: the NT-2 table again with `notifications.details.show_encrypted_text` on
 /// and off: only `full` shows the text, and for an encrypted room only with
 /// the setting on.
 #[expect(
@@ -934,7 +934,7 @@ fn nt21_the_text_of_an_encrypted_room_follows_its_setting() {
     }
 }
 
-/// NT-22: the room is named under `notifications.show_room` on, and not
+/// NT-22: the room is named under `notifications.details.show_room` on, and not
 /// under it off at any content level; a room with no name is not named.
 #[expect(
     clippy::match_same_arms,
@@ -1236,16 +1236,16 @@ pub(crate) mod facts {
     /// `values`, with the defaults of the settings every lookup asks for.
     fn with_defaults(mut values: HashMap<&'static str, Value>) -> HashMap<&'static str, Value> {
         for (key, default) in [
-            ("notifications.quiet_hours", json!(false)),
-            ("notifications.quiet_from", json!("22:00")),
-            ("notifications.quiet_to", json!("08:00")),
-            ("notifications.quiet_days", json!(["monday"])),
-            ("notifications.quiet_whole_days", json!([])),
-            ("notifications.level", json!("mentions")),
-            ("notifications.room_mentions", json!("mention")),
-            ("notifications.direct_level", json!("all")),
-            ("notifications.show_encrypted_text", json!(true)),
-            ("notifications.show_room", json!(false)),
+            ("notifications.quiet.hours", json!(false)),
+            ("notifications.quiet.from", json!("22:00")),
+            ("notifications.quiet.to", json!("08:00")),
+            ("notifications.quiet.days", json!(["monday"])),
+            ("notifications.quiet.whole_days", json!([])),
+            ("notifications.messages.level", json!("mentions")),
+            ("notifications.messages.room_mentions", json!("mention")),
+            ("notifications.messages.direct_level", json!("all")),
+            ("notifications.details.show_encrypted_text", json!(true)),
+            ("notifications.details.show_room", json!(false)),
         ] {
             values.entry(key).or_insert(default);
         }
@@ -1286,12 +1286,12 @@ pub(crate) mod facts {
     /// The settings behind [`at_level`].
     fn values_at(level: &str) -> HashMap<&'static str, Value> {
         HashMap::from([
-            ("notifications.enabled", json!(true)),
-            ("notifications.content", json!("generic")),
-            ("notifications.images", json!(false)),
-            ("notifications.show_account", json!(true)),
-            ("notifications.from_own_accounts", json!(false)),
-            ("notifications.level", json!(level)),
+            ("notifications.messages.enabled", json!(true)),
+            ("notifications.details.content", json!("generic")),
+            ("notifications.details.images", json!(false)),
+            ("notifications.details.show_account", json!(true)),
+            ("notifications.messages.from_own_accounts", json!(false)),
+            ("notifications.messages.level", json!(level)),
         ])
     }
 
@@ -1727,7 +1727,7 @@ pub(crate) mod facts {
             let server = Server::new().await;
             let ids = ProfileIds::default();
             let mut values = values_at(level);
-            values.insert("notifications.room_mentions", json!(setting));
+            values.insert("notifications.messages.room_mentions", json!(setting));
             let (client, mut rx) = account(&server, &ids, Some(lookups(values)), synced()).await;
             // Without it the SDK takes nobody to have the power to do so.
             let create = state(json!({
@@ -2111,11 +2111,11 @@ pub(crate) mod facts {
         let server = Server::new().await;
         let ids = ProfileIds::default();
         let full = HashMap::from([
-            ("notifications.enabled", json!(true)),
-            ("notifications.content", json!("full")),
-            ("notifications.images", json!(false)),
-            ("notifications.show_account", json!(false)),
-            ("notifications.from_own_accounts", json!(true)),
+            ("notifications.messages.enabled", json!(true)),
+            ("notifications.details.content", json!("full")),
+            ("notifications.details.images", json!(false)),
+            ("notifications.details.show_account", json!(false)),
+            ("notifications.messages.from_own_accounts", json!(true)),
         ]);
         let (client, mut rx) = account(&server, &ids, Some(lookups(full)), synced()).await;
         server
@@ -2131,7 +2131,7 @@ pub(crate) mod facts {
         assert!(!facts.settings.show_account && facts.settings.from_own_accounts);
 
         let server = Server::new().await;
-        let unread = HashMap::from([("notifications.enabled", json!(true))]);
+        let unread = HashMap::from([("notifications.messages.enabled", json!(true))]);
         let (client, mut rx) = account(&server, &ids, Some(lookups(unread)), synced()).await;
         server
             .sync_room(
@@ -2153,8 +2153,8 @@ pub(crate) mod facts {
     /// because the setting that holds it back was not read.
     #[tokio::test(flavor = "multi_thread")]
     async fn encrypted_text_and_the_rooms_name_follow_their_settings() {
-        const TEXT: &str = "notifications.show_encrypted_text";
-        const NAME: &str = "notifications.show_room";
+        const TEXT: &str = "notifications.details.show_encrypted_text";
+        const NAME: &str = "notifications.details.show_room";
         for (text, name, given) in [
             (json!(true), json!(false), Some((true, false))),
             (json!(false), json!(true), Some((false, true))),
@@ -2162,7 +2162,7 @@ pub(crate) mod facts {
             (json!(false), Value::Null, None),
         ] {
             let mut values = values_at("mentions");
-            values.insert("notifications.content", json!("full"));
+            values.insert("notifications.details.content", json!("full"));
             values.insert(TEXT, text.clone());
             values.insert(NAME, name.clone());
             let server = Server::new().await;
@@ -2222,14 +2222,14 @@ pub(crate) mod facts {
         let ids = ProfileIds::default();
         for (from, read) in [("17:30", true), ("half past five", false)] {
             let values = HashMap::from([
-                ("notifications.enabled", json!(true)),
-                ("notifications.content", json!("full")),
-                ("notifications.images", json!(false)),
-                ("notifications.show_account", json!(true)),
-                ("notifications.from_own_accounts", json!(false)),
-                ("notifications.quiet_hours", json!(true)),
-                ("notifications.quiet_from", json!(from)),
-                ("notifications.quiet_whole_days", json!(["sunday"])),
+                ("notifications.messages.enabled", json!(true)),
+                ("notifications.details.content", json!("full")),
+                ("notifications.details.images", json!(false)),
+                ("notifications.details.show_account", json!(true)),
+                ("notifications.messages.from_own_accounts", json!(false)),
+                ("notifications.quiet.hours", json!(true)),
+                ("notifications.quiet.from", json!(from)),
+                ("notifications.quiet.whole_days", json!(["sunday"])),
             ]);
             let server = Server::new().await;
             let (client, mut rx) = account(&server, &ids, Some(lookups(values)), synced()).await;
@@ -2412,12 +2412,12 @@ pub(crate) mod facts {
             &server,
             &ids,
             Some(lookups(HashMap::from([
-                ("notifications.enabled", json!(true)),
-                ("notifications.content", json!("full")),
-                ("notifications.images", json!(false)),
-                ("notifications.show_account", json!(true)),
-                ("notifications.from_own_accounts", json!(false)),
-                ("threads.notify", json!("all")),
+                ("notifications.messages.enabled", json!(true)),
+                ("notifications.details.content", json!("full")),
+                ("notifications.details.images", json!(false)),
+                ("notifications.details.show_account", json!(true)),
+                ("notifications.messages.from_own_accounts", json!(false)),
+                ("messages.threads.notify", json!("all")),
             ]))),
             synced(),
             Some(0),

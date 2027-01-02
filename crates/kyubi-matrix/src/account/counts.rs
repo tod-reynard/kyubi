@@ -53,7 +53,7 @@ impl Rules {
     }
 
     /// How the homeserver counts in `room`, which has `joined` members.
-    /// `threads` is `threads.notify` there, `None` where no thread rules
+    /// `threads` is `messages.threads.notify` there, `None` where no thread rules
     /// apply.
     pub(super) fn counted(
         &self,
@@ -339,7 +339,7 @@ mod tests {
         }
     }
 
-    /// What `threads.notify` lets through that is no mention, and what the
+    /// What `messages.threads.notify` lets through that is no mention, and what the
     /// homeserver counts of it.
     #[test]
     fn replies_in_threads_go_beyond_mentions() {
