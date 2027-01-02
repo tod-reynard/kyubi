@@ -12622,3 +12622,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: formatted. `just fmt-check` runs as the last step
   before a request.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy and the inventory for the SVG attachments, slip
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, and
+  `every_lint_exception_is_a_sanctioned_site` of `kyubi-e2e`, both on
+  the thread's own machine before a landing.
+- **Change under test**: SVG files the user sends (D1375, D1376), and
+  the merge of `master` into it.
+- **What failed**: four lints in `kyubi-ui`'s tests, two match arms with
+  one body and three asserted results, and a test of `kyubi-decoder`
+  that draws in its own process and wasn't on the list.
+- **Cause**: while the tests were written only the crates' library code
+  had been linted, and the list stands in another crate.
+- **Bug**: none.
+- **Follow-up**: mended, and the site is listed.
+- **Model**: Claude Opus 5.6 in Claude Code.
