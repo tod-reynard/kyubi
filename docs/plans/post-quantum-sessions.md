@@ -411,7 +411,9 @@ ML-KEM-1024 in an unoptimised build. Time is no argument here.
 
 ## What gets proved, and what doesn't
 
-**In Verus** (*planned*, components c240 and c241):
+**In Verus**
+([components 240 and 241](../verification.md#240-the-post-quantum-upgrade-of-a-session),
+verified 2027-01-02 but for the encoding):
 
 - The steps of an upgrade: no input in any order, repeated or missing,
   leads to two different keys for one offer, to an installed session
@@ -503,10 +505,10 @@ Funds such as NLnet and OSTIF pay for such reviews for free software
 ## Steps, each with a place to stop
 
 0. **Model and specification.** The protocol in ProVerif and this text
-   made exact (both done 2027-01-02), and the specifications of c240 and
-   c241 frozen. Read vodozemac#477 (left). *Stop if* the model finds
-   something that needs published keys, or upstream has an MSC by then
-   that Kyubi could follow.
+   made exact, and the rules of c240 and c241 specified and proved (all
+   done 2027-01-02). Read vodozemac#477 (left). *Stop if* the model
+   finds something that needs published keys, or upstream has an MSC by
+   then that Kyubi could follow.
 1. **The backup, and the truth about today.** Room info says what
    protects a room's keys now. A setting leaves chosen rooms out of the
    backup, with the encrypted export beside it. *Useful even if* nothing

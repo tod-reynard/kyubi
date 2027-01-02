@@ -119,9 +119,38 @@ pub fn claim(recipients: &[Recipient], own_backup: bool, complete: bool) -> (say
         says == Claim::Not(Exposed::Unknown) <==> !complete && !own_backup && forall|i: int|
             0 <= i < recipients@.len() ==> spec_safe(#[trigger] recipients@[i]),
 {
-    // The frozen spec's stub.
-    let _ = (recipients, own_backup, complete);
-    Claim::Not(Exposed::Unknown)
+    let mut asleep = false;
+    let mut outside = false;
+    let mut backup = false;
+    let mut i = 0;
+    while i < recipients.len()
+        invariant
+            0 <= i <= recipients@.len(),
+            asleep <==> exists|j: int| 0 <= j < i && (#[trigger] recipients@[j]).dehydrated,
+            outside <==> exists|j: int| 0 <= j < i && !(#[trigger] recipients@[j]).upgraded,
+            backup <==> exists|j: int| 0 <= j < i && !((#[trigger] recipients@[j]).backs_up is No),
+        decreases recipients@.len() - i,
+    {
+        let recipient = recipients[i];
+        assert(recipients@[i as int] == recipient);
+        asleep = asleep || recipient.dehydrated;
+        outside = outside || !recipient.upgraded;
+        backup = backup || !matches!(recipient.backs_up, BacksUp::No);
+        i += 1;
+    }
+    if asleep {
+        Claim::Not(Exposed::Dehydrated)
+    } else if outside {
+        Claim::Not(Exposed::Device)
+    } else if own_backup {
+        Claim::Not(Exposed::OwnBackup)
+    } else if backup {
+        Claim::Not(Exposed::OtherBackup)
+    } else if !complete {
+        Claim::Not(Exposed::Unknown)
+    } else {
+        Claim::Protected
+    }
 }
 
 /// PQ-12. Another copy of the key never makes a message protected, and neither

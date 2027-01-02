@@ -426,8 +426,8 @@ attempt, successful or not, is recorded in
 | 233 | Spell checking | `kyubi-core::spelling` | SP-1 to SP-9 | Of a draft exactly the runs of letters are checked that are written as a word is, and none that lies in a mention, a link, code or markup, touches a digit or a sign of names, or is still being typed; a word is marked only if a dictionary reads its alphabet, none has it and the user did not add it; which marked word a caret means, and the next one; which dictionaries a setting means, each once; and suggestions come in turn from each, none twice and none left out while there is room ([D1384 to D1386](architecture.md#decision-records)); verified 2027-01-02 |
 | 234 | VPN exits | `kyubi-core::vpn_exits` | VX-1 to VX-10 | A list of exits holds only addresses inside its provider's VPN, and the user's own only private and loopback ones; an exit is drawn only from entries that are up and in an allowed country, never the one the account has nor one that another account has, and none exactly when nothing fits; one that no other account had comes first, then, where that is preferred, one in a country without another account's exit, and each of those alike can be drawn; an exit changes without a press exactly when its profile is activated and the setting says so; a list is fetched only after a press, by the proxy inside that VPN and under a permit for a third party by a proxy; and one that is too large or has no usable entry changes nothing ([D1390, D1391](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-02 |
 | 236 | What a change names | `kyubi-core::event_lines` | EL-1 to EL-10 | The names in a change of the room have their colours always, never, or while the pointer or the selection is on the line; a link between a space and a room is told as added only where none is known to have stood, so one that is sent again with another `suggested` or `order` is told as recommended or moved; a server is asked about a room that is named exactly where the account is neither in it nor invited nor asking to join, and its information opens exactly where it is in it ([D1406 to D1408](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
-| 240 | The post-quantum upgrade of a session | `kyubi-core::pq_session` | PQ-1 to PQ-9 | Once two devices use an upgraded session, no message and no order of messages sends a key through another, only the user can allow it, and a key needs a permit that names the session and is checked again when it is used; a session is installed only for an answer with a right tag to the offer that waits; no offer gets two keys; the one that answered keeps the session until it is used or a newer one replaces it; of two offers at once one counts; starting over after a lost session asks first; a device with the secret of own devices insists on it ([D1420](architecture.md#decision-records)); specified 2027-01-02, not proved |
-| 241 | What is said of post-quantum protection | `kyubi-core::pq_claim` | PQ-10 to PQ-13 | A message is called protected exactly where this device sent it, every device that got its key got it through an upgraded session, none is dehydrated, and no backup that Kyubi knows or has to expect holds it; else the first reason is named ([D1420](architecture.md#decision-records)); specified 2027-01-02, not proved |
+| 240 | The post-quantum upgrade of a session | `kyubi-core::pq_session` | PQ-1 to PQ-9 | Once two devices use an upgraded session, no message and no order of messages sends a key through another, only the user can allow it, and a key needs a permit that names the session and is checked again when it is used; a session is installed only for an answer with a right tag to the offer that waits; no offer gets two keys; the one that answered keeps the session until it is used or a newer one replaces it; of two offers at once one counts; starting over after a lost session asks first; a device with the secret of own devices insists on it ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
+| 241 | What is said of post-quantum protection | `kyubi-core::pq_claim` | PQ-10 to PQ-13 | A message is called protected exactly where this device sent it, every device that got its key got it through an upgraded session, none is dehydrated, and no backup that Kyubi knows or has to expect holds it; else the first reason is named ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -62063,9 +62063,9 @@ facts, so the core makes them (D15): `kyubi-core::pq_session`. A mistake
 in them fails silently, since a key that goes the old way arrives all
 the same.
 
-**Status.** Specified with stub bodies on 2027-01-02 (ledger entry
-"Post-quantum sessions, not verified"). Not proved. Nothing calls it
-yet: the shell is step 2 of the
+**Status.** Specified on 2027-01-02 and proved the same day (ledger
+entry "Post-quantum sessions, verified"). Nothing calls it yet: the
+shell is step 2 of the
 [plan](plans/post-quantum-sessions.md#steps-each-with-a-place-to-stop).
 
 *Sketch (as specified):*
@@ -62222,9 +62222,8 @@ post-quantum protection. [D1420](architecture.md#decision-records) lifts
 that for a message for which it is true, and what makes it true is a
 decision over plain facts (D15): `kyubi-core::pq_claim`.
 
-**Status.** Specified with a stub body on 2027-01-02 (ledger entry
-"Post-quantum sessions, not verified"). Not proved, and nothing calls it
-yet.
+**Status.** Specified on 2027-01-02 and proved the same day (ledger
+entry "Post-quantum sessions, verified"). Nothing calls it yet.
 
 *Sketch (as specified):*
 
