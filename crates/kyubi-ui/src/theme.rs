@@ -234,26 +234,35 @@ impl Wanted {
     pub(crate) fn draw_fonts_locked(&self, cx: &App) {
         let own = AppearanceFonts::default();
         let mut fonts = self.fonts.clone();
-        let [interface, code] = self.brought_fonts(cx);
+        let [interface, messages, code] = self.brought_fonts(cx);
         if interface.is_some() {
             fonts.interface = own.interface;
+        }
+        if messages.is_some() {
+            fonts.messages = own.messages;
         }
         if code.is_some() {
             fonts.code = own.code;
         }
-        fonts::set(&fonts, &[None, None], cx);
+        fonts::set(&fonts, &[None, None, None], cx);
     }
 
-    /// The font a theme brings for the interface, and for code, each with
-    /// the theme's name.
-    fn brought_fonts(&self, cx: &App) -> [Option<(String, ThemeFont)>; 2] {
+    /// The font a theme brings for the interface, for messages, and for code,
+    /// each with the theme's name.
+    fn brought_fonts(&self, cx: &App) -> [Option<(String, ThemeFont)>; 3] {
         let Some(settings) = cx.try_global::<SettingsGlobal>() else {
-            return [None, None];
+            return [None, None, None];
         };
         let library = library::of_config(settings.0.config_dir());
         let (theme, from) = (self.appearance.theme.as_str(), self.from.fonts.theme());
-        [&self.fonts.interface, &self.fonts.code]
-            .map(|name| library.font(theme, from, name.as_str()))
+        // What means the interface's font is no folder's name there.
+        let messages = Some(&self.fonts.messages).filter(|name| !name.is_interface());
+        [
+            Some(&self.fonts.interface),
+            messages,
+            Some(&self.fonts.code),
+        ]
+        .map(|name| library.font(theme, from, name?.as_str()))
     }
 
     /// The look they ask for in `window`, its colours, and what is wrong with
