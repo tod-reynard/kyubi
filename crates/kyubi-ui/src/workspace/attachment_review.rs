@@ -828,8 +828,14 @@ impl Workspace {
             return;
         };
         let handle = Arc::clone(&draft.handle);
-        let Stage::Same(same) = &mut draft.stage else {
-            return self.say_attaching("Refused: this is a new copy already", cx);
+        let same = match &mut draft.stage {
+            Stage::Same(same) => same,
+            Stage::Failed(PrepareError::Altered) => {
+                return self.say_attaching("Refused: the file cannot be sent", cx);
+            }
+            Stage::Preparing | Stage::Ready(_) | Stage::Failed(_) => {
+                return self.say_attaching("Refused: this is a new copy already", cx);
+            }
         };
         if same.fetching.is_some() {
             return;
@@ -855,7 +861,8 @@ impl Workspace {
 
     /// Runs the processing step on the file fetched for a new copy, if
     /// `panel`'s dialog is still that of `item`. One that could not be fetched
-    /// leaves the dialog as it was.
+    /// leaves the dialog as it was. One that was altered goes nowhere, not as
+    /// it is either (D841).
     fn fetched_to_copy(
         &mut self,
         panel: u64,
@@ -867,6 +874,7 @@ impl Workspace {
         if !self.reviews(panel, item) {
             return;
         }
+        let altered = matches!(answer, Ok(Err(NotFetched::Altered)));
         let parts = match answer {
             Ok(Ok(file)) => file.into_parts().map_err(|why| why.to_string()),
             Ok(Err(why)) => Err(why.to_string()),
@@ -875,6 +883,14 @@ impl Workspace {
         let Some(draft) = self.review_dialogs.dialogs.get_mut(&panel) else {
             return;
         };
+        if altered {
+            draft.discard();
+            draft.stage = Stage::Failed(PrepareError::Altered);
+            self.keep_review_keys(panel, window, cx);
+            self.data_revision += 1;
+            cx.notify();
+            return;
+        }
         match parts {
             Ok((bytes, name)) => {
                 (draft.bytes, draft.name) = (Arc::new(bytes), name);
@@ -1107,6 +1123,11 @@ impl Workspace {
                     .and_then(|draft| self.review_scene(raw, draft));
                 let done = scene.map_or(Err("Refused: there is no picture"), |s| s.press());
                 self.status = done.err().map(Into::into);
+            }
+            ReviewStep::ToggleOriginalQuality if draft.same().is_some() => {
+                // There are no bytes to process before the copy is made.
+                let why = "Refused: make a new copy first, to send it in original quality";
+                return self.say_attaching(why, cx);
             }
             ReviewStep::ToggleOriginalQuality => {
                 draft.original_quality = !draft.original_quality;

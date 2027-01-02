@@ -229,6 +229,10 @@ pub enum PrepareError {
     /// The actor has stopped.
     #[error("the account is not connected")]
     Gone,
+    /// The file to make a new copy of does not have the hash its event gives
+    /// (D1372).
+    #[error("it is not the file that was sent. It was changed on a server or on the way")]
+    Altered,
 }
 
 /// Why the core issued no permit (`NotClean`).

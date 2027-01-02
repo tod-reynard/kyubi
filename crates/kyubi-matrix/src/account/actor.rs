@@ -4825,6 +4825,7 @@ fn prepared_logged(answer: Result<&Review, &PrepareError>) {
                 PrepareError::NoPolicy => "no_policy",
                 PrepareError::Stopped => "stopped",
                 PrepareError::Gone => "gone",
+                PrepareError::Altered => "altered",
             },
             0,
         ),
@@ -6840,6 +6841,7 @@ impl Actor {
             item: file.item(),
             encrypted: file.encrypted(),
             uploaded: file.uploaded(),
+            altered: file.altered(&self.keys),
             allowed_from: self.shares_files(file.from()).await,
             allowed_to: own && self.shares_files(room).await,
             room_encrypted: sdk_room

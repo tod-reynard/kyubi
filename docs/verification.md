@@ -368,7 +368,7 @@ attempt, successful or not, is recorded in
 | 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
-| 231 | The same file again | `kyubi-core::same_file` | SF-1 to SF-4 | A message to another room names the address and key of a received file only if the same account received it and sends it, the file is encrypted and on a server, the setting is on for both rooms, the room it goes to is known to be encrypted and does not refuse what was not found clean; the permit is for one account, one room and one file, and is spent; and the review opens on the file itself only where this holds for every room it goes to ([D1372](architecture.md#decision-records)); specified and proved 2027-01-02 |
+| 231 | The same file again | `kyubi-core::same_file` | SF-1 to SF-4 | A message to another room names the address and key of a received file only if the same account received it and sends it, the file is encrypted, on a server and not known to be altered, the setting is on for both rooms, the room it goes to is known to be encrypted and does not refuse what was not found clean; the permit is for one account, one room and one file, and is spent; and the review opens on the file itself only where this holds for every room it goes to ([D1372](architecture.md#decision-records)); specified and proved 2027-01-02 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -57207,7 +57207,7 @@ again").
 ```rust
 pub struct SameFileFacts {
     pub from: AcctId, pub to: AcctId, pub room: u64, pub item: u64,
-    pub encrypted: bool, pub uploaded: bool,
+    pub encrypted: bool, pub uploaded: bool, pub altered: bool,
     pub allowed_from: bool, pub allowed_to: bool,
     pub room_encrypted: bool, pub must_be_clean: bool,
 }
@@ -57223,9 +57223,12 @@ impl SameFilePermit {
 **The caller** is `kyubi-matrix`'s `account/same_file.rs` and the
 account's actor. They are to:
 
-- give `encrypted` as true only when the message has the file's key, and
-  `uploaded` only when its address is a server's: not the send queue's
-  own for an upload on its way, nor one of Kyubi's places in the store;
+- give `encrypted` as true only when the message has the file's key and
+  SHA-256 hash in the one form Kyubi reads, and `uploaded` only when its
+  address is valid and a server's: not the send queue's own for an
+  upload on its way, nor one of Kyubi's places in the store;
+- give `altered` as true from a fetch whose bytes do not have that hash
+  until one whose bytes do;
 - give a setting that cannot be read as off, and `must_be_clean` as true
   when it cannot be read;
 - give `room_encrypted` as true only when the store knows the room as
@@ -57239,12 +57242,12 @@ account's actor. They are to:
 **Properties.**
 
 - SF-1. When the same file may go. There is a permit exactly when one
-  account received the file and sends it, the file is encrypted and on a
-  server, the setting is on for the room it was received in and for the
-  room it goes to, that room is known to be encrypted, and it does not
-  refuse a file that was not found clean. Second statement: a literal
-  clause for each of the seven, which says that it alone is enough
-  against a permit.
+  account received the file and sends it, the file is encrypted, on a
+  server and not known to be altered, the setting is on for the room it
+  was received in and for the room it goes to, that room is known to be
+  encrypted, and it does not refuse a file that was not found clean.
+  Second statement: a literal clause for each of the eight, which says
+  that it alone is enough against a permit.
 - SF-2. What the permit is for. Its fields are private, it cannot be
   copied, and its type invariant says that the facts it was issued under
   satisfy SF-1. `is_for` takes it by value and is true exactly for the
@@ -57264,9 +57267,9 @@ account's actor. They are to:
   still holds when the homeserver takes the message: the room's
   encryption can't be turned off again, and the settings are read right
   before.
-- That the message holds nothing else of the received one. The test
-  `the_message_names_the_same_file_and_little_else` looks at what is
-  sent.
+- That the message holds nothing else of the received one. The tests
+  `the_message_names_the_same_file_and_little_else` and
+  `no_words_of_the_sender_go_along` look at what is sent.
 - That the file is what its sender declares. Nobody looked at it, which
   is why SF-1 has the last condition and the review says so.
 
@@ -57533,7 +57536,7 @@ island lands.
 | Encrypted room state | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of encrypted room state"), by neither Verus role ([D77](architecture.md#decision-records)), from D1090 to D1094 and MSC4362 without reading the specification functions: random types and state keys, among them MSC4362's eight and near misses; every combination of forms, permissions, histories and moments; and random times around the minute |
 | Which browser a link opens in | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of which browser a link opens in"), by neither Verus role ([D77](architecture.md#decision-records)), from D900, D901, D902 and the prose of LB-1 to LB-14 and not from the specification functions: `leaves_behind` and `may_set_for_profile` over all nine policies; `decide` and `may_open` over every kind of link, every policy, every rule, every consent, `doubtful`, `ask` and `pooled`, with every list of up to three browsers over three keys, repeated keys among them, and every last and system browser, the lists built through a `match` with no wildcard, against the sentences of D900 and D902 written as code; `offered` over the same lists; `start` over all eight cases; `consent_after` over all 18; and `names_another_site` on random host names with and without `www.`, dots and capitals, against the same comparison written with the standard library's string functions |
 | Which form of a room's topic is shown | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a room's topic"), by neither Verus role ([D77](architecture.md#decision-records)), from D950 and Matrix 1.20's `m.room.topic` and not from the specification functions: every list of up to four forms, each of every kind, built through a `match` with no wildcard, with text and without, under a `topic` that is blank and one that is not, against a walk with the standard library's iterators; and in the shell, through the function that reads the event: the specification's example, `topic` missing, null, empty and white space, `m.topic` missing and malformed, an entry that is malformed before one that is not, a `mimetype` that is missing, and HTML that draws nothing |
-| The same file again | `kyubi-matrix` | Built 2027-01-02, but by the author of the specification, so not independent ([D77](architecture.md#decision-records)): `tests/same_file.rs`, `a_permit_exists_exactly_where_nothing_speaks_against_it`, every combination of the seven conditions for one room, in pairs and behind a room that has nothing against it, no room at all, and a permit asked about another account, room and file |
+| The same file again | `kyubi-matrix` | Built 2027-01-02, but by the author of the specification, so not independent ([D77](architecture.md#decision-records)): `tests/same_file.rs`, `a_permit_exists_exactly_where_nothing_speaks_against_it`, every combination of the eight conditions for one room, in pairs and behind a room that has nothing against it, no room at all, and a permit asked about another account, room and file |
 | The badge of the log's button | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the log button's badge"), by neither Verus role ([D77](architecture.md#decision-records)), from D814 without reading the specification functions: random runs of records of every level and of looks at the log against a list the test keeps of what came since the last look, and the largest numbers |
 | The keys when another tab is shown | `kyubi-ui` | Built 2026-12-26, but by the author of the specification, so not independent ([D77](architecture.md#decision-records)): `workspace/tab_focus_tests.rs`, `the_rule_over_every_case`, every input of `keys_given` (80) and of `keys_left` (200) against D964's sentences written out as code of another form |
 | Theme lookup | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the theme lookup"), by neither Verus role and by somebody who has not read `theme_lookup`'s specification functions ([D77](architecture.md#decision-records)), from D881, D883, D885, the plan and the prose of TV-1 to TV-10: `theme_chain` and `part_order` over random lists of up to twelve themes with few ids, own and bundled, Kyubi's id among them as both, as either and as neither, against a reference that keeps two maps from id to theme; `merge_layers` over random rows of unequal lengths against a map filled from the last layer to the first; and `readable` over random colours, one to four backgrounds and the three ratios, against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open, and with colours for which white and black take as many steps; and `mark_colour` over random colours and surfaces, over every grey as a surface with marks of its own colour, and in both contrasts: 4.5:1 always by the same formula, 7:1 in high contrast wherever white or black has it, and the colour itself where it has the contrast. That no theme and no `appearance.custom` changes a mark's colour, and that a user's own theme `kyubi` does not, is a test of the loader |

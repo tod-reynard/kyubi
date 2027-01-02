@@ -14,14 +14,17 @@ use kyubi_core::same_file::{SameFileFacts, same_file_for_all, same_file_permit};
 use kyubi_matrix::account::actor::{AccountHandle as _, Command, Options, SendError};
 use kyubi_matrix::account::attachments::{self, AttachmentSend, ReviewedFile};
 use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, BroadcastSend, KEEP_OUT};
-use kyubi_matrix::account::downloads::FileKey;
+use kyubi_matrix::account::downloads::{FileKey, NotFetched, SentFile};
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::read_only::READ_ONLY;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_matrix::account::same_file::{FORWARD_WITHOUT_COPYING, SameFileAsk, SameReview};
+use kyubi_matrix::account::same_file::{
+    FORWARD_WITHOUT_COPYING, Said, SameFile, SameFileAsk, SameReview,
+};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::storage::AcctId;
+use matrix_sdk::ruma::events::room::message::FileInfo;
 use matrix_sdk::ruma::{RoomId, room_id};
 use matrix_sdk::send_queue::{LocalEchoContent, RoomSendQueueUpdate};
 use matrix_sdk::test_utils::wiremock::matchers::path_regex;
@@ -36,6 +39,9 @@ const FROM: &str = "!from:hs.test";
 const INTO: &str = "!into:hs.test";
 const CLEAR: &str = "!clear:hs.test";
 
+/// The name of the encrypted picture.
+const PICTURE: &str = "IMG_2031.jpg";
+
 /// What the account's settings say, by room.
 #[derive(Default)]
 struct Says {
@@ -43,6 +49,8 @@ struct Says {
     on: BTreeSet<&'static str>,
     /// The room that refuses a file which was not found clean.
     refuses: Option<&'static str>,
+    /// The setting that gets no answer.
+    unread: Option<&'static str>,
 }
 
 fn settings(says: &Arc<Mutex<Says>>) -> RoomSettingsLookups {
@@ -67,6 +75,7 @@ fn settings(says: &Arc<Mutex<Says>>) -> RoomSettingsLookups {
             let says = says.lock().expect("the settings");
             let room = lookup.room_id.as_ref().map(|room| room.as_str());
             let answer = |key: &String| match key.as_str() {
+                key if says.unread == Some(key) => None,
                 FORWARD_WITHOUT_COPYING => {
                     Some(json!(room.is_some_and(|room| says.on.contains(room))))
                 }
@@ -135,6 +144,60 @@ fn picture() -> Value {
     })
 }
 
+/// A message with the file `name` of the kind `kind`, sealed as `file` says,
+/// with what `info` says of it.
+fn holds(kind: &str, name: &str, file: &Value, info: &Value) -> Value {
+    json!({ "msgtype": kind, "body": name, "file": file, "info": info })
+}
+
+/// [`sealed`] with `value` at `key`.
+fn sealed_with(address: &str, key: &str, value: Value) -> Value {
+    let mut file = sealed(address);
+    file[key] = value;
+    file
+}
+
+/// Files that name no place on a server, or that nobody could open or check.
+fn not_as_they_are() -> Vec<(&'static str, Value)> {
+    vec![
+        ("address", sealed("https://hs.test/x?room=from")),
+        ("unsent", sealed("mxc://send-queue.localhost/x")),
+        ("place", sealed("mxc://preview.invalid/x")),
+        ("version", sealed_with("mxc://hs.test/v", "v", json!("x"))),
+        (
+            "unchecked",
+            sealed_with("mxc://hs.test/h", "hashes", json!({})),
+        ),
+    ]
+}
+
+/// A video, a sound and a file, each with words of its sender's wherever an
+/// event has room for them: beside the hash, and in a thumbnail that is not
+/// encrypted.
+fn with_words() -> [(&'static str, Value); 3] {
+    let sha256 = sealed("")["hashes"]["sha256"].clone();
+    let hashes = json!({ "sha256": sha256, "from-carol": "Y2Fyb2w" });
+    let file = |name: &str| {
+        let mut file = sealed_with(&format!("mxc://hs.test/{name}"), "hashes", hashes.clone());
+        file["org.example.room"] = json!("from");
+        file
+    };
+    let small = json!({
+        "size": 70,
+        "w": 64,
+        "h": 48,
+        "duration": 9_000,
+        "thumbnail_url": "mxc://hs.test/seen",
+        "thumbnail_info": { "size": 900 },
+        "org.example.extra": "left behind",
+    });
+    [
+        ("film", holds("m.video", "film", &file("film"), &small)),
+        ("song", holds("m.audio", "song", &file("song"), &small)),
+        ("note", holds("m.file", "note", &file("note"), &small)),
+    ]
+}
+
 /// An account in the three rooms, with the source room open.
 struct Three {
     account: Account,
@@ -164,7 +227,7 @@ impl Three {
                 "timeline": timeline,
             })
         };
-        let files = json!([
+        let mut files = vec![
             said("$picture:hs.test", &picture()),
             said(
                 "$open:hs.test",
@@ -175,12 +238,20 @@ impl Three {
                     "info": { "mimetype": "text/plain", "size": 3 },
                 }),
             ),
-        ]);
+        ];
+        for (name, content) in with_words() {
+            files.push(said(&format!("${name}:hs.test"), &content));
+        }
+        for (name, file) in not_as_they_are() {
+            let content = holds("m.file", name, &file, &json!({}));
+            files.push(said(&format!("${name}:hs.test"), &content));
+        }
+        let shown = files.len();
         let first = json!({
             "pos": "1",
             "lists": { "all_rooms": { "count": 3 } },
             "rooms": {
-                FROM: room("from", true, files),
+                FROM: room("from", true, files.into()),
                 INTO: room("into", true, json!([])),
                 CLEAR: room("clear", false, json!([])),
             },
@@ -221,7 +292,9 @@ impl Three {
         let (from, into, clear) = (key("from"), key("into"), key("clear"));
         account.room = from;
         account.open(TimelineClaims::none()).await;
-        account.until(|account| files_of(account).len() == 2).await;
+        account
+            .until(|account| files_of(account).len() == shown)
+            .await;
         Self {
             account,
             says,
@@ -231,13 +304,8 @@ impl Three {
         }
     }
 
-    /// The picture, which is encrypted, or the file that is not.
-    fn file(&self, encrypted: bool) -> FileKey {
-        let name = if encrypted {
-            "IMG_2031.jpg"
-        } else {
-            "open.txt"
-        };
+    /// The file of this name.
+    fn file(&self, name: &str) -> FileKey {
         let files = files_of(&self.account);
         let file = files.into_iter().find(|(_, of)| of == name);
         file.expect("its row").0
@@ -253,7 +321,7 @@ impl Three {
 
     /// Whether the encrypted picture may go to `to` as it is.
     async fn ask(&mut self, to: Vec<(AcctId, RoomKey)>) -> Option<SameReview> {
-        self.ask_for(self.file(true), to).await
+        self.ask_for(self.file(PICTURE), to).await
     }
 
     async fn ask_for(&mut self, file: FileKey, to: Vec<(AcctId, RoomKey)>) -> Option<SameReview> {
@@ -385,7 +453,7 @@ async fn the_same_file_needs_both_rooms_and_the_same_account() {
     assert!(three.ask(vec![clear]).await.is_none(), "not encrypted");
     let other = (AcctId::new_random(), three.into);
     assert!(three.ask(vec![other]).await.is_none(), "another account");
-    let open = three.file(false);
+    let open = three.file("open.txt");
     assert!(three.ask_for(open, vec![into]).await.is_none(), "no key");
     assert!(three.ask(Vec::new()).await.is_none(), "nowhere");
 
@@ -396,9 +464,19 @@ async fn the_same_file_needs_both_rooms_and_the_same_account() {
         assert!(three.ask(vec![into, itself, odd]).await.is_none());
     }
 
+    for (name, _) in not_as_they_are() {
+        let odd = three.file(name);
+        assert!(three.ask_for(odd, vec![into]).await.is_none(), "{name}");
+    }
+
     three.says.lock().expect("the settings").refuses = Some(INTO);
     assert!(three.ask(vec![into]).await.is_none(), "must be clean");
     assert!(three.ask(vec![itself]).await.is_some(), "only that room");
+    three.says.lock().expect("the settings").refuses = None;
+    for unread in [FORWARD_WITHOUT_COPYING, attachments::UNSTRIPPABLE] {
+        three.says.lock().expect("the settings").unread = Some(unread);
+        assert!(three.ask(vec![into]).await.is_none(), "{unread}");
+    }
     three.no_media().await;
     three.account.stop().await;
 }
@@ -470,6 +548,109 @@ async fn the_message_names_the_same_file_and_little_else() {
     three.account.stop().await;
 }
 
+/// Of a video, a sound and a file too the message repeats what a receiver
+/// needs and nothing its sender put beside that: no other hash, which can hold
+/// any words, and no thumbnail that everybody could fetch.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_words_of_the_sender_go_along() {
+    let mut three = Three::new("same-file-words").await;
+    three.turn_on(&[FROM, INTO]);
+    let into = three.into;
+    let to = vec![(three.acct(), into)];
+    let client = three.account.client.clone();
+    for (name, kind, info) in [
+        (
+            "film",
+            "m.video",
+            json!({ "size": 70, "w": 64, "h": 48, "duration": 9_000 }),
+        ),
+        ("song", "m.audio", json!({ "size": 70, "duration": 9_000 })),
+        ("note", "m.file", json!({ "size": 70 })),
+    ] {
+        let review = three.ask_for(three.file(name), to.clone()).await;
+        let review = review.expect("it may");
+        let send = three.broadcast(&review, into);
+        let (content, _) = queued(&client, room_id!("!into:hs.test"), send).await;
+        let expected = json!({
+            "msgtype": kind,
+            "body": review.sent_name(NameMode::Neutral),
+            "file": sealed(&format!("mxc://hs.test/{name}")),
+            "info": info,
+            "m.mentions": {},
+        });
+        assert_eq!(content, expected, "{name}");
+    }
+    three.account.stop().await;
+}
+
+/// A file that another account received is not sent by this one, whatever the
+/// settings say: the two would be tied to each other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_of_another_account_is_refused() {
+    let mut three = Three::new("same-file-other").await;
+    three.turn_on(&[FROM, INTO]);
+    let (from, into) = (three.from, three.into);
+    let to = vec![(three.acct(), into)];
+    let mut review = three.ask(to).await.expect("it may");
+    let file = Arc::new(SentFile {
+        source: serde_json::from_value(json!({ "file": sealed("mxc://hs.test/pier") }))
+            .expect("an encrypted file"),
+        name: PICTURE.to_owned(),
+        bytes: None,
+        pending: false,
+        own: false,
+        picture: false,
+        said: Some(Said::File(FileInfo::new())),
+    });
+    for (acct, right) in [(AcctId::new_random(), false), (three.acct(), true)] {
+        review.file = SameFile::new(acct, from, Arc::clone(&file)).expect("a file");
+        let sent = three.broadcast(&review, into).await;
+        let refused = matches!(
+            sent,
+            Err(BroadcastError::Refused(SendError::NotTheSameFile))
+        );
+        assert_eq!(refused, !right, "{sent:?}");
+    }
+    three.account.stop().await;
+}
+
+/// A file whose bytes turned out not to be those that were sent is not handed
+/// on as it is either: not from a review that is open, and no review opens.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_found_altered_goes_nowhere() {
+    let mut three = Three::new("same-file-altered").await;
+    three.turn_on(&[FROM, INTO]);
+    Mock::given(path_regex("/media/download/hs.test/pier$"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"something else"))
+        .mount(three.account.server.server())
+        .await;
+    let (from, into) = (three.from, three.into);
+    let to = vec![(three.acct(), into)];
+    let review = three.ask(to.clone()).await.expect("nobody looked yet");
+    let (done, fetched) = oneshot::channel();
+    three.account.command(Command::FetchFile {
+        file: three.file(PICTURE),
+        room: from,
+        done,
+    });
+    let fetched = three.account.answer(fetched).await;
+    assert!(
+        matches!(fetched, Err(NotFetched::Altered)),
+        "{:?}",
+        fetched.err()
+    );
+    let sent = three.broadcast(&review, into).await;
+    assert!(
+        matches!(
+            sent,
+            Err(BroadcastError::Refused(SendError::NotTheSameFile))
+        ),
+        "{sent:?}"
+    );
+    assert!(three.ask(to).await.is_none(), "a copy is tried instead");
+    three.account.stop().await;
+}
+
 /// What held when the review opened is asked again when it is sent (SF-2):
 /// with the setting off by then nothing is sent, and the review keeps its
 /// file. Nor does it go to another room than the review's.
@@ -498,6 +679,18 @@ async fn the_rooms_are_asked_again_before_it_is_sent() {
         );
     }
     three.turn_on(&[FROM, INTO]);
+    for (refuses, unread) in [
+        (Some(INTO), None),
+        (None, Some(attachments::UNSTRIPPABLE)),
+        (None, Some(FORWARD_WITHOUT_COPYING)),
+    ] {
+        let mut says = three.says.lock().expect("the settings");
+        (says.refuses, says.unread) = (refuses, unread);
+        drop(says);
+        let sent = three.send(&review, into, None, NameMode::Neutral).await;
+        assert!(matches!(sent, Err(SendError::NotTheSameFile)), "{sent:?}");
+    }
+    three.says.lock().expect("the settings").unread = None;
     let sent = three.send(&review, from, None, NameMode::Neutral).await;
     assert!(matches!(sent, Err(SendError::NoSuchAttachment)), "{sent:?}");
     let sent = three.send(&review, into, None, NameMode::Hash).await;
@@ -553,7 +746,7 @@ async fn the_same_file_goes_to_several_rooms() {
 #[test]
 fn a_permit_exists_exactly_where_nothing_speaks_against_it() {
     let acct = kyubi_core::key_pool::AcctId::new;
-    let all: Vec<SameFileFacts> = (0..128u8)
+    let all: Vec<SameFileFacts> = (0..=255_u8)
         .map(|bits| {
             let bit = |at: u8| bits >> at & 1 == 1;
             SameFileFacts {
@@ -567,6 +760,7 @@ fn a_permit_exists_exactly_where_nothing_speaks_against_it() {
                 allowed_to: !bit(4),
                 room_encrypted: !bit(5),
                 must_be_clean: bit(6),
+                altered: bit(7),
             }
         })
         .collect();

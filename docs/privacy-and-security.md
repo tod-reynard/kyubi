@@ -3413,7 +3413,11 @@ in encrypted rooms and in others.
    hash is checked once the whole file is here, the parts that seeking
    skipped included. A mismatch stops playback, says so and is final:
    nothing of that file is kept, saved, opened or forwarded. The same
-   goes for a file whose hash has not been checked yet.
+   goes for a file whose hash has not been checked yet, with one
+   exception the user can turn on: a message may name an encrypted file
+   again without its bytes, address, key and hash
+   ([D1372](architecture.md#decision-records)). Not one that is known to
+   be altered.
 
 What the process cannot promise: a fault in the operating system's own
 isolation, and memory that the system writes to its page file. The
@@ -3471,7 +3475,7 @@ the core and is proved (D15); the rest is tested on every system.
 |---|---|---|
 | 2 | a decode is allowed only under a permit, which is spent on one file, and the permit is given only while the process is up and reports that it is locked down | on Windows, Linux and macOS, the process itself tries to open a file, to connect and to start a program, and fails at each; the decoders are fuzzed, and so is what kyubi reads of the process's answers; `clippy.toml` refuses the decoders elsewhere |
 | 3 | bytes of received media go to a place on disk only under a permit, given for an encrypted store or for a file the user chose | a picture with known bytes, encrypted and as pixels, is received, shown and closed, and a file is played, and then no file under the data, cache and temporary directories holds them; `clippy.toml` lists the functions that write files, so each place that calls one is named with its reason |
-| 4 | the state of a stream: it reads "checked" only after every byte was hashed and the hash matched, a mismatch is never left, and saving, keeping, opening and forwarding need "checked" | a file altered in one byte plays, then stops with the warning, and leaves nothing behind |
+| 4 | the state of a stream: it reads "checked" only after every byte was hashed and the hash matched, a mismatch is never left, and saving, keeping, opening and forwarding its bytes need "checked"; a message that only names the file again (D1372) needs that the last fetch was no mismatch | a file altered in one byte plays, then stops with the warning, and leaves nothing behind |
 
 ## Links from outside Kyubi
 

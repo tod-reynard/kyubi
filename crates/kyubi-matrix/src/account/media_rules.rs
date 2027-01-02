@@ -77,6 +77,11 @@ impl MediaGate {
         self.acct
     }
 
+    /// The account's keys.
+    pub(super) const fn keys(&self) -> &Keys {
+        &self.keys
+    }
+
     /// Whether a drawing in a message's own text is drawn under `rules`: the
     /// core's answer for a file of the account's own server, since no server
     /// is asked for it (D932). `clicked` says that the user asked for it.

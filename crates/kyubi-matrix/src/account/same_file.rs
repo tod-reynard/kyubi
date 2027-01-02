@@ -12,9 +12,10 @@
 //! at the bytes, so the review says that too.
 //!
 //! What the new message says of the file is written anew from the fields a
-//! receiver needs: its type, size, sides and length, and the sender's
-//! thumbnail where that is encrypted. Every other field of the received
-//! message stays behind, and so do its sender, its room and its caption.
+//! receiver needs: the address, the key and the hash, its type, size, sides
+//! and length, and the sender's thumbnail where that is encrypted. Every other
+//! field of the received message stays behind, also one beside the key, and so
+//! do its sender, its room and its caption.
 
 use std::sync::Arc;
 
@@ -31,7 +32,10 @@ use matrix_sdk::ruma::events::room::message::{
     ImageMessageEventContent, MessageType, RoomMessageEventContentWithoutRelation, VideoInfo,
     VideoMessageEventContent,
 };
-use matrix_sdk::ruma::events::room::{ImageInfo, MediaSource, ThumbnailInfo};
+use matrix_sdk::ruma::events::room::{
+    EncryptedFile, EncryptedFileHashAlgorithm, EncryptedFileInfo, ImageInfo, MediaSource,
+    ThumbnailInfo, V2EncryptedFileInfo,
+};
 use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
 use tokio::sync::oneshot;
@@ -40,7 +44,7 @@ use super::actor::SendError;
 use super::attachments::Drawn;
 use super::downloads::{FileKey, SentFile};
 use super::long_messages::{self, TooLarge};
-use super::previews::unsent;
+use super::previews::{unsent, uri};
 use super::received::is_own_place;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
@@ -71,7 +75,9 @@ fn thumbnail(
     source: Option<&MediaSource>,
     info: Option<&ThumbnailInfo>,
 ) -> (Option<MediaSource>, Option<Box<ThumbnailInfo>>) {
-    let Some(source @ MediaSource::Encrypted(_)) = source.filter(|source| on_a_server(source))
+    let Some(source) = source
+        .filter(|source| on_a_server(source))
+        .and_then(written_anew)
     else {
         return (None, None);
     };
@@ -79,7 +85,7 @@ fn thumbnail(
         info.mimetype = a_type(info.mimetype.as_ref());
         Box::new(info)
     });
-    (Some(source.clone()), info)
+    (Some(source), info)
 }
 
 /// The type `said` declares, as the upload of a new copy would: one of the
@@ -175,10 +181,31 @@ impl Said {
     }
 }
 
-/// Whether `source` is an address a homeserver gave: neither the send queue's
-/// own for an upload on its way nor one of kyubi's places in the store.
+/// Whether `source` is an address a homeserver gave: a valid one, and neither
+/// the send queue's own for an upload on its way nor one of kyubi's places in
+/// the store.
 fn on_a_server(source: &MediaSource) -> bool {
-    !unsent(source) && !is_own_place(source)
+    uri(source).is_valid() && !unsent(source) && !is_own_place(source)
+}
+
+/// The encrypted file `source` names, from its address, its key and its hash
+/// alone. The received one can hold more, which its sender chose: another
+/// version of the encryption keeps every field, and the hashes keep every name.
+/// `None` for a file that is not encrypted the one way Kyubi reads, or has no
+/// hash to check it by.
+fn written_anew(source: &MediaSource) -> Option<MediaSource> {
+    let MediaSource::Encrypted(file) = source else {
+        return None;
+    };
+    let EncryptedFileInfo::V2(info) = &file.info else {
+        return None;
+    };
+    let hash = file.hashes.get(&EncryptedFileHashAlgorithm::Sha256)?;
+    Some(MediaSource::Encrypted(Box::new(EncryptedFile::new(
+        file.url.clone(),
+        V2EncryptedFileInfo::new(info.k.clone(), info.iv.clone()).into(),
+        std::iter::once(hash.clone()).collect(),
+    ))))
 }
 
 /// A received file that is to be forwarded as it is. It shows neither its
@@ -195,6 +222,8 @@ struct Kept {
     /// The room it was received in.
     from: RoomKey,
     file: Arc<SentFile>,
+    /// Its address, key and hash, if it is encrypted.
+    sealed: Option<MediaSource>,
     said: Said,
 }
 
@@ -216,6 +245,7 @@ impl SameFile {
             item: handle(),
             acct,
             from,
+            sealed: written_anew(&file.source),
             file,
             said,
         })))
@@ -237,9 +267,15 @@ impl SameFile {
         self.0.from
     }
 
-    /// Whether its message gives it as encrypted.
+    /// Whether its message gives it as encrypted, with its key and its hash.
     pub(super) fn encrypted(&self) -> bool {
-        matches!(self.0.file.source, MediaSource::Encrypted(_))
+        self.0.sealed.is_some()
+    }
+
+    /// Whether it was altered when the account that holds `keys` last
+    /// fetched it.
+    pub(super) fn altered(&self, keys: &Keys) -> bool {
+        keys.was_altered(uri(&self.0.file.source))
     }
 
     /// Whether a homeserver has it.
@@ -311,7 +347,7 @@ impl SameFile {
     ) -> Option<RoomMessageEventContentWithoutRelation> {
         let naming = self.naming(mode, drawn)?;
         let (body, filename) = body_and_filename(caption, naming, self.taken_as());
-        let source = self.0.file.source.clone();
+        let source = self.0.sealed.clone()?;
         let message = match self.0.said.clone() {
             Said::Image(info) => {
                 let mut content = ImageMessageEventContent::new(body, source);

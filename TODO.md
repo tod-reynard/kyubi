@@ -4105,11 +4105,11 @@ What M6 built is under Done. What is left of the rules in
       to SF-4;
       [verification.md §231](docs/verification.md#231-the-same-file-again),
       [D1372](docs/architecture.md#decision-records)). *Problem:* the
-      test over every combination and the nine mutants are by the author
+      test over every combination and the ten mutants are by the author
       of the specification. *Intended outcome:* a test from D1372's
       words alone, by neither Verus role (D77), and a mutation pass by
       somebody else (D84). *Done when:* that test passes and fails on
-      each of the seven conditions left out.
+      each of the eight conditions left out.
 
 - [ ] The property test of strengthened colour schemes, component 172
       (HC-1 to HC-7;

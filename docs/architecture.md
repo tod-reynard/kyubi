@@ -17734,7 +17734,7 @@ Reason: a question with one good answer costs the owner's attention and
 holds up work, and a choice that can be changed later costs little when
 it turns out wrong.
 
-### D841. Received media is hostile, decoded in a locked-down process, and never on disk unencrypted (accepted; one process for the pictures of a profile superseded by D850 on 2026-12-25; the choices listed as proposed are proposed)
+### D841. Received media is hostile, decoded in a locked-down process, and never on disk unencrypted (accepted; one process for the pictures of a profile superseded by D850 on 2026-12-25; the choices listed as proposed are proposed; forwarding a file that was not checked allowed by D1372 where the message names it again and no byte is sent)
 
 The owner set these rules on 2026-12-23, when they chose that videos
 play inside kyubi ([Q354](open-questions.md#for-the-user)), for pictures
@@ -20290,15 +20290,27 @@ clients send the address and the key they have.
     from both rooms.
 - **Nobody has looked at the bytes**, and the review says so. So a room
   whose `privacy.attachments.unstrippable` is `refuse` always gets a
-  copy, which is looked through.
+  copy, which is looked through. This narrows D841, which has no file
+  forwarded whose hash was not compared: here no byte is sent, and the
+  message repeats the hash, so each receiver compares it.
+- **A file found altered is not handed on.** Where the last fetch gave
+  bytes without that hash, whether to show, to play, to save or to copy
+  the file, the core refuses the same file as D841 refuses a copy. The
+  review of a file that turns out so can't send it any more. The actor
+  remembers it while it runs, until a fetch gives the right bytes. A
+  file without a SHA-256 hash can't be compared by anybody, and isn't
+  sent as it is.
 - **The message is written anew** (**proposed**), from what a receiver
-  needs: the file's type, one of those Kyubi tells apart, its size,
-  sides and length, and the sender's thumbnail where that is encrypted.
-  The old caption stands in the caption field, to be changed. The
-  sender, the blurhash, the mentions, the relation and every field Kyubi
-  doesn't know stay behind, as D252 asks. The name follows
-  `privacy.attachments.filename_mode`. *Hash* isn't offered, since there
-  are no bytes to hash; where it is set, the name is the neutral one.
+  needs: the address, the key and the hash, the file's type, one of
+  those Kyubi tells apart, its size, sides and length, whether it is an
+  animation, and the sender's thumbnail where that is encrypted. The
+  block with the key is written anew too, since a sender can put any
+  words into it. The old caption stands in the caption field, to be
+  changed. The sender, the blurhash, the mentions, the relation and
+  every field Kyubi doesn't know stay behind, as D252 asks. The name
+  follows `privacy.attachments.filename_mode`. *Hash* isn't offered,
+  since there are no bytes to hash; where it is set, the name is the
+  neutral one.
 - **Nothing is sent by forwarding, still.** The same review opens, at
   once, and the user sends from it. It shows no picture and says "not
   downloaded, and not checked for metadata". *Make a new copy* (`alt-m`)
@@ -20314,8 +20326,10 @@ clients send the address and the key they have.
 - **The core decides**
   ([component 231](verification.md#231-the-same-file-again)), before the
   review opens and again for each room right before the send. A setting
-  turned off or a room that changed in between stops the send, with the
-  reason; nothing is then fetched or uploaded unasked.
+  turned off or a room that changed in between stops the send and says
+  that the same file can't go there any more; nothing is then fetched or
+  uploaded unasked. A message deleted while its review is open can still
+  be sent from it, as a copy that was fetched before can (D252).
 - **Not built:** the setting for a file the key pool opened, which D252
   doesn't forward at all.
 

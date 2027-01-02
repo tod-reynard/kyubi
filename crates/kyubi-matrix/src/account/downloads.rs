@@ -649,8 +649,12 @@ pub(super) async fn fetched(
     let fetcher = AuthenticatedMedia::with_file_timeout(timeout);
     let fetched = fetcher.fetch_media_content(client, request);
     match tokio::time::timeout(timeout, fetched).await {
-        Ok(Ok(bytes)) => Ok(bytes),
+        Ok(Ok(bytes)) => {
+            gate.keys().note_altered(uri(&request.source), false);
+            Ok(bytes)
+        }
         Ok(Err(error)) if altered(&error) => {
+            gate.keys().note_altered(uri(&request.source), true);
             if clicked {
                 fault::failed_by("fetch_file", "altered");
             }

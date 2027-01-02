@@ -1139,6 +1139,35 @@ fn a_new_copy_can_be_made_instead(cx: &mut TestAppContext) {
     );
 }
 
+/// Nothing else that the dialog can do loses the file, which is not there yet
+/// to be processed, and one that turns out to be altered is not sent as it is
+/// either.
+#[gpui::test]
+fn an_altered_file_is_not_sent_as_it_is(cx: &mut TestAppContext) {
+    let mut two = two(cx, vec![file(5, "notes.txt", None, None)]);
+    two.log(0, |a| a.weighs = true);
+    two.forward("lake");
+    let item = two.may_go(0);
+    for stage in ["same", "fetching"] {
+        for key in ["alt-q", "alt-c", "alt-i", "alt-p", "alt-3", "alt-n"] {
+            two.keys(key);
+            assert_eq!(two.review().expect("open").stage, stage, "{key}");
+        }
+        two.keys("alt-q");
+        assert!(two.status().contains("new copy first"), "{}", two.status());
+        assert_eq!(two.log(0, |a| a.prepared.len()), 0);
+        assert!(two.log(0, |a| a.discarded.is_empty()));
+        two.keys("alt-m");
+    }
+    two.answer(0, Err(NotFetched::Altered));
+    assert_eq!(two.review().expect("open").stage, "failed");
+    assert_eq!(two.log(0, |a| a.discarded.clone()), [item]);
+    two.keys("enter");
+    two.keys("alt-m");
+    assert_eq!(two.sends(), 0);
+    assert_eq!(two.log(0, |a| a.files.len()), 0, "nor asked for again");
+}
+
 /// The account forgets a file that is kept for a review which does not open
 /// any more, and one whose review is closed, also while it is fetched.
 #[gpui::test]

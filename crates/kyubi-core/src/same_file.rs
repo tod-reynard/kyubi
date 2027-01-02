@@ -10,7 +10,8 @@
 //! Naming it again ties the two rooms to each other, so it takes both rooms'
 //! setting; the message carries the file's key, so it goes into an encrypted
 //! room only; and nobody has looked at the bytes, so it goes nowhere that
-//! refuses a file which was not found clean.
+//! refuses a file which was not found clean. One that came with another hash
+//! than its event gives is not handed on at all (D841).
 //!
 //! The account's actor asks [`same_file_for_all`] before the review opens,
 //! with the facts of every room the file is to go to, and
@@ -38,6 +39,9 @@ pub struct SameFileFacts {
     /// Whether the homeserver has it: it is no upload of the account's own
     /// that is still on its way, and its address is a server's.
     pub uploaded: bool,
+    /// Whether the last fetch of it gave bytes that do not have the hash the
+    /// message gives: whoever serves it changed it.
+    pub altered: bool,
     /// Whether the setting is on for the room the file was received in.
     pub allowed_from: bool,
     /// Whether the setting is on for the room it is to go to.
@@ -54,6 +58,7 @@ pub open spec fn spec_same_file(facts: SameFileFacts) -> bool {
     &&& facts.from == facts.to
     &&& facts.encrypted
     &&& facts.uploaded
+    &&& !facts.altered
     &&& facts.allowed_from
     &&& facts.allowed_to
     &&& facts.room_encrypted
@@ -120,9 +125,9 @@ impl SameFilePermit {
 /// message, with its key, instead of a new copy.
 ///
 /// - SF-1: it may exactly when the same account received it and sends it, the
-///   file is encrypted and on a server, the setting is on for both rooms, the
-///   room it goes to is known to be encrypted, and that room does not refuse
-///   what was not found clean. Otherwise a new copy is made.
+///   file is encrypted, on a server and not known to be altered, the setting
+///   is on for both rooms, the room it goes to is known to be encrypted, and
+///   that room does not refuse what was not found clean.
 /// - SF-2: the permit is for that account, that room and that file.
 /// - SF-4: no precondition, no panic.
 #[must_use]
@@ -134,13 +139,14 @@ pub fn same_file_permit(facts: SameFileFacts) -> (answer: Option<SameFilePermit>
         facts.from != facts.to ==> answer is None,
         !facts.encrypted ==> answer is None,
         !facts.uploaded ==> answer is None,
+        facts.altered ==> answer is None,
         !facts.allowed_from ==> answer is None,
         !facts.allowed_to ==> answer is None,
         !facts.room_encrypted ==> answer is None,
         facts.must_be_clean ==> answer is None,
 {
-    let may = facts.from.same(facts.to) && facts.encrypted && facts.uploaded && facts.allowed_from
-        && facts.allowed_to && facts.room_encrypted && !facts.must_be_clean;
+    let may = facts.from.same(facts.to) && facts.encrypted && facts.uploaded && !facts.altered
+        && facts.allowed_from && facts.allowed_to && facts.room_encrypted && !facts.must_be_clean;
     if may {
         Some(
             SameFilePermit {
