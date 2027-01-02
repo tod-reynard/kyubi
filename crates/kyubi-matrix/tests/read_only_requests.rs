@@ -484,7 +484,7 @@ fn deed(command: &Command) -> Option<Deed> {
         | Command::History(_)
         | Command::LoadBotCommands { .. }
         | Command::HeldImagePacks { .. }
-        | Command::Devices(DevicesCommand::List { .. } | DevicesCommand::Page { .. })
+        | Command::Devices(DevicesCommand::List { .. } | DevicesCommand::Marks { .. } | DevicesCommand::Page { .. })
         | Command::Exposure(ExposureCommand::Read { .. } | ExposureCommand::Check { .. })
         | Command::Knock(KnockCommand::Look { .. })
         | Command::RoomPreview(
