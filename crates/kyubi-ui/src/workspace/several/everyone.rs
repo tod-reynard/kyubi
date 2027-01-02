@@ -22,7 +22,7 @@ use kyubi_core::several_rooms::{
 };
 use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::moderation::{Failure, ModerationCommand, stopper};
+use kyubi_matrix::account::moderation::{Failure, ModerationCommand};
 use kyubi_matrix::account::room_admin::{EditAnswer, EditKind, LevelName, Levels, Question};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::several_rooms::{
@@ -38,7 +38,8 @@ use super::super::manage::{
 };
 use super::super::people::listed;
 use super::super::room_commands::SPOILER_TOO_LONG;
-use super::super::tasks::{About, What, failed_item, with_ways};
+use super::super::tasks::job::{Job, Ready};
+use super::super::tasks::{About, What, failed_item};
 use super::{Half, Line, Page, Reading, Side, Stage, Told, offers, stop_text};
 
 /// What the page keeps of this side beside its lines and edits.
@@ -855,8 +856,7 @@ impl Workspace {
                 changes,
             })
             .collect();
-        let (mut stopper, stop) = stopper();
-        let mut ways = stopper.ways();
+        let (ready, stop) = Ready::new();
         let (answers, mut come) = mpsc::unbounded_channel();
         let command = Command::Moderation(ModerationCommand::EditSeveral {
             rooms,
@@ -869,54 +869,34 @@ impl Workspace {
             return false;
         }
         self.drop_ended_several(context, cx);
-        let task = self.begin_task(
-            Some(account),
-            What::Several(context),
+        let job = Job {
+            account: Some(account),
+            what: What::Several(context),
             steps,
-            Some(stopper),
-            cx,
-        );
-        if let Some(review) = self
-            .several
-            .pages
-            .get_mut(&context)
-            .and_then(|page| page.everyone.review.as_mut())
-        {
-            review.task = Some(task);
-        }
+            ready,
+        };
         self.several.pending += 1;
-        cx.spawn(async move |this, cx| {
+        let task = self.run_job(job, cx, async move |doing, this, cx| {
             let mut untold: BTreeSet<usize> = (0..lines.len()).collect();
-            loop {
-                let next = match &mut ways {
-                    Some(ways) => {
-                        with_ways(ways, come.recv(), |new| {
-                            let _updated =
-                                this.update(cx, |this, cx| this.task_ways(task, &new, cx));
-                        })
-                        .await
-                    }
-                    None => come.recv().await,
-                };
-                let Some((at, answer)) = next else {
-                    break;
-                };
-                let Some(line) = lines.get(at) else {
-                    continue;
-                };
-                untold.remove(&at);
-                let (told, item) = heard(&answer);
-                let why = match &told {
-                    Told::Done => None,
-                    Told::Not(why) => Some(why.clone()),
-                };
-                let _updated = this.update(cx, |ws, cx| {
-                    ws.task_heard(task, at, item, why, cx);
-                    ws.tell_several(context, Side::Everyone, &[*line], &told, cx);
-                });
+            while let Some(new) = doing.answers(&mut come, cx).await {
+                for (at, answer) in new {
+                    let Some(line) = lines.get(at) else {
+                        continue;
+                    };
+                    untold.remove(&at);
+                    let (told, item) = heard(&answer);
+                    let why = match &told {
+                        Told::Done => None,
+                        Told::Not(why) => Some(why.clone()),
+                    };
+                    let _updated = this.update(cx, |ws, cx| {
+                        doing.heard(ws, at, (item, why), cx);
+                        ws.tell_several(context, Side::Everyone, &[*line], &told, cx);
+                    });
+                }
             }
             let _updated = this.update(cx, |ws, cx| {
-                ws.task_gone(task, cx);
+                doing.over(ws, cx);
                 let cut: Vec<Change> = untold
                     .iter()
                     .filter_map(|at| lines.get(*at).copied())
@@ -926,8 +906,15 @@ impl Workspace {
                 ws.several.pending = ws.several.pending.saturating_sub(1);
                 ws.made_several(context, Side::Everyone, cx);
             });
-        })
-        .detach();
+        });
+        if let Some(review) = self
+            .several
+            .pages
+            .get_mut(&context)
+            .and_then(|page| page.everyone.review.as_mut())
+        {
+            review.task = Some(task);
+        }
         true
     }
 

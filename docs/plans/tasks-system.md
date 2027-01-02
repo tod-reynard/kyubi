@@ -1,7 +1,7 @@
 # Plan: everything slow runs through Tasks
 
 Status: **accepted in outline** (2027-01-01,
-[D1360 to D1363](../architecture.md#decision-records)). It continues
+[D1360 to D1364](../architecture.md#decision-records)). It continues
 [D680 to D684](../architecture.md#decision-records), which built the
 list, and replaces the [plan of 2026-12-08](background-tasks-view.md)
 where the two differ. What is done of it is under
@@ -84,11 +84,11 @@ and how long it has gone on. The values of today are the defaults.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `tasks.list.after` | 5 s | a job that is not listed at once comes on the list after this long |
-| `tasks.list.at_once_from` | 2 | a command on this many people, rooms, settings or messages is listed at once, and stays until it is cleared |
-| `tasks.list.marked_read_from` | 20 | the same for rooms that are marked read (D1082) |
-| `tasks.list.files_from` | 0 MB | a smaller file is never listed |
-| `tasks.list.keep_ended` | 50 | how many jobs that ended stay |
+| `interface.tasks.list_after_seconds` | 5 s | a job that is not listed at once comes on the list after this long |
+| `interface.tasks.list_bulk_from` | 2 | a command on this many people, rooms, settings or messages is listed at once, and stays until it is cleared |
+| `interface.tasks.list_marked_read_from` | 20 | the same for rooms that are marked read (D1082) |
+| `interface.tasks.list_files_from_mb` | 0 MB | a smaller file is never listed |
+| `interface.tasks.keep_ended` | 50 | how many jobs that ended stay |
 
 They hold for a profile, whose list it is. Whatever they say, a command
 on several things that ended with something not done, or was cut off, is
@@ -100,16 +100,16 @@ Two checks, and neither can raise a false alarm, since both look at what
 the code says and not at how long something took:
 
 - **Every command of an account says how it waits.** `Command::pace` is
-  a `match` without a catch-all: answered on this computer, awaited,
-  loaded for what is on screen, or a job. A new command does not compile
-  before somebody has said which. A job's command carries the `Stop`
-  that only Tasks hands out.
-- **Only the system makes a `Stopper`.** Clippy's `disallowed-methods`
-  refuses it elsewhere, and the inventory test lists the exceptions.
+  a `match` without a catch-all: answered on this computer, awaited, for
+  what is on screen, a job, a step of one, or not in Tasks yet (D1364).
+  A new command does not compile before somebody has said which. A job's
+  command carries the `Stop` that only Tasks hands out.
+- **Only the system makes a `Stopper`.** The inventory test fails for
+  one that is made elsewhere, and lists the exceptions.
 
 What is awaited and turns out to be slow is the part no such check can
 see. A later step measures it while Kyubi runs, and lists it after
-`tasks.list.after` like any other.
+`interface.tasks.list_after_seconds` like any other.
 
 ## Order of work
 
@@ -119,14 +119,20 @@ Each lands by itself.
        messages and the sharing of history ahead as they are
        (2027-01-02: `account/steer.rs`; loading older messages, a place
        in a room, a thread and a search are awaited). The second line,
-       for files, comes with the downloads in step 3.
-2. [ ] The settings of the list (component 138, amended).
-3. [ ] `run_job`, and the commands on it one by one: people, rooms,
-   messages, a room's settings, several rooms, marking read, sharing
-   ahead.
-4. [ ] `Command::pace` and the lint.
+       for files, comes with the downloads in step 5.
+2. [x] The settings of the list (component 138, amended).
+3. [x] `run_job`, and the commands on it: people, rooms, messages, a
+       room's settings, several rooms, marking read, sharing ahead
+       (2027-01-02: `workspace/tasks/job.rs`). What is only checked
+       before a command, and a request or two that somebody waits for,
+       take what steers them from `unlisted` and aren't listed.
+4. [ ] `Command::pace` and the check for who steers a job (the second:
+       2027-01-02, `only_tasks_steers_a_job`; the first is written and
+       lands by itself).
 5. [ ] What is not in Tasks yet: uploads with how far they are; the
-   removal of an account; the start of Tor; the key backup.
+       removal of an account; the start of Tor; the key backup. Files
+       that are saved and a room's images get `run_job` and their own
+       line here, and so does a message to several rooms.
 6. [ ] The fetching of member lists and of old messages, once the work
    on both has landed.
 7. [ ] What is awaited and turns out to be slow.
