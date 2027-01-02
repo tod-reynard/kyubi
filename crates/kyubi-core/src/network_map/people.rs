@@ -12,7 +12,7 @@ use super::people_sort::{
 };
 #[cfg(verus_only)]
 use super::people_sort::{
-    lemma_cand_person_msgs_is_max, lemma_cand_person_room_count_from_slice,
+    lemma_cand_person_msgs_from_slice, lemma_cand_person_room_count_from_slice,
     lemma_stage1_ranked_outranking, lemma_stage2_ranked_outranking, spec_person_scores_by_id,
     spec_person_scores_distinct, spec_stage1_edge_lt, spec_stage1_edges_distinct,
     spec_stage1_edges_sorted,
@@ -32,7 +32,7 @@ use super::{
     spec_cand_person_msgs, spec_emitted_person, spec_emitted_person_edge, spec_is_active_account,
     spec_is_own_user, spec_member_edge_lt, spec_member_edges_sorted, spec_node_matches,
     spec_nodes_model, spec_nodes_sorted, spec_person_cand_room_count, spec_person_passes_filter,
-    spec_person_room_msgs, spec_stage1_edge, spec_stage1_person,
+    spec_person_room_msgs, spec_rooms_sum, spec_saturated, spec_stage1_edge, spec_stage1_person,
 };
 use vstd::prelude::*;
 
@@ -521,7 +521,8 @@ fn collect_cand_person_edges(
 }
 
 /// Sorts candidate `(room, person)` edges by `(person, room)` and computes each
-/// candidate person's `(peak_msgs, candidate_room_count)` strictly ascending by `id` (D1071).
+/// candidate person's `(msgs, candidate_room_count)` strictly ascending by `id`, where
+/// `msgs` is the saturated sum over their candidate rooms (D1071, D1273).
 fn build_cand_pr_and_stats(
     Ghost(accounts): Ghost<Seq<AccountObs>>,
     Ghost(rm): Ghost<Seq<RoomObsModel>>,
@@ -686,22 +687,38 @@ fn build_cand_pr_and_stats(
         decreases cand_pr@.len() - start,
     {
         let person = cand_pr[start].person;
-        let mut peak: u64 = cand_pr[start].msgs;
+        let mut total: u64 = cand_pr[start].msgs;
         let mut end: usize = start + 1;
+        let ghost mut rs = seq![cand_pr@[start as int].room];
+        proof {
+            assert(rs.drop_last() =~= Seq::empty());
+            assert(spec_rooms_sum(accounts, rm, people, person, Seq::empty()) == 0);
+        }
         while end < cand_pr.len() && cand_pr[end].person == person
             invariant
                 start < end <= cand_pr@.len(),
                 spec_stage1_edges_sorted(cand_pr@),
                 person == cand_pr@[start as int].person,
                 forall|k: int| start <= k < end ==> (#[trigger] cand_pr@[k]).person == person,
-                forall|k: int| start <= k < end ==> (#[trigger] cand_pr@[k]).msgs <= peak,
-                exists|k: int|
-                    start <= k < end && (#[trigger] cand_pr@[k]).person == person
-                        && cand_pr@[k].msgs == peak,
+                forall|k: int|
+                    0 <= k < cand_pr@.len() ==> (#[trigger] cand_pr@[k]).msgs
+                        == spec_person_room_msgs(
+                        accounts,
+                        rm,
+                        people,
+                        cand_pr@[k].person,
+                        cand_pr@[k].room,
+                    ),
+                rs.len() == end - start,
+                forall|j: int| 0 <= j < rs.len() ==> (#[trigger] rs[j]) == cand_pr@[start + j].room,
+                total == spec_saturated(spec_rooms_sum(accounts, rm, people, person, rs)),
             decreases cand_pr@.len() - end,
         {
-            if cand_pr[end].msgs > peak {
-                peak = cand_pr[end].msgs;
+            total = total.saturating_add(cand_pr[end].msgs);
+            proof {
+                let next = rs.push(cand_pr@[end as int].room);
+                assert(next.drop_last() =~= rs);
+                rs = next;
             }
             end += 1;
         }
@@ -711,43 +728,17 @@ fn build_cand_pr_and_stats(
                 assert(spec_stage1_edge_lt(cand_pr@[end - 1], cand_pr@[end as int]));
                 assert(person < cand_pr@[end as int].person);
             }
-            assert forall|r: u64|
-                #![trigger spec_cand_person_edge(accounts, rm, people, filter, person, r)]
-                spec_cand_person_edge(
-                    accounts,
-                    rm,
-                    people,
-                    filter,
-                    person,
-                    r,
-                ) implies spec_person_room_msgs(accounts, rm, people, person, r) <= peak by {
-                let k = choose|k: int|
-                    0 <= k < cand_pr@.len() && (#[trigger] cand_pr@[k]).person == person
-                        && cand_pr@[k].room == r;
-                if k < start as int {
-                    assert(start > 0);
-                    if k < start - 1 {
-                        assert(spec_stage1_edge_lt(cand_pr@[k], cand_pr@[start - 1]));
-                    }
-                    assert(cand_pr@[k].person <= cand_pr@[start - 1].person);
-                    assert(false);
-                }
-                if k >= end as int {
-                    assert(end < cand_pr@.len());
-                    if k > end as int {
-                        assert(spec_stage1_edge_lt(cand_pr@[end as int], cand_pr@[k]));
-                    }
-                    assert(cand_pr@[k].person >= cand_pr@[end as int].person);
-                    assert(false);
-                }
-                assert(cand_pr@[k].msgs <= peak);
-            }
-            let kw = choose|k: int|
-                start <= k < end && (#[trigger] cand_pr@[k]).person == person && cand_pr@[k].msgs
-                    == peak;
-            assert(spec_cand_person_edge(accounts, rm, people, filter, person, cand_pr@[kw].room));
-            assert(spec_person_room_msgs(accounts, rm, people, person, cand_pr@[kw].room) == peak);
-            lemma_cand_person_msgs_is_max(accounts, rm, people, filter, person, peak);
+            lemma_cand_person_msgs_from_slice(
+                accounts,
+                rm,
+                people,
+                filter,
+                cand_pr@,
+                start as int,
+                end as int,
+                person,
+                rs,
+            );
             lemma_cand_person_room_count_from_slice(
                 accounts,
                 rm,
@@ -761,7 +752,7 @@ fn build_cand_pr_and_stats(
         }
 
         let ghost prev_stats = cand_stats@;
-        cand_stats.push(PersonScore { id: person, msgs: peak, rooms });
+        cand_stats.push(PersonScore { id: person, msgs: total, rooms });
         proof {
             assert forall|a: int, b: int|
                 #![trigger cand_stats@[a], cand_stats@[b]]
@@ -999,7 +990,7 @@ fn run_stage1_caps(
             }
         }
 
-        let ranked = sort_person_scores_desc(&group);
+        let ranked = sort_person_scores_desc(filter.kept, &group);
         proof {
             assert forall|i: int| 0 <= i < ranked@.len() implies spec_cand_person_edge(
                 accounts,
@@ -1078,7 +1069,7 @@ fn run_stage1_caps(
                 spec_pairs_sorted(cand_rp@),
                 room == cand_rp@[start as int].first,
                 end < cand_rp@.len() ==> room < cand_rp@[end as int].first,
-                super::people_sort::spec_person_scores_desc(ranked@),
+                super::people_sort::spec_person_scores_desc(filter.kept, ranked@),
                 forall|i: int|
                     0 <= i < ranked@.len() ==> {
                         &&& spec_cand_person_edge(
@@ -1161,6 +1152,7 @@ fn run_stage1_caps(
                             msgs: ranked@[ib].msgs,
                         }));
                         assert(super::spec_better_person(
+                            filter.kept,
                             ranked@[ia].msgs,
                             ranked@[ia].rooms as nat,
                             ranked@[ia].id,
@@ -1261,7 +1253,7 @@ fn run_stage1_caps(
 }
 
 /// Runs Stage 2 global capping (`filter.max_people_total`) and returns emitted
-/// persons strictly ascending by `id` with their peak candidate activity and
+/// persons strictly ascending by `id` with their summed candidate activity and
 /// candidate room count.
 fn run_stage2_caps(
     Ghost(accounts): Ghost<Seq<AccountObs>>,
@@ -1490,7 +1482,7 @@ fn run_stage2_caps(
         }
     }
 
-    let ranked = sort_person_scores_desc(&stage1_people);
+    let ranked = sort_person_scores_desc(filter.kept, &stage1_people);
     proof {
         assert forall|i: int| 0 <= i < ranked@.len() implies spec_stage1_person(
             accounts,
@@ -1550,6 +1542,7 @@ fn run_stage2_caps(
                 #![trigger top@[a], top@[b]]
                 0 <= a < b < top@.len() implies top@[a].id != top@[b].id by {
                 assert(super::spec_better_person(
+                    filter.kept,
                     ranked@[a].msgs,
                     ranked@[a].rooms as nat,
                     ranked@[a].id,

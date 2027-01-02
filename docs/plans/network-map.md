@@ -281,8 +281,10 @@ When a `NetworkMap` panel is open and signals are unpaused (and
 `reduce_motion` is false), each active-profile account actor forwards a
 `NetworkPulse { account: AccountKey, room: SpaceRef, sender: PersonRef }`
 when a newly synced message arrives (skipping historical backfill
-batches). A bounded channel (capacity 64, `try_send` dropping overflow)
-guarantees that a reconnect burst never stalls sync or floods the UI.
+batches). What the map itself shows follows the rooms with or without
+signals ([D1272](../architecture.md#decision-records)). A bounded
+channel (capacity 64, `try_send` dropping overflow) guarantees that a
+reconnect burst never stalls sync or floods the UI.
 
 ## 4. Architecture: Verus core vs. GPUI shell
 
@@ -324,9 +326,11 @@ and audited under D71/D89):
   top-K people cap, every emitted edge's `source` and `target` exist in
   the emitted node set.
 - **NM-8 (People cap bound):** With cap `(max_per_room, max_total)`, no
-  room has more than `max_per_room` emitted person edges and total
-  emitted person nodes never exceed `max_total`, deterministically
-  preferring higher message count then lower `NodeId`.
+  room has more than `max_total` emitted person edges and total emitted
+  person nodes never exceed `max_total`. Within a room the people with
+  the most messages there come first, over the map those with the most
+  messages in all its rooms together, and the selected person before all
+  ([D1071 and D1273](../architecture.md#decision-records)).
 - **NM-9 (Monotone integer dual metrics):** Integer log-buckets
   `member_score: u16` (`0..=1000`) and `activity_score: u16`
   (`0..=1000`) are bounded in `0..=1000`, non-decreasing with `members`
@@ -462,7 +466,8 @@ scopes):**
 - `interface.network_map.labels`: `"auto"` (default) | `"all"` |
   `"none"`
 - `interface.network_map.live_signals`: `true` (default; overridden to
-  off when reduced motion is active)
+  off when reduced motion is active); moving signals alone, the map
+  follows the rooms all the same
 - `interface.network_map.max_people_per_room`: integer, default `50`
   (`0..=5000`)
 - `interface.network_map.max_people_total`: integer, default `1500`

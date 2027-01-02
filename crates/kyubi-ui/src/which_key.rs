@@ -15,6 +15,7 @@ use gpui::{
     SharedString, Styled, Subscription, Task, WeakEntity, Window, div, prelude::*, relative,
 };
 use kyubi_core::keys::{EntryLabel, KeyGroup, PendingBinding, WhichKeyEntry};
+use kyubi_settings::groups::WhichKeyDelay;
 
 use crate::accounts::Text;
 use crate::assets::{Icon, icon};
@@ -24,9 +25,6 @@ use crate::theme::{OUTLINE, Tokens, scaled, shape::Depth as _, spaced};
 use crate::workspace::Workspace;
 use crate::workspace::buttons_actions::PressButton;
 use crate::workspace::key_tip::key_cap;
-
-/// The overlay's show delay, `controls.keyboard.which_key_delay`'s proposed default.
-const DELAY_MS: u32 = 300;
 
 /// The core's part of the key-group registry: which-key's names for
 /// prefixes. The modules' part follows it ([`crate::features::ModuleKeyGroups`]),
@@ -101,10 +99,10 @@ impl Wait {
     /// a clock beside it: Windows may fire a timer a little before its time
     /// is over by the clock, and the overlay would be judged too early and
     /// not looked at again (B346).
-    fn elapsed_ms(&self) -> u32 {
+    fn elapsed_ms(&self, delay: WhichKeyDelay) -> u32 {
         match self {
             Self::Idle | Self::Waiting { .. } => 0,
-            Self::Over => DELAY_MS,
+            Self::Over => delay.get(),
         }
     }
 }
@@ -118,6 +116,8 @@ pub struct WhichKey {
     pending: Option<SharedString>,
     wait: Wait,
     workspace: WeakEntity<Workspace>,
+    /// `controls.keyboard.which_key_delay`.
+    delay: WhichKeyDelay,
     _subscription: Subscription,
 }
 
@@ -135,10 +135,9 @@ impl WhichKey {
                 if matches!(this.wait, Wait::Idle) {
                     // EX-4: the timer waits; the core decides when it fires.
                     let entity = cx.entity().downgrade();
+                    let delay = Duration::from_millis(u64::from(this.delay.get()));
                     let timer = window.spawn(cx, async move |cx| {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(u64::from(DELAY_MS)))
-                            .await;
+                        cx.background_executor().timer(delay).await;
                         let _updated = cx.update(|window, cx| {
                             if let Some(entity) = entity.upgrade() {
                                 entity.update(cx, |this, cx| {
@@ -162,6 +161,7 @@ impl WhichKey {
             pending: None,
             wait: Wait::Idle,
             workspace,
+            delay: WhichKeyDelay::default(),
             _subscription: subscription,
         }
     }
@@ -176,6 +176,11 @@ impl WhichKey {
     /// Whether it is drawn, over the lower part of the window.
     pub(crate) const fn shown(&self) -> bool {
         self.rows.is_some()
+    }
+
+    /// Waits for `delay` from the next sequence on.
+    pub fn wait_for(&mut self, delay: WhichKeyDelay) {
+        self.delay = delay;
     }
 
     /// What it shows: each hint's key and label.
@@ -277,12 +282,21 @@ impl WhichKey {
             })
             .collect();
         let pending_ids: Vec<u32> = pending_text.iter().map(|k| id(k)).collect();
-        let elapsed = self.wait.elapsed_ms();
+        let elapsed = self.wait.elapsed_ms(self.delay);
 
         // Decision.
-        let entries: Option<Vec<WhichKeyEntry>> =
-            kyubi_core::keys::which_key(&pending_ids, &bindings, &groups, elapsed, DELAY_MS);
+        let entries: Option<Vec<WhichKeyEntry>> = kyubi_core::keys::which_key(
+            &pending_ids,
+            &bindings,
+            &groups,
+            elapsed,
+            self.delay.get(),
+        );
 
+        // Where nothing that acts here goes on from the keys there is no
+        // list to show: nothing covers the window, and a sequence GPUI
+        // would let run out does.
+        let entries = entries.filter(|entries| !entries.is_empty());
         self.rows = entries.map(|entries| {
             entries
                 .into_iter()

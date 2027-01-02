@@ -60,6 +60,8 @@ const BOB: &str = "@bob:hs.test";
 const CAROL: &str = "@carol:hs.test";
 #[path = "fetching/shared.rs"]
 mod shared;
+#[path = "fetching/undecryptable.rs"]
+mod undecryptable;
 
 const DAY_MS: u64 = 86_400_000;
 
@@ -580,7 +582,8 @@ impl Home {
         route
     }
 
-    async fn start(&self) -> Run {
+    /// The account's client as a start makes it, and what comes with it.
+    async fn restored(&self) -> (Client, kyubi_matrix::account::Beside) {
         let dirs = AccountDirs::new(&self.dir.join("data"), &self.dir.join("cache"), self.acct);
         let uri = self.server.uri();
         let harness = [url_parts(&uri, "harness").expect("harness URL")];
@@ -614,7 +617,11 @@ impl Home {
                 refresh_token: None,
             },
         };
-        let (client, beside) = restore(&spec, session).await.expect("the account's client");
+        restore(&spec, session).await.expect("the account's client")
+    }
+
+    async fn start(&self) -> Run {
+        let (client, beside) = self.restored().await;
         let store = FileStore::new(&self.dir.join("secrets")).expect("fixture store");
         let writer = SessionWriter {
             store: Arc::new(store) as Arc<dyn SecretStore>,
@@ -1453,6 +1460,24 @@ async fn a_room_switched_off_is_emptied() {
     run.stop().await;
 }
 
+/// Encrypts `event` of [`TEA`] with `session`.
+fn seal(event: &mut Value, session: &mut GroupSession) {
+    let plain = json!({
+        "type": event["type"],
+        "content": event["content"],
+        "room_id": TEA,
+    });
+    let sealed = session.encrypt(plain.to_string());
+    event["type"] = json!("m.room.encrypted");
+    event["content"] = json!({
+        "algorithm": "m.megolm.v1.aes-sha2",
+        "sender_key": Curve25519PublicKey::from_bytes([7; 32]).to_base64(),
+        "device_id": "CAROLDEV",
+        "session_id": session.session_id(),
+        "ciphertext": sealed.to_base64(),
+    });
+}
+
 /// The key of the session `session` as an export holds it.
 fn exported(session: &GroupSession) -> ExportedRoomKey {
     let inbound = InboundGroupSession::new(&session.session_key(), SessionConfig::version_1());
@@ -1479,20 +1504,7 @@ async fn a_fetched_message_is_found_once_its_key_comes() {
     home.change(TEA, |room| {
         room.encrypted = true;
         for event in &mut room.events {
-            let plain = json!({
-                "type": event["type"],
-                "content": event["content"],
-                "room_id": TEA,
-            });
-            let sealed = session.encrypt(plain.to_string());
-            event["type"] = json!("m.room.encrypted");
-            event["content"] = json!({
-                "algorithm": "m.megolm.v1.aes-sha2",
-                "sender_key": Curve25519PublicKey::from_bytes([7; 32]).to_base64(),
-                "device_id": "CAROLDEV",
-                "session_id": session.session_id(),
-                "ciphertext": sealed.to_base64(),
-            });
+            seal(event, &mut session);
         }
     });
     home.sync(&[(TEA, 5, true)]);

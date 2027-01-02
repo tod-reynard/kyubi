@@ -29,7 +29,7 @@
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 
 use kyubi_core::id_escape::escape_identifier;
 use kyubi_core::log_badge::{LogCounts, seen_after};
@@ -457,6 +457,20 @@ impl LogRing {
             .filter(|r| r.seq > since)
             .cloned()
             .collect()
+    }
+
+    /// `read` of each of the last `most` records, oldest first, in place; or
+    /// nothing where another thread has the ring at this moment. The reports
+    /// of freezes and panics read this way (D1160): the thread they are about
+    /// may be stopped in the middle of storing a record.
+    pub fn try_last<T>(&self, most: usize, read: impl FnMut(&Record) -> T) -> Option<Vec<T>> {
+        let ring = match self.inner.try_lock() {
+            Ok(ring) => ring,
+            Err(TryLockError::Poisoned(ring)) => ring.into_inner(),
+            Err(TryLockError::WouldBlock) => return None,
+        };
+        let skipped = ring.records.len().saturating_sub(most);
+        Some(ring.records.iter().skip(skipped).map(read).collect())
     }
 
     /// The sequence number of the latest record stored, 0 before any: the

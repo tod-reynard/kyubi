@@ -15,20 +15,24 @@
 //!   MXID, or display name (D22, D92).
 
 use std::path::PathBuf;
-use std::time::Instant;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt as _;
+use kyubi_core::member_lists::Coverage;
 use kyubi_core::network_map::{
     AccountObs, ActivityWindow, Filter, NodeKind, ParentClaim, PersonObs, RoomObs, SpaceEdgeKind,
     build_graph,
 };
+use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::message_index::MessageIndex;
-use kyubi_matrix::account::network_map::{
-    Known, NetworkMapSnapshot, NetworkMembersSyncProgress, NetworkPulse, collect_at,
-    sync_missing_members,
-};
+use kyubi_matrix::account::moderation::stopper;
+use kyubi_matrix::account::network_changes::Watch;
+use kyubi_matrix::account::network_map::{Known, NetworkMapSnapshot, NetworkPulse, collect_at};
+use kyubi_matrix::account::network_members::{FetchMembers, FetchedLists, fetch};
 use kyubi_matrix::account::notify::ProfileIds;
 use kyubi_matrix::account::rows::Keys;
+use kyubi_matrix::storage::{AcctId, StoreKey};
 use matrix_sdk::ruma::events::AnySyncStateEvent;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, RoomVersionId, UserId, device_id, event_id, room_id, user_id};
@@ -41,9 +45,15 @@ use matrix_sdk::{
     SqliteStateStore,
 };
 use matrix_sdk_base::cross_process_lock::CrossProcessLockConfig;
-use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
+use matrix_sdk_test::{JoinedRoomBuilder, LeftRoomBuilder};
 use serde_json::json;
+use tokio::sync::mpsc;
+
+use crate::restore::MemoryStore;
+
+/// Long enough for a change to be told.
+const SOON: Duration = Duration::from_secs(10);
 
 fn fox() -> &'static UserId {
     user_id!("@fox:hs.test")
@@ -97,6 +107,16 @@ impl Indexed {
             .build()
             .await
     }
+}
+
+fn store_key() -> Arc<StoreKey> {
+    let made = StoreKey::create(&MemoryStore::default(), AcctId::new_random());
+    Arc::new(made.expect("a store key"))
+}
+
+/// The lists of an account that has fetched none.
+fn lists() -> FetchedLists {
+    FetchedLists::new(store_key())
 }
 
 fn raw_state(value: &serde_json::Value) -> Raw<AnySyncStateEvent> {
@@ -258,7 +278,7 @@ async fn collect_makes_zero_http_requests_and_reads_canonical_vs_listed_hierarch
     // Give the attended MessageIndex a moment to ingest the synced timeline,
     // then count requests before `collect_at` so any HTTP request during
     // collection fails the test.
-    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    tokio::time::sleep(Duration::from_millis(80)).await;
 
     let requests_before = server
         .server()
@@ -276,6 +296,7 @@ async fn collect_makes_zero_http_requests_and_reads_canonical_vs_listed_hierarch
         &ids,
         &keys,
         &mut Known::default(),
+        &lists(),
         cutoff_7d,
         now_ms,
     )
@@ -300,7 +321,7 @@ async fn collect_makes_zero_http_requests_and_reads_canonical_vs_listed_hierarch
         .expect("chat room info");
     assert!(chat_info.members >= 2);
     assert!(!chat_info.is_space);
-    assert!(!chat_info.members_synced);
+    assert_eq!(chat_info.coverage, Coverage::Partial);
     assert_eq!(chat_info.name, "General");
 
     // Feed snapshot straight into the verified core and verify canonical vs. listed edges.
@@ -352,6 +373,7 @@ async fn collect_makes_zero_http_requests_and_reads_canonical_vs_listed_hierarch
             show_people: true,
             max_people_per_room: 12,
             max_people_total: 400,
+            kept: None,
         },
     );
 
@@ -506,6 +528,7 @@ async fn two_accounts_share_profile_ids_and_respect_window_cutoffs() {
         &ids,
         &k1,
         &mut known1,
+        &lists(),
         now_ms - 30 * day_ms,
         now_ms,
     )
@@ -518,13 +541,14 @@ async fn two_accounts_share_profile_ids_and_respect_window_cutoffs() {
         {
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        tokio::time::sleep(Duration::from_millis(25)).await;
         snap1_30d = collect_at(
             &c1,
             &idx1.index,
             &ids,
             &k1,
             &mut known1,
+            &lists(),
             now_ms - 30 * day_ms,
             now_ms,
         )
@@ -550,6 +574,7 @@ async fn two_accounts_share_profile_ids_and_respect_window_cutoffs() {
         &ids,
         &k1,
         &mut known1,
+        &lists(),
         now_ms - day_ms,
         now_ms,
     )
@@ -560,6 +585,7 @@ async fn two_accounts_share_profile_ids_and_respect_window_cutoffs() {
         &ids,
         &k2,
         &mut Known::default(),
+        &lists(),
         now_ms - day_ms,
         now_ms,
     )
@@ -593,309 +619,143 @@ async fn two_accounts_share_profile_ids_and_respect_window_cutoffs() {
     idx2.index.stop().await;
 }
 
-/// Opt-in `sync_missing_members` (D1071) honours `turn` gating and cancellation
-/// (zero HTTP when cancelled before turn), fetches `/members` only for unsynced
-/// rooms, and populates `are_members_synced()` + full member lists so a follow-up
-/// `collect_at` sees cross-room members with zero HTTP requests.
+/// A list that was fetched still counts as fetched after the SDK took its
+/// mark back, in the next start too, and as whole again once the account
+/// knows as many members as the homeserver counts (D1271).
 #[tokio::test(flavor = "multi_thread")]
-async fn sync_missing_members_respects_cancel_turn_and_populates_full_lists() {
+async fn a_fetched_list_is_not_forgotten() {
     let server = MatrixMockServer::new().await;
     let indexed = Indexed::new().await;
     let client = indexed
         .client(server.client_builder_for_crypto_end_to_end(fox(), device_id!("DEV1")))
         .await;
-    indexed.index.attend(client.clone());
-
-    let now_ms: u64 = 1_750_000_000_000;
-    let room_a = room_id!("!room-a:hs.test");
-    let room_b = room_id!("!room-b:hs.test");
-    let carol = user_id!("@carol:hs.test");
-    let fa = EventFactory::new().room(room_a).sender(fox());
-    let fb = EventFactory::new().room(room_b).sender(fox());
-
+    let room = chat_room();
+    let events = EventFactory::new().room(room).sender(fox());
+    let own = || events.member(fox()).event_id(event_id!("$own"));
+    let count =
+        |joined: u64| json!({ "m.joined_member_count": joined, "m.invited_member_count": 0 });
+    let joined = JoinedRoomBuilder::new(room).add_state_event(own());
     server
-        .sync_room(
+        .sync_room(&client, joined.set_room_summary(count(3)))
+        .await;
+    let (ids, keys) = (ProfileIds::default(), Keys::default());
+    let key = store_key();
+    let lists = FetchedLists::new(Arc::clone(&key));
+    let held = async |lists: &FetchedLists| {
+        let read = collect_at(
             &client,
-            JoinedRoomBuilder::new(room_a)
-                .add_state_event(fa.room_name("Room A").event_id(event_id!("$name-a")))
-                .add_state_event(
-                    fa.member(fox())
-                        .display_name("Fox")
-                        .event_id(event_id!("$a-fox")),
-                ),
+            &indexed.index,
+            &ids,
+            &keys,
+            &mut Known::default(),
+            lists,
+            0,
+            1,
         )
         .await;
-    server
-        .sync_room(
-            &client,
-            JoinedRoomBuilder::new(room_b)
-                .add_state_event(fb.room_name("Room B").event_id(event_id!("$name-b")))
-                .add_state_event(
-                    fb.member(fox())
-                        .display_name("Fox")
-                        .event_id(event_id!("$b-fox")),
-                ),
-        )
-        .await;
+        read.rooms[0].coverage
+    };
+    assert_eq!(held(&lists).await, Coverage::Partial);
 
-    let ids = ProfileIds::default();
-    let keys = Keys::default();
+    let two = vec![
+        own().into_raw(),
+        events
+            .member(mira())
+            .event_id(event_id!("$mira"))
+            .into_raw(),
+    ];
+    server.mock_get_members().ok(two).mount().await;
+    let (_stopper, stop) = stopper();
+    let (done, mut told) = mpsc::unbounded_channel();
+    let asks = FetchMembers {
+        rooms: vec![keys.room(room)],
+        turn: None,
+        stop,
+        done,
+    };
+    fetch(&client, &keys, &lists, asks).await;
+    assert_eq!(told.recv().await.map(|one| one.list), Some(Ok(())));
 
-    // Before fetching, both rooms are lazy-loaded and Carol is not cached yet.
-    let mut known = Known::default();
-    let before = collect_at(&client, &indexed.index, &ids, &keys, &mut known, 0, now_ms).await;
-    assert_eq!(before.rooms.len(), 2);
-    assert!(before.rooms.iter().all(|r| !r.members_synced));
-    assert!(before.people.iter().all(|p| p.shared_id != ids.user(carol)));
-
-    // Dropping the turn sender before granting the turn issues ZERO HTTP calls.
-    let reqs_before_cancel = server
-        .server()
-        .received_requests()
-        .await
-        .unwrap_or_default()
-        .len();
-    {
-        let (go_tx, turn_rx) = tokio::sync::oneshot::channel();
-        drop(go_tx);
-        let (_cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
-        let (prog_tx, mut prog_rx) = tokio::sync::mpsc::unbounded_channel();
-        sync_missing_members(&client, Some(turn_rx), cancel_rx, prog_tx).await;
-        let last = prog_rx.recv().await.expect("done update");
-        assert!(last.done);
-        assert_eq!(last.synced, 0);
-        assert_eq!(last.total, 0);
-    }
+    // A sync that left something out takes the mark, here before anything
+    // has looked at it.
+    let joined = client.get_room(room).expect("joined");
+    joined.mark_members_missing();
+    assert_eq!(held(&lists).await, Coverage::Outdated);
+    let next_start = FetchedLists::new(Arc::clone(&key));
+    assert_eq!(held(&next_start).await, Coverage::Outdated);
     assert_eq!(
-        server
-            .server()
-            .received_requests()
-            .await
-            .unwrap_or_default()
-            .len(),
-        reqs_before_cancel,
-        "dropped turn must make zero HTTP requests"
+        held(&FetchedLists::new(store_key())).await,
+        Coverage::Partial
     );
 
-    // Mount /members responses returning Carol in BOTH rooms.
-    server
-        .mock_get_members()
-        .ok(vec![
-            fa.member(fox())
-                .display_name("Fox")
-                .event_id(event_id!("$ma-fox"))
-                .into_raw(),
-            fa.member(carol)
-                .display_name("Carol")
-                .event_id(event_id!("$ma-carol"))
-                .into_raw(),
-        ])
-        .mock_once()
-        .mount()
-        .await;
-    server
-        .mock_get_members()
-        .ok(vec![
-            fb.member(fox())
-                .display_name("Fox")
-                .event_id(event_id!("$mb-fox"))
-                .into_raw(),
-            fb.member(carol)
-                .display_name("Carol")
-                .event_id(event_id!("$mb-carol"))
-                .into_raw(),
-        ])
-        .mock_once()
-        .mount()
-        .await;
-
-    let (go_tx, turn_rx) = tokio::sync::oneshot::channel();
-    let (_cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
-    let (prog_tx, mut prog_rx) = tokio::sync::mpsc::unbounded_channel();
-    let _sent = go_tx.send(());
-    sync_missing_members(&client, Some(turn_rx), cancel_rx, prog_tx).await;
-
-    let mut updates: Vec<NetworkMembersSyncProgress> = Vec::new();
-    while let Ok(u) = prog_rx.try_recv() {
-        updates.push(u);
-    }
-    let last = updates.last().copied().expect("progress updates");
-    assert!(last.done);
-    assert_eq!(last.total, 2);
-    assert_eq!(last.synced, 2);
-    assert_eq!(last.failed, 0);
-
-    // Follow-up collect_at makes ZERO HTTP requests and now sees Carol in BOTH rooms.
-    let reqs_after_sync = server
-        .server()
-        .received_requests()
-        .await
-        .unwrap_or_default()
-        .len();
-    let after = collect_at(&client, &indexed.index, &ids, &keys, &mut known, 0, now_ms).await;
-    assert_eq!(
-        server
-            .server()
-            .received_requests()
-            .await
-            .unwrap_or_default()
-            .len(),
-        reqs_after_sync
-    );
-    assert!(after.rooms.iter().all(|r| r.members_synced));
-    let carol_rooms: Vec<u64> = after
-        .memberships
-        .iter()
-        .filter(|p| p.person == ids.user(carol))
-        .map(|p| p.room)
-        .collect();
-    assert_eq!(carol_rooms.len(), 2);
-
-    // A second sync_missing_members call is a zero-HTTP no-op because both are synced.
-    let (_cancel_tx2, cancel_rx2) = tokio::sync::watch::channel(false);
-    let (prog_tx2, mut prog_rx2) = tokio::sync::mpsc::unbounded_channel();
-    sync_missing_members(&client, None, cancel_rx2, prog_tx2).await;
-    let noop = prog_rx2.recv().await.expect("noop done");
-    assert!(noop.done);
-    assert_eq!(noop.total, 0);
-    assert_eq!(
-        server
-            .server()
-            .received_requests()
-            .await
-            .unwrap_or_default()
-            .len(),
-        reqs_after_sync
-    );
-
+    let counted = JoinedRoomBuilder::new(room).set_room_summary(count(2));
+    server.sync_room(&client, counted).await;
+    assert_eq!(held(&next_start).await, Coverage::Full);
     indexed.index.stop().await;
 }
 
-/// D1071: `sync_missing_members` skips non-joined (`Left`) rooms, continues
-/// past an HTTP 500 error while reporting `failed: 1`, and stops mid-flight
-/// during the inter-room pause when `cancel` fires so later rooms never hit
-/// the server.
+/// While the map is open the account says when messages come, members join or
+/// leave and the account leaves a room, each once the map can read it, and
+/// says nothing of typing, nor of anything once the map closed (D1272).
 #[tokio::test(flavor = "multi_thread")]
-async fn sync_missing_members_handles_errors_midflight_cancel_and_left_rooms() {
+async fn what_the_map_reads_is_followed() {
     let server = MatrixMockServer::new().await;
     let indexed = Indexed::new().await;
     let client = indexed
         .client(server.client_builder_for_crypto_end_to_end(fox(), device_id!("DEV1")))
         .await;
-    indexed.index.attend(client.clone());
-
-    let room_a = room_id!("!room-1-err:hs.test");
-    let room_b = room_id!("!room-2-ok:hs.test");
-    let room_c = room_id!("!room-3-cancel:hs.test");
-    let room_left = room_id!("!room-4-left:hs.test");
-    let fa = EventFactory::new().room(room_a).sender(fox());
-    let fb = EventFactory::new().room(room_b).sender(fox());
-    let fc = EventFactory::new().room(room_c).sender(fox());
-
-    for (rid, name, f) in [
-        (room_a, "Err Room", &fa),
-        (room_b, "Ok Room", &fb),
-        (room_c, "Cancel Room", &fc),
-    ] {
-        server
-            .sync_room(
-                &client,
-                JoinedRoomBuilder::new(rid)
-                    .add_state_event(f.room_name(name).event_id(event_id!("$nm")))
-                    .add_state_event(
-                        f.member(fox())
-                            .display_name("Fox")
-                            .event_id(event_id!("$mf")),
-                    ),
-            )
-            .await;
-    }
+    let room = chat_room();
+    let events = EventFactory::new().room(room).sender(fox());
+    let own = events.member(fox()).event_id(event_id!("$own"));
     server
-        .sync_room(&client, matrix_sdk_test::LeftRoomBuilder::new(room_left))
+        .sync_room(&client, JoinedRoomBuilder::new(room).add_state_event(own))
         .await;
-
-    // Room A returns 500; Room B succeeds; Room C is cancelled during the pause
-    // after Room B so its `/members` endpoint must never be called.
-    server
-        .mock_get_members()
-        .error500()
-        .mock_once()
-        .mount()
+    let (ids, keys, lists) = (ProfileIds::default(), Keys::default(), lists());
+    let mut known = Known::default();
+    let mut people = async || {
+        let read = collect_at(
+            &client,
+            &indexed.index,
+            &ids,
+            &keys,
+            &mut known,
+            &lists,
+            0,
+            1,
+        )
         .await;
-    server
-        .mock_get_members()
-        .ok(vec![
-            fb.member(fox())
-                .display_name("Fox")
-                .event_id(event_id!("$mb-fox"))
-                .into_raw(),
-            fb.member(mira())
-                .display_name("Mira")
-                .event_id(event_id!("$mb-mira"))
-                .into_raw(),
-        ])
-        .mock_once()
-        .mount()
-        .await;
+        (read.rooms.len(), read.people.len())
+    };
+    assert_eq!(people().await, (1, 1), "the account itself");
 
-    let reqs_before = server
-        .server()
-        .received_requests()
-        .await
-        .unwrap_or_default()
-        .len();
+    let (tell, mut told) = mpsc::unbounded_channel();
+    let watch = Watch::start(&client, &indexed.index, tell);
+    let mut changed = async |within: Duration| {
+        let told = tokio::time::timeout(within, told.recv()).await;
+        matches!(told, Ok(Some(AccountEvent::NetworkChanged)))
+    };
+    let joins = events
+        .member(mira())
+        .event_id(event_id!("$mira"))
+        .into_raw_sync_state();
+    let joined = JoinedRoomBuilder::new(room).add_state_bulk([joins]);
+    server.sync_room(&client, joined).await;
+    assert!(changed(SOON).await, "somebody joined");
+    assert_eq!(people().await, (1, 2));
 
-    let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
-    let (prog_tx, mut prog_rx) = tokio::sync::mpsc::unbounded_channel();
-    let sync_client = client.clone();
-    let handle = tokio::spawn(async move {
-        sync_missing_members(&sync_client, None, cancel_rx, prog_tx).await;
-    });
+    let typed = JoinedRoomBuilder::new(room).add_typing(events.typing(vec![mira()]));
+    server.sync_room(&client, typed).await;
+    assert!(!changed(Duration::from_millis(600)).await, "somebody types");
 
-    let mut final_update = None;
-    while let Some(u) = prog_rx.recv().await {
-        // Cancel immediately after Room B succeeds (during the 250ms pause before Room C).
-        if u.synced == 1 && u.failed == 1 && !u.done {
-            let _gone = cancel_tx.send(true);
-        }
-        if u.done {
-            final_update = Some(u);
-            break;
-        }
-    }
-    handle.await.expect("sync task joins cleanly");
+    server.sync_room(&client, LeftRoomBuilder::new(room)).await;
+    assert!(changed(SOON).await, "the account left");
+    assert_eq!(people().await, (0, 0));
 
-    let last = final_update.expect("final done update");
-    assert_eq!(last.total, 3, "Left room must not be queued");
-    assert_eq!(last.failed, 1, "Room A HTTP 500 counted as failed");
-    assert_eq!(last.synced, 1, "Room B succeeded after Room A failed");
-
-    let reqs_after = server
-        .server()
-        .received_requests()
-        .await
-        .unwrap_or_default();
-    let paths: Vec<String> = reqs_after[reqs_before..]
-        .iter()
-        .map(|r| r.url.path().to_owned())
-        .collect();
-    assert!(
-        paths.iter().any(|p| p.contains("room-1-err")),
-        "Room A should have been requested: {paths:?}"
-    );
-    assert!(
-        paths.iter().any(|p| p.contains("room-2-ok")),
-        "Room B should have been requested: {paths:?}"
-    );
-    assert!(
-        !paths.iter().any(|p| p.contains("room-3-cancel")),
-        "Room C cancelled during pause must never hit /members: {paths:?}"
-    );
-    assert!(
-        !paths.iter().any(|p| p.contains("room-4-left")),
-        "Left room must never hit /members: {paths:?}"
-    );
-
+    drop(watch);
+    let again = JoinedRoomBuilder::new(room);
+    let again = again.add_timeline_event(events.text_msg("back").event_id(event_id!("$back")));
+    server.sync_room(&client, again).await;
+    assert!(!changed(Duration::from_millis(600)).await, "the map closed");
     indexed.index.stop().await;
 }
 
@@ -986,7 +846,17 @@ async fn what_is_known_of_members_follows_every_sync() {
         names.sort();
         names
     };
-    let before = collect_at(&client, &indexed.index, &ids, &keys, &mut known, 0, 1).await;
+    let before = collect_at(
+        &client,
+        &indexed.index,
+        &ids,
+        &keys,
+        &mut known,
+        &lists(),
+        0,
+        1,
+    )
+    .await;
     assert_eq!(named(&before, "!one:hs.test"), ["Ada", "Bea"]);
     assert_eq!(named(&before, "!two:hs.test"), ["Bea"]);
     assert_eq!(before.people.len(), 2, "each person is there once");
@@ -1003,11 +873,31 @@ async fn what_is_known_of_members_follows_every_sync() {
         }),
     )
     .await;
-    let after = collect_at(&client, &indexed.index, &ids, &keys, &mut known, 0, 1).await;
+    let after = collect_at(
+        &client,
+        &indexed.index,
+        &ids,
+        &keys,
+        &mut known,
+        &lists(),
+        0,
+        1,
+    )
+    .await;
     assert_eq!(named(&after, "!one:hs.test"), ["Ada L", "Cat"]);
     assert_eq!(named(&after, "!two:hs.test"), ["Bea"]);
     let mut nothing = Known::default();
-    let anew = collect_at(&client, &indexed.index, &ids, &keys, &mut nothing, 0, 1).await;
+    let anew = collect_at(
+        &client,
+        &indexed.index,
+        &ids,
+        &keys,
+        &mut nothing,
+        &lists(),
+        0,
+        1,
+    )
+    .await;
     assert_eq!(after, anew);
     assert!(!format!("{known:?}").contains("Ada"));
 }
@@ -1064,7 +954,17 @@ async fn a_large_account() {
     let mut known = Known::default();
     for what in ["the first reading      ", "with nothing changed   "] {
         let at = Instant::now();
-        let snap = collect_at(&client, &indexed.index, &ids, &keys, &mut known, 0, 1).await;
+        let snap = collect_at(
+            &client,
+            &indexed.index,
+            &ids,
+            &keys,
+            &mut known,
+            &lists(),
+            0,
+            1,
+        )
+        .await;
         println!("   {what}   {:?}", at.elapsed());
         assert_eq!(snap.rooms.len(), ROOMS);
     }
@@ -1072,7 +972,17 @@ async fn a_large_account() {
     let joined = JoinedRoomBuilder::new(room(0)).add_state_bulk([one]);
     server.sync_room(&client, joined).await;
     let at = Instant::now();
-    let snap = collect_at(&client, &indexed.index, &ids, &keys, &mut known, 0, 1).await;
+    let snap = collect_at(
+        &client,
+        &indexed.index,
+        &ids,
+        &keys,
+        &mut known,
+        &lists(),
+        0,
+        1,
+    )
+    .await;
     println!("   with one person changed   {:?}", at.elapsed());
     assert!(snap.people.iter().any(|p| &*p.name == "Another name"));
 }

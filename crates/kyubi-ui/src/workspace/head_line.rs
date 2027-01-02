@@ -30,6 +30,8 @@ use gpui::{
 use crate::emoji::faces::with_emoji;
 use crate::theme::{fonts, scaled};
 
+use super::timeline_view::SENDER_AVATAR;
+
 /// The line height of every text in a row's head, in design pixels: the
 /// height a 13-pixel name needs (D125).
 pub(crate) const LINE: f32 = 18.;
@@ -115,6 +117,43 @@ impl HeadBaseline {
     /// The baseline below the head's top, scaled with the window's text.
     pub(crate) const fn below_top(self) -> Rems {
         scaled(self.0)
+    }
+}
+
+/// How wide the margin beside a message's text is, in design pixels: as an
+/// avatar, or as the time of a message without a head where the code font
+/// makes that wider (bug B1772). It is one width on every message, so that
+/// their texts start under each other.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SenderMargin(f32);
+
+impl Default for SenderMargin {
+    fn default() -> Self {
+        Self(SENDER_AVATAR)
+    }
+}
+
+impl SenderMargin {
+    /// The margin for the faces `system` holds.
+    pub(crate) fn measure(system: &TextSystem) -> Self {
+        let (family, weight, size) = HeadText::Time.face();
+        let id = system.resolve_font(&gpui::Font {
+            weight,
+            ..font(family)
+        });
+        let wide = |c: char| {
+            system
+                .advance(id, px(size), c)
+                .map_or(0., |advance| f32::from(advance.width))
+        };
+        // Hours and minutes: a day stands only on a message with a head.
+        let digit = ('0'..='9').map(wide).fold(0., f32::max);
+        Self(SENDER_AVATAR.max((4. * digit + wide(':')).ceil()))
+    }
+
+    /// The margin in design pixels.
+    pub(crate) const fn width(self) -> f32 {
+        self.0
     }
 }
 

@@ -261,13 +261,20 @@ fn read_build(profile: &str) -> Option<String> {
 /// binary's build ID from its sidecar, the fixture and instance the root
 /// is for, which a call that found the root by scanning reads back, and
 /// how the window was shown, which `fixture reset` launches with again.
-pub(crate) fn note_launch(root: &Path, profile: &str, fixture: &str, instance: &str, window: &str) {
+pub(crate) fn note_launch(
+    root: &Path,
+    profile: &str,
+    fixture: &str,
+    instance: &str,
+    started: crate::Started<'_>,
+) {
     let note = json!({
         "profile": profile,
         "build": read_build(profile),
         "fixture": fixture,
         "instance": instance,
-        "window": window,
+        "window": started.window,
+        "reports": started.reports,
     });
     // Without the note, no later call reports a stale build; the launch
     // itself still stands.
