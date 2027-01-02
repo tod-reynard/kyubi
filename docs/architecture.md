@@ -24269,3 +24269,20 @@ Proposed and accepted on 2027-01-02 with D1414.
 Reason: a wrong refusal of the own identity stops every encrypted
 message under the default `send_to`, so there has to be a way on that
 doesn't need a new version of Kyubi.
+
+### D1417. A private key that another device sent is no evidence by itself (accepted)
+
+Accepted on 2027-01-02, when D1414 was specified; narrows its evidence.
+
+- **The private master key counts** as evidence when it was made on this
+  device, when the user's recovery key opened it, or when Kyubi found it
+  at its first look at the account. Kyubi notes that it has looked, even
+  if it found nothing.
+- **One that another device sent counts for nothing.** The comparison of
+  emoji that goes before it is evidence by itself.
+- **A key backup that the recovery key didn't open** needs the own
+  master key's signature, wherever its key comes from.
+
+Reason: matrix-sdk takes such a key from a device it holds as verified.
+If that is wrong, the false device could send the private half of a
+false identity, and the check would vouch for it.

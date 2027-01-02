@@ -6158,12 +6158,14 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       reach.
 
 - [ ] A second check on encryption trust
-      ([plan](docs/plans/trust-check.md), D1414 to D1416; Q1605 and
+      ([plan](docs/plans/trust-check.md), D1414 to D1417; Q1605 and
       Q1606). *Problem:* who is verified and who gets a room key is
       matrix-sdk-crypto's word alone, and four flaws in that were fixed
       on 2026-12-17. *Intended outcome:* the core decides it again from
       keys and signatures, and where the two differ nothing is trusted
-      or sent. Steps 1 to 3 are approved (Q1604) and none is built. Done
+      or sent. Steps 1 to 3 are approved (Q1604) and none is built; the
+      specification is written (components 238 and 239, KV-26). Owed
+      besides: its property test and the independent mutation pass. Done
       when steps 1 to 3 of the plan are built, components 238 and 239
       are proved, and the old behaviour of each flaw that the plan says
       is caught fails a test.

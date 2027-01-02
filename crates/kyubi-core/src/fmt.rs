@@ -7728,6 +7728,67 @@ debug_variants!(crate::device_trust::ThisDevice {
     NotVerified
 });
 
+debug_variants!(crate::own_master::OwnRefusal {
+    OtherUser,
+    NotOneKey,
+    OtherPerson,
+    OtherComparison,
+    OtherKey,
+    OnlySent,
+    NoEvidence
+});
+debug_variants!(crate::own_master::Came {
+    Made,
+    Recovered,
+    Found,
+    Sent
+});
+debug_variants!(crate::own_master::Verdict {
+    Trusted,
+    NotTrusted,
+    Disagree
+});
+debug_variants!(crate::trust_chain::Payload {
+    RoomKey,
+    History,
+    WholeKey,
+    Secret,
+    Nothing,
+    Unknown
+});
+debug_variants!(crate::trust_chain::GiveRefusal {
+    NoRule,
+    Blocked,
+    NoOwnMaster,
+    NotOwn,
+    OwnerChanged,
+    NotSigned,
+    NotVerified
+});
+debug_variants!(crate::trust_chain::BackupSource { Recovered, Other });
+debug_variants!(crate::trust_chain::Sender {
+    Verified,
+    Signed,
+    Unknown
+});
+
+// Keys, user IDs and device IDs are identifiers: none is written out.
+debug_model!(
+    crate::own_master::Key => "Key",
+    crate::own_master::NamedKey => "NamedKey",
+    crate::own_master::Held => "Held",
+    crate::own_master::Arrival => "Arrival",
+    crate::own_master::Comparison<'_> => "Comparison",
+    crate::own_master::OwnFacts<'_> => "OwnFacts",
+    crate::own_master::OwnMaster => "OwnMaster",
+    crate::trust_chain::Says<'_> => "Says",
+    crate::trust_chain::SaysModel => "SaysModel",
+    crate::trust_chain::Checked<'_> => "Checked",
+    crate::trust_chain::Recipient<'_> => "Recipient",
+    crate::trust_chain::Owner => "Owner",
+    crate::trust_chain::Heard<'_> => "Heard",
+);
+
 debug_variants!(crate::inbox::Tab {
     Notifications,
     Invites,
