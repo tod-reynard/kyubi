@@ -20974,3 +20974,94 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: a value with a brace is refused,
   and a declaration counts only where a second reading of the sheet has
   one too.
+
+### B1742. 2027-01-02, a damaged SVG is sent as a text, with all that is in it
+
+- **Found by**: the shell-reviewer, in the change that sends SVGs
+  (D1375).
+- **Where**: `kyubi_media::svg::is_svg`, unverified shell.
+- **What goes wrong**: an SVG with one fault, such as a prefix nobody
+  declared, was taken for a text, in which nothing is looked for. The
+  review said that no metadata was found, and the path and names in the
+  file went out. The change's own tests said that this is right.
+- **Since**: D1375, never on master.
+- **Would have caught it first**: planted data
+  ([L](#checks-the-entries-call-for)): files with a name in each place,
+  cut and damaged at random, sent through the whole step and judged by
+  no name being in what goes out.
+- **Regression test**: `a_damaged_svg_is_not_taken_for_a_text` and
+  `the_review_says_what_is_wrong_with_an_svg`.
+- **Fixed by**: this entry's commit: what begins as an SVG is one, and
+  one that can't be read is not sent.
+
+### B1743. 2027-01-02, a made-up SVG that is forwarded keeps Kyubi busy for hours, or takes all memory
+
+- **Found by**: the shell-reviewer, in the change that sends SVGs
+  (D1375).
+- **Where**: `kyubi_media::svg`, unverified shell.
+- **What goes wrong**: the bounds on entities, selectors and steps could
+  be passed: by a `>` in an entity's value, a list of selectors before
+  many declarations, many declarations for every element, and many
+  attributes or namespaces on one. The parsers then did the work before
+  anything counted it. Nobody else's file can be prepared meanwhile.
+- **Since**: D1375, never on master.
+- **Would have caught it first**: a fuzzer
+  ([F](#checks-the-entries-call-for)) with a limit on time and memory
+  for each input, fed with files that repeat one part many times.
+- **Regression test**: `a_file_that_asks_for_too_much_is_not_read`,
+  which found one more: `simplecss` counts lines from the start at each
+  value's end.
+- **Fixed by**: this entry's commit: the work is counted from the text
+  before a parser gets it.
+
+### B1744. 2027-01-02, some of what cleaning takes out of an SVG is not said
+
+- **Found by**: the shell-reviewer, in the change that sends SVGs
+  (D1375).
+- **Where**: `kyubi_media::svg`, unverified shell.
+- **What goes wrong**: a namespace declared below the root, a name in an
+  embedded picture's address and the unread end of a `style` were left
+  out without a finding. With `privacy.attachments.strip` off the file
+  went out with them, and the review said that nothing was found.
+- **Since**: D1375, never on master.
+- **Would have caught it first**: planted data
+  ([L](#checks-the-entries-call-for)): a file with one name in one place
+  at a time, for every place, judged by a finding wherever cleaning
+  changes the file.
+- **Regression test**: `what_is_left_out_is_found`.
+- **Fixed by**: this entry's commit.
+
+### B1745. 2027-01-02, where no process can draw an SVG, the file itself is sent for the picture
+
+- **Found by**: the shell-reviewer, in the change that sends SVGs
+  (D1375).
+- **Where**: `kyubi_matrix::account::attachments::drawn_apart`,
+  unverified shell.
+- **What goes wrong**: after an update of Kyubi, or while processes fail
+  to start, an attached SVG went as a file at the default settings. It
+  holds more than the picture: hidden layers, and what lies outside the
+  edge. The review did not say that hidden parts go with it either.
+- **Since**: D1375, never on master.
+- **Would have caught it first**: each way to send a file with a decoder
+  that fails in each of its ways, judged by nothing going out that says
+  more than what the settings name ([N](#checks-the-entries-call-for)).
+- **Regression test**:
+  `an_svg_that_is_not_drawn_now_is_not_sent_as_a_file`.
+- **Fixed by**: this entry's commit: the user is told to try again, and
+  the review says of a file what it says of an SVG.
+
+### B1746. 2027-01-02, the review never says that an SVG's words are missing from its picture
+
+- **Found by**: the shell-reviewer, in the change that sends SVGs
+  (D1375).
+- **Where**: `kyubi_matrix::account::attachments::drawn_apart`,
+  unverified shell.
+- **What goes wrong**: the line goes by what the decoding process says
+  of the file it draws, and that one was cleaned of its HTML before.
+- **Since**: D1375, never on master.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)), through the actor and not with a
+  made-up answer.
+- **Regression test**: `the_review_says_what_is_wrong_with_an_svg` and
+  `words_in_html_are_said_to_be_missing`.
+- **Fixed by**: this entry's commit: the cleaning says it.

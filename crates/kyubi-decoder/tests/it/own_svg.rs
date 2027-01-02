@@ -20,7 +20,9 @@ fn draw(file: &[u8]) -> RgbaImage {
 /// Draws `file` and its clean form, which are the same picture, and not an
 /// empty one.
 fn stays(name: &str, file: &str) {
-    let clean = kyubi_media::to_draw(file.as_bytes(), true).expect("an SVG");
+    let clean = kyubi_media::to_draw(file.as_bytes(), true)
+        .expect("an SVG")
+        .0;
     let (before, after) = (draw(file.as_bytes()), draw(&clean));
     assert!(before.pixels().any(|pixel| pixel.0[3] > 0), "{name}: empty");
     assert!(before == after, "{name}: another picture");

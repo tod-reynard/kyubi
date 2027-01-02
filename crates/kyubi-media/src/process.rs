@@ -176,16 +176,19 @@ pub struct Pixels {
 
 /// What the confined process is to draw of `bytes`, where they are an SVG: the
 /// file that would be sent at original quality, so that no picture shows more
-/// than it. `None` for any other file, and for an SVG that can't be read.
+/// than it, and whether the SVG has words that were left out of that, since no
+/// drawing shows them. `None` for any other file, and for an SVG that can't be
+/// read.
 #[must_use]
-pub fn to_draw(bytes: &[u8], strip: bool) -> Option<Cow<'_, [u8]>> {
+pub fn to_draw(bytes: &[u8], strip: bool) -> Option<(Cow<'_, [u8]>, bool)> {
     if sniff::sniff_to_send(bytes).mime != Some(MimeKey::Svg) {
         return None;
     }
     if strip {
-        return svg::clean(bytes).map(|cleaned| Cow::Owned(cleaned.bytes));
+        return svg::clean(bytes).map(|cleaned| (Cow::Owned(cleaned.bytes), cleaned.missing_text));
     }
-    Some(Cow::Borrowed(bytes))
+    // The decoding process says it of this one.
+    Some((Cow::Borrowed(bytes), false))
 }
 
 /// [`process`] with the pixels of a file that [`is_decoded_apart`] or that

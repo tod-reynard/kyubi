@@ -67,7 +67,7 @@ use kyubi_core::decoding::MOST_LONGER_SIDE;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::media_limits::MediaLimits;
 use kyubi_core::send::SendPermit;
-use kyubi_decoder::Kind;
+use kyubi_decoder::{Kind, NotDecoded};
 pub use kyubi_media::{Done, MediaError};
 use kyubi_media::{ImageFormat, Pixels, Prepared, Settings};
 use matrix_sdk::attachment::{
@@ -247,6 +247,9 @@ pub enum PrepareError {
     /// The account's network policy is not known to the actor yet.
     #[error("the account's network policy is not known yet")]
     NoPolicy,
+    /// No decoding process could be asked to draw an SVG, which passes.
+    #[error("the SVG could not be drawn just now: try again, or start Kyubi again")]
+    NotDrawnNow,
     /// The processing thread stopped.
     #[error("the processing step stopped")]
     Stopped,
@@ -680,7 +683,7 @@ pub(super) async fn prepare(
     let Attachment { bytes, name } = attachment;
     let original_quality = settings.original_quality;
     let own = pictures.turn_to_send().await.ok_or(PrepareError::Stopped)?;
-    let (bytes, pixels, svg) = drawn_apart(pictures, bytes, &settings, limits).await;
+    let (bytes, pixels, svg) = drawn_apart(pictures, bytes, &settings, limits).await?;
     let is_drawn = pixels.is_some();
     let (bytes, pixels) = if settings.strip && pixels.is_none() {
         decoded_apart(pictures, bytes).await
@@ -757,40 +760,47 @@ const SMALL_SIDE: u32 = 800;
 /// sent in, from the confined process (D1375): no drawing where there is none
 /// to make within `limits`, which are those of a received one (D1202). Last, of
 /// an SVG alone, whether some of its text may be missing.
+///
+/// # Errors
+///
+/// [`PrepareError::NotDrawnNow`] where no process could be asked. That passes,
+/// and the file itself tells more than the picture the user would have sent.
 async fn drawn_apart(
     pictures: &Pictures,
     bytes: Vec<u8>,
     settings: &Settings,
     limits: MediaLimits,
-) -> (Vec<u8>, Option<Pixels>, Option<bool>) {
+) -> Result<(Vec<u8>, Option<Pixels>, Option<bool>), PrepareError> {
     let strip = settings.strip;
     let bytes = Arc::new(bytes);
     let read = Arc::clone(&bytes);
     let file = tokio::task::spawn_blocking(move || {
-        kyubi_media::to_draw(&read, strip).map(|file| Arc::new(file.into_owned()))
+        kyubi_media::to_draw(&read, strip)
+            .map(|(file, missing_text)| (Arc::new(file.into_owned()), missing_text))
     });
     let file = file.await.ok().flatten();
     let bytes = Arc::unwrap_or_clone(bytes);
-    let Some(file) = file else {
-        return (bytes, None, None);
+    let Some((file, missing_text)) = file else {
+        return Ok((bytes, None, None));
     };
     // Its own size is known once it was drawn.
     let small = pictures.own_drawing(SMALL_SIDE, Arc::clone(&file), limits);
-    let Ok(mut drawing) = small.await else {
-        return (bytes, None, Some(false));
-    };
-    if strip && !settings.original_quality {
+    let mut drawn = small.await;
+    if let (Ok(drawing), true) = (&drawn, strip && !settings.original_quality) {
         let side = svg_picture_side(drawing.says.own_side, settings.max_dimension);
-        drawing = match pictures.own_drawing(side, file, limits).await {
-            Ok(drawing) => drawing,
-            Err(_) => return (bytes, None, Some(false)),
-        };
+        drawn = pictures.own_drawing(side, file, limits).await;
     }
+    let drawing = match drawn {
+        Ok(drawing) => drawing,
+        Err(NotDecoded::Refused) => return Ok((bytes, None, Some(false))),
+        Err(NotDecoded::Unavailable) => return Err(PrepareError::NotDrawnNow),
+    };
     let pixels = Pixels {
         image: drawing.image,
         own_side: Some(drawing.says.own_side),
     };
-    (bytes, Some(pixels), Some(drawing.says.missing_text))
+    let missing_text = missing_text || drawing.says.missing_text;
+    Ok((bytes, Some(pixels), Some(missing_text)))
 }
 
 /// A small picture made of the bytes `prepared` uploads, so the review panel

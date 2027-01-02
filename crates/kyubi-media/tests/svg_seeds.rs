@@ -39,7 +39,7 @@ const SEED: &str = "zqseed";
 
 fn cleaned(file: &str) -> String {
     let clean = to_draw(file.as_bytes(), true).expect("an SVG that can be read");
-    String::from_utf8(clean.into_owned()).expect("text")
+    String::from_utf8(clean.0.into_owned()).expect("text")
 }
 
 fn parsed(text: &str) -> Document<'_> {

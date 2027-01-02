@@ -3151,6 +3151,9 @@ a browser fetches.
   says that the SVG itself is sent.
 - A small WebP of it goes along as its thumbnail, encrypted where the
   room is.
+- A damaged one, or one that asks for too much, can't be searched, so it
+  is not sent. Where no process can draw one just now, it is not sent as
+  a file instead.
 
 The fixed quantization tables of kyubi's encoder mark images as sent
 from kyubi, as Signal's and Element's re-encoders do (inferred). That is

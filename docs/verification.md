@@ -60246,7 +60246,7 @@ through leaves the machine.
   `simplecss` can't read, in a list with one that it can: of
   `rect, :is([x="{fill:Bob}"]){…}` the `fill` of `rect` is `Bob`. Only
   the sheet tells. So `kyubi-media` reads each sheet a second time for
-  where CSS has its declarations (`declarations` in its `svg` module),
+  where CSS has its declarations (`Sheet` in its `svg::sheet` module),
   and uses none that `simplecss` gives and that reading doesn't. That is
   a reading beside a library's parser, and no choice over its result, so
   it stands in the shell; `tests/svg_seeds.rs` tries it with broken

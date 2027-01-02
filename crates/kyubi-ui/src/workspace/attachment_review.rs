@@ -1760,7 +1760,10 @@ const fn of_svg(review: &Review) -> [Option<(&'static str, &'static str)>; 2] {
             "The SVG itself is sent, with a small picture for apps that can't show it. \
              Whoever opens it may find parts that the picture hides"
         }
-        SvgGoes::File => "This SVG could not be drawn, so it is sent as a file without a picture",
+        SvgGoes::File => {
+            "This SVG could not be drawn, so it is sent as a file without a picture. \
+             Whoever opens it may find parts that are hidden"
+        }
     };
     let missing = if svg.missing_text {
         Some(("svg_text", "Some text may be missing from the picture"))

@@ -4980,6 +4980,7 @@ fn prepared_logged(answer: Result<&Review, &PrepareError>) {
                 PrepareError::Media(MediaError::NoStep) => "no_step",
                 PrepareError::SettingUnread => "setting_unread",
                 PrepareError::NoPolicy => "no_policy",
+                PrepareError::NotDrawnNow => "not_drawn_now",
                 PrepareError::Stopped => "stopped",
                 PrepareError::Gone => "gone",
             },

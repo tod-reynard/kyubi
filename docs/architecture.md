@@ -20164,10 +20164,11 @@ it for a text, sent it as a file, and looked for nothing in it that
 gives its author away. Kyubi draws the SVG pictures that others send
 ([D931](#decision-records)), so it could not send what it can show.
 
-- **What counts as one.** A file the user attaches, or forwards, that is
-  well-formed XML and whose root is `svg`. Its name decides nothing. A
-  compressed one is not looked into. A file that somebody sent is never
-  read for this: whether that is drawn stays with D931 and D1376.
+- **What counts as one.** A file the user attaches, or forwards, that
+  begins as an SVG does: its first element is called `svg`, whether the
+  file is whole or not. Its name decides nothing. A compressed one is
+  not looked into. A file that somebody sent is never read for this:
+  whether that is drawn stays with D931 and D1376.
 - **By default a picture of it is sent**, drawn by the decoding process
   under the rules for every SVG ([D930](#decision-records)) and then
   written as every picture is that is written anew
@@ -20219,17 +20220,21 @@ gives its author away. Kyubi draws the SVG pictures that others send
 - **One that cannot be drawn goes as a file**, cleaned: too large, too
   slow, or refused by the decoding process. The size and the time are
   those that the room's settings give a received one (D1202). The review
-  says so.
+  says so, and that hidden parts go with it. Where no process can draw
+  just now, as after an update of Kyubi, nothing is sent in the
+  picture's place, and the user is told to try again.
 - **One that cannot be read is never taken for clean.** Its bytes say
   that it is an SVG, but it is larger than 8 MiB, its entities would
-  make it longer than 64 MiB, its style sheet asks for more than 20
-  million steps, or it is not well-formed. Then the parse has failed,
-  and nothing is sent (Q141).
+  make it longer than 64 MiB, its style sheets, attributes or namespaces
+  ask for more than 20 million steps, it is no UTF-8, or it is not
+  well-formed. Then the parse has failed, and nothing is sent (Q141).
 - **Read in the main process**, by `roxmltree` and `simplecss`, which
   resvg brings along: it is the user's own file, as for every metadata
   step ([D850](#decision-records)). A forwarded one is somebody else's.
   Both are safe Rust without a picture decoder, and the bounds above
-  hold for both (**proposed**).
+  hold for both (**proposed**): what either would do before it can be
+  counted, with entities, with many attributes or with long lists of
+  selectors, is counted from the text before it gets that.
 
 The core decides what is kept and how large the picture is
 ([verification.md](verification.md), component 232).

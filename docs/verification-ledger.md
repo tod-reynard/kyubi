@@ -92260,8 +92260,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 - **Left unverified**: nothing of the component. The ways by which a
   selector gets into a value without a brace are closed in the shell,
-  which reads the sheet a second time (`declarations` in `kyubi-media`'s
-  `svg` module), by tests alone.
+  which reads the sheet a second time (`Sheet` in `kyubi-media`'s
+  `svg::sheet` module), by tests alone.
 - **Notes**: none.
 
 ### 2027-01-01, The limits of received media as settings, packed drawings and who asks about a person, not verified

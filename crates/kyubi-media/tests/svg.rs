@@ -33,7 +33,7 @@ fn svg(body: &str) -> String {
 /// The clean file that is made of `file`.
 fn cleaned(file: &str) -> String {
     let clean = to_draw(file.as_bytes(), true).expect("an SVG that can be read");
-    String::from_utf8(clean.into_owned()).expect("text")
+    String::from_utf8(clean.0.into_owned()).expect("text")
 }
 
 fn kinds(file: &[u8]) -> Vec<FindingKind> {
@@ -85,8 +85,6 @@ fn which_file_is_an_svg() {
         assert_eq!(sniff(file.as_bytes()).mime, Some(MimeKey::Text));
     }
     for file in [
-        "<svg>",
-        "<svg></g></svg>",
         "<html><svg/></html>",
         "<svgs/>",
         "<svg xmlns=\"urn:other\"/>",
@@ -100,6 +98,132 @@ fn which_file_is_an_svg() {
         assert_ne!(sniffed.mime, Some(MimeKey::Svg), "{file}");
         assert!(to_draw(file.as_bytes(), true).is_none());
     }
+}
+
+/// A damaged SVG is one that can't be read, and no text in which nothing was
+/// found: it can hold all that a whole one does. The core gives no permit for
+/// one (Q141).
+#[test]
+fn a_damaged_svg_is_not_taken_for_a_text() {
+    let path = "inkscape:export-filename=\"/home/alice/a.png\"";
+    let wide = |file: &str, unit: fn(u16) -> [u8; 2]| -> Vec<u8> {
+        file.encode_utf16().flat_map(unit).collect()
+    };
+    for file in [
+        b"<svg>".to_vec(),
+        b"<svg></g></svg>".to_vec(),
+        b"<svg/>\nand a note".to_vec(),
+        b"<svg".to_vec(),
+        format!("<svg {path}/>").into_bytes(),
+        format!("<svg {path}>&unknown;</svg>").into_bytes(),
+        format!("\n<?xml version=\"1.0\"?>\n<svg {path}/>").into_bytes(),
+        format!("<!DOCTYPE svg [ %other; ]><svg {path}/>").into_bytes(),
+        b"<!DOCTYPE svg [ <!ENTITY a \"b\"".to_vec(),
+        b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><svg id=\"\xe9\"/>".to_vec(),
+        wide("<svg/>", u16::to_le_bytes),
+        wide("\u{feff}<svg/>", u16::to_le_bytes),
+        wide("\u{feff}<?xml version=\"1.0\"?><svg/>", u16::to_be_bytes),
+    ] {
+        let shown = String::from_utf8_lossy(&file);
+        let examined = examine(&file);
+        assert_eq!(examined.sniffed.mime, Some(MimeKey::Svg), "{shown}");
+        assert!(!examined.inventory.parse_ok, "{shown}");
+        assert!(to_draw(&file, true).is_none(), "{shown}");
+    }
+}
+
+/// What a document type says is put in as XML has it.
+#[test]
+fn entities_are_put_in() {
+    let file = "<?xml version=\"1.0\"?>\n<!DOCTYPE svg PUBLIC \"a > [b\" 'c' [\n\
+         <!-- ]> \" --> <?a ]> ?> <!ELEMENT a ANY>\n\
+         <!ENTITY ns \"http://www.w3.org/2000/svg\">\n\
+         <!ENTITY words 'x]y > \"z\"'> <!ENTITY words \"not this\">\n\
+         <!ENTITY unused \"&words;\"> ] >\n\
+         <svg xmlns=\"&ns;\"><text font-family=\"&words;\">&words; &amp; &#65;\
+         <![CDATA[&words;]]></text></svg>";
+    let clean = cleaned(file);
+    let words =
+        "<text font-family=\"x]y &gt; &quot;z&quot;\">x]y &gt; \"z\" &amp; A&amp;words;</text>";
+    assert!(clean.contains(words), "{clean}");
+    assert!(!clean.contains("DOCTYPE"), "{clean}");
+    for refused in ["&unused;", "&unknown;", "&words"] {
+        let file = file.replace("&#65;", refused);
+        assert!(to_draw(file.as_bytes(), true).is_none(), "{refused}");
+    }
+}
+
+/// Whatever cleaning leaves out is a finding, so that the user is asked about it
+/// where nothing is cleaned.
+#[test]
+fn what_is_left_out_is_found() {
+    let png = {
+        let image = RgbaImage::new(1, 1);
+        let mut bytes = Vec::new();
+        let format = image::ImageFormat::Png;
+        image
+            .write_to(&mut std::io::Cursor::new(&mut bytes), format)
+            .expect("it is written");
+        base64::Engine::encode(&STANDARD, bytes)
+    };
+    let image = |head: &str| format!("<image href=\"data:{head},{png}\"/>");
+    for plain in [
+        "<rect style=\"fill:red;stroke:blue !important; \"/>",
+        "<rect style=\"fill:red ;\"/>",
+        "<rect style=\"fill:red!important\"/>",
+        "<rect/>",
+        &image("image/png;base64"),
+    ] {
+        assert_eq!(kinds(svg(plain).as_bytes()), [], "{plain}");
+    }
+    for (body, kind) in [
+        (
+            "<g xmlns:x=\"file:///home/alice/offer\"/>",
+            FindingKind::Person,
+        ),
+        ("<g xmlns:x=\"urn:offer\"/>", FindingKind::Embedded),
+        (
+            "<g xmlns:alice=\"http://www.w3.org/2000/svg\"/>",
+            FindingKind::Embedded,
+        ),
+        (
+            &image("image/png;name=/home/alice/x.png;base64"),
+            FindingKind::Person,
+        ),
+        (
+            "<rect style=\"fill:red;?/home/alice\"/>",
+            FindingKind::Person,
+        ),
+        ("<rect style=\"/home/alice\"/>", FindingKind::Person),
+        (
+            "<rect style=\"fill:red!important layer\"/>",
+            FindingKind::Embedded,
+        ),
+        (
+            "<rect style=\"font-family:secret;font-family:a\"/>",
+            FindingKind::Embedded,
+        ),
+        (
+            "<rect style=\"font-family:a!important;font-family:secret\"/>",
+            FindingKind::Embedded,
+        ),
+    ] {
+        assert!(kinds(svg(body).as_bytes()).contains(&kind), "{body}");
+        assert_eq!(kinds(cleaned(&svg(body)).as_bytes()), [], "{body}");
+    }
+}
+
+/// The review says that words are missing from the picture, though the file
+/// that is drawn has none of them any more.
+#[test]
+fn words_in_html_are_said_to_be_missing() {
+    let html = "<foreignObject><p xmlns=\"http://www.w3.org/1999/xhtml\">A</p></foreignObject>";
+    let missing = |body: &str| to_draw(svg(body).as_bytes(), true).expect("it is read").1;
+    assert!(missing(html));
+    assert!(!missing("<text>A</text>"));
+    assert!(!missing("<foreignObject> </foreignObject>"));
+    // The text that stands in for them is drawn.
+    assert!(!missing(&format!("<switch>{html}<text>A</text></switch>")));
 }
 
 /// Nothing another program or the user wrote beside the drawing is left, and
@@ -187,9 +311,7 @@ fn a_style_sheet_is_written_into_its_elements() {
         "{clean}"
     );
     assert!(
-        clean.contains(
-            "<g><rect style=\"opacity:.5 !important;fill:green;stroke:red;opacity:1\"/></g>"
-        ),
+        clean.contains("<g><rect style=\"opacity:.5 !important;fill:green;stroke:red\"/></g>"),
         "{clean}"
     );
 }
@@ -311,7 +433,6 @@ fn one_that_cannot_be_drawn_goes_as_a_clean_file() {
 /// and nothing of them goes out as if they were clean.
 #[test]
 fn a_file_that_asks_for_too_much_is_not_read() {
-    let begun = std::time::Instant::now();
     let entity = format!(
         "<!DOCTYPE svg [<!ENTITY a \"{}\">]><svg>{}</svg>",
         "a".repeat(1 << 20),
@@ -330,18 +451,68 @@ fn a_file_that_asks_for_too_much_is_not_read() {
         "<rect/>".repeat(3000)
     ));
     let large = svg(&"<g/>".repeat(3 << 20));
+    let quoted = format!(
+        "<!DOCTYPE svg [<!ENTITY a \">{}\">]><svg><text>{}</text></svg>",
+        "a".repeat(1 << 20),
+        "&a;".repeat(1 << 16)
+    );
+    let nested = format!(
+        "<!DOCTYPE svg [<!ENTITY a \"{}\"><!ENTITY b \"{}\">]><svg><text>&b;</text></svg>",
+        "a".repeat(1 << 20),
+        "&a;".repeat(255),
+    );
+    let product = svg(&format!(
+        "<style>{}a{{{}}}</style>",
+        "a,".repeat(50_000),
+        "x:1;".repeat(25_000)
+    ));
+    let declarations = svg(&format!(
+        "<style>*{{{}}}</style>{}",
+        "a:b;".repeat(200_000),
+        "<g/>".repeat(200_000)
+    ));
+    let inherited = svg(&format!(
+        "<rect style=\"{}\"/>",
+        "fill:inherit;".repeat(100_000)
+    ));
+    let attributes = (0..500_000).fold(String::new(), |all, n| all + &format!(" a{n:x}=\"\""));
+    let attributes = svg(&format!("<g{attributes}/>"));
+    let spaces = (0..2_000).fold(String::new(), |all, n| {
+        all + &format!(" xmlns:a{n}=\"u:{n}\"")
+    });
+    let spaces = svg(&format!(
+        "<g{spaces}>{}</g>",
+        "<g xmlns:b=\"u:b\"/>".repeat(2_000)
+    ));
+    let own = svg(&format!("<g style=\"{}\"/>", "a:b;".repeat(500_000)));
+    let siblings = svg(&format!(
+        "<style>{}</style>{}<rect/>",
+        "a+*{x:1}".repeat(50_000),
+        "<!---->".repeat(500_000)
+    ));
     for (name, file) in [
         ("entity", entity),
         ("deep", deep),
         ("many", many),
         ("large", large),
+        ("quoted", quoted),
+        ("nested", nested),
+        ("product", product),
+        ("declarations", declarations),
+        ("inherited", inherited),
+        ("attributes", attributes),
+        ("spaces", spaces),
+        ("own", own),
+        ("siblings", siblings),
     ] {
+        let begun = std::time::Instant::now();
         let examined = examine(file.as_bytes());
+        let took = begun.elapsed();
         assert_eq!(examined.sniffed.mime, Some(MimeKey::Svg), "{name}");
         assert!(!examined.inventory.parse_ok, "{name}");
         assert!(to_draw(file.as_bytes(), true).is_none(), "{name}");
+        assert!(took.as_secs() < 30, "{name} took {took:?}");
     }
-    assert!(begun.elapsed().as_secs() < 60);
 }
 
 /// A file as deep as a parser allows is written without recursion.
