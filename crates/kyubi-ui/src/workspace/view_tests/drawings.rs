@@ -901,7 +901,7 @@ fn the_viewer_shows_an_svg_files_drawing_and_its_text(cx: &mut TestAppContext) {
     room.keys("o");
     let (what, _, done) = room.viewed().expect("the whole drawing is asked for");
     assert_eq!(what, "a file");
-    assert!(done.send(drawn(drawing(300, 150))).is_ok());
+    done.send(drawn(drawing(300, 150))).expect("somebody waits");
     room.settle();
     let state = |room: &mut Room<'_>| {
         let viewer = room.viewer().expect("it is open");
@@ -920,7 +920,8 @@ fn the_viewer_shows_an_svg_files_drawing_and_its_text(cx: &mut TestAppContext) {
     room.keys("m");
     assert_eq!(state(&mut room), ("loading", None));
     let done = text(&room);
-    assert!(done.send(Ok(WholeText(Arc::from(FOX)))).is_ok());
+    done.send(Ok(WholeText(Arc::from(FOX))))
+        .expect("somebody waits");
     room.settle();
     assert_eq!(state(&mut room), ("shown", Some("text")));
     room.keys("m");
@@ -929,7 +930,7 @@ fn the_viewer_shows_an_svg_files_drawing_and_its_text(cx: &mut TestAppContext) {
     // The card shows the text, and so does the viewer.
     room.keys("escape g z o");
     let done = text(&room);
-    assert!(done.send(Err(NoText::Failed)).is_ok());
+    done.send(Err(NoText::Failed)).expect("somebody waits");
     room.settle();
     assert_eq!(state(&mut room), ("failed", None));
 }

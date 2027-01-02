@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use gpui::{
     Bounds, Entity, Focusable as _, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent,
@@ -30,10 +31,12 @@ use super::super::Workspace;
 use super::super::media::actions::{Open, Save};
 use super::super::media_viewer::actions as viewer;
 use super::super::open_by_mouse_tests::{BACK, FORWARD, side_button};
+use super::super::stage_tests::Config;
 use super::super::status::StatusLine;
 use super::super::{OpenKind, PanelKind, media::SaveFolder};
 use super::rich::{draw, html_row, rich, shown_with, status};
 use crate::actions::palette;
+use crate::settings::SettingsGlobal;
 use crate::snapshot::ViewerSnap;
 
 /// What the actor was asked for and has not answered.
@@ -440,6 +443,29 @@ fn a_file_that_is_not_saved_says_why(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(&folder).expect("the folder goes");
 }
 
+/// A file that is fetched to be saved comes on the list of tasks once it
+/// takes long, unless it is smaller than the user wants to see there.
+#[gpui::test]
+fn a_small_file_is_not_listed(cx: &mut TestAppContext) {
+    let config = Config::new(&[]);
+    let mut shown = shown(cx, 4);
+    shown.run(Save::default());
+    for (from, listed) in [(3, 0), (2, 1)] {
+        let text = format!(r#"{{ "interface.tasks.list_files_from_mb": {from} }}"#);
+        config.write("settings.jsonc", &text);
+        let settings = config.load();
+        shown
+            .cx
+            .update(|_, cx| cx.set_global(SettingsGlobal(settings)));
+        shown.cx.executor().advance_clock(Duration::from_secs(6));
+        shown.settle();
+        let snap = shown.workspace.read_with(shown.cx, |ws, _| ws.tasks_snap());
+        // The room's images load too.
+        let tasks = snap.tasks.iter().filter(|t| t.kind == "save").count();
+        assert_eq!(tasks, listed, "2 MB, listed from {from} MB");
+    }
+}
+
 /// `media::Open` saves a file, opens a link and shows an image, by the key
 /// and by its name, and says so where a message holds none of them.
 #[gpui::test]
@@ -585,7 +611,7 @@ fn the_viewer_zooms_and_moves(cx: &mut TestAppContext) {
     let scale = |shown: &mut Shown<'_>| shown.viewer().expect("the viewer is open").scale;
     // The interface's zoom is kept in a settings file.
     let settings = super::super::walk_tests::settings(301);
-    cx.update(|cx| cx.set_global(crate::settings::SettingsGlobal(settings)));
+    cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
     let mut shown = shown(cx, 3);
     shown.keys("o +");
     assert_eq!(scale(&mut shown), None, "nothing to zoom yet");
@@ -1048,7 +1074,7 @@ fn a_message_moves_nothing_in_the_viewer(cx: &mut TestAppContext) {
     say(&mut shown, "File saved");
     assert!(drawn(&mut shown));
     let with = stage(&mut shown);
-    let wait = std::time::Duration::from_secs(21);
+    let wait = Duration::from_secs(21);
     shown.cx.executor().advance_clock(wait);
     shown.settle();
     assert!(!drawn(&mut shown), "it leaves by itself");

@@ -51,9 +51,8 @@ fn claim(name: &str, declared: &str) -> TextClaim {
     let kind = kind.trim_matches(' ').to_ascii_lowercase();
     match kind.split_once('/') {
         Some(("text", "markdown" | "x-markdown")) => TextClaim::Markdown,
-        Some(("text", _)) => TextClaim::Text,
+        Some(("text", _) | ("image", "svg+xml")) => TextClaim::Text,
         Some(("application", rest)) if on(APPLICATION, rest) => TextClaim::Text,
-        Some(("image", "svg+xml")) => TextClaim::Text,
         _ => TextClaim::Nothing,
     }
 }
