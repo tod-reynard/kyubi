@@ -16,25 +16,31 @@ use matrix_sdk::encryption::LocalTrust;
 use matrix_sdk::ruma::events::room::encrypted::OriginalSyncRoomEncryptedEvent;
 use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
+use matrix_sdk::ruma::events::{AnySyncTimelineEvent, AnyTimelineEvent};
 use matrix_sdk::ruma::room::{AllowRule, JoinRule, Restricted};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
     DeviceId, OwnedDeviceId, RoomVersionId, device_id, event_id, mxc_uri, room_id, user_id,
 };
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomMessagesResponseTemplate};
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder};
+use matrix_sdk_ui::timeline::{TimelineBuilder, TimelineItem};
 use serde_json::{Value, json};
 
 use super::super::{History, HistoryCommand, ShareEnd, ShareError, share_reply, take_reply};
 use super::*;
 use crate::account::actor::Busy;
+use crate::account::changes::{Was, What};
+use crate::account::encrypted_state;
+use crate::account::identities::Identities;
 use crate::account::own_users::EveryAccount;
 use crate::account::read_only::{HeldBack, READ_ONLY, ReadOnly};
 use crate::account::room_settings::RoomSettingsLookups;
-use crate::account::rows::Keys;
+use crate::account::rows::{self, Keys, RowContent, Shield};
+use crate::account::sealed_changes::SealedChanges;
 use crate::account::steer::Turns;
 use crate::account::{
     AccountDirs, BackupDownload, ClientSpec, KeyExchange, ReceiveFrom, SendTo, Stage, Threading,
@@ -43,7 +49,7 @@ use crate::account::{
 use crate::storage::AcctId;
 use crate::storage::registry::NetworkPolicy;
 use crate::storage::secrets::FileStore;
-use kyubi_core::history_share::{ShareRefusal, ShareYes};
+use kyubi_core::history_share::{PersonIdentity, ShareRefusal, ShareYes};
 use kyubi_core::network::Environment;
 
 const WAIT: Duration = Duration::from_secs(60);
@@ -326,6 +332,7 @@ fn watch(
         keys: keys.clone(),
         parts: parts.clone(),
         send_to,
+        identities: None,
     };
     let (tell, events) = mpsc::unbounded_channel();
     let key = Arc::clone(store_key);
@@ -613,6 +620,204 @@ async fn somebody_already_in_the_room_reads_the_older_messages_after_a_yes() {
     assert_eq!((tea.hana.busy.get(), tea.yuki.busy.get()), (0, 0));
 }
 
+/// D1098, B1490: a room's encrypted name, which is locked for whoever joined
+/// by themself, is read as soon as they take the older messages' keys.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_encrypted_room_name_is_read_with_the_shared_keys() {
+    let mut tea = Tea::new(HistoryVisibility::Shared).await;
+    // Hana named the room with the key of their message.
+    let name = Raw::new(&json!({ "name": "Kettle" })).expect("content");
+    let hana_client = tea.hana.client.clone();
+    let machine = hana_client.olm_machine_for_testing().await;
+    let content = machine
+        .as_ref()
+        .expect("the client has its encryption")
+        .encrypt_state_event_raw(
+            room_id!("!tea:hs.test"),
+            "m.room.name",
+            "",
+            &name.cast_unchecked(),
+        )
+        .await
+        .expect("the key is there");
+    drop(machine);
+    let state = |kind: &str, key: &str, id: &str, content: Value| {
+        let event = json!({
+            "type": kind,
+            "state_key": key,
+            "event_id": id,
+            "sender": hana(),
+            "origin_server_ts": 1,
+            "content": content,
+        });
+        Raw::new(&event).expect("an event").cast_unchecked()
+    };
+    let encryption = json!({
+        "algorithm": "m.megolm.v1.aes-sha2",
+        "io.element.msc4362.encrypt_state_events": true,
+    });
+    let content = serde_json::from_str(content.json().get()).expect("JSON");
+
+    let client = tea.yuki.client.clone();
+    let updates = client.subscribe_to_all_room_updates();
+    let reader = encrypted_state::Reader::start(encrypted_state::Parts {
+        client: client.clone(),
+        keys: tea.yuki.keys.clone(),
+        key: Arc::clone(&tea.yuki.store_key),
+        busy: Busy::default(),
+        imported: Some(tea.yuki.parts.imported()),
+    });
+    tea.yuki.tasks.push(tokio::spawn(reader.await.run(updates)));
+    let mut shown = tea.yuki.keys.sealed_state().changes();
+    let told = JoinedRoomBuilder::new(room_id!("!tea:hs.test")).add_state_bulk([
+        state("m.room.encryption", "", "$encryption", encryption),
+        state("m.room.encrypted", "m.room.name:", "$name", content),
+    ]);
+    let room = tea.server.sync_room(&client, told).await;
+    tokio::time::timeout(WAIT, shown.changed())
+        .await
+        .expect("the reader has looked at the room")
+        .expect("it goes on");
+    let named = |tea: &Tea| encrypted_state::set_name(&tea.yuki.keys, &room);
+    assert_eq!(named(&tea), None, "there is no key for it yet");
+
+    let offer = tea.given().await;
+    assert_eq!(named(&tea), None, "nothing without a yes");
+    let taken = tea.yuki.take(&offer).await;
+    assert_eq!(taken, Ok(Taken::Here { sessions: 1 }));
+    let read = async {
+        while named(&tea).is_none() {
+            shown.changed().await.expect("the reader goes on");
+        }
+    };
+    tokio::time::timeout(WAIT, read)
+        .await
+        .expect("the name is read with the keys that came");
+    assert_eq!(named(&tea).as_deref(), Some("Kettle"));
+}
+
+/// D1098: a change under somebody else's name than its key's has no line,
+/// from a sync and from history, also where nobody can parse it; and what
+/// such a one is said to have set before is not named.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_under_another_name_than_its_keys_has_no_line() {
+    let tea = Tea::new(HistoryVisibility::Shared).await;
+    let client = tea.hana.client.clone();
+    let machine = client.olm_machine_for_testing().await;
+    let machine = machine.as_ref().expect("the client has its encryption");
+    let sealed = async |id: &str, sender: &UserId, content: Value, unsigned: Value| {
+        let content = Raw::new(&content).expect("content").cast_unchecked();
+        let content = machine
+            .encrypt_state_event_raw(room_id!("!tea:hs.test"), "m.room.name", "", &content)
+            .await
+            .expect("the key is there");
+        json!({
+            "type": "m.room.encrypted",
+            "state_key": "m.room.name:",
+            "event_id": id,
+            "sender": sender,
+            "origin_server_ts": 1,
+            "content": content,
+            "unsigned": unsigned,
+        })
+    };
+    let name = |name: &str| json!({ "name": name });
+    let none = || json!({});
+    let first = sealed("$first", hana(), name("Pot"), none()).await;
+    let after = |sender: &UserId| {
+        json!({
+            "prev_content": first["content"],
+            "prev_sender": sender,
+            "replaces_state": "$first",
+        })
+    };
+    let live = [
+        sealed("$own", hana(), name("Kettle"), after(hana())).await,
+        sealed("$before", hana(), name("Kettle"), after(mio())).await,
+        sealed("$forged", mio(), name("Pan"), none()).await,
+    ];
+    let older = [
+        sealed("$old-own", hana(), name("Cup"), none()).await,
+        sealed("$old-forged", mio(), name("Pan"), none()).await,
+        sealed("$old-odd", mio(), json!({ "name": 5 }), none()).await,
+    ];
+
+    let raw = |event: &Value| Raw::new(event).expect("an event").cast_unchecked();
+    let page = RoomMessagesResponseTemplate::default();
+    let messages = tea.server.mock_room_messages().ignore_access_token();
+    let page = page.events(
+        older
+            .iter()
+            .map(raw)
+            .collect::<Vec<Raw<AnyTimelineEvent>>>(),
+    );
+    messages.ok(page).mount().await;
+    let mut told = JoinedRoomBuilder::new(room_id!("!tea:hs.test"))
+        .set_timeline_prev_batch("older")
+        .set_timeline_limited();
+    for event in &live {
+        told = told.add_timeline_event(raw(event).cast::<AnySyncTimelineEvent>());
+    }
+    let room = tea.server.sync_room(&client, told).await;
+    let timeline = TimelineBuilder::new(&room).build().await;
+    let timeline = timeline.expect("a timeline");
+    timeline.paginate_backwards(10).await.expect("a page");
+
+    let keys = &tea.hana.keys;
+    let changes = SealedChanges::new(keys.clone());
+    // The timeline takes the page in on a task of its own.
+    let all = async {
+        loop {
+            let items = timeline.items().await;
+            let events = items.iter().filter(|item| item.as_event().is_some());
+            if events.count() >= live.len() + older.len() {
+                return items;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let items = tokio::time::timeout(WAIT, all).await.expect("all come");
+    changes.learn(&room, items.iter()).await;
+    let said = |id: &str| {
+        let is = |item: &&Arc<TimelineItem>| {
+            let event = item.as_event().and_then(|event| event.event_id());
+            event.is_some_and(|event| event == id)
+        };
+        let item = items
+            .iter()
+            .find(is)
+            .unwrap_or_else(|| panic!("{id} is there"));
+        let mut row = rows::row(keys, RoomKey(1), 0, item, None);
+        changes.attach(item, &mut row);
+        let source = row.source.expect("an event");
+        let RowContent::Change(change) = row.content else {
+            assert!(source.shield == Shield::None, "nothing is vouched for");
+            return None;
+        };
+        assert!(source.encrypted);
+        let What::Value(swap) = &change.what else {
+            panic!("{id}: locked {}", change.what == What::Locked);
+        };
+        let before = match &swap.before {
+            Was::NotSaid => "?",
+            Was::Unset => "nothing",
+            Was::Set(before) => before,
+        };
+        let after = swap.after.as_deref().expect("a new name");
+        Some(format!("{before} > {after}"))
+    };
+    for (id, words) in [
+        ("$own", Some("Pot > Kettle")),
+        ("$before", Some("? > Kettle")),
+        ("$forged", None),
+        ("$old-own", Some("? > Cup")),
+        ("$old-forged", None),
+        ("$old-odd", None),
+    ] {
+        assert_eq!(said(id).as_deref(), words, "{id}");
+    }
+}
+
 /// A room whose history isn't open to new members, or somebody whose
 /// identity is unknown: nothing is uploaded, whatever the user says.
 #[tokio::test(flavor = "multi_thread")]
@@ -889,6 +1094,7 @@ async fn only_the_rooms_keys_of_other_people_are_taken() {
         keys: tea.yuki.keys.clone(),
         parts: tea.yuki.parts.clone(),
         send_to: SendTo::CrossSignedDevices,
+        identities: None,
     };
     let (tell, _events) = mpsc::unbounded_channel();
     let key = Arc::clone(&tea.yuki.store_key);
@@ -965,6 +1171,7 @@ async fn the_size_and_time_of_five_thousand_sessions() {
         keys: tea.yuki.keys.clone(),
         parts: tea.yuki.parts.clone(),
         send_to: SendTo::CrossSignedDevices,
+        identities: None,
     };
     let (tell, _events) = mpsc::unbounded_channel();
     let (_history, tasks) = History::new(
@@ -1073,6 +1280,62 @@ async fn verified_people_only_and_as_they_were_verified() {
     let refused = ShareError::Refused(ShareRefusal::IdentityChanged);
     assert_eq!(outcome, Err(refused));
     assert_eq!(tea.uploads.lock().expect("no panic").len(), 1);
+}
+
+/// A person whose identity changed stands as they did while their new
+/// verification is only asked for (D873), though the SDK forgets that it
+/// changed: they get no older messages until they are verified or the user
+/// goes on without (B1664).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_verification_that_was_only_asked_for_opens_nothing() {
+    let tea = Tea::new(HistoryVisibility::Shared).await;
+    let hana = &tea.hana;
+    let encryption = hana.client.encryption();
+    let identity = encryption.request_user_identity(yuki()).await;
+    let identity = identity.expect("the server answers").expect("known");
+    identity.verify().await.expect("Hana's identity signs it");
+    tea.send().await;
+    let reset = tea.yuki.client.encryption().reset_cross_signing().await;
+    reset.expect("the mock takes the keys");
+    let changed = encryption.request_user_identity(yuki()).await;
+    changed.expect("the server answers").expect("known");
+    let (events, _received) = mpsc::unbounded_channel();
+    let (identities, _watch) = Identities::new(
+        hana.client.clone(),
+        hana.keys.clone(),
+        SendTo::CrossSignedDevices,
+        events,
+        Arc::clone(&hana.store_key),
+    );
+    let reader = Reader {
+        read_only: None,
+        client: hana.client.clone(),
+        keys: hana.keys.clone(),
+        parts: hana.parts.clone(),
+        send_to: SendTo::CrossSignedDevices,
+        identities: Some(identities.clone()),
+    };
+    assert_eq!(reader.identity(yuki()).await, PersonIdentity::Changed);
+    let mut told = reader.people_changes().await;
+    let asked = identities.before_verifying(yuki(), None).await;
+    asked.expect("the store takes it");
+    let sdk = encryption.get_user_identity(yuki()).await;
+    let sdk = sdk.expect("the store is open").expect("known");
+    assert!(
+        !sdk.has_verification_violation(),
+        "the SDK has forgotten it"
+    );
+    assert_eq!(reader.identity(yuki()).await, PersonIdentity::Changed);
+    let heard = tokio::time::timeout(Duration::from_secs(20), async {
+        while told.next().await.expect("the account runs").is_some() {}
+    });
+    heard.await.expect("what is owed is told too");
+    sdk.verify()
+        .await
+        .expect("Hana's identity signs the new one");
+    let now = encryption.request_user_identity(yuki()).await;
+    now.expect("the server answers").expect("known");
+    assert_eq!(reader.identity(yuki()).await, PersonIdentity::Verified);
 }
 
 /// The account's key backup is read for a share the user wants, not for the

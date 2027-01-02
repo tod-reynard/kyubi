@@ -502,7 +502,10 @@ impl Peer {
             return Err(PeerError::NoSession);
         };
         let auth = self.password_for(password, Some(challenge.session().to_owned()))?;
-        asked.auth(auth).await.map_err(PeerError::at("reset"))
+        // One call, which nothing cancels: it either uploads the keys or
+        // fails.
+        let _uploaded = asked.auth(auth).await.map_err(PeerError::at("reset"))?;
+        Ok(())
     }
 
     /// Sets up recovery for the peer's user, as a plain matrix-sdk client's
@@ -1089,7 +1092,7 @@ impl Peer {
             .map_err(PeerError::at("sliding-sync"))?
             .add_list(
                 SlidingSyncList::builder("all")
-                    .sync_mode(SlidingSyncMode::new_selective().add_range(0..=20)),
+                    .sync_mode(SlidingSyncMode::new_selective().range(0..=20)),
             )
             .build()
             .await

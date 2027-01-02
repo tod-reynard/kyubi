@@ -34,11 +34,14 @@ use super::{Workspace, id_draw};
 use crate::a11y::{self, Pressable as _};
 use crate::assets::Icon;
 use crate::scroll::scrolled;
-use crate::theme::{MARK, OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
+use crate::theme::{MARK, OUTLINE, OnPage as _, RADIUS_CONTROL, fonts, scaled, spaced};
 
-/// How wide the lines get, in design pixels: a value is found beside its
-/// label, however wide the panel is.
-const WIDTH: f32 = 760.;
+/// How wide the words of a setting run before its control, in design pixels.
+const LABEL_COLUMN: f32 = 320.;
+
+/// The same for a server's name, which may be long.
+const SERVER_COLUMN: f32 = 480.;
+
 /// How many names a question lists before it counts the rest.
 const NAMED: usize = 8;
 
@@ -313,7 +316,7 @@ impl Workspace {
 
     fn sub_heading(&self, text: &'static str) -> AnyElement {
         div()
-            .max_w(scaled(WIDTH))
+            .on_page(self.page_width)
             .px(scaled(8.))
             .pt(spaced(10.))
             .pb(spaced(2.))
@@ -325,7 +328,7 @@ impl Workspace {
 
     fn manage_note(&self, text: String) -> AnyElement {
         div()
-            .max_w(scaled(WIDTH))
+            .on_page(self.page_width)
             .px(scaled(8.))
             .py(spaced(3.))
             .text_size(scaled(12.))
@@ -362,7 +365,7 @@ impl Workspace {
             Section::Overview | Section::Access => {}
         }
         div()
-            .max_w(scaled(WIDTH))
+            .on_page(self.page_width)
             .px(scaled(8.))
             .pt(spaced(16.))
             .pb(spaced(4.))
@@ -485,6 +488,11 @@ impl Workspace {
             ),
             _ => Some(div().child(label.clone())),
         };
+        let form = match line {
+            _ if tall => None,
+            Line::Server(_) | Line::Entry(..) => Some(SERVER_COLUMN),
+            _ => Some(LABEL_COLUMN),
+        };
         let select = Box::new(actions::Select { line: at });
         div()
             .id(SharedString::from(format!("manage-{p}-line-{at}")))
@@ -492,7 +500,7 @@ impl Workspace {
             .aria_label(spoken)
             .keys_on(selected)
             .selectable(id, Some(p), select)
-            .max_w(scaled(WIDTH))
+            .on_page(self.page_width)
             .px(scaled(8.))
             .py(spaced(if tall { 6. } else { 4. }))
             .rounded(RADIUS_CONTROL)
@@ -501,24 +509,27 @@ impl Workspace {
             .flex_col()
             .when(tall, |d| d.gap(scaled(4.)))
             .text_size(scaled(12.5))
-            .child(self.manage_row(p, at, tall, changed, left, control))
+            .child(self.manage_row(p, at, form, changed, left, control))
             // Under the row, not in it: a row that wraps for it is laid out
             // as tall as one line, and the next section stood on the note.
             .children(who)
             .into_any_element()
     }
 
-    /// What a line is, and its control.
+    /// What a line is, and its control: under it, or beside it in a column
+    /// that begins after `beside` design pixels at most, so that a control is
+    /// near its words however wide the panel is.
     fn manage_row(
         &self,
         p: u64,
         at: usize,
-        tall: bool,
+        beside: Option<f32>,
         changed: bool,
         left: Option<Div>,
         control: Vec<AnyElement>,
     ) -> Div {
         let t = &self.tokens;
+        let tall = beside.is_none();
         div()
             .flex()
             .map(|d| {
@@ -536,7 +547,9 @@ impl Workspace {
             })
             .child(
                 div()
-                    .when(!tall, |d| d.flex_1().min_w(scaled(180.)))
+                    .when_some(beside, |d, widest| {
+                        d.flex_1().min_w(scaled(180.)).max_w(scaled(widest))
+                    })
                     .flex()
                     .flex_row()
                     .items_center()

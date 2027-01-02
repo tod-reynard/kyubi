@@ -16,12 +16,10 @@ reference — the full repository map, `just` recipe catalogue, local-only
 test tiers, skill-companion table and installed toolchain inventory —
 lives in [docs/development.md](docs/development.md).
 
-**Keep this file at or under 22,000 bytes.** Antigravity truncates rule
-files at 24,000 bytes on line boundaries (cutting off later sections
-such as commit trailers). `just md-check` fails if `AGENTS.md` exceeds
-22,000 bytes. Keep only binding rules, workflow gates and short pointers
-here; put tables, recipe catalogues, historical notes and reference
-lists in [docs/development.md](docs/development.md) or the relevant
+**Keep this file at or under 22,000 bytes.** Antigravity cuts rule files
+at 24,000 bytes. `just md-check` fails if it exceeds 22,000 bytes. Keep
+only binding rules, workflow gates and pointers here; reference detail
+goes in [docs/development.md](docs/development.md) or the relevant
 design document.
 
 Key entry points:
@@ -208,6 +206,10 @@ weekly, arti monthly). Treat recall as stale:
   bulk actions and automation. Before finishing a UI change, walk it
   once with each alone
   ([the questions](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike)).
+- **Own accounts go by name**
+  ([D1230](docs/architecture.md#decision-records)). Where people are
+  listed or named, the user's accounts look like anybody else, never
+  "You". Text that speaks to the user keeps "you".
 - **Views are readable without pixels**
   ([D25](docs/architecture.md#decision-records)). Structural controls
   carry a role, label and `accessibility_id`
@@ -270,12 +272,13 @@ local builds: no `cargo build`, `check`, `clippy` or `nextest`, no
 Verus, no `just check`, `ci`, `clippy`, `test`, `verify` or `e2e`. What
 builds nothing runs here: `just fmt`, `just lint`, the scripts.
 
-**A Claude cloud thread has its own machine** (`CLAUDE_CODE_REMOTE` is
-`true`, [D1147](docs/architecture.md#decision-records)). First run
-`bash scripts/cloud.sh`, for the tools and the privacy guard. Then
-compile and test there, not on CI, one crate at a time
-([how](docs/testing-and-automation.md#cloud-threads)). Push after each
-step: an idle machine may be deleted.
+**A Claude cloud thread has its own machine**
+(`CLAUDE_CODE_REMOTE=true`,
+[D1147](docs/architecture.md#decision-records)). First run
+`bash scripts/cloud.sh`, for tools and the privacy guard. Then compile,
+`just check` and test there, one crate at a time
+([how](docs/testing-and-automation.md#cloud-threads)): CI skips your
+pushes. Push each step: idle machines go.
 
 **Before every commit**, run `just fmt`, then `just lint`. That is the
 whole local gate.
@@ -377,8 +380,7 @@ Every Markdown file is formatted and linted by `rumdl` (`.rumdl.toml`:
 blocks and headings unwrapped). Let `just fmt` wrap prose and never
 disable a rule per-file; change `.rumdl.toml` in its own commit if a
 rule is wrong. Check `uvx rumdl@<version> rule <id>` before assuming a
-rule's behaviour. Keep `AGENTS.md` at or under 22,000 bytes
-(`just md-check` enforces this).
+rule's behaviour.
 
 ## Skills
 

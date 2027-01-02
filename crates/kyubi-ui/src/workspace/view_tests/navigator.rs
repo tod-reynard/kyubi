@@ -16,8 +16,8 @@ use kyubi_core::appearance::ThemeMode;
 use kyubi_core::layout::{Axis, OpenKind, Side};
 use kyubi_core::room_order::LatestNames;
 use kyubi_core::room_tree::SpaceChildren;
-use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
-use kyubi_matrix::account::avatars::{AvatarImage, AvatarKey, AvatarWant, Face};
+use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, Tab};
+use kyubi_matrix::account::avatars::{AvatarAsk, AvatarImage, AvatarKey, AvatarWant, Face};
 use kyubi_matrix::account::members::MembersCommand;
 use kyubi_matrix::account::rows::{Person, RoomEntry, RoomKey, SpaceTab, UserKey};
 use kyubi_matrix::storage::AcctId;
@@ -34,7 +34,7 @@ use crate::snapshot::ModelSnap;
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub(super) enum Said {
     Browse(Tab),
-    Avatars(Vec<AvatarWant>),
+    Avatars(Vec<AvatarAsk>),
     Members(&'static str, u64),
 }
 
@@ -53,7 +53,7 @@ impl AccountHandle for Hearing {
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         let said = match command {
             Command::BrowseTab { tab } => Said::Browse(tab),
-            Command::LoadAvatars { wants } => Said::Avatars(wants),
+            Command::LoadAvatars { asks } => Said::Avatars(asks),
             Command::Members(MembersCommand::Open { room }) => Said::Members("open", room.0),
             Command::Members(MembersCommand::Close { room }) => Said::Members("close", room.0),
             _ => return Ok(()),
@@ -104,6 +104,7 @@ pub(super) fn entry(key: u64, name: &str, space: bool) -> RoomEntry {
         direct: false,
         highlights: 0,
         everyone: 0,
+        silent: 0,
         space,
         encrypted: true,
         topic: None,
@@ -1270,10 +1271,13 @@ fn an_avatar_is_asked_for_once_through_its_own_account(cx: &mut TestAppContext) 
         ws.open_view(crate::views::ViewKind::Navigator, window, cx);
     });
     cx.run_until_parked();
-    let want = Said::Avatars(vec![AvatarWant {
-        avatar,
-        room: Some(RoomKey(10)),
-        asks: true,
+    let want = Said::Avatars(vec![AvatarAsk {
+        want: AvatarWant {
+            avatar,
+            room: Some(RoomKey(10)),
+            asks: true,
+        },
+        anew: true,
     }]);
     let asked = |heard: &Heard| {
         take(heard)
@@ -1321,6 +1325,163 @@ fn an_avatar_is_asked_for_once_through_its_own_account(cx: &mut TestAppContext) 
     });
     redraw(cx);
     assert_eq!(asked(&heard), [], "a removed account is asked for nothing");
+}
+
+/// D1155: each frame names every avatar it draws and lacks, and only where
+/// that is not what the frame before named. One that was put off is asked for
+/// again by the next frame, and being put off draws none.
+#[gpui::test]
+fn a_frame_names_all_the_avatars_it_lacks(cx: &mut TestAppContext) {
+    let (handle, heard) = hearing();
+    let (workspace, cx) = workspace(cx, handle);
+    let want = |n: u64| AvatarWant {
+        avatar: AvatarKey(n),
+        room: Some(RoomKey(n)),
+        asks: true,
+    };
+    let strip = |cx: &mut VisualTestContext, spaces: &[u64]| {
+        workspace.update(cx, |ws, cx| {
+            if let Some(model) = ws.accounts.get_mut(0) {
+                let tabs = spaces.iter().map(|n| SpaceTab {
+                    space: RoomKey(*n),
+                    name: "work".to_owned(),
+                    face: Face {
+                        avatar: Some(AvatarKey(*n)),
+                        seed: 3,
+                    },
+                });
+                model.spaces = tabs.clone().collect();
+                model.strip = tabs.collect();
+            }
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    // Each list heard, as the avatars with a mark on those asked for anew. Of
+    // the spaces alone: nothing else here has an avatar.
+    let named = |heard: &Heard| -> Vec<Vec<(u64, bool)>> {
+        take(heard)
+            .into_iter()
+            .filter_map(|said| match said {
+                Said::Avatars(asks) => Some(
+                    asks.iter()
+                        .map(|ask| (ask.want.avatar.0, ask.anew))
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .collect()
+    };
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(crate::views::ViewKind::Navigator, window, cx);
+    });
+    cx.run_until_parked();
+    strip(cx, &[20, 21]);
+    assert_eq!(named(&heard), [[(20, true), (21, true)]]);
+    strip(cx, &[20, 21]);
+    assert_eq!(named(&heard), Vec::<Vec<_>>::new(), "the actor knows");
+    strip(cx, &[21, 22]);
+    assert_eq!(
+        named(&heard),
+        [[(21, false), (22, true)]],
+        "one is drawn still, and it goes first with the new one"
+    );
+    strip(cx, &[20, 21]);
+    assert_eq!(
+        named(&heard),
+        [[(20, false), (21, false)]],
+        "one scrolled back to was asked for already"
+    );
+
+    let frames = |cx: &mut VisualTestContext| workspace.read_with(cx, |ws, _| ws.frames());
+    let before = frames(cx);
+    workspace.update(cx, |ws, cx| {
+        let wants = vec![want(20)];
+        ws.account_event(0, AccountEvent::AvatarsPutOff { wants }, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(frames(cx), before, "nothing that is drawn changed");
+    assert_eq!(named(&heard), Vec::<Vec<_>>::new());
+    strip(cx, &[20, 21]);
+    assert_eq!(named(&heard), [[(20, true), (21, false)]]);
+}
+
+/// D1155: a window keeps 1,024 images. Of more, the one drawn longest ago
+/// goes, never one on the screen, and it is asked for again once drawn.
+#[gpui::test]
+fn the_avatar_drawn_longest_ago_is_dropped(cx: &mut TestAppContext) {
+    let (handle, heard) = hearing();
+    let (workspace, cx) = workspace(cx, handle);
+    let shown = AvatarKey(7);
+    workspace.update_in(cx, |ws, window, cx| {
+        if let Some(model) = ws.accounts.get_mut(0) {
+            let space = SpaceTab {
+                space: RoomKey(10),
+                name: "work".to_owned(),
+                face: Face {
+                    avatar: Some(shown),
+                    seed: 3,
+                },
+            };
+            model.spaces = std::iter::once(space.clone()).collect();
+            model.strip = std::iter::once(space).collect();
+        }
+        ws.open_view(crate::views::ViewKind::Navigator, window, cx);
+        ws.avatar_loaded(0, shown, &avatar_png());
+    });
+    cx.run_until_parked();
+    let fill = |cx: &mut VisualTestContext, keys: std::ops::Range<u64>| {
+        let png = avatar_png();
+        workspace.update(cx, |ws, cx| {
+            for key in keys {
+                ws.avatar_loaded(0, AvatarKey(key), &png);
+            }
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    let kept = |cx: &mut VisualTestContext, keys: std::ops::Range<u64>| {
+        workspace.read_with(cx, |ws, _| {
+            keys.filter(|key| ws.avatars.holds(0, AvatarKey(*key)))
+                .count()
+        })
+    };
+    fill(cx, 100..200);
+    fill(cx, 200..1_123);
+    assert_eq!(kept(cx, 0..2_000), 1_024, "as many as may be");
+    fill(cx, 1_123..1_133);
+    assert_eq!(kept(cx, 0..2_000), 1_024);
+    assert_eq!(kept(cx, 100..200), 90, "of those drawn longest ago");
+    assert_eq!(kept(cx, 200..1_133), 933, "and of no others");
+    assert_eq!(kept(cx, 7..8), 1, "nor the one on the screen");
+
+    // What was dropped is asked for again when it is drawn.
+    let gone = workspace.read_with(cx, |ws, _| {
+        (100..200)
+            .map(AvatarKey)
+            .find(|key| !ws.avatars.holds(0, *key))
+    });
+    let gone = gone.expect("ten of them went");
+    take(&heard);
+    workspace.update(cx, |ws, cx| {
+        if let Some(model) = ws.accounts.get_mut(0) {
+            for tab in model.spaces.iter_mut().chain(&mut model.strip) {
+                tab.face.avatar = Some(gone);
+            }
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let asked: Vec<_> = take(&heard)
+        .into_iter()
+        .filter(|said| matches!(said, Said::Avatars(_)))
+        .collect();
+    let want = AvatarWant {
+        avatar: gone,
+        room: Some(RoomKey(10)),
+        asks: true,
+    };
+    assert_eq!(asked, [Said::Avatars(vec![AvatarAsk { want, anew: true }])]);
 }
 
 /// `timeline::ToggleMembers` shows the room's members beside its messages

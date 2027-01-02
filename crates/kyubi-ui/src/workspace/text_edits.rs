@@ -26,7 +26,7 @@ use crate::sealed_files::SealedRead;
 use crate::settings_editor::{self, Tab};
 use crate::text_edit::{self, NotTaken, Said, TakeText, Whose};
 use crate::text_editor::{self, Opened};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled};
 
 /// The most notes on a text shown at once.
 const NOTES: usize = 5;
@@ -333,7 +333,7 @@ impl Workspace {
                 .px(scaled(11.))
                 .py(scaled(8.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(if said.refused { t.danger } else { t.border })
                 .bg(t.overlay)
                 .flex()

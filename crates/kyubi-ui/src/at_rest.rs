@@ -58,8 +58,10 @@ pub enum Again {
     StartedOver,
 }
 
-/// Starts another kyubi that waits for the end of this one.
-type Restart = dyn Fn(Again) -> std::io::Result<()>;
+/// Starts another kyubi that waits for the end of this one. The second input
+/// says that it begins at the list of profiles, as this one was asked to,
+/// because nobody has chosen one since (D1340).
+type Restart = dyn Fn(Again, bool) -> std::io::Result<()>;
 
 /// Where this run's keys are, and how kyubi starts again. The binary sets it
 /// once the accounts are open; without it nothing locks or moves, as in tests
@@ -304,7 +306,8 @@ impl Stage {
             return false;
         }
         let restart = cx.try_global::<KeysGlobal>().map(|k| Rc::clone(&k.restart));
-        restart.is_some_and(|restart| restart(again).is_ok())
+        let choose = self.awaits_choice(cx);
+        restart.is_some_and(|restart| restart(again, choose).is_ok())
     }
 }
 

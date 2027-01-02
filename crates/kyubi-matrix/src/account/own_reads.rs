@@ -402,6 +402,13 @@ async fn held(room: &Room, thread: &ReceiptThread) -> Option<Vec<TimelineEvent>>
     cache.events().await.ok()
 }
 
+/// Whether matrix-sdk counts an event as an unread message of a room whose
+/// account is `own`.
+pub(super) fn counts_as_message(event: &TimelineEvent, own: &UserId) -> bool {
+    let seen = seen(event, None, None, Some(own));
+    seen.message && !seen.own
+}
+
 /// An event as the core counts it: `kept` and `known` are the events the
 /// account read up to, and `own` the account where its own messages count as
 /// read. What counts as a message is what matrix-sdk 0.20.1 counts

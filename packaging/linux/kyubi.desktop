@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # The menu entry (D800). The installed copy names the program's full path in
-# Exec and TryExec. No MimeType: kyubi offers itself for links only where the
+# each Exec and in TryExec. No MimeType: kyubi offers itself for links only where the
 # user turned that on, in an entry of its own.
 [Desktop Entry]
 Type=Application
@@ -17,3 +17,9 @@ Categories=Network;InstantMessaging;Chat;
 Keywords=chat;matrix;messages;
 StartupNotify=true
 StartupWMClass=kyubi
+Actions=choose-profile;
+
+# In the menu of the icon (D1341). It names no profile.
+[Desktop Action choose-profile]
+Name=Choose a profile
+Exec=kyubi --choose-profile

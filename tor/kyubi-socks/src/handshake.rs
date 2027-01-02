@@ -5,10 +5,9 @@
 //! only, IPv4, domain name and IPv6 addresses).
 //!
 //! Component 7 of [verification.md](../../../docs/verification.md#7-kyubi-socks),
-//! properties SX-1 to SX-8 and SX-12, with the message formats of RFC 1928 and RFC 1929.
-//! Three properties are proposed here and not yet in verification.md: SX-9,
-//! the destination pin; SX-10, in [`crate::creds`]; and SX-11, the reply that
-//! follows a `Connect`.
+//! properties SX-1 to SX-9, SX-11 and SX-12, with the message formats of
+//! RFC 1928 and RFC 1929. SX-9 is the destination pin and SX-11 the reply that
+//! follows a `Connect`; SX-10, the map's edits, is in [`crate::creds`].
 //!
 //! The shell reads exactly [`Handshake::need`] bytes, passes them to
 //! [`Handshake::feed`] and does what the [`Step`] says. Every read is a fixed
@@ -1275,7 +1274,7 @@ impl Handshake {
     ///   host and port.
     /// - SX-8. No input makes it panic. `Connect` and `Close` end the
     ///   handshake; any other step lowers `spec_rank`, which starts at 10.
-    /// - SX-9 (proposed). `Connect` on a per-destination slot is returned
+    /// - SX-9. `Connect` on a per-destination slot is returned
     ///   only if the slot had no pin or was pinned to this host, and pins it
     ///   to this host. No other call changes a pin, and none removes one.
     pub fn feed(&mut self, bytes: &[u8], creds: &mut CredentialMap) -> (step: Step)
@@ -1377,7 +1376,7 @@ impl Handshake {
     }
 }
 
-/// SX-11 (proposed). The reply the shell writes after it tried to open the
+/// SX-11. The reply the shell writes after it tried to open the
 /// stream an [`Authorized`] named: the ten bytes of an RFC 1928 reply with
 /// code `X'00'` when the stream is open, `X'04'` when the host could not be
 /// reached and `X'01'` otherwise, and a bound address of `0.0.0.0` and port 0.
@@ -2687,7 +2686,7 @@ pub proof fn lemma_sx8_every_handshake_ends_within_ten_feeds(feeds: Seq<Fed>)
     lemma_sx8_a_handshake_ends_within_its_rank(spec_start(), feeds);
 }
 
-/// SX-9 (proposed). The destination pin, at one `feed`. `Connect` is
+/// SX-9. The destination pin, at one `feed`. `Connect` is
 /// returned only for a slot that is not pinned to another host; it pins a
 /// per-destination slot to the host granted and changes no other pin. A step
 /// other than `Connect` changes no pin, and no step removes or changes a pin
@@ -2714,7 +2713,7 @@ pub proof fn lemma_sx9_connect_respects_and_sets_the_pin(
 {
 }
 
-/// SX-9 (proposed). A request is refused with reply code `X'02'` exactly
+/// SX-9. A request is refused with reply code `X'02'` exactly
 /// when it ends a connect request whose credentials are registered to a
 /// per-destination slot that is pinned to another host. No other slot, and
 /// no other request, is ever refused by the pin.
@@ -2740,7 +2739,7 @@ pub proof fn lemma_sx9_refused_exactly_when_pinned_elsewhere(
 {
 }
 
-/// SX-9 (proposed). A slot that is pinned connects only to its pinned host.
+/// SX-9. A slot that is pinned connects only to its pinned host.
 pub proof fn lemma_sx9_a_pinned_slot_connects_only_to_its_host(
     m: Model,
     bytes: Seq<u8>,
@@ -2754,7 +2753,7 @@ pub proof fn lemma_sx9_a_pinned_slot_connects_only_to_its_host(
 {
 }
 
-/// SX-9 (proposed). Any run of feeds, of any handshakes, against one map
+/// SX-9. Any run of feeds, of any handshakes, against one map
 /// keeps every pin: a pin that was set is still there and still names the
 /// same host afterwards.
 pub proof fn lemma_sx9_feeds_keep_every_pin(map: Registered, pins: Pins, run: Seq<(Model, Seq<u8>)>)
@@ -2767,7 +2766,7 @@ pub proof fn lemma_sx9_feeds_keep_every_pin(map: Registered, pins: Pins, run: Se
     }
 }
 
-/// SX-9 (proposed). Two `Connect`s on one per-destination slot name the same
+/// SX-9. Two `Connect`s on one per-destination slot name the same
 /// host, as long as the slot's own pin is still there at the second: the
 /// first pins the slot, and the second is granted only for the pinned host.
 /// Feeds keep every pin ([`lemma_sx9_feeds_keep_every_pin`]), and so do

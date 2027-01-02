@@ -55,7 +55,7 @@ account's `Client`.
 | `enable()` | L235 | a future; `.wait_for_backups_to_upload()`, `.with_passphrase(..)`; resolves to the recovery key `String` (`recovery/futures.rs` L93–94) |
 | `recover(&key)` | L487 | imports cross-signing secrets and the backup key from secret storage |
 | `reset_key()` | L359 | new recovery key |
-| `reset_identity()` | L435 | `Option<IdentityResetHandle>`; `auth_type()` L783 says password or OAuth, `reset(auth)` L789 |
+| `reset_identity()` | L435 | `Option<IdentityResetHandle>`; `auth_type()` L783 says password or OAuth, `reset(auth)` L789. In 0.20 it deletes the backup and recovery before the server took the new keys, so a cancelled reset loses them; since 0.21.0 after |
 | `is_last_device()` | L564 | check before remove, sign-out-everywhere or reset |
 
 Show the recovery key once and never store it. Mark a clipboard copy as
