@@ -2958,12 +2958,11 @@ fn reports_of(ctl: &Ctl, root: &Path, waits: bool) -> Option<String> {
     let started = Instant::now();
     loop {
         let names: Vec<String> = std::fs::read_dir(root.join("cache").join("reports"))
-            .map(|all| {
+            .map_or_default(|all| {
                 all.flatten()
                     .map(|f| f.file_name().to_string_lossy().into_owned())
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         if !waits || !names.is_empty() {
             let name = names.into_iter().max()?;
             let exe = ctl.exe.with_file_name("kyubi-ctl").join("bin");

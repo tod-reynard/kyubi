@@ -131,7 +131,7 @@ fn a_stuck_window_leaves_a_report() {
         }
     };
     answering(Duration::from_millis(1_500), &mut look);
-    assert!(root.files().is_empty());
+    assert_eq!(root.files(), [] as [String; 0]);
     the_window_is_stuck_here(Duration::from_millis(7_500));
     answering(Duration::from_millis(1_500), &mut look);
     recording.end_within(Duration::from_secs(60));
@@ -236,7 +236,7 @@ fn nothing_is_written_unasked_or_without_a_key() {
         std::panic::set_hook(before);
         recording.end_within(Duration::from_secs(60));
         assert!(!root.dir.join("cache").exists(), "{key} {wanted}");
-        assert!(notices(&mut recording).is_empty());
+        assert_eq!(notices(&mut recording), [] as [Notice; 0]);
     }
 }
 
@@ -296,10 +296,10 @@ fn reports_are_told_of_once_and_deleted() {
     assert_eq!(reader.left(), [ReportKind::Freeze { seconds: None }]);
 
     assert!(reader.delete(&over.name));
-    assert!(!root.files().iter().any(|name| *name == over.name));
+    assert!(!root.files().contains(&over.name));
     assert!(!reader.delete("../data/fixture-secrets") || root.dir.join("data").exists());
     reader.told();
-    assert!(untold(&reader.0.folder).is_empty());
+    assert_eq!(untold(&reader.0.folder), [] as [OsString; 0]);
     assert_eq!(reader.all().expect("read").len(), 1);
 }
 

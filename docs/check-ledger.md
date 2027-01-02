@@ -11900,3 +11900,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: mended, two of them expected with a reason; the module
   was proved again.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy over every target of the workspace, slip
+
+- **Check**: clippy with warnings denied, on a cloud thread's own
+  machine before the landing.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: six remarks of style, five of them in tests: an
+  `assert!` of emptiness, a closure that is a method, `map` before
+  `unwrap_or_default`, `any` for `contains`.
+- **Cause**: clippy had run on the crates' libraries and programs alone,
+  not on their tests.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.

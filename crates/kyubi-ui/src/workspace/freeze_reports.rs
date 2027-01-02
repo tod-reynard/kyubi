@@ -580,7 +580,7 @@ impl Workspace {
     pub fn say_report(&mut self, text: impl Into<SharedString>, cx: &mut Context<'_, Self>) {
         self.say_failed(text, cx);
         if let Some(open) = self.freeze_reports.clone() {
-            open.update(cx, |open, cx| open.read(cx));
+            open.update(cx, FreezeReports::read);
         }
     }
 
