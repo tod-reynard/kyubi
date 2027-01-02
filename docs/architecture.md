@@ -22790,6 +22790,87 @@ which does not fit a window that the user divides themselves.
 - **A new page** calls `.on_page(self.page_width)` on each part that
   runs across the panel, and has no width of its own.
 
+### D1261. Removing or banning somebody can take their recent messages along (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner asked for the best tools for moderators. Whoever
+bans a spammer next deletes what they wrote, and until now that took a
+second command, `/delete`, with the same people named again.
+
+- **The question has a choice, "Delete their messages"**: *None*, of the
+  *last hour*, the *last day* or the *last week* (**proposed**). It is
+  there for a removal and a ban, for one person or many, and not where a
+  request to join is turned down. It starts at *None* each time, so that
+  nothing is deleted that was not chosen in this question. `/kick` and
+  `/ban` take `-d`, `--delete` with a span, as `/delete --past` does.
+- **The question says what will happen**: that every message these
+  people wrote in these rooms in that time is deleted for everybody, and
+  that this cannot be undone. How many that are is not known yet: what
+  they write until they are out counts too. One who wants to see the
+  list first uses `/delete`.
+- **Nothing is deleted that the question did not say**, or `--yes`. A
+  command with a span always opens the question, also for one person who
+  is banned already or gone; where nobody is left to put out, its button
+  says *Delete messages*. What the account may delete is read for each
+  question anew, and where the question says that the messages stay,
+  they do, whatever the command named.
+- **First out, then deleted.** The messages are looked for only once the
+  requests about the people are over, so that nobody writes on behind
+  the reading. The span counts from the moment of the agreement.
+- **Only of whom the act reached.** Messages are deleted of a person in
+  a room only where the act on that person in that room was done, or was
+  found to be so already: banned already, or gone by themselves. Where
+  it was refused or failed, their messages stay, since the user agreed
+  to both together (**proposed**).
+- **A stop stops all of it.** Once the act is cancelled or cut off,
+  nobody's messages are looked for, also not of those it had reached;
+  asked again about the rest, the question takes these in too. A pause
+  holds whatever comes next. A search that is cancelled or cut off
+  deletes nothing of what it had found.
+- **Another try asks.** A room that could not be read is looked through
+  again from the [tasks](ui-and-keyboard.md#tasks), some time after the
+  ban, so the question of `/delete` then says what was found first.
+- **It is D468's path**: the same search, the same judgement of each
+  message right before its request, a background task of its own with
+  pause and cancel. Somebody without the power to delete others'
+  messages in any of the rooms does not get the choice.
+- **Not by the event of the ban.** MSC4293 would have a homeserver
+  delete everything by one field in the ban. It is not in the
+  specification (v1.19, read 2027-01-01), and sending it would name an
+  unstable identifier (D23).
+
+Reason: in a wave of spam the two acts belong together, and each extra
+step is time in which everybody reads the spam.
+
+### D1262. Newcomers are found by when they came in (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. A wave of spam is many accounts that joined within minutes,
+with names that no pattern fits. Mjolnir has `since` for it. Kyubi had
+only names and patterns.
+
+- **`-j`, `--joined` with a span** on `/kick` and `/ban` takes everybody
+  who came into the room in that time: `/ban --joined 10m -d 1h`.
+  Together with names or patterns it takes those of them who came in
+  then. It counts as a pattern (D466): the question lists everybody it
+  found, and `--yes` answers it.
+- **Coming in is a change, not a state.** A member's event is replaced
+  when they change their name, so its time says nothing of when they
+  came. Kyubi reads the room's member events back from the newest, asks
+  the homeserver for those alone, and counts somebody who was not in the
+  room before an event and is after it. Where the homeserver does not
+  say what was before, the person is not taken, and the question says
+  how many that are.
+- **Who is never taken**: the account itself, and whoever has more power
+  than everybody in the room. Somebody was made a moderator by choice,
+  however late they came. They can be named.
+- **Who left again is not listed** for a removal. For a ban they are,
+  since one who posts and leaves will be back (**proposed**).
+- **Times are the homeservers' word**, as in D467: an event with a time
+  before the span is passed over, and only 200 such in a row end the
+  reading.
+
+Reason: the moderators of public rooms name this as what they do first
+in a wave, and no Matrix client has it.
+
 ### D1300. The mark of a device says who vouches for it, and only a device that somebody vouches for has a green one (accepted; the choices listed as proposed are proposed)
 
 The owner found on 2027-01-01 that the person panel draws a green lock

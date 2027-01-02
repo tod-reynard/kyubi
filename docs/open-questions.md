@@ -7879,6 +7879,23 @@ document in brackets at the end of an entry is the one that raised it.
   focused window's profile. [ui-and-keyboard.md,
   plans/settings-scopes.md]
 
+- **Q1450. On which homeservers is nearly everybody of a wave unclear?**
+  (Raised 2027-01-01 with component 209,
+  [D1262](architecture.md#decision-records); narrowed 2027-01-02.) A
+  first joining has neither `prev_content` nor `replaces_state` in its
+  `unsigned`. Nor has, on a homeserver that gives no `replaces_state`, a
+  change of name whose event before the account may not see. The two
+  can't be told apart there, so the core takes silence for a first
+  joining only where the homeserver advertises v1.19, which promises
+  `replaces_state`, or where an event of the same reading has one
+  (CU-11). Nobody who was there before is taken for that. What is open
+  is how many of a wave then count as unclear and have to be named by
+  hand. Test: a room with a few changes of name and then ten first
+  joinings; what Synapse, Tuwunel, Continuwuity and Dendrite say in each
+  event of `/messages` and in `/versions`. If a common homeserver says
+  neither, `--joined` is of little use there, and the question should
+  say why. [verification.md §209]
+
 - **Q1370. Pings when the computer wakes.** An HTTP/2 ping whose time
   passed during sleep goes out at once on waking
   ([D1170](architecture.md#decision-records)). Where the clock counts
