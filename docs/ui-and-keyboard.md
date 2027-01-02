@@ -5493,12 +5493,13 @@ count as presses.
 
 ### Which-key overlay
 
-**Proposed.** The `Workspace` entity subscribes with
+**Built** (the delay's setting on 2027-01-02), its design **proposed**.
+The overlay (`which_key.rs`) subscribes with
 `cx.observe_pending_input(window, …)`. When
 `Window::pending_input_keystrokes()` returns a non-empty sequence that
-is still pending after `keyboard.which_key_delay` (proposed default 300
-ms, a setting in [configuration.md](configuration.md)), the overlay
-appears at the bottom of the focused tab group:
+is still pending after `keyboard.which_key_delay` (300 ms unless set, a
+setting in [configuration.md](configuration.md)), the overlay appears at
+the bottom of the focused tab group:
 
 - Its entries come from `Window::possible_bindings_for_input(pending)`,
   grouped by the next keystroke. An entry says what the command palette
@@ -5508,7 +5509,8 @@ appears at the bottom of the focused tab group:
   kyubi's key-group registry (`ctrl-w` → "Window", `space o` → "Open",
   `g` → "Go to"). GPUI bindings carry no description, so the group names
   are kyubi data that the default keymap, feature modules and user
-  keymap files can all contribute.
+  keymap files can all contribute. While no binding that acts here goes
+  on from the keys there is nothing to list, and no overlay.
 - When `Window::pending_input()` reports an armed timeout, the overlay
   shows the time remaining and pauses it with
   `set_pending_input_timeout_paused` while visible.
@@ -5554,13 +5556,16 @@ opened. It does not list every action: `kyubi-ctl actions` does.
   `workspace::palette_tests` names each action left out, with the
   offered action that does the same or, where there is none, a check
   that every preset binds it where it acts.
-- **Order.** With nothing typed, the table's: what a newcomer looks for,
-  then what the focused panel can do, then the modules' entries, then
-  the layout. With a query, the commands each typed word fits (D550):
-  one that starts a word of the title before one that starts a hidden
-  word (the finding words, the group, the action's name), and either
-  also with a plural `s` too many. Of equal commands those whose title
-  begins with what is typed stand first, then the table's order. Only
+- **Order.** With nothing typed, the up to ten commands run from the
+  palette last stand first, the latest ahead
+  ([D334](architecture.md#decision-records), built 2027-01-02), and the
+  others in the table's order: what a newcomer looks for, then what the
+  focused panel can do, then the modules' entries, then the layout. With
+  a query, the commands each typed word fits (D550): one that starts a
+  word of the title before one that starts a hidden word (the finding
+  words, the group, the action's name), and either also with a plural
+  `s` too many. Of equal commands those whose title begins with what is
+  typed stand first, then those run lately, then the table's order. Only
   when nothing fits so, those that have the typed letters scattered over
   them, those with the letters closest together first (D551, KT-23 to
   KT-27).
@@ -5577,10 +5582,8 @@ opened. It does not list every action: `kyubi-ctl actions` does.
   takes arguments, counted from 0. No title of an account or space
   enters it.
 
-Not built: recently run commands first
-([D334](architecture.md#decision-records), proposed;
-[TODO.md](../TODO.md), KT-4), unavailable actions greyed with the
-reason, and editing an action's binding from its entry.
+Not built: unavailable actions greyed with the reason, and editing an
+action's binding from its entry.
 
 ### Quick switcher
 
@@ -5589,10 +5592,10 @@ choices are proposed). `secondary-k` (`switcher::Open`) opens the
 palette's list over places instead of actions, in every preset and in
 text too; with Vim keys there is `space space` outside text as well.
 Pressed again it closes. The command palette's key changes it to the
-palette, and its own changes the palette to it. The palette's first
-entry, "Go to a room, a space or a view", opens it too, and so does the
-left half of the field in the window bar, "Go to a room", whose right
-half, "Run a command", opens the palette.
+palette, and its own changes the palette to it. The palette's entry "Go
+to a room, a space or a view", its first while nothing was run from it,
+opens it too, and so does the left half of the field in the window bar,
+"Go to a room", whose right half, "Run a command", opens the palette.
 
 - **What it lists.** Every room and every top-level space of each
   account the window shows, the open panels that are not a room's

@@ -33670,8 +33670,8 @@ query finds, and in which order, stays component 122's.
 run commands, verified"). Specified and frozen, audited (D89) and
 amended the same day (ledger entries "Recently run commands, not
 verified" and "Recently run commands, amended after the audit, not
-verified"). Nothing calls it yet, and its second check, the property
-test, is not written.
+verified"). The palette calls it since 2027-01-02. Its second check is
+`recent_props` in `kyubi-ui`'s tests.
 
 *Sketch (as frozen):*
 
@@ -33683,14 +33683,15 @@ pub fn recent_first(commands: &[u32], history: &[u32]) -> (r: Vec<usize>)
     ensures spec_order(commands@, history@, r@), /* and the clauses below */;
 ```
 
-**The caller**, not built yet, is `kyubi-ui`'s palette (`palette.rs`)
-and the workspace that opens it. A command is a number the shell gives
-to an action with its arguments, and equal numbers mean the same
-command. When a command is run from the palette the shell asks
-`after_run` for the next history. When the palette opens on its actions
-it asks `recent_first` once, with the number of each entry in the
-table's order, puts its entries in the order of the answer and hands
-them to `command_order` (component 122) in that order until it closes.
+**The caller** is `kyubi-ui`'s palette (`palette.rs`, and
+`palette/recent.rs`, which gives each command its number) and the
+workspace that opens it. A command is a number the shell gives to an
+action with its arguments, and equal numbers mean the same command. When
+a command is run from the palette the shell asks `after_run` for the
+next history. When the palette opens on its actions it asks
+`recent_first` once, with the number of each entry in the table's order,
+puts its entries in the order of the answer and hands them to
+`command_order` (component 122) in that order until it closes.
 `command_order` is not changed: it lists every entry as given while
 nothing is typed, and breaks its ties by the index.
 
@@ -58701,7 +58702,7 @@ island lands.
 | One run at a time | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of one run at a time"), by neither Verus role ([D77](architecture.md#decision-records)), from D1274 and the prose of RU-1 to RU-6 without reading the specification functions: random runs of changes, wishes, pauses and ends against a model that keeps the time of each change and of each start |
 | Several rooms at once | `kyubi-ui` for the page and the list, `kyubi-matrix` for the requests | Not built: an open item of [TODO.md](../TODO.md) ("The property test of several rooms at once"), by neither Verus role ([D77](architecture.md#decision-records)), from D1020, D1021, the plan and the prose of MR-1 to MR-15 and not from the specification functions: random pages of up to six rooms, spaces among them, and every kind of setting, with few values, some not read, some unknown and some fields missing, against a model with the standard library's maps, for the agreement, the groups, the list, its order and both counts; the design's picture, with "Make 7 changes in 4 rooms", and "7 changes in 3 rooms and 1 space" where one is a space; spaces whose facts hold a value for what only rooms have; the changes of a room run to their end against a room the test keeps itself, whose values and spaces somebody else changes at random between the requests: after every reading what is done, what goes and what stops the room, each room left alone whole, no line lost or told twice, power levels in one request after everything else, and requests that are tried again; both rules for the members of its spaces in rooms in one, in none, and in others by the time of the request, with the old rule still and with the new one already; each pair of a change and a permit that differ in the room, the setting or the value alone, and permits for power levels with one entry too few, too many or out of place, and with another old level, the default level without an entry among them, after each of which the room's changes are all there still; two permissions of one room that open something to everyone only together, with the warning gone once either is left out and back once it is ticked again; and the actor against the mock homeserver: a value changed between the list and the first request sends nothing to that room, one changed between two requests stops the later ones and keeps the first, a power lost meanwhile, a room left meanwhile and a line left out each send nothing, an encryption state that is not known is not "off", the rooms a new join rule names are those that were shown, and the rest is sent |
 | A message on one line (OL-1 to OL-8) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a message on one line"), by neither Verus role and by somebody who has not read `rich_line`'s specification functions ([D77](architecture.md#decision-records)), from D696 and the prose of OL-1 to OL-8: random trees of every kind of element, spoilers in and around everything, through the real parser and `sanitize`, against a reference that walks the tree and not the tokens, hands each child what is around it and knows no stack; every text inside a spoiler element covered; `details` with no, one and several `summary`s, as children and further in; mentions side by side and with elements in them; messages with nothing to draw and with nothing left, told apart; code blocks with line feeds and `br`s in every place; and texts of characters of one to four bytes around 512 bytes, and parts around 128 |
-| Recently run commands | `kyubi-ui` | Not built: `kyubi-core::recent` is specified and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of the recently run commands"), by neither Verus role ([D77](architecture.md#decision-records)), from D334 and without reading `recent`'s specification functions: random runs of a few commands from an empty history, against a model that keeps every run and reads off the last ones; histories no run makes, with a command twice, longer than ten or with numbers no entry has; random entries with a number at several of them against the standard library's stable sort; and the palette itself, over both functions and `command_order`: with nothing typed the commands just run stand first, the latest ahead; with something typed a recent command stands first among those that fit equally well and never before one that fits better; a command run by its key changes nothing; and two profiles' workspaces have a history each |
+| Recently run commands | `kyubi-ui` | `tests/core/recent_props.rs` (2026-12-23), by neither Verus role ([D77](architecture.md#decision-records)), from D334 and without reading `recent`'s specification functions: random runs of a few commands from an empty history, against a model that keeps every run and reads off the last ones; histories no run makes, with a command twice, longer than ten or with numbers no entry has; random entries with a number at several of them against the standard library's stable sort; and both functions with `command_order`: with something typed a recent command stands first among those that fit equally well and never before one that fits better. It caught each of nineteen wrong variants of the two functions. The palette itself is in `workspace/palette_tests.rs`: the commands just run stand first, the latest ahead, each with its own arguments; a command run by its key or naming a place changes nothing; and the entries that count places say so. Not tested: that two profiles' workspaces have a history each, which follows from the history being a field of the workspace |
 | Device trust | `kyubi-matrix` | Built 2027-01-01, `tests/device_trust_props.rs`, by the author of D1300, who had read the specification: it failed on the stubs and passes on the proved bodies. From D1300's list and the prose of section 217, not from the specification functions ([D77](architecture.md#decision-records)), and exhaustive, with each list built through a `match` with no wildcard: `device_trust` over all 1,152 inputs (3 own identities, 3 owners', 2^5 flags, 4 trust states) against D1300's six conditions, each written as a test of its own, and the first that holds taken; `vouched_for` over the six answers; `this_device` over its 9 inputs against a table written by hand; and for this device with facts that agree, *verified* in one exactly when in the other |
 
 Each trusted library specification of a verified island is exercised the

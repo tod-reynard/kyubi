@@ -2294,6 +2294,18 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "keyboard.which_key_delay": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 900,
+      "title": "Delay of the key list",
+      "description": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+      "markdownDescription": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+      "default": 300,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "keymap.preset": {
       "description": "The keyboard shortcuts Kyubi starts from. Your own keymap file is\napplied over them.",
       "type": "string",
@@ -8244,6 +8256,18 @@ expression: s
           "description": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
           "markdownDescription": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
           "default": 500,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "which_key_delay": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 900,
+          "title": "Delay of the key list",
+          "description": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+          "markdownDescription": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+          "default": 300,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"

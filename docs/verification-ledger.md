@@ -90581,3 +90581,40 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what section 225 lists under "Not proved".
 - **Notes**: none.
+
+### 2026-12-23, Recently run commands, the mutation pass (D84), not verified
+
+- **Component and properties**:
+  [100. Recently run commands](verification.md#100-recently-run-commands),
+  RC-1 to RC-8. No line of it changes.
+
+- **Who ran it**: the agent that ordered the specification and made the
+  amendment F1, neither its specifier, its prover nor its auditor.
+
+- **How**: `recent.rs` uses nothing of the crate, so each mutant was
+  verified as a file of its own with the pinned Verus; unchanged it
+  gives 27 verified, 0 errors. A misreading was put into the
+  specification function, and into the body where the body can follow
+  it.
+
+- **Refused, misreadings**: of the planned list, 3 (only the newest
+  place of the command is taken out), 5 to 12, 14 to 19, and the two
+  that replace 4 (`KEPT` is 9, and 11). The cases in values refuse 3, 5
+  to 7, 9 to 12, both of `KEPT` and the recent entries behind the
+  others; the clauses of `after_run` refuse 8; the clauses of
+  `recent_first` and the orders in values refuse 14 to 17 and 19; the
+  clause on the length refuses 18.
+
+- **Refused, slips in the body**: 20, 21, 25 and 26, the command that is
+  left in its old place, a loop that does not read the oldest run, a
+  walk that ends one place short (for 23), and a command's last place
+  for its first (for 24).
+
+- **Not run**: 1, 2, 13. Each gives a history or an order that a refused
+  one gives too: 1 and 2 leave a second place of the command (as "left
+  in its old place"), and 13 orders by a number of its own, which the
+  independent test refuses (`recent_props`, "most often run first").
+
+- **Survivors**: none.
+
+- **Human help**: none.

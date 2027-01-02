@@ -1243,6 +1243,67 @@ impl From<KeymapPreset> for Keymap {
     }
 }
 
+/// How long the first keys of a sequence wait before the keys that can
+/// follow are listed, in milliseconds: from 0 to 900.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct WhichKeyDelay(u32);
+
+impl WhichKeyDelay {
+    /// At once.
+    const MIN: u32 = 0;
+    /// Less than the second after which GPUI gives up a sequence whose keys
+    /// so far are bound themselves: later, the list would never show for it.
+    const MAX: u32 = 900;
+
+    /// The delay in milliseconds.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for WhichKeyDelay {
+    fn default() -> Self {
+        Self(300)
+    }
+}
+
+impl TryFrom<u32> for WhichKeyDelay {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (Self::MIN..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds {
+                min: Self::MIN,
+                max: Self::MAX,
+            })
+        }
+    }
+}
+
+impl From<WhichKeyDelay> for u32 {
+    fn from(value: WhichKeyDelay) -> Self {
+        value.0
+    }
+}
+
+impl JsonSchema for WhichKeyDelay {
+    fn schema_name() -> Cow<'static, str> {
+        "WhichKeyDelay".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
+    }
+}
+
 /// # Keyboard
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "keyboard", order = 120)]
@@ -1263,6 +1324,12 @@ pub struct Keyboard {
     /// from 0, which shows them at once, to 5000.
     #[setting(max_scope = "profile", keywords = ["badges", "shortcuts", "hints", "modifier"])]
     pub key_badges_delay_ms: BadgeDelay,
+    /// # Delay of the key list
+    /// How long Kyubi waits after the first keys of a sequence, in
+    /// milliseconds, before it lists the keys that can follow. At 0 the list
+    /// shows at once.
+    #[setting(max_scope = "profile", keywords = ["which-key", "pending", "chord", "sequence", "delay"])]
+    pub which_key_delay: WhichKeyDelay,
 }
 
 impl Default for Keyboard {
@@ -1271,6 +1338,7 @@ impl Default for Keyboard {
             hint_alphabet: "asdfghjklqwertyuiop".to_owned(),
             key_badges: true,
             key_badges_delay_ms: BadgeDelay::default(),
+            which_key_delay: WhichKeyDelay::default(),
         }
     }
 }
