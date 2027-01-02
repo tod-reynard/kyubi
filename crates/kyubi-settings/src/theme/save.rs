@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{
-    Colour, Given, Overlay, PICTURE, Platform, ReadTheme, Recipe, SchemeKind, THEMES_DIR, Theme,
-    Token, picture, platform, read_theme, theme_file, valid_theme_id,
+    Colour, FROM, Given, IDENTITY, Overlay, PICTURE, Platform, ReadTheme, Recipe, SchemeKind,
+    THEMES_DIR, Taken, Theme, Token, picture, platform, read_theme, theme_file, valid_theme_id,
 };
 use crate::edit::{EditError, EditOp, plan_at};
 use crate::here::theme_stays;
@@ -25,8 +25,13 @@ const ASIDE_DIR: &str = ".aside";
 pub enum Change {
     /// A colour of a scheme.
     Colour(SchemeKind, Token, Option<Colour>),
+    /// The identity colours of a scheme, which can only be left out here.
+    NoIdentity(SchemeKind),
     /// A setting that the theme gives (D886), by its key.
     Setting(&'static str, Option<Value>),
+    /// The id of the theme that a part is taken from, empty for nobody
+    /// (D1210).
+    From(Taken, Option<String>),
 }
 
 /// A theme that has no file yet.
@@ -73,6 +78,8 @@ pub enum SaveError {
 fn path(change: &Change) -> Result<[&'static str; 2], SaveError> {
     match change {
         Change::Colour(kind, token, _) => Ok([kind.name(), token.name()]),
+        Change::NoIdentity(kind) => Ok([kind.name(), IDENTITY]),
+        Change::From(taken, _) => Ok([FROM, taken.name()]),
         Change::Setting(key, _) => Given::ALL
             .iter()
             .find(|given| given.key == *key)
@@ -86,7 +93,10 @@ impl Change {
     fn is_in(&self, own: &Overlay) -> bool {
         match self {
             Self::Colour(kind, token, _) => own.schemes.get(kind).is_some_and(|s| s.sets(*token)),
+            Self::NoIdentity(kind) => own.schemes.get(kind).is_some_and(|s| s.identity.is_some()),
             Self::Setting(key, _) => own.settings.contains_key(key),
+            // What a theme takes from others is the same on every system.
+            Self::From(..) => false,
         }
     }
 
@@ -108,6 +118,13 @@ impl Change {
                     None => scheme.take_out(*token),
                 }
             }
+            Self::NoIdentity(kind) => schemes.entry(*kind).or_default().identity = None,
+            Self::From(taken, Some(id)) => {
+                theme.from.insert(*taken, id.clone());
+            }
+            Self::From(taken, None) => {
+                theme.from.remove(taken);
+            }
             Self::Setting(key, Some(value)) => {
                 settings.insert(key, value.clone());
             }
@@ -121,7 +138,9 @@ impl Change {
     fn value(&self) -> Option<Value> {
         match self {
             Self::Colour(_, _, colour) => colour.map(|colour| Value::String(colour.to_string())),
+            Self::NoIdentity(_) => None,
             Self::Setting(_, value) => value.clone(),
+            Self::From(_, id) => id.clone().map(Value::String),
         }
     }
 }
@@ -130,7 +149,7 @@ impl Change {
 fn former_names(change: &Change) -> impl Iterator<Item = &'static str> {
     let given = match change {
         Change::Setting(key, _) => Given::ALL.iter().find(|given| given.key == *key),
-        Change::Colour(..) => None,
+        Change::Colour(..) | Change::NoIdentity(_) | Change::From(..) => None,
     };
     given.into_iter().flat_map(Given::former_names)
 }

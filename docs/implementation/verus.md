@@ -314,6 +314,8 @@ From
   written to the session file.
 - **`TV-`** is the prefix of the theme lookup (component 156, module
   `theme_lookup`).
+- **`TX-`** is the prefix of the parts a theme takes from others
+  (component 199, module `theme_parts`).
 - **The move of the data folder** (component 149) is the module
   `data_move`, and its properties are `DM-`. A wrong answer deletes
   every account's encryption keys, so it is on the list of
@@ -350,6 +352,8 @@ From
   (component 227, the module `tor_circuit`).
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
+- **`HY-`** is the prefix of recently run commands (component 100, the
+  module `recent`).
 - **`KW-`** is the prefix of the operating system in a key binding's
   `when`, in `keys` (component 120).
 - **`SD-`** is the prefix of sealed settings (component 129).

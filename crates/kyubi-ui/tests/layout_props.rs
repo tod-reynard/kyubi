@@ -45,6 +45,8 @@ mod profiles;
 mod quiet_props;
 #[path = "core/received.rs"]
 mod received;
+#[path = "core/recent_props.rs"]
+mod recent_props;
 #[path = "layout/refusals.rs"]
 mod refusals;
 #[path = "layout/restored.rs"]

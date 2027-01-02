@@ -8244,6 +8244,50 @@ to thirteen of a hundred runs.
   [upstream.toml](upstream.toml) watches for a release. The change has
   not been offered upstream yet, which is the owner's to send.
 
+### D334. The palette lists what was run lately first (proposed)
+
+The design wanted the command palette to list recently run actions
+first, and that was never built (finding KT-4 of the
+[audit of the core's specifications](audits/2026-12-16-core-specs/KT.md)).
+With nothing typed the palette lists the table's order (D165), about 200
+entries, and the command somebody repeats stands where it always stood.
+
+- **The history** holds the commands run from the palette, the newest
+  first and each once. A command run by its key, from a menu or by a
+  click is not in it: what one has a key for one runs by the key, and
+  the palette's first lines are for what one looks up. A command is an
+  action with its arguments. One whose argument is a place among the
+  accounts, tabs or rooms of the moment is left out: once the places
+  change it would name another account, and stand first.
+- **Ten of them.** Twelve entries are in view (D165), so the recent ones
+  leave the beginning of the table in sight.
+- **Each profile's workspace has its own.** What was done in one profile
+  does not show in another (D134).
+- **In memory only.** A list of what somebody did is a trace. It is not
+  written to disk and not to the log, and it ends with the program.
+- **The order.** With nothing typed, the recent commands that the
+  palette offers now stand first, the latest ahead, and the others
+  follow in the table's order. With something typed, D550 decides as
+  before, and a recent command stands first only among those that fit
+  equally well: where D165 and D550 speak of the table's order, this one
+  takes its place. The order is made once, when the palette opens, so
+  nothing moves while somebody types.
+- **The core decides** (D15), in `kyubi_core::recent`
+  ([verification.md §100](verification.md#100-recently-run-commands)).
+  `command_order` is not changed: it breaks its ties by the index, and
+  the shell hands it the entries in the new order.
+
+Reason: the palette is where one goes for a command without a key. To
+run the same one again then takes opening the palette and `enter`.
+
+Not chosen: a history on disk, which would serve the first minutes after
+a start and leave a record of what was done; recent commands before
+those that fit better, which would put a command nobody typed before the
+one that was typed; and the commands run by a key, which would fill the
+ten lines with what needs no palette.
+
+Specified and proved on 2026-12-23, built on 2027-01-02.
+
 ### D350. A room, an account or a profile can be read-only (proposed)
 
 Built on 2026-12-22 as one of the ideas of that day's list; the owner
@@ -18954,7 +18998,7 @@ Reason: a font by name is one the user installed, so it needs no new
 trust, and it covers most of what is asked of a theme or a reader with
 dyslexia.
 
-### D889. The theme editor draws a draft, and saving writes the user's own theme (accepted; the choices listed as proposed are proposed)
+### D889. The theme editor draws a draft, and saving writes the user's own theme (accepted; the choices listed as proposed are proposed; its points on which theme saving writes and on where a part comes from superseded by D1210)
 
 - **A change is a draft.** It is drawn at once in the whole window, over
   the user's own values too, and is in no file until it is saved. It
@@ -21864,6 +21908,57 @@ Reason: the user decided it on 2026-12-26. A theme might want another
 code font, and most code fonts tell those letters apart. A theme's own
 font files are asked about before their first use (D1006).
 
+### D1210. A theme says itself which theme a part comes from, and the editor saves everything in the theme you chose (accepted; the choices listed as proposed are proposed)
+
+The owner reported on 2027-01-01 that what the theme editor's "Take the
+shape from" says is not saved into the theme. It was only ever the
+setting `appearance.from.<part>`, so a theme made by picking parts of
+others lost them as soon as it was given away, or chosen in another
+profile. This supersedes two points of D889: that saving writes into the
+theme that a part comes from, and that the choice of that theme is saved
+at once as a setting.
+
+- **A theme file may have a `[from]` table** with `light_colours`,
+  `dark_colours`, `shape`, `fonts`, `icons` and `window`, each the ID of
+  another theme, as the settings `appearance.from.*` have them. An empty
+  text says that the part is taken from nobody. The table is the theme's
+  on every system: `[platform.*]` (D1221) has none of its own
+  (**proposed**). A theme that wants another one there can extend
+  another.
+- **The theme's own values win over what it takes.** For a part the
+  order is: the theme, what it extends down to the one that says
+  `[from]` for that part, the theme taken from with all that gives that
+  one the part, then the rest of what the theme extends. The first theme
+  of a chain that says anything for the part counts, so a theme can undo
+  what the one it extends takes.
+- **A theme taken from brings its own `[from]` along.** Following them
+  ends, as with `extends` (D881), at a theme that is not there, at a
+  circle, which is a theme that the part was already asked of, and after
+  eight. What was found up to there is used, and the user is told which
+  of the three it was. A theme that comes up twice, as what two others
+  extend, counts where it comes first.
+- **The user's setting still wins.** `appearance.from.<part>` names a
+  theme whose part comes before the chosen theme's, as before.
+- **Kyubi's own theme has every value** (D885), if only as the setting's
+  default, so nothing after it counts. A part taken from it has nothing
+  of the chosen theme's (B1574).
+- **In the editor the choice is a draft** like any other value. Saving
+  writes every change into the chosen theme, and the part's theme into
+  its `[from]`, also where that was the user's setting until then, which
+  goes. "Save as a new theme" does the same with the new one.
+- **Taking a part replaces it** (**proposed**). Saving drops those of
+  the theme's own values for the part that the other theme sets too,
+  since they would hide what was just taken. Values changed after that
+  are the theme's own again.
+- **Icons and fonts that the theme brings as files stay its own**
+  (**proposed**) and come before those of the theme taken from. Nothing
+  deletes a file.
+
+Reason: a theme is what is given to others and carried along, so what it
+looks like belongs in it. Writing into several themes at once also
+changed themes that the user had not chosen, as soon as a part of them
+was borrowed.
+
 ### D1010. One way to tick several things, in every list (accepted; the margin of a message superseded by D1430; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-26 to act on several messages at once, and
@@ -24227,6 +24322,43 @@ and archives of public events may keep it.
   up everybody's.
 - **What it can't do**: stop a program that talks to GitHub by itself,
   or a push from a clone that has no hooks and a name of another shape.
+
+### D1404. A room's tooltip in the navigator has more of its latest message (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-02 that the tooltip of a room in the
+navigator show the latest message whole, or at least more of it than the
+list does. Rows had no tooltip before.
+
+- **The tooltip** of a row has the sender, with their picture, and under
+  it up to twelve lines of the message with its own line breaks
+  (**proposed**), where the row has one line of it
+  ([D175, D452](#decision-records)). It is plain text, as a link's
+  tooltip is ([D713](#decision-records)), and a message with a spoiler
+  says only that it has one, as the row does.
+- **`interface.navigator.tooltips`** says which rows have it: `always`,
+  `as-rows` (the default) or `never`, for the application, a profile or
+  an account. `interface.navigator.rows` is `compact` by default, and
+  who leaves it so has no message on the screen until a room is opened.
+  A tooltip that appears wherever the pointer stops would change that,
+  so by default it is only where the row shows the message anyway.
+- **Nothing is asked of a server.** The message is the one the row has,
+  from the account's store. The sender's picture is drawn only where it
+  is on this computer, and as letters otherwise: a request would tell
+  the homeserver which room the pointer rests on.
+- **By key**, `navigator::ShowLatest` (`g m` in the navigator, the
+  palette) shows the whole message of the selected room in a card under
+  the list, of the kind of D267. It follows the selection while it is
+  open. It is there under every value of the setting (**proposed**),
+  since somebody asked for it, and is not kept over a restart.
+- **A space** has the tooltip where its row shows an unread message of
+  its own ([D454](#decision-records)), and with `always` also for one
+  that was read.
+- **The core decides** which rows have it
+  (`kyubi_core::room_order::tip_shows`, RO-10,
+  [verification.md §70](verification.md#70-room-order)).
+
+Reason: the owner's request. Often the rest of one message is all that
+somebody wants of a room, and opening it may mark it as read.
 
 ### D1430. Both sides of a message are as wide, with its box in one and its encryption in the other (accepted)
 
