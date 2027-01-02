@@ -96,6 +96,7 @@ pub mod actions {
     use serde::Deserialize;
 
     use crate::actions::Side;
+    use crate::notify::actions::RowArg;
 
     /// What a menu is of. Each is named as the actions that select it name
     /// it, and by nothing of Matrix.
@@ -179,6 +180,9 @@ pub mod actions {
             /// Who asks to join the room, by their interned key.
             #[serde(default)]
             user: Option<u64>,
+            /// A line that is of no one room, other than that of the bans.
+            #[serde(default)]
+            row: Option<RowArg>,
         },
         /// A row of the background tasks: a task's, or one of its steps'.
         Task {
@@ -508,12 +512,17 @@ pub(super) struct ContextMenu {
 }
 
 /// The row a menu of the inbox is of where it names no room and no message:
-/// the folded line of bans.
-fn inbox_row(room: Option<u64>, message: Option<u64>, user: Option<u64>) -> Select {
+/// the one that is named, or else the folded line of bans.
+fn inbox_row(
+    room: Option<u64>,
+    message: Option<u64>,
+    user: Option<u64>,
+    row: Option<RowArg>,
+) -> Select {
     Select {
         room,
         message,
-        row: (room.is_none() && message.is_none()).then_some(RowArg::Bans),
+        row: (room.is_none() && message.is_none()).then(|| row.unwrap_or(RowArg::Bans)),
         user,
     }
 }
@@ -749,21 +758,26 @@ impl Workspace {
                 room: self.interned_context(at.0, at.1),
                 message: None,
                 user: None,
+                row: None,
             },
             Line::Request { at, user, .. } => Subject::Inbox {
                 room: self.interned_context(at.0, at.1),
                 message: None,
                 user: Some(user.0),
+                row: None,
             },
             Line::Note { event, .. } => Subject::Inbox {
                 room: None,
                 message: Some(event),
                 user: None,
+                row: None,
             },
-            Line::Bans { .. } => Subject::Inbox {
+            Line::Bans { .. } | Line::Unchecked { .. } => Subject::Inbox {
                 room: None,
                 message: None,
                 user: None,
+                row: matches!(self.inbox_line(), Some(Line::Unchecked { .. }))
+                    .then_some(RowArg::Unchecked),
             },
         })
     }
@@ -841,10 +855,11 @@ impl Workspace {
                 room,
                 message,
                 user,
+                row,
             } => {
                 self.focus_view(ViewKind::Notifications, window, cx);
                 if self.status.is_none() {
-                    self.select_inbox_row(&inbox_row(*room, *message, *user), cx);
+                    self.select_inbox_row(&inbox_row(*room, *message, *user, *row), cx);
                 }
             }
             Subject::Task { task, step } => {
@@ -1099,12 +1114,14 @@ impl Workspace {
                 room,
                 message,
                 user,
+                row,
             } => {
-                self.inbox_items(&mut items, &inbox_row(*room, *message, *user));
+                self.inbox_items(&mut items, &inbox_row(*room, *message, *user, *row));
                 match (room, message, user) {
                     (_, Some(_), _) => "Message",
                     (Some(_), None, Some(_)) => "Request to join",
                     (Some(_), None, None) => "Room",
+                    (None, None, _) if row.is_some() => "Rooms not checked",
                     (None, None, _) => "Bans",
                 }
             }
@@ -1675,7 +1692,8 @@ impl Workspace {
     /// The entries of a row of the inbox.
     fn inbox_items(&self, items: &mut Items, row: &Select) {
         use crate::notify::actions::{
-            MarkRead, SplitArg, SplitSelected, ToggleBans, WriteSelected,
+            CheckRooms, MarkRead, MarkReadAlone, OpenAs, SplitArg, SplitSelected, ToggleBans,
+            WriteSelected,
         };
         let Some(line) = self
             .inbox_place(row)
@@ -1683,6 +1701,10 @@ impl Workspace {
         else {
             return;
         };
+        if matches!(line, Line::Unchecked { .. }) {
+            items.on_chosen("check", "Look through these rooms", CheckRooms);
+            return;
+        }
         let Some((account, room)) = line.place() else {
             let open = matches!(line, Line::Bans { open: true, .. });
             let label = if open {
@@ -1704,6 +1726,14 @@ impl Workspace {
         let split = |direction| SplitSelected { direction };
         items.on_chosen("open_right", "Open to the right", split(SplitArg::Right));
         items.on_chosen("open_below", "Open below", split(SplitArg::Down));
+        let others = self.others_of(line);
+        for (other, _) in &others {
+            if let Some(model) = self.accounts.get(*other) {
+                let number = u64::try_from(other + 1).ok();
+                let label = format!("Open as {}", model.label);
+                items.on_chosen("open_as", label, OpenAs { account: number });
+            }
+        }
         if self.inbox_marks(line) {
             items.line();
             let label = match line {
@@ -1711,6 +1741,10 @@ impl Workspace {
                 _ => "Mark the room read",
             };
             items.on_chosen("mark_read", label, MarkRead::default());
+            if self.reads_alone(line) {
+                let label = "Mark read for this account only";
+                items.on_chosen("mark_read_alone", label, MarkReadAlone::default());
+            }
         }
         items.line();
         if line.is_invitation() {
@@ -2372,11 +2406,13 @@ impl Workspace {
                 room,
                 message,
                 user,
+                row,
             } => {
                 let end = match (room, message, user) {
                     (_, Some(message), _) => format!(".message.{message}"),
                     (Some(room), None, Some(user)) => format!(".room.{room}.asks.{user}"),
                     (Some(room), None, None) => format!(".room.{room}"),
+                    (None, None, _) if row.is_some() => ".unchecked".to_owned(),
                     (None, None, _) => ".bans".to_owned(),
                 };
                 ("kyubi.panel.notifications.", end)

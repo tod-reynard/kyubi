@@ -453,7 +453,7 @@ pub(super) fn group_of(
         }
         at += 1;
     }
-    let further = !room.invited && !room.silenced && room.further && room.notifying > 0;
+    let further = !room.invited && !room.silenced && room.further && room.missing > 0;
     let opens = if called.is_some() {
         called
     } else if list.is_empty() {
@@ -469,7 +469,7 @@ pub(super) fn group_of(
     Group {
         room: r,
         unread: further || unread,
-        mention: further && room.mentions > 0 || mention,
+        mention: further && room.missing_mentions > 0 || mention,
         mentions,
         notes: list,
         more,
@@ -504,7 +504,7 @@ pub(super) fn is_grouped(
     let heard = !room.muted;
     match filter {
         Filter::All => heard && (some || group.further),
-        Filter::Mentions => heard && (some || group.further && room.mentions > 0),
+        Filter::Mentions => heard && (some || group.further && room.missing_mentions > 0),
         Filter::Direct => heard && room.direct && (some || group.further),
         Filter::Threads => heard && some,
         Filter::Invites => room.invited,

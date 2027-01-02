@@ -2235,10 +2235,10 @@ messages that would have notified, and each opens where it stands.
 bottom dock, and the button in the [status bar](#the-status-bar) shows
 it there and puts it away again.
 
-- **The tabs** are Notifications, Invites and Requests (D437, D1080),
-  each with the number that waits on it where any does. Each comes back
-  as it was left, with its filter and its selected row.
-- **The head** of Notifications also holds the filters (All, Mentions,
+- **The tabs** are Messages, Invites, Requests and Removals (D437,
+  D1080, D1247), each with the number that waits on it where any does.
+  Each comes back as it was left, with its filter and its selected row.
+- **The head** of Messages also holds the filters (All, Mentions,
   Direct, Threads), "Show read" and "Mark all read", on a line of their
   own where the panel is narrow. Marking twenty rooms or more, or one
   that takes more than five seconds, is a [background task](#tasks)
@@ -2247,9 +2247,8 @@ it there and puts it away again.
 - **A group** is one (account, room). Its line shows the account's
   marker, the room's avatar and name, `@` with the number of unread
   mentions, the number of unread messages, and a button that marks it
-  read. Where none of its messages is held, as after a restart, the line
-  also shows the room's latest message, with its sender as the navigator
-  names them (D452).
+  read. Where none of its messages is held, as after a restart, only the
+  row about those that are not loaded stands under it (D1244).
 - **A message** under it is one line: the sender's name, "In a thread"
   where it is in one, its text and its time. One that mentions the user
   has the mention's colour at its edge. A message with a spoiler shows
@@ -2259,13 +2258,17 @@ it there and puts it away again.
 - **"Show 12 more"** stands under the fifth message of a room that has
   more, and shows them all. Used again, it shows five. `e` does the same
   for the selected row's room.
-- **"There may be older unread messages"** stands last under a room that
-  was not looked through back to where the user stopped reading (D434),
-  where its account counts messages there that notify (D1145), and looks
-  further back when used; `o` does so for the selected row's room. It
-  goes once the room was read past that point. It also stands under a
-  room whose mute has just ended, if messages may have waited there
-  since before kyubi started.
+- **"3 unread messages not loaded. Look for them"** stands last under a
+  room that was not looked through back to where the user stopped
+  reading (D434), where its account counts more messages that notify
+  than it has heard (D1145, D1244), and looks further back when used;
+  `o` does so for the selected row's room. It goes once the room was
+  read past that point. It also stands under a room whose mute has just
+  ended, if messages waited there since before kyubi started.
+- **"12 rooms were not checked further back"** is the last line of the
+  tab, for the rooms of which nothing is known to be missing (D1244).
+  "Check them", or `O`, looks through them one after another as a
+  [background task](#tasks), which can be paused and cancelled.
 - **An invitation** is a line on the Invites tab, the latest first. It
   opens its page (D280), and has buttons to accept and to decline; `a`
   and `d` do so for the selected one, and `shift-d` declines it with a
@@ -2276,7 +2279,10 @@ it there and puts it away again.
   account. Where several accounts are live, the row says in bold which
   one is invited. If the list has moved under the selection since it was
   drawn, the answer is refused. Invitations of a muted account, and to a
-  muted room, are listed and not counted.
+  muted room, are listed and not counted. One from somebody the account
+  has a direct chat with brings a desktop notification, which opens this
+  tab; `notifications.messages.invites` chooses everybody or nobody
+  (D1248).
 - **A request to join** is a row on the Requests tab (D742, D1080), for
   each person who asks to join a room that an account of the profile may
   let them into, turn them down from or ban them from. It shows their
@@ -2292,6 +2298,11 @@ it there and puts it away again.
   `u` shows their profile, and `p`, `v` and `s` show the room. A room
   that several accounts are in stands once, under the account that may
   do the most there. Those of a muted room are listed and counted.
+  `notifications.messages.requests` turns their desktop notifications
+  off (D1248).
+- **The Removals tab** (D1247) has what others did to the user: the next
+  three. Its head has "Show read" and "Mark all read", which asks
+  nothing first, since nothing is sent.
 - **Being removed from a room, or banned from it** (D438) is a line
   under the room's heading, drawn as a mention and counted as one: who
   did it, the reason in quotes or that none was given, and when. It
@@ -2300,31 +2311,30 @@ it there and puts it away again.
   room it is listed and raises no desktop notification.
 - **Bans from rooms one was never in** (D439) ask for nothing: they are
   in no number, raise no notification and are no mention. One folded
-  line at the end of "All" says "Banned from 12 other rooms". A click,
+  line at the end of the tab says "Banned from 12 other rooms". A click,
   `enter`, `b` or the palette opens it in place, and it lists each room,
   who, the reason and when, the latest first. A room without a known
   name is drawn by its ID. The button on the line, or `shift-r`, marks
   them read, and the line is gone until another such ban comes; "Show
-  read" lists them all. "Mark all read" covers them, and asks nothing
-  first where nothing else is unread. An entry opens the room's panel,
-  which asks the homeserver for nothing and has the bar below, with
-  "Join" once the ban was lifted.
+  read" lists them all. "Mark all read" covers them. An entry opens the
+  room's panel, which asks the homeserver for nothing and has the bar
+  below, with "Join" once the ban was lifted.
 - **A message of the user's own that somebody else deleted** (D1081) is
   a line under its room's heading, in the numbers as an unread message
   is and no mention: "Kenji deleted your message", or "Kenji deleted 12
   of your messages" for what one person deleted one after another for
   one reason, then the reason in quotes or that none was given. It is
-  under "All" and "Direct", in a muted room too, and raises no desktop
-  notification. Opening it goes to where the newest of the messages
-  stood, or where the room draws no line for it to the message after
-  that place (before it where none is after), and marks the line read; a
-  look at it (`p`) does not. "Mark read" on its room in the inbox and
-  "Mark all read" cover it, send nothing for it, and ask nothing first
-  where nothing else is unread; marking the room read from its timeline
-  leaves it. "Next unread" passes it by. It shows no deletion in a room
-  where `messages.timeline.show_deleted_messages` is `none`, none of a
-  message this computer had no copy of, and one from while kyubi was
-  closed only as far back as kyubi looks through the room after a start.
+  listed in a muted room too, and raises no desktop notification.
+  Opening it goes to where the newest of the messages stood, or where
+  the room draws no line for it to the message after that place (before
+  it where none is after), and marks the line read; a look at it (`p`)
+  does not. "Mark read" on its room in the inbox and "Mark all read" on
+  this tab cover it and send nothing for it; marking the room read from
+  its timeline leaves it. "Next unread" passes it by. It shows no
+  deletion in a room where `messages.timeline.show_deleted_messages` is
+  `none`, none of a message this computer had no copy of, and one from
+  while kyubi was closed only as far back as kyubi looks through the
+  room after a start.
 - **Order.** Rooms with an unread mention, then the other rooms with
   unread messages, then those listed only for read messages; the latest
   first in each, by the newest message listed, and in a room the newest
@@ -3096,10 +3106,11 @@ rooms are a tree.
   number counts the messages that notify at the room's level (D1145):
   all of them at "All messages", mentions and keywords otherwise, and
   replies in threads with them (D1240). It has the mentions' colour
-  while one of them is a mention. Otherwise it has the colour of the dot
-  that would stand there, or always the mentions' with
-  `appearance.colours.unread_counts` at `mention` (D1146). A room with
-  nothing but other unread messages has a dot, in the room's colour
+  while one of them is a mention, and in a direct chat always, unless
+  `appearance.colours.direct_counts` is `same` (D1245). Otherwise it has
+  the colour of the dot that would stand there, or always the mentions'
+  with `appearance.colours.unread_counts` at `mention` (D1146). A room
+  with nothing but other unread messages has a dot, in the room's colour
   (`room_list_unread`), unless its level is "Mentions and keywords, no
   unread dot". A room at "Mute" has neither.
 - **The icon for how much a room notifies** (D507, built 2026-12-26)
@@ -3121,8 +3132,9 @@ rooms are a tree.
   room that is muted for a while is left out (D1240).
 - **An account on the rail** has the number of what notifies in all its
   rooms at the top right of its picture, or there a dot where only other
-  messages are unread (D1241). Its tooltip says the same. The dot of an
-  open tab is at the other corner.
+  messages are unread (D1241). Its tooltip says the same. With
+  `interface.navigator.open_account_dot` an account with an open tab has
+  a small square on the left of its picture (D1246).
 - **Folds** are the user's, per account, and last until kyubi quits.
 - **Who wrote a room's latest message** stands before it, in a direct
   room too. The name takes at most two fifths of the line, and a list
@@ -3861,19 +3873,22 @@ The inbox ([The inbox](#the-inbox), D430), beside the keys of
 | `i` | the same, and go to the room's composer, as a click does (`notifications::WriteSelected`, D205) |
 | `p` | show the row's room as a preview and stay here (`notifications::PreviewSelected`) |
 | `v` / `s` | open it in a split to the right or below (`notifications::SplitSelected {direction}`) |
+| `w` | open the row's message in another account that has it, by default the first (`notifications::OpenAs {account}`, D1249) |
 | `shift-r` | mark the row's room read, through its own account (`notifications::MarkRead`, D431) |
+| `m` | mark the row's room read for its account only, where others have its messages too (`notifications::MarkReadAlone {room}`, D1249) |
 | `shift-a` | mark every unread room the filter shows as read, after a question (`notifications::MarkAllRead`, D431) |
 | `e` | list all messages of the row's room, or the newest five again (`notifications::ShowMore`) |
 | `b` | show or hide the bans from rooms one was never in (`notifications::ToggleBans`, D439) |
-| `o` | look further back for older unread messages of the row's room (`notifications::LookFurther`, D434) |
+| `o` | look for the unread messages of the row's room that are not loaded (`notifications::LookFurther`, D434, D1244) |
+| `O` | look through every room that was not checked further back, as a background task (`notifications::CheckRooms`, D1244) |
 | `]` / `[` | the next or previous tab, and round (`notifications::NextTab`, `PrevTab`; `notifications::SetTab {tab}`, which also opens the inbox; D437) |
-| `}` / `{` | on the Notifications tab, the next or previous filter, and round (`notifications::NextFilter`, `PrevFilter`; `notifications::SetFilter {filter}`, which also shows that tab) |
+| `}` / `{` | on the Messages tab, the next or previous filter, and round (`notifications::NextFilter`, `PrevFilter`; `notifications::SetFilter {filter}`, which also shows that tab) |
 | `a`, `secondary-enter` / `d`, `secondary-backspace` | on the Invites tab, accept or decline the selected invitation (`room::AcceptInvitation`, `DeclineInvitation`, D280) |
 | `shift-d`, `secondary-shift-backspace` | on the Invites tab, decline the selected invitation with a reason, after a question under the tabs (`room::DeclineWithReason`, D463) |
 | `a`, `secondary-enter` | on the Requests tab, let the selected person in (`notifications::LetIn`, D1080) |
 | `d`, `secondary-backspace` / `shift-b` | on the Requests tab, turn the selected person down or ban them, after a question that takes a reason (`notifications::TurnDown`, `BanAsker`) |
 | `u` / `shift-u` | on the Requests tab, show the selected person's profile, or to the right (`person::Open`, `person::OpenRight`) |
-| `r` | on the Notifications tab, show or hide the messages already read (`notifications::ToggleRead`) |
+| `r` | on the Messages and the Removals tab, show or hide what was already read (`notifications::ToggleRead`) |
 
 #### PrivacyDashboard
 
@@ -6426,11 +6441,16 @@ selected in the navigator.
 - **The levels** stand in the same dialog, each with a line that says
   what it does: "Default", "All messages", "Mentions and keywords",
   "Mentions and keywords, no unread dot" and "Mute". The one the room or
-  space has is ticked and selected. The text above them says where the
-  level in force comes from while the room has none of its own, and the
-  last button opens that setting. `notifications::SetLevel` sets a level
-  at once: `{ "level": "mentions" }`, and with `"space": true` for the
-  space whose tab the navigator shows.
+  space has is ticked and selected. So is a level that another app set
+  for the room, which says so and is not shown as the default (D1444).
+  "Default" always names the level that it stands for. Choosing it in a
+  room where another app set a level leaves that one behind, in kyubi
+  alone, and "As another app set it" then stands under the levels as the
+  way back. The text above them says where the level in force comes from
+  while the room has none of its own, and the last button opens that
+  setting. `notifications::SetLevel` sets a level at once:
+  `{ "level": "mentions" }`, `"default"` or `"other_app"` among them,
+  and with `"space": true` for the space whose tab the navigator shows.
 - **"@room counts as a mention"** is a checkbox under the levels, ticked
   unless the room or what it follows says otherwise. `enter` or a press
   changes it, and the dialog stays open. Without the tick a message to

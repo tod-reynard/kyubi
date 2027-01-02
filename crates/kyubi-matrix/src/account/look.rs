@@ -41,7 +41,7 @@ use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, UserId};
 use matrix_sdk::{EncryptionState, Room};
 use serde_json::Value;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
 use super::Threading;
@@ -103,13 +103,33 @@ pub enum LookEvent {
     },
 }
 
+/// How a look that somebody waited for ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LookEnd {
+    /// Whether older messages of the room may still be unread.
+    pub further: bool,
+    /// Whether it ended since the last request failed.
+    pub failed: bool,
+}
+
+/// Asks to look further back in one room, for the user.
+#[derive(Debug)]
+pub struct LookFurther {
+    /// The room.
+    pub room: RoomKey,
+    /// Who waits for the end of the look, where somebody does. Nothing is
+    /// answered where the account stops before it. Once nobody listens any
+    /// more, the look asks for nothing further.
+    pub done: Option<oneshot::Sender<LookEnd>>,
+}
+
 /// What is asked of the looks.
 pub(super) enum LookAsk {
     /// The account's first sync is through: look through its rooms. With the
     /// newest event that the session's syncs brought of each.
     Start(HashMap<OwnedRoomId, OwnedEventId>),
     /// The user asks for older messages of one room.
-    Further(RoomKey),
+    Further(LookFurther),
 }
 
 /// The account's own receipts in a room, by the events they name.
@@ -435,6 +455,13 @@ struct Walk {
     look: Look,
     /// Why the last request failed, where one did.
     failure: Cause,
+    /// Who waits for its end.
+    waiting: Vec<oneshot::Sender<LookEnd>>,
+    /// Whether it goes on though nobody waits for it: it began by itself, or
+    /// from the room's own row.
+    stays: bool,
+    /// How many requests it had before somebody who waits wanted more.
+    budget: u32,
 }
 
 impl Walk {
@@ -459,7 +486,39 @@ impl Walk {
             },
             chosen,
             failure: Cause::default(),
+            waiting: Vec::new(),
+            stays: false,
+            budget,
         }
+    }
+
+    /// The user asks for more of it; `done` is who waits for that, if anybody
+    /// does.
+    fn wanted(&mut self, done: Option<oneshot::Sender<LookEnd>>) {
+        self.look.budget = LOOK_FURTHER;
+        if let Some(done) = done {
+            self.waiting.push(done);
+        } else {
+            self.stays = true;
+            self.budget = LOOK_FURTHER;
+        }
+    }
+
+    /// What comes next once all who waited for it have given up: one that began
+    /// by itself goes as far as it would have, and another ends. `None` while
+    /// somebody waits, or nobody did.
+    fn given_up(&mut self) -> Option<LookNext> {
+        let waited = !self.waiting.is_empty();
+        self.waiting.retain(|done| !done.is_closed());
+        if !waited || !self.waiting.is_empty() {
+            return None;
+        }
+        self.look.budget = self.budget;
+        Some(match (self.stays, self.begun) {
+            (false, _) => LookNext::Further,
+            (true, false) => LookNext::Ask,
+            (true, true) => look_on(self.look),
+        })
     }
 
     /// Goes over the events that the cache holds, or over those that one more
@@ -747,7 +806,7 @@ impl Looks {
     pub(super) async fn hear(&mut self, ask: LookAsk) {
         match ask {
             LookAsk::Start(newest) => self.start(&newest).await,
-            LookAsk::Further(room) => self.further(room).await,
+            LookAsk::Further(ask) => self.further(ask).await,
         }
         self.tell(LookEvent::Waiting(self.queue.len()));
     }
@@ -758,7 +817,8 @@ impl Looks {
         let answer = to_look(&rooms.facts);
         for at in answer.now {
             if let Some((room, chosen)) = rooms.at(at) {
-                let walk = Walk::new(room, chosen, LOOK_REQUESTS, threaded(&self.watch));
+                let mut walk = Walk::new(room, chosen, LOOK_REQUESTS, threaded(&self.watch));
+                walk.stays = true;
                 self.queue.push_back(walk);
             }
         }
@@ -773,30 +833,34 @@ impl Looks {
     }
 
     /// Goes on with a room's look, or starts one, for the user.
-    async fn further(&mut self, key: RoomKey) {
-        let id = self.watch.keys.room_id(key);
+    async fn further(&mut self, ask: LookFurther) {
+        let LookFurther { room, done } = ask;
+        // It was cancelled before the account could take it up.
+        if done.as_ref().is_some_and(oneshot::Sender::is_closed) {
+            return;
+        }
+        let id = self.watch.keys.room_id(room);
         let Some(room) = id.and_then(|id| self.watch.client.get_room(&id)) else {
             return;
         };
-        if self
-            .queue
-            .iter()
-            .any(|walk| walk.room.room_id() == room.room_id())
-        {
-            return;
-        }
-        let walk = if let Some(mut walk) = self.ended.remove(room.room_id()) {
+        let of_room = |walk: &Walk| walk.room.room_id() == room.room_id();
+        let queued = self.queue.iter().position(of_room);
+        let queued = queued.and_then(|at| self.queue.remove(at));
+        let mut walk = if let Some(walk) = queued {
+            walk
+        } else if let Some(mut walk) = self.ended.remove(room.room_id()) {
             walk.look.requests = 0;
-            walk.look.budget = LOOK_FURTHER;
+            walk.stays = false;
+            walk.budget = LOOK_FURTHER;
             walk
         } else {
-            let rooms = self.rooms(&HashMap::new()).await;
-            let mut places = rooms.rooms.iter();
-            let at = places.position(|(of, _)| of.room_id() == room.room_id());
-            let chosen = at.and_then(|at| rooms.at(at));
-            let chosen = chosen.map_or_else(Chosen::default, |(_, chosen)| chosen);
+            let rooms = self.alone(&room).await;
+            let chosen = rooms
+                .at(0)
+                .map_or_else(Chosen::default, |(_, chosen)| chosen);
             Walk::new(room, chosen, LOOK_FURTHER, threaded(&self.watch))
         };
+        walk.wanted(done);
         // The user waits for this one.
         self.queue.push_front(walk);
     }
@@ -804,61 +868,118 @@ impl Looks {
     /// The account's joined rooms, the latest first, with what the core
     /// reads of each.
     async fn rooms(&self, newest: &HashMap<OwnedRoomId, OwnedEventId>) -> Rooms {
-        let watch = &self.watch;
-        let mut rooms = watch.client.joined_rooms();
-        rooms.retain(|room| !room.is_space());
+        let mut rooms = self.joined();
         rooms.sort_by_cached_key(|room| std::cmp::Reverse(room.latest_event_timestamp()));
-        let rules = watch.client.account().push_rules().await.ok();
-        let rules = rules.map(Rules::new);
+        let rules = self.rules().await;
         let until = Instant::now() + SETTLE;
         let mut read = Rooms::default();
         for room in rooms {
-            let room = &room;
-            let level = watch.levels.of(room).await.map(|room| room.level);
-            let settings =
-                notify::settings_of(&watch.client, watch.acct, watch.lookups.as_ref(), room);
-            let settings = settings.await.ok();
-            let key = watch.keys.room(room.room_id());
-            let threads = thread_rules_apply(true, watch.threads.room(key), watch.threads.get());
-            // Settings that cannot be read say too little of the threads.
-            let how = match (&rules, &settings) {
-                (Some(rules), Some(read)) => rules.counted(
-                    room.room_id(),
-                    room.joined_members_count(),
-                    threads.then_some(read.as_read.threads_notify),
-                ),
-                _ => counts::UNREADABLE,
-            };
-            let held = match &watch.quiet {
-                Some(quiet) => quiet.holds(room.room_id()).await,
-                None => false,
-            };
-            let state = room.encryption_state();
-            // The counts last: a receipt or a message that comes meanwhile
-            // then makes the look go on, not stop.
-            let named = Receipts::load(room, None).await.outside_threads();
             let expected = newest.get(room.room_id());
-            let last = self.newest(room, expected, until).await;
-            let counts = room.unread_notification_counts();
-            read.from.push(last.at);
-            let chosen = Chosen {
-                newest: last.id,
-                named,
-                counted: None,
-            };
-            read.rooms.push((room.clone(), chosen));
-            read.facts.push(LookRoom {
-                muted: held,
-                level,
-                homeserver: how.homeserver,
-                beyond_mentions: how.beyond_mentions,
-                encrypted: counts_as_encrypted(encryption(&state), false),
-                newest: last.walked,
-                counted: counts.notification_count,
-                mentions: counts.highlight_count,
-            });
+            self.read(&mut read, room, rules.as_ref(), expected, until)
+                .await;
         }
         read
+    }
+
+    /// One room, with what the core reads of it, and after it one place for
+    /// all others. Of those the core asks only whether the homeserver counts
+    /// anything in any ([`trusted_count`]), so that looking through many rooms
+    /// one after another does not read all of them for each.
+    async fn alone(&self, room: &Room) -> Rooms {
+        let rules = self.rules().await;
+        let mut read = Rooms::default();
+        self.read(
+            &mut read,
+            room.clone(),
+            rules.as_ref(),
+            None,
+            Instant::now(),
+        )
+        .await;
+        let (mut counted, mut mentions) = (0_u64, 0_u64);
+        for other in self.joined() {
+            let counts = other.unread_notification_counts();
+            counted = counted.max(counts.notification_count);
+            mentions = mentions.max(counts.highlight_count);
+        }
+        read.facts.push(LookRoom {
+            muted: false,
+            level: None,
+            homeserver: None,
+            beyond_mentions: false,
+            encrypted: false,
+            newest: None,
+            counted,
+            mentions,
+        });
+        read
+    }
+
+    /// The rooms the account is in that hold messages.
+    fn joined(&self) -> Vec<Room> {
+        let mut rooms = self.watch.client.joined_rooms();
+        rooms.retain(|room| !room.is_space());
+        rooms
+    }
+
+    /// The account's push rules, where they can be read.
+    async fn rules(&self) -> Option<Rules> {
+        let rules = self.watch.client.account().push_rules().await.ok();
+        rules.map(Rules::new)
+    }
+
+    /// Adds `room` to those read.
+    async fn read(
+        &self,
+        read: &mut Rooms,
+        room: Room,
+        rules: Option<&Rules>,
+        expected: Option<&OwnedEventId>,
+        until: Instant,
+    ) {
+        let watch = &self.watch;
+        let level = watch.levels.of(&room).await.map(|room| room.level);
+        let settings =
+            notify::settings_of(&watch.client, watch.acct, watch.lookups.as_ref(), &room);
+        let settings = settings.await.ok();
+        let key = watch.keys.room(room.room_id());
+        let threads = thread_rules_apply(true, watch.threads.room(key), watch.threads.get());
+        // Settings that cannot be read say too little of the threads.
+        let how = match (rules, &settings) {
+            (Some(rules), Some(read)) => rules.counted(
+                room.room_id(),
+                room.joined_members_count(),
+                threads.then_some(read.as_read.threads_notify),
+            ),
+            _ => counts::UNREADABLE,
+        };
+        let held = match &watch.quiet {
+            Some(quiet) => quiet.holds(room.room_id()).await,
+            None => false,
+        };
+        let state = room.encryption_state();
+        // The counts last: a receipt or a message that comes meanwhile
+        // then makes the look go on, not stop.
+        let named = Receipts::load(&room, None).await.outside_threads();
+        let last = self.newest(&room, expected, until).await;
+        let counts = room.unread_notification_counts();
+        read.from.push(last.at);
+        let chosen = Chosen {
+            newest: last.id,
+            named,
+            counted: None,
+        };
+        read.rooms.push((room, chosen));
+        read.facts.push(LookRoom {
+            muted: held,
+            level,
+            homeserver: how.homeserver,
+            beyond_mentions: how.beyond_mentions,
+            encrypted: counts_as_encrypted(encryption(&state), false),
+            newest: last.walked,
+            counted: counts.notification_count,
+            mentions: counts.highlight_count,
+        });
     }
 
     /// The newest event of a room, once the cache holds the one `expected`.
@@ -896,8 +1017,13 @@ impl Looks {
         let Some(mut walk) = self.queue.pop_front() else {
             return;
         };
-        walk.step(&self.watch, &self.late).await;
-        let next = look_on(walk.look);
+        // A cancel lets the request under way finish, and asks nothing more.
+        let next = if let Some(next) = walk.given_up() {
+            next
+        } else {
+            walk.step(&self.watch, &self.late).await;
+            look_on(walk.look)
+        };
         if next == LookNext::Ask {
             self.queue.push_front(walk);
             return;
@@ -922,6 +1048,11 @@ impl Looks {
             room,
             further: further.then(|| walk.from()),
         });
+        for done in walk.waiting.drain(..) {
+            // A failed request is no matter where nothing was left to ask for.
+            let failed = failed && further;
+            let _gone = done.send(LookEnd { further, failed });
+        }
         if further {
             self.ended.insert(walk.room.room_id().to_owned(), walk);
         }

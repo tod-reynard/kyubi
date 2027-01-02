@@ -1670,22 +1670,27 @@ pub enum PanelModel {
     /// window that would have notified, under their rooms, and the
     /// invitations.
     Inbox {
-        /// The tab shown (D437): `notifications`, `invites` or `requests`
-        /// (protocol 80).
+        /// The tab shown (D437): `messages`, which was `notifications` before
+        /// protocol 92, `invites`, `requests` (protocol 80) or `removals`
+        /// (protocol 92).
         tab: String,
         /// Which messages the first tab lists: `all`, `mentions`, `direct`
         /// or `threads`.
         filter: String,
         /// Whether the messages already read are listed.
         show_read: bool,
-        /// How many messages, invitations and requests to join wait,
-        /// whatever the tab and the filter.
+        /// How many messages, invitations, requests to join and removals
+        /// wait, whatever the tab and the filter.
         waiting: usize,
         /// How many of them are invitations.
         invites: usize,
         /// How many of them are requests to join a room (protocol 80).
         #[serde(default)]
         requests: usize,
+        /// How many of them are removals from a room, bans and messages that
+        /// somebody else deleted (protocol 92).
+        #[serde(default)]
+        removals: usize,
         /// How many rooms are still to be looked through for older unread
         /// messages (D434).
         to_look: usize,

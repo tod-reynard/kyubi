@@ -325,6 +325,28 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.colours.direct_counts": {
+      "description": "Whether the count of a direct chat always has the colour of a count\nwith a mention, or that of other rooms. It changes nothing about what\nnotifies you.",
+      "type": "string",
+      "enum": [
+        "mention",
+        "same"
+      ],
+      "enumDescriptions": [
+        "The colour of a count with a mention among it, in every place that\ncounts the chat.",
+        "That of other rooms' counts (appearance.colours.unread_counts)."
+      ],
+      "markdownEnumDescriptions": [
+        "The colour of a count with a mention among it, in every place that\ncounts the chat.",
+        "That of other rooms' counts (`appearance.colours.unread_counts`)."
+      ],
+      "title": "Direct chats' unread counts",
+      "markdownDescription": "Whether the count of a direct chat always has the colour of a count\nwith a mention, or that of other rooms. It changes nothing about what\nnotifies you.",
+      "default": "mention",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.colours.mode": {
       "description": "Whether Kyubi is light, dark, or follows the system.",
       "type": "string",
@@ -2033,8 +2055,8 @@ expression: s
     "appearance.identity_colours.account_rail_open_panel": {
       "type": "boolean",
       "title": "Account rail open panel",
-      "description": "The dot on an account that has a room or another view open, in the\naccount rail.",
-      "markdownDescription": "The dot on an account that has a room or another view open, in the\naccount rail.",
+      "description": "The dot on an account that has a room or another view open, in the\naccount rail, where interface.navigator.open_account_dot shows it.",
+      "markdownDescription": "The dot on an account that has a room or another view open, in the\naccount rail, where `interface.navigator.open_account_dot` shows it.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -3273,6 +3295,16 @@ expression: s
       "title": "Always show the open room",
       "description": "The list goes to the room you are in: it shows a space that has it,\nselects it and scrolls to it. You can still look at other spaces, and\nthe list comes back when you go back to the room. The button with\nthe crosshair over the list changes this too.",
       "markdownDescription": "The list goes to the room you are in: it shows a space that has it,\nselects it and scrolls to it. You can still look at other spaces, and\nthe list comes back when you go back to the room. The button with\nthe crosshair over the list changes this too.",
+      "default": false,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "interface.navigator.open_account_dot": {
+      "type": "boolean",
+      "title": "Dot on open accounts",
+      "description": "Mark the accounts in the account rail that have a room or another view\nopen.",
+      "markdownDescription": "Mark the accounts in the account rail that have a room or another view\nopen.",
       "default": false,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -4577,6 +4609,16 @@ expression: s
       "x-kyubi-sync": "never",
       "x-kyubi-session": true
     },
+    "notifications.messages.follow_other_apps": {
+      "type": "boolean",
+      "title": "Follow levels set in other apps",
+      "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+      "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "notifications.messages.from_own_accounts": {
       "type": "boolean",
       "title": "Notify for my own accounts",
@@ -4584,6 +4626,31 @@ expression: s
       "markdownDescription": "Notify for messages that another of your accounts here sent.",
       "default": false,
       "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.messages.invites": {
+      "description": "Whose invitations to a room show a desktop notification: those of\nall people, of known people, with whom the account has a direct\nchat, or of none. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+      "type": "string",
+      "enum": [
+        "all",
+        "known",
+        "none"
+      ],
+      "enumDescriptions": [
+        "Everybody's.",
+        "Those of people you have a direct chat with, in the account they\ninvite.",
+        "Nobody's."
+      ],
+      "markdownEnumDescriptions": [
+        "Everybody's.",
+        "Those of people you have a direct chat with, in the account they\ninvite.",
+        "Nobody's."
+      ],
+      "title": "Which invitations notify",
+      "markdownDescription": "Whose invitations to a room show a desktop notification: those of\n`all` people, of `known` people, with whom the account has a direct\nchat, or of `none`. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+      "default": "known",
+      "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -4611,6 +4678,41 @@ expression: s
       "title": "Which messages notify",
       "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
       "default": "mentions",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.messages.read_together": {
+      "description": "What reading a message in one account does in your other accounts that\nhave it too: nothing, count it as read there on this computer, or also\ntell their homeservers with a private read receipt. That shows each\nhomeserver when you read.",
+      "type": "string",
+      "enum": [
+        "off",
+        "local",
+        "private"
+      ],
+      "enumDescriptions": [
+        "Nothing: each account is read by itself.",
+        "They count as read there too, on this computer. No homeserver is told.",
+        "Also, the other account's homeserver is told by a private read receipt,\nsome seconds later. It learns when you read, and two accounts on one\nhomeserver can be told to belong together by it. An account whose\nprivacy.activity.read_receipts sends no receipts sends none for this either."
+      ],
+      "markdownEnumDescriptions": [
+        "Nothing: each account is read by itself.",
+        "They count as read there too, on this computer. No homeserver is told.",
+        "Also, the other account's homeserver is told by a private read receipt,\nsome seconds later. It learns when you read, and two accounts on one\nhomeserver can be told to belong together by it. An account whose\n`privacy.activity.read_receipts` sends no receipts sends none for this either."
+      ],
+      "title": "Read in all accounts together",
+      "markdownDescription": "What reading a message in one account does in your other accounts that\nhave it too: nothing, count it as read there on this computer, or also\ntell their homeservers with a private read receipt. That shows each\nhomeserver when you read.",
+      "default": "local",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.messages.requests": {
+      "type": "boolean",
+      "title": "Notify of requests to join",
+      "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+      "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+      "default": true,
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -6524,6 +6626,28 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "colours.direct_counts": {
+          "description": "Whether the count of a direct chat always has the colour of a count\nwith a mention, or that of other rooms. It changes nothing about what\nnotifies you.",
+          "type": "string",
+          "enum": [
+            "mention",
+            "same"
+          ],
+          "enumDescriptions": [
+            "The colour of a count with a mention among it, in every place that\ncounts the chat.",
+            "That of other rooms' counts (appearance.colours.unread_counts)."
+          ],
+          "markdownEnumDescriptions": [
+            "The colour of a count with a mention among it, in every place that\ncounts the chat.",
+            "That of other rooms' counts (`appearance.colours.unread_counts`)."
+          ],
+          "title": "Direct chats' unread counts",
+          "markdownDescription": "Whether the count of a direct chat always has the colour of a count\nwith a mention, or that of other rooms. It changes nothing about what\nnotifies you.",
+          "default": "mention",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "colours.mode": {
           "description": "Whether Kyubi is light, dark, or follows the system.",
           "type": "string",
@@ -8232,8 +8356,8 @@ expression: s
         "identity_colours.account_rail_open_panel": {
           "type": "boolean",
           "title": "Account rail open panel",
-          "description": "The dot on an account that has a room or another view open, in the\naccount rail.",
-          "markdownDescription": "The dot on an account that has a room or another view open, in the\naccount rail.",
+          "description": "The dot on an account that has a room or another view open, in the\naccount rail, where interface.navigator.open_account_dot shows it.",
+          "markdownDescription": "The dot on an account that has a room or another view open, in the\naccount rail, where `interface.navigator.open_account_dot` shows it.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -9288,6 +9412,28 @@ expression: s
               "title": "Contrast",
               "markdownDescription": "Whether the light and dark themes are the high-contrast ones: text at\n7:1 or more against what it is on, stronger borders, nothing drawn\nfaint, no colours a sender chose, and hidden spoilers with a label.",
               "default": "system",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "direct_counts": {
+              "description": "Whether the count of a direct chat always has the colour of a count\nwith a mention, or that of other rooms. It changes nothing about what\nnotifies you.",
+              "type": "string",
+              "enum": [
+                "mention",
+                "same"
+              ],
+              "enumDescriptions": [
+                "The colour of a count with a mention among it, in every place that\ncounts the chat.",
+                "That of other rooms' counts (appearance.colours.unread_counts)."
+              ],
+              "markdownEnumDescriptions": [
+                "The colour of a count with a mention among it, in every place that\ncounts the chat.",
+                "That of other rooms' counts (`appearance.colours.unread_counts`)."
+              ],
+              "title": "Direct chats' unread counts",
+              "markdownDescription": "Whether the count of a direct chat always has the colour of a count\nwith a mention, or that of other rooms. It changes nothing about what\nnotifies you.",
+              "default": "mention",
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -11030,8 +11176,8 @@ expression: s
             "account_rail_open_panel": {
               "type": "boolean",
               "title": "Account rail open panel",
-              "description": "The dot on an account that has a room or another view open, in the\naccount rail.",
-              "markdownDescription": "The dot on an account that has a room or another view open, in the\naccount rail.",
+              "description": "The dot on an account that has a room or another view open, in the\naccount rail, where interface.navigator.open_account_dot shows it.",
+              "markdownDescription": "The dot on an account that has a room or another view open, in the\naccount rail, where `interface.navigator.open_account_dot` shows it.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -12655,6 +12801,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "navigator.open_account_dot": {
+          "type": "boolean",
+          "title": "Dot on open accounts",
+          "description": "Mark the accounts in the account rail that have a room or another view\nopen.",
+          "markdownDescription": "Mark the accounts in the account rail that have a room or another view\nopen.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "navigator.rows": {
           "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
           "type": "string",
@@ -13190,6 +13346,16 @@ expression: s
               "title": "Always show the open room",
               "description": "The list goes to the room you are in: it shows a space that has it,\nselects it and scrolls to it. You can still look at other spaces, and\nthe list comes back when you go back to the room. The button with\nthe crosshair over the list changes this too.",
               "markdownDescription": "The list goes to the room you are in: it shows a space that has it,\nselects it and scrolls to it. You can still look at other spaces, and\nthe list comes back when you go back to the room. The button with\nthe crosshair over the list changes this too.",
+              "default": false,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "open_account_dot": {
+              "type": "boolean",
+              "title": "Dot on open accounts",
+              "description": "Mark the accounts in the account rail that have a room or another view\nopen.",
+              "markdownDescription": "Mark the accounts in the account rail that have a room or another view\nopen.",
               "default": false,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -15238,6 +15404,16 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-session": true
         },
+        "messages.follow_other_apps": {
+          "type": "boolean",
+          "title": "Follow levels set in other apps",
+          "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "messages.from_own_accounts": {
           "type": "boolean",
           "title": "Notify for my own accounts",
@@ -15245,6 +15421,31 @@ expression: s
           "markdownDescription": "Notify for messages that another of your accounts here sent.",
           "default": false,
           "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "messages.invites": {
+          "description": "Whose invitations to a room show a desktop notification: those of\nall people, of known people, with whom the account has a direct\nchat, or of none. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+          "type": "string",
+          "enum": [
+            "all",
+            "known",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Everybody's.",
+            "Those of people you have a direct chat with, in the account they\ninvite.",
+            "Nobody's."
+          ],
+          "markdownEnumDescriptions": [
+            "Everybody's.",
+            "Those of people you have a direct chat with, in the account they\ninvite.",
+            "Nobody's."
+          ],
+          "title": "Which invitations notify",
+          "markdownDescription": "Whose invitations to a room show a desktop notification: those of\n`all` people, of `known` people, with whom the account has a direct\nchat, or of `none`. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+          "default": "known",
+          "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -15272,6 +15473,41 @@ expression: s
           "title": "Which messages notify",
           "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
           "default": "mentions",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "messages.read_together": {
+          "description": "What reading a message in one account does in your other accounts that\nhave it too: nothing, count it as read there on this computer, or also\ntell their homeservers with a private read receipt. That shows each\nhomeserver when you read.",
+          "type": "string",
+          "enum": [
+            "off",
+            "local",
+            "private"
+          ],
+          "enumDescriptions": [
+            "Nothing: each account is read by itself.",
+            "They count as read there too, on this computer. No homeserver is told.",
+            "Also, the other account's homeserver is told by a private read receipt,\nsome seconds later. It learns when you read, and two accounts on one\nhomeserver can be told to belong together by it. An account whose\nprivacy.activity.read_receipts sends no receipts sends none for this either."
+          ],
+          "markdownEnumDescriptions": [
+            "Nothing: each account is read by itself.",
+            "They count as read there too, on this computer. No homeserver is told.",
+            "Also, the other account's homeserver is told by a private read receipt,\nsome seconds later. It learns when you read, and two accounts on one\nhomeserver can be told to belong together by it. An account whose\n`privacy.activity.read_receipts` sends no receipts sends none for this either."
+          ],
+          "title": "Read in all accounts together",
+          "markdownDescription": "What reading a message in one account does in your other accounts that\nhave it too: nothing, count it as read there on this computer, or also\ntell their homeservers with a private read receipt. That shows each\nhomeserver when you read.",
+          "default": "local",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "messages.requests": {
+          "type": "boolean",
+          "title": "Notify of requests to join",
+          "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -15676,6 +15912,16 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
             },
+            "follow_other_apps": {
+              "type": "boolean",
+              "title": "Follow levels set in other apps",
+              "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "from_own_accounts": {
               "type": "boolean",
               "title": "Notify for my own accounts",
@@ -15683,6 +15929,31 @@ expression: s
               "markdownDescription": "Notify for messages that another of your accounts here sent.",
               "default": false,
               "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "invites": {
+              "description": "Whose invitations to a room show a desktop notification: those of\nall people, of known people, with whom the account has a direct\nchat, or of none. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+              "type": "string",
+              "enum": [
+                "all",
+                "known",
+                "none"
+              ],
+              "enumDescriptions": [
+                "Everybody's.",
+                "Those of people you have a direct chat with, in the account they\ninvite.",
+                "Nobody's."
+              ],
+              "markdownEnumDescriptions": [
+                "Everybody's.",
+                "Those of people you have a direct chat with, in the account they\ninvite.",
+                "Nobody's."
+              ],
+              "title": "Which invitations notify",
+              "markdownDescription": "Whose invitations to a room show a desktop notification: those of\n`all` people, of `known` people, with whom the account has a direct\nchat, or of `none`. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+              "default": "known",
+              "x-kyubi-max-scope": "account",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -15710,6 +15981,41 @@ expression: s
               "title": "Which messages notify",
               "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
               "default": "mentions",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "read_together": {
+              "description": "What reading a message in one account does in your other accounts that\nhave it too: nothing, count it as read there on this computer, or also\ntell their homeservers with a private read receipt. That shows each\nhomeserver when you read.",
+              "type": "string",
+              "enum": [
+                "off",
+                "local",
+                "private"
+              ],
+              "enumDescriptions": [
+                "Nothing: each account is read by itself.",
+                "They count as read there too, on this computer. No homeserver is told.",
+                "Also, the other account's homeserver is told by a private read receipt,\nsome seconds later. It learns when you read, and two accounts on one\nhomeserver can be told to belong together by it. An account whose\nprivacy.activity.read_receipts sends no receipts sends none for this either."
+              ],
+              "markdownEnumDescriptions": [
+                "Nothing: each account is read by itself.",
+                "They count as read there too, on this computer. No homeserver is told.",
+                "Also, the other account's homeserver is told by a private read receipt,\nsome seconds later. It learns when you read, and two accounts on one\nhomeserver can be told to belong together by it. An account whose\n`privacy.activity.read_receipts` sends no receipts sends none for this either."
+              ],
+              "title": "Read in all accounts together",
+              "markdownDescription": "What reading a message in one account does in your other accounts that\nhave it too: nothing, count it as read there on this computer, or also\ntell their homeservers with a private read receipt. That shows each\nhomeserver when you read.",
+              "default": "local",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -18895,6 +19201,16 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-session": true
         },
+        "notifications.messages.follow_other_apps": {
+          "type": "boolean",
+          "title": "Follow levels set in other apps",
+          "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "notifications.messages.from_own_accounts": {
           "type": "boolean",
           "title": "Notify for my own accounts",
@@ -18929,6 +19245,16 @@ expression: s
           "title": "Which messages notify",
           "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
           "default": "mentions",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "notifications.messages.requests": {
+          "type": "boolean",
+          "title": "Notify of requests to join",
+          "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -20681,6 +21007,16 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
             },
+            "messages.follow_other_apps": {
+              "type": "boolean",
+              "title": "Follow levels set in other apps",
+              "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "messages.from_own_accounts": {
               "type": "boolean",
               "title": "Notify for my own accounts",
@@ -20715,6 +21051,16 @@ expression: s
               "title": "Which messages notify",
               "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
               "default": "mentions",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "messages.requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -20986,6 +21332,16 @@ expression: s
                   "x-kyubi-sync": "never",
                   "x-kyubi-session": true
                 },
+                "follow_other_apps": {
+                  "type": "boolean",
+                  "title": "Follow levels set in other apps",
+                  "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "from_own_accounts": {
                   "type": "boolean",
                   "title": "Notify for my own accounts",
@@ -21020,6 +21376,16 @@ expression: s
                   "title": "Which messages notify",
                   "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
                   "default": "mentions",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "requests": {
+                  "type": "boolean",
+                  "title": "Notify of requests to join",
+                  "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "default": true,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"

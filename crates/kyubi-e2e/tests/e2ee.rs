@@ -365,6 +365,7 @@ impl Account {
             | AccountEvent::RoomFacts { .. }
             | AccountEvent::Notification(_)
             | AccountEvent::ReadUpTo { .. }
+            | AccountEvent::ReadThere(_)
             | AccountEvent::Deleted(_)
             | AccountEvent::Arrived(_)
             | AccountEvent::Activity(_)
@@ -407,6 +408,7 @@ impl Account {
             | AccountEvent::PutOut(_)
             | AccountEvent::DeletedByOthers(_)
             | AccountEvent::PutOutNotifies(_)
+            | AccountEvent::Invited(_)
             | AccountEvent::RedactRights { .. }
             | AccountEvent::Held { .. }
             | AccountEvent::AheadNotNoted { .. }

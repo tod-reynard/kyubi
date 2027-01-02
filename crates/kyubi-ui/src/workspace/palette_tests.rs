@@ -1157,7 +1157,7 @@ fn what_can_be_gone_to_is_offered_by_name(cx: &mut TestAppContext) {
     assert_eq!(
         named("Show the"),
         [
-            "Show the inbox's notifications",
+            "Show the unread messages in the inbox",
             "Show the invitations in the inbox",
             "Show the space Garden",
             "Show the direct messages",

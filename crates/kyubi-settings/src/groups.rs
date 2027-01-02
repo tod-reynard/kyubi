@@ -1256,6 +1256,49 @@ pub enum UnreadCounts {
     Mention,
 }
 
+/// What reading in one account does in the profile's other accounts that have
+/// the same messages (D1249).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReadTogether {
+    /// Nothing: each account is read by itself.
+    Off,
+    /// They count as read there too, on this computer. No homeserver is told.
+    #[default]
+    Local,
+    /// Also, the other account's homeserver is told by a private read receipt,
+    /// some seconds later. It learns when you read, and two accounts on one
+    /// homeserver can be told to belong together by it. An account whose
+    /// `privacy.activity.read_receipts` sends no receipts sends none for this either.
+    Private,
+}
+
+/// Whose invitations to a room show a desktop notification (D1248).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum InviteNotices {
+    /// Everybody's.
+    All,
+    /// Those of people you have a direct chat with, in the account they
+    /// invite.
+    #[default]
+    Known,
+    /// Nobody's.
+    None,
+}
+
+/// What a direct chat's count of unread messages is drawn in (D1245).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DirectCounts {
+    /// The colour of a count with a mention among it, in every place that
+    /// counts the chat.
+    #[default]
+    Mention,
+    /// That of other rooms' counts (`appearance.colours.unread_counts`).
+    Same,
+}
+
 /// Which colours of the system's are used (D1221).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -1306,6 +1349,13 @@ pub struct Appearance {
     /// have.
     #[setting(max_scope = "profile", keywords = ["badge", "counter", "number", "unread", "mention", "colour", "dot"])]
     pub unread_counts: UnreadCounts,
+
+    /// # Direct chats' unread counts
+    /// Whether the count of a direct chat always has the colour of a count
+    /// with a mention, or that of other rooms. It changes nothing about what
+    /// notifies you.
+    #[setting(max_scope = "profile", keywords = ["badge", "counter", "number", "unread", "mention", "colour", "direct", "dm", "private"])]
+    pub direct_counts: DirectCounts,
 }
 
 impl Default for Appearance {
@@ -1318,6 +1368,7 @@ impl Default for Appearance {
             system: SystemColours::default(),
             contrast: Contrast::default(),
             unread_counts: UnreadCounts::default(),
+            direct_counts: DirectCounts::default(),
         }
     }
 }
@@ -1433,7 +1484,7 @@ pub struct IdentityColours {
     #[setting(max_scope = "profile", keywords = ["avatar", "initials", "person", "room", "space", "account", "colour"])]
     pub avatars: bool,
     /// The dot on an account that has a room or another view open, in the
-    /// account rail.
+    /// account rail, where `interface.navigator.open_account_dot` shows it.
     #[setting(max_scope = "profile", keywords = ["account", "open", "panel", "dot", "colour"])]
     pub account_rail_open_panel: bool,
     /// The mark under the chosen account in the account rail.
@@ -2177,6 +2228,11 @@ pub struct Navigator {
     /// them.
     #[setting(max_scope = "profile", keywords = ["accounts", "rail", "bottom", "top", "position"])]
     pub account_rail: AccountRail,
+    /// # Dot on open accounts
+    /// Mark the accounts in the account rail that have a room or another view
+    /// open.
+    #[setting(max_scope = "profile", keywords = ["account", "rail", "open", "tab", "panel", "dot", "indicator", "presence"])]
+    pub open_account_dot: bool,
     /// # Keep the order of spaces on the homeserver
     /// When you move a space in the space rail, save the order in your
     /// account, where Element and other clients read it too. Your homeserver
@@ -4378,6 +4434,14 @@ pub struct Notifications {
     #[setting(max_scope = "account", keywords = ["level", "direct", "dm", "mentions", "all messages", "mute"])]
     pub direct_level: DirectLevel,
 
+    /// # Follow levels set in other apps
+    /// Where another Matrix app set how much a single room notifies, follow
+    /// that here too, until the room is given a level here. Without this,
+    /// such a room has the level it would have otherwise. Either way the
+    /// other app keeps what it set.
+    #[setting(max_scope = "room", keywords = ["level", "other apps", "clients", "push rules", "homeserver", "sync", "default"])]
+    pub follow_other_apps: bool,
+
     /// # What `@room` counts as
     /// What a message with `@room`, which addresses everyone in the room,
     /// counts as: a `mention`, or a `message` like any other, which notifies
@@ -4397,6 +4461,28 @@ pub struct Notifications {
     /// Kyubi in the last five minutes.
     #[setting(max_scope = "account", keywords = ["visible", "open", "focused", "reading", "active", "screen"])]
     pub when_on_screen: bool,
+
+    /// # Read in all accounts together
+    /// What reading a message in one account does in your other accounts that
+    /// have it too: nothing, count it as read there on this computer, or also
+    /// tell their homeservers with a private read receipt. That shows each
+    /// homeserver when you read.
+    #[setting(max_scope = "profile", keywords = ["read", "accounts", "together", "sync", "receipts", "same", "duplicate"])]
+    pub read_together: ReadTogether,
+
+    /// # Which invitations notify
+    /// Whose invitations to a room show a desktop notification: those of
+    /// `all` people, of `known` people, with whom the account has a direct
+    /// chat, or of `none`. Anybody can send you one, and chooses the names it
+    /// shows. The inbox lists every invitation either way.
+    #[setting(max_scope = "account", keywords = ["invite", "invitation", "spam", "strangers", "known"])]
+    pub invites: InviteNotices,
+
+    /// # Notify of requests to join
+    /// Notify when somebody asks to join a room and you may let them in. The
+    /// notification names nobody. The inbox lists every request either way.
+    #[setting(max_scope = "room", keywords = ["knock", "request", "ask to join", "moderation"])]
+    pub requests: bool,
 }
 
 impl Default for Notifications {
@@ -4405,9 +4491,13 @@ impl Default for Notifications {
             enabled: true,
             level: NotifyLevel::Mentions,
             direct_level: DirectLevel::All,
+            follow_other_apps: true,
             room_mentions: RoomMentions::Mention,
             from_own_accounts: false,
             when_on_screen: false,
+            read_together: ReadTogether::Local,
+            invites: InviteNotices::Known,
+            requests: true,
         }
     }
 }

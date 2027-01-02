@@ -700,6 +700,7 @@ impl Workspace {
         self.share_history.forget_account(index);
         self.requests.forget_account(index);
         self.put_out.forget_account(index);
+        self.read_by_others.forget_account(index);
         self.own_deleted.forget_account(index);
         self.avatars.forget_account(index);
         self.link_tips.forget_account(index);

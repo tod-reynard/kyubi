@@ -203,6 +203,8 @@ mod rail;
 mod read_only;
 #[path = "../read_only_acts.rs"]
 mod read_only_acts;
+#[path = "../read_together.rs"]
+mod read_together;
 #[path = "../readers.rs"]
 mod readers;
 #[path = "../receipt_goes_rules.rs"]

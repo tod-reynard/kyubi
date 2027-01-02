@@ -193,6 +193,7 @@ mod inbox_requests;
 mod inbox_view;
 mod into_composer;
 mod invite_people;
+mod invited;
 mod invites;
 pub use inbox::{InboxRowSnap, InboxSnap};
 pub use invites::{FailedInviteSnap, InviteSnap};
@@ -326,10 +327,12 @@ mod questions;
 mod quotes;
 mod rails;
 pub use poll_dialog::PollDraftSnap;
+mod look_rooms;
 mod own_deleted;
 mod put_out;
 mod read_only;
 mod read_rooms;
+mod read_together;
 mod reason_field;
 pub use reason_field::actions as reason_actions;
 mod receipts;
@@ -765,6 +768,8 @@ pub struct Workspace {
     /// Whether a count with a mention among it says so by more than its
     /// colour (D1220).
     without_colour: bool,
+    /// That of a direct chat's (`appearance.colours.direct_counts`, D1245).
+    direct_counts: kyubi_settings::groups::DirectCounts,
     /// The picture behind the window, where there is one (D1004).
     behind: crate::theme::behind::BehindWindow,
     /// The fonts of a theme that the settings name (D1006).
@@ -1019,6 +1024,8 @@ pub struct Workspace {
     /// Invitations, and rooms being joined or left (`membership.rs`).
     membership: membership::MembershipUi,
     put_out: put_out::PutOutUi,
+    /// What the accounts have read, for those that start later (D1249).
+    read_by_others: read_together::ReadByOthers,
     own_deleted: own_deleted::OwnDeletedUi,
     /// The question before people are removed, banned or given another
     /// role (`acting.rs`).
@@ -1273,6 +1280,7 @@ impl Workspace {
             page_width: crate::theme::PageWidth::default(),
             picture_size: previews::MOST,
             without_colour: false,
+            direct_counts: kyubi_settings::groups::DirectCounts::default(),
             behind: crate::theme::behind::BehindWindow::default(),
             brought_fonts: Vec::new(),
             zoom: kyubi_settings::groups::Zoom::default(),
@@ -1391,6 +1399,7 @@ impl Workspace {
             invites: invites::InvitesUi::default(),
             membership: membership::MembershipUi::default(),
             put_out: put_out::PutOutUi::default(),
+            read_by_others: read_together::ReadByOthers::default(),
             own_deleted: own_deleted::OwnDeletedUi::default(),
             acting: acting::ActingUi::default(),
             deleting: deleting::DeletingUi::default(),
@@ -1675,6 +1684,10 @@ impl Workspace {
         crate::ask_frame(top.frame, window);
         window_buttons::settle_lights(self.controls, window);
         self.unread_counts = wanted.appearance.unread_counts;
+        if self.direct_counts != wanted.appearance.direct_counts {
+            self.direct_counts = wanted.appearance.direct_counts;
+            self.inbox.rooms_changed();
+        }
         self.page_width = crate::theme::PageWidth(wanted.panels.page_width.get());
         crate::emoji::set_style(wanted.icons.emoji);
         crate::assets::set_icon_stroke(wanted.icons.stroke);
@@ -2094,6 +2107,7 @@ impl Workspace {
         // An open search of all accounts looks through this one too.
         self.searches_again(index, cx);
         self.network_map_account_added(index, cx);
+        self.catch_up_with_others(index);
         index
     }
 
@@ -7793,10 +7807,16 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::ReadUpTo { room, part, at } => {
                 this.read_up_to(index, room, part, at);
+                this.dismiss_read(cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::ReadThere(there) => {
+                this.read_there(index, there);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Deleted(event) => {
                 this.note_deleted(event);
+                this.dismiss_deleted(event, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Arrived(times) => {
@@ -7809,6 +7829,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::PutOut(list) => {
                 this.put_out_told(index, list, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Invited(invitation) => {
+                this.invited(index, &invitation, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::PutOutNotifies(facts) => {

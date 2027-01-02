@@ -7481,16 +7481,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       changed meanwhile, and the Matrix part runs in the background
       tasks view.
 
-- [ ] Finish the notifications and the inbox
-      ([plan](docs/plans/notifications-and-inbox.md), proposed
-      2026-12-31, taken up 2027-01-01). Built: one rule for every number
-      (D1145, D1240), the account rail's dot (D1241). *Problem:* the
-      inbox doesn't say which rooms it has not looked through, bans
-      stand among messages, invitations never notify, and a message that
-      several accounts receive has to be read in each. *Outcome:* the
-      plan's steps 2 to 5, each landed by itself. Done when each step's
-      own condition in the plan holds and its questions have answers.
-
 - [ ] What acting on several rooms still lacks
       ([plan](docs/plans/several-rooms-at-once.md), D1020, D1021).
       *Problem:* the page has no line for the banned servers, a finished
@@ -7711,6 +7701,20 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] The notifications and the inbox agree, and one message is read
+      once ([plan](docs/plans/notifications-and-inbox.md), D1240 to
+      D1249), done 2027-01-02. One rule gives every number and the
+      account rail has dots; the inbox says what it has not loaded and
+      looks for it; what others did to the user has a tab; invitations
+      notify from people one knows; and what is read in one account
+      counts in the profile's others, on this computer. Evidence:
+      `every_number_agrees_with_the_inbox` over random worlds, the tests
+      of `view_tests/inbox/look_rooms.rs`, `view_tests/invited.rs` and
+      `view_tests/inbox/read_together.rs`, `tests/looks.rs`,
+      `tests/put_out.rs` and `tests/read_together.rs` of `kyubi-matrix`,
+      the last with random accounts against a plain model; and the rules
+      HN, IB-42 to IB-45, IN-1 to IN-3 and RR-17 to RR-20, verified.
 
 - [x] The property tests of one run at a time and of the network map's
       member lists, components 211 and 212
