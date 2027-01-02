@@ -204,6 +204,7 @@ fn sent(source: MediaSource, name: &str) -> SentFile {
         pending: false,
         own: false,
         picture: true,
+        said: None,
     }
 }
 

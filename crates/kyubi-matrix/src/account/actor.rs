@@ -32,11 +32,13 @@ use kyubi_core::identity_reset::OwnKeysInput;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
 use kyubi_core::levels::RoomLevel;
+use kyubi_core::long_message::Encryption;
 use kyubi_core::message_arrivals::Came;
 use kyubi_core::notify::SharedEvent;
 use kyubi_core::quick_reactions::{Counting, counting};
+use kyubi_core::same_file::{SameFileFacts, SameFilePermit, same_file_for_all, same_file_permit};
 use kyubi_core::send::{PrivacyRead, SendPermit};
-use kyubi_core::timeline::{DiffKind, refills_first_screen};
+use kyubi_core::timeline::{DiffKind, asks_for_first_screen, refills_first_screen};
 use kyubi_decoder::{Decoder, Palette};
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::encryption::identities::RequestVerificationError;
@@ -64,13 +66,14 @@ use matrix_sdk_ui::timeline::{
     TimelineReadReceiptTracking,
 };
 use secrecy::{ExposeSecret as _, SecretString};
-use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
 use super::arrivals;
 use super::attachments::{
-    self, Attachment, AttachmentSend, Drawn, FileRelation, Items, NotSent, PrepareError, Review,
+    self, Attachment, AttachmentSend, Drawn, FileRelation, Item, Items, NotSent, PrepareError,
+    Review, RoomAttachments,
 };
 use super::avatars::{AvatarAsk, AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
 use super::bots::{BotCommandSend, Bots, ButtonPress, Invocation, Listing, RoomCommands};
@@ -122,7 +125,9 @@ use super::mentions::{self, DraftText};
 use super::message_acts::{self, MessagesAct, MessagesCommand};
 use super::message_index::{Following, MessageIndex};
 use super::moderation::{Failure, Moderation, ModerationCommand, ModerationEvent, Stop};
-use super::network_map::{self, NetworkMapSnapshot, NetworkMembersSyncProgress, NetworkPulse};
+use super::network_changes;
+use super::network_map::{self, NetworkMapSnapshot, NetworkPulse};
+use super::network_members::{self, FetchMembers, FetchedLists};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
 use super::own_deleted::{self, DeletedByOther, OwnDeleted};
@@ -142,6 +147,7 @@ use super::reactions::{self, Reacted};
 use super::read_only::{self, ReadOnly};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts, Receiving};
+use super::received;
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
 use super::requests::{self, Answered, Requests, RoomRequests};
@@ -156,6 +162,7 @@ use super::rows::{
     self, Keys, Person, RoomActivity, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey,
 };
 use super::runtime::spawn_owner;
+use super::same_file::{self, SameFile, SameFileAsk, SameReview};
 use super::sealed_changes::{NewKeys, SealedChanges};
 use super::search::{self, SearchCommand, SearchEvent, Searches};
 use super::send_as::{Asked, Confirms, SendAs, SendChecks, SendRefusal, Target, read_as};
@@ -347,6 +354,10 @@ pub enum Command {
         /// Answered when queued.
         done: oneshot::Sender<Result<(), SendError>>,
     },
+    /// Ask whether a received file may be forwarded as it is, and keep it
+    /// for a [`Command::SendAttachment`] if so (`super::same_file`, D1372).
+    /// Nothing is fetched, and nothing leaves the machine.
+    SameFile(SameFileAsk),
     /// Forget a prepared item the user dropped.
     DiscardAttachment {
         /// Its handle.
@@ -1142,19 +1153,15 @@ pub enum Command {
         /// Whether live message pulses should be forwarded.
         enabled: bool,
     },
-    /// Fetch full joined-member lists (`GET /rooms/{roomId}/members`) for
-    /// joined rooms whose member list is still lazy-loaded, on the user's
-    /// explicit network-map request (D1071). When several accounts in one
-    /// profile fetch together, `turn` paces them via the core's
-    /// `fan_out_schedule` (D11, D134).
-    SyncNetworkMembers {
-        /// Wait for this turn before issuing any HTTP request, when `Some`.
-        turn: Option<oneshot::Receiver<()>>,
-        /// Stops waiting and further room fetches when `true` or dropped.
-        cancel: watch::Receiver<bool>,
-        /// Receives per-room progress and the final `done: true` update.
-        progress: mpsc::UnboundedSender<NetworkMembersSyncProgress>,
+    /// Say with [`AccountEvent::NetworkChanged`] when what the network map
+    /// reads may have changed, while one is open (D1272).
+    WatchNetworkChanges {
+        /// Whether to say it.
+        enabled: bool,
     },
+    /// Fetch the whole member lists of rooms, when the user asks for it on
+    /// the network map (D1071, D1270).
+    FetchMembers(FetchMembers),
     /// Stop as [`Command::Shutdown`] does, and answer once every task has
     /// ended and the key pool was told: a removal's `StopActor` step
     /// (`super::removal::stop_actor`), and an account "require Tor" refuses
@@ -1679,6 +1686,9 @@ pub enum AccountEvent {
     /// A live synced message signal for the profile network map (D1070),
     /// sent only while [`Command::WatchNetworkPulses`] is enabled.
     NetworkPulse(NetworkPulse),
+    /// What [`Command::CollectNetworkMap`] reads may have changed (D1272),
+    /// sent only while [`Command::WatchNetworkChanges`] is enabled.
+    NetworkChanged,
     /// A module's background service reported a status: a written-out
     /// word, never data.
     ServiceStatus {
@@ -1800,6 +1810,11 @@ pub enum SendError {
     /// among them, could not be read for the room; nothing was sent.
     #[error("the room's attachment settings could not be read")]
     UnstrippableUnread,
+    /// A received file may not go into the room as it is any more (D1372):
+    /// the setting was turned off meanwhile, or the room refuses what was not
+    /// looked through.
+    #[error("the same file may not be sent there any more: cancel, then forward the message again")]
+    NotTheSameFile,
     /// The attachment permit names another account, room or item than the
     /// send it came with.
     #[error("the attachment permit does not name this send")]
@@ -2912,6 +2927,7 @@ pub async fn start_prepared(
         Arc::clone(&thread_key),
     );
     let reaction_uses = ReactionUses::new(client.clone(), Arc::clone(&thread_key));
+    let member_lists = FetchedLists::new(Arc::clone(&thread_key));
     let pins = Pins::new(client.clone(), keys.clone(), events.clone()).at(&turns, &read_only);
     let reaches = Reaches::new(acct, options.own_users.clone(), keys.clone());
     let members = Members::new(
@@ -3158,6 +3174,7 @@ pub async fn start_prepared(
             network_pulses,
             network_known: Arc::default(),
             pulse_rx,
+            network_changes: None,
             focused,
             links,
             threads,
@@ -3189,6 +3206,7 @@ pub async fn start_prepared(
             finds: super::saved::Finds::default(),
             drafts,
             reaction_uses,
+            member_lists,
             sharing,
             list_loaded,
             put_off: PutOff::new(),
@@ -3230,6 +3248,9 @@ struct OpenTimeline {
     /// the room is among the account's room subscriptions. A timeline built
     /// again keeps it.
     known: bool,
+    /// Whether the account's turn to ask for its first screen has come
+    /// (D333). Its forwarding task reads it, and asks for none before.
+    fetched: Arc<AtomicBool>,
 }
 
 struct Actor {
@@ -3353,6 +3374,9 @@ struct Actor {
     network_known: Arc<tokio::sync::Mutex<network_map::Known>>,
     /// Bounded lossy queue carrying live synced message pulses (capacity 64).
     pulse_rx: mpsc::Receiver<NetworkPulse>,
+    /// Says when the network map has to read again, while one is open; gone
+    /// with its value.
+    network_changes: Option<network_changes::Watch>,
     /// The open event-focused timelines (D68).
     focused: Focused,
     /// The events Matrix links named that were not loaded.
@@ -3417,6 +3441,8 @@ struct Actor {
     drafts: DraftStore,
     /// How often the account sent each reaction from here (D516).
     reaction_uses: ReactionUses,
+    /// The rooms whose member list was fetched whole (D1271).
+    member_lists: FetchedLists,
     /// What it shares of rooms' older messages, and is offered.
     sharing: Sharing,
     /// Told once, when the room list is complete for this run.
@@ -3770,6 +3796,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 actor
                     .prepare_attachment((room, target), attachment, original_quality, done)
                     .await;
+            }
+            Command::SameFile(ask) => {
+                let _busy = actor.busy.raise();
+                actor.same_file(ask).await;
             }
             Command::DiscardAttachment { item } => actor.items.discard(item),
             Command::BrowseTab { tab } => {
@@ -4699,13 +4729,16 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let index = actor.index.clone();
                 let ids = actor.notify_ids.clone();
                 let keys = actor.keys.clone();
+                let lists = actor.member_lists.clone();
                 let known = Arc::clone(&actor.network_known);
                 actor.tasks.retain(|task| !task.is_finished());
                 actor.tasks.push(tokio::spawn(async move {
                     let collected = async {
                         let mut known = known.lock().await;
-                        network_map::collect(&client, &index, &ids, &keys, &mut known, cutoff_ms)
-                            .await
+                        network_map::collect(
+                            &client, &index, &ids, &keys, &mut known, &lists, cutoff_ms,
+                        )
+                        .await
                     };
                     // A map that has closed waits for no answer.
                     let snap = tokio::select! {
@@ -4725,19 +4758,12 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     while actor.pulse_rx.try_recv().is_ok() {}
                 }
             }
-            Command::SyncNetworkMembers {
-                turn,
-                cancel,
-                progress,
-            } => {
-                let client = actor.client.clone();
-                let busy = actor.busy.raise();
-                actor.tasks.retain(|task| !task.is_finished());
-                actor.tasks.push(tokio::spawn(async move {
-                    let _busy = busy;
-                    network_map::sync_missing_members(&client, turn, cancel, progress).await;
-                }));
+            Command::WatchNetworkChanges { enabled } => {
+                actor.network_changes = enabled.then(|| {
+                    network_changes::Watch::start(&actor.client, &actor.index, actor.events.clone())
+                });
             }
+            Command::FetchMembers(command) => actor.fetch_members(command),
             Command::Stop { done } => return Some(done),
             Command::Wake => {
                 actor.restart.wake();
@@ -4944,6 +4970,7 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::NotSent(NotSent::Unconfirmed) => "attachment_unconfirmed",
             SendError::NotSent(NotSent::NoName) => "attachment_no_name",
             SendError::UnstrippableUnread => "unstrippable_unread",
+            SendError::NotTheSameFile => "not_the_same_file",
             SendError::PermitMismatch => "permit_mismatch",
             SendError::Gone => "gone",
         };
@@ -4982,6 +5009,7 @@ fn prepared_logged(answer: Result<&Review, &PrepareError>) {
                 PrepareError::NoPolicy => "no_policy",
                 PrepareError::Stopped => "stopped",
                 PrepareError::Gone => "gone",
+                PrepareError::Altered => "altered",
             },
             0,
         ),
@@ -5585,6 +5613,29 @@ impl Actor {
         self.tasks.push(tokio::spawn(
             async move {
                 sender.run(command).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`Command::FetchMembers`], on a task of its own.
+    fn fetch_members(&mut self, mut command: FetchMembers) {
+        command.stop = command.stop.at(&self.turns);
+        let (client, keys) = (self.client.clone(), self.keys.clone());
+        let lists = self.member_lists.clone();
+        let busy = self.busy.raise();
+        let halts = self.halts.clone();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                // The actor's tasks end late in its stop, and by then the
+                // user may have asked for another way to the homeserver.
+                tokio::select! {
+                    biased;
+                    () = halts.wait() => {}
+                    () = network_members::fetch(&client, &keys, &lists, command) => {}
+                }
                 drop(busy);
             }
             .in_current_span(),
@@ -6224,6 +6275,7 @@ impl Actor {
         let (resend, resends) = mpsc::unbounded_channel();
         let typists = Arc::new(Typists::new(room, self.events.clone()));
         let roots = self.threads.roots();
+        let fetched = Arc::new(AtomicBool::new(false));
         let forward = Forward {
             room,
             room_id,
@@ -6243,6 +6295,7 @@ impl Actor {
             timeline: Arc::downgrade(&timeline),
             fills: std::sync::Mutex::default(),
             carried: std::sync::Mutex::default(),
+            fetched: Arc::clone(&fetched),
         };
         // Also where it is built again, which may show other polls.
         self.polls.watch().wait(&forward.room_id);
@@ -6261,6 +6314,7 @@ impl Actor {
                 forward,
                 typists,
                 known,
+                fetched,
             },
         );
         self.sharing.opened(room);
@@ -6363,6 +6417,9 @@ impl Actor {
                 continue;
             };
             let opened = Arc::clone(&open.timeline);
+            // Before the request, so that a cut which comes meanwhile is
+            // filled again (EF-12).
+            open.fetched.store(true, Ordering::Release);
             let filled = self.fill_first(room, opened);
             let _in_time = tokio::time::timeout_at(until, filled).await;
         }
@@ -6886,9 +6943,11 @@ impl Actor {
                     again,
                     done,
                 } = send;
-                let wait = file
-                    .as_ref()
-                    .map_or(SEND_WAIT, |file| file_wait(file.item.item().len()));
+                let wait = file.as_ref().map_or(SEND_WAIT, |file| match &file.item {
+                    Item::Made(item) => file_wait(item.item().len()),
+                    // Its message alone.
+                    Item::Same(_) => SEND_WAIT,
+                });
                 match self
                     .queue_broadcast(send_as, room, thread, &body, file, again)
                     .await
@@ -6999,9 +7058,22 @@ impl Actor {
         let sdk_room = self
             .known_room(room)
             .ok_or(SendError::Refused(SendRefusal::NotJoined))?;
+        let item = match file.item {
+            Item::Made(item) => item,
+            // A forward goes to rooms, never into a thread.
+            Item::Same(_) if thread.is_some() => return Err(SendError::NotTheSameFile.into()),
+            Item::Same(same) => {
+                let permit = self.same_file_allowed(&same, room).await?;
+                let ready = Ready::of(&sdk_room, again).await?;
+                let caption = Some(caption).filter(|text| !text.is_empty());
+                let named = (file.name, Drawn::draw());
+                let handle = same_file::send(&sdk_room, send, permit, &same, caption, named);
+                return Ok(ready.queued(handle.await?));
+            }
+        };
         let target = LookupFor::of(thread.as_ref());
         let unstrippable = self.unstrippable(room, target).await?;
-        let permit = file.item.permit(
+        let permit = item.permit(
             (self.send_checks.acct(), room),
             Some(caption).filter(|text| !text.is_empty()),
             // Bytes of this room's own (D583).
@@ -7010,14 +7082,14 @@ impl Actor {
             unstrippable,
         )?;
         let Some(thread) = thread else {
-            return broadcasts::queue_file(send, &sdk_room, permit, file.item.item(), again).await;
+            return broadcasts::queue_file(send, &sdk_room, permit, item.item(), again).await;
         };
         let ready = Ready::of(&sdk_room, again).await?;
         let main = self
             .timelines
             .get(&room)
             .map(|open| (Arc::clone(&open.timeline), open.generation));
-        let message = ThreadMessage::File(permit, file.item, Mentions::new());
+        let message = ThreadMessage::File(permit, item, Mentions::new());
         let handle = self
             .threads
             .queue_reply(send, thread, message, false, main)
@@ -7038,15 +7110,7 @@ impl Actor {
         original_quality: Option<bool>,
         done: oneshot::Sender<PrepareOutcome>,
     ) {
-        let resolved = attachments::room_attachments(
-            &self.client,
-            &self.keys,
-            self.send_checks.lookups(),
-            self.send_checks.acct(),
-            room,
-            target,
-        )
-        .await;
+        let resolved = self.room_attachments(room, target).await;
         let ready = match (resolved, self.gate.policy()) {
             (Some(resolved), Some(policy)) => Ok((
                 attachments::settings(resolved, original_quality, policy),
@@ -7077,6 +7141,98 @@ impl Actor {
             }
             .in_current_span(),
         );
+    }
+
+    /// Asks the core whether the file `ask` names may go to its rooms as it
+    /// is ([`same_file_for_all`], SF-3), and if so keeps it for a send in the
+    /// first and answers with what its review shows.
+    async fn same_file(&self, ask: SameFileAsk) {
+        let SameFileAsk {
+            file,
+            from,
+            to,
+            done,
+        } = ask;
+        let file = self.keys.sent_file(file);
+        let acct = self.send_checks.acct();
+        let review = match file.and_then(|file| SameFile::new(acct, from, file)) {
+            Some(file) => self.same_file_review(file, &to).await,
+            None => None,
+        };
+        if let Err(Some(unheard)) = done.send(review) {
+            self.items.discard(unheard.file.item());
+        }
+    }
+
+    /// The review of `file` for the rooms `to`, which is kept for a send in
+    /// the first of them; nothing where a new copy is to be made.
+    async fn same_file_review(
+        &self,
+        file: SameFile,
+        to: &[(AcctId, RoomKey)],
+    ) -> Option<SameReview> {
+        let mut facts = Vec::with_capacity(to.len());
+        for (acct, room) in to {
+            facts.push(self.same_file_facts(&file, *acct, *room).await);
+        }
+        if !same_file_for_all(&facts) {
+            return None;
+        }
+        let room = to.first()?.1;
+        let settings = self.room_attachments(room, LookupFor::Room).await?;
+        let drawn = Drawn::draw();
+        self.items.keep(room, drawn, file.clone().into());
+        Some(SameReview {
+            file,
+            filename_mode: settings.filename_mode,
+            drawn,
+        })
+    }
+
+    /// What the core decides about `file` by, as it holds now, for a send by
+    /// the account `to` into `room`. Only this actor's own rooms can be read:
+    /// of another account's nothing is said, and the core refuses it for the
+    /// account alone. Whatever could not be read speaks against it.
+    async fn same_file_facts(&self, file: &SameFile, to: AcctId, room: RoomKey) -> SameFileFacts {
+        let own = to == self.send_checks.acct();
+        let sdk_room = self.known_room(room).filter(|_| own);
+        let settings = match sdk_room {
+            Some(_) => self.room_attachments(room, LookupFor::Room).await,
+            None => None,
+        };
+        SameFileFacts {
+            from: received::core_acct(file.acct()),
+            to: received::core_acct(to),
+            room: room.0,
+            item: file.item(),
+            encrypted: file.encrypted(),
+            uploaded: file.uploaded(),
+            altered: file.altered(&self.keys),
+            allowed_from: self.shares_files(file.from()).await,
+            allowed_to: own && self.shares_files(room).await,
+            room_encrypted: sdk_room
+                .is_some_and(|room| long_messages::encryption(&room) == Encryption::Encrypted),
+            must_be_clean: settings
+                .is_none_or(|settings| settings.unstrippable == Unstrippable::Refuse),
+        }
+    }
+
+    /// Whether `privacy.attachments.forward_without_copying` is on in `room`.
+    async fn shares_files(&self, room: RoomKey) -> bool {
+        let lookups = self.send_checks.lookups();
+        let acct = self.send_checks.acct();
+        same_file::allowed(&self.client, &self.keys, lookups, acct, room).await
+    }
+
+    /// The core's permit to name `file` again in `room`, over what holds now.
+    async fn same_file_allowed(
+        &self,
+        file: &SameFile,
+        room: RoomKey,
+    ) -> Result<SameFilePermit, SendError> {
+        let acct = self.send_checks.acct();
+        let facts = self.same_file_facts(file, acct, room).await;
+        same_file_permit(facts).ok_or(SendError::NotTheSameFile)
     }
 
     /// Checks and sends a prepared item that answers nothing.
@@ -7114,8 +7270,18 @@ impl Actor {
     ) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-        let policy = self.unstrippable(room, LookupFor::Room).await?;
         let sdk_room = open.timeline.room();
+        // A forwarded file answers nothing.
+        if answer.is_none()
+            && let Some((file, drawn)) = self.items.same(room, send.item)
+        {
+            let (caption, named) = (send.caption.as_deref(), (send.name, drawn));
+            let allowed = self.same_file_allowed(&file, room).await?;
+            same_file::send(sdk_room, permit, allowed, &file, caption, named).await?;
+            self.items.discard(send.item);
+            return Ok(());
+        }
+        let policy = self.unstrippable(room, LookupFor::Room).await?;
         let acct = self.send_checks.acct();
         let (attachment_permit, item) = self.items.permit(acct, room, send, policy)?;
         attachments::upload(
@@ -7138,6 +7304,15 @@ impl Actor {
         room: RoomKey,
         target: LookupFor,
     ) -> Result<Unstrippable, SendError> {
+        self.room_attachments(room, target)
+            .await
+            .map(|settings| settings.unstrippable)
+            .ok_or(SendError::UnstrippableUnread)
+    }
+
+    /// The attachment settings as they hold now for `room`, or for a thread
+    /// of it.
+    async fn room_attachments(&self, room: RoomKey, target: LookupFor) -> Option<RoomAttachments> {
         attachments::room_attachments(
             &self.client,
             &self.keys,
@@ -7147,8 +7322,6 @@ impl Actor {
             target,
         )
         .await
-        .map(|settings| settings.unstrippable)
-        .ok_or(SendError::UnstrippableUnread)
     }
 
     /// Whether `action` on `item` asks the user first: the core's
@@ -7985,6 +8158,9 @@ struct Forward {
     /// The rows converted since the last send that stand for an event an
     /// earlier row stood for, sent with the next batch.
     carried: std::sync::Mutex<Vec<(RowKey, RowKey)>>,
+    /// Whether the account's turn to ask for the first screen has come
+    /// (D333), as its [`OpenTimeline`] says.
+    fetched: Arc<AtomicBool>,
 }
 
 /// How many events opening a timeline paginates back, to fill the first
@@ -8040,8 +8216,10 @@ async fn fill_while_empty(room: RoomKey, timeline: std::sync::Weak<Timeline>) {
 /// only that chunk's events, possibly two rows, until something paginates
 /// back (found 2026-12-04, when the polls T1a test lost its poll row).
 ///
-/// Whether a batch asks for the refill is the core's
-/// `refills_first_screen` (EF-10), asked with each diff's kind.
+/// A reader that fell behind is given the whole list again the same way, so
+/// whether the account then asks for a page is another question, which the
+/// core answers by the rows that are left (`asks_for_first_screen`, EF-12).
+/// This is its `refills_first_screen` (EF-10), asked with each diff's kind.
 pub fn resets_list<T: Clone>(diffs: &[VectorDiff<T>]) -> bool {
     let kinds: Vec<DiffKind> = diffs.iter().map(diff_kind).collect();
     refills_first_screen(&kinds)
@@ -8110,6 +8288,26 @@ impl Forward {
             }
             .in_current_span(),
         );
+    }
+
+    /// Asks for the first screen again where the core says so of a batch that
+    /// left `rows` rows (EF-12). On a busy machine this task takes the
+    /// batches in late, and a list given again may be the one of before the
+    /// first page, so the answer has to stand for the rows that the
+    /// timeline has by now as well.
+    async fn refill_if_short(&self, batch: &[DiffKind], rows: usize) {
+        let fetched = self.fetched.load(Ordering::Acquire);
+        let screen = usize::from(FIRST_SCREEN);
+        if !asks_for_first_screen(batch, rows, screen, fetched) {
+            return;
+        }
+        let Some(timeline) = self.timeline.upgrade() else {
+            return;
+        };
+        let now = timeline.items().await.len();
+        if asks_for_first_screen(batch, now, screen, fetched) {
+            self.refill(now);
+        }
     }
 
     /// Converts an item with what the pool holds for it; whether the item
@@ -8297,7 +8495,7 @@ impl Forward {
             tokio::select! {
                 diffs = stream.next() => {
                     let Some(diffs) = diffs else { break };
-                    let reset = resets_list(&diffs);
+                    let kinds: Vec<DiffKind> = diffs.iter().map(diff_kind).collect();
                     let items = || diffs.iter().flat_map(|diff| diff_values(diff));
                     self.mention_marks.learn(&self.sdk_room, items()).await;
                     self.sealed_changes.learn(&self.sdk_room, items()).await;
@@ -8314,9 +8512,7 @@ impl Forward {
                     if !self.send(out) {
                         break;
                     }
-                    if reset {
-                        self.refill(mirror.len());
-                    }
+                    self.refill_if_short(&kinds, mirror.len()).await;
                     if !self.refresh_roots(&mirror, &mut shown, false).await
                         || !self.name_readers(&mirror, &mut shown).await
                     {

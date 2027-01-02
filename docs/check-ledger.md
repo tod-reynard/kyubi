@@ -7637,6 +7637,22 @@ Backfilled on 2026-12-19 (issue 2).
   request for each. It passed 64 times with 16 at once.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2027-01-02, `opening_and_closing_ask_nothing_until_told_to_fetch` still counts a page too many, real bug
+
+- **Check**: the same test without its allowance, 48 times with 16 at
+  once in a cloud container, and another build beside it.
+- **Change under test**: the repair of B687, by the count of rows that
+  are left (EF-12). All of `kyubi-matrix`'s tests had passed with it.
+- **What failed**: one more request for older messages, 44 times of 48.
+- **Cause**: the account's copy of the list runs behind on a busy
+  machine. What it was given again, 22 rows, was the list of before the
+  first page, which had long come.
+- **Bug**: B687.
+- **Follow-up**: where the answer is yes, the account asks the core
+  again with the rows of the SDK's list as it is by then. The test
+  passes 48 times of 48 under the same load.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, `a_sound_plays_in_its_message`, wrong check
 
 - **Check**: view test of `kyubi-ui`, in a cloud thread's own container
@@ -11782,6 +11798,48 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: it came back once; see the entry of 2027-01-02.
 - **Model**: Claude Opus 5.6 in T3 Code.
 
+### 2027-01-01, three new tests of fetching member lists, slip
+
+- **Check**: `cargo nextest` of `kyubi-ui` and `kyubi-matrix`.
+- **Change under test**: fetching member lists as a task (D1270).
+- **What failed**: `a_cancel_ends_the_fetch`,
+  `what_failed_is_fetched_again_from_tasks` and
+  `a_failure_ends_one_room_and_a_cancel_the_run`.
+- **Cause**: the first two named no task, which means the row selected
+  in Tasks, and Tasks was not open. The third took a 500 for a refusal,
+  and matrix-sdk asks again after one.
+- **Bug**: none.
+- **Follow-up**: they name the task, and the homeserver answers 403.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, a property test of the map forgets the account filter, wrong check
+
+- **Check**: `graph_invariants_hold_for_random_inputs` of `kyubi-matrix`
+  in a cloud container.
+- **Change under test**: the merge of the map's live view with the
+  restructured settings, which changes nothing that the test reads.
+- **What failed**: the check that a person who is kept stays on the map
+  (D1273). It had passed about ten times with other random inputs.
+- **Cause**: the test took everybody for visible whom any account of the
+  profile sees. With a filter on one account only the people whom that
+  account sees are shown (NM-6), and the map did that right.
+- **Bug**: none.
+- **Follow-up**: the test heeds the filter, and passed once with 20,000
+  inputs in place of 128.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on two features of the map merged, slip
+
+- **Check**: `cargo clippy` of `kyubi-matrix` in a cloud container.
+- **Change under test**: what was fetched (D1271) and the members that
+  are kept (D1282), which each gave the map's reading one more argument.
+- **What failed**: `too_many_arguments` on `collect_at`, eight of seven.
+- **Cause**: each feature had seven by itself.
+- **Bug**: none.
+- **Follow-up**: an `#[expect]` with its reason, as for other calls that
+  take the parts of one job.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, a test goes by the order in which people were numbered, wrong check
 
 - **Check**: the map's tests of `kyubi-matrix` in a cloud container.
@@ -11822,6 +11880,33 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-01, `every_lint_exception_is_a_sanctioned_site`, slip
+
+- **Check**: `kyubi-e2e::it inventory::…`, in the whole suite on a cloud
+  thread's own machine.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: two lifts of the ban on `thread::sleep` were not on
+  the list: `stall_on_purpose` of `kyubi-automation`, and the wait for a
+  signal's answer in `kyubi-platform`.
+- **Cause**: the list was not thought of. The first is on it now; the
+  second waits with `park_timeout` and needs no exception.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_cold_store_answers_once_its_room_list_is_complete`, flake
+
+- **Check**: `kyubi-matrix::it saved_find::…`, in the same run.
+- **Change under test**: the same, which doesn't touch `kyubi-matrix`.
+- **What failed**: "asked before any answer": the list had been answered
+  once.
+- **Cause**: the test asks within 500 ms of the start, and a build was
+  running beside the suite on four cores.
+- **Bug**: none.
+- **Follow-up**: none. Two tests of IPv6 failed in the same run because
+  the machine has no IPv6.
+- **Model**: none of this change's code.
 
 ### 2027-01-01, "Show in network map" in the menus and the palette, slip
 
@@ -12349,6 +12434,49 @@ Backfilled on 2026-12-19 (issue 2).
   the workspace was tested before the next request.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2027-01-02, clippy on the permit for the same file, slip
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread.
+- **Change under test**: forwarding an encrypted file as it is (D1372).
+- **What failed**: one warning in `kyubi-core::same_file`
+  (`wrong_self_convention`): a function called `is_for` took the permit
+  by value.
+- **Cause**: the module had been through Verus and `verusfmt` only.
+- **Bug**: none.
+- **Follow-up**: it is called `permits` now.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, three tests of `file_facts` with what a message says of its file, wrong check
+
+- **Check**: integration tests of `kyubi-matrix`, run in a cloud thread:
+  `a_picture_deleted_where_it_is_drawn_is_not_downloaded`,
+  `after_a_stop_the_rooms_setting_decides_for_a_drawn_message` and
+  `only_another_check_tries_a_failed_picture_again`.
+- **Change under test**: forwarding an encrypted file as it is (D1372),
+  which keeps what the message says of its file with the file.
+- **What failed**: a picture of a posted message counted as another than
+  the one drawn.
+- **Cause**: the tests name the drawn picture by a file they make
+  themselves, which said nothing of its type and size, unlike the
+  message. A file's key stands for both now, so the two differed. In
+  Kyubi both come from the message.
+- **Bug**: none.
+- **Follow-up**: the tests' file says what the message says.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, the inventory's row of a file forwarded as it is, slip
+
+- **Check**: `kyubi-e2e`'s `inventory_rows_name_code_that_exists`, run
+  in a cloud thread.
+- **Change under test**: forwarding an encrypted file as it is (D1372).
+- **What failed**: a row of the egress inventory named a module where it
+  has to name functions.
+- **Cause**: as said.
+- **Bug**: none.
+- **Follow-up**: the row names the function alone.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, the revised clean-up spec without Verus, slip
 
 - **Check**: clippy on `kyubi-core` (`cargo clippy --all-targets`), on
@@ -12361,6 +12489,32 @@ Backfilled on 2026-12-19 (issue 2).
   Verus. Verus itself had taken the file.
 - **Bug**: none.
 - **Follow-up**: the import is unconditional, in the same commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy over every target of the workspace, slip
+
+- **Check**: clippy with warnings denied, on a cloud thread's own
+  machine before the landing.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: six remarks of style, five of them in tests: an
+  `assert!` of emptiness, a closure that is a method, `map` before
+  `unwrap_or_default`, `any` for `contains`.
+- **Cause**: clippy had run on the crates' libraries and programs alone,
+  not on their tests.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `what_can_be_gone_to_is_offered_by_name`, slip
+
+- **Check**: a view test of `kyubi-ui`, in the whole suite on a cloud
+  thread's own machine.
+- **Change under test**: the list of reports (D1160).
+- **What failed**: the test lists every entry that starts with "Show
+  the", and the list's own entry was new.
+- **Cause**: only the palette's tests of actions had run on the change.
+- **Bug**: none.
+- **Follow-up**: this entry's commit adds the entry to the test.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2027-01-02, clippy on the picture of a Tor circuit, merge
@@ -12511,6 +12665,31 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: both mended.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, clippy on the tests of a file forwarded as it is, slip
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread.
+- **Change under test**: forwarding an encrypted file as it is (D1372).
+- **What failed**: a lock held over an await point in a test of
+  `kyubi-matrix` (`await_holding_lock`; it was dropped by hand before)
+  and an `expect` in a fake of `kyubi-ui`'s that returns a `Result`.
+- **Cause**: the run before had stopped at `kyubi-core`'s warning.
+- **Bug**: none.
+- **Follow-up**: both mended.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, the documentation build of a file forwarded as it is, slip
+
+- **Check**: `cargo doc` of the workspace with warnings denied, in a
+  cloud thread.
+- **Change under test**: forwarding an encrypted file as it is (D1372).
+- **What failed**: the module's comment in `kyubi-matrix` linked to a
+  private function (`private_intra_doc_links`).
+- **Cause**: as said.
+- **Bug**: none.
+- **Follow-up**: it is named without a link.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, the bar's field at the largest zoom on Windows, test defect
 
 - **Check**:
@@ -12547,6 +12726,50 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: only themes that the one taken from names count, and
   the test leaves out the two pairs that have to differ.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, new tests of a message's row that looked at the wrong thing, slip
+
+- **Check**: `a_messages_buttons_have_one_place`,
+  `a_messages_box_is_in_its_middle` and
+  `a_time_beside_a_message_keeps_its_place_in_a_wide_font`, each on its
+  first runs in the thread's own container.
+- **Change under test**: one place for a message's buttons and tick box
+  (B1770, B1771, D1401), and the margin measured in the font (B1772).
+- **What failed**: one took the time's box, which is as high as the
+  message, for one line; one named a list that is not there; and one
+  made three messages of three senders, where it wanted one run.
+- **Cause**: the tests were written without reading what the selectors
+  and the helper `sent_by` give.
+- **Bug**: none in the app.
+- **Follow-up**: all three corrected before they were committed.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `a_quote_stands_over_the_head_with_a_curve_from_the_avatar`, slip
+
+- **Check**: view test of `kyubi-ui`, in the thread's own container.
+- **Change under test**: a message's buttons in the middle of its first
+  line (B1770, B1771).
+- **What failed**: on a reply, buttons that name their keys reached 2.5
+  px into the quote over the head.
+- **Cause**: they are 11 px higher than the head's line, and a reply
+  leaves 3 px over it. The change was first tested with messages that
+  answer nothing.
+- **Bug**: none; it had not landed.
+- **Follow-up**: on a reply they start where the quote ends.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `a_frozen_window_leaves_a_report_that_says_where_it_was`, wrong check
+
+- **Check**: a desktop test of `kyubi-e2e`, run for the first time, on a
+  cloud thread's own machine before the landing.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: "Not a directory": the report was there, and the test
+  looked for the program that prints it below `kyubi-ctl` itself.
+- **Cause**: the path was written from memory. The live trials had used
+  a script of their own.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2027-01-02, packages tried with a newer commit's trials, wrong check
 
@@ -12668,3 +12891,33 @@ Backfilled on 2026-12-19 (issue 2).
   and `the_controls_of_the_network_map_are_painted_in_order` hold it.
   The walk passed with its own seed and with the seeds 2 to 9.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `a_frozen_window_leaves_a_report_that_says_where_it_was`, wrong check again
+
+- **Check**: the same desktop test, on the merge with the new structure
+  of the settings.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: what `kyubi reports` printed was empty, twice after
+  three passes.
+- **Cause**: the test took the first file it saw. kyubi renames a report
+  once the user was told of it, and adds the functions' names a while
+  after the file is there, so the one look came too early. The test
+  looks again now, for up to 20 seconds.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `clippy-windows` on a test of the stack reader, slip
+
+- **Check**: `clippy-windows` of `ci.yml`, a landing's run, job
+  164896235889, and the run after it.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: `multiple_unsafe_ops_per_block` in
+  `crates/kyubi-platform/tests/stack.rs`: `GetCurrentProcess` inside the
+  call of `SymGetSearchPathW`. It stopped two runs of several features.
+- **Cause**: the test is compiled on Windows alone. Its tests had passed
+  there before the landing was asked for, clippy had run on Linux only.
+- **Bug**: none.
+- **Follow-up**: this entry's commit splits the block; clippy over the
+  workspace runs on Windows before the landing is asked for again.
+- **Model**: Claude Opus 5.6 in Claude Code.

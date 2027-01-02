@@ -441,6 +441,7 @@ impl Kyubi {
                 | AccountEvent::DeletedByOthers(_)
                 | AccountEvent::PutOutNotifies(_)
                 | AccountEvent::NetworkPulse(_)
+                | AccountEvent::NetworkChanged
                 | AccountEvent::ServiceStatus { .. } => {}
                 AccountEvent::Focused(event) => self.focused.push(event),
                 AccountEvent::Requests(list) => self.requests.push(list),
