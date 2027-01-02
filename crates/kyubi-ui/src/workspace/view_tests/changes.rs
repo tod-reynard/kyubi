@@ -125,7 +125,11 @@ fn changes(
         .collect()
 }
 
-fn selected(workspace: &Entity<Workspace>, panel: u64, cx: &mut VisualTestContext) -> Option<u64> {
+pub(super) fn selected(
+    workspace: &Entity<Workspace>,
+    panel: u64,
+    cx: &mut VisualTestContext,
+) -> Option<u64> {
     cx.update(|_, cx| {
         let ui = workspace.read(cx).timeline_ui.get(&panel)?;
         ui.selected.map(|key| key.0)
@@ -314,7 +318,7 @@ fn older_changes_take_the_selection_along(cx: &mut TestAppContext) {
 
 /// The settings of the room as its actor gives them, `None` for those of
 /// the account.
-fn set(
+pub(super) fn set(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     values: Vec<(&str, serde_json::Value)>,
@@ -504,7 +508,7 @@ fn an_event_panel_shows_changes(cx: &mut TestAppContext) {
 }
 
 /// The message `key` by `user`, which `by` deleted.
-fn deleted(key: u64, user: u64, by: &Deleter<u64>, reason: Option<&str>) -> TimelineRow {
+pub(super) fn deleted(key: u64, user: u64, by: &Deleter<u64>, reason: Option<&str>) -> TimelineRow {
     let by = match by {
         Deleter::Author => Deleter::Author,
         Deleter::Other(by) => {
@@ -526,7 +530,7 @@ fn deleted(key: u64, user: u64, by: &Deleter<u64>, reason: Option<&str>) -> Time
 }
 
 /// Who wrote what is the account's own here.
-const ME: u64 = 9;
+pub(super) const ME: u64 = 9;
 
 /// A message, one of the account's own that a moderator deleted, two that
 /// others deleted themselves, a message, and one the account deleted.
@@ -549,7 +553,7 @@ fn said(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(u64, 
         .collect()
 }
 
-const MODERATED: &str = "P3 deleted your message: \u{201c}off topic\u{201d}";
+const MODERATED: &str = "P3 deleted this message: \u{201c}off topic\u{201d}";
 
 /// D1033: by default only one's own message that somebody else deleted
 /// leaves a line; with `all` every one does, and that one does not fold
@@ -645,8 +649,7 @@ fn a_deleted_root_still_leads_to_its_thread(cx: &mut TestAppContext) {
     root.thread = Some(RowThread::Root(Arc::new(RootSummary {
         thread: ThreadKey(7),
         replies: 3,
-        latest_sender: None,
-        latest_body: None,
+        latest: None,
         info: None,
     })));
     let rows = vec![
@@ -745,7 +748,7 @@ fn a_deleted_message_is_not_answered(cx: &mut TestAppContext) {
     }
     let tree = cx.update(|window, _| window.debug_a11y_tree_json());
     let tree = tree.expect("a tree");
-    assert!(tree.contains("P3 deleted your message"), "{tree}");
+    assert!(tree.contains("P3 deleted this message"), "{tree}");
     assert!(!tree.contains(HOST), "{tree}");
 }
 

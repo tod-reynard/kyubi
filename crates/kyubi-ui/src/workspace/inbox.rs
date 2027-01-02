@@ -1446,6 +1446,7 @@ impl Workspace {
                 room,
                 event,
                 root,
+                deleted: self.inbox.standing(number).is_some(),
             };
             self.land_on(target, way, window, cx);
             if !matches!(how, OpenRoom::Peek) {

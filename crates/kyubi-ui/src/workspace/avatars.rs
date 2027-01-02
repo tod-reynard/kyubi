@@ -327,15 +327,6 @@ impl Workspace {
         }
     }
 
-    /// Account `account` as a person among others: its avatar as
-    /// [`Self::account_face`] has it, but round.
-    pub(super) fn account_portrait(&self, account: usize) -> Portrait {
-        match self.account_image(account) {
-            Some(image) => Portrait::Image(image),
-            None => Portrait::Letters(self.account_initials(account), self.own_tile(account)),
-        }
-    }
-
     /// A person's avatar as [`Self::sender_face`] draws it, with the image
     /// only where it was loaded for another view: the initials stand
     /// otherwise, and nothing is asked for.

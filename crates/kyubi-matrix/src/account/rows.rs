@@ -388,10 +388,11 @@ pub struct Reaction {
     /// (MSC4027, D510): it is drawn in place of the key, which nothing
     /// shows.
     pub image: Option<PreviewKey>,
-    /// The others who did, in the order their reactions came: those whose
-    /// profiles are read from the account's store, where the readers are
+    /// The people who sent it, the account itself among them like anybody
+    /// else (D1230), in the order their reactions came: those whose profiles
+    /// are read from the account's store, where the readers are
     /// (`account::readers`); empty elsewhere.
-    pub others: Vec<Person>,
+    pub people: Vec<Person>,
 }
 
 impl std::fmt::Debug for Reaction {
@@ -1017,18 +1018,16 @@ pub struct RootSummary {
     /// How many events the thread holds besides its root; may be 0 when
     /// every reply was redacted.
     pub replies: u32,
-    /// The latest reply's sender, by display name, once the SDK has it.
-    pub latest_sender: Option<String>,
-    /// The latest reply's text, once the SDK has it; empty for an event
-    /// without one.
-    pub latest_body: Option<String>,
+    /// The latest reply on one line, as a quote shows a message (D1250),
+    /// once the account has it.
+    pub latest: Option<ReplyPreview>,
     /// The thread's facts, read where the timeline hides thread replies
     /// (the threads module is active for the account), once read.
     pub info: Option<ThreadInfo>,
 }
 
 impl std::fmt::Debug for RootSummary {
-    /// Without the latest reply's sender and text.
+    /// Without the latest reply.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RootSummary")
             .field("thread", &self.thread)
@@ -2523,7 +2522,7 @@ fn reactions(keys: &Keys, event: &EventTimelineItem) -> Vec<Reaction> {
             count: one.people.len(),
             own: one.own,
             image: picture(keys, key),
-            others: Vec::new(),
+            people: Vec::new(),
         })
         .collect()
 }

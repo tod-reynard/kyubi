@@ -182,11 +182,7 @@ pub(super) fn line(row: &TimelineRow, change: &Change) -> Said {
         What::Message { by, reason } => {
             match by {
                 Deleter::Other(by) => {
-                    said.name(by).say(if row.own {
-                        " deleted your message"
-                    } else {
-                        " deleted this message"
-                    });
+                    said.name(by).say(" deleted this message");
                 }
                 Deleter::Author | Deleter::Unsaid | Deleter::Awaited => {
                     said.say("Message deleted");
@@ -955,7 +951,7 @@ mod tests {
                 ben(),
                 true,
                 Some("off topic"),
-                "Ben deleted your message: \u{201c}off topic\u{201d}",
+                "Ben deleted this message: \u{201c}off topic\u{201d}",
                 "Ben deleted a message of Ann: \u{201c}off topic\u{201d}",
             ),
             (

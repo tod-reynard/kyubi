@@ -10,7 +10,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpui::{
-    AnyElement, App, Hsla, IntoElement as _, ParentElement as _, Pixels, Rems, Rgba, Styled as _,
+    AnyElement, App, Hsla, IntoElement as _, ParentElement as _, Pixels, Rems, Rgba, Styled,
     Window, WindowAppearance, div, px, rems, rgb,
 };
 use kyubi_core::appearance::{self, AppearanceMode, ContrastSetting, OsAppearance, ThemeMode};
@@ -59,6 +59,38 @@ pub const TEXT: f32 = 13.5;
 pub const fn scaled(pixels: f32) -> Rems {
     rems(pixels / TEXT_SIZE)
 }
+
+/// How wide a page of settings or of facts in a panel gets
+/// (`appearance.page_width`, D1260): as wide as the panel, or no wider than
+/// the user said, in design pixels.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PageWidth(pub Option<u32>);
+
+/// What a page is drawn with: every part of one that would otherwise run
+/// across the panel takes the same width.
+pub trait OnPage: Styled + Sized {
+    /// No wider than `page` says.
+    #[must_use]
+    fn on_page(self, page: PageWidth) -> Self {
+        self.on_page_with(page, 0.)
+    }
+
+    /// The same, for a part that has `beside` design pixels more around what
+    /// it holds than the page's other parts do.
+    #[must_use]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a setting of at most 4000 design pixels"
+    )]
+    fn on_page_with(self, page: PageWidth, beside: f32) -> Self {
+        match page.0 {
+            Some(widest) => self.max_w(scaled(widest as f32 + beside)),
+            None => self,
+        }
+    }
+}
+
+impl<T: Styled> OnPage for T {}
 
 /// The text size at 100 %, in logical pixels: what [`scaled`] divides by.
 const TEXT_SIZE: f32 = 16.;
