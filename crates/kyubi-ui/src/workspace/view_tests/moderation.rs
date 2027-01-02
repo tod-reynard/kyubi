@@ -1375,6 +1375,86 @@ fn answer_held(heard: &Mutex<Heard>, cx: &mut VisualTestContext, answers: &[Edit
     cx.run_until_parked();
 }
 
+/// A picture that is ready only once its view has made way waits with the
+/// room's other changes, as does the reason where there is none. The view
+/// opened next can save either way.
+#[gpui::test]
+fn a_picture_comes_to_the_next_manage_view(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (workspace, _heard, cx) = open(cx);
+    cx.dispatch_action(crate::actions::OpenNavigator);
+    for good in [true, false] {
+        manage_again(&workspace, cx);
+        let asked = workspace.update(cx, |ws, _| {
+            let panel = ws.layout.focused_panel().raw();
+            let other = ws.manage.cleans_picture(panel, (0, RoomKey(2)));
+            assert_eq!(other, None, "the panel shows another room");
+            ws.manage.cleans_picture(panel, (0, RoomKey(1)))
+        });
+        press(cx, "secondary-s");
+        assert_eq!(
+            said(&workspace, cx),
+            "Refused: the picture is not ready yet"
+        );
+        look_elsewhere(&workspace, cx);
+        let file = if good { png() } else { Vec::new() };
+        let picture = a_cleaned_picture(AcctId::new_random(), file);
+        workspace.update(cx, |ws, cx| {
+            assert!(ws.manage.waits_in(0, RoomKey(1)));
+            let picture = picture.map_err(|why| why.to_string());
+            ws.picture_cleaned(asked.expect("the panel's room"), picture, cx);
+        });
+        manage_again(&workspace, cx);
+        let view = managed(&workspace, cx);
+        assert_eq!(view.changes, usize::from(good));
+        assert_eq!(view.problems, usize::from(!good));
+        press(cx, "secondary-s");
+        assert_ne!(
+            said(&workspace, cx),
+            "Refused: the picture is not ready yet"
+        );
+        cx.dispatch_action(crate::actions::Close);
+        cx.run_until_parked();
+    }
+}
+
+/// A file chosen while the changes are being saved is not taken: what comes
+/// of it would pass for saved.
+#[gpui::test]
+fn no_picture_is_taken_during_a_save(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = open(cx);
+    open_manage(&workspace, cx, 100);
+    let at = managed(&workspace, cx).at("encrypt");
+    select(cx, at);
+    press(cx, "enter");
+    press(cx, "p");
+    assert!(cx.did_prompt_for_paths(), "the dialog");
+    heard.lock().expect("nobody panicked").hold = true;
+    press(cx, "secondary-s");
+    cx.simulate_path_prompt_response(|_| Some(vec!["tea.png".into()]));
+    cx.run_until_parked();
+    assert_eq!(said(&workspace, cx), "Refused: the changes are being saved");
+    assert!(
+        workspace.update(cx, |ws, _| ws.manage.pending() == 1),
+        "the save alone"
+    );
+}
+
+/// What the status line says.
+fn said(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
+    let said = cx.update(|_, cx| workspace.read(cx).status.clone());
+    said.map(|line| line.text().to_string()).unwrap_or_default()
+}
+
+/// A small PNG.
+fn png() -> Vec<u8> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([30, 120, 60, 255]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .expect("a picture");
+    png.into_inner()
+}
+
 /// Another account in the same room gets nothing of the changes that wait,
 /// and an account that is removed takes its own with it.
 #[gpui::test]
@@ -1638,18 +1718,12 @@ fn a_picture_waits_to_be_saved(cx: &mut TestAppContext) {
     choose(cx, None);
     press(cx, "p");
     choose(cx, Some(b"no picture"));
-    let said = cx.update(|_, cx| workspace.read(cx).status.clone());
-    let said = said.map(|line| line.text().to_string());
     let why = "No new picture: that file is not a JPEG, PNG, WebP or GIF picture";
-    assert_eq!(said.as_deref(), Some(why));
+    assert_eq!(said(&workspace, cx), why);
     assert_eq!(managed(&workspace, cx).changes, 0);
 
-    let mut png = std::io::Cursor::new(Vec::new());
-    image::RgbaImage::from_pixel(8, 8, image::Rgba([30, 120, 60, 255]))
-        .write_to(&mut png, image::ImageFormat::Png)
-        .expect("a picture");
     press(cx, "p");
-    choose(cx, Some(png.get_ref()));
+    choose(cx, Some(&png()));
     let view = managed(&workspace, cx);
     assert_eq!(view.line("picture").value, "new");
     assert!(view.line("picture").changed && view.changes == 1);

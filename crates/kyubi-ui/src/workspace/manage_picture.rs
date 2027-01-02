@@ -26,7 +26,7 @@ use kyubi_matrix::account::room_picture::NewPicture;
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::Workspace;
-use super::manage::{Line, PanelState, actions};
+use super::manage::{Line, PanelState, Wants, actions};
 use super::own_member;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
@@ -150,7 +150,11 @@ impl Workspace {
         let Some(handle) = handle.map(|model| std::sync::Arc::clone(&model.handle)) else {
             return self.refuse("Refused: the account is not connected", cx);
         };
-        let Some(asked) = self.manage.cleans_picture(panel) else {
+        // The dialog may have been open for long.
+        if self.manage.panel(panel).is_some_and(PanelState::is_saving) {
+            return self.refuse("Refused: the changes are being saved", cx);
+        }
+        let Some(asked) = self.manage.cleans_picture(panel, at) else {
             return;
         };
         self.data_revision += 1;
@@ -172,37 +176,38 @@ impl Workspace {
                 }
             };
             let _put = this.in_place(cx, |this, _, cx| {
-                this.picture_cleaned((panel, at, asked), cleaned, cx);
+                this.picture_cleaned(asked, cleaned, cx);
             });
         })
         .detach();
     }
 
-    /// A picture that was asked for came, or did not.
-    fn picture_cleaned(
+    /// The picture `asked` for came, or did not.
+    pub(super) fn picture_cleaned(
         &mut self,
-        (panel, at, asked): (u64, (usize, RoomKey), u64),
+        asked: u64,
         cleaned: Result<NewPicture, String>,
         cx: &mut Context<'_, Self>,
     ) {
-        // Another file was chosen since, or the panel shows another room.
-        let wanted = self.manage.picture_came(panel, at, asked);
+        let change = cleaned.map(|picture| {
+            let drawn = picture
+                .shown()
+                .and_then(|made| RgbaImage::from_raw(made.width, made.height, made.rgba.clone()));
+            let drawn = drawn.map(|pixels| Rc::new(Picture::new(pixels)));
+            PictureChange::New(picture, drawn)
+        });
+        let change = change.map_err(|why| format!("No new picture: {why}"));
         self.data_revision += 1;
         cx.notify();
-        if !wanted {
-            return;
-        }
-        match cleaned {
-            Ok(picture) => {
-                let drawn = picture.shown().and_then(|made| {
-                    RgbaImage::from_raw(made.width, made.height, made.rgba.clone())
-                });
-                let drawn = drawn.map(|pixels| Rc::new(Picture::new(pixels)));
+        match (self.manage.picture_came(asked), change) {
+            (Wants::Panel(panel), Ok(change)) => {
                 self.change(panel, EditKind::Picture, cx, |draft, _| {
-                    draft.picture = Some(PictureChange::New(picture, drawn));
+                    draft.picture = Some(change);
                 });
             }
-            Err(why) => self.say(StatusLine::failed(format!("No new picture: {why}")), cx),
+            (Wants::Panel(_), Err(why)) => self.say(StatusLine::failed(why), cx),
+            (Wants::Aside(state), change) => state.take_picture(change),
+            (Wants::Nobody, _) => {}
         }
     }
 
@@ -287,6 +292,8 @@ impl Workspace {
             Some("Getting the picture ready…")
         } else if admin.now.encrypted && change.is_some_and(|c| c.picture().is_some()) {
             Some("Unlike the messages, the picture is not encrypted.")
+        } else if change.is_some_and(|c| c.picture().is_some_and(|new| new.moves())) {
+            Some("It moves for everybody who sees it, though it stands still here.")
         } else if !admin.picture && change.is_none() {
             Some("It has no picture of its own.")
         } else {

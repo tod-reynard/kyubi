@@ -8,7 +8,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use kyubi_core::attachment::NameMode;
+use kyubi_core::attachment::{NameMode, Unstrippable};
 use kyubi_core::device_trust::DeviceTrust;
 use kyubi_core::identity_change::{Answer, Outgoing, Seen};
 use kyubi_core::moderation::{History, Warning};
@@ -46,6 +46,7 @@ use crate::account::previews::PreviewKey;
 use crate::account::read_only::{HeldBack, ReadOnly};
 use crate::account::resend_state::Parts;
 use crate::account::room_admin::{EditAnswer, Question, RoomChange, RoomEdit, run_edits};
+use crate::account::room_picture::NewPicture;
 use crate::account::rows::{Keys, RoomKey, RowKey};
 use crate::account::send_as::{SendAs, Target};
 use crate::account::state_writes::{Seals, StateError, send_state};
@@ -918,6 +919,91 @@ async fn turned_on(
         all.push(answer);
     }
     all
+}
+
+/// An upload can't be taken back. So while the event that is to name a
+/// room's new picture would be held back, the picture is not uploaded, and
+/// once it goes out, it goes encrypted (D1264).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_is_not_uploaded_while_its_event_would_be_held_back() {
+    let pair = Pair::new(true).await;
+    let server = &pair.server;
+    let _room = pair.encrypts_state().await;
+    let own = pair.alice.user_id().expect("signed in");
+    let ok = |body: Value| ResponseTemplate::new(200).set_body_json(body);
+    let none = json!({ "errcode": "M_NOT_FOUND", "error": "none" });
+    for (path, answer) in [
+        (
+            "/state/m\\.room\\.power_levels/",
+            ok(json!({ "users": { own.to_string(): 100 } })),
+        ),
+        ("/state$", ok(json!([]))),
+        (
+            "/state/m\\.room\\.avatar/",
+            ResponseTemplate::new(404).set_body_json(none),
+        ),
+        ("/media/config$", ok(json!({ "m.upload.size": 1_000_000 }))),
+    ] {
+        pair.says_of_state(path, answer).await;
+    }
+    Mock::given(path_regex("/_matrix/media/[^/]+/upload"))
+        .respond_with(ok(json!({ "content_uri": "mxc://a.example/new" })))
+        .mount(server.server())
+        .await;
+    pair.verify().await;
+    pair.bob_resets().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    let seen = rig.about_bob(IdentityChange::Broken, true).await;
+
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([30, 120, 60, 255]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .expect("a picture");
+    let settings = kyubi_media::Settings {
+        strip: true,
+        original_quality: false,
+        unstrippable: Unstrippable::Refuse,
+        max_dimension: 1024,
+        jpeg_quality: 85,
+    };
+    let item = kyubi_media::Prepared::new(png.into_inner(), &settings).expect("clean");
+    let picture = NewPicture::new(AcctId::new_random(), item);
+    let edit = async |rig: &Rig| {
+        let changes = [RoomChange {
+            room: rig.keys.room(tea()),
+            edit: RoomEdit::Picture(Some(picture.clone())),
+            agreed: None,
+        }];
+        let (answers, mut heard) = mpsc::unbounded_channel();
+        let (_stopper, stop) = stopper();
+        let gate = rig.gate(&pair);
+        run_edits(
+            &pair.alice,
+            &rig.keys,
+            &gate,
+            &changes,
+            false,
+            stop,
+            &answers,
+        )
+        .await;
+        heard.recv().await.expect("an answer").1
+    };
+    let uploads = async || {
+        let requests = server.server().received_requests().await;
+        let requests = requests.expect("they are kept");
+        let media = |path: &str| path.starts_with("/_matrix/media/");
+        requests.iter().filter(|r| media(r.url.path())).count()
+    };
+    let held = EditAnswer::Failed(Failure::HeldBack(HeldBack::IdentityBroken));
+    assert_eq!(edit(&rig).await, held);
+    assert_eq!(uploads().await, 0);
+    assert_eq!(states(server).await, [""; 0]);
+
+    rig.goes_on(pair.bob(), seen).await;
+    assert_eq!(edit(&rig).await, EditAnswer::Done);
+    assert_eq!(uploads().await, 1);
+    assert_eq!(states(server).await, ["m.room.encrypted"]);
 }
 
 /// Whoever the user has invited waits for the room's state for as long as it

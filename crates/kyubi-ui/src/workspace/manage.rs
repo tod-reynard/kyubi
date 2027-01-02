@@ -782,7 +782,34 @@ pub(super) struct ManageUi {
     pending: usize,
 }
 
+/// Who waits for a picture that was cleaned.
+pub(super) enum Wants<'a> {
+    /// This panel.
+    Panel(u64),
+    /// Changes set aside, for when their room is managed again.
+    Aside(&'a mut PanelState),
+    /// Nobody: another file was chosen since, or the changes are dropped.
+    Nobody,
+}
+
 impl PanelState {
+    /// Takes a cleaned picture among the changes set aside, or says why there
+    /// is none.
+    pub(super) fn take_picture(&mut self, picture: Result<PictureChange, String>) {
+        match picture {
+            Ok(picture) => {
+                self.draft.picture = Some(picture);
+                self.saved.retain(|saved| *saved != EditKind::Picture);
+            }
+            Err(why) => self.problems.push(why),
+        }
+    }
+
+    /// Whether a save is asked about or under way.
+    pub(super) const fn is_saving(&self) -> bool {
+        self.saving.is_some()
+    }
+
     fn drop_check(&self) {
         if let Some(saving) = &self.saving {
             saving.drop_check();
@@ -802,9 +829,10 @@ impl PanelState {
         }
     }
 
-    /// Whether something was changed and not saved.
+    /// Whether something was changed and not saved, or is about to be.
     fn is_changed(&self, cx: &App) -> bool {
         self.draft != Draft::default()
+            || self.cleaning.is_some()
             || self.filled.as_ref().is_some_and(|(name, topic)| {
                 *self.name.read(cx).value() != *name || *self.topic.read(cx).value() != *topic
             })
@@ -857,9 +885,10 @@ impl ManageUi {
         }
     }
 
-    /// Panel `panel` has a picture cleaned: its number.
-    pub(super) fn cleans_picture(&mut self, panel: u64) -> Option<u64> {
-        let state = self.panels.get_mut(&panel)?;
+    /// Panel `panel` has a picture cleaned for the room `at`: its number.
+    /// `None` where it shows another room by now.
+    pub(super) fn cleans_picture(&mut self, panel: u64, at: (usize, RoomKey)) -> Option<u64> {
+        let state = self.panels.get_mut(&panel).filter(|state| state.at == at)?;
         self.runs += 1;
         self.pending += 1;
         state.cleaning = Some(self.runs);
@@ -867,12 +896,22 @@ impl ManageUi {
         state.cleaning
     }
 
-    /// Picture `asked` is cleaned, or could not be: whether panel `panel`
-    /// still wants it for the room `at`.
-    pub(super) fn picture_came(&mut self, panel: u64, at: (usize, RoomKey), asked: u64) -> bool {
+    /// Picture `asked` is cleaned, or could not be: who still wants it.
+    pub(super) fn picture_came(&mut self, asked: u64) -> Wants<'_> {
         self.pending = self.pending.saturating_sub(1);
-        let state = self.panels.get_mut(&panel).filter(|state| state.at == at);
-        state.is_some_and(|state| state.cleaning.take_if(|now| *now == asked).is_some())
+        let wants = |state: &mut PanelState| state.cleaning.take_if(|now| *now == asked).is_some();
+        let mut panels = self.panels.iter_mut();
+        if let Some(panel) = panels.find_map(|(panel, state)| wants(state).then_some(*panel)) {
+            return Wants::Panel(panel);
+        }
+        match self
+            .aside
+            .values_mut()
+            .find_map(|state| wants(state).then_some(state))
+        {
+            Some(state) => Wants::Aside(state),
+            None => Wants::Nobody,
+        }
     }
 
     /// The save that is run `run`, in a panel or set aside.

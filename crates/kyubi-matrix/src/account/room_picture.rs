@@ -7,9 +7,10 @@
 //! The file is cleaned as soon as it is chosen, so that what the user is
 //! shown before they save is what goes out. It is uploaded only once the
 //! change is made ([`super::room_admin`]), and after the room was found to
-//! take it: an upload is public to whoever has its address, and stays.
+//! take it: an upload is public to whoever has its address, and stays. So it
+//! is also uploaded once, however often the change is tried.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 
 use kyubi_core::attachment::UploadDest;
 use kyubi_media::Prepared;
@@ -17,7 +18,8 @@ use matrix_sdk::Client;
 use matrix_sdk::ruma::OwnedMxcUri;
 use serde_json::{Map, Value};
 
-use super::attachments::{self, PictureError};
+use super::attachments::{self, NotUploaded, PictureError};
+use super::moderation::{Sent, Tries};
 use super::pictures::Pictures;
 use super::previews::PreviewPixels;
 use super::rows::RoomKey;
@@ -30,6 +32,8 @@ struct Cleaned {
     item: Prepared,
     /// Made of `item`, to be shown before it is saved.
     shown: Option<Arc<PreviewPixels>>,
+    /// Where it is since it was uploaded, and for which room.
+    uploaded: StdMutex<Option<(RoomKey, OwnedMxcUri)>>,
 }
 
 /// A picture a room is to have, as it would be uploaded. A copy is the same
@@ -42,7 +46,12 @@ impl NewPicture {
     #[must_use]
     pub fn new(acct: AcctId, item: Prepared) -> Self {
         let shown = attachments::picture(&item);
-        Self(Arc::new(Cleaned { acct, item, shown }))
+        Self(Arc::new(Cleaned {
+            acct,
+            item,
+            shown,
+            uploaded: StdMutex::default(),
+        }))
     }
 
     /// What is drawn of it: `None` where it is too large to draw.
@@ -51,14 +60,36 @@ impl NewPicture {
         self.0.shown.as_ref()
     }
 
-    /// Uploads it for `room`, and gives its address.
+    /// Whether it moves. What is drawn of it stands still.
+    #[must_use]
+    pub fn moves(&self) -> bool {
+        self.0.item.animated()
+    }
+
+    /// Its address, if it was uploaded for `room`.
+    pub(super) fn uploaded(&self, room: RoomKey) -> Option<OwnedMxcUri> {
+        let uploaded = self.0.uploaded.lock();
+        let uploaded = uploaded.unwrap_or_else(PoisonError::into_inner);
+        let (of, address) = uploaded.as_ref()?;
+        (*of == room).then(|| address.clone())
+    }
+
+    /// Uploads it for `room`, from where on [`Self::uploaded`] has its
+    /// address, unless a pause came first.
     pub(super) async fn upload(
         &self,
         client: &Client,
         room: RoomKey,
-    ) -> Result<OwnedMxcUri, PictureError> {
+        tries: &mut Tries,
+    ) -> Result<(), NotUploaded> {
         let dest = UploadDest::RoomAvatar(room.0);
-        attachments::upload_own(client, self.0.acct, dest, &self.0.item).await
+        let item = &self.0.item;
+        let sent = attachments::upload_own(client, self.0.acct, dest, item, tries).await?;
+        if let Sent::Got(address) = sent {
+            let uploaded = self.0.uploaded.lock();
+            *uploaded.unwrap_or_else(PoisonError::into_inner) = Some((room, address));
+        }
+        Ok(())
     }
 }
 

@@ -1275,3 +1275,88 @@ async fn a_picture_is_uploaded_only_for_a_room_that_takes_it() {
     let none = cleaned(b"%PDF-1.7 hello".to_vec()).await;
     assert_eq!(none.err(), Some(PictureError::NotAPicture));
 }
+
+/// The upload stands in the account's line as every act does: it waits for
+/// as long as the homeserver wants, and is over once the user stops. What was
+/// uploaded is not uploaded again when the change itself failed.
+#[tokio::test]
+async fn an_upload_waits_stops_and_is_kept() {
+    let taken = json!({ "content_uri": "mxc://a.example/new" });
+    let taken = || ResponseTemplate::new(200).set_body_json(taken.clone());
+    let f = fixture().await;
+    let slow = json!({
+        "errcode": "M_LIMIT_EXCEEDED", "error": "slow down", "retry_after_ms": 1,
+    });
+    Mock::given(path_regex(r"^/_matrix/media/[^/]+/upload"))
+        .respond_with(ResponseTemplate::new(429).set_body_json(slow))
+        .up_to_n_times(1)
+        .mount(f.server.server())
+        .await;
+    takes_uploads(&f, taken()).await;
+    let picture = cleaned(png()).await.expect("a picture");
+    let set = || RoomEdit::Picture(Some(picture.clone()));
+    *f.held.refuses.lock().expect("lock") = true;
+    let refused = EditAnswer::Failed(Failure::NotAllowed);
+    assert_eq!(f.edit(set(), None).await, refused);
+    assert_eq!(uploads(&f).await, 2, "once put off, and once taken");
+    *f.held.refuses.lock().expect("lock") = false;
+    assert_eq!(f.edit(set(), None).await, EditAnswer::Done);
+    assert_eq!(uploads(&f).await, 2);
+
+    // Stopped as the room was read, and while the upload is under way.
+    for reading in [true, false] {
+        let f = fixture().await;
+        let (stopper, stop) = stopper();
+        let stopper = Arc::new(stopper);
+        let stops = Arc::clone(&stopper);
+        let path = if reading {
+            r"/state/m\.room\.avatar"
+        } else {
+            "/_matrix/media/[^/]+/upload"
+        };
+        Mock::given(path_regex(path))
+            .respond_with(move |_: &Request| {
+                stops.stop();
+                let none = json!({ "errcode": "M_NOT_FOUND", "error": "none" });
+                let none = ResponseTemplate::new(404).set_body_json(none);
+                let waits = Duration::from_secs(if reading { 0 } else { 60 });
+                none.set_delay(waits)
+            })
+            .with_priority(1)
+            .mount(f.server.server())
+            .await;
+        takes_uploads(&f, taken()).await;
+        let new = cleaned(png()).await.expect("a picture");
+        let changes = [RoomChange {
+            room: f.room(),
+            edit: RoomEdit::Picture(Some(new)),
+            agreed: None,
+        }];
+        let (answers, mut heard) = mpsc::unbounded_channel();
+        run_edits(&f.client, &f.keys, &f.gate, &changes, false, stop, &answers).await;
+        let answer = heard.recv().await.expect("an answer").1;
+        assert_eq!(answer, EditAnswer::Failed(Failure::Stopped));
+        assert_eq!(uploads(&f).await, usize::from(!reading));
+        assert_eq!(f.held.sent(), []);
+    }
+}
+
+/// A picture that moves goes out as it is, so one larger than a room's
+/// picture may be is refused, and not passed off as made smaller.
+#[tokio::test]
+async fn a_moving_picture_has_to_be_small() {
+    let moving = |width| {
+        let mut file = Vec::new();
+        let mut gif = image::codecs::gif::GifEncoder::new(&mut file);
+        for shade in [30, 200] {
+            let frame = image::RgbaImage::from_pixel(width, 4, image::Rgba([shade, 120, 60, 255]));
+            gif.encode_frame(image::Frame::new(frame)).expect("a frame");
+        }
+        drop(gif);
+        file
+    };
+    let small = cleaned(moving(1024)).await.expect("a picture");
+    assert!(small.moves());
+    let large = cleaned(moving(1025)).await;
+    assert_eq!(large.err(), Some(PictureError::MovesTooLarge));
+}

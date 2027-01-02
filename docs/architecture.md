@@ -23135,11 +23135,15 @@ picture, for which one had to open another client.
   is chosen, as the account's own pictures are (D469): without what it
   says of a place, a camera or a time, at most 1024 pixels a side, and
   not sent at all where something stays in it. The picture in the page
-  is made of those cleaned bytes.
+  is made of those cleaned bytes. One that moves goes out as it is, so a
+  larger one is refused, and the page says that it moves, since it
+  stands still there.
 - **It is uploaded at the save, and only for a room that takes it.** An
   upload is there for whoever has its address, and stays. So the room's
-  power levels are read first, and a homeserver that puts the change off
-  gets the same upload, not another one.
+  power levels are read first, and whether the event would be held back
+  for a member's changed identity (D1097). A homeserver that puts the
+  change off or refuses it gets the same upload on the next try, not
+  another one. A stop or a pause before the upload holds it, too.
 - **The picture itself is never encrypted**, as Matrix has it, also
   where the room's messages are. The page says so beside a new one. In a
   room that encrypts its name (D1092), the address of the picture is

@@ -52,7 +52,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
-use super::attachments::{OWN_PICTURE_WAITS, PictureError};
+use super::attachments::{NotUploaded, PictureError};
 use super::members::{Role, role};
 use super::moderation::{
     Failure, ModerationEvent, ROOM_CHANGE, Sent, Standing, Stop, Tries, failure, newest, once,
@@ -62,7 +62,7 @@ use super::read_only::ReadOnly;
 use super::resend_state::{ResendOutcome, Why, resend};
 use super::room_picture::{self, NewPicture};
 use super::rows::{Keys, RoomKey};
-use super::state_writes::{Seals, encrypts_state};
+use super::state_writes::{Seals, StateError, encrypts_state, would_leave};
 use super::topic::{self, Topic};
 use crate::account::encrypted_state::{self, StateMarks, known_on, says_so, set_name};
 use crate::log_events;
@@ -1569,6 +1569,17 @@ impl Change<'_> {
             | RoomEdit::Servers(_) => {}
         }
         if self.dry {
+            // The upload that comes next can't be taken back.
+            if matches!(edit, RoomEdit::Picture(Some(_))) {
+                let (kind, gate) = (edit.kind().event_type(), self.read_only);
+                let leaves = would_leave(self.room, &kind, Seals { on: sealed, gate }).await;
+                leaves.map_err(|why| {
+                    EditAnswer::Failed(match why {
+                        StateError::HeldBack(why) => why.into(),
+                        StateError::Sdk(_) => Failure::NotEncrypted,
+                    })
+                })?;
+            }
             return Ok(Sent::Got(EditAnswer::Ready));
         }
         match permit.edit() {
@@ -1762,21 +1773,31 @@ async fn one(
         RoomEdit::Picture(new) if !dry => new.as_ref(),
         _ => None,
     };
-    let mut address = None;
     loop {
         // An uploaded picture stays, so first whether the room would take one.
-        let look = new.is_some() && address.is_none();
-        let (picture, dry) = (address.as_ref(), dry || look);
-        match once_made(client, keys, read_only, change, picture, dry, &mut tries).await {
+        let picture = new.and_then(|new| new.uploaded(change.room));
+        let look = new.is_some() && picture.is_none();
+        let dry = dry || look;
+        match once_made(
+            client,
+            keys,
+            read_only,
+            change,
+            picture.as_ref(),
+            dry,
+            &mut tries,
+        )
+        .await
+        {
             Ok(Sent::Got(EditAnswer::Ready)) if look => {
                 let Some(new) = new else {
                     return EditAnswer::Ready;
                 };
-                let upload = new.upload(client, change.room);
-                match tries.stop.within(OWN_PICTURE_WAITS, upload).await {
-                    Ok(Ok(uploaded)) => address = Some(uploaded),
-                    Ok(Err(why)) => return EditAnswer::Picture(why),
-                    Err(failure) => return EditAnswer::Failed(failure),
+                // After a pause the room is looked at again.
+                match new.upload(client, change.room, &mut tries).await {
+                    Ok(()) => {}
+                    Err(NotUploaded::Picture(why)) => return EditAnswer::Picture(why),
+                    Err(NotUploaded::Failed(failure)) => return EditAnswer::Failed(failure),
                 }
             }
             Ok(Sent::Got(EditAnswer::Done)) if change.edit == RoomEdit::EncryptState => {
