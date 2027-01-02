@@ -12247,6 +12247,37 @@ Backfilled on 2026-12-19 (issue 2).
   does.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, the strict clippy run before landing the VPN exits, slip
+
+- **Check**: clippy on the whole workspace with every feature, in the
+  thread's own run.
+- **Change under test**: the VPN exits (D1390, D1391).
+- **What failed**: E0560 in `kyubi-leak-probe`, a field that its struct
+  does not have; E0027 in `kyubi-ctl`, a pattern that missed two new
+  fields; and five style lints (`map_unwrap_or`, `err_expect`,
+  `manual_assert_eq`).
+- **Cause**: until then only the crates being worked on had been
+  compiled, and a field was added to a struct that looked alike.
+- **Bug**: none, since nothing of it had landed.
+- **Follow-up**: all mended.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, the pinned settings schemas after a merge, slip
+
+- **Check**: the schema tests of `kyubi-settings`, run together with
+  `kyubi-ui`.
+- **Change under test**: the merge of master into the VPN exits.
+- **What failed**: the four snapshots had been made again by a run of
+  `kyubi-settings` alone, which orders the keys otherwise than the whole
+  workspace's run.
+- **Cause**: `serde_json` keeps the order of keys only where another
+  crate asks for that feature, so what the test writes depends on the
+  crates built beside it.
+- **Bug**: none.
+- **Follow-up**: made again beside `kyubi-ui`; against master they now
+  only add lines.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, packages tried with a newer commit's trials, wrong check
 
 - **Check**: `try-linux` and `try-windows` of `packages.yml`,

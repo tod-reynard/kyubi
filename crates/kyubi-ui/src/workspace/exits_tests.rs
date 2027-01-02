@@ -388,13 +388,13 @@ fn the_settings_say_when_an_exit_changes() {
         exit_settings(&settings, &acct)
     };
     assert_eq!(of("{}").change, ExitChange::ByHand);
-    assert!(of("{}").rules != Rules::Unread);
+    assert_ne!(of("{}").rules, Rules::Unread);
     let each = of(r#"{ "network.vpn_exits.change": "when-connecting" }"#);
     assert_eq!(each.change, ExitChange::WhenConnecting);
     let broken = of(r#"{ "network.vpn_exits.change": "sometimes" }"#);
     assert_eq!(broken.change, ExitChange::Unread);
     let broken = of(r#"{ "network.vpn_exits.countries": ["Japan"] }"#);
-    assert!(broken.rules == Rules::Unread);
+    assert_eq!(broken.rules, Rules::Unread);
 }
 
 /// The countries in the settings hold for a form, and one that leaves no

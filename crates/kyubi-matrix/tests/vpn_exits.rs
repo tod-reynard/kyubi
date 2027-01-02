@@ -143,7 +143,7 @@ fn a_login_through_an_exit_of_another_sends_nothing() {
         };
         let asked = manager(&temp, &store, &[]).add(login());
         let refused = step("the add ends", asked.outcome).await;
-        let refused = refused.expect("answered").err().expect("no account");
+        let refused = refused.expect("answered").expect_err("no account");
         assert_eq!(refused.failure(), AddFailure::ExitTaken);
         assert_eq!(refused.left, Left::Nothing);
         assert!(proxy.accept().is_err(), "nobody came");
@@ -159,7 +159,7 @@ fn a_login_through_an_exit_of_another_sends_nothing() {
         .await;
         run.control.stop();
         let stopped = step("the add ends", run.outcome).await;
-        let stopped = stopped.expect("answered").err().expect("no account");
+        let stopped = stopped.expect("answered").expect_err("no account");
         assert_eq!(stopped.failure(), AddFailure::Stopped);
         // What it held is anybody's again.
         let drawn = manager.draw_exit(ExitSource::Own, Seeker::form(), any());

@@ -592,8 +592,7 @@ impl Exits {
     /// The entries of `source`'s list as the core reads them.
     fn entries(&self, source: ExitSource) -> Vec<Exit> {
         self.list(source)
-            .map(|list| list.exits.iter().map(KeptExit::core).collect())
-            .unwrap_or_default()
+            .map_or_default(|list| list.exits.iter().map(KeptExit::core).collect())
     }
 }
 
