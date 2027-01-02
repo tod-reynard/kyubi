@@ -13784,3 +13784,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: all four are written as plain code or without the
   target.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `release-check.yml` on master, environment
+
+- **Check**: CI job `release-check (macos-26)`, run 53280755476, the
+  first that `master-checks.yml` started.
+- **Change under test**: `master` at `48cf1672f`.
+- **What failed**: GitHub had no macOS runner for the job, so the run
+  ended as a failure, though Linux and Windows passed.
+- **Cause**: the job for macOS joins each run that is started by hand,
+  and a start by `master-checks.yml` looks the same. Without a good run
+  the check would have been due again every four hours.
+- **Bug**: none.
+- **Follow-up**: this entry's commit leaves macOS out of those runs.
+- **Model**: Claude Opus 5.6.
