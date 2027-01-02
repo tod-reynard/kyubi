@@ -7437,14 +7437,14 @@ expression: schema
             ]
           },
           "delete_past": {
-            "description": "How far back their messages are deleted too, as a time such as `1h`\n(protocol 91).",
+            "description": "How far back their messages are deleted too, as a time such as `1h`\n(protocol 93).",
             "type": [
               "string",
               "null"
             ]
           },
           "offers_delete": {
-            "description": "Whether the question can have their messages deleted too\n(protocol 91).",
+            "description": "Whether the question can have their messages deleted too\n(protocol 93).",
             "type": "boolean",
             "default": false
           },
