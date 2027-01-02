@@ -2375,7 +2375,9 @@ What M6 built is under Done. What is left of the rules in
     selection when the selected row went, nor did a thread panel. C-5,
     gone by 2026-12-23: no list reads the scroll event's range any more,
     and the layout that follows a scroll steps the watch.
-  - KT-4: the palette does not rank recently run actions first. KT-10:
+  - KT-4: the palette does not rank recently run actions first. The rule
+    is D334 (proposed), specified in `kyubi-core::recent` (component
+    100, HY-1 to HY-8, 2026-12-23); left are the palette's calls. KT-10:
     which-key ignores `keyboard.which_key_delay`.
   - P-5, fixed 2026-12-22 (B340): on Windows, two equal announcements in
     a row were spoken once. P-8, fixed 2026-12-23 (B680): a polite
@@ -3962,6 +3964,16 @@ What M6 built is under Done. What is left of the rules in
       client of the account shares them; the page says so. Done when a
       word added there notifies in a room at "Mentions and keywords" and
       is gone from the rules after it is removed.
+
+- [ ] The property test of the recently run commands (HY-1 to HY-8,
+      component 100;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by an agent that has not read the
+      specification functions of `kyubi-core::recent` (D77), written
+      from [D334](docs/architecture.md#decision-records). What it covers
+      is in that table's row, "Recently run commands". Done when it
+      stands in `kyubi-ui`, fails on the frozen spec's stubs and passes
+      on the proved bodies.
 
 - [ ] The tests of encrypted databases (DB-1 to DB-7, component 130;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
