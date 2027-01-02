@@ -3321,14 +3321,15 @@ What M6 built is under Done. What is left of the rules in
       "Background tasks (amended after its audit), not verified" and
       "Background tasks (what is kept, after a second audit), not
       verified", "Background tasks (the fetching of old messages), not
-      verified" and "Background tasks (the fetching of old messages,
-      amended after its audit), not verified", by neither Verus role;
-      and the owner's reading of the top-level statements. Done when
-      each mutant is rejected or answered and the ledger says that the
-      owner has read the statements.
+      verified", "Background tasks (the fetching of old messages,
+      amended after its audit), not verified" and "Background tasks
+      (what is listed is a setting), not verified", by neither Verus
+      role; and the owner's reading of the top-level statements. Done
+      when each mutant is rejected or answered and the ledger says that
+      the owner has read the statements.
 
 - [ ] The tests of background tasks and of a broadcast that is held
-      ([D681 to D683](docs/architecture.md#decision-records)), by
+      ([D681 to D683, D1362](docs/architecture.md#decision-records)), by
       neither Verus role and by an agent that has not read the
       specification functions of `kyubi-core::tasks`, `spec_went_on` or
       `spec_begins` (D77), in `kyubi-ui`. What they cover is in
@@ -6290,25 +6291,32 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       their spikes and candidate decisions close).
 
 - [ ] The background tasks view: what is left
-      ([D680, D681, D682](docs/architecture.md#decision-records),
+      ([D680 to D682, D1360 to D1364](docs/architecture.md#decision-records),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#tasks); the
-      [plan](docs/plans/background-tasks-view.md) is older). Built
-      2026-12-23 on its branch: the list, its button in the status bar,
-      and commands on people and rooms, a room's settings, broadcasts,
-      saved files and slow images in it, with pause, go on, cancel and
-      try again. Built 2026-12-25: a command that a quit cut off is
-      offered again at the next start and sends nothing before the
-      answer (`kept_tasks_tests.rs`). Built 2026-12-26: the fetching of
-      old messages for the local search, one task for each account
-      (`view_tests/fetching.rs`). *Left:*
+      [plan](docs/plans/tasks-system.md)). *Problem:* some slow work is
+      not in Tasks, so nobody sees how far it is or can stop it.
+      *Intended outcome:* whatever may take long runs through the
+      system. Built: the list, a line for each account with ranks, one
+      way to run a job, the settings of what is listed, and two checks
+      for what goes past it. *Left:*
 
-      - uploads, larger downloads, the upload of the key backup, key
-        export and import, account removal and the start of Tor. An
-        upload can tell how far it is; matrix-sdk 0.20.1 gives a
-        download only when all of it is there.
+      - uploads, with how far they are (matrix-sdk tells that of an
+        upload, and gives a download only when all of it is there);
+      - the setting up of recovery, its key and the upload of the key
+        backup;
+      - the removal of an account and the start of Tor;
+      - a space that is left with many of its rooms, which also holds up
+        the account's other commands until the last one is left
+        (`Hierarchies::leave`, `crates/kyubi-matrix/src/account/spaces.rs`);
+      - a file that is fetched to be forwarded (`fetch_to_forward`);
+      - the check of older photos;
+      - the member lists of the network map, and the fetching of old
+        messages, which have rows but not the system's way to run;
+      - `Command::pace` (D1364), which is written and lands by itself;
+      - what is awaited and turns out to be slow.
 
-      *Done when:* each kind of work above is listed or has a reason
-      not to be.
+      *Done when:* no command says `Pace::NotYet`, and each kind of work
+      above is listed or has a reason not to be.
 
 - [ ] A save of the layout waits for every account
       (`Workspace::save_layout`,
