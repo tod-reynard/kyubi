@@ -259,6 +259,9 @@
 //! ([`playing`]). An SVG picture has limits of its own there
 //! ([`decoding::drawing`]).
 //!
+//! For a theme that takes a part of the interface from another one: which
+//! themes give the part its values, and in which order ([`theme_parts`]).
+//!
 //! For the fonts a theme brings: which files may be one font, when the user is
 //! asked about it, when it is cleaned and drawn in, and which font a name means
 //! ([`theme_fonts`]).
@@ -639,6 +642,8 @@ pub mod theme;
 pub mod theme_fonts;
 
 pub mod theme_lookup;
+
+pub mod theme_parts;
 
 pub mod thread_rules;
 
