@@ -12391,6 +12391,49 @@ Backfilled on 2026-12-19 (issue 2).
   the workspace was tested before the next request.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2027-01-02, clippy on the permit for the same file, slip
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread.
+- **Change under test**: forwarding an encrypted file as it is (D1372).
+- **What failed**: one warning in `kyubi-core::same_file`
+  (`wrong_self_convention`): a function called `is_for` took the permit
+  by value.
+- **Cause**: the module had been through Verus and `verusfmt` only.
+- **Bug**: none.
+- **Follow-up**: it is called `permits` now.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, three tests of `file_facts` with what a message says of its file, wrong check
+
+- **Check**: integration tests of `kyubi-matrix`, run in a cloud thread:
+  `a_picture_deleted_where_it_is_drawn_is_not_downloaded`,
+  `after_a_stop_the_rooms_setting_decides_for_a_drawn_message` and
+  `only_another_check_tries_a_failed_picture_again`.
+- **Change under test**: forwarding an encrypted file as it is (D1372),
+  which keeps what the message says of its file with the file.
+- **What failed**: a picture of a posted message counted as another than
+  the one drawn.
+- **Cause**: the tests name the drawn picture by a file they make
+  themselves, which said nothing of its type and size, unlike the
+  message. A file's key stands for both now, so the two differed. In
+  Kyubi both come from the message.
+- **Bug**: none.
+- **Follow-up**: the tests' file says what the message says.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, the inventory's row of a file forwarded as it is, slip
+
+- **Check**: `kyubi-e2e`'s `inventory_rows_name_code_that_exists`, run
+  in a cloud thread.
+- **Change under test**: forwarding an encrypted file as it is (D1372).
+- **What failed**: a row of the egress inventory named a module where it
+  has to name functions.
+- **Cause**: as said.
+- **Bug**: none.
+- **Follow-up**: the row names the function alone.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, the revised clean-up spec without Verus, slip
 
 - **Check**: clippy on `kyubi-core` (`cargo clippy --all-targets`), on
@@ -12552,6 +12595,31 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; neither reached `master`.
 - **Follow-up**: both mended.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, clippy on the tests of a file forwarded as it is, slip
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread.
+- **Change under test**: forwarding an encrypted file as it is (D1372).
+- **What failed**: a lock held over an await point in a test of
+  `kyubi-matrix` (`await_holding_lock`; it was dropped by hand before)
+  and an `expect` in a fake of `kyubi-ui`'s that returns a `Result`.
+- **Cause**: the run before had stopped at `kyubi-core`'s warning.
+- **Bug**: none.
+- **Follow-up**: both mended.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, the documentation build of a file forwarded as it is, slip
+
+- **Check**: `cargo doc` of the workspace with warnings denied, in a
+  cloud thread.
+- **Change under test**: forwarding an encrypted file as it is (D1372).
+- **What failed**: the module's comment in `kyubi-matrix` linked to a
+  private function (`private_intra_doc_links`).
+- **Cause**: as said.
+- **Bug**: none.
+- **Follow-up**: it is named without a link.
+- **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2027-01-02, the bar's field at the largest zoom on Windows, test defect
 

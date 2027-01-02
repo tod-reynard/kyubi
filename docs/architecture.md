@@ -7058,7 +7058,7 @@ only the user can say which is meant. The first version of this record's
 code, never landed, read the failures off the rows a panel had loaded; a
 review found that a room could still be held back without a word.
 
-### D252. A message is forwarded into the other room's composer, and the user sends it (accepted; the choices listed as proposed are proposed)
+### D252. A message is forwarded into the other room's composer, and the user sends it (accepted; the choices listed as proposed are proposed; the new copy of an encrypted file made optional by D1372)
 
 Built on 2026-12-22. The design had promised it since the picker rule of
 [Never sending from the wrong account](accounts-and-crypto.md#never-sending-from-the-wrong-account).
@@ -18094,7 +18094,7 @@ Reason: a question with one good answer costs the owner's attention and
 holds up work, and a choice that can be changed later costs little when
 it turns out wrong.
 
-### D841. Received media is hostile, decoded in a locked-down process, and never on disk unencrypted (accepted; one process for the pictures of a profile superseded by D850 on 2026-12-25; the choices listed as proposed are proposed)
+### D841. Received media is hostile, decoded in a locked-down process, and never on disk unencrypted (accepted; one process for the pictures of a profile superseded by D850 on 2026-12-25; the choices listed as proposed are proposed; forwarding a file that was not checked allowed by D1372 where the message names it again and no byte is sent)
 
 The owner set these rules on 2026-12-23, when they chose that videos
 play inside kyubi ([Q354](open-questions.md#for-the-user)), for pictures
@@ -21134,6 +21134,84 @@ Which file is written, and what, is the core's
 Reason: a zoom answers how well the screen can be read, which is the
 same in every profile. Changing only the application's would do nothing
 in a profile that has its own.
+
+### D1372. An encrypted file can be forwarded as it is, where the user turns that on (accepted; the choices listed as proposed are proposed)
+
+2027-01-02, asked for by the owner, who saw the setting in Whisker. Only
+the idea was taken, no code or text. D252 has every forwarded file
+fetched, looked through and uploaded anew. That hides that the two rooms
+have the same file, and takes as long as a download and an upload. Other
+clients send the address and the key they have.
+
+- **`privacy.attachments.forward_without_copying`, off by default.**
+  Off, everything stays as D252 and D235 say. On, a file may be
+  forwarded by a message that names the address and the key the received
+  one names: nothing is fetched and nothing uploaded.
+- **Both rooms must have it on.** It ties the two to each other, so
+  either can refuse: one room set to `false` neither gives its files
+  away in this way nor takes any.
+- **Only within one account, and only into an encrypted room.** Another
+  account would be tied to this one, which D252 exists to prevent. The
+  message holds the file's key, so in a room without encryption the
+  homeservers could read the file. There, and for a file that was not
+  encrypted or is still being uploaded, a new copy is made as before. A
+  new copy may go into an unencrypted room after its review, as any file
+  may.
+- **What it gives away**, which the setting's description says:
+  - whoever is in both rooms can tell that it is the same file, which
+    the bytes of a new copy tell them too where the file was sent
+    unchanged;
+  - everyone in the other room sees in the address which server the file
+    was first uploaded to. That can be a server nobody in the room is
+    on;
+  - the homeservers see one address fetched by the members of two rooms,
+    and so can guess at the forward;
+  - once the first upload is deleted from its server, the file is gone
+    from both rooms.
+- **Nobody has looked at the bytes**, and the review says so. So a room
+  whose `privacy.attachments.unstrippable` is `refuse` always gets a
+  copy, which is looked through. This narrows D841, which has no file
+  forwarded whose hash was not compared: here no byte is sent, and the
+  message repeats the hash, so each receiver compares it.
+- **A file found altered is not handed on.** Where the last fetch gave
+  bytes without that hash, whether to show, to play, to save or to copy
+  the file, the core refuses the same file as D841 refuses a copy. The
+  review of a file that turns out so can't send it any more. The actor
+  remembers it while it runs, until a fetch gives the right bytes. A
+  file without a SHA-256 hash can't be compared by anybody, and isn't
+  sent as it is.
+- **The message is written anew** (**proposed**), from what a receiver
+  needs: the address, the key and the hash, the file's type, one of
+  those Kyubi tells apart, its size, sides and length, whether it is an
+  animation, and the sender's thumbnail where that is encrypted. The
+  block with the key is written anew too, since a sender can put any
+  words into it. The old caption stands in the caption field, to be
+  changed. The sender, the blurhash, the mentions, the relation and
+  every field Kyubi doesn't know stay behind, as D252 asks. The name
+  follows `privacy.attachments.filename_mode`. *Hash* isn't offered,
+  since there are no bytes to hash; where it is set, the name is the
+  neutral one.
+- **Nothing is sent by forwarding, still.** The same review opens, at
+  once, and the user sends from it. It shows no picture and says "not
+  downloaded, and not checked for metadata". *Make a new copy* (`alt-m`)
+  fetches the file there and then and goes on as D252 does, with the
+  caption and the rooms kept. A fetch that fails leaves the review as it
+  was.
+- **Several rooms** (D235): the review opens on the file itself only
+  where it may go to every ticked room as it is. Where one needs a copy,
+  the file is fetched and looked through anyway, and each room gets a
+  copy of its own (**proposed**). A file reviewed for one room as it is
+  isn't offered to several from there: their accounts and settings were
+  not asked. *Make a new copy* comes first.
+- **The core decides**
+  ([component 231](verification.md#231-the-same-file-again)), before the
+  review opens and again for each room right before the send. A setting
+  turned off or a room that changed in between stops the send and says
+  that the same file can't go there any more; nothing is then fetched or
+  uploaded unasked. A message deleted while its review is open can still
+  be sent from it, as a copy that was fetched before can (D252).
+- **Not built:** the setting for a file the key pool opened, which D252
+  doesn't forward at all.
 
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 

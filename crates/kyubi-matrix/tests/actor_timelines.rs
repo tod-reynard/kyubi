@@ -2156,7 +2156,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
             thread,
             body: "as **agreed**".into(),
             file: Some(ReviewedFile {
-                item: item.clone(),
+                item: item.clone().into(),
                 name: NameMode::Random,
                 confirmed,
             }),
@@ -2681,7 +2681,7 @@ async fn a_room_kept_out_takes_only_messages_of_its_own() {
         thread: None,
         body: String::new().into(),
         file: Some(ReviewedFile {
-            item: Reviewed::new("note.txt", [7; 32], item),
+            item: Reviewed::new("note.txt", [7; 32], item).into(),
             name: NameMode::Random,
             confirmed: Vec::new(),
         }),

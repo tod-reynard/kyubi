@@ -4358,6 +4358,8 @@ and runs the step again (`ToggleOriginalQuality`), `alt-c` confirms
 every kind of thing found (`ConfirmFindings`), once it is shown, and
 `alt-i` turns the bell of the reply the file goes as (`ToggleReplyBell`,
 `.bell`), where it has one ([D695](architecture.md#decision-records)).
+`alt-m` makes a new copy of a file that is
+[forwarded as it is](#forwarding-a-message) (`MakeCopy`, `.copy`).
 `secondary-shift-enter` (`SendToRooms`), or the button
 *Send to several rooms…* (`.several`), sends the item and its caption to
 [several rooms](#sending-to-several-rooms), where the broadcast module
@@ -7195,6 +7197,16 @@ say.
   the review opens in the first of them, names all, and sends to all. A
   room that cannot receive the message says why. Where the broadcast
   module is off there are no tick boxes.
+- **An encrypted file as it is**
+  ([D1372](architecture.md#decision-records), built 2027-01-02). With
+  `privacy.attachments.forward_without_copying` on for both rooms, a
+  file the same account forwards into an encrypted room isn't fetched:
+  the review opens at once, without a picture, and says "Ready to send:
+  not downloaded, and not checked for metadata". *Make a new copy*
+  (`alt-m`, `attachment_review::MakeCopy`, `.copy`) fetches it, keeps
+  the caption and the rooms, and goes on as for any other file. For
+  several rooms this takes the setting, the encryption and the account
+  to be right for all of them; otherwise each gets a new copy.
 - **For a room that was not open yet** a text first waits for the room's
   settings, since they say whether its composer reads Markdown. The
   status line says so. A second text takes the place of one that waits,

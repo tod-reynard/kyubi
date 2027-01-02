@@ -2176,6 +2176,17 @@ user forwards to another room, which the account that shows it fetches
 through `kyubi_matrix::account::downloads::fetch` as it does one the
 user saves ([D252](architecture.md#decision-records)).
 
+Row 46 also covers, since 2027-01-02, a message that forwards an
+encrypted file as it is, where
+`privacy.attachments.forward_without_copying` is on for both rooms
+([D1372](architecture.md#decision-records)). It uploads nothing: the
+event, encrypted as any in that room, names the address and the key of
+the file the account received. The room's members learn from the address
+which server the file was first uploaded to, and those who are in both
+rooms that it is the same file. The homeserver reads none of that in the
+event, but sees the members of both rooms fetch one address. Without the
+setting, which is off by default, each forward is an upload of its own.
+
 **Rows 31 to 38 can link two local accounts.** Every request in them
 goes to the sending account's own homeserver, so under D16 each needs
 only its inventory row and not the third-party review; no third party is
@@ -2344,6 +2355,7 @@ it.
 | 57 | `kyubi_matrix::account::devices::command`, from the actor's commands about devices, on the account's own client; the server's account page opens in the browser through row 5's `open_in_browser`, from the account manager |
 | 58 | `kyubi_matrix::account::deed::send` (the one function that ends a device other than this one, or the account), when the core's `step` answers with a request to send, on the account's own client with the SDK's retries off |
 | 3 | also `kyubi_matrix::account::buttons::pictures` (since 2026-12-26: names the pictures on bots' buttons, D923, for the fetch of an image's preview when the button is first drawn: an unencrypted one's thumbnail, which tells the homeserver which picture a message in an encrypted room showed, or an encrypted one's whole file under an encrypted image's limits) |
+| 46 | also `kyubi_matrix::account::same_file::send` (since 2027-01-02: the one function that names a received file again, under the core's `SameFilePermit` and the send-as permit, D1372; called by the actor, for one room and for each of several), on the account's own client; it uploads nothing |
 | 59 | `kyubi_matrix::account::exposure::run` for a check (`Check`), on the account's own client. `Read` reads the crypto store and sends nothing |
 | 60 | `kyubi_matrix::account::exposure::run` for `ClearTimeZone`, from the same place |
 | 61 | `kyubi_matrix::account::put_out::question` (after a connection's first sync) and `kyubi_matrix::account::put_out::ask` (for each room), on the account's own client |
@@ -3338,6 +3350,13 @@ dialog's original quality and way of naming start from the room's values
 and replace them for one send. `privacy.attachments.review` is not
 applied yet: the dialog opens for every file.
 
+*Since 2027-01-02* the dialog also opens on a file that is forwarded as
+it is ([D1372](architecture.md#decision-records)). Nothing of it was
+fetched, so there is no picture and no list of things found, and a line
+says that it was neither downloaded nor checked for metadata. Its type,
+size and sides are those its sender declared. *Make a new copy* fetches
+it and runs the processing step, as for every other file.
+
 ### Core and shell
 
 Under D15 the decisions are `kyubi-core` functions over a plain-data
@@ -3432,7 +3451,11 @@ in encrypted rooms and in others.
    hash is checked once the whole file is here, the parts that seeking
    skipped included. A mismatch stops playback, says so and is final:
    nothing of that file is kept, saved, opened or forwarded. The same
-   goes for a file whose hash has not been checked yet.
+   goes for a file whose hash has not been checked yet, with one
+   exception the user can turn on: a message may name an encrypted file
+   again without its bytes, address, key and hash
+   ([D1372](architecture.md#decision-records)). Not one that is known to
+   be altered.
 
 What the process cannot promise: a fault in the operating system's own
 isolation, and memory that the system writes to its page file. The
@@ -3490,7 +3513,7 @@ the core and is proved (D15); the rest is tested on every system.
 |---|---|---|
 | 2 | a decode is allowed only under a permit, which is spent on one file, and the permit is given only while the process is up and reports that it is locked down | on Windows, Linux and macOS, the process itself tries to open a file, to connect and to start a program, and fails at each; the decoders are fuzzed, and so is what kyubi reads of the process's answers; `clippy.toml` refuses the decoders elsewhere |
 | 3 | bytes of received media go to a place on disk only under a permit, given for an encrypted store or for a file the user chose | a picture with known bytes, encrypted and as pixels, is received, shown and closed, and a file is played, and then no file under the data, cache and temporary directories holds them; `clippy.toml` lists the functions that write files, so each place that calls one is named with its reason |
-| 4 | the state of a stream: it reads "checked" only after every byte was hashed and the hash matched, a mismatch is never left, and saving, keeping, opening and forwarding need "checked" | a file altered in one byte plays, then stops with the warning, and leaves nothing behind |
+| 4 | the state of a stream: it reads "checked" only after every byte was hashed and the hash matched, a mismatch is never left, and saving, keeping, opening and forwarding its bytes need "checked"; a message that only names the file again (D1372) needs that the last fetch was no mismatch | a file altered in one byte plays, then stops with the warning, and leaves nothing behind |
 
 ## Links from outside Kyubi
 
@@ -4700,7 +4723,8 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.attachments.filename_mode` | `neutral`; values `neutral`, `random`, `hash`, `original`, from the safest | room | replace\* | D583 |
 | `privacy.attachments.unstrippable` | `ask`; values `ask`, `refuse` | room | tighten-only\* | P |
 | `privacy.attachments.review` | `always`; values `always`, `when-unclean` | room | replace | P |
-| Fixed: attachment source | the processed bytes only, through a wrapper API; never `AttachmentSource::File(path)` | n/a | n/a | P |
+| `privacy.attachments.forward_without_copying` | `false`: a forwarded file is fetched, looked through and uploaded anew | room, both rooms | replace\* | D1372 |
+| Fixed: attachment source | the processed bytes only, through a wrapper API; never `AttachmentSource::File(path)`. A file forwarded as it is (D1372) has no source: its message names what is on the server | n/a | n/a | P |
 | Fixed: thumbnails and blurhash | Computed from the processed pixels only | n/a | n/a | P |
 | Fixed: generated fallback text | English constants from one `kyubi-core` table; UTC ISO 8601 when a time is needed | n/a | n/a | P |
 

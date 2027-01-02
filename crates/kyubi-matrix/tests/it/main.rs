@@ -225,6 +225,8 @@ mod room_list;
 mod room_list_whole;
 #[path = "../room_settings.rs"]
 mod room_settings;
+#[path = "../same_file.rs"]
+mod same_file;
 #[path = "../saved_find.rs"]
 mod saved_find;
 #[path = "../sealed_changes.rs"]

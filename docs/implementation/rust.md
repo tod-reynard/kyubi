@@ -727,6 +727,12 @@ Each sanctioned function carries
   dev-only exceptions upload eight bytes they made to test the
   transport: the leak probe's `account` and `wire.rs`'s header
   comparison.
+- **Naming a received file again** (since 2027-01-02,
+  [D1372](../architecture.md#decision-records)): a message with the
+  `mxc://` address and key of a file the account received is made and
+  sent only in `kyubi_matrix::account::same_file::send`, which takes the
+  core's `SameFilePermit` by value with the send-as permit. Every other
+  file goes through `attachments::upload`.
 - **Sharing a room's keys** (since 2026-12-26): beside the attachment
   upload, `Client::upload_encrypted_file` and
   `Encryption::encrypt_and_send_raw_to_device` only in

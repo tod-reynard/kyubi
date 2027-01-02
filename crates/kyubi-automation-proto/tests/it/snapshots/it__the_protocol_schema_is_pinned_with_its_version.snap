@@ -4805,7 +4805,7 @@ expression: schema
         "type": "object",
         "properties": {
           "stage": {
-            "description": "`preparing`, `ready` or `failed`.",
+            "description": "`preparing`, `ready` or `failed`; of a file that is forwarded as it\nis, `same`, or `fetching` while it is fetched for a new copy (D1372).",
             "type": "string"
           },
           "done": {

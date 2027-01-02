@@ -20995,6 +20995,35 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: the turn is held until the message
   went.
 
+### B1735. 2027-01-02, four slips in forwarding a file as it is, before it landed
+
+- **Found by**: the `shell-reviewer` (D90), and the first by the
+  verus-auditor (D89).
+- **Where**: `kyubi-core::same_file` (verified), `kyubi-matrix`'s
+  `account/same_file.rs` and `kyubi-ui`'s
+  `workspace/attachment_review.rs`, unverified shell.
+- **What goes wrong**: a file whose bytes had turned out altered could
+  still be forwarded as it is, from the same review. The block with the
+  address and the key was copied as it came, and a sender can put any
+  words into it, under another hash's name or another version: they
+  would have gone into the other room unseen. An address that is none
+  counted as a server's. And `alt-q`, original quality, in a review
+  without bytes gave the file up and processed nothing in its place.
+- **Since**: the change itself (D1372); none reached master.
+- **Would have caught it first**: for the block and the address, a
+  property test that forwards random events with unknown keys at every
+  level and looks for them in what is sent (the rule of D252, "nothing
+  in the copy names where it came from"); it does not exist. For
+  `alt-q`, the workspace walk (family [W](#checks-the-entries-call-for))
+  with such a review open, judged by "what the dialog says it sends is
+  there to be sent". For the altered file, no general check.
+- **Regression test**: `kyubi-matrix`'s `same_file` tests
+  `no_words_of_the_sender_go_along`, `a_file_found_altered_goes_nowhere`
+  and `the_same_file_needs_both_rooms_and_the_same_account`, and
+  `kyubi-ui`'s
+  `view_tests::forward::an_altered_file_is_not_sent_as_it_is`.
+- **Fixed by**: this entry's commit.
+
 ### B1750. 2027-01-01, direct chats have square pictures, and named ones none
 
 - **Found by**: the owner, in the installed build.

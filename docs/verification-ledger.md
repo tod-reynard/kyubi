@@ -89660,6 +89660,70 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   NM-7, still say that a space's member score is 0. The prover found
   them, and the next commit corrects them.
 
+### 2027-01-02, The same file again, verified
+
+- **Component and properties**:
+  [231. The same file again](verification.md#231-the-same-file-again),
+  SF-1 to SF-4, all proved. For D1372.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies, proofs and shell by
+  `claude-opus-5-6` in Claude Code, one session. The roles of D71 were
+  not split: the rule is one conjunction of eight facts.
+
+- **Size**: about 70 exec lines and 50 lines of specification and proof,
+  without comments, counted by hand.
+
+- **Effort**: one session. The module by itself: 7 verified, 0 errors,
+  at the first run that compiled. The eighth fact came with the audit;
+  the proof went through unchanged.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: SF-1, the eight literal clauses of
+  `same_file_permit`; SF-2, the clauses of `permits` on the room's
+  encryption, the two settings and the account; SF-3, the clauses for no
+  room, one room and an unencrypted one; SF-4, none (the signatures).
+
+- **Mutants**: ten, all rejected: each of the eight conditions left out
+  of the body and of `spec_same_file` together, `same_file_for_all`
+  answering yes for no room, and `permits` not looking at the room.
+
+- **Second check**:
+  `a_permit_exists_exactly_where_nothing_speaks_against_it` in
+  `kyubi-matrix/tests/same_file.rs`, over all 256 combinations, by the
+  author of the specification and so not independent (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `claude-fable-5-2` at `high`, as the verus-auditor,
+  the same day, after the proof. It found:
+  1. A file known to be altered still got a permit, against D841. The
+     fact `altered` and its clause are new.
+  2. D1372 forwards a file whose hash nobody compared, and D841 did not
+     say that this is meant. Both records say so now. A file without a
+     hash no longer counts as encrypted.
+  3. The core gives no reason for a refusal. Left: the user is told that
+     the same file can't go there any more, and D1372 says that much.
+  4. Which name a file without bytes gets, and that a thumbnail goes
+     along only when encrypted, are decided in the shell. Left there,
+     with tests.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell gives as facts, and what the
+  message holds beside the address and the key (EX-4, EX-5).
+
+- **Notes**: none.
+
 ### 2027-01-01, Formatted copy and paste, not verified
 
 - **Component and properties**: two new components from

@@ -211,6 +211,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [225. The wish to choose a profile](#225-the-wish-to-choose-a-profile)
   - [227. What the picture of a Tor circuit says](#227-what-the-picture-of-a-tor-circuit-says)
   - [229. An account's line](#229-an-accounts-line)
+  - [231. The same file again](#231-the-same-file-again)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -408,6 +409,7 @@ attempt, successful or not, is recorded in
 | 225 | The wish to choose a profile | `kyubi-core::choose_profile` | CP-1 to CP-5 | What a second start hands over is a link from outside, the one word `profiles`, or nothing that Kyubi takes, and no bytes are both; what is written for either reads back as the same; a start with the wish activates no profile, whatever else it was told, and one without it does what PF-1 says; and a Kyubi that runs opens the profile switcher where it is closed, leaves an open one as it is, and waits while the passphrase is asked for ([D1340](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 227 | What the picture of a Tor circuit says | `kyubi-core::tor_circuit` | TR-1 to TR-10 | A circuit is drawn from this computer to the homeserver with each of its hops once and in order, an onion homeserver has a meeting relay and no exit, and a list of hops that no circuit has gives no picture; an account's page shows circuits only under kyubi's own Tor, while the account can be connected, and only from an answer about the very actor it has now that is at most ten seconds old, so that after "New Tor circuit" the old one is never shown as the new; the helper is asked only for a page that is watched and shows what it answers, three seconds after the last question or ten after one without an answer, so that a lost answer does not end the asking ([D1350](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-01 |
 | 229 | An account's line | `kyubi-core::task_line` | TQ-1 to TQ-10 | What the user waits for on screen is under way at once and is counted against nothing; of an account's commands and of what goes on behind no more than the line's width is under way together; a command goes before what goes on behind, and of one rank the one that stood first, so two commands take turns step by step; what goes on behind begins only once nothing awaited and no command has been in the line for half a second; the homeserver's pause holds for both, and never gets shorter; where there is room somebody is always next, at once or after exactly the time that is named, and nobody who left holds anybody up ([D1361](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
+| 231 | The same file again | `kyubi-core::same_file` | SF-1 to SF-4 | A message to another room names the address and key of a received file only if the same account received it and sends it, the file is encrypted, on a server and not known to be altered, the setting is on for both rooms, the room it goes to is known to be encrypted and does not refuse what was not found clean; the permit is for one account, one room and one file, and is spent; and the review opens on the file itself only where this holds for every room it goes to ([D1372](architecture.md#decision-records)); specified and proved 2027-01-02 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -764,6 +766,7 @@ existing one:
 | What `enter` or `o` does on a message: the viewer, the sound in the message, the save dialog, its first link or nothing | [97. Received files](#97-received-files), RF-7 | [D301, D570](architecture.md#decision-records) |
 | The media viewer's zoom after a step or a click, from the scale on screen and the one that fits | [97. Received files](#97-received-files), RF-8 to RF-11 | [D301](architecture.md#decision-records) |
 | Whether the bytes of a received file may be kept in the account's store, saved, opened in another program or sent on, and the `FilePermit`; which reason is given against it | [97. Received files](#97-received-files), RF-12 to RF-17 | [D841, D637, D300](architecture.md#decision-records) |
+| Whether a forwarded file may be sent as the same file, address and key, to one room or to every one of several, and the `SameFilePermit` | [231. The same file again](#231-the-same-file-again) | [D1372](architecture.md#decision-records) |
 | Which row a reader stands at, the order of a row's readers and how many of them are avatars | [78. Row readers](#78-row-readers) | [ui-and-keyboard.md](ui-and-keyboard.md#read-receipts), [D185](architecture.md#decision-records) |
 | What the text behind a slash command's name gives it, or what is wrong with it; what the word at the caret is and which flags are offered; what a quoted value stands for; whether a draft is a command behind white space; whether two names are one slip apart; what an argument names: a user, a room, a pattern or nothing certain; whom a pattern of user IDs matches and whether it names everybody | [114. The command language](#114-the-command-language) | [D460, D461, D462](architecture.md#decision-records) |
 | Which profile launch activates; which profile is shown after another is shown or disconnected; when an account starts or stops within its profile and when each profile stops at a quit; whether two profiles share an address; a new profile's name; whether the window is hidden from capture during a switch; a renamed profile's name; whether a profile may be renamed or deleted or an account moved, one at a time, in which steps, and how it ended | [92. Profiles](#92-profiles) | [D134, D240, D241, D242, D243, D244](architecture.md#decision-records) |
@@ -60534,6 +60537,92 @@ reads and its writes was not in the task as it was given, and is why
 request which `begin` refused is not sent; and that two accounts have
 two lines.
 
+### 231. The same file again
+
+**Purpose.** A forwarded file is fetched, looked through and uploaded
+anew ([D252](architecture.md#decision-records)). Where the user turned
+it on, the new message may instead name the address and the key that the
+received one names ([D1372](architecture.md#decision-records)). That
+ties two rooms to each other and hands on a key, so whether it may be
+done is a decision over plain data (D15): `kyubi-core::same_file`.
+
+**Status.** Specified and proved on 2027-01-02, SF-1 to SF-4, by one
+session: the roles of D71 were not split (ledger entry "The same file
+again").
+
+*Sketch:*
+
+```rust
+pub struct SameFileFacts {
+    pub from: AcctId, pub to: AcctId, pub room: u64, pub item: u64,
+    pub encrypted: bool, pub uploaded: bool, pub altered: bool,
+    pub allowed_from: bool, pub allowed_to: bool,
+    pub room_encrypted: bool, pub must_be_clean: bool,
+}
+pub struct SameFilePermit { /* private fields, no Clone */ }
+
+pub fn same_file_permit(facts: SameFileFacts) -> Option<SameFilePermit>;
+pub fn same_file_for_all(rooms: &[SameFileFacts]) -> bool;
+impl SameFilePermit {
+    pub fn permits(self, acct: AcctId, room: u64, item: u64) -> bool;
+}
+```
+
+**The caller** is `kyubi-matrix`'s `account/same_file.rs` and the
+account's actor. They are to:
+
+- give `encrypted` as true only when the message has the file's key and
+  SHA-256 hash in the one form Kyubi reads, and `uploaded` only when its
+  address is valid and a server's: not the send queue's own for an
+  upload on its way, nor one of Kyubi's places in the store;
+- give `altered` as true from a fetch whose bytes do not have that hash
+  until one whose bytes do;
+- give a setting that cannot be read as off, and `must_be_clean` as true
+  when it cannot be read;
+- give `room_encrypted` as true only when the store knows the room as
+  encrypted;
+- ask `same_file_for_all` before the review opens, and
+  `same_file_permit` with fresh facts for each room right before its
+  message is sent;
+- make and send such a message in one function alone, which takes the
+  permit by value and sends nothing when `permits` says no.
+
+**Properties.**
+
+- SF-1. When the same file may go. There is a permit exactly when one
+  account received the file and sends it, the file is encrypted, on a
+  server and not known to be altered, the setting is on for the room it
+  was received in and for the room it goes to, that room is known to be
+  encrypted, and it does not refuse a file that was not found clean.
+  Second statement: a literal clause for each of the eight, which says
+  that it alone is enough against a permit.
+- SF-2. What the permit is for. Its fields are private, it cannot be
+  copied, and its type invariant says that the facts it was issued under
+  satisfy SF-1. `permits` takes it by value and is true exactly for the
+  account, the room and the file it was issued for. Second statement:
+  the literal clauses that the room is encrypted, that both rooms allow
+  it and that the account which received the file is the one that sends.
+- SF-3. Several rooms. The review opens on the file itself exactly when
+  there is a room to send to and SF-1 holds for every one. Second
+  statements: the literal clauses for no room, for one, and for a list
+  in which one room is not encrypted.
+- SF-4. Totality. No function has a precondition or panics. The
+  signatures carry it.
+
+**Not proved.**
+
+- That the shell reads the facts as said above, and that what it read
+  still holds when the homeserver takes the message: the room's
+  encryption can't be turned off again, and the settings are read right
+  before.
+- That the message holds nothing else of the received one. The tests
+  `the_message_names_the_same_file_and_little_else` and
+  `no_words_of_the_sender_go_along` look at what is sent.
+- That the file is what its sender declares. Nobody looked at it, which
+  is why SF-1 has the last condition and the review says so.
+
+**Effort.** Small; the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -60798,6 +60887,7 @@ island lands.
 | Encrypted room state | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of encrypted room state"), by neither Verus role ([D77](architecture.md#decision-records)), from D1090 to D1094 and MSC4362 without reading the specification functions: random types and state keys, among them MSC4362's eight and near misses; every combination of forms, permissions, histories and moments; and random times around the minute |
 | Which browser a link opens in | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of which browser a link opens in"), by neither Verus role ([D77](architecture.md#decision-records)), from D900, D901, D902 and the prose of LB-1 to LB-14 and not from the specification functions: `leaves_behind` and `may_set_for_profile` over all nine policies; `decide` and `may_open` over every kind of link, every policy, every rule, every consent, `doubtful`, `ask` and `pooled`, with every list of up to three browsers over three keys, repeated keys among them, and every last and system browser, the lists built through a `match` with no wildcard, against the sentences of D900 and D902 written as code; `offered` over the same lists; `start` over all eight cases; `consent_after` over all 18; and `names_another_site` on random host names with and without `www.`, dots and capitals, against the same comparison written with the standard library's string functions |
 | Which form of a room's topic is shown | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a room's topic"), by neither Verus role ([D77](architecture.md#decision-records)), from D950 and Matrix 1.20's `m.room.topic` and not from the specification functions: every list of up to four forms, each of every kind, built through a `match` with no wildcard, with text and without, under a `topic` that is blank and one that is not, against a walk with the standard library's iterators; and in the shell, through the function that reads the event: the specification's example, `topic` missing, null, empty and white space, `m.topic` missing and malformed, an entry that is malformed before one that is not, a `mimetype` that is missing, and HTML that draws nothing |
+| The same file again | `kyubi-matrix` | Built 2027-01-02, but by the author of the specification, so not independent ([D77](architecture.md#decision-records)): `tests/same_file.rs`, `a_permit_exists_exactly_where_nothing_speaks_against_it`, every combination of the eight conditions for one room, in pairs and behind a room that has nothing against it, no room at all, and a permit asked about another account, room and file |
 | The badge of the log's button | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the log button's badge"), by neither Verus role ([D77](architecture.md#decision-records)), from D814 without reading the specification functions: random runs of records of every level and of looks at the log against a list the test keeps of what came since the last look, and the largest numbers |
 | Which avatars load, and which are kept | `kyubi-matrix`, `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The test of the avatars' queue"), owed by neither Verus role ([D77](architecture.md#decision-records)), from D1155's text: random runs of batches, ends and late answers against a model that keeps every want with the time it was last drawn |
 | The keys when another tab is shown | `kyubi-ui` | Built 2026-12-26, but by the author of the specification, so not independent ([D77](architecture.md#decision-records)): `workspace/tab_focus_tests.rs`, `the_rule_over_every_case`, every input of `keys_given` (80) and of `keys_left` (200) against D964's sentences written out as code of another form |

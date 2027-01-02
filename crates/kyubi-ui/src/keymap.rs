@@ -2056,6 +2056,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 all("alt-n", review::NextName, at),
                 all("alt-q", review::ToggleOriginalQuality, at),
                 all("alt-c", review::ConfirmFindings, at),
+                all("alt-m", review::MakeCopy, at),
                 all("alt-i", review::ToggleReplyBell, at),
                 all("alt-p", review::PlayPicture, at),
                 all("tab", review::NextControl, at),
