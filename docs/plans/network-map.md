@@ -463,7 +463,8 @@ registered in the command palette and usable via `kyubi-ctl do`):
 | `network_map::ZoomIn` / `ZoomOut` / `Fit` / `Reseed` | `+`, `-`, `0`, `r` | Adjust camera or re-settle physics |
 | `network_map::ToggleInspector` / `ClearSelection` | `i`, `Escape` | Show/hide inspector or clear selection |
 
-**Settings (`network_map.*`, application and profile scopes):**
+**Settings (`interface.network_map.*`, application and profile
+scopes):**
 
 - `interface.network_map.size_mode`: `"dual"` (default) | `"members"` |
   `"activity"`
