@@ -15251,10 +15251,21 @@ many jobs that ended stay.
 
 - **A failure is listed whatever they say** (**proposed**): a command on
   several things that ended with something not done, or was cut off,
-  comes on the list even where it would not have been.
+  comes on the list even where it would not have been. Marking rooms
+  read does not: what it left is still unread in the inbox (D1082), so
+  nothing is hidden.
 - **They decide what is seen and nothing else.** What is kept over a
   restart (D682), what can be paused and the order of the requests don't
   depend on them.
+- **A failure keeps its place among the fifty** (**proposed**): a job
+  that ended with something not done is forgotten only where fifty that
+  ended later stand before it, also where the user has fewer stay. Where
+  more stay, it stays as long as they. One that was cut off stays until
+  it is cleared, as before.
+- **A file below the size is never heard of** (**proposed**): it is not
+  on the list, the button doesn't count it, and its end isn't said, also
+  when it fails. Whoever asked for it is told where they asked. A file
+  whose size is not known is listed as a large one is.
 
 Reason: how much one wants to see of what goes on by itself is a matter
 of taste.
