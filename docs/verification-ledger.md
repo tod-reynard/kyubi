@@ -89650,15 +89650,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   a new component, SG-1 to SG-8, in a new module,
   `kyubi-core::attachment::svg`, for D1375 and D1376
   ([decision records](architecture.md#decision-records)). Specified and
-  frozen with stub bodies in the commit "Freeze the spec of what an SVG
-  keeps (component 232)"; not proved. With it, and proved in the same
-  commit, since each needed a case more and no new argument: AT-1, AT-9
-  and the new AT-68 of component 17, WR-6 of component 96, TF-3 of
-  component 124, and a lemma on DS-7 of component 161, whose functions
-  and properties are as they were. Revised after the audit and frozen
-  again in the commit "Revise the spec of what an SVG keeps after its
-  audit (component 232)", with AT-32 extended and proved; what follows
-  is of the revised one unless it says otherwise.
+  frozen with stub bodies; not proved. With it, and proved at once,
+  since each needed a case more and no new argument: AT-1, AT-9 and the
+  new AT-68 of component 17, WR-6 of component 96, TF-3 of component
+  124, and a lemma on DS-7 of component 161, whose functions and
+  properties are as they were. Revised after the audit and frozen again,
+  with AT-32 extended and proved; what follows is of the revised one
+  unless it says otherwise.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -92987,8 +92985,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   SG-4 extended, and with it what SG-2 and SG-5 ask of a value, in
   `kyubi-core::attachment::svg`, proved before in the entry
   [SVG files the user sends, verified](#2027-01-02-svg-files-the-user-sends-verified).
-  Frozen in the commit "Refuse braces in the values of an SVG (component
-  232)" with the body as it was proved before, which fails the new
+  Frozen with the body as it was proved before, which fails the new
   contract. SG-1, SG-3, SG-6, SG-7 and SG-8 are as they were.
 - **Kind**: core (`kyubi-core`).
 - **Versions**: Verus `0.2026.11.22.1ce6a59`,
