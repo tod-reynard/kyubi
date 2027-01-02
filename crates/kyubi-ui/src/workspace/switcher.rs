@@ -29,6 +29,7 @@ use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 
 use super::labels::{entry_badge, entry_label, entry_marks, membership_mark};
 use super::navigator_view::id_line;
+use super::page_turns::AskedBy;
 use super::{PanelKind, Workspace};
 use crate::accounts::{Reader, Text};
 use crate::actions;
@@ -466,7 +467,7 @@ impl Workspace {
             l.group_of(panel).map_or(Ok(()), |g| l.focus_group(g))
         });
         if opened.is_some() {
-            self.ask_timeline(account, room, cx);
+            self.ask_timeline_by(account, room, AskedBy::Press, cx);
             if self.panel_kind(self.layout.focused_panel()) == PanelKind::Timeline(account, room) {
                 self.focus_composer(window, cx);
             }

@@ -47,8 +47,8 @@ enum Parse {
     Finds(&'static [FindingKind]),
     /// It reads and finds nothing: the script added no metadata.
     Clean,
-    /// It does not read: no parser, or no allow-list entry (Q186).
-    Fails,
+    /// Kyubi has no parser for it: one finding says so (Q186).
+    Unread,
 }
 
 /// One file of the corpus: its name, the type it sniffs as, what the script
@@ -138,7 +138,7 @@ const CORPUS: [Entry; 20] = [
         Parse::Finds(&[Location, Device]),
         false,
     ),
-    entry("clip.webm", Some(MimeKey::Webm), Parse::Fails, false),
+    entry("clip.webm", Some(MimeKey::Webm), Parse::Unread, false),
     entry(
         "song.mp3",
         Some(MimeKey::Mp3),
@@ -182,7 +182,7 @@ const CORPUS: [Entry; 20] = [
         false,
     ),
     entry("notes.txt", Some(MimeKey::Text), Parse::Clean, false),
-    entry("scan.tiff", None, Parse::Fails, false),
+    entry("scan.tiff", None, Parse::Unread, false),
     // ffmpeg's PNG as written: what it holds beyond the image is not
     // listed, so only the generic rules below apply to it.
     entry("plain.png", Some(MimeKey::Png), Parse::Finds(&[]), true),
@@ -233,7 +233,7 @@ fn every_setting() -> Vec<Settings> {
 }
 
 /// Each file sniffs as the type it is, and its parse as given finds what
-/// the script put into it, or fails where kyubi has no parser.
+/// the script put into it, or says that it read nothing where kyubi has no parser.
 #[test]
 fn the_parse_of_each_file_finds_what_was_put_into_it() {
     for e in &CORPUS {
@@ -242,7 +242,11 @@ fn the_parse_of_each_file_finds_what_was_put_into_it() {
         assert!(examined.sniffed.mime == e.mime, "{}: sniffed type", e.file);
         let inventory = &examined.inventory;
         match e.parse {
-            Parse::Fails => assert!(!inventory.parse_ok, "{}: no parser", e.file),
+            Parse::Unread => {
+                assert!(inventory.parse_ok, "{}: it may be confirmed", e.file);
+                let kinds: Vec<_> = inventory.findings.iter().map(|f| f.kind).collect();
+                assert_eq!(kinds, [Unknown], "{}: no parser", e.file);
+            }
             Parse::Clean => assert!(clean(inventory), "{}: nothing to find", e.file),
             Parse::Finds(kinds) => {
                 assert!(inventory.parse_ok, "{}: the parse reads it", e.file);
@@ -281,7 +285,7 @@ fn no_permit_for_an_unclean_or_unparsable_item_without_a_confirmation() {
             let seeded = matches!(e.parse, Parse::Finds(kinds) if !kinds.is_empty());
             let unconfirmed = attachment_permit(&upload, inventory, &[], policy);
 
-            if as_is && (seeded || e.parse == Parse::Fails) {
+            if as_is && (seeded || e.parse == Parse::Unread) {
                 assert!(
                     unconfirmed.is_err(),
                     "{}: sent as it is, its metadata needs a confirmation",

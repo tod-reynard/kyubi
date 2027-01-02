@@ -24,8 +24,6 @@
 //! - under which of the profile's accounts a room's requests stand
 //!   ([`who_answers`]), and whether a press that lets somebody in is taken so
 //!   soon after the rows moved or the press before ([`settles`]);
-//! - which marking of rooms is listed among the tasks at once
-//!   ([`marks_listed`]);
 //! - which rooms "Mark all read" covers ([`to_mark`]), for which of them a
 //!   receipt is sent ([`takes_receipt`]), and which unread room is next
 //!   ([`next_unread`]);
@@ -979,9 +977,6 @@ pub closed spec fn spec_taken_at(from: Option<u64>, run: Seq<(Settle, u64)>, i: 
 /// moved, and after each press that lets somebody in, before such a press is
 /// taken.
 pub const SETTLE_MS: u64 = 700;
-
-/// From how many rooms on marking them read is listed among the tasks at once.
-pub const MANY_ROOMS: usize = 20;
 
 /// The most messages the inbox holds.
 pub const MAX_NOTES: usize = 500;
@@ -2280,22 +2275,6 @@ pub fn settles(from: Option<u64>, turn: Settle, now: u64) -> (next: (Option<u64>
             (Some(now), taken)
         },
     }
-}
-
-/// Whether marking so many rooms read is listed among the tasks at once, and
-/// stays there when it has ended until the user clears it. Fewer are listed only
-/// if they take long, and are gone from there once they are done.
-///
-/// - IB-41: exactly from [`MANY_ROOMS`] rooms on.
-/// - IB-13: the function has no precondition and never panics.
-pub fn marks_listed(rooms: usize) -> (listed: bool)
-    ensures
-        listed <==> rooms >= MANY_ROOMS,
-        // IB-41 in numbers.
-        rooms <= 19 ==> !listed,
-        rooms >= 20 ==> listed,
-{
-    rooms >= MANY_ROOMS
 }
 
 /// What the inbox's button in the status bar says, for what each of the tabs

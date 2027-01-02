@@ -14,10 +14,13 @@
 //! view test, the system can draw nothing behind a window and says nothing of
 //! the rest.
 
+use std::collections::BTreeMap;
+
 use gpui::{App, Global, SharedString};
 use kyubi_core::rich_text::Rgb;
 use kyubi_core::see_through::{Can, Transparency};
-use kyubi_core::system_looks::{Desktop, Says};
+use kyubi_core::system_looks::{Desktop, Says, SystemColour};
+use kyubi_settings::theme::Role;
 
 /// Asks the operating system.
 pub type Ask = fn() -> SystemWindow;
@@ -31,6 +34,9 @@ pub struct SystemWindow {
     pub can: Can,
     /// The user's accent colour.
     pub accent: Option<Rgb>,
+    /// The colours of its own look in its light form and in its dark one, as
+    /// far as it says them (D1221).
+    pub colours: [BTreeMap<Role, SystemColour>; 2],
     /// Whether nothing is to move by itself.
     pub less_motion: Says,
     /// Whether nothing is to be told by colour alone.
@@ -38,8 +44,6 @@ pub struct SystemWindow {
     /// How large text is wanted, in percent, where the system has a setting
     /// for it.
     pub text_size: Option<u32>,
-    /// Which desktop it is.
-    pub desktop: Desktop,
     /// The font of its own interface and the one it uses for code, as its
     /// settings write them: a name, and for some a style and a size after it.
     pub fonts: [Option<SharedString>; 2],
@@ -50,23 +54,61 @@ impl Default for SystemWindow {
         Self {
             transparency: Transparency::Unknown,
             can: Can {
-                wallpaper: false,
+                mica: false,
                 blur: false,
                 clear: false,
             },
             accent: None,
+            colours: [BTreeMap::new(), BTreeMap::new()],
             less_motion: Says::Unknown,
             without_colour: Says::Unknown,
             text_size: None,
-            desktop: if cfg!(windows) {
-                Desktop::Windows
-            } else if cfg!(target_os = "macos") {
-                Desktop::MacOs
-            } else {
-                Desktop::Linux
-            },
             fonts: [None, None],
         }
+    }
+}
+
+/// The desktop that Kyubi runs on, for what a theme has of its own there
+/// (D1221).
+pub fn desktop() -> Desktop {
+    static FOUND: std::sync::OnceLock<Desktop> = std::sync::OnceLock::new();
+    if let Some(pretended) = PRETENDED.get() {
+        return pretended;
+    }
+    *FOUND.get_or_init(|| {
+        if cfg!(windows) {
+            Desktop::Windows
+        } else if cfg!(target_os = "macos") {
+            Desktop::MacOs
+        } else {
+            named(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())
+        }
+    })
+}
+
+thread_local! {
+    /// The desktop of a test, which is the same wherever it runs.
+    static PRETENDED: std::cell::Cell<Option<Desktop>> = const {
+        std::cell::Cell::new(if cfg!(test) { Some(Desktop::Linux) } else { None })
+    };
+}
+
+/// Runs a test on `desktop` from now on.
+#[cfg(test)]
+pub(crate) fn pretend_desktop(desktop: Desktop) {
+    PRETENDED.set(Some(desktop));
+}
+
+/// The desktop that `XDG_CURRENT_DESKTOP` names, which is a list of names
+/// with colons between them, such as `ubuntu:GNOME`.
+fn named(names: &str) -> Desktop {
+    let named = |name: &str| names.split(':').any(|n| n.eq_ignore_ascii_case(name));
+    if named("KDE") {
+        Desktop::Kde
+    } else if named("GNOME") {
+        Desktop::Gnome
+    } else {
+        Desktop::Linux
     }
 }
 
@@ -118,4 +160,18 @@ pub(crate) fn pretend_less_motion(less: bool, cx: &mut App) {
     report(SystemWindow { less_motion, ..now }, cx);
     // For what was drawn before any window takes the answer.
     cx.set_reduce_motion(less);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Desktop, named};
+
+    /// Each of a distribution's names for its desktop counts.
+    #[test]
+    fn a_desktop_is_known_by_its_name() {
+        assert!(named("ubuntu:GNOME") == Desktop::Gnome);
+        assert!(named("KDE") == Desktop::Kde);
+        assert!(named("sway") == Desktop::Linux);
+        assert!(named("") == Desktop::Linux);
+    }
 }

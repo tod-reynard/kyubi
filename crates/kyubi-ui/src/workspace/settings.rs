@@ -573,10 +573,15 @@ impl Workspace {
     /// What a settings editor says about the feature modules: an account's
     /// editor marks the settings of a module whose gate is closed for the
     /// account, by its account-level resolution.
-    fn editor_notes(&self, account: Option<usize>, cx: &App) -> ModuleNotes {
-        ModuleNotes::installed(cx, &|id| {
+    pub(super) fn editor_notes(&self, account: Option<usize>, cx: &App) -> ModuleNotes {
+        let mut notes = ModuleNotes::installed(cx, &|id| {
             account.is_some_and(|a| self.features.account_active(a, id) == Some(false))
-        })
+        });
+        let instead = self.tokens.made.instead();
+        notes
+            .said
+            .extend(instead.map(|said| (crate::theme::EFFECT, said)));
+        notes
     }
 
     /// What settings editor `panel` lists now, or why it lists nothing.

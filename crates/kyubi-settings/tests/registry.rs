@@ -59,6 +59,17 @@ fn inventory_collects_every_first_setting() {
         "privacy.media.check_own",
         "privacy.media.mark_exposed",
         "privacy.activity.read_receipts",
+        "privacy.media.share_downloads",
+        "privacy.people.other_accounts",
+        "messages.media_limits.auto_mb",
+        "messages.media_limits.largest_mb",
+        "messages.media_limits.svg_mb",
+        "messages.media_limits.svg_seconds",
+        "messages.media_limits.text_preview_kb",
+        "messages.media_limits.text_mb",
+        "advanced.decoding.at_once",
+        "advanced.decoding.ready",
+        "advanced.decoding.ready_minutes",
         "privacy.attachments.strip",
         "privacy.attachments.original_quality",
         "privacy.attachments.filename_mode",
@@ -141,6 +152,7 @@ fn defaults_are_the_documented_ones() {
         ("interface.status_bar.tasks", json!(true)),
         ("interface.status_bar.accounts", json!(true)),
         ("interface.status_bar.keep_messages", json!(false)),
+        ("messages.media.picture_size", json!(320)),
         ("appearance.identity_colours.avatars", json!(true)),
         ("appearance.identity_colours.room_list_name", json!(true)),
         ("appearance.identity_colours.composer_user_id", json!(false)),
@@ -180,6 +192,21 @@ fn defaults_are_the_documented_ones() {
         ("privacy.media.check_own", json!("downloaded")),
         ("privacy.media.mark_exposed", json!(false)),
         ("privacy.activity.read_receipts", json!("private")),
+        // D1205: each account downloads for itself.
+        ("privacy.media.share_downloads", json!(false)),
+        // D1204: the other accounts ask nothing by themselves.
+        ("privacy.people.other_accounts", json!("on-refresh")),
+        // D1202.
+        ("messages.media_limits.auto_mb", json!(8)),
+        ("messages.media_limits.largest_mb", json!(64)),
+        ("messages.media_limits.svg_mb", json!(1)),
+        ("messages.media_limits.svg_seconds", json!(2)),
+        ("messages.media_limits.text_preview_kb", json!(256)),
+        ("messages.media_limits.text_mb", json!(4)),
+        // D1201.
+        ("advanced.decoding.at_once", json!(3)),
+        ("advanced.decoding.ready", json!(3)),
+        ("advanced.decoding.ready_minutes", json!(0)),
         ("privacy.attachments.strip", json!(true)),
         ("privacy.attachments.original_quality", json!(false)),
         ("privacy.attachments.filename_mode", json!("neutral")),
@@ -227,6 +254,7 @@ fn defaults_are_the_documented_ones() {
         ("notifications.quiet.hours", json!(false)),
         ("notifications.quiet.from", json!("22:00")),
         ("notifications.quiet.to", json!("08:00")),
+        ("network.tor.keep_running_minutes", json!(1)),
         (
             "notifications.quiet.days",
             json!([
@@ -263,6 +291,9 @@ fn documented_scopes_and_merge_kinds() {
         .map(|m| m.key)
         .collect();
     let mut expected = [
+        "advanced.decoding.at_once",
+        "advanced.decoding.ready",
+        "advanced.decoding.ready_minutes",
         "appearance.fonts.files",
         "advanced.logs.filter",
         "controls.keyboard.preset",
@@ -273,6 +304,7 @@ fn documented_scopes_and_merge_kinds() {
         "notifications.taskbar.badge_profiles",
         "notifications.taskbar.badge_unread",
         "notifications.taskbar.flash",
+        "network.tor.keep_running_minutes",
         "privacy.timing.startup_delay_max_secs",
         "privacy.timing.apart",
         "privacy.timing.apart_min_minutes",
@@ -415,6 +447,10 @@ fn documented_scopes_and_merge_kinds() {
     );
     assert_eq!(meta("privacy.media.check_own").max_scope, Scope::Room);
     assert_eq!(meta("privacy.media.mark_exposed").max_scope, Scope::Room);
+    assert_eq!(
+        meta("privacy.media.share_downloads").max_scope,
+        Scope::Profile
+    );
     assert_eq!(meta("writing.composer.confirm_send").max_scope, Scope::Room);
     assert_eq!(
         meta("writing.several_rooms.confirm_accounts").max_scope,
