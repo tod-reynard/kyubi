@@ -62,6 +62,7 @@ use crate::socks::{RandomError, SocksCredentials, SocksEndpoint, SocksSlots};
 
 mod line;
 
+pub use line::Hop;
 use line::{HelperLine, percent};
 
 /// The helper's file name, next to the `kyubi` executable.
@@ -229,6 +230,8 @@ impl Supervisor {
             percent: None,
             blocked: false,
             status: status_tx,
+            asked: 0,
+            asking: BTreeMap::new(),
         };
         tokio::spawn(actor.run(rx));
         Self { tx, status }
@@ -404,6 +407,27 @@ impl TorLease {
         }
     }
 
+    /// Asks the helper which circuits the account's open connections use, as
+    /// arti has them in its memory: nothing goes over the network (D1351).
+    /// Each is its hops in order, that of the newest connection first. The
+    /// answer is dropped without one when no helper runs or it ends first.
+    #[must_use]
+    pub fn circuits(&self) -> oneshot::Receiver<Vec<Vec<Hop>>> {
+        let (done, answer) = oneshot::channel();
+        self.circuit_asker().ask(done);
+        answer
+    }
+
+    /// What asks as [`TorLease::circuits`] does where the lease itself is
+    /// out of reach. It does not keep the slots.
+    #[must_use]
+    pub fn circuit_asker(&self) -> CircuitAsker {
+        CircuitAsker {
+            lease: self.id,
+            tx: self.tx.clone(),
+        }
+    }
+
     /// Removes the throwaway slot once the login it served is over
     /// (privacy-and-security.md, Onboarding).
     pub fn remove_throwaway(&self) {
@@ -414,6 +438,31 @@ impl TorLease {
                 slot,
             });
         }
+    }
+}
+
+/// Asks which circuits a lease's account uses, for as long as the lease
+/// lasts.
+#[derive(Clone)]
+pub struct CircuitAsker {
+    lease: u64,
+    tx: mpsc::UnboundedSender<Msg>,
+}
+
+impl std::fmt::Debug for CircuitAsker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CircuitAsker").finish_non_exhaustive()
+    }
+}
+
+impl CircuitAsker {
+    /// Has the helper answer `done` as [`TorLease::circuits`] says. Once
+    /// the lease is gone, `done` is dropped.
+    pub fn ask(&self, done: oneshot::Sender<Vec<Vec<Hop>>>) {
+        let _sent = self.tx.send(Msg::Circuits {
+            lease: self.lease,
+            done,
+        });
     }
 }
 
@@ -441,6 +490,10 @@ enum Msg {
     RemoveSlot {
         lease: u64,
         slot: u64,
+    },
+    Circuits {
+        lease: u64,
+        done: oneshot::Sender<Vec<Vec<Hop>>>,
     },
     Unlease {
         id: u64,
@@ -501,6 +554,11 @@ struct Actor {
     percent: Option<u8>,
     blocked: bool,
     status: watch::Sender<TorStatus>,
+    /// The number of the last question about circuits, of any instance.
+    asked: u64,
+    /// The questions about circuits that the current instance has not
+    /// answered, by their numbers.
+    asking: BTreeMap<u64, oneshot::Sender<Vec<Vec<Hop>>>>,
 }
 
 impl Actor {
@@ -679,6 +737,15 @@ impl Actor {
                     self.write_lines(vec![remove_line(slot)]).await;
                 }
             }
+            Msg::Circuits { lease, done } => {
+                self.asking.retain(|_, done| !done.is_closed());
+                if let (Some(held), Some(_)) = (self.leases.get(&lease), &self.child) {
+                    self.asked += 1;
+                    let line = circuits_line(self.asked, held.account_slot);
+                    self.asking.insert(self.asked, done);
+                    self.write_lines(vec![line]).await;
+                }
+            }
             Msg::Unlease { id } => {
                 self.pending_opens.retain(|(_, open, _)| *open != id);
                 if let Some(held) = self.leases.remove(&id) {
@@ -693,6 +760,14 @@ impl Actor {
 
     async fn event(&mut self, event: Event) {
         match event {
+            Event::Line {
+                instance,
+                line: HelperLine::Circuits { ask, circuits },
+            } if instance == self.instance => {
+                if let Some(done) = self.asking.remove(&ask) {
+                    let _gone = done.send(circuits);
+                }
+            }
             Event::Line { instance, line } if instance == self.instance => {
                 match &line {
                     HelperLine::Listening { port, protocol } => {
@@ -722,6 +797,8 @@ impl Actor {
                             tracing::debug!(name: log_events::TOR_BOOTSTRAP, percent, ready);
                         }
                     }
+                    // Answered above.
+                    HelperLine::Circuits { .. } => {}
                     HelperLine::Error { kind, .. } => {
                         tracing::warn!(name: log_events::TOR_HELPER_ERROR, kind = kind.as_str());
                     }
@@ -737,6 +814,7 @@ impl Actor {
                     has_code = code.is_some()
                 );
                 self.child = None;
+                self.asking.clear();
                 let at_secs = self.now_secs();
                 self.feed(HelperEvent::Exited { code, at_secs }).await;
             }
@@ -754,6 +832,8 @@ impl Actor {
     /// cannot be started is fed as `SpawnFailed` (RS-7).
     fn spawn(&mut self) {
         self.instance += 1;
+        // No other instance answers them.
+        self.asking.clear();
         let instance = self.instance;
         let mut cmd = tokio::process::Command::new(&self.command.program);
         cmd.arg("--state-dir")
@@ -927,6 +1007,12 @@ fn remove_line(slot: u64) -> zeroize::Zeroizing<String> {
     zeroize::Zeroizing::new(format!("{{\"type\":\"remove_client\",\"slot\":{slot}}}\n"))
 }
 
+fn circuits_line(ask: u64, slot: u64) -> zeroize::Zeroizing<String> {
+    zeroize::Zeroizing::new(format!(
+        "{{\"type\":\"circuits\",\"ask\":{ask},\"slot\":{slot}}}\n"
+    ))
+}
+
 fn held_lines(held: &Held) -> Vec<zeroize::Zeroizing<String>> {
     let mut lines = vec![add_line(held.account_slot, &held.slots.account, "account")];
     if let Some(slot) = held.throwaway_slot {
@@ -1009,6 +1095,7 @@ mod tests {
             add_line(7, &slots.account, "account"),
             add_line(8, &slots.throwaway, "throwaway"),
             remove_line(7),
+            circuits_line(1, 7),
         ] {
             let v: serde_json::Value = serde_json::from_str(ours.trim_end()).expect("json");
             let kind = v["type"].as_str().expect("a type");
@@ -1044,6 +1131,28 @@ mod tests {
         );
         let _too_large = line::parse(r#"{"type":"listening","port":70000,"protocol":1}"#)
             .expect_err("a port above 65535");
+    }
+
+    /// What the helper tells of a circuit is read whole and is in no text
+    /// that could reach a log.
+    #[test]
+    fn circuits_are_read_and_stay_out_of_debug_texts() {
+        let json = r#"{"type":"circuits","ask":4,"circuits":[[{"kind":"bridge"},
+            {"kind":"relay","addresses":["192.0.2.1","2001:db8::1"]},{"kind":"onion"}]]}"#;
+        let line = line::parse(json).expect("a line of the protocol");
+        let text = format!("{line:?}");
+        assert!(!text.contains("192.0.2") && !text.contains("2001"));
+        assert!(line.event(1).is_none());
+        let HelperLine::Circuits { ask: 4, circuits } = line else {
+            panic!("another line");
+        };
+        let relay = Hop::Relay {
+            addresses: vec![
+                "192.0.2.1".parse().expect("an address"),
+                "2001:db8::1".parse().expect("an address"),
+            ],
+        };
+        assert_eq!(circuits, [[Hop::Bridge, relay, Hop::Onion]]);
     }
 
     #[test]

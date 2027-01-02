@@ -1002,6 +1002,7 @@ fn removal_snapshot(fake: &RemovalFake) -> Snapshot {
             deed: None,
             reconnecting: false,
             left_stopped: false,
+            circuit: None,
         }),
     };
     snap.regions[0].tree = Some(NodeSnapshot::TabGroup {
