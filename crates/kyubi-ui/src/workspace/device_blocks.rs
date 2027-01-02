@@ -27,8 +27,11 @@ use std::rc::{Rc, Weak};
 use gpui::{AnyElement, Context};
 use kyubi_core::account_state::AccountState;
 use kyubi_core::person::{BlockAct, BlockFailure, PersonDevice, Trust, block_button, block_covers};
+use kyubi_core::person_block::person_button;
 use kyubi_matrix::account::device_blocks::{BlockOf, BlockSaid, act_name, failure_name};
+use kyubi_matrix::account::identities::IdentityCommand;
 use kyubi_matrix::account::person::{DeviceOf, PersonCommand, PersonDetails, PersonRef};
+use tokio::sync::oneshot;
 
 use super::Workspace;
 use super::people::{listed, plain_name};
@@ -38,6 +41,14 @@ use super::status::StatusLine;
 use super::timeline_list::Ask;
 use crate::accounts::{Reader, Text};
 use crate::snapshot::{BlockAskSnap, BlockFailedSnap};
+
+/// What blocking a person with all their devices does, after the question
+/// whether to (D1301). In two questions: the person view's and a room's.
+pub(super) const BLOCK_ALL: &str = "From your next message on, none of them gets a key to what \
+     you send, and neither does a device they add later. They keep what they could already read, \
+     and each device is told that you blocked it. Anybody else in the room can still pass on \
+     what they read, and some apps do so by themselves. You still see what is sent from them. \
+     To verify somebody later, first unblock the device you compare with.";
 
 /// How far one account got with an act.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -153,6 +164,14 @@ const fn verb(act: BlockAct) -> &'static str {
     }
 }
 
+/// What the status line says once an act is done.
+const fn ended(act: BlockAct) -> &'static str {
+    match act {
+        BlockAct::Set => "The block is set",
+        BlockAct::Lift => "The block is lifted",
+    }
+}
+
 /// The device as every account of the profile is asked about it.
 fn block_of(details: &PersonDetails, device: &DeviceOf) -> BlockOf {
     BlockOf {
@@ -237,6 +256,76 @@ impl Workspace {
     /// What a press on a device's button does; none where it has no button.
     pub(super) fn block_act(&self, details: &PersonDetails, device: &DeviceOf) -> Option<BlockAct> {
         block_button(&self.locals(&details.who), device.facts)
+    }
+
+    /// What the button for all devices of a person does; none where they have
+    /// no such button, or whether they are blocked is not known.
+    pub(super) fn block_all_act(&self, details: &PersonDetails) -> Option<BlockAct> {
+        person_button(details.own, &self.locals(&details.who), details.blocked?)
+    }
+
+    /// Blocks the person of view `whom` with all their devices, or lifts the
+    /// block, for the view's own account.
+    pub(super) fn block_all(&mut self, whom: Whom, act: BlockAct, cx: &mut Context<'_, Self>) {
+        let (done, stored) = oneshot::channel();
+        let command = IdentityCommand::BlockPerson {
+            who: whom.1.user,
+            act,
+            done,
+        };
+        self.settle_identity(whom.0, command, stored, Some(ended(act)), cx);
+    }
+
+    /// The account a question is about, where there are several.
+    pub(super) fn through_account(&self, reader: Reader, account: usize) -> String {
+        if self.several_accounts() {
+            format!(" for {}", self.names_of_accounts(reader, &[account]))
+        } else {
+            String::new()
+        }
+    }
+
+    /// The words of the question about all devices of a person.
+    pub(super) fn block_all_words(
+        &self,
+        whom: Whom,
+        details: &PersonDetails,
+        act: BlockAct,
+    ) -> Text {
+        let own = details.name.as_deref().map(plain_name);
+        let person = own.unwrap_or_else(|| "this person".to_owned());
+        Text::new(|reader| {
+            let through = self.through_account(reader, whom.0);
+            let does = match act {
+                BlockAct::Set => BLOCK_ALL,
+                BlockAct::Lift => {
+                    "From your next message on, they get the keys to what you send as before. \
+                     This also lifts each block you set on one of their devices alone."
+                }
+            };
+            format!("{} all devices of {person}{through}? {does}", verb(act))
+        })
+    }
+
+    /// Draws that question in panel `p`.
+    pub(super) fn draw_block_all(
+        &self,
+        p: u64,
+        whom: Whom,
+        details: &PersonDetails,
+        act: BlockAct,
+    ) -> AnyElement {
+        let answers = vec![
+            Answer::strong("here", verb(act).to_owned(), actions::BlockHere),
+            Answer::cancel(actions::CancelBlock),
+        ];
+        self.ask(
+            p,
+            &format!("kyubi.panel.{PERSON_VIEW}.{p}.block"),
+            self.block_all_words(whom, details, act),
+            answers,
+            &self.drawn_ids([whom.0]),
+        )
     }
 
     /// Whether a block can be set on a device at all, as the profile's
@@ -402,13 +491,7 @@ impl Workspace {
         let parts = parts.borrow();
         if parts.is_empty() {
             self.blocks.runs.remove(of);
-            self.status = Some(
-                match act {
-                    BlockAct::Set => "The block is set",
-                    BlockAct::Lift => "The block is lifted",
-                }
-                .into(),
-            );
+            self.status = Some(ended(act).into());
         } else if parts.values().all(|part| matches!(part, Part::Failed(_))) {
             let what = match (act, parts.len()) {
                 (BlockAct::Set, 1) => "One of your accounts could not block the device",
@@ -571,11 +654,7 @@ impl Workspace {
         let others = self.covered(whom.0, ask, BlockAnswer::Others);
         Text::new(|reader| {
             let act = verb(ask.act);
-            let through = if self.several_accounts() {
-                format!(" for {}", self.names_of_accounts(reader, &[whom.0]))
-            } else {
-                String::new()
-            };
+            let through = self.through_account(reader, whom.0);
             let mut words = vec![format!("{act} {device} of {person}{through}?")];
             words.push(
                 match ask.act {
@@ -668,7 +747,7 @@ impl Workspace {
             covered.into_iter().map(|at| at + 1).collect()
         };
         BlockAskSnap {
-            device: self.blocks.numbers.get(&ask.of).copied().unwrap_or(0),
+            device: Some(self.blocks.numbers.get(&ask.of).copied().unwrap_or(0)),
             act: act_name(ask.act),
             all: places(BlockAnswer::All),
             others: places(BlockAnswer::Others),

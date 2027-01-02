@@ -1960,6 +1960,9 @@ mod copies;
 /// (`view_tests/rich.rs`).
 pub(super) mod rich;
 
+/// Pasting formatted text into a composer (D1331).
+mod rich_paste;
+
 /// The previews of images in messages (`view_tests/previews.rs`, D190).
 mod previews;
 
@@ -2017,7 +2020,7 @@ mod focused;
 mod late_answers;
 
 /// The Labs view (`view_tests/features.rs`).
-mod features;
+pub(super) mod features;
 
 /// What is left of a feature module that is not active.
 mod switches;

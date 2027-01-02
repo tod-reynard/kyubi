@@ -6,7 +6,7 @@
 //! accounts add to it (D442), and the block of one device (D444).
 //!
 //! Component 111 of [verification.md](../../../docs/verification.md),
-//! properties PV-1 to PV-38.
+//! properties PV-1 to PV-39.
 //!
 //! Asking for a profile tells servers whom the user looks at, so
 //! [`person_asks`] lets a request out only for something the user did.
@@ -35,7 +35,8 @@ verus! {
 pub enum Cause {
     /// The user opened the panel.
     Opened,
-    /// The user asked again, by the panel's refresh or its *Load profile*.
+    /// The user asked again, by the panel's refresh. Its *Load the profile* is
+    /// no refresh: nobody asked yet, so it counts as opening the panel.
     Refreshed,
     /// The panel came back with a saved window; the user did nothing.
     Restored,
@@ -1958,23 +1959,53 @@ pub fn look_asks(cause: Cause, facts: LookFacts) -> (ask: LookAsk)
     }
 }
 
+/// The setting `privacy.people.other_accounts` of a profile (D1204): when its other
+/// accounts ask their own homeservers about a person whom the panel of one shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OthersAsk {
+    /// Never. They give what this computer has of them.
+    Never,
+    /// Only when the user asks again. The default.
+    OnRefresh,
+    /// Also when the user opens the view or asks for the devices, of somebody whom
+    /// the panel's own account has met (D714).
+    Always,
+}
+
 /// Decides whether the profile's other accounts take their turns for what the
-/// user did in a person's view.
+/// user did in a person's view. `others` is the profile's setting. Where it was
+/// not read, the shell gives `OnRefresh`.
 ///
-/// - PV-39: not for a view that came back; always when the user asks again;
+/// - PV-39: never with `Never`. With `OnRefresh` exactly when the user asks again.
+///   With `Always` not for a view that came back; always when the user asks again;
 ///   and when they open the view or ask for the devices only where the
 ///   panel's own account has `met` the person: they share a room, or are the
 ///   same. A link can name anybody, and who sends one may run the server of
 ///   the person it names. Were every account to ask about them at one click,
 ///   that server would learn which of its users belongs to the reader (D714).
 /// - PV-27: the function has no precondition and never panics.
-pub fn others_asked(cause: Cause, met: bool) -> (asked: bool)
+pub fn others_asked(cause: Cause, met: bool, others: OthersAsk) -> (asked: bool)
     ensures
-        asked <==> cause == Cause::Refreshed || met && cause != Cause::Restored,
+        asked <==> match others {
+            OthersAsk::Never => false,
+            OthersAsk::OnRefresh => cause == Cause::Refreshed,
+            OthersAsk::Always => cause == Cause::Refreshed || met && cause != Cause::Restored,
+        },
+        // PV-39. The same by what the user did, and not by the setting.
+        cause == Cause::Restored ==> !asked,
+        cause == Cause::Refreshed ==> (asked <==> others != OthersAsk::Never),
+        cause == Cause::Opened || cause == Cause::KeysAsked ==> (asked <==> others
+            == OthersAsk::Always && met),
 {
     match cause {
-        Cause::Opened | Cause::KeysAsked => met,
-        Cause::Refreshed => true,
+        Cause::Opened | Cause::KeysAsked => match others {
+            OthersAsk::Always => met,
+            OthersAsk::Never | OthersAsk::OnRefresh => false,
+        },
+        Cause::Refreshed => match others {
+            OthersAsk::Never => false,
+            OthersAsk::OnRefresh | OthersAsk::Always => true,
+        },
         Cause::Restored => false,
     }
 }
