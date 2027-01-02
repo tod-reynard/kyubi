@@ -1480,6 +1480,8 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             going: q.going,
             dry_run: q.dry_run,
             space_rooms: q.space_rooms,
+            delete_past: q.delete_past.clone(),
+            offers_delete: q.offers_delete,
             reason_chars: q.reason_chars,
             ahead: q.ahead.as_ref().map(convert_ahead),
         }),

@@ -35,6 +35,11 @@ impl Ready {
         (Self(stopper), stop)
     }
 
+    /// The user has paused it already: it begins once they go on.
+    pub(in crate::workspace) fn hold(&self) {
+        self.0.hold();
+    }
+
     /// It is no job after all: nothing of it will be sent.
     pub(in crate::workspace) fn called_off(self) {
         self.0.stop();
