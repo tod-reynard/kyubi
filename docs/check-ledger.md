@@ -11749,6 +11749,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: they name the task, and the homeserver answers 403.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, clippy on two features of the map merged, slip
+
+- **Check**: `cargo clippy` of `kyubi-matrix` in a cloud container.
+- **Change under test**: what was fetched (D1271) and the members that
+  are kept (D1282), which each gave the map's reading one more argument.
+- **What failed**: `too_many_arguments` on `collect_at`, eight of seven.
+- **Cause**: each feature had seven by itself.
+- **Bug**: none.
+- **Follow-up**: an `#[expect]` with its reason, as for other calls that
+  take the parts of one job.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, a test goes by the order in which people were numbered, wrong check
 
 - **Check**: the map's tests of `kyubi-matrix` in a cloud container.
