@@ -7,7 +7,7 @@
 //! A web, mail or FTP link of a message, or of a text file in the media
 //! viewer, comes here ([`Workspace::open_followed`]). The core's `decide` says
 //! what becomes of it (LB-1 to LB-6): it opens in the browser that
-//! `links.open_with` names, or this panel asks. The panel stands at the link
+//! `general.links.open_with` names, or this panel asks. The panel stands at the link
 //! and shows the whole address, what the site learns of an account over Tor
 //! or a proxy, and the browsers of this computer, of which one press opens
 //! it. The user is told and never prevented.
@@ -18,8 +18,8 @@
 //! (`link_opener::hand_over`). Where it would by then leave more behind than
 //! the panel said, nothing opens and the panel is drawn anew.
 //!
-//! "Don't ask again" writes `links.open_with` for the room, the account or
-//! the profile, and `links.leave_unasked` with it where the panel warned
+//! "Don't ask again" writes `general.links.open_with` for the room, the account or
+//! the profile, and `general.links.leave_unasked` with it where the panel warned
 //! (LB-14). `link::AskAgain` takes both back.
 //!
 //! One panel is open at most, over the focused panel of messages. The keys
@@ -73,11 +73,11 @@ use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, scaled, shape::Depth
 /// The settings a link opens by, which each room is asked for.
 pub(crate) mod settings {
     /// Which browser opens a link.
-    pub(crate) const OPEN_WITH: &str = "links.open_with";
+    pub(crate) const OPEN_WITH: &str = "general.links.open_with";
     /// What a link may leave behind without a question (D902).
-    pub(crate) const LEAVE_UNASKED: &str = "links.leave_unasked";
+    pub(crate) const LEAVE_UNASKED: &str = "general.links.leave_unasked";
     /// The browsers offered, in their order.
-    pub(crate) const BROWSERS: &str = "links.browsers";
+    pub(crate) const BROWSERS: &str = "general.links.browsers";
 }
 
 /// How wide the panel is, in design pixels.
@@ -360,7 +360,7 @@ struct Remember {
     scope: Scope,
     /// The browser's name for a reader.
     name: SharedString,
-    /// The new `links.open_with`.
+    /// The new `general.links.open_with`.
     with: String,
     warned: Leaves,
     tor: bool,
@@ -1010,7 +1010,7 @@ impl Workspace {
         self.changed_links(cx);
     }
 
-    /// Writes what "Don't ask again" says: `links.open_with`, and the consent
+    /// Writes what "Don't ask again" says: `general.links.open_with`, and the consent
     /// it takes (LB-14). Where a narrower place, such as the room of an
     /// account that is set, already had something else, it gets the same,
     /// or the user would be asked on in the very room they said this in. A

@@ -21,7 +21,7 @@
 //!   not subscribed and holds no mention never makes its room unread;
 //! - [`reply_notifies`]: a thread reply notifies only when the push rules
 //!   say so and, besides, it mentions the user or the resolved
-//!   `threads.notify` follows the thread.
+//!   `messages.threads.notify` follows the thread.
 //!
 //! [`UnreadWait`], in the `wait` module, says what becomes of a thread
 //! panel's move to an unread thread that waits for the room's thread list
@@ -150,7 +150,7 @@ pub closed spec fn spec_room_badge(main: UnreadCounts, threads: Seq<ThreadFacts>
     }
 }
 
-/// TH-8. Whether the resolved `threads.notify` follows a thread, so that
+/// TH-8. Whether the resolved `messages.threads.notify` follows a thread, so that
 /// its replies may notify without a mention: every thread under `all`, a
 /// thread the server says the account is subscribed to under `subscribed`,
 /// and none under `mentions`. A thread that is only treated as subscribed
@@ -160,7 +160,7 @@ pub closed spec fn spec_follows(mode: ThreadNotify, subscription: Subscription) 
 }
 
 /// TH-8, TH-9. Whether a thread reply notifies: the push rules say notify
-/// and, besides, the reply mentions the user or `threads.notify` follows
+/// and, besides, the reply mentions the user or `messages.threads.notify` follows
 /// the thread.
 pub closed spec fn spec_reply_notifies(
     mode: ThreadNotify,
@@ -276,7 +276,7 @@ pub struct UnreadCounts {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Subscription {
     /// The account does not use thread subscriptions: its server does not
-    /// offer them, or `threads.subscriptions` is off.
+    /// offer them, or `messages.threads.subscriptions` is off.
     Unavailable,
     /// The account uses them, and the server's answer for this thread is
     /// not known yet.
@@ -288,7 +288,7 @@ pub enum Subscription {
     Subscribed,
 }
 
-/// The resolved `threads.notify` of a room.
+/// The resolved `messages.threads.notify` of a room.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ThreadNotify {
     /// `subscribed`: replies in subscribed threads, and mentions.
@@ -606,12 +606,12 @@ pub fn room_badge(main: UnreadCounts, threads: &[ThreadFacts]) -> (badge: RoomBa
 }
 
 /// Decides whether a thread reply notifies, from the resolved
-/// `threads.notify`, the server's answer on the thread's subscription, and
+/// `messages.threads.notify`, the server's answer on the thread's subscription, and
 /// what the push rules say of the reply: whether they notify, and whether
 /// they highlight it as a mention.
 ///
 /// - TH-8: a reply that mentions nobody notifies only in a thread that
-///   `threads.notify` follows: every thread under `all`, a thread the server
+///   `messages.threads.notify` follows: every thread under `all`, a thread the server
 ///   says the account is subscribed to under `subscribed`, none under
 ///   `mentions`.
 /// - TH-9: the rule only narrows. Nothing notifies against the push rules,
@@ -970,7 +970,7 @@ pub proof fn lemma_th7_quiet_thread_changes_nothing(
 
 /// TH-8, TH-9. The notify rule: a thread reply notifies only when the push
 /// rules say so; a mention they notify for always does; and a reply that
-/// mentions nobody does only in a thread `threads.notify` follows: every
+/// mentions nobody does only in a thread `messages.threads.notify` follows: every
 /// thread under `all`, one the server says the account is subscribed to
 /// under `subscribed`, none under `mentions`. A thread that is only treated
 /// as subscribed (TH-2) is not followed.

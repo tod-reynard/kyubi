@@ -767,6 +767,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         THEME,
         IN_THEME,
+        "theme_editor::ChooseTheme",
+        "Choose another theme from the list",
+    ),
+    one(
+        THEME,
+        IN_THEME,
         "theme_editor::Fix",
         "Make the selected colour readable",
     ),
@@ -2161,6 +2167,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Keep the filter and go back to the rooms",
     ),
     // One account, from anywhere.
+    each(ACCOUNTS, ANYWHERE, "account::TorCircuit", circuits),
     each(ACCOUNTS, ANYWHERE, "account::NewTorCircuit", new_circuits),
     each(ACCOUNTS, ANYWHERE, "account::Pause", pauses),
     each(ACCOUNTS, ANYWHERE, "account::Resume", resumes),
@@ -2174,6 +2181,13 @@ pub(crate) const ROWS: &[Row] = &[
         "Connect the account as before",
     ),
     // The account manager.
+    found_by(
+        ACCOUNTS,
+        IN_ACCOUNTS,
+        "account::ToggleCircuitAddresses",
+        "Show or hide the IP addresses of the Tor circuit's relays",
+        "reveal network country relay exit guard",
+    ),
     found_by(
         ACCOUNTS,
         IN_ACCOUNTS,
@@ -2357,6 +2371,18 @@ pub(crate) const ROWS: &[Row] = &[
         IN_SETTINGS,
         "settings_editor::CopyLink",
         "Copy a link to the selected setting",
+    ),
+    one(
+        SETTINGS,
+        IN_SETTINGS,
+        "settings_editor::FoldArea",
+        "Fold or unfold the area of this section in the list of sections",
+    ),
+    one(
+        SETTINGS,
+        IN_SETTINGS,
+        "settings_editor::FoldAreas",
+        "Fold every area in the list of sections, or unfold them all",
     ),
     one(
         SETTINGS,
@@ -3223,6 +3249,19 @@ fn verify(offer: &Offer) -> Vec<Filled> {
         "Verify devices or set up recovery of",
         |account| Open { account },
     )
+}
+
+/// For each account that uses Tor, by its name.
+fn circuits(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::TorCircuit;
+    let accounts = offer.accounts.iter();
+    accounts
+        .filter(|(account, _)| offer.over_tor.contains(account))
+        .map(|(account, name)| {
+            let account = Some(*account);
+            naming(TorCircuit { account }, "Show the Tor circuit of", name)
+        })
+        .collect()
 }
 
 /// For each account that uses Tor, by its name: which of them reconnects is

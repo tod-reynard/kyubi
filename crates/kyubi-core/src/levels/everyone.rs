@@ -18,7 +18,7 @@ use vstd::prelude::*;
 verus! {
 
 /// What a message to everyone in a room (`@room`) counts as:
-/// `notifications.room_mentions`.
+/// `notifications.messages.room_mentions`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RoomMentions {
     /// A mention, as the push rules have it.

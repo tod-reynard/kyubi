@@ -279,7 +279,7 @@ impl Room<'_> {
 fn the_setting_turns_it_off(cx: &mut TestAppContext) {
     let mut room = room(cx);
     let way = jumped(&mut room);
-    room.set("off", "{ \"appearance.smooth_scrolling\": false }");
+    room.set("off", "{ \"controls.mouse.smooth_scrolling\": false }");
     let before = room.below();
     room.notch(3.);
     assert!(near(room.below() - before, way), "at once");
@@ -291,17 +291,17 @@ fn the_setting_turns_it_off(cx: &mut TestAppContext) {
 }
 
 /// Three lines of the wheel are 100 pixels, as in a browser, and as many
-/// more as the zoom and `mouse.wheel_speed` say (D1310).
+/// more as the zoom and `controls.mouse.wheel_speed` say (D1310).
 #[gpui::test]
 fn a_notch_goes_as_far_as_in_a_browser(cx: &mut TestAppContext) {
     let mut room = room(cx);
     let way = jumped(&mut room);
     assert!(near(way, 100.), "{way}");
     for (which, (text, far)) in [
-        ("{ \"appearance.zoom\": 150 }", 150.),
-        ("{ \"mouse.wheel_speed\": 50 }", 50.),
+        ("{ \"appearance.size.zoom\": 150 }", 150.),
+        ("{ \"controls.mouse.wheel_speed\": 50 }", 50.),
         (
-            "{ \"appearance.zoom\": 200, \"mouse.wheel_speed\": 150 }",
+            "{ \"appearance.size.zoom\": 200, \"controls.mouse.wheel_speed\": 150 }",
             300.,
         ),
     ]
@@ -331,7 +331,7 @@ fn one_screen_at_a_time_is_most_of_the_panel(cx: &mut TestAppContext) {
     for zoom in [100, 200] {
         room.set(
             &format!("screen-{zoom}"),
-            &format!("{{ \"appearance.zoom\": {zoom} }}"),
+            &format!("{{ \"appearance.size.zoom\": {zoom} }}"),
         );
         let panel = room.workspace.read_with(room.cx, |ws, _| {
             let panel = ws.layout.focused_panel();

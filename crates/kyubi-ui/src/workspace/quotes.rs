@@ -52,20 +52,24 @@ use super::timeline_view::{AVATAR_GAP, ROW_GAP, SENDER_AVATAR, click_all, come_l
 use crate::a11y::Pressable as _;
 use crate::accounts::{GoToReplied, Reader, UNNAMED_SENDER};
 use crate::assets::{Icon, icon};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, shape::Depth as _};
 
 /// What a screen reader calls the quote that leads to its message.
 const TO_REPLIED: &str = "Go to the message this replies to";
 
-/// The height of a quote's line over a reply's head (D693), in design
-/// pixels, as all of these.
-const QUOTE_LINE: f32 = 17.;
+/// The height of a quote's words, in design pixels, as all of these.
+const QUOTE_WORDS: f32 = 17.;
+/// The height of a quote over a reply's head (D693): its words in a box
+/// (D1252).
+const QUOTE_LINE: f32 = QUOTE_WORDS + 2.;
 /// How far a quote moves its message down: its line and the gap below it.
 pub(super) const QUOTE_APART: f32 = QUOTE_LINE + ROW_GAP;
 /// The size of a quote's text, smaller than the message's.
 const QUOTE_TEXT: f32 = 12.;
 /// The gap between what stands on a quote's line.
 const QUOTE_GAP: f32 = 5.;
+/// The room between the sides of a quote's box and what stands in it.
+const QUOTE_PAD: f32 = 7.;
 /// The widest a name is before a thread's latest reply.
 const LATEST_NAME: f32 = 120.;
 /// The width of the curve from the avatar to the quote.
@@ -340,18 +344,20 @@ impl Workspace {
         let t = &self.tokens;
         let id = format!("kyubi.panel.{}.{p}.row.{row}.quote", self.message_view(p));
         // The quote leads to its message (D521), but not to one that this
-        // account can't see. Its words and its curve are in full strength
-        // while the pointer is on it (D693).
+        // account can't see. Its words, its curve and the edge of its box are
+        // in full strength while the pointer is on it (D693).
         let leads = reply.shown != QuoteShown::Refused;
         let pointed = SharedString::from(format!("quote-{p}-{row}-pointed"));
         let text = div()
             .debug_selector(|| format!("quote-{p}-{row}-words"))
-            .flex_1()
+            .flex_initial()
             .min_w_0()
             .child(self.draw_said(account, room, reply));
         // What the device holds comes in a moment, and is not announced as
-        // loading first.
-        let text = if reply.shown == QuoteShown::Loading && reply.quoted.is_some() {
+        // loading first: nor is a box drawn with nothing in it.
+        let late = reply.shown == QuoteShown::Loading && reply.quoted.is_some();
+        let nameless = reply.sender_name.is_empty();
+        let text = if late && !nameless {
             come_late(format!("quote-{p}-{row}-loading"), text)
         } else {
             text.id(SharedString::from(format!("quote-{p}-{row}-words")))
@@ -363,14 +369,17 @@ impl Workspace {
         let said = div()
             .flex()
             .flex_row()
-            .flex_1()
+            .flex_initial()
             .min_w_0()
+            .h_full()
             .items_center()
             .gap(scaled(QUOTE_GAP))
-            .when(!reply.sender_name.is_empty(), |d| {
+            .px(scaled(QUOTE_PAD))
+            .when(!nameless, |d| {
                 d.child(
                     // A long name leaves half of the line to the words.
                     div()
+                        .debug_selector(|| format!("quote-{p}-{row}-name"))
                         .flex_none()
                         .max_w(relative(0.5))
                         .truncate()
@@ -396,6 +405,34 @@ impl Workspace {
         } else {
             said.into_any_element()
         };
+        // The box tells the line from a sender's, which also begins with a
+        // coloured name in bold (D1252). It is a thread's line's.
+        let boxed = div()
+            .debug_selector(|| format!("quote-{p}-{row}-box"))
+            .flex()
+            .flex_row()
+            .flex_initial()
+            .min_w_0()
+            .h_full()
+            .items_center()
+            .rounded(RADIUS_CONTROL)
+            .border(OUTLINE)
+            .border_color(t.divider)
+            .bg(t.surface_raised)
+            .when(leads, |d| {
+                d.stands_out(false)
+                    .group_hover(pointed.clone(), |d| d.border_color(t.border))
+            })
+            .children(
+                self.pool_mark(reply, format!("quote-{p}-{row}-keys"), &id)
+                    .map(|mark| div().flex_none().pl(scaled(QUOTE_PAD)).child(mark)),
+            )
+            .child(said);
+        let boxed = if late && nameless {
+            come_late(format!("quote-{p}-{row}-loading"), boxed)
+        } else {
+            boxed.into_any_element()
+        };
         div()
             .relative()
             .flex()
@@ -403,14 +440,13 @@ impl Workspace {
             .items_center()
             .gap(scaled(QUOTE_GAP))
             .h(scaled(QUOTE_LINE))
-            .line_height(scaled(QUOTE_LINE))
+            .line_height(scaled(QUOTE_WORDS))
             .text_size(scaled(QUOTE_TEXT))
             .text_color(t.text_muted)
             .when(leads, |d| d.group(pointed.clone()))
             .child(self.quote_curve((p, row), pointed))
             .debug_selector(|| format!("quote-{p}-{row}"))
-            .children(self.pool_mark(reply, format!("quote-{p}-{row}-keys"), &id))
-            .child(said)
+            .child(boxed)
             .when(reply.shown == QuoteShown::Failed, |d| {
                 let again = actions::LoadReplied {
                     panel: Some(p),

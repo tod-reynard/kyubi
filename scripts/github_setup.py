@@ -156,6 +156,12 @@ def main() -> int:
         settle(f"{path}, its branches", sorted(named), sorted(branches),
                *((policies, "POST", {"name": b}) for b in branches if b not in named),
                *((f"{policies}/{number}", "DELETE") for b, number in named.items() if b not in branches))
+    rulesets = {ruleset["name"]: ruleset["id"] for ruleset in every("rulesets?includes_parents=false")}
+    for name, wanted in file["rulesets"].items():
+        number = rulesets.get(name)
+        fields(f"ruleset {name}", api(f"rulesets/{number}") if number else None, wanted,
+               (f"rulesets/{number}", "PUT", {"name": name, **wanted}) if number
+               else ("rulesets", "POST", {"name": name, **wanted}))
     labels = {label["name"]: label for label in every("labels")}
     for name, wanted in file["labels"].items():
         there = labels.get(name)

@@ -32,9 +32,9 @@ use kyubi_settings::store::{
 use serde_json::{Value, json};
 
 const ACCT: &str = "acct-a";
-const SEND_KEY: &str = "composer.send_key";
-const MARKDOWN: &str = "composer.markdown";
-const TOR: &str = "network.require_tor";
+const SEND_KEY: &str = "writing.composer.send_key";
+const MARKDOWN: &str = "writing.composer.markdown";
+const TOR: &str = "network.tor.required";
 
 /// The store over a fresh directory that holds `files`, with one account in
 /// the profile `work`.
@@ -115,18 +115,21 @@ fn a_default_file_with_extends_resolves_as_if_it_had_none() {
         let settings = load(
             test,
             &[
-                ("settings.jsonc", r#"{ "composer.send_key": "enter" }"#),
+                (
+                    "settings.jsonc",
+                    r#"{ "writing.composer.send_key": "enter" }"#,
+                ),
                 (
                     "profiles/base/settings.jsonc",
-                    r#"{ "composer.markdown": false, "network.require_tor": true }"#,
+                    r#"{ "writing.composer.markdown": false, "network.tor.required": true }"#,
                 ),
                 (
                     "profiles/default/settings.jsonc",
-                    &format!(r#"{{ {extends} "composer.send_key": "ctrl-enter" }}"#),
+                    &format!(r#"{{ {extends} "writing.composer.send_key": "ctrl-enter" }}"#),
                 ),
                 (
                     "profiles/work/settings.jsonc",
-                    r#"{ "extends": "default", "accounts.marker_tag": "W" }"#,
+                    r#"{ "extends": "default", "accounts.names.tag": "W" }"#,
                 ),
             ],
         );
@@ -163,19 +166,19 @@ fn only_a_profile_that_extends_default_sits_on_it() {
         &[
             (
                 "settings.jsonc",
-                r#"{ "composer.send_key": "enter", "appearance.mode": "light" }"#,
+                r#"{ "writing.composer.send_key": "enter", "appearance.colours.mode": "light" }"#,
             ),
             (
                 "profiles/default/settings.jsonc",
-                r#"{ "composer.send_key": "ctrl-enter", "appearance.mode": "dark" }"#,
+                r#"{ "writing.composer.send_key": "ctrl-enter", "appearance.colours.mode": "dark" }"#,
             ),
             (
                 "profiles/work/settings.jsonc",
-                r#"{ "extends": "default", "appearance.mode": "system" }"#,
+                r#"{ "extends": "default", "appearance.colours.mode": "system" }"#,
             ),
             (
                 "profiles/alone/settings.jsonc",
-                r#"{ "composer.markdown": false }"#,
+                r#"{ "writing.composer.markdown": false }"#,
             ),
         ],
     );
@@ -185,7 +188,7 @@ fn only_a_profile_that_extends_default_sits_on_it() {
     };
     for cx in [&Context::Window { profile: "work" }, &in_account] {
         assert_eq!(inspect(&settings, cx, SEND_KEY).value, json!("ctrl-enter"));
-        let mode = inspect(&settings, cx, "appearance.mode");
+        let mode = inspect(&settings, cx, "appearance.colours.mode");
         assert_eq!(mode.value, json!("system"));
         assert_eq!(
             roles(&mode),
@@ -197,7 +200,7 @@ fn only_a_profile_that_extends_default_sits_on_it() {
         );
     }
     let alone = Context::Window { profile: "alone" };
-    for (key, value) in [(SEND_KEY, "enter"), ("appearance.mode", "light")] {
+    for (key, value) in [(SEND_KEY, "enter"), ("appearance.colours.mode", "light")] {
         let i = inspect(&settings, &alone, key);
         assert_eq!(i.value, json!(value), "{key}");
         assert_eq!(roles(&i), [(Origin::Application, "winner".to_owned())]);

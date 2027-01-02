@@ -53,7 +53,7 @@ use crate::snapshot::ModelSnap;
 type Heard = Arc<Mutex<Vec<String>>>;
 
 /// The thread replies a fake actor was sent: the body, whether it carried
-/// the confirmation `composer.confirm_send` asks for, and whether it
+/// the confirmation `writing.composer.confirm_send` asks for, and whether it
 /// carried the confirmation of a reply to a pooled root.
 type Replies = Arc<Mutex<Vec<(String, bool, bool)>>>;
 
@@ -61,7 +61,7 @@ type Replies = Arc<Mutex<Vec<(String, bool, bool)>>>;
 /// With `pooled_root` it refuses a thread reply that does not carry the
 /// confirmation of a reply to a pooled root (`NeedsConfirmation`); with
 /// `asks_send` it then answers an unconfirmed one `ConfirmSend`
-/// (`composer.confirm_send` is `always`), in the actor's order.
+/// (`writing.composer.confirm_send` is `always`), in the actor's order.
 struct Recording {
     acct: AcctId,
     heard: Heard,
@@ -1114,7 +1114,7 @@ fn a_reply_to_a_pooled_root_waits_for_its_confirmation(cx: &mut TestAppContext) 
     assert_eq!(replies(&sent).len(), 4, "the cancelled reply is not sent");
 }
 
-/// Under `composer.confirm_send = always` a reply to a pooled root asks
+/// Under `writing.composer.confirm_send = always` a reply to a pooled root asks
 /// twice, in the actor's order: first about the pooled root, then the
 /// send-as confirmation. The second resend carries both answers, so
 /// neither question comes again.

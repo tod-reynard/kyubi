@@ -147,6 +147,14 @@ impl ViewKind {
         }
     }
 
+    /// The view that the button of an empty dock opens there (D1211): the
+    /// inbox below, and the theme editor at the right.
+    pub fn first_in(dock: Region) -> Option<Self> {
+        [Self::Notifications, Self::ThemeEditor]
+            .into_iter()
+            .find(|view| view.home() == Some(dock))
+    }
+
     /// The views that belong in a dock, as the core takes them.
     pub fn homes() -> Vec<ViewHome> {
         ViewKind::ALL

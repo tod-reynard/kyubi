@@ -53,13 +53,16 @@ pub(super) fn setting_shown(
 /// no browser and writes no file.
 #[gpui::test]
 fn a_link_to_a_setting_shows_it(cx: &mut TestAppContext) {
-    let href = "kyubi://settings/privacy.typing.send";
+    let href = "kyubi://settings/privacy.activity.typing_notices";
     let (workspace, cx, _) = shown(cx, "app", Some((NetworkPolicy::Tor, false)), href);
     let files = std::env::temp_dir().join(format!("kyubi-links-app-{}", std::process::id()));
     let before = std::fs::read_to_string(files.join("settings.jsonc")).ok();
     cx.dispatch_action(OpenLink::default());
     cx.run_until_parked();
-    assert_eq!(setting_shown(&workspace, cx), Some("privacy.typing.send"));
+    assert_eq!(
+        setting_shown(&workspace, cx),
+        Some("privacy.activity.typing_notices")
+    );
     assert_eq!(status(&workspace, cx), None);
     assert_eq!(cx.opened_url(), None);
     let after = std::fs::read_to_string(files.join("settings.jsonc")).ok();
@@ -74,14 +77,14 @@ fn a_link_to_nothing_known_does_nothing(cx: &mut TestAppContext) {
     for (name, href) in [
         ("lacking", "kyubi://settings/no.such_setting"),
         ("kind", "kyubi://rooms/garden"),
-        ("value", "kyubi://settings/network.require_tor=false"),
+        ("value", "kyubi://settings/network.tor.required=false"),
     ] {
         let (workspace, cx, panel) = shown(cx, name, Some((NetworkPolicy::Direct, false)), href);
         cx.dispatch_action(OpenLink::default());
         cx.run_until_parked();
         let said = status(&workspace, cx).expect("the reason");
         assert!(said.starts_with("Refused: this version"), "{said}");
-        for word in ["no.such_setting", "garden", "require_tor"] {
+        for word in ["no.such_setting", "garden", "tor.required"] {
             assert!(!said.contains(word), "{said}");
         }
         let focused = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
@@ -107,14 +110,23 @@ fn a_link_given_as_text_shows_a_setting_past_a_search(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
     };
-    open(cx, "kyubi://settings/composer.send_key");
-    assert_eq!(setting_shown(&workspace, cx), Some("composer.send_key"));
+    open(cx, "kyubi://settings/writing.composer.send_key");
+    assert_eq!(
+        setting_shown(&workspace, cx),
+        Some("writing.composer.send_key")
+    );
     cx.dispatch_action(crate::settings_editor::FocusSearch);
     cx.simulate_input("typing");
     cx.run_until_parked();
-    assert_ne!(setting_shown(&workspace, cx), Some("composer.send_key"));
-    open(cx, "KYUBI://settings/composer.send_key");
-    assert_eq!(setting_shown(&workspace, cx), Some("composer.send_key"));
+    assert_ne!(
+        setting_shown(&workspace, cx),
+        Some("writing.composer.send_key")
+    );
+    open(cx, "KYUBI://settings/writing.composer.send_key");
+    assert_eq!(
+        setting_shown(&workspace, cx),
+        Some("writing.composer.send_key")
+    );
 }
 
 /// The setting the tests below open: a checkbox that keeps what a photo says
@@ -307,7 +319,7 @@ fn a_second_click_leaves_the_setting_selected(cx: &mut TestAppContext) {
         account: None,
     });
     cx.dispatch_action(SelectSection {
-        section: "appearance".to_owned(),
+        section: "appearance.colours".to_owned(),
     });
     cx.dispatch_action(CopyLink);
     cx.run_until_parked();
@@ -343,7 +355,7 @@ fn a_setting_chosen_by_hand_changes_at_once(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_typed_value_never_goes_to_the_linked_setting(cx: &mut TestAppContext) {
     let (workspace, cx, files) = with_link(cx, "typed");
-    let other = "keyboard.hint_alphabet";
+    let other = "controls.keyboard.hint_alphabet";
     cx.dispatch_action(link::OpenUri {
         uri: format!("kyubi://settings/{other}"),
     });

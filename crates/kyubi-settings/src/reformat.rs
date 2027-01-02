@@ -315,7 +315,7 @@ fn collect(
         } else {
             format!("{name}.{}", entry.key)
         };
-        if registry.get(&full).is_some() {
+        if registry.named(&full).is_some() {
             let key = full.split('.').map(str::to_owned).collect();
             out.push(Leaf::new(block, key, entry));
         } else if let Some(inner) = inner {

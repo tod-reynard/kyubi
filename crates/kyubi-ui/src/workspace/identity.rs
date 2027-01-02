@@ -5,7 +5,7 @@
 //! [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#hashed-colours)):
 //! which elements take the colour of the account, room or space they name,
 //! each behind its own switch in `appearance.identity_colours`, and the
-//! colour of the focused panel's border, by `appearance.focus_mark`.
+//! colour of the focused panel's border, by `interface.panels.focus_mark`.
 //!
 //! Which colour a seed gets is the core's (`kyubi_core::identity::identity_colour`,
 //! through [`Tokens::hashed`](crate::theme::Tokens::hashed)), and so is
@@ -16,7 +16,7 @@
 use gpui::Hsla;
 use kyubi_core::identity::{Paint, element_paint};
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_settings::groups::{FocusMark, IdentityColours};
+use kyubi_settings::groups::{ChangeNames, FocusMark, IdentityColours};
 
 use super::Workspace;
 use super::avatars::Tile;
@@ -48,12 +48,15 @@ pub(super) enum Element {
     ComposerRoomAlias,
     TimelineNames,
     TimelineMentions,
+    /// Names in the lines of a room's changes. Its setting also says when
+    /// (D1407).
+    ChangeNames,
     AccountMarker,
 }
 
 impl Element {
     /// Every element, in the order of the settings.
-    pub(super) const ALL: [Self; 21] = [
+    pub(super) const ALL: [Self; 22] = [
         Self::Avatars,
         Self::AccountRailOpenPanel,
         Self::AccountRailIndicator,
@@ -74,6 +77,7 @@ impl Element {
         Self::ComposerRoomAlias,
         Self::TimelineNames,
         Self::TimelineMentions,
+        Self::ChangeNames,
         Self::AccountMarker,
     ];
 
@@ -100,6 +104,7 @@ impl Element {
             Self::ComposerRoomAlias => "composer_room_alias",
             Self::TimelineNames => "timeline_names",
             Self::TimelineMentions => "timeline_mentions",
+            Self::ChangeNames => "change_names",
             Self::AccountMarker => "account_marker",
         }
     }
@@ -128,12 +133,13 @@ impl Element {
             Self::ComposerRoomAlias => s.composer_room_alias,
             Self::TimelineNames => s.timeline_names,
             Self::TimelineMentions => s.timeline_mentions,
+            Self::ChangeNames => s.change_names != ChangeNames::Never,
             Self::AccountMarker => s.account_marker,
         }
     }
 }
 
-/// `appearance.focus_mark`'s value as the settings file writes it.
+/// `interface.panels.focus_mark`'s value as the settings file writes it.
 pub(super) fn focus_mark_name(mark: FocusMark) -> &'static str {
     match mark {
         FocusMark::Room => "room",
@@ -165,6 +171,7 @@ pub(super) fn quiet_frame(t: &Tokens, colour: Hsla) -> Hsla {
 #[cfg(test)]
 pub(super) fn switches(on: bool) -> IdentityColours {
     IdentityColours {
+        expand_palette: true,
         avatars: on,
         account_rail_open_panel: on,
         account_rail_indicator: on,

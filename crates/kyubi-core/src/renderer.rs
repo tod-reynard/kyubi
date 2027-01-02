@@ -21,7 +21,7 @@
 //!   inactive for the row's context, or it could not parse the row;
 //! - [`fallback_row`]: which row of the fallback's table applies, from what
 //!   the shell extracted of the event and from
-//!   `timeline.unsupported_events`;
+//!   `messages.timeline.unsupported_events`;
 //! - [`fallback_kind`]: what the timeline's selection makes of that row: a
 //!   row nothing draws when the table hides it, else a fallback row.
 //!
@@ -97,7 +97,7 @@ pub closed spec fn spec_text_choice(plain: Seq<bool>, i: int) -> bool {
 
 /// RN-4 to RN-7. Whether `row` is the row of the fallback's table that
 /// applies. An unknown state event is a stub. An event that replaces another
-/// is hidden. Any other event follows `timeline.unsupported_events`: hidden
+/// is hidden. Any other event follows `messages.timeline.unsupported_events`: hidden
 /// under `hide`, a stub under `stub`, and under `show` its `body`, or else
 /// its `m.text`, or else a stub.
 pub closed spec fn spec_fallback_row(
@@ -183,7 +183,7 @@ pub enum Rendering {
     Fallback(FallbackReason),
 }
 
-/// The resolved `timeline.unsupported_events`.
+/// The resolved `messages.timeline.unsupported_events`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum UnsupportedEvents {
     /// `show`: the fallback's table.
@@ -230,7 +230,7 @@ pub closed spec fn spec_read_setting(read: UnsupportedRead) -> UnsupportedEvents
     }
 }
 
-/// RN-11. The `timeline.unsupported_events` of a timeline: what was read for
+/// RN-11. The `messages.timeline.unsupported_events` of a timeline: what was read for
 /// its room when something was, and otherwise what was read for its account.
 pub closed spec fn spec_unsupported_events(
     room: UnsupportedRead,
@@ -243,7 +243,7 @@ pub closed spec fn spec_unsupported_events(
     }
 }
 
-/// What reading `timeline.unsupported_events` at one scope gave: the room's
+/// What reading `messages.timeline.unsupported_events` at one scope gave: the room's
 /// value as its account actor resolved it (D54), or the account's.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum UnsupportedRead {
@@ -392,7 +392,7 @@ fn text_choice(plain: &[bool]) -> (i: usize)
 
 /// Decides which row of the generic fallback's table draws an event, from
 /// what the shell extracted of it and the resolved
-/// `timeline.unsupported_events`.
+/// `messages.timeline.unsupported_events`.
 ///
 /// - RN-4: an unknown state event is a one-line stub, whatever the setting
 ///   says and whatever else was extracted.
@@ -476,7 +476,7 @@ pub fn fallback_kind(row: FallbackRow) -> (kind: RowKind)
     kind
 }
 
-/// Decides the `timeline.unsupported_events` a timeline panel draws its
+/// Decides the `messages.timeline.unsupported_events` a timeline panel draws its
 /// fallback rows by, from what reading the setting gave for the panel's room
 /// and for its account.
 ///
@@ -620,7 +620,7 @@ pub proof fn lemma_rn8_one_row(
 /// RN-10. The selection and the fallback: a row the table hides is drawn by
 /// nothing and is never selected, and every row the table draws is a
 /// fallback row, which the selection may rest on (KS-35, D55). So under
-/// `timeline.unsupported_events = hide` no unsupported message-like event is
+/// `messages.timeline.unsupported_events = hide` no unsupported message-like event is
 /// selected, and an unknown state event's stub always may be.
 pub proof fn lemma_rn10_the_selection_rests_on_what_the_fallback_draws(
     facts: FallbackFacts,

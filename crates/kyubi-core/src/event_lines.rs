@@ -44,8 +44,8 @@ pub closed spec fn spec_coloured(setting: Colours, pointed: bool, chosen: bool) 
 
 /// Says whether the names in a line of a change have their identity colours.
 /// `pointed`: the pointer is on the line. `chosen`: the selection rests on it and is
-/// shown. Each element has its own switch for identity colours (D116), which the shell
-/// asks as for every other name: one that is off has none whatever this says.
+/// shown. The setting is the switch that this element has among the identity colours
+/// (D116), and no other rules it.
 ///
 /// - EL-1: `always` and `never` hold whatever is on the line; `at_hand` while the
 ///   pointer or the selection is, one as good as the other.

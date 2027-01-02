@@ -132,7 +132,7 @@ fn lk5_the_wait_is_what_is_left_of_the_minutes() {
 enum Event {
     /// A key, a click or a pointer movement.
     Input,
-    /// `privacy.at_rest.auto_lock_minutes` gets another value.
+    /// `security.lock.auto_lock_minutes` gets another value.
     Minutes(u32),
 }
 

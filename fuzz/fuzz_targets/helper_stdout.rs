@@ -63,6 +63,9 @@ fuzz_target!(|data: &[u8]| {
                 let _ = blocked.is_some();
                 ready_since_listening |= *ready && last_port.is_some();
             }
+            HelperLine::Circuits { ask, circuits } => {
+                let _ = (ask, circuits.len());
+            }
             HelperLine::Error { kind, .. } => {
                 let _ = kind.len();
             }
