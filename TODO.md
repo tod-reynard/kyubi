@@ -1746,13 +1746,13 @@ What M6 built is under Done. What is left of the rules in
       stubs and pass on the proved bodies.
 
 - [ ] What the Manage view does not set yet
-      ([D471](docs/architecture.md#decision-records)): an upgrade to a
-      newer room version, and the policy lists and policy servers
-      (MSC2313, MSC4284) many rooms moderate with. Each is another
-      client's work today. Outcome: each is a line or a section of the
-      view, through `kyubi_core::moderation` where it can lock somebody
-      out. Done when each is built with its tests and checked live
-      against the local homeserver.
+      ([D471](docs/architecture.md#decision-records)): the policy lists
+      and policy servers (MSC2313, MSC4284) many rooms moderate with.
+      Each is another client's work today. (An upgrade to a newer
+      version is there since 2027-01-02, D1266.) Outcome: each is a line
+      or a section of the view, through `kyubi_core::moderation` where
+      it can lock somebody out. Done when each is built with its tests
+      and checked live against the local homeserver.
 
 - [ ] A member list that misses a burst of others' changes (B410,
       [bug-ledger.md](docs/bug-ledger.md)). Sliding sync brings a room
@@ -3584,22 +3584,33 @@ What M6 built is under Done. What is left of the rules in
       UP-1 to UP-12 of component 244, D1266), by neither Verus role and
       by somebody who has not read `room_upgrade`'s specification
       functions (D77). What it covers is in verification.md,
-      *Property tests in the shell*, "Upgrading a room". Done when it
-      stands in `kyubi-matrix`, fails on the frozen spec's stubs and
-      passes on the proved bodies.
+      *Property tests in the shell*, "Upgrading a room". One by the
+      shell's author, who had read the module, stands in
+      `tests/room_upgrade_props.rs` since 2027-01-02 and finds each of
+      27 planted mistakes. Done when somebody who has not read it wrote
+      theirs, and it passes on the proved bodies.
 
-- [ ] Audit and mutate the spec of upgrading a room, component 244
+- [ ] Mutate the spec of upgrading a room, component 244
       ([verification.md](docs/verification.md#244-upgrading-a-room),
-      UP-1 to UP-12). It was proved as frozen on 2027-01-02, ledger
-      entry "Upgrading a room, verified"; the entry before it, "not
-      verified", holds the plan of mutants. What remains is the audit
-      (D89), which is under way, the independent mutation pass (D84),
-      the property test, which is the item above, and the owner's
-      reading. Done when each of the audit's findings has its answer,
+      UP-1 to UP-12). It was proved as frozen and audited (D89) on
+      2027-01-02; the entry "Upgrading a room, not verified" of the
+      [ledger](docs/verification-ledger.md) holds the plan of mutants.
+      What remains is the independent mutation pass (D84), the property
+      test, which is the item above, and the owner's reading. Done when
       the pass has run with each survivor fixed or explained, and the
       owner has read the component's top-level statements, since it is
       on the high-stakes list of
       [the companion](docs/implementation/verus.md).
+
+- [ ] What Kyubi keeps for a room goes along when the room is upgraded
+      ([D1266](docs/architecture.md#decision-records)): how much it
+      notifies, its own settings, its place among the pinned rooms and
+      whether it is hidden from the navigator. Today the new room starts
+      like any other, and the old one stays in the navigator beside it.
+      Outcome: the first time the account is in both, Kyubi offers once
+      to take these over and to hide the old room. Done when that is
+      built with its tests, and tried with an upgrade on the local
+      homeserver.
 
 - [ ] The property test of a message on one line
       ([verification.md](docs/verification.md#184-a-message-on-one-line),

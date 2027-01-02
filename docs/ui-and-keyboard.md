@@ -697,9 +697,11 @@ space's tab show the key of their place.
   the registry, or a room the account is no longer joined to. The
   placeholder offers to close itself. A placeholder is never rebound to
   another account or room ([Persistence](#persistence)). A timeline
-  whose room was upgraded is not a placeholder: it stays open, and its
-  timeline links the successor room
-  ([features-and-mscs.md](features-and-mscs.md), room upgrades).
+  whose room was upgraded is not a placeholder: it stays open, and a bar
+  over its composer leads to the room that replaced it
+  (`timeline::GoToNewRoom`; "About this room" has it too, and
+  `timeline::GoToOldRoom` the way back;
+  [features-and-mscs.md](features-and-mscs.md), room upgrades).
 
 Empty states say what to do next, for either hand
 ([D200](architecture.md#decision-records)): the next step is a button,
@@ -4887,6 +4889,22 @@ that leads nowhere, or to another room, says so, and is made when it is
 chosen to be *Listed* or *Main*. A save asks before an address is freed,
 and names it. Where an address is not taken, its line is selected, and
 the reason at the foot names none.
+
+The room's version ([D1266](architecture.md#decision-records), since
+2027-01-02) has a line in *Overview*, which says what the homeserver
+recommends, or why there is nothing to do. "Upgrade…" on it, `enter` or
+`v` (`manage::Upgrade`) reads what it would mean here and asks at the
+foot (key context `manage_upgrading`). `l`/`h` or the arrows choose the
+version (`manage::NextVersion`, `manage::PrevVersion`), `c` all who can
+be creators beside the account, or none (`manage::ToggleCreators`), `i`
+whether the others are invited (`manage::ToggleInvite`) and `s` whether
+the new room takes the old one's place in its spaces
+(`manage::ToggleSpaces`), each with `alt` held in every preset. By mouse
+each version, person and choice is a control of its own. `y` or
+`secondary-enter` agrees; a bare `enter` does not. Changes that wait are
+saved or discarded first. In a room that was replaced the button is
+"Bring the others along…", and asks the same without a version. The
+upgrade goes on as one of the [tasks](#tasks) when the view is closed.
 
 The topic is written as Markdown, whatever `writing.composer.markdown`
 says of the room's messages (D950). Its field starts from the Markdown

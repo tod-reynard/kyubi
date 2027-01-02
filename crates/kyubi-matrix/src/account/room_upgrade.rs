@@ -1018,3 +1018,7 @@ impl With<'_> {
         tokio::join!(inviting, telling).0
     }
 }
+
+#[cfg(test)]
+#[path = "room_upgrade_tests.rs"]
+mod tests;

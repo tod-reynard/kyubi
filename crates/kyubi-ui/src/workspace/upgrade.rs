@@ -455,6 +455,9 @@ impl Came {
     }
 }
 
+/// Over those who can be creators of the new room.
+const CREATORS: &str = "Creators beside you, whose power nobody can ever take away:";
+
 /// What a label calls somebody.
 fn called(somebody: &Somebody) -> String {
     let name = somebody.name.as_deref().map(plain_name);
@@ -886,7 +889,12 @@ impl Workspace {
         open: bool,
     ) -> (String, Vec<AnyElement>) {
         let value = version_text(&admin.version);
+        // As tall as the buttons, so that nothing moves when a question takes
+        // them away.
         let words = div()
+            .min_h(scaled(32.))
+            .flex()
+            .items_center()
             .text_color(self.tokens.text_muted)
             .child(value.clone())
             .into_any_element();
@@ -1008,7 +1016,7 @@ impl Workspace {
         } else {
             format!("Upgrade this {what}?")
         };
-        let said = match upgrading.asks() {
+        let mut said = match upgrading.asks() {
             Some(Ok(agreed)) => sentences(&agreed.question, space),
             Some(Err(refusal)) => vec![format!("{}.", refusal_text(refusal))],
             None if brings(look) => vec![format!(
@@ -1016,6 +1024,14 @@ impl Workspace {
             )],
             None => vec!["Choose a version.".to_owned()],
         };
+        let places = open_places(look).count();
+        let shut = look.places.len() - places;
+        if shut > 0 {
+            said.push(format!(
+                "It stays as it is in {} whose list you may not change.",
+                counted(shut, "space", "spaces")
+            ));
+        }
         let chosen = &upgrading.chosen;
         let boxed = |part: &str, label: String, on, action| {
             self.check_box(format!("{base}.{part}"), label.into(), on, Some(p), action)
@@ -1028,9 +1044,13 @@ impl Workspace {
         if !candidates.is_empty() {
             choices.push(
                 div()
+                    .id(SharedString::from(format!("upgrade-{p}-creators")))
+                    .role(Role::Label)
+                    .aria_label(CREATORS)
+                    .aria_value(CREATORS)
                     .pt(spaced(4.))
                     .text_color(t.text_muted)
-                    .child("Creators beside you, whose power nobody can ever take away:")
+                    .child(CREATORS)
                     .into_any_element(),
             );
         }
@@ -1062,7 +1082,6 @@ impl Workspace {
             let toggle = Box::new(actions::ToggleInvite);
             choices.push(boxed("invite", label, chosen.invite, toggle));
         }
-        let places = open_places(look).count();
         if places > 0 {
             let label = format!(
                 "Put the new {what} in this one's place in {}",
@@ -1070,15 +1089,6 @@ impl Workspace {
             );
             let toggle = Box::new(actions::ToggleSpaces);
             choices.push(boxed("spaces", label, chosen.spaces, toggle));
-        }
-        let shut = look.places.len() - places;
-        if shut > 0 {
-            let note = format!(
-                "You may not change the list of {} it is in.",
-                counted(shut, "other space", "other spaces")
-            );
-            let note = div().text_color(t.text_muted).child(note);
-            choices.push(note.into_any_element());
         }
         div()
             .id(SharedString::from(format!("upgrade-{p}-question")))

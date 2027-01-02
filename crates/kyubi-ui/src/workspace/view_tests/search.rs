@@ -23,6 +23,7 @@ use kyubi_matrix::account::encrypted_state::StateMarks;
 use kyubi_matrix::account::links::LinkedEvent;
 use kyubi_matrix::account::members::{Power, Role};
 use kyubi_matrix::account::room_info::{History, RoomDetails, RoomInfoCommand, RoomInfoEvent};
+use kyubi_matrix::account::room_upgrade::Linked;
 use kyubi_matrix::account::rows::{Membership, Person, RoomKey, RowKey, UserKey};
 use kyubi_matrix::account::search::{
     Bounds, Found, MessageRef, Older, SearchCommand, SearchEvent, SearchResults, SearchScope,

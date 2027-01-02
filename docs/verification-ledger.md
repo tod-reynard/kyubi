@@ -95641,9 +95641,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Second check**: missing: the row "Upgrading a room" in
   verification.md's *Property tests in the shell*, an item in
-  [TODO.md](../TODO.md). Eight unit tests in values stand at the bottom
-  of the module. The prover wrote them after reading the specification,
-  so they are not that check.
+  [TODO.md](../TODO.md). The prover wrote eight unit tests in values
+  after reading the specification, so they are not that check.
 
 - **Human help**: none.
 
@@ -95663,8 +95662,58 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what the shell supplies and what section 244
   lists under *Not proved*.
 
-- **Notes**: these are the first unit tests in `kyubi-core` itself; the
-  tests of the other components are in the shell crates.
+- **Notes**: the unit tests stood in `kyubi-core` itself at first. They
+  are in `kyubi-matrix`'s `tests/room_upgrade_props.rs` now, since the
+  core holds no tests.
+
+### 2027-01-02, Upgrading a room, audited
+
+- **Component and properties**:
+  [244. Upgrading a room](verification.md#244-upgrading-a-room), UP-1 to
+  UP-12, as frozen in `c51855a1` and proved (the two entries before).
+
+- **Kind**: core (`kyubi-core`). Nothing was verified anew: no clause,
+  specification function or body changed.
+
+- **Versions**: as in the entry before.
+
+- **Model and effort**: the audit (D89), `claude-opus-5-6`, as the
+  verus-auditor, a subagent of the session that builds the shell (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. It
+  had written neither the specification nor the proof.
+
+- **Findings**: no input gives a permit without a yes to what would be
+  asked then. What was to be settled, and how:
+  - The section did not say what is asked of the core while the room's
+    own version is not known. It says so now, and the shell does not ask
+    for an upgrade then.
+  - A change of the number of others alone asks nothing again, against
+    the letter of D1266. The record says so now, with its reason.
+  - "They need an invitation" is also said where members of certain
+    rooms can join or people can ask to. D1266 says now that only a rule
+    that lets in anybody is enough.
+  - A version that is a name has no order. What is offered then is in
+    D1266 now, as proposed.
+  - A member who marks the room as replaced can name any other, and the
+    others could be invited there. The shell takes a room for the new
+    one only if it names the old one as its predecessor.
+  - One yes could give two permits if it were handed in twice. The shell
+    sends the request once, without the client's own retries, and after
+    a lost answer it reads the old room's mark instead of sending again.
+  - Two more are readings that the section has already.
+
+- **Second check**: `kyubi-matrix`'s `tests/room_upgrade_props.rs`,
+  written 2027-01-02 by the author of the shell, who had read the
+  module, so only partly independent. It passes on the proved bodies. Of
+  27 single mistakes in the bodies, each put in by a script in a crate
+  outside the tree, it found 26. The last one, a yes that counts for
+  another account, is found since a case was added for it.
+
+- **Human help**: none.
+
+- **Left unverified**: as in the entry before. The independent mutation
+  pass of the specification (D84), a property test by somebody who has
+  not read the module, and the owner's reading are owed.
 
 ### 2027-01-02, Post-quantum sessions, not verified
 

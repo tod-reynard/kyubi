@@ -24891,37 +24891,47 @@ on elsewhere.
   it has, that Kyubi knows, and that are newer than the room's. The one
   the homeserver recommends is chosen at first, and without one the
   newest finished one. Versions the homeserver calls unstable come last
-  and are marked.
+  and are marked. A version that is a name and no number has no order:
+  as a new version it is offered if it is finished, and a room of such a
+  version is offered every other finished one (**proposed**).
 - **Who may**: whoever may send `m.room.tombstone` there.
 - **It always asks, and says what this room's upgrade means**: it can't
-  be undone; nobody but this account is in the new room at first; where
-  the rule to join lets nobody in by themselves, the others need an
-  invitation; what was written so far stays in the old room, and where
-  it is encrypted nobody reads it from the new one; and in a version
-  that gives the creators of a room unlimited power (12 and later), this
-  account becomes one, which nobody can take away. What was agreed to is
-  compared with the room as it is when the request goes out. If anything
-  of it has changed, it asks again.
+  be undone; nobody but this account is in the new room at first; unless
+  the rule to join lets in anybody, the others may need an invitation,
+  also where members of certain rooms can join or people can ask to,
+  since that need not be all of them; what was written so far stays in
+  the old room, and where it is encrypted nobody reads it from the new
+  one; and in a version that gives the creators of a room unlimited
+  power (12 and later), this account becomes one, which nobody can take
+  away. What was agreed to is compared with the room as it is when the
+  request goes out. If anything of it has changed, it asks again, but
+  not for the number of the others alone, as long as there are some: in
+  a large room it changes by the minute.
 - **The question has three choices**, and each says how many it is
   about:
-  - **Invite the others.** On where they can't get in otherwise, and off
-    where anybody can join (**proposed**). Everybody who is in the old
-    room is invited, one after the other, under the rules of every
-    invitation.
+  - **Invite the others.** On unless anybody can join (**proposed**).
+    Everybody who is in the old room is invited, one after the other,
+    under the rules of every invitation.
   - **Put it in the old room's place in its spaces.** On. Only in spaces
     whose list this account may change. The new room is put in before
-    the old one is taken out, so a stop in between leaves both.
+    the old one is taken out, so a stop in between leaves both. It gets
+    the old one's place in the order and its mark as suggested, and
+    names the space as its own if the old one did.
   - **Creators.** Where both versions have creators with unlimited
     power, the other creators stay creators: on, since the homeserver
     doesn't carry them over by itself. Where only the new one has, the
     others who may upgrade the room can be made creators: off, since it
     can't be taken back.
 - **It is one task** in the list of tasks (D1360), and can be paused and
-  stopped between its requests.
+  stopped between its requests: the upgrade first, then the spaces, then
+  the invitations. The upgrade itself goes out once. Where its answer is
+  lost, the old room says whether it was done.
 - **What was left undone can be done later.** In a replaced room whose
   successor the account is in, "Manage room" offers "Bring the others
   along" in the place of "Upgrade": the same question with the first two
-  choices, also where another client or person made the new room.
+  choices, also where another client or person made the new room. The
+  new room has to name the old one as the one it replaced: who marks a
+  room as replaced can name any other, and nobody is invited to that.
 - **Not done yet**: taking over what Kyubi keeps for the old room
   (notification level, its own settings), which the design promises as
   an offer.
