@@ -77,6 +77,7 @@ use super::previews::{PreviewFiles, PreviewKey, unsent};
 pub use super::quotes::QuoteText;
 use super::quotes::Quotes;
 use super::reactions::Reacted;
+use super::room_settings::LookupFor;
 use super::threads::{ThreadInfo, ThreadKey};
 use crate::key_pool::{PooledContent, item_own};
 use crate::markdown::EMOTICON;
@@ -1559,6 +1560,12 @@ impl Keys {
         threaded
             .find(|((of, _), row)| *of == room && **row == key)
             .map(|((_, event), _)| event.clone())
+    }
+
+    /// Whether the sent message `row` stands in `room`'s timeline or in that
+    /// of a thread, for the settings that an act on it reads.
+    pub(crate) fn lookup_of(&self, room: RoomKey, row: RowKey) -> LookupFor {
+        LookupFor::of(self.threaded_event(room, row).as_ref())
     }
 }
 

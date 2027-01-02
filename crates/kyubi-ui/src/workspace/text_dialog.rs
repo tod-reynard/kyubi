@@ -65,11 +65,6 @@ impl TextDialogs {
         self.fields.get(&panel)
     }
 
-    /// Closes the text of `panel`.
-    pub(super) fn close(&mut self, panel: u64) {
-        self.fields.remove(&panel);
-    }
-
     /// Forgets the texts of panels that are gone. `live` lists the open
     /// panels' raw IDs.
     pub(super) fn keep(&mut self, live: &[u64]) {

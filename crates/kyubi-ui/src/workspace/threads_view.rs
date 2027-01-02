@@ -296,6 +296,7 @@ impl Workspace {
                         .children(self.render_leaving(p, THREAD_VIEW))
                         .children(self.render_acting(p, THREAD_VIEW, cx))
                         .children(self.render_deleting(p, THREAD_VIEW, cx))
+                        .children(self.render_knock(p, THREAD_VIEW))
                         .children(self.render_sharing(p, THREAD_VIEW))
                         .children(self.render_invite(p, THREAD_VIEW, cx))
                         .children(self.render_report(p, &room_name))

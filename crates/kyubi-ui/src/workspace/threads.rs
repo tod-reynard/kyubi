@@ -2584,12 +2584,9 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
-        // Its draft is kept with what it answers, and its questions, ticks and
-        // dialogs are of the thread it showed.
-        self.absorb_drafts(cx);
-        self.timeline_ui.remove(&panel.raw());
-        self.text_dialogs.close(panel.raw());
-        self.reports.close(panel.raw());
+        // The panel's questions, ticks, dialogs and what its draft answers
+        // go with it when the layout is reconciled, once its draft is kept.
+        // It stays as it is where another panel shows the thread already.
         self.edited_in_place(panel, window, cx, |l| l.replace_context(panel, facts));
         if let Some(model) = self.accounts.get(account) {
             let _sent = model

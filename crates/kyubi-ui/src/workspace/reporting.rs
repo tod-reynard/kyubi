@@ -86,11 +86,6 @@ impl ReportsUi {
         self.dialogs.contains_key(&panel)
     }
 
-    /// Drops the dialog of panel `panel`.
-    pub(super) fn close(&mut self, panel: u64) {
-        self.dialogs.remove(&panel);
-    }
-
     /// Moves the dialogs that report a row of (`account`, `room`), or its
     /// sender, to the row that now stands for its event, where `carried`
     /// names one (by the old key, the new): a timeline built again gives

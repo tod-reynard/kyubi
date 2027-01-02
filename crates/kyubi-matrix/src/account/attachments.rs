@@ -75,9 +75,10 @@ use matrix_sdk::config::RequestConfig;
 use matrix_sdk::room::reply::{Reply, ReplyError};
 use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::room::message::{
-    RoomMessageEventContent, RoomMessageEventContentWithoutRelation, TextMessageEventContent,
+    Relation, RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
+    TextMessageEventContent,
 };
-use matrix_sdk::ruma::{OwnedMxcUri, UInt};
+use matrix_sdk::ruma::{OwnedEventId, OwnedMxcUri, UInt};
 use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::Error;
@@ -781,13 +782,34 @@ impl FileRelation {
     /// What `Room::make_reply_event` fails with, and
     /// [`ReplyError::Deserialization`] when it gives an answer to another
     /// message.
-    pub(super) async fn to(room: &Room, reply: Reply) -> Result<Self, ReplyError> {
+    pub(super) async fn to(room: &Room, reply: Answering) -> Result<Self, ReplyError> {
         let empty = RoomMessageEventContentWithoutRelation::text_plain("");
         Self::of(&make_reply(room, empty, reply).await?).ok_or(ReplyError::Deserialization)
     }
 }
 
+/// An answer to a message, and the thread it is written in.
+pub(super) struct Answering {
+    /// What the SDK is asked for.
+    pub(super) reply: Reply,
+    /// The root of the thread whose timeline shows the message, for an
+    /// answer written there.
+    pub(super) root: Option<OwnedEventId>,
+}
+
+/// Gives `made`, an answer written in the thread under `root`, that root,
+/// whatever the message it answers says.
+fn keep_in_thread(made: &mut RoomMessageEventContent, root: Option<OwnedEventId>) {
+    if let (Some(root), Some(Relation::Thread(thread))) = (root, &mut made.relates_to) {
+        thread.event_id = root;
+    }
+}
+
 /// `content` as the answer `reply` says.
+///
+/// A message deleted since it was chosen has lost its relation to the
+/// thread, and the SDK would begin a thread of its own under it. So
+/// [`keep_in_thread`] has the last word (B1842).
 ///
 /// The SDK reads the message answered, from the event cache or else from the
 /// homeserver, and doesn't check which one it was given. Another one would
@@ -801,10 +823,11 @@ impl FileRelation {
 pub(super) async fn make_reply(
     room: &Room,
     content: RoomMessageEventContentWithoutRelation,
-    reply: Reply,
+    Answering { reply, root }: Answering,
 ) -> Result<RoomMessageEventContent, ReplyError> {
     let asked = reply.event_id.clone();
-    let made = Box::pin(room.make_reply_event(content, reply)).await?;
+    let mut made = Box::pin(room.make_reply_event(content, reply)).await?;
+    keep_in_thread(&mut made, root);
     let to = FileRelation::of(&made);
     let to = to.as_ref().and_then(|answer| {
         let to = answer.relation.pointer("/m.in_reply_to/event_id");
@@ -990,10 +1013,37 @@ mod tests {
     use kyubi_core::attachment::{NameMode, Unstrippable};
     use kyubi_core::egress::NetworkPolicy;
     use kyubi_media::Prepared;
+    use matrix_sdk::ruma::events::relation::Thread;
+    use matrix_sdk::ruma::events::room::message::{Relation, RoomMessageEventContent};
+    use matrix_sdk::ruma::owned_event_id;
 
-    use super::{Drawn, NotSent, Reviewed, RoomAttachments, SendError, settings};
+    use super::{Drawn, NotSent, Reviewed, RoomAttachments, SendError, keep_in_thread, settings};
     use crate::account::rows::RoomKey;
     use crate::storage::AcctId;
+
+    /// An answer stays in the thread it is written in where the SDK would
+    /// begin one under the message answered, which still is the one named;
+    /// an answer in the room begins none (B1842).
+    #[test]
+    fn an_answer_stays_in_its_thread() {
+        let deleted = owned_event_id!("$deleted:hs.test");
+        let root = owned_event_id!("$root:hs.test");
+        let mut made = RoomMessageEventContent::text_plain("yes");
+        keep_in_thread(&mut made, Some(root.clone()));
+        assert!(made.relates_to.is_none());
+        let begun = Thread::reply(deleted.clone(), deleted.clone());
+        made.relates_to = Some(Relation::Thread(begun));
+        for (given, stands) in [(None, &deleted), (Some(root.clone()), &root)] {
+            keep_in_thread(&mut made, given);
+            let Some(Relation::Thread(thread)) = &made.relates_to else {
+                panic!("it is in a thread");
+            };
+            assert_eq!(&thread.event_id, stands);
+            let to = thread.in_reply_to.as_ref().map(|to| &to.event_id);
+            assert_eq!(to, Some(&deleted));
+            assert!(!thread.is_falling_back);
+        }
+    }
 
     /// Without random bytes a file that is to have a random name gets no
     /// permit, and no other name stands in for it (AT-46).

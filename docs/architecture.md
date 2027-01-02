@@ -24226,6 +24226,9 @@ read 2027-01-02).
 - **The composer shows it** as in a room: the quoted line, the bell that
   decides whether the person is notified, and the cross that ends the
   reply. Files and stickers answer the chosen message too.
+- **The thread is always the panel's**, whatever the message answered
+  says: a deleted one no longer names its thread (B1842). One that has
+  left the thread's timeline is refused.
 - **Two things are asked about by themselves**: the thread's root and
   the message answered, where another account's keys decrypted them
   (D46, KS-24). A yes to one is no yes to the other.

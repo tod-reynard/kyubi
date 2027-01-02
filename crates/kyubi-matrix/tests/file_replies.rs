@@ -18,8 +18,8 @@ use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
-use crate::actor_timelines::Account;
-use crate::message_edits::{open_thread, reply, requests, row, seen, start};
+use crate::actor_timelines::{Account, ROOM};
+use crate::message_edits::{ME, open_thread, reply, requests, row, seen, start};
 
 /// Has the homeserver take files, and the account know what it offers.
 pub(crate) async fn takes_files(account: &Account) {
@@ -217,6 +217,41 @@ async fn an_answer_in_a_thread_names_its_message() {
         assert_eq!(relation["m.in_reply_to"]["event_id"], "$first:hs.test");
         assert_ne!(relation["is_falling_back"], true, "{relation}");
     }
+    account.stop().await;
+}
+
+/// A message of a thread that was deleted meanwhile is answered no more: the
+/// deleted event says no longer which thread it was in, and an answer to it
+/// would begin one of its own (B1842).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_message_of_a_thread_is_not_answered() {
+    let (mut account, queue) = start("deleted-answer").await;
+    takes_files(&account).await;
+    let me = SendAs::new(account.handle.acct());
+    let (_root, thread) = open_thread(&mut account).await;
+    let first = reply(&account, "first reply").expect("the thread's first reply");
+    queue.push(json!({
+        "pos": "2",
+        "lists": { "all_rooms": { "count": 1 } },
+        "rooms": { ROOM: { "timeline": [{
+            "type": "m.room.redaction",
+            "event_id": "$gone:hs.test",
+            "sender": ME,
+            "origin_server_ts": 2_000,
+            "content": { "redacts": "$first:hs.test" },
+        }] } },
+    }));
+    account
+        .until(|account| reply(account, "first reply").is_none())
+        .await;
+    let file = note(&mut account, Some(thread)).await;
+    let queued = send(&mut account, &file, Some(thread), Some(first), me, true).await;
+    assert!(matches!(queued, Err(SendError::NoSuchRow)), "{queued:?}");
+    // What is written in the thread still goes there.
+    let queued = send(&mut account, &file, Some(thread), None, me, true).await;
+    queued.expect("it is queued");
+    let relation = &sent(&account).await["m.relates_to"];
+    assert_eq!(relation["event_id"], "$text:hs.test");
     account.stop().await;
 }
 

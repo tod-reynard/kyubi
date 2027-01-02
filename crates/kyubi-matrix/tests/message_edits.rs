@@ -44,7 +44,7 @@ use tokio::sync::oneshot;
 
 use crate::actor_timelines::{Account, ROOM, STEP, create};
 
-const ME: &str = "@alice:hs.test";
+pub(crate) const ME: &str = "@alice:hs.test";
 const OTHER: &str = "@carol:hs.test";
 
 /// The answers of the room list's connection, in order; then nothing new.

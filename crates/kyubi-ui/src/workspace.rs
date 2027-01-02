@@ -4398,15 +4398,15 @@ impl Workspace {
                     }))
                 }
             };
-            // A timeline draws the question over its composer.
+            // A timeline and a thread draw the question over their composer.
             let acting = match kind {
-                PanelKind::Timeline(..) => None,
+                PanelKind::Timeline(..) | PanelKind::Thread(..) => None,
                 _ => self
                     .render_acting(panel.raw(), view, cx)
                     .or_else(|| self.render_deleting(panel.raw(), view, cx)),
             };
             let knock = match kind {
-                PanelKind::Timeline(..) => None,
+                PanelKind::Timeline(..) | PanelKind::Thread(..) => None,
                 _ => self
                     .render_knock(panel.raw(), view)
                     .or_else(|| self.render_sharing(panel.raw(), view))

@@ -12591,3 +12591,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the five say what D1436 decided; the palette's entry
   and the words are mended.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, an answer to a deleted message of a thread, feature branch
+
+- **Check**: a new test in `kyubi-matrix`'s `tests/file_replies.rs`.
+- **Change under test**: an answer stays in its panel's thread (B1842).
+- **What failed**: the answer was refused with `NoSuchRow`, where the
+  test wanted it sent with the thread's root.
+- **Cause**: the test. A deleted message leaves the thread's timeline,
+  so only an answer on its way at that moment can name it.
+- **Bug**: none.
+- **Follow-up**: the test states the refusal, and a unit test of
+  `keep_in_thread` the root.
+- **Model**: Claude Opus 5.6.

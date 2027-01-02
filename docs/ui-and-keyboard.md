@@ -10214,7 +10214,8 @@ the test boundary in
   (2026-12-22, `kyubi-ui`'s `workspace/contract_tests.rs`;
   [testing-and-automation.md](testing-and-automation.md#4-gpui-view-tests)):
   every view test's window has a screen reader connected, and every
-  frame it draws is judged by the tree GPUI made for the reader. The
+  frame it draws is judged by the tree GPUI made for the reader. One of
+  its rules is that no dialog stands twice in a panel (2027-01-02). The
   dump of that tree holds no `accessibility_id`, so the
   `accessibility_id` scheme ([Accessibility](#accessibility)) is checked
   only out of process. The out-of-process smoke test over the live OS

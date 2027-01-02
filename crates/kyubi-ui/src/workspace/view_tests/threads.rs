@@ -195,7 +195,7 @@ fn counts(messages: u64) -> Counts {
 
 /// A listed thread with `messages` unread, which the user took part in,
 /// so the core's badge counts them (TH-2, TH-5).
-fn entry(thread: u64, messages: u64) -> ThreadEntry {
+pub(super) fn entry(thread: u64, messages: u64) -> ThreadEntry {
     ThreadEntry {
         thread: ThreadKey(thread),
         root: Person {

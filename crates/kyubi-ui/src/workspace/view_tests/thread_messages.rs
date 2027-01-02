@@ -13,20 +13,22 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{OpenKind, PanelId};
 use kyubi_feature_api::host::HostRequest;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
+use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::links::LinkCommand;
 use kyubi_matrix::account::pins::{PinChange, PinCommand};
 use kyubi_matrix::account::reporting::Subject;
 use kyubi_matrix::account::rows::{RoomKey, RowPool, Shield, TimelineRow, UserKey};
-use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
+use kyubi_matrix::account::threads::{ListUpdate, Paging, ThreadCommand, ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 
 use super::super::Workspace;
 use super::super::context_menu_tests::{bounds, click, drawn, entries, pick, right_click};
 use super::rich::html_row;
+use super::threads::entry;
 use super::{feed, workspace_in};
 use crate::a11y::Pressables;
-use crate::accounts::{composer, pooled_row};
+use crate::accounts::{composer, pooled_row, send_as};
 use crate::snapshot::ModelSnap;
 
 const ROOM: RoomKey = RoomKey(1);
@@ -40,9 +42,12 @@ type Asked = Arc<Mutex<Vec<String>>>;
 struct Doing {
     acct: AcctId,
     asked: Asked,
-    /// The messages of that kind.
+    /// The messages of that kind; [`ROOT`] for the thread's root.
     pooled: Arc<Mutex<Vec<u64>>>,
 }
+
+/// Stands for the thread's root among the pooled messages.
+const ROOT: u64 = 0;
 
 impl AccountHandle for Doing {
     fn acct(&self) -> AcctId {
@@ -62,8 +67,12 @@ impl AccountHandle for Doing {
             } => {
                 let pooled = self.pooled.lock().unwrap_or_else(PoisonError::into_inner);
                 let asks = pooled.contains(&row.0) && !confirmed;
+                let sure_of_root = thread.is_some_and(|to| to.confirmed);
+                let asks_root = pooled.contains(&ROOT) && !sure_of_root;
                 let _answered = done.send(if asks {
                     Err(SendError::NeedsConfirmation)
+                } else if asks_root {
+                    Err(SendError::RootNeedsConfirmation)
                 } else {
                     Ok(())
                 });
@@ -72,7 +81,12 @@ impl AccountHandle for Doing {
                     |to| format!("thread {}", to.thread.0),
                 );
                 let bell = if notify { "" } else { ", silent" };
-                let sure = if confirmed { ", confirmed" } else { "" };
+                let sure = match (confirmed, sure_of_root) {
+                    (false, false) => "",
+                    (true, false) => ", confirmed",
+                    (false, true) => ", root confirmed",
+                    (true, true) => ", both confirmed",
+                };
                 format!("reply to {} in {place}: {}{bell}{sure}", row.0, body.text)
             }
             Command::Threads(ThreadCommand::Send {
@@ -436,6 +450,94 @@ fn a_reply_to_a_pooled_message_of_a_thread_asks_first(cx: &mut TestAppContext) {
     w.cx.simulate_input("ok");
     w.cx.dispatch_action(composer::Send::default());
     assert_eq!(w.asked(), ["reply to 2 in thread 7: ok, confirmed"]);
+}
+
+/// A thread whose root another account's keys decrypted asks about the root
+/// alone, and a yes to that is none to the message answered (KS-24).
+#[gpui::test]
+fn a_reply_in_a_pooled_thread_asks_about_its_root(cx: &mut TestAppContext) {
+    let mut w = shown(cx, In::Thread, KeymapPreset::Kyubi, vec![text(1), text(2)]);
+    w.pooled
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(ROOT);
+    w.select(2);
+    w.keys("enter");
+    w.cx.simulate_input("ok");
+    w.cx.dispatch_action(composer::Send::default());
+    assert_eq!(w.asked(), ["reply to 2 in thread 7: ok"]);
+    assert_eq!(w.answers(), Some(2), "the draft waits with its message");
+    w.cx.dispatch_action(send_as::Confirm);
+    assert_eq!(w.asked(), ["reply to 2 in thread 7: ok, root confirmed"]);
+    assert_eq!(w.answers(), None);
+}
+
+/// A draft keeps the message it answers while the panel shows another
+/// thread, which has none of it (B1841).
+#[gpui::test]
+fn a_reply_waits_while_another_thread_is_shown(cx: &mut TestAppContext) {
+    let mut w = shown(cx, In::Thread, KeymapPreset::Kyubi, vec![text(1), text(2)]);
+    w.select(2);
+    w.keys("enter");
+    w.cx.simulate_input("later");
+    w.settle();
+    let first = w.panel.raw();
+    let moved = w.ws.update_in(w.cx, |ws, window, cx| {
+        for update in [
+            ListUpdate::Entries(vec![VectorDiff::Reset {
+                values: [entry(7, 0), entry(8, 1)].into_iter().collect(),
+            }]),
+            ListUpdate::Paging(Paging::Idle { end: true }),
+        ] {
+            ws.threads
+                .apply(0, ThreadEvent::List { room: ROOM, update });
+        }
+        ws.host_request(HostRequest::NextUnreadThread, first, window, cx)
+    });
+    moved.expect("it moves");
+    w.settle();
+    w.panel = w.ws.read_with(w.cx, |ws, _| ws.layout.focused_panel());
+    assert_ne!(w.panel.raw(), first);
+    assert_eq!(w.answers(), None, "the next thread's draft is its own");
+    w.ws.update_in(w.cx, |ws, window, cx| {
+        ws.open_thread(w.panel, 0, ROOM, THREAD, window, cx);
+    });
+    w.settle();
+    w.panel = w.ws.read_with(w.cx, |ws, _| ws.layout.focused_panel());
+    w.hold(vec![text(1), text(2)]);
+    assert_eq!(w.answers(), Some(2));
+    w.cx.dispatch_action(composer::Send::default());
+    assert_eq!(w.asked(), ["reply to 2 in thread 7: later"]);
+}
+
+/// The question before several messages go stands once, over the composer, in
+/// a thread as in its room (B1844): the contract each frame is held to finds
+/// a second one.
+#[gpui::test]
+fn several_of_a_thread_are_asked_about_once(cx: &mut TestAppContext) {
+    for place in [In::Room, In::Thread] {
+        let mut w = shown(cx, place, KeymapPreset::Kyubi, vec![text(1), text(2)]);
+        w.ws.update(w.cx, |ws, cx| {
+            let (own, others) = (true, true);
+            let rights = RedactRights { own, others };
+            ws.accounts[0].redact_rights.insert(ROOM, rights);
+            ws.count_messages_in(0, ROOM);
+            cx.notify();
+        });
+        w.select(1);
+        w.keys("space shift-down");
+        assert_eq!(w.ticked().0, [1, 2]);
+        w.keys("delete");
+        let ws = &w.ws;
+        let asked = w.cx.update(|_, cx| ws.read(cx).snapshot(cx).deleting);
+        assert_eq!(asked.map(|q| q.going), Some(2), "{place:?}");
+        let id = format!("{}.deleting.confirm", w.panel_id());
+        let drawn = w.cx.update(|window, cx| {
+            let all = Pressables::drawn(window, cx);
+            all.iter().filter(|d| d.id == id).count()
+        });
+        assert_eq!(drawn, 1, "{place:?}");
+    }
 }
 
 /// The keys of the other acts reach a thread's message: its link, its

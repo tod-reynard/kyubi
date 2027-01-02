@@ -1312,7 +1312,10 @@ impl Threads {
             ThreadMessage::File(file, item, mentions) => {
                 let room = open.timeline.room();
                 let newest = newest_in(&open.timeline).await;
-                let reply = threaded(newest.unwrap_or_else(|| root.clone()));
+                let reply = super::attachments::Answering {
+                    reply: threaded(newest.unwrap_or_else(|| root.clone())),
+                    root: Some(root.clone()),
+                };
                 let answer = super::attachments::FileRelation::to(room, reply)
                     .await
                     .map_err(|e| ThreadError::Queue(Box::new(e.into())))?;

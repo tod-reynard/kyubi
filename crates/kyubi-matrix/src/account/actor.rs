@@ -42,7 +42,7 @@ use matrix_sdk::config::RequestConfig;
 use matrix_sdk::encryption::identities::RequestVerificationError;
 use matrix_sdk::encryption::verification::{SasVerification, VerificationRequest};
 use matrix_sdk::event_handler::EventHandlerHandle;
-use matrix_sdk::room::reply::{Reply, ReplyError};
+use matrix_sdk::room::reply::ReplyError;
 use matrix_sdk::ruma::api::client::room::get_room_event;
 use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
@@ -70,7 +70,8 @@ use tracing::Instrument as _;
 
 use super::arrivals;
 use super::attachments::{
-    self, Attachment, AttachmentSend, Drawn, FileRelation, Items, NotSent, PrepareError, Review,
+    self, Answering, Attachment, AttachmentSend, Drawn, FileRelation, Items, NotSent, PrepareError,
+    Review,
 };
 use super::avatars::{AvatarAsk, AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
 use super::bots::{BotCommandSend, Bots, ButtonPress, Invocation, Listing, RoomCommands};
@@ -6874,7 +6875,7 @@ impl Actor {
         permit: SendPermit,
         sdk_room: &Room,
         file: TextFile,
-        answers: Option<Reply>,
+        answers: Option<Answering>,
     ) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
         let answer = match answers {
@@ -7342,7 +7343,7 @@ impl Actor {
         }
         let target = rows
             .first()
-            .map_or(LookupFor::Room, |row| self.lookup_of(room, *row));
+            .map_or(LookupFor::Room, |row| self.keys.lookup_of(room, *row));
         // One choice of the user's counts once, to however many it goes (D516).
         let counts = match &act {
             MessagesAct::React {
@@ -7427,7 +7428,7 @@ impl Actor {
                             &self.keys,
                             *send_as,
                             room,
-                            self.lookup_of(room, *row),
+                            self.keys.lookup_of(room, *row),
                             Some(*target),
                         )
                         .await?;
@@ -7436,7 +7437,12 @@ impl Actor {
                 }
                 MessagesAct::Report { .. } => None,
             };
-            steps.push(Some(message_acts::Step { event, permit }));
+            let target = self.keys.lookup_of(room, *row);
+            steps.push(Some(message_acts::Step {
+                event,
+                permit,
+                target,
+            }));
         }
         Ok((timeline, steps))
     }
@@ -7463,7 +7469,11 @@ impl Actor {
         let answer_to = |notify| {
             let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
             let mentions = answer_mentions(Some(item.is_own()), notify);
-            Ok::<_, SendError>(quoted::answer_to(event, target, mentions))
+            let root = place.thread.and_then(|thread| self.threads.root_of(thread));
+            Ok::<_, SendError>(Answering {
+                reply: quoted::answer_to(event, target, mentions),
+                root: root.map(|(_, root)| root),
+            })
         };
         let queue = |e: ReplyError| SendError::Queue(Box::new(e.into()));
         let wrote = place.thread.filter(|_| action.writes());
@@ -7997,12 +8007,6 @@ impl Actor {
     async fn timeline_with(&self, room: RoomKey, row: RowKey) -> Option<(Arc<Timeline>, u64)> {
         let thread = self.threads.timeline_with(room, row).await;
         thread.or_else(|| self.live_timeline(room))
-    }
-
-    /// Whether the sent message `row` stands in the room's timeline or in
-    /// that of a thread, for the settings that an act on it reads.
-    fn lookup_of(&self, room: RoomKey, row: RowKey) -> LookupFor {
-        LookupFor::of(self.keys.threaded_event(room, row).as_ref())
     }
 
     /// The message at `place`, in the room or in its thread's timeline, and
