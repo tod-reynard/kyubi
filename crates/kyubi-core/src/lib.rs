@@ -401,6 +401,8 @@ pub mod emoji_search;
 
 pub mod exposure;
 
+pub mod freeze;
+
 pub mod gate;
 
 pub mod history_ahead;

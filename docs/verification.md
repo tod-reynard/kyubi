@@ -382,6 +382,7 @@ attempt, successful or not, is recorded in
 | 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
+| 194 | When the window is frozen | `kyubi-core::freeze` | FZ-1 to FZ-5 | The window counts as frozen with the first tick at which it has been silent for five seconds, and a tick of more than two counts for nothing, so a computer's sleep adds nothing to it; a freeze is looked at after 5, 10, 20 and so on up to 640 seconds, eight times in all; over any run each freeze that began is over exactly once, unless it still lasts; a panic gets a report once for each place and five times a run at most ([D1160](architecture.md#decision-records)); specified, audited, frozen again and proved 2027-01-01 |
 | 195 | The settings outline | `kyubi-core::settings_outline` | OU-1 to OU-7 | In the settings editor's list of sections each area with a section listed has one heading, right before the first of them, folded or not; its sections are in the list, in their order, exactly where it is not folded or a search is on, and a section that is all of its area, as Labs, always and without a heading; the section in view is marked, or its area's heading where it is not in the list; one press turns one area's fold over and no other's, and the key for all folds every area listed, or unfolds them where none is open ([D1192](architecture.md#decision-records)); specified and frozen 2027-01-01, proved 2027-01-02 |
 | 201 | What the system says of looks | `kyubi-core::system_looks` | OW-1 to OW-9 | A setting that follows the system holds exactly where the system says yes, and one that is on or off decides alone; less transparency that was asked for in Kyubi is not got round by an effect of the user's own, and nor by a picture, and refused it is as if the system allowed it; the zoom times the system's text size stays from 50 to 300 percent; the first font of a list that is installed is taken; of a theme's `[platform.*]` tables exactly those for this desktop count, the narrower one first; a colour of the system's is taken as it is, only where there is one, the setting allows it and it fits high contrast, and else the theme's fallback; and a mix lies between its two colours ([D1220, D1221](architecture.md#decision-records)); specified and proved 2027-01-01 |
 | 205 | A room's number | `kyubi-core::inbox::number` | HN-1 to HN-4 | What an account has heard in a room and not read is counted once each, outside of threads and in them, as a mention, another loud message or an ordinary one; a room's number is what its account counts at the level, never less than what was heard there, with the replies in threads and the messages that only a rule of the user's own names on top; so a room with an unread message in the inbox has a number, and a muted one has none; and one message more or less heard changes it by one at most, the right way ([D1240](architecture.md#decision-records)); specified and proved 2027-01-01, not audited |
@@ -57648,6 +57649,83 @@ pub fn together(own: Cover, keeper: Cover, until_ms: u64, cut_ms: u64) -> Cover;
   account that fetches for itself.
 
 **Effort.** The ledger entry gives it.
+
+### 194. When the window is frozen
+
+**Purpose.** Kyubi keeps a report when its window freezes
+([D1160](architecture.md#decision-records)). When a silence is a freeze,
+when the window is looked at meanwhile, when it is over, and which
+panics get a report are choices over times and counts, so under D15 the
+core makes them: `kyubi-core::freeze`, specified on 2027-01-01, frozen
+again after its audit and proved the same day.
+
+*Sketch:*
+
+```rust
+pub const TICK: u64 = 1_000;
+pub const MOST_TICK: u64 = 2_000;
+pub const FREEZE: u64 = 5_000;
+pub const MOST_LOOKS: u32 = 8;
+pub const MOST_PANICS: u32 = 5;
+pub struct Waiting { pub silent: u64, pub looks: u32 }
+pub enum Tick { Quiet, Look { first: bool }, Over(u64) }
+pub fn asked() -> (waiting: Waiting);
+pub fn tick(waiting: Waiting, passed: u64, answered: bool, watched: bool)
+    -> (after: (Waiting, Tick));
+pub fn panic_is_written(wanted: bool, key: bool, written: u32, known: bool) -> (write: bool);
+```
+
+**The caller** is `kyubi`'s `reports.rs`. Its thread sleeps for `TICK`,
+measures how much time has passed, looks whether the window's thread has
+answered the last question, and gives both to `tick`, with whether
+reports are wanted and kyubi is not ending. On `Look` it reads the stack
+and adds to the report, on `Over` it closes it, and after an answer it
+asks anew. The panic hook asks `panic_is_written`.
+
+**What the specification assumes**, and does not check:
+
+- `passed` is the time since the last tick, by a clock that does not go
+  back (`Instant`). On Windows that clock goes on while the computer
+  sleeps, on Linux it does not; FZ-1 holds either way.
+- An answer is one to the last question. One question is out at a time,
+  so there is no other.
+- What `tick` answers is given to the next call.
+- The shell counts the panics it wrote a report of and remembers their
+  places, under one lock.
+- The thread starts once the keys are open.
+
+**Properties.**
+
+- FZ-1. A freeze begins with the first tick at which the window has been
+  silent for five seconds, and with no other. A tick adds what passed,
+  and nothing if that is more than two seconds: then the recorder itself
+  did not run. So a window that answers within five seconds is never
+  said to be frozen, and a computer that sleeps adds nothing. The cost:
+  a computer so busy that the recorder is more than a second late at
+  every tick has no freezes. Second statements: the literal clauses of
+  `tick`, `lemma_fz1_a_night_in_values`, and over runs
+  `lemma_fz1_prompt_windows_are_never_frozen`.
+- FZ-2. A freeze is looked at when it begins and then each time after
+  twice as long, eight times in all. Second statements:
+  `lemma_fz4_each_freeze_ends_once`, which says over any run how often
+  the window was looked at after which silence, in seconds, and
+  `lemma_fz2_looks_in_values`.
+- FZ-3. A freeze is over with the first tick at which there is an answer
+  or the window is no longer watched: reports were turned off, or kyubi
+  is ending. Its length is the silence counted until the tick before, so
+  it lasted at least that long. After an answer everything starts anew.
+  Second statement: the literal clauses of `tick`.
+- FZ-4. Over any run each freeze that began is over exactly once, unless
+  it still lasts. `lemma_fz4_each_freeze_ends_once`, a relation over
+  runs.
+- FZ-5. A panic gets a report if they are wanted and there is a key,
+  unless its place in the code has one in this run or five were written,
+  which is fewer than the files that are kept. The contract of
+  `panic_is_written` is in literal terms.
+
+**Not proved.** That the thread runs, that the question reaches the
+window, and that the stack is the right one. The tests of `reports.rs`
+and of `kyubi-platform`'s `stack.rs` block a thread and look.
 
 ### 195. The settings outline
 

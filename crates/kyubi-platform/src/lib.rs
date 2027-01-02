@@ -32,6 +32,8 @@ mod opener;
 mod received;
 pub mod secret_mem;
 mod session;
+#[cfg(feature = "stack")]
+pub mod stack;
 #[cfg(windows)]
 pub mod taskbar;
 #[cfg(unix)]
