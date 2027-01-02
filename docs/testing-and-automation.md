@@ -3889,6 +3889,12 @@ alone:
   the changes reach. It takes minutes when `kyubi-core` changed, so it
   is a run of its own.
 
+Neither starts a job when the last commit pushed is a
+[cloud thread's](#cloud-threads), by its author `noreply@anthropic.com`,
+since such a thread runs `just check` itself
+([D1176](architecture.md#decision-records)). GitHub lists such a run as
+skipped, and it takes no runner.
+
 `scripts/check-plan.py` chooses the stages as it does for `just check`
 ([D83](architecture.md#decision-records)), and a change to documentation
 alone compiles nothing. Neither run gates anything, and nobody waits for
@@ -3944,7 +3950,9 @@ first `just lint`.
 - `cargo check --workspace --all-targets --all-features --locked` after
   an edit, always with these words: another choice of crates or features
   builds its libraries anew. `just check`, for clippy and Verus on what
-  the branch changed, once before a landing.
+  the branch changed, once before a landing: no run on CI does it for
+  the branch (D1176). Commit as the machine's own git identity, by which
+  the workflows know a cloud thread.
 - `cargo nextest run -p <crate> --locked -E 'test(<name>)'` for the
   tests of what changed, and the whole crate's before landing. One crate
   at a time: with 16 GB the system ended the interface's tests while

@@ -6355,6 +6355,53 @@ document in brackets at the end of an entry is the one that raised it.
   goes. The page the owner accepted that day says "that room is left
   alone".
 
+- **Q1430. Whether a room at "All messages" counts what the profile's
+  own other accounts wrote.** The inbox never lists such a message
+  unless `notifications.from_own_accounts` is on, and matrix-sdk counts
+  it, so the room has a number without an entry. What one account reads
+  counts as read in the others with step 5 of the plan, and so does what
+  it wrote, which leaves the messages of an account whose own timeline
+  is behind. Recommended: leave it at that.
+  [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md)
+
+- **Q1431. Whether the taskbar shows anything for unread messages that
+  don't notify.** *Decided 2027-01-01 as D1243*, by the owner's rule for
+  such choices, a setting with the quiet choice as the default: nothing,
+  or a dot with `notifications.badge_unread`.
+
+- **Q1432. Whether deletions of the user's own messages by others stand
+  on the inbox's tab of removals or beside messages.** Recommended, and
+  taken until the owner says otherwise (2027-01-01): on the tab of
+  removals.
+  [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md#3-tabs-messages-invites-requests-removals)
+
+- **Q1433. Which invitations notify by default.** Recommended, and taken
+  until the owner says otherwise (2027-01-01): those of somebody the
+  account shares a direct chat with. All and none are the other choices.
+  [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md#4-notifications-for-invitations-and-requests)
+
+- **Q1434. What reading a message in one account does in the profile's
+  others.** *Answered by the owner, 2027-01-01:* a setting, and by
+  default it counts as read there on this computer alone.
+  [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md#5-one-message-several-accounts)
+
+- **Q1435. Whether a room's number in the other account goes down with
+  the inbox's entry.** Recommended, and taken until the owner says
+  otherwise (2027-01-01): both together, so that the two never disagree.
+  [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md#5-one-message-several-accounts)
+
+- **Q1490. The mark of the devices of somebody never verified, whose
+  identity is a new one.** Such a person's devices are green once the
+  new identity signed them ([D1300](architecture.md#decision-records)),
+  though the account remembers another identity until the user takes
+  note of the change over the message field (D870, *reset*). (a) Green,
+  as it is: nobody ever compared the old identity either, and the notice
+  says what changed. (b) The warning shield until the user took note:
+  then the person panel says it too, but somebody the account shares no
+  encrypted room with has no notice to settle, so the panel needs a
+  button of its own for it. Recommended: (a). Raised 2027-01-01 by the
+  audit of component 217. [accounts-and-crypto.md, verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
@@ -7843,6 +7890,16 @@ document in brackets at the end of an entry is the one that raised it.
   order, and says so? Recommended: the second first, since it also finds
   an end that no handler sees.
 
+- **Q1370. Pings when the computer wakes.** An HTTP/2 ping whose time
+  passed during sleep goes out at once on waking
+  ([D1170](architecture.md#decision-records)). Where the clock counts
+  the sleep, as Windows' may, every account with an open connection
+  sends one at the same moment, which D134 wants spread for whatever
+  moves several accounts by itself. Does that happen on Windows, and
+  does a connection live long enough through a sleep for it to matter?
+  Inferred 2027-01-01, not seen. If so: end the connections on sleep, or
+  have the core's schedule open them again. [privacy-and-security.md]
+
 ## Waiting on upstream
 
 - **Q6. arti in process.** arti 0.49.0 of 2026-12-01 takes `rusqlite`
@@ -7887,9 +7944,11 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q64. Device authorization grant.** matrix-sdk 0.20 has no public API
   to log in with the OAuth device authorization grant (MSC4341, spec
   v1.18); `request_device_authorization` is private and used only by QR
-  login. matrix-sdk 0.21.0 of 2026-12-17 has one,
-  `OAuth::login_with_device_code` (read 2026-12-23), so this waits only
-  for the bump (upstream wait `sdk-device-code`). [features-and-mscs.md]
+  login. *Answered 2027-01-01:* matrix-sdk 0.21.0, which kyubi is on
+  since ([D1172](architecture.md#decision-records)), has
+  `OAuth::login_with_device_code`. Building the login is an item of
+  [TODO.md](../TODO.md), "Log in with a code on another device".
+  [features-and-mscs.md]
 
 - **Q65. MatrixRTC event types in ruma.** ruma-events 0.36 has only
   `m.rtc.notification` and `m.rtc.decline`, so a calls module defines

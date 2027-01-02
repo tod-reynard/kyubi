@@ -1267,7 +1267,6 @@ impl Workspace {
     }
 
     /// Members panel `panel`'s filter field, once made.
-    #[cfg(test)]
     pub(super) fn member_filter(&self, panel: u64) -> Option<Entity<InputState>> {
         self.members.filters.get(&panel).map(|f| f.input.clone())
     }

@@ -162,7 +162,7 @@ Versions as read on 2026-11-28 for
 | Edition and MSRV | Edition 2024; `rust-version = "1.100"` in each workspace's `[workspace.package]`. The verified crates verify and build on 2024 too ([Q55](../open-questions.md#settled-by-a-test-or-prototype), 2026-11-29) | in the manifests since M0 ([dependencies.md, Rust](../dependencies.md#rust)) |
 | GPUI | `gpui = { package = "gpui-pre", version = "=0.3.14" }`, with `gpui-component` and `gpui-base` `=0.11.0` in `kyubi-ui` only. Never the crates.io `gpui` 0.2.2 | proposed, [D2](../architecture.md#decision-records) |
 | Async | tokio 1.54.1, one multi-thread runtime owned by the `kyubi` binary, bridged to GPUI through `gpui_tokio`, and one for each running account | the bridge decided ([runtimes and threads](../architecture.md#runtimes-and-threads)), a runtime for each account proposed ([D233](../architecture.md#decision-records)); vendoring `gpui_tokio` proposed ([dependencies.md](../dependencies.md#gpui_tokio-vendored)) |
-| Matrix | matrix-sdk and matrix-sdk-ui 0.20.1 from crates.io, one `Client` per account | decided, [D4](../architecture.md#decision-records) |
+| Matrix | matrix-sdk and matrix-sdk-ui 0.21.0 from crates.io, one `Client` per account | decided, [D4](../architecture.md#decision-records) |
 | HTTP | reqwest 0.13.5 in `kyubi-net` only, `default-features = false` plus `rustls`, `socks`, `http2`, `gzip`, `stream` | decided boundary, [D16](../architecture.md#decision-records), [D20](../architecture.md#decision-records) ([features](../dependencies.md#kyubi-net-http)) |
 | TLS | rustls with aws-lc-rs, as matrix-sdk's defaults leave it but for the key exchange (`network.key_exchange`, in `kyubi-net`'s `tls.rs`) | decided for the root workspace by [D23](../architecture.md#decision-records) and [D720](../architecture.md#decision-records), proposed for `tor/` ([TLS](../dependencies.md#tls-one-crypto-provider)) |
 | Errors | thiserror 2 in library crates; anyhow 1.0.105 in the two binaries' startup code, tests, and at GPUI's `anyhow` boundary; miette only in the `kyubi config check` CLI | proposed ([Errors and panics](#errors-and-panics)) |
@@ -655,8 +655,10 @@ Each sanctioned function carries
   bind are sanctioned in
   [testing-and-automation.md](../testing-and-automation.md)
   ([privacy-and-security.md](../privacy-and-security.md#the-one-http-client-constructor)).
-  `crates/wiremock`, the tests' mock server (D337), is exempt as a
-  whole: the inventory test checks that only tests depend on it.
+  `cleartext_http2` in `kyubi-net`'s `lib.rs` is built for the tests of
+  the pings alone (D1170). `crates/wiremock`, the tests' mock server
+  (D337), is exempt as a whole: the inventory test checks that only
+  tests depend on it.
 - **Room-key export and import**: only `kyubi-matrix/src/key_export.rs`
   (proposed), whose two call sites are the user's own file export and
   import of one account. No code moves keys between accounts

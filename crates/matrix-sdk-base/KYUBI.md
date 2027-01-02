@@ -5,9 +5,9 @@ is, with one step switched off, so that only Kyubi decides what an
 encrypted state event says (D1095 in
 [docs/architecture.md](../../docs/architecture.md#decision-records)).
 
-- **Origin:** `matrix-sdk-base` 0.20.1 from crates.io, whose
+- **Origin:** `matrix-sdk-base` 0.21.0 from crates.io, whose
   `.cargo_vcs_info.json` names `matrix-org/matrix-rust-sdk` commit
-  `055c87000efdc164df188bed3395ac65df9819f9`, path
+  `4ce4c515b1787025136c77560eba33748c002984`, path
   `crates/matrix-sdk-base`. `src/`, `README.md` and `Cargo.toml` are
   byte for byte the published crate's but for the lines below. To see
   that: `diff -r` with the unpacked crate.

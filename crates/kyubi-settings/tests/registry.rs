@@ -97,6 +97,7 @@ fn inventory_collects_every_first_setting() {
         "notifications.quiet_whole_days",
         "notifications.badge",
         "notifications.badge_profiles",
+        "notifications.badge_unread",
         "notifications.flash",
     ] {
         assert!(keys.contains(&key), "{key} is not registered");
@@ -227,6 +228,7 @@ fn defaults_are_the_documented_ones() {
         ("notifications.quiet_whole_days", json!([])),
         ("notifications.badge", json!("number")),
         ("notifications.badge_profiles", json!("active")),
+        ("notifications.badge_unread", json!(false)),
         ("notifications.flash", json!("brief")),
     ];
     for (key, value) in expect {
@@ -255,6 +257,7 @@ fn documented_scopes_and_merge_kinds() {
         "network.tor.detect_environment",
         "notifications.badge",
         "notifications.badge_profiles",
+        "notifications.badge_unread",
         "notifications.flash",
         "privacy.timing.startup_delay_max_secs",
         "privacy.timing.apart",

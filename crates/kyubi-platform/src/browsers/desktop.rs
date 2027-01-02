@@ -488,8 +488,9 @@ mod tests {
     }
 
     /// Tor Browser with an entry of its own is known by its files, through
-    /// a link too, and is offered once beside what only has its name.
-    #[cfg(unix)]
+    /// a link too, and is offered once beside what only has its name. On
+    /// macOS, which has no such entries, its files lie in an application.
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn a_registered_tor_browser_is_known_by_its_files() {
         use std::os::unix::fs::{PermissionsExt as _, symlink};

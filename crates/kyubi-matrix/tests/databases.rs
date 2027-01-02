@@ -13,6 +13,7 @@ use kyubi_matrix::account::{
     build_client, url_parts,
 };
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, StoreKey};
+use kyubi_sqlite::PageKey;
 use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::store::RoomLoadSettings;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
@@ -24,6 +25,7 @@ use matrix_sdk_base::crypto::vodozemac::megolm::{
     GroupSession, InboundGroupSession, SessionConfig,
 };
 use ruma::{device_id, room_id, user_id};
+use rusqlite::Connection;
 
 /// What every database SQLite does not encrypt starts with.
 const PLAIN: &[u8] = b"SQLite format 3\0";
@@ -239,6 +241,56 @@ async fn an_accounts_keys_survive_the_move_into_encrypted_databases() {
         client.resume().await.expect("they open again");
         assert_eq!(held(&client).await, before, "{start}");
         client.pause().await.expect("the stores close");
+    }
+}
+
+/// Runs `sql` on each of `files`, which nobody else has open, and gives how
+/// each gives space back then: 0 is not at all, and 2 is in steps.
+fn vacuum_modes(files: &[PathBuf], key: &StoreKey, sql: &str) -> Vec<u8> {
+    let key = PageKey::derive(key.as_bytes());
+    let mode = |file: &PathBuf| {
+        let dir = file.parent().expect("a directory");
+        let _held = kyubi_sqlite::open(dir, &key).expect("the key is known");
+        let connection = Connection::open(file).expect("the database opens");
+        connection.execute_batch(sql).expect("it runs");
+        connection
+            .query_row("PRAGMA auto_vacuum", (), |row| row.get(0))
+            .expect("the mode is read")
+    };
+    files.iter().map(mode).collect()
+}
+
+/// D1171: a database that an older matrix-sdk made stays the file it is, since
+/// the SDK's own way of writing it once more can lose it. New ones give back
+/// the space of what is deleted.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_database_is_not_replaced_by_the_sdk() {
+    let fixture = Fixture::new().await;
+    let Fixture { key, dirs, .. } = &fixture;
+    let mut before = None;
+    for (start, mode) in [("new", 2), ("older", 0), ("older again", 0)] {
+        let client = build_client(&fixture.spec())
+            .await
+            .expect("the client is built");
+        restore(&client).await;
+        if before.is_none() {
+            make_room_keys(&client, 20).await;
+            before = Some(held(&client).await);
+        }
+        assert_eq!(Some(held(&client).await), before, "{start}");
+        client.pause().await.expect("the stores close");
+        drop(client);
+
+        let files: Vec<PathBuf> = databases(dirs)
+            .into_iter()
+            .filter(|file| !file.ends_with("messages.sqlite3"))
+            .collect();
+        assert_eq!(files.len(), 4, "{start}");
+        assert_eq!(vacuum_modes(&files, key, ""), [mode; 4], "{start}");
+        assert!(!files.iter().any(|file| is_plain(file)), "{start}");
+        // As an older matrix-sdk made them.
+        let older = "PRAGMA auto_vacuum = NONE; VACUUM";
+        assert_eq!(vacuum_modes(&files, key, older), [0; 4], "{start}");
     }
 }
 

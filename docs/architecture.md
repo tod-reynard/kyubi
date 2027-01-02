@@ -394,7 +394,7 @@ may be vendored with their notices. Kyubi's own licence is undecided
 (Q2). Choosing GPL-3.0 would not remove this rule until the licence is
 actually chosen.
 
-### D4. matrix-sdk 0.20 with matrix-sdk-ui, one `Client` per account (accepted)
+### D4. matrix-sdk 0.20 with matrix-sdk-ui, one `Client` per account (accepted; the version superseded by D1172 on 2027-01-01)
 
 Every account is a separate `matrix_sdk::Client` with its own store
 directory, store key, HTTP client and sync service. matrix-sdk has no
@@ -5524,11 +5524,12 @@ for button tooltips to show the keyboard shortcut. D119 had kept
   typed into the settings that is no level joins them at the first step;
   at an end the zoom stays at 300 or 50. The core decides the next zoom
   (`appearance::zoom_after`).
-- **Kept in the window's profile** (*proposed*): the setting's max scope
-  is `profile`, and an action writes the profile's settings file, so
-  that a profile can hold its own zoom and a press always takes effect
-  over the application's value. A policy or `--set` that holds the
-  setting still wins, and the status line says so.
+- **Kept in the window's profile**
+  (*superseded by D1311 on 2027-01-01*): the setting's max scope is
+  `profile`, and an action writes the profile's settings file, so that a
+  profile can hold its own zoom and a press always takes effect over the
+  application's value. A policy or `--set` that holds the setting still
+  wins, and the status line says so.
 - **Images follow.** D143 draws each raster image one image pixel to one
   device pixel, from the bounds it is painted at; those bounds now
   follow the zoom, so every zoom gets its own resize of the decoded
@@ -5538,9 +5539,10 @@ for button tooltips to show the keyboard shortcut. D119 had kept
   panel, or the focused panel for a button of the window. A button whose
   action no key reaches shows its words alone, and one with its word
   drawn on it has a tooltip only when it has a key.
-- **A reset is to 100 %** (*proposed*), not to the application's value
-  where that differs: the audit of the zoom's specification asked, and
-  this is what the owner's `ctrl-0` does in most programs.
+- **A reset is to 100 %** (*superseded by D1311*), not to the
+  application's value where that differs: the audit of the zoom's
+  specification asked, and this is what the owner's `ctrl-0` does in
+  most programs.
 
 **Zoom, the word.** A zoomed *tab group* (`tab_group::ToggleZoom`) fills
 the window; this record's zoom is the *interface zoom*, and the glossary
@@ -10871,7 +10873,7 @@ other sender.
 Reason: the owner's request. In a room of many, a message without its
 sender says little.
 
-### D453. The navigator can always show the open room (accepted; the choices listed as proposed are proposed)
+### D453. The navigator can always show the open room (accepted; the choices listed as proposed are proposed; the button and going to a room only once superseded by D1321)
 
 The owner asked on 2026-12-25 for an option to have the navigator always
 show the active room. `navigator::RevealFocused` did so once, on a
@@ -15105,7 +15107,7 @@ Reason: hours may lie between the two, in which a room, the user's role
 or their mind has changed. A ban that goes out at a start, unasked, is
 worse than one that has to be asked for again.
 
-### D683. Fetching old messages is one task for each account, and goes on by itself (accepted as a feature; the choices listed as proposed are proposed)
+### D683. Fetching old messages is one task for each account, and goes on by itself (accepted as a feature; the choices listed as proposed are proposed; its turns replaced by D1361 on 2027-01-01)
 
 The owner decided on 2026-12-25 that the search of all past messages
 (D890) asks once for each profile how far back to fetch, and that the
@@ -15154,6 +15156,126 @@ palette and the settings say "Tasks", which D680 titled "Background
 tasks". Identifiers stay as they are, the key context `BackgroundTasks`
 and the name of component 138 among them. The palette still finds the
 view by "background" and "jobs".
+
+### D685. Fetching old messages keeps no account from resting (proposed)
+
+A task with something left to do keeps its account from being paused for
+want of use (D595), since a pause would cut the task off. The fetching
+of old messages (D683) is left out of that: an account that nobody uses
+rests while there is more to fetch, a pause by hand is not held back,
+and the fetching goes on by itself at the next connection.
+
+Reason: the fetching can take days. Whoever has unused accounts pause
+wants them to be seen online less, and nothing is lost by the wait. The
+price is that such an account fetches only while it is connected for
+another reason, so its old messages come slowly.
+
+### D1360. Tasks is the system that whatever may take time runs through (accepted)
+
+The owner asked on 2027-01-01 that Tasks be a part of Kyubi in its own
+right and not a view: whatever may take time uses it, it carries the
+work out, and it decides what is shown. The
+[plan](plans/tasks-system.md) has the parts and the order. D680 to D684
+stand where this record and D1361 to D1363 don't say otherwise.
+
+- **The system has the job, the feature has the step.** A feature says
+  what its job does, for which account, with which steps, and how one is
+  carried out. The system starts it, gives it its turns, pauses, cancels
+  and cuts it off, notes what became of each step and lists it. A job
+  whose code ends is over, whatever way it ended.
+- **Special rules stay with their feature**, in how it carries a step
+  out: a ban looks at the room again after a pause, messages keep the
+  order of their send queue, and a command that was cut off asks before
+  it goes on.
+- **Not in it**: what ends at once because it asks nobody, and what the
+  user waits for with their eyes on it, which D1361 lets go first.
+
+Reason: a feature had to report its own work, each with a loop of its
+own, and nothing noticed one that did not. Uploads, the removal of an
+account and the start of Tor never did.
+
+### D1361. Each account has a line of its own, and what the user waits for never stands in it (accepted; the choices listed as proposed are proposed)
+
+2027-01-01, part of what the owner agreed to with D1360. It replaces
+what D681 and D683 say of taking turns where they differ.
+
+- **One line for each account**, which shares nothing with another's. A
+  line for all accounts would have the requests of one wait for those of
+  another, and a homeserver could tell from it that they belong together
+  (D134).
+- **Three ranks.** What is *awaited* on screen, such as opening a room
+  or older messages, goes at once and never stands in the line. What was
+  *asked* for, a command on many, goes one request at a time, and two
+  such commands take turns step by step. What Kyubi does *behind* the
+  user's back, such as fetching old messages, goes only while neither of
+  the two is under way, stands in the line, or was so within the last
+  half second (**proposed**: the half second, and that a fetch waits for
+  a whole command and not for one step of it).
+- **A pause the homeserver asks for** holds for what was asked and what
+  goes on behind, as D681 has it, and not for what is awaited.
+- **A paused job is not in the line** and holds up nobody, also where it
+  was waiting for its turn when it was paused.
+- **Files that are fetched to be saved have a line of their own**, three
+  at once (**proposed**), so that a large one neither holds up a command
+  nor waits for it. A pause that the homeserver asks for holds for both
+  lines, since its answer does not say what it is for (**proposed**).
+- **Sending never stands in a line.** A message and its file keep the
+  order of their room's send queue, and how long one waits there, for a
+  network or because it was refused, holds up nothing else. Neither do
+  read receipts, typing notices and the pictures on screen.
+- **What counts as awaited** is a request that Kyubi itself wraps, from
+  its start to its answer, which its own time limit bounds: older
+  messages, a place in a room, a thread, a search. What matrix-sdk asks
+  for by itself is not seen.
+- **After a minute it holds nothing back any more** (**proposed**),
+  though the user may still wait: a search can be ten requests over a
+  slow route, and one that never ends must not stop what goes on behind
+  for good. The fetching of old messages waits longer, for as long as
+  anything loads, by its own rule (D893).
+- **Only requests wait.** What the fetching does on this computer, such
+  as deleting what is older than the user keeps, goes on while it stands
+  in the line.
+
+Reason: a single line for everything would have the user wait behind
+their own bulk work, and none at all has each fetch slow down the
+command beside it.
+
+### D1362. When a task is listed is a setting (accepted; the choices listed as proposed are proposed)
+
+2027-01-01, the owner's idea. The limits that D680 and D1082 fixed
+become settings of a profile, with the same values as defaults: after
+how many seconds a job comes on the list, from how many people, rooms,
+settings or messages a command is listed at once, from how many rooms
+marking them read is, from what size a file is listed at all, and how
+many jobs that ended stay.
+
+- **A failure is listed whatever they say** (**proposed**): a command on
+  several things that ended with something not done, or was cut off,
+  comes on the list even where it would not have been.
+- **They decide what is seen and nothing else.** What is kept over a
+  restart (D682), what can be paused and the order of the requests don't
+  depend on them.
+
+Reason: how much one wants to see of what goes on by itself is a matter
+of taste.
+
+### D1363. A command says how it waits, and only Tasks hands out what steers a job (accepted)
+
+2027-01-01. Two checks keep slow work from going past the system
+(D1360). Both read the code, so neither raises a false alarm.
+
+- **`Command::pace` names one of four** for each command of an account:
+  answered on this computer, awaited, loaded for what is on screen, or a
+  job. It is a `match` without a catch-all, so a new command does not
+  compile until somebody has said which.
+- **A job's command takes a `Stop`**, and only Tasks makes its other
+  half, the `Stopper`. Clippy refuses it elsewhere, and the inventory
+  test lists the exceptions.
+
+Considered and not taken as a check: a limit on how long a command may
+take, which a slow homeserver or Tor would trip.
+
+Reason: D1360 holds only as long as nobody forgets it.
 
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
@@ -20155,7 +20277,7 @@ to hide.
   the room's first key is sent, and the name is held back after the
   flag.
 
-### D1145. A number counts what notifies, and the inbox lists nothing else (accepted; the choices listed as proposed are proposed)
+### D1145. A number counts what notifies, and the inbox lists nothing else (accepted; the choices listed as proposed are proposed; what a number is made of amended by D1240 and D1242 on 2027-01-01)
 
 2026-12-31, the owner's request. A direct message at `all` showed a dot
 where the taskbar and the inbox counted it, and the inbox was full of
@@ -20216,7 +20338,7 @@ light text on a dark ground, was harder to read than the mentions'.
 - **Counts of something else**, the running tasks and the log's
   warnings, stay as quiet as they were, in the theme's `unread_badge`.
 
-### D1147. A Claude cloud thread builds and tests on its own machine (accepted)
+### D1147. A Claude cloud thread builds and tests on its own machine (accepted; its pushes start no check on CI since D1176)
 
 2027-01-01, the owner's choice. D93 has agents compile on CI because the
 developer's own machine could not carry several builds at once. A cloud
@@ -20236,6 +20358,82 @@ such threads alone.
   environment's setup script can have git put the guard in every clone.
 - **What it can't do**: the machine is Linux with about 4 cores, 16 GB
   of memory and 30 GB of disk, and may be deleted when idle.
+
+### D1170. Kyubi's connections send the HTTP/2 pings matrix-sdk 0.21 sends, and wait longer for the answer (accepted)
+
+2027-01-01. matrix-sdk 0.21.0's own HTTP client sends an HTTP/2 ping
+once nothing was read on a connection for 10 s, also while no request is
+open, and drops the connection when the answer takes longer than 5 s
+(`src/http_client/native.rs`). Kyubi builds its client itself
+([one constructor](#shape-of-the-system)), so without this record it
+would send none.
+
+- **The same pings on every route.** A homeserver sees them, and a
+  client without them would stand out among those on 0.21 (D23). They
+  also end the wait of minutes on a connection that died with a network
+  change.
+- **The answer may take 30 s, and 60 s over Tor.** The SDK's 5 s cut an
+  upload on a slow line: a ping waits behind what was sent before it,
+  which is up to what the homeserver takes ahead (1 MiB for hyper's own
+  server), and hyper counts nothing else that comes during an upload as
+  a sign of life. `a_slow_upload_is_not_cut` in `kyubi-net` shows it at
+  100 kB a second. Each new try would fail the same way, and takes the
+  sync on the same connection along. 30 s is enough from about 35 kB a
+  second on, 60 s from about 18. Over Tor that is a guess about its
+  speed, not a measurement.
+- **What it costs:** a dead connection is noticed after 40 s, over Tor
+  after 70 s, where the SDK takes 15. And a homeserver that leaves a
+  ping unanswered on purpose can tell Kyubi from a plain SDK client by
+  the time until it hangs up. Nothing shows by itself.
+- **They keep no circuit in use that would otherwise rest.** A ping is
+  no use of a connection for the client's pool, which closes one 90 s
+  after its last request, seen at the next look up to 90 s later (read
+  in hyper-util 0.1.21). While a sync waits for its answer, the
+  connection is open with or without them.
+- **Open:** whether the pings of several accounts go out at one moment
+  when the computer wakes (D134,
+  [Q1370](open-questions.md#settled-by-a-test-or-prototype)).
+- **No setting.** Turned off or changed, the pings would single an
+  account out.
+- The wait is one literal for each route, so it stays in the shell
+  (D88): `kyubi-net`'s `pings.rs`. Its tests hold the times against
+  small HTTP/2 servers, and a test of `kyubi-e2e` compares the interval
+  and the options with the SDK's source.
+
+### D1171. Databases from before matrix-sdk 0.21 stay as they are, and don't shrink (accepted)
+
+2027-01-01. matrix-sdk-sqlite 0.21 makes new databases so that they give
+the space of what is deleted back to the disk. An older one would do so
+only after
+`SqliteStoreConfig::convert_to_incremental_auto_vacuum(true)`, which
+copies each database at a start and puts the copy in its place. Kyubi
+leaves that off.
+
+- **It can lose a database** (read in `src/vacuum.rs`, not seen). The
+  copying goes on when the start that asked for it is given up, and
+  takes no lock. Where an account is stopped meanwhile and started
+  again, two of them use one file name, and an empty file can take the
+  database's place. In the key store that is the device's identity and
+  its room keys.
+- **It is not checked as D630 asks.** Kyubi's own move replaces a
+  database only with the core's permit, after the copy was read whole,
+  compared and found sound. The SDK's compares nothing.
+- **A database that Kyubi could not encrypt** would be copied in the
+  clear at every start, without success.
+- **What is given up:** a file made before keeps its largest size. Its
+  free space is used again for what comes later. [TODO.md](../TODO.md)
+  has the way to change that: through Kyubi's own move.
+
+### D1172. matrix-sdk 0.21 in place of 0.20 (accepted)
+
+2027-01-01. This supersedes the version D4 names, and nothing else of
+it. [The plan](plans/matrix-sdk-0.21.md) says what the move changed. Two
+workarounds went: the requests of its own that Kyubi sent to decline an
+invitation (B753), and the second source of a room's member changes. A
+login with a code from another device can be built now (Q64). The
+patched copies of `matrix-sdk-base` (D1095), `matrix-sdk-crypto` (D444)
+and `libsqlite3-sys` (D630) stay, since 0.21.0 has nothing in their
+place.
 
 ### D1175. Features share a CI run for good (accepted)
 
@@ -20257,6 +20455,32 @@ day as a rule, not only in the days D220 was made for.
   Started from 2027-01-04 on, it lands its own feature alone and files
   no request, so others can't take it along. Merging `origin/master`
   into the branch ends that.
+
+### D1176. A cloud thread's push starts no check on CI (accepted; how it is told proposed)
+
+2027-01-01. With D1147 the owner left CI to landings and to what a cloud
+thread's Linux machine can't do, but each push still started `check.yml`
+and `check-verus.yml`, as for a branch from the developer's machine.
+That day about 25 threads pushed after every step. At 23:50 UTC nine of
+their jobs ran and 27 of their runs waited, and five jobs of the landing
+in front had waited since 23:09 for one of the 20 runners. They started
+within a minute of the others being cancelled.
+
+- **The two workflows skip their jobs** when the last commit of the push
+  has the author `noreply@anthropic.com`, the git identity of Claude's
+  cloud machines. GitHub decides a job's `if` before it asks for a
+  runner, so a skipped run costs none.
+- **A branch from the developer's machine** is checked as before, since
+  nothing compiles there (D93).
+- **The thread runs `just check`** itself before it lands. The landing
+  checks everything in any case.
+- **A branch follows its own copy** of the workflows, so one that began
+  before this has to merge `origin/master`. A thread that commits under
+  another identity is checked on CI.
+
+Rejected: leaving out branches by name, since threads name them after
+their task and the developer's own may begin with `claude/` too; and
+`[skip ci]` in each message, which every thread would have to remember.
 
 ### D1230. The user's own accounts are shown by name, like anybody else (accepted; the choices listed as proposed are proposed)
 
@@ -20291,6 +20515,65 @@ Reason: the owner's choice. Kyubi shows several accounts at once, so
 "You" does not say which one. Agents had kept writing it from D267, D704
 and the mockups, and from habit, so the rule is in `AGENTS.md` too.
 
+### D1240. A room's number never disagrees with the inbox (accepted; the choices listed as proposed are proposed)
+
+2027-01-01, the first step of the plan
+[Notifications and the inbox](plans/notifications-and-inbox.md), whose
+rule the owner accepted as D1145. A room could have an unread message in
+the inbox and no number: a reply in a thread, which the room's count
+leaves out, and a message with a keyword whose rule doesn't highlight.
+This amends D1145.
+
+- **One rule makes a room's number** (`kyubi_core::inbox::number`,
+  [component 205](verification.md#205-a-rooms-number)). It is what the
+  account counts at the room's level, never less than what it has heard
+  there. What it heard and doesn't count comes on top: replies in
+  threads, and in a room set to mentions the messages that a rule of the
+  user's own names.
+- **Each account keeps what it heard itself.** The inbox holds a message
+  once however many accounts receive it, and a room's number is the
+  account's own. The list is in memory alone and has no text.
+- **Before an account has told its levels**, the inbox and the numbers
+  both show what was heard, and of the counts the mentions.
+- **A mute for a while** (D340) leaves a room's own row and tab as they
+  are, and every sum leaves the room out: its space, the pinned tabs, a
+  folded group of tabs, the account, the switcher, the taskbar
+  (**proposed**). Somebody who mutes a room for an hour doesn't want to
+  be called to it, and still sees what is there when they look.
+- **A group of tabs with a room and a thread of it** counts the thread's
+  replies once.
+- **The profile switcher** has the taskbar's total: a room that several
+  accounts are in counts once.
+- **What is left**: messages by the profile's own other accounts are
+  counted at `all` and never listed (Q1430).
+
+### D1241. The account rail has a dot for other unread messages (accepted as a feature; the place is proposed)
+
+2027-01-01, the same step. An account with unread messages of which none
+notifies looked like one without any. It now has the dot that an unread
+space has, at the top right of its picture, where the number would be.
+The dot of an open tab stays at the other corner. The account's label,
+its tooltip and the snapshot say "unread" too. Rooms that are muted,
+also for a while, give no dot.
+
+### D1242. Messages that notify at no level are in no number (accepted)
+
+2027-01-01, the same step. At `all` a room counted notices and the
+messages of people whom a push rule silences, and neither ever notifies
+(D830). Kyubi asks the push rules about the unread messages that
+matrix-sdk has loaded and takes those off. One that is not loaded yet
+still counts, since nothing is known of it.
+
+### D1243. The taskbar's icon can have a dot for other unread messages (accepted)
+
+2027-01-01, the same step, and the private and quiet choice is the
+default: the icon shows what notifies and nothing else. With
+`notifications.badge_unread` it has a dot while no message notifies and
+another one is unread. A number wins over the dot, and with
+`notifications.badge` at `off` there is neither. The window's title
+counts what notifies alone. A Linux desktop is told a number and no dot
+(D832), so there the setting changes nothing.
+
 ### D1250. A thread's latest reply is one line, shown as a quote shows a message (accepted; the choice listed as proposed is proposed)
 
 2027-01-01. The owner saw that the lines under a message with a thread
@@ -20313,6 +20596,124 @@ thread list's drew the plain body as it came, line ends and all.
 Reason: two places that show one message on a line differ only by
 mistake. The quote's rules had been thought through, and the thread's
 line had none.
+
+### D1251. The composer shows the message that is answered, and leads to it (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner asked that a reply being written show the message
+it answers, cut short if need be. Until then the composer said only
+"Replying to" and a name, and of a stored draft's message not even what
+was wrong with it until the draft was sent.
+
+- **Two lines over the composer**: whom the reply goes to, and below it
+  the message on one line, as a quote shows it
+  ([D691, D696](#decision-records)), cut off where the room ends. With a
+  name alone, two messages of one person can't be told apart, and the
+  wrong one is answered unseen.
+- **They follow the message**: an edit changes the line, and after a
+  deletion it says that the message was deleted.
+- **They lead to it** (**proposed**), by a click, with `alt-o`
+  (`ctrl-alt-o` on macOS), from the composer's menu, the palette and
+  `kyubi-ctl do` (`composer::GoToReplied`). One that the room has not
+  loaded opens in an event panel ([D68](#decision-records)). Otherwise
+  the keys stay in the composer.
+- **A loaded message is read from its row**, never asked for, and its
+  HTML is parsed off the window's thread. One that is not loaded is
+  found as before ([D692](#decision-records)).
+- **The same for both**: a draft whose message is not loaded had a line
+  of its own making, which is gone.
+
+Reason: who answers in a busy room wants to see what they answer without
+leaving the text they are writing.
+
+### D1310. A line of the wheel is the same way in every view (accepted; the choices listed as proposed are proposed)
+
+The owner said on 2027-01-01 that scrolling with the wheel feels wrong,
+and guessed that the system's number of lines or its acceleration is not
+used. Read that day in the source of GPUI 0.3.0 and of Chromium:
+
+- **The number of lines is used.** GPUI asks Windows for it
+  (`SPI_GETWHEELSCROLLLINES`) and hears when it changes. Windows has no
+  acceleration for a wheel that a program could ask for; macOS has one,
+  and it is in the numbers that GPUI passes on.
+- **The height of a line was the fault.** GPUI gives lines, and each
+  element makes pixels of them with a height of its own: 20 in a list of
+  messages at any interface zoom, and the height of a line of text in
+  everything else, which follows the zoom. Three lines were 60 pixels in
+  a room and more beside it. Chromium, and with it every Electron
+  application, takes 100/3 pixels for a line on Windows, so that a notch
+  is 100 pixels there
+  ([source](https://chromium.googlesource.com/chromium/src/+/74fc83e4d20d1855d0269abd20bf7efddb3d5c6b/ui/events/blink/web_input_event_builders_win.cc)).
+  A room scrolled three fifths as far as the same notch in a browser.
+
+So:
+
+- **A line is 100/3 pixels** at an interface zoom of 100 %, in every
+  view and on every system. Where the wheel is heard first (D862, D1041)
+  the lines become pixels, so that no element measures them itself.
+- **It follows the size of what is drawn** (**proposed**), by the
+  interface zoom and by whatever else makes the text larger, such as the
+  system's text size, so that three lines stay about as much text at 200
+  % as at 100 %. A browser does not do this.
+- **`mouse.wheel_speed`** (**proposed**) makes it longer or shorter, in
+  percent from 10 to 1000, 100 by default, per profile. A touchpad gives
+  pixels and keeps its own way.
+- **"One screen at a time"** in Windows is given as the largest number
+  there is in place of a number of lines. A notch then scrolls three
+  quarters of the panel under the pointer, or of the window where no
+  panel is (**proposed**): a list is lower than its panel, and a page
+  that skips a row is worse than one that is short. Neither the zoom nor
+  `mouse.wheel_speed` changes it; `alt` makes it several pages, as it
+  makes any scroll longer (D862). This was B1190.
+- **What counts notches gets them whole.** The network map and the image
+  viewer zoom by a step for each event, so nothing glides over them. The
+  parts of a glide each zoomed the map by a step (B1670).
+
+The glide of D1040 stays as it is, and its notches go as far as this
+says. The core turns what the system says into lines and lines into
+pixels (`kyubi_core::wheel`, component 219 of
+[verification.md](verification.md)).
+
+Reason: the distance a notch goes is learned in other programs, and a
+view that scrolls shorter than they do feels stuck. One place that knows
+the height of a line is what D1041 has already.
+
+### D1311. The zoom keys change the zoom where it is set (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-01 that the keys and the wheel set the zoom
+of the whole application, or perhaps at the narrowest level that sets
+one already, and the application's where none does. This takes the
+second, and supersedes *Kept in the window's profile* and
+*A reset is to 100 %* of D170.
+
+- **Where no profile sets a zoom, the application's file takes it**, and
+  every profile follows.
+- **Where the window's profile sets its own, that one changes**, and
+  nothing else. So does a zoom that the profile has from one it extends:
+  it is changed there.
+- **Resetting lets a profile follow again** (**proposed**). Where a
+  profile sets the zoom, a reset takes that zoom away, and the profile
+  has the one it would have without it: that of a profile it extends, or
+  the application's. Where no profile sets one, a reset makes the
+  application's 100 %. So the key may take more than one press to reach
+  100 %, and it always ends there. Until now each press of a zoom key
+  wrote a zoom to the profile, so those who used the keys have one in
+  each, and one reset in each ends that, whatever the application's zoom
+  is by then.
+- **The status line says which it was**: "Zoom: 125 %" for the
+  application's, "Zoom: 125 %, this profile's own", and "Zoom: 125 %,
+  from a profile this one extends".
+- **A held zoom stays.** While a policy, the command line or the session
+  holds the zoom, a press writes nothing and the status line says what
+  holds it, as before.
+- A profile gets a zoom of its own in the settings, at its level
+  (**proposed**): no key does it.
+
+Which file is written, and what, is the core's
+(`kyubi_core::appearance::zoom_write`, component 220).
+
+Reason: a zoom answers how well the screen can be read, which is the
+same in every profile. Changing only the application's would do nothing
+in a profile that has its own.
 
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
@@ -21399,12 +21800,12 @@ The owner asked for smooth scrolling on 2026-12-26 and said yes to this:
 the mouse wheel glides, jumps to a message do too, one setting turns
 both off, and so does a system that asks for less motion.
 
-- **The wheel.** A notch scrolls as far as before, over 150 ms in place
-  of at once, fastest at its start (**proposed**). Notches during a
-  glide add to what is left, so that a wheel turned fast goes as far as
-  its notches say. Turning back drops what is left and answers at once.
-  It works in everything that scrolls, and with `alt` for the faster
-  scroll (D862).
+- **The wheel.** A notch scrolls as far as before (how far is D1310's
+  since 2027-01-01), over 150 ms in place of at once, fastest at its
+  start (**proposed**). Notches during a glide add to what is left, so
+  that a wheel turned fast goes as far as its notches say. Turning back
+  drops what is left and answers at once. It works in everything that
+  scrolls, and with `alt` for the faster scroll (D862).
 - **What is smooth already stays as it is.** A touchpad tells pixels,
   and Windows gives it a glide of its own. A wheel of high resolution,
   and a touchpad on X11, send many turns shorter than a line. Neither is
@@ -21445,10 +21846,11 @@ the next frame is drawn).
 - **The wheel.** The place that hears the wheel first (D862) keeps the
   event back and sends it again in parts, one before each frame, until
   the whole of it was sent. Every list, field and page scrolls by them
-  as by any event, with its own height of a line and its own end, and
-  what follows a scroll follows these: older messages, read receipts,
-  the unread marks. The parts are ways and not places, so messages that
-  load above during a glide move nothing.
+  as by any event, with its own height of a line (superseded by D1310:
+  the parts are pixels since 2027-01-01) and its own end, and what
+  follows a scroll follows these: older messages, read receipts, the
+  unread marks. The parts are ways and not places, so messages that load
+  above during a glide move nothing.
 - **A jump** is first made as it always was, which decides where the
   list ends up. The list is then put back by what is to be shown and
   scrolls that way by the same rule. A list that is to follow its newest
@@ -22346,6 +22748,23 @@ Reason: a room with 150,000 members froze the window for so long that
 the owner ended kyubi. The cause was found by reading code, since
 nothing said where it had been.
 
+### D1180. On macOS the running Kyubi is also met in the user's temporary directory (proposed)
+
+Adds to D711. macOS has no `$XDG_RUNTIME_DIR`, and a socket's path holds
+at most 103 bytes there, so a data directory with a long path left no
+place to hand a link over (B1541).
+
+- **Where**: after the data directory, the folder that
+  `std::env::temp_dir()` names, which macOS makes for each user. D711's
+  rules hold for it as for the others: a folder is passed over unless it
+  is the user's and nobody else can enter it, and both ends check whose
+  the other is.
+- **Only on macOS.** On Linux the temporary directory is everybody's,
+  and the runtime directory's path is short.
+
+Considered and not taken: a shorter name for the socket, which only
+moves the limit.
+
 ### D1260. A page fills its panel, and how wide it may get is a setting (accepted)
 
 2027-01-01, the owner's request. "Manage room", room info and other
@@ -22370,6 +22789,73 @@ which does not fit a window that the user divides themselves.
   whose lines are hard to follow when they are long.
 - **A new page** calls `.on_page(self.page_width)` on each part that
   runs across the panel, and has no width of its own.
+
+### D1300. The mark of a device says who vouches for it, and only a device that somebody vouches for has a green one (accepted; the choices listed as proposed are proposed)
+
+The owner found on 2027-01-01 that the person panel draws a green lock
+on every device, whether or not its owner signed it. The lock said that
+the device reads what the account sends (D440), and under
+`encryption.send_to = all-devices` that is every device. A lock on a
+device is read as trust. So the mark and the words beside it part:
+
+- **The mark is about the device**, whatever `encryption.send_to` says:
+  - *blocked*, by this account (D444);
+  - *not signed*: the person's identity did not sign it, or the account
+    knows of no such identity;
+  - *owner changed*: signed, but the person is no longer verified as
+    they were (D870), until they are verified again or the user goes on
+    without (D873);
+  - *own identity not verified*: signed by the account's own identity,
+    which this device has not verified. Whoever can replace that
+    identity at the homeserver can sign devices with theirs;
+  - *signed*: the person's identity signed it, and the account has not
+    verified the person. The identity is then what the homeserver says
+    it is;
+  - *verified*: signed, and the account has verified the identity.
+
+  Where several hold, the first of this list is said.
+
+- **Only the last two are green** (**proposed**): a lock for *signed*, a
+  shield with a tick for *verified*, so that the two differ without
+  their colour. The words say which it is. Everything else has the
+  warning shield.
+
+- **Whether it reads what is sent stays, in words**, beside that. A
+  device that is not signed and reads all the same says both.
+
+- **Trust set by hand counts for nothing here.** matrix-sdk sets it on a
+  device whose keys were compared, and keeps it when the owner's
+  identity stops signing that device. Only a block counts.
+
+- **The account's own devices follow the same rule** in the list of the
+  account manager (D543), which called a device verified for the
+  signature alone. An open list is marked anew when an identity changes,
+  from the account's own store and without a request.
+
+- **Somebody whose new verification is still owed (D873) counts as
+  changed everywhere**, not only for what is sent: for their devices,
+  for an invitation of theirs, and for the sharing of older messages
+  (D1100), which went by matrix-sdk's word alone.
+
+- **"This device is verified" needs both halves**: the account's
+  identity signed this device, and this device has verified that
+  identity. matrix-sdk's `verification_state` looks at the signature
+  alone. Without the second half the account can send nothing encrypted
+  under the default value, and the panel said that it could. It reads as
+  *not verified*, which offers the ways to mend it. While the SDK does
+  not know whether the device is signed, neither does Kyubi.
+
+- **The core decides** all of it (`kyubi-core::device_trust`,
+  verification.md section 217).
+
+Reason: a mark of trust that is there for another reason teaches the
+user to pass over it, and hides the one device that somebody else added.
+Not chosen: a neutral mark for a device that is signed by a person the
+account never verified. Nearly every device of nearly every person is
+one, and what the user has to see among them is the one that is not
+signed. Whether one whose owner was never verified and has a new
+identity is to be green before the user took note of that is
+[Q1490](open-questions.md#for-the-user).
 
 ### D1320. A copied link names the servers of the room, never the user's own unasked (accepted; the choices listed as proposed are proposed)
 
@@ -22432,3 +22918,132 @@ The core chooses: `kyubi_core::link_servers` (component 221).
 
 Reason: a link is made to be passed on, often to where nobody is to know
 which account its sender has.
+
+### D1321. The button of the navigator is a switch, and the room is shown again when the focus comes back to it (accepted)
+
+On 2027-01-01 the owner asked that the button "Show the open room here"
+be a switch and not act once, and that the navigator, while it is on,
+always show the open and focused room. [D453](#decision-records) had the
+option behind a right click on that button, and went to a room only when
+another one was opened.
+
+- **A press of the button turns `navigator.follow_open_room` on or off**,
+  as `navigator::ToggleFollow` (`space n a`, the palette) does. Turned
+  on, the navigator goes to the open room at once. The button is called
+  "Always show the open room", looks pressed while it is on, and tells a
+  screen reader the same. The option stays off by default.
+- **Back in the room, the navigator shows it again.** Whenever the focus
+  comes to a panel with a room from another panel, also from the
+  navigator, the settings or the inbox, the navigator shows that room,
+  wherever the user had browsed meanwhile.
+- **While the navigator has the focus it is left alone**, since nobody
+  could go to another space otherwise. The same holds for a tab shown by
+  key from within the room, until the focus moves. A room that waited
+  for the filter to be emptied (D453) is shown then, also in the
+  navigator. From a room to its thread or member list the focus moves
+  too.
+- **Showing it once stays possible**: `navigator::RevealFocused`
+  (`space n r`, the palette, a right click on the button, the place in
+  the status bar).
+- **The core decides** (`kyubi_core::navigator::follow` and `came_back`,
+  NV-14,
+  [verification.md §22](verification.md#22-account-markers-and-selection-moves)).
+
+Considered and not taken: drawing the navigator back as soon as it shows
+another tab, which would make the other tabs useless while the option is
+on.
+
+Reason: the owner's request.
+
+### D1340. Kyubi can be started at the list of profiles, and one that runs shows the list when asked (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-01 for an entry in the menu of the taskbar's
+icon that opens the list of profiles without connecting the last one.
+D241 connects it at every start, unless `application.start_profile` says
+otherwise, and then it says so for every start.
+
+- **`kyubi --choose-profile`** starts Kyubi with no profile connected
+  and shows the list, as `application.start_profile = "ask"` does, for
+  this start alone. It goes before that setting and before the profile
+  shown last. Together with `--profile` it is refused, since the two
+  contradict each other. It changes no setting.
+- **Where Kyubi runs already** (D790), the second start hands the wish
+  over and ends. The one that runs brings its window to the front and
+  opens the profile switcher. Nothing is connected or disconnected
+  before the person chooses. A list that is open stays open, and so does
+  a question that the switcher is asking, such as whether to delete a
+  profile (**proposed**): what was typed there is not thrown away.
+- **While the passphrase is asked for**, the wish waits. Once it is
+  given, Kyubi opens at the list, whatever that start was told before,
+  `--profile` included: the wish is the newer one. The same holds while
+  Kyubi is still starting, until the window is made. Only a `--profile`
+  that names no profile still ends that start, as D241 has it, and
+  connects nothing (**proposed**). A lock forgets a wish that waits.
+- **The way in of D711 takes this too.** What a second start may hand
+  over is a link or this one word, and nothing else: no name of a
+  profile, no setting, no command. The word is no link, and no link is
+  the word. A link still brings nothing with it: `--choose-profile`
+  beside `--open-link` is refused.
+- **No second of waiting**, as D711 has for a link (**proposed**). A web
+  page cannot bring this up, since no link leads to it. A program of the
+  user's could, and could as well start Kyubi.
+- **Only the platform's own data directory hands over**, as for links. A
+  Kyubi with `--data-root` takes the option and starts at the list, and
+  is refused where that directory is in use.
+- **Started again** by a lock or a move of the keys (D634, D636), Kyubi
+  takes the option along as long as nobody has chosen a profile from the
+  list: else a lock that comes by itself would connect the profile shown
+  last. Once one was chosen, the option is answered and stays behind. A
+  Kyubi that was asked for the list while no profile was connected does
+  the same. Asked while one is, it comes back to that one. A Kyubi that
+  was quit at the list is another matter: the next ordinary start is one
+  that the person makes, and does what it always does (**proposed**).
+- **`profile::Choose`** is the same wish as an action, for
+  `kyubi-ctl do`, a keymap and the Dock's menu.
+
+The core decides what bytes are this wish, that a start with it connects
+nothing, and what a running Kyubi does about it (component 225).
+
+Reason: who keeps profiles apart must be able to start Kyubi without the
+last one reaching its servers (D134). A start that never asks is the
+convenient default, so the other way needs a place of its own.
+
+### D1341. The entry stands in each system's own menu of the icon, and names no profile (accepted; the choices listed as proposed are proposed)
+
+The entry is called "Choose a profile". It is there while Kyubi does not
+run, so the system keeps it, in a file that anybody who reads the disk
+can read. So it says what every Kyubi can do, and never which profiles
+or accounts there are, how many, or which was shown last.
+
+- **Windows**: a task in the icon's jump list
+  (`ICustomDestinationList::AddUserTasks`, in `kyubi-platform`, D35),
+  which Windows shows on the taskbar and in the Start menu, also while
+  the program does not run
+  ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-icustomdestinationlist-addusertasks),
+  read 2027-01-01, which asks for a list that stays the same). Kyubi
+  writes it at each start, under the application ID its windows and its
+  shortcut have. So it is there from the first start on, and leads to
+  the program that ran last. The list has this task and no other part:
+  Kyubi adds neither recent nor frequent items. The uninstaller deletes
+  it. GPUI's own `set_dock_menu` was not taken: it starts the program
+  with `--dock-action <number>`, and a list that outlives an update
+  would then count through another version's entries.
+- **Linux**: an action of the menu entry (`Actions=` in `kyubi.desktop`,
+  [Desktop Entry Specification 1.5](https://specifications.freedesktop.org/desktop-entry/1.5/extra-actions.html),
+  read 2027-01-01), which GNOME's dock and Plasma's task manager show in
+  the icon's menu, and their application menus too. It comes with the
+  menu entry, so it is there before the first start.
+- **macOS**: the Dock's menu, while Kyubi runs (`set_dock_menu`, with
+  `profile::Choose`). One for a program that does not run needs a
+  plug-in in an application bundle, which there is none of yet.
+- **Who writes it**: on Windows only a Kyubi on the platform's own
+  directories that is no automation session (D64, D711), for the list is
+  one for the whole user.
+- **No setting** (**proposed**). The entry says no more than the Start
+  menu's own does.
+
+On Wayland a program that runs comes to the front only with a token that
+the second start would have to hand over (`TODO.md`).
+
+Reason: these are the places where people look for such an entry, and
+each system keeps them without Kyubi running.

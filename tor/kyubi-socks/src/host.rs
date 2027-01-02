@@ -6,7 +6,8 @@
 //! Component 7 of [verification.md](../../../docs/verification.md#7-kyubi-socks).
 //! A domain name is kept as bytes and never resolved here, so DNS stays at
 //! the proxy (D6). The shell turns a [`Host`] into the address it hands to the
-//! slot's client; that conversion decides nothing.
+//! slot's client. That conversion refuses only a name that is no text, which
+//! its library takes none of (EX-3).
 use vstd::prelude::*;
 
 verus! {
