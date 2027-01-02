@@ -9238,10 +9238,12 @@ label stays in the accessible names and the snapshot.
 
 *Built (2026-12-16).* Accounts, spaces, senders and members are drawn
 with their avatars. People are round, rooms and spaces rounded squares,
-and accounts squares rounded a little more. Where there is no image the
-name's initials stand in its place, on the person's, room's or space's
-[hashed colour](#hashed-colours) (rooms and spaces since 2026-12-18,
-D106).
+and accounts squares rounded a little more. A direct chat with one other
+person is drawn as that person
+([below](#a-direct-chat-looks-like-a-person)). Where there is no image
+the name's initials stand in its place, on the person's, room's or
+space's [hashed colour](#hashed-colours) (rooms and spaces since
+2026-12-18, D106).
 
 - **Where it comes from.** The view knows an avatar by an interned key.
   Each frame tells the actor of the account that shows them which ones
@@ -9293,6 +9295,25 @@ D106).
   samples once per screen pixel without mipmaps, draws each pixel once
   and edges stay smooth (B92). A module's thumbnail is drawn the same
   way.
+
+#### A direct chat looks like a person
+
+*Built (2027-01-02, [D1380](architecture.md#decision-records)).* A
+direct chat with one other person has a person's outline wherever a room
+is drawn: in the navigator, tabs, headers, the switcher, the inbox and
+every list to choose rooms from. So it is round while
+`appearance.shape.round_people` is on. A room without a picture of its
+own shows that person's, also where the chat has a name.
+
+A direct chat with more people, one that is marked as direct with
+several, and one with a picture that isn't the person's look like every
+other room. A bridge's bot that the room declares as a helper does not
+count as a person. Initials, tabs and borders keep the room's colour,
+and the account's badge and the unread marks stand where they stand on a
+room.
+
+An invitation looks like a room until it is accepted, because only then
+does the account's own list say with whom the chat is.
 
 ### Hashed colours
 
