@@ -184,6 +184,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [181. The poll form](#181-the-poll-form)
   - [182. The account's own name and picture in one room](#182-the-accounts-own-name-and-picture-in-one-room)
   - [183. The profile network map](#183-the-profile-network-map)
+  - [215. The numbers of the map's controls](#215-the-numbers-of-the-maps-controls)
   - [184. A message on one line](#184-a-message-on-one-line)
   - [211. One run at a time](#211-one-run-at-a-time)
   - [212. Member lists of the network map](#212-member-lists-of-the-network-map)
@@ -372,6 +373,7 @@ attempt, successful or not, is recorded in
 | 183 | The profile network map | `kyubi-core::network_map` | NM-1 to NM-13 | Only the active profile's running accounts contribute nodes, edges or `seen_by` entries, own accounts fold into `Account -> Room` edges, directed space edges follow SR-6 canonical vs. listed rules with symmetric opposing-arc flags and no self-loops or duplicates, shared rooms merge by maximum without double-counting, single-account filtering preserves endpoint integrity, two-stage people capping ranks by activity (within a room by the messages there, over the map by those in all its rooms together), shared emitted-room count, then lower ID, puts one person who is kept before all others, and preserves every candidate cross-room edge for the people shown, dual integer log scores are monotone in `0..=1000`, opening a room seen by 2+ accounts under `All accounts` asks instead of picking silently, canonical hulls keep only `Canonical` children, and keyboard stepping wraps deterministically ([D1070, D1071](architecture.md#decision-records)); specified, audited and proved 2026-12-29, NM-8 and NM-9 again on 2027-01-01 for [D1273](architecture.md#decision-records) |
 | 211 | One run at a time | `kyubi-core::reruns` | RU-1 to RU-7 | Work that reads what keeps changing never runs twice at once; whatever changes while it runs leads to one more run after a pause, and what the user waits for to one right after it, so that over any run of inputs no change is lost and none puts a run off; nothing runs again by itself, and a view that closed and opened again starts no second run beside the first ([D1274](architecture.md#decision-records)); specified and proved 2027-01-01 |
 | 212 | Member lists of the network map | `kyubi-core::member_lists` | ML-1 to ML-7 | A list that was fetched is never taken for one that was not, a room's list is fetched through one connected account and not again while one of those shown holds it whole, and what is fetched is every list that is missing, or only if none is the outdated ones, the smallest rooms first ([D1270, D1271](architecture.md#decision-records)); specified and proved 2027-01-01 |
+| 215 | The numbers of the map's controls | `kyubi-core::map_controls` | MC-1 to MC-4 | A typed number is itself or the end it is beyond; − and + go to the next mark of a scale whose steps grow with the number, always move unless at the end, and take each other back; a slider's ends are the least and the greatest number, and further along is never less |
 | 184 | A message on one line | `kyubi-core::rich_line` | OL-1 to OL-8 | Of a sanitized message the line over a reply holds the text and the images in their order, each covered exactly when a spoiler node holds it and naming the Matrix link it is in; nothing of a quotation or a table and of a `details` only its own `summary`, the first; where nothing shows, whether the message has nothing to draw or the line left it out; one space exactly where a block or a line ends between two parts; of a code block its first line; and at most 512 bytes and 128 parts, with nothing missing before a cut and every cut said ([D696](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 185 | Encrypted room state | `kyubi-core::encrypted_state` | ST-1 to ST-9 | From inside an encrypted state event a value is taken only if its sender encrypted it, it is the state its key names and it is of no type a homeserver has to read; a room whose state was ever encrypted stays so; an encrypted value that can be read is shown over any plain one, and one that can't, or a plain one in such a room, is never shown without a mark; nothing leaves for such a room in the clear but the types a homeserver acts on or knows anyway; a value is sent again only as it is shown, and nothing is sent for a new member while the user does nothing, unless they turned that on ([D1090 to D1094](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 186 | Sharing history with somebody already in the room | `kyubi-core::history_share` | HX-1 to HX-20 | Keys of a room's older messages go only after a yes that covers what the question has to say, from a member of an encrypted room whose history is open to new members, to a member who is no account Kyubi holds, and to those of their devices that they signed and the user did not block; a bundle that no invitation announced is remembered, at most 512 and 128 of one person, with those the user is done with and then strangers' making place first; a room shows at most 4 at a time, a hidden one takes nobody's place, one that failed for now keeps its own, and one the user is done with is not offered again; one is fetched and imported only while the user's approval of that very bundle stands; no more than 32 MiB and 50,000 keys, only of the offer's room, and none said to come from the account itself; a row read with a shared key says who shared it and never looks surer ([D1100 to D1103](architecture.md#decision-records)); specified 2026-12-26, revised the same day after its audit, proved the same day; revised once more after a second audit, and proved again the same day |
@@ -760,6 +762,7 @@ existing one:
 | Whether the account's own name or picture in one room is written, as what, and which fields of its member event go along | [182. The account's own name and picture in one room](#182-the-accounts-own-name-and-picture-in-one-room) | [D469](architecture.md#decision-records) |
 | Which servers a link to a room or a message names, whether the user is asked first, and whether the member list is read for it | [221. Which servers a link names](#221-which-servers-a-link-names) | [D1320](architecture.md#decision-records) |
 | Which nodes, directed canonical/listed space edges, dual scores, people caps, canonical hulls, keyboard steps and multi-account room-open decisions the active profile's network map shows | [183. The profile network map](#183-the-profile-network-map) | [D1070](architecture.md#decision-records), [plans/network-map.md](plans/network-map.md) |
+| What a typed number, a press of − or + and a place on a slider make of a number in the map's controls | [215. The numbers of the map's controls](#215-the-numbers-of-the-maps-controls) | [D1293](architecture.md#decision-records) |
 | When the network map reads an account again, and when it builds its graph again | [211. One run at a time](#211-one-run-at-a-time) | [D1274](architecture.md#decision-records) |
 | Which member lists the network map lacks, and through which account each is fetched | [212. Member lists of the network map](#212-member-lists-of-the-network-map) | [D1270, D1271](architecture.md#decision-records) |
 | Whether an edit of a room's settings or permissions may be sent, and what it asks first | [115. Moderation](#115-moderation), MO-11 to MO-15 and MO-22 | [D471](architecture.md#decision-records) |
@@ -54576,7 +54579,9 @@ pub fn step(s: Reruns, told: Told) -> (Reruns, Act);
 
 - The shell does what each answer says, and keeps the state it gets
   back. `Pause` starts one timer, whose end it tells. `Run` starts one
-  run and ends the timer, if there is one.
+  run and ends the timer, if there is one, and so does a view that
+  closes. A timer that was ended tells nothing: the state can't know its
+  end from that of the next one.
 - Every run's end is told once, also where it could not start, failed or
   gave no result. A run whose end is never told is the last one.
 - A change is told after it can be read: a run that starts after it was
@@ -54665,7 +54670,9 @@ pub fn to_fetch(rooms: &[Room]) -> Vec<usize>;
   any other. An account whose rooms were not read yet is no holder, so
   nothing is fetched through it.
 - The rooms are those on the map, each once, with what `of_room` said of
-  it.
+  it: `can` is whether it named an account, so never for a full list.
+  `members` is the largest number of members that one of the accounts
+  knows of.
 - Each list is fetched through the account `of_room` named, and an
   account fetches its own in the order given. Which account's turn is
   first is random (D11).
@@ -55069,6 +55076,53 @@ physics and GPUI `canvas` rendering (`EX-1`, Kani bounds checks in Phase
 and active senders; zero heap growth beyond the capped output vectors.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 215. The numbers of the map's controls
+
+**Purpose.** A limit or a force of the network map is typed, stepped
+with − and +, or dragged on a slider
+([D1293](architecture.md#decision-records)). `kyubi-core::map_controls`
+decides what each of the three makes of it.
+
+**Status.** Verified on 2027-01-01 (ledger entry "The numbers of the
+map's controls, verified"). One agent wrote the specification and the
+proof; the audit is by another.
+
+**What the shell supplies.** The number as it stands, its range, whether
+its slider is curved, the place of the mouse in thousandths of the
+slider, and a typed text read as a whole number.
+
+**Properties.**
+
+- MC-1. A typed number stays as it is within its range, and becomes the
+  end it is beyond. Second statement: the literal clauses of
+  `kept_within`.
+- MC-2. The scale has a mark at every number below 20, every 5 up to
+  100, every 25 up to 500, every 100 up to 2,000 and every 500 from
+  there. Second statement: the values of MC-3.
+- MC-3. One press goes to the next mark above or below, or to the end if
+  that comes first. It moves unless the number is at that end, by no
+  more than one step. From a mark, − takes back what + did. A number
+  outside its range counts as the end it is beyond. Second statements:
+  the literal clauses of `stepped`,
+  `lemma_mc3_a_press_can_be_taken_back` and
+  `lemma_mc3_presses_in_values`.
+- MC-4. The ends of a slider are the least and the greatest number, also
+  where they are no marks; every other place is a mark or the least
+  number. Further along is never less. Half of a curved slider is a
+  quarter of the way, so that small limits have room. A number's own
+  place is the first one that stands for it, or for one beyond it where
+  none does. Second statements: the literal clauses of `number_at` and
+  `place_of`, `lemma_mc4_further_is_no_less`,
+  `lemma_mc4_the_knob_is_at_its_number` and
+  `lemma_mc4_places_in_values`.
+
+No function has a precondition. Where the least number is above the
+greatest one, each answers the least.
+
+**Not proved.** From pixels to thousandths and back (EX-1). A slider
+says fewer numbers than a field takes: with 20,000 people at its end no
+place stands for 17.
 
 ### 184. A message on one line
 
@@ -58909,9 +58963,10 @@ island lands.
 | Sharing a space's history ahead | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of sharing ahead"), by neither Verus role ([D77](architecture.md#decision-records)), from D1104 to D1107, the design and the prose of HA-1 to HA-17 and not from the specification functions: random spaces against a filter of the test's own, with 199, 200, 201 and more rooms that fit; every combination of the facts of a share ahead but the numbers, on each occasion, after each choice and with up to three devices, against the design's list; `device_gets` under every identity, key and setting, with notes that changed since the permit in every way; random runs of every call against a model that keeps the whole history of invitations, whose they are, uploads, rooms given up, joinings with the keys read or not, and answers, with few people and with so many that each limit is met, and with a clock that also goes back; what the notice says and what goes by itself, worked out from that history, and with *Ask me* that nobody is left with neither; one millisecond around the seven days and the year; lists to read back that hold anything; and every combination of the facts of a bundle, with several records of one space, one millisecond around the hour and the day |
 | Ticks | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of ticks"), by neither Verus role ([D77](architecture.md#decision-records)): from D1010 and D1011 without reading the specification functions, random runs of clicks, keys, filters and listings, over lists in which a thing may have two rows, against a model of sets kept with the standard library; and `react_all` over every choice of up to four messages |
 | The poll form | `kyubi-ui` | Not built: `kyubi-core::poll::form` is specified and proved (2026-12-26). An open item of [TODO.md](../TODO.md) ("The property test of the poll form"), by neither Verus role ([D77](architecture.md#decision-records)), from D1050 and the prose of PO-1 to PO-9 without reading the module's specification functions: random runs of all the calls against a plain list of texts, up to and past 20 rows |
-| The profile network map | `kyubi-matrix`, `kyubi-ui` | Built 2026-12-29 (`crates/kyubi-matrix/tests/network_map_properties.rs` for NM-1 to NM-13, `crates/kyubi-matrix/tests/network_map.rs` for zero-HTTP local collection against `MatrixMockServer`, `crates/kyubi-ui/src/workspace/view_tests/network_map.rs` for view actions and D11 multi-account chooser, and `#[cfg(kani)]` harnesses in `crates/kyubi-ui/src/workspace/network_map/sim.rs` for quadtree termination, finite Bezier evaluation and camera clamping). Written by the shell's implementer from D1070, `plans/network-map.md` and the prose of NM-1 to NM-13 (not independent of the session that drove the feature; an independent D77/D84 mutation pass remains open): random multi-account profiles with inactive-account noise, own-account `PersonObs`, SR-6 space-parent/child graphs with 2-cycles, 3-cycles and self-loops, shared rooms, single-account filters, two-stage people caps, monotone integer scores across edge ceilings, multi-account open decisions, canonical hulls, keyboard wrap-around steps, and exhaustive toolbar mode cycles |
-| One run at a time | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of one run at a time"), by neither Verus role ([D77](architecture.md#decision-records)), from D1274 and the prose of RU-1 to RU-6 without reading the specification functions: random runs of changes, wishes, pauses and ends against a model that keeps the time of each change and of each start |
-| Member lists of the network map | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the network map's member lists"), by neither Verus role ([D77](architecture.md#decision-records)), from D1270, D1271 and the prose of ML-1 to ML-7 without reading the specification functions: random accounts and rooms, whose lists are fetched in the order given until nothing is left |
+| The profile network map | `kyubi-matrix`, `kyubi-ui` | Built 2026-12-29 (`crates/kyubi-matrix/tests/network_map_properties.rs` for NM-1 to NM-13, `crates/kyubi-matrix/tests/network_map.rs` for zero-HTTP local collection against `MatrixMockServer`, `crates/kyubi-ui/src/workspace/view_tests/network_map.rs` for view actions and D11 multi-account chooser, and `#[cfg(kani)]` harnesses in `crates/kyubi-ui/src/workspace/network_map/sim.rs` for finite Bezier evaluation and camera clamping). Written by the shell's implementer from D1070, `plans/network-map.md` and the prose of NM-1 to NM-13 (not independent of the session that drove the feature; an independent D77/D84 mutation pass remains open): random multi-account profiles with inactive-account noise, own-account `PersonObs`, SR-6 space-parent/child graphs with 2-cycles, 3-cycles and self-loops, shared rooms, single-account filters, two-stage people caps, monotone integer scores across edge ceilings, multi-account open decisions, canonical hulls, keyboard wrap-around steps, and exhaustive toolbar mode cycles |
+| The numbers of the map's controls | `kyubi-ui` | Partial, built 2027-01-01 (`crates/kyubi-ui/src/workspace/view_tests/network_map_controls.rs`), by the author of the specification: each of typing, dragging, pressing and holding, with the mouse and with the keys, against numbers written out from D1293. Not built: one by neither Verus role ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md) |
+| One run at a time | `kyubi-matrix`, `tests/reruns_properties.rs` | By neither Verus role ([D77](architecture.md#decision-records)), from D1274 and the prose of RU-1 to RU-6 without reading the specification functions: random runs of changes, wishes, pauses and ends against a model that keeps the time of each change and of each start; and two wrong steps that the same check catches |
+| Member lists of the network map | `kyubi-matrix`, `tests/member_lists_properties.rs` | By neither Verus role ([D77](architecture.md#decision-records)), from D1270, D1271 and the prose of ML-1 to ML-7 without reading the specification functions: random accounts and rooms, whose lists are fetched in the order given until nothing is left; any rooms and numbers; and two wrong bodies that the same check catches |
 | Several rooms at once | `kyubi-ui` for the page and the list, `kyubi-matrix` for the requests | Not built: an open item of [TODO.md](../TODO.md) ("The property test of several rooms at once"), by neither Verus role ([D77](architecture.md#decision-records)), from D1020, D1021, the plan and the prose of MR-1 to MR-15 and not from the specification functions: random pages of up to six rooms, spaces among them, and every kind of setting, with few values, some not read, some unknown and some fields missing, against a model with the standard library's maps, for the agreement, the groups, the list, its order and both counts; the design's picture, with "Make 7 changes in 4 rooms", and "7 changes in 3 rooms and 1 space" where one is a space; spaces whose facts hold a value for what only rooms have; the changes of a room run to their end against a room the test keeps itself, whose values and spaces somebody else changes at random between the requests: after every reading what is done, what goes and what stops the room, each room left alone whole, no line lost or told twice, power levels in one request after everything else, and requests that are tried again; both rules for the members of its spaces in rooms in one, in none, and in others by the time of the request, with the old rule still and with the new one already; each pair of a change and a permit that differ in the room, the setting or the value alone, and permits for power levels with one entry too few, too many or out of place, and with another old level, the default level without an entry among them, after each of which the room's changes are all there still; two permissions of one room that open something to everyone only together, with the warning gone once either is left out and back once it is ticked again; and the actor against the mock homeserver: a value changed between the list and the first request sends nothing to that room, one changed between two requests stops the later ones and keeps the first, a power lost meanwhile, a room left meanwhile and a line left out each send nothing, an encryption state that is not known is not "off", the rooms a new join rule names are those that were shown, and the rest is sent |
 | A message on one line (OL-1 to OL-8) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a message on one line"), by neither Verus role and by somebody who has not read `rich_line`'s specification functions ([D77](architecture.md#decision-records)), from D696 and the prose of OL-1 to OL-8: random trees of every kind of element, spoilers in and around everything, through the real parser and `sanitize`, against a reference that walks the tree and not the tokens, hands each child what is around it and knows no stack; every text inside a spoiler element covered; `details` with no, one and several `summary`s, as children and further in; mentions side by side and with elements in them; messages with nothing to draw and with nothing left, told apart; code blocks with line feeds and `br`s in every place; and texts of characters of one to four bytes around 512 bytes, and parts around 128 |
 | Device trust | `kyubi-matrix` | Built 2027-01-01, `tests/device_trust_props.rs`, by the author of D1300, who had read the specification: it failed on the stubs and passes on the proved bodies. From D1300's list and the prose of section 217, not from the specification functions ([D77](architecture.md#decision-records)), and exhaustive, with each list built through a `match` with no wildcard: `device_trust` over all 1,152 inputs (3 own identities, 3 owners', 2^5 flags, 4 trust states) against D1300's six conditions, each written as a test of its own, and the first that holds taken; `vouched_for` over the six answers; `this_device` over its 9 inputs against a table written by hand; and for this device with facts that agree, *verified* in one exactly when in the other |

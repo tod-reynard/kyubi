@@ -16,8 +16,9 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use futures_util::StreamExt as _;
 use kyubi_core::member_lists::Coverage;
 use kyubi_core::network_map::{
     AccountObs, ActivityWindow, Filter, NodeKind, ParentClaim, PersonObs, RoomObs, SpaceEdgeKind,
@@ -27,7 +28,7 @@ use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::message_index::MessageIndex;
 use kyubi_matrix::account::moderation::stopper;
 use kyubi_matrix::account::network_changes::Watch;
-use kyubi_matrix::account::network_map::{NetworkPulse, collect_at};
+use kyubi_matrix::account::network_map::{Known, NetworkMapSnapshot, NetworkPulse, collect_at};
 use kyubi_matrix::account::network_members::{FetchMembers, FetchedLists, fetch};
 use kyubi_matrix::account::notify::ProfileIds;
 use kyubi_matrix::account::rows::Keys;
@@ -38,7 +39,11 @@ use matrix_sdk::ruma::{RoomId, RoomVersionId, UserId, device_id, event_id, room_
 use matrix_sdk::store::StoreConfig;
 use matrix_sdk::test_utils::client::MockClientBuilder;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
-use matrix_sdk::{Client, SqliteEventCacheStore};
+use matrix_sdk::test_utils::wiremock::ResponseTemplate;
+use matrix_sdk::{
+    Client, RoomMemberships, SlidingSyncList, SlidingSyncMode, SqliteEventCacheStore,
+    SqliteStateStore,
+};
 use matrix_sdk_base::cross_process_lock::CrossProcessLockConfig;
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{JoinedRoomBuilder, LeftRoomBuilder};
@@ -290,6 +295,7 @@ async fn collect_makes_zero_http_requests_and_reads_canonical_vs_listed_hierarch
         &indexed.index,
         &ids,
         &keys,
+        &mut Known::default(),
         &lists(),
         cutoff_7d,
         now_ms,
@@ -347,12 +353,12 @@ async fn collect_makes_zero_http_requests_and_reads_canonical_vs_listed_hierarch
         })
         .collect();
     let core_people: Vec<PersonObs> = snap
-        .people
+        .memberships
         .iter()
         .map(|p| PersonObs {
             account: 1,
-            person: p.shared_id,
-            room: p.room_shared_id,
+            person: p.person,
+            room: p.room,
             msgs_in_window: p.msgs_in_window,
         })
         .collect();
@@ -415,7 +421,10 @@ async fn collect_makes_zero_http_requests_and_reads_canonical_vs_listed_hierarch
         sender_shared_id: ids.user(mira()),
         sender_colour_seed: 42,
     };
-    let debug_all = format!("{snap:?} {:?} {:?} {pulse:?}", snap.rooms, snap.people);
+    let debug_all = format!(
+        "{snap:?} {:?} {:?} {:?} {pulse:?}",
+        snap.rooms, snap.people, snap.memberships
+    );
     for forbidden in [
         "hs.test",
         "@fox",
@@ -512,11 +521,13 @@ async fn two_accounts_share_profile_ids_and_respect_window_cutoffs() {
     let k2 = Keys::default();
 
     // Wait briefly for MessageIndex on c1 to index both timeline events.
+    let mut known1 = Known::default();
     let mut snap1_30d = collect_at(
         &c1,
         &idx1.index,
         &ids,
         &k1,
+        &mut known1,
         &lists(),
         now_ms - 30 * day_ms,
         now_ms,
@@ -536,6 +547,7 @@ async fn two_accounts_share_profile_ids_and_respect_window_cutoffs() {
             &idx1.index,
             &ids,
             &k1,
+            &mut known1,
             &lists(),
             now_ms - 30 * day_ms,
             now_ms,
@@ -561,6 +573,7 @@ async fn two_accounts_share_profile_ids_and_respect_window_cutoffs() {
         &idx1.index,
         &ids,
         &k1,
+        &mut known1,
         &lists(),
         now_ms - day_ms,
         now_ms,
@@ -571,6 +584,7 @@ async fn two_accounts_share_profile_ids_and_respect_window_cutoffs() {
         &idx2.index,
         &ids,
         &k2,
+        &mut Known::default(),
         &lists(),
         now_ms - day_ms,
         now_ms,
@@ -628,7 +642,17 @@ async fn a_fetched_list_is_not_forgotten() {
     let key = store_key();
     let lists = FetchedLists::new(Arc::clone(&key));
     let held = async |lists: &FetchedLists| {
-        let read = collect_at(&client, &indexed.index, &ids, &keys, lists, 0, 1).await;
+        let read = collect_at(
+            &client,
+            &indexed.index,
+            &ids,
+            &keys,
+            &mut Known::default(),
+            lists,
+            0,
+            1,
+        )
+        .await;
         read.rooms[0].coverage
     };
     assert_eq!(held(&lists).await, Coverage::Partial);
@@ -687,8 +711,19 @@ async fn what_the_map_reads_is_followed() {
         .sync_room(&client, JoinedRoomBuilder::new(room).add_state_event(own))
         .await;
     let (ids, keys, lists) = (ProfileIds::default(), Keys::default(), lists());
-    let people = async || {
-        let read = collect_at(&client, &indexed.index, &ids, &keys, &lists, 0, 1).await;
+    let mut known = Known::default();
+    let mut people = async || {
+        let read = collect_at(
+            &client,
+            &indexed.index,
+            &ids,
+            &keys,
+            &mut known,
+            &lists,
+            0,
+            1,
+        )
+        .await;
         (read.rooms.len(), read.people.len())
     };
     assert_eq!(people().await, (1, 1), "the account itself");
@@ -722,4 +757,232 @@ async fn what_the_map_reads_is_followed() {
     server.sync_room(&client, again).await;
     assert!(!changed(Duration::from_millis(600)).await, "the map closed");
     indexed.index.stop().await;
+}
+
+/// One member event of a room, as a sync brings it.
+fn member(user: &str, name: &str, membership: &str, number: usize) -> serde_json::Value {
+    json!({
+        "type": "m.room.member",
+        "state_key": user,
+        "event_id": format!("$member-{number}"),
+        "sender": user,
+        "origin_server_ts": 1_750_000_000_000_u64,
+        "content": { "membership": membership, "displayname": name },
+    })
+}
+
+/// Takes in one answer of sliding sync that holds `rooms`.
+async fn slide(server: &MatrixMockServer, client: &Client, rooms: serde_json::Value) {
+    let answer = json!({ "pos": "next", "lists": { "all": { "count": 2 } }, "rooms": rooms, "extensions": {} });
+    let _answers = server
+        .mock_sliding_sync()
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+        .mount_as_scoped()
+        .await;
+    let sync = client
+        .sliding_sync("map")
+        .expect("a name for the sync")
+        .add_list(
+            SlidingSyncList::builder("all")
+                .sync_mode(SlidingSyncMode::new_selective().range(0..=10)),
+        )
+        .build()
+        .await
+        .expect("a sync");
+    let mut answers = std::pin::pin!(sync.sync());
+    answers
+        .next()
+        .await
+        .expect("an answer")
+        .expect("one that can be read");
+}
+
+/// What a map that is open knows of a room stays what a reading from nothing
+/// finds, through people who join, leave and change their name (D1282).
+/// Sliding sync says nothing of that to the SDK's own list of changes, so this
+/// goes through it.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_known_of_members_follows_every_sync() {
+    let server = MatrixMockServer::new().await;
+    let indexed = Indexed::new().await;
+    let client = indexed.client(server.client_builder()).await;
+    let create = json!({
+        "type": "m.room.create",
+        "state_key": "",
+        "event_id": "$create",
+        "sender": "@fox:hs.test",
+        "origin_server_ts": 1_750_000_000_000_u64,
+        "content": { "room_version": "11" },
+    });
+    slide(
+        &server,
+        &client,
+        json!({
+            "!one:hs.test": { "initial": true, "required_state": [
+                create,
+                member("@ada:hs.test", "Ada", "join", 1),
+                member("@bea:hs.test", "Bea", "join", 2),
+            ]},
+            "!two:hs.test": { "initial": true, "required_state": [
+                create,
+                member("@bea:hs.test", "Bea", "join", 3),
+            ]},
+        }),
+    )
+    .await;
+
+    let (ids, keys) = (ProfileIds::default(), Keys::default());
+    let mut known = Known::default();
+    // Who gets which number is the store's order, so the names are put in one.
+    let named = |snap: &NetworkMapSnapshot, room: &str| -> Vec<String> {
+        let room = ids.room(&RoomId::parse(room).expect("a room ID"));
+        let mut names: Vec<String> = snap
+            .memberships
+            .iter()
+            .filter(|m| m.room == room)
+            .filter_map(|m| snap.people.iter().find(|p| p.shared_id == m.person))
+            .map(|p| p.name.to_string())
+            .collect();
+        names.sort();
+        names
+    };
+    let before = collect_at(
+        &client,
+        &indexed.index,
+        &ids,
+        &keys,
+        &mut known,
+        &lists(),
+        0,
+        1,
+    )
+    .await;
+    assert_eq!(named(&before, "!one:hs.test"), ["Ada", "Bea"]);
+    assert_eq!(named(&before, "!two:hs.test"), ["Bea"]);
+    assert_eq!(before.people.len(), 2, "each person is there once");
+
+    slide(
+        &server,
+        &client,
+        json!({
+            "!one:hs.test": { "required_state": [
+                member("@ada:hs.test", "Ada L", "join", 4),
+                member("@bea:hs.test", "Bea", "leave", 5),
+                member("@cat:hs.test", "Cat", "join", 6),
+            ]},
+        }),
+    )
+    .await;
+    let after = collect_at(
+        &client,
+        &indexed.index,
+        &ids,
+        &keys,
+        &mut known,
+        &lists(),
+        0,
+        1,
+    )
+    .await;
+    assert_eq!(named(&after, "!one:hs.test"), ["Ada L", "Cat"]);
+    assert_eq!(named(&after, "!two:hs.test"), ["Bea"]);
+    let mut nothing = Known::default();
+    let anew = collect_at(
+        &client,
+        &indexed.index,
+        &ids,
+        &keys,
+        &mut nothing,
+        &lists(),
+        0,
+        1,
+    )
+    .await;
+    assert_eq!(after, anew);
+    assert!(!format!("{known:?}").contains("Ada"));
+}
+
+/// How long a large account takes to read, the first time and with one person
+/// changed. Run in a release build, with `--ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a measurement, not a check"]
+async fn a_large_account() {
+    const ROOMS: usize = 350;
+    const PEOPLE: usize = 60_000;
+    let server = MatrixMockServer::new().await;
+    let indexed = Indexed::new().await;
+    let store = SqliteStateStore::open(indexed.dir.join("state"), None)
+        .await
+        .expect("a state store");
+    let client = server
+        .client_builder()
+        .on_builder(|b| {
+            let locks = CrossProcessLockConfig::multi_process("main");
+            b.store_config(StoreConfig::new(locks).state_store(store))
+        })
+        .build()
+        .await;
+    let room = |number: usize| RoomId::parse(format!("!room-{number}:hs.test")).expect("a room ID");
+    let mut given = 0;
+    for number in 0..ROOMS {
+        // Few rooms are large and most are small, as on a real account.
+        let size = (21_000 / (number + 1)).max(2);
+        let members = (0..size).map(|at| {
+            let user = (at * 7919 + number * 31) % PEOPLE;
+            raw_state(&member(
+                &format!("@user-{user}:hs.test"),
+                &format!("Person {user}"),
+                "join",
+                given + at,
+            ))
+        });
+        let joined = JoinedRoomBuilder::new(room(number)).add_state_bulk(members);
+        server.sync_room(&client, joined).await;
+        given += size;
+    }
+    println!("== {ROOMS} rooms, {given} memberships");
+
+    let at = Instant::now();
+    for room in client.joined_rooms() {
+        room.members_no_sync(RoomMemberships::JOIN)
+            .await
+            .expect("the members are in the store");
+    }
+    println!("   every member, as it was   {:?}", at.elapsed());
+
+    let (ids, keys) = (ProfileIds::default(), Keys::default());
+    let mut known = Known::default();
+    for what in ["the first reading      ", "with nothing changed   "] {
+        let at = Instant::now();
+        let snap = collect_at(
+            &client,
+            &indexed.index,
+            &ids,
+            &keys,
+            &mut known,
+            &lists(),
+            0,
+            1,
+        )
+        .await;
+        println!("   {what}   {:?}", at.elapsed());
+        assert_eq!(snap.rooms.len(), ROOMS);
+    }
+    let one = raw_state(&member("@user-1:hs.test", "Another name", "join", given));
+    let joined = JoinedRoomBuilder::new(room(0)).add_state_bulk([one]);
+    server.sync_room(&client, joined).await;
+    let at = Instant::now();
+    let snap = collect_at(
+        &client,
+        &indexed.index,
+        &ids,
+        &keys,
+        &mut known,
+        &lists(),
+        0,
+        1,
+    )
+    .await;
+    println!("   with one person changed   {:?}", at.elapsed());
+    assert!(snap.people.iter().any(|p| &*p.name == "Another name"));
 }

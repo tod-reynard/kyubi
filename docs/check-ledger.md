@@ -11749,6 +11749,64 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: they name the task, and the homeserver answers 403.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-01, a test goes by the order in which people were numbered, wrong check
+
+- **Check**: the map's tests of `kyubi-matrix` in a cloud container.
+- **Change under test**: members that are kept while the map is open
+  (D1282).
+- **What failed**: `what_is_known_of_members_follows_every_sync`, which
+  is new, passed once and failed the next time. It listed names in the
+  order of the people's numbers.
+- **Cause**: the store names a room's members in no set order, and the
+  numbers are given as they come.
+- **Bug**: none.
+- **Follow-up**: the test sorts the names, and passed 30 times in a row.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-01, `a_faded_element_asks_the_theme` on the map's drawing, slip
+
+- **Check**: the unit test of that name in `kyubi-ui`, in a cloud
+  container, as part of the crate's whole suite.
+- **Change under test**: the network map's drawing in passes (D1280,
+  D1281).
+- **What failed**: "`workspace/network_map/draw.rs` fades an element in
+  every theme".
+- **Cause**: the test reads the source for `t.fade(`, and the drawing,
+  now a struct's methods, says `self.t.fade(`. What it draws was right.
+- **Bug**: none.
+- **Follow-up**: the drawing names the theme `t` where it fades. The
+  map's own tests, which ran after each step, don't read the source.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, clippy on the map's layers, slip
+
+- **Check**: `cargo clippy --workspace --all-targets --all-features` in
+  a cloud container.
+- **Change under test**: a layer of its own for the rims (B1646).
+- **What failed**: `semicolon_if_nothing_returned`, once.
+- **Cause**: a closure that now has braces kept a last call without a
+  semicolon.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-01, "Show in network map" in the menus and the palette, slip
+
+- **Check**: the view tests of `kyubi-ui`, run whole before the landing
+  (`context_menu_tests`, and eight parts of
+  `palette_tests::every_entry_does_something`).
+- **Change under test**: the ways from a room, a space and a person to
+  their node of the network map (D1293).
+- **What failed**: three tests list what a menu holds. The palette
+  offered the two new entries where they could only refuse: in a dock,
+  on a message without a sender, and before the account is connected.
+- **Cause**: the tests run while working were chosen by the names
+  "network_map", "keymap" and "palette" without the slow ones.
+- **Bug**: none, it never landed.
+- **Follow-up**: the entries are offered where they find something
+  (`map_offers`), by the rule the actions themselves go by.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, `the_settings_editor_follows_the_zoom` holds that a zoom key writes to the profile, wrong check
 
 - **Check**: a view test of `kyubi-ui`, on a cloud thread's machine.
@@ -11878,6 +11936,30 @@ Backfilled on 2026-12-19 (issue 2).
   opened the entry while the line was still drawn, and the change of the
   setting moved the selection.
 - **Bug**: B1510.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `readers::the_readers_stand_on_the_last_line`, slip
+
+- **Check**: the new view test, on its first run in a cloud container.
+- **Change under test**: the readers on a message's last line (D1400).
+- **What failed**: "the reactions": nothing was drawn under the name the
+  test looked for.
+- **Cause**: the test took a reaction's accessibility ID for its debug
+  selector, and a reaction had no selector.
+- **Bug**: none in Kyubi.
+- **Follow-up**: this entry's commit gives a reaction one.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on the readers' branch after a merge, slip
+
+- **Check**: clippy of the workspace, in a cloud container.
+- **Change under test**: D1400 with the newest `origin/master` merged
+  in, which went without a conflict in the code.
+- **What failed**: a new view test named the field `others` of a
+  reaction, which master had renamed to `people`.
+- **Cause**: two features, one field; text that merges need not compile.
+- **Bug**: none in Kyubi.
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 

@@ -2724,7 +2724,7 @@ identifier itself.
 Reason: the owner's choice. One language lets the placeholder colours go
 and the views be drawn once.
 
-### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 on 2026-12-22, for good by D1175)
+### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21; one feature at a time amended by D220 on 2026-12-22, for good by D1175; when the checks after a landing run amended by D1177)
 
 The owner chose it on 2026-12-17. It supersedes D76, and D83 where that
 said when and where the stages of `just quick` run; D83's choice of
@@ -5608,7 +5608,7 @@ Reason: the owner's request. Previews by the server's thumbnail cost the
 least to fetch, and where encryption rules them out the file's size
 decides, since a download cannot be stopped at a limit today.
 
-### D185. Read receipts are drawn as the readers' avatars under a message's time (accepted; the choices listed as proposed are proposed)
+### D185. Read receipts are drawn as the readers' avatars under a message's time (accepted; at which line they stand superseded by D1400; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-21 for read receipts as Sable and other
 Matrix clients show them: the avatar of each person who has read up to a
@@ -15695,7 +15695,7 @@ of a message's time.
 Reason: a clock time is enough while a room is read as it goes, and not
 when somebody looks for when something was said.
 
-### D703. Each of a row's notes has the place of what it is about (accepted; the choices listed as proposed are proposed)
+### D703. Each of a row's notes has the place of what it is about (accepted; at which line the sending stands superseded by D1400; the choices listed as proposed are proposed)
 
 The owner saw on 2026-12-23 that the shields of messages under one name
 did not line up with the shield of the first, asked for the shield at
@@ -20481,6 +20481,39 @@ Rejected: leaving out branches by name, since threads name them after
 their task and the developer's own may begin with `claude/` too; and
 `[skip ci]` in each message, which every thread would have to remember.
 
+### D1177. The slow checks of master run every few hours, and name the landings they cover (accepted; the times proposed)
+
+2027-01-02. This changes when the checks of D93 that follow a landing
+run, and nothing of what a landing waits for. Each landing of code
+started 27 jobs on master, more than 285 minutes of runner time, a
+minute before the next landing asked for its own runners. GitHub gives
+20 in all, so five jobs of one landing waited 20 minutes or more, and
+that landing took 42 minutes where the one before it took 23.
+
+- **The app is built after each landing**, as before, since every landed
+  build is installed (D93).
+- **`ci-windows.yml`, `ci-e2e.yml`, `codeql.yml` and
+  `release-check.yml`** run every four hours on the newest master, an
+  hour apart from each other (**proposed**). A first job compares master
+  with the workflow's last good run and ends the run there if nothing
+  changed that the workflow checks. If it cannot tell, the checks run.
+- **A failure names its landings.** `just attention`, and so the end of
+  each `just land`, lists the landings since the workflow's last good
+  run; one of them broke it, unless the test is flaky. So does the first
+  job of the run itself. Runs started by hand don't count as good, since
+  they may have been partial.
+- **A version's tag starts a full run**: these workflows but CodeQL,
+  whose alerts belong to master, and with them the nightly
+  `ci-macos.yml` and `ci-ui-stress.yml`. Nothing is released before all
+  of them passed on the tag.
+- **The cost:** a break that only these checks find is known up to about
+  five hours after its landing and not within one, and is shared by all
+  landings since. Each of them can be tried by itself with `on-ci.yml`.
+
+Rejected: a limit on how many of these jobs run at once, since each
+landing would still start all of them; and running them only at night,
+since one failure would then have a whole day's landings behind it.
+
 ### D1230. The user's own accounts are shown by name, like anybody else (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-01 that an own account is displayed like any
@@ -22172,6 +22205,54 @@ map while changes kept coming, and worked on several readings at once.
 - The rule is `kyubi-core::reruns` (component 211), for other views to
   use as well.
 
+### D1293. The map's numbers are typed, dragged or stepped, and the map is moved without touching a node (accepted; the choices listed as proposed are proposed)
+
+The owner on 2027-01-01, after using the map's controls: numbers can't
+be typed, there is no slider, − and + don't go on while held, a button
+that comes and goes moves the others, the play button pushes its switch
+out of line, limits can't be put back, and dragging the map may grab a
+node. They also asked for a way from a room, a space or a person to its
+node.
+
+- **One row for every number**: its name, a slider, −, the number, +.
+  The number is a button that becomes a field. The row has the same
+  width whatever its value, and nothing in it comes or goes. What a
+  press of − or + does, what a place on a slider means and what a typed
+  number becomes is the core's (`kyubi-core::map_controls`, component
+  215).
+- **Limits are numbers like the forces.** The "Max" buttons are gone:
+  the end of the slider is the most. Each group has a button that puts
+  its numbers back: the limits to the settings, the forces to Kyubi's
+  own.
+- **The map follows while a slider is dragged.** For a limit it is made
+  again at most every 150 ms then, since that goes through every room
+  and person. Taking hold of the knob changes nothing.
+- **Panning**: the middle mouse button, or `shift` with the left one,
+  drags the map also where a node is. `shift` with an arrow does it from
+  the keyboard.
+- **"Show in network map"** is in the menus of rooms, spaces, members
+  and messages and in the info of rooms and people. It opens the map,
+  selects the node and keeps it in the middle until the map has settled
+  or the user moves it. What hides the node is changed first as the user
+  would do it: the account filter is taken off, and people are shown.
+  The limits are not changed. Where the node is still missing the status
+  bar says why.
+
+Proposed: the ranges (people per room 0 to 5,000, in all 0 to 20,000,
+forces 20% to 300%, pull to the middle 0% to 600%, length of links 40%
+to 240%, space between nodes 0 to 20 px), the scale and the curve of the
+limits' sliders
+([component 215](verification.md#215-the-numbers-of-the-maps-controls)),
+a press that waits 400 ms and then goes on every 60 ms, and the keys
+`space g r` and `space g p`.
+
+Considered and not taken: a switch that turns dragging of nodes off. It
+is one more state to forget; a modifier says what it does while it is
+held.
+
+Reason: the map is set by eye. That takes a control that goes through
+all values quickly, and one that takes an exact number.
+
 ### D1090. Kyubi reads encrypted room state itself, in every room that says it has it (accepted; the choices listed as proposed are proposed)
 
 2026-12-26. The owner asked for encrypted state (MSC4362, an open draft)
@@ -22811,6 +22892,84 @@ which does not fit a window that the user divides themselves.
 - **A new page** calls `.on_page(self.page_width)` on each part that
   runs across the panel, and has no width of its own.
 
+### D1280. The network map's layout is computed in the background, and a closed map holds nothing (accepted)
+
+Amends [D1070](#decision-records) on 2027-01-01. The owner found that
+the map is heavy on the processor, uses gigabytes on a large profile,
+and keeps them when it is closed.
+
+- **The steps leave the interface's thread.** `Simulation` keeps where
+  each node is drawn and what is pinned. A round takes the layout's
+  memory along to a background thread, computes some steps and brings it
+  back. What the user pinned or dragged meanwhile wins, and a round for
+  nodes that were replaced is dropped.
+- **A spring moves its lighter end**, by how many lines each end has, as
+  in d3-force. Before, rooms with many people shook at the highest speed
+  until the map had cooled, and every small change warmed it again.
+- **A change warms the map by how much is new**, and a graph with the
+  same nodes and lines not at all. A step in which nothing moves visibly
+  ends the movement.
+- **Hot steps aren't drawn**: up to 40 at once. Nobody can follow the
+  nodes then, and the map is readable sooner.
+- **Closing the map, or changing to another profile, gives back** the
+  graph, the names, what the accounts answered, the layout and the
+  canvas. Kept are the user's choices, the view, and each node's place
+  and pin by its handle, some 30 bytes each, so that the map opens as it
+  was left. Pins still end with the session.
+
+Measured in
+[plans/network-map.md §4.3](plans/network-map.md#43-speed-and-memory).
+
+### D1281. Lines and people of the network map are sprites, and a setting limits the lines drawn at once (accepted)
+
+2027-01-01, with [D1280](#decision-records). GPUI 0.3 draws a filled
+path by sorting its curves into tiles on the processor in every frame,
+and each tile keeps a copy of every curve that crosses it. Thousands of
+long lines are the worst case for it.
+
+- **A line is one picture**, 64 by 16 pixels, that the graphics card
+  stretches and turns into place. Its cross-section fades over one pixel
+  to both sides, so edges are smooth at any angle. People are a disc
+  drawn the same way.
+- **`network_map.max_lines`**, 20,000 by default, limits the lines
+  between people and rooms drawn at once. GPUI's buffers grow with the
+  largest frame and never shrink, so a limit on what one frame holds is
+  the only limit on what the app keeps afterwards. Each person's busiest
+  line comes first, then other lines with messages, then the silent
+  ones. Lines of the selected node are always drawn. The HUD says how
+  many of how many are shown.
+
+Considered and not taken: drawing the lines into an image on the
+processor (the plan's contingency), which would be redone for every
+frame of a moving map.
+
+### D1282. While the network map is open, an account keeps its rooms' members and reads again only who changed (accepted)
+
+2027-01-01. The map read every member of every room again whenever a
+room changed: for an account with 350 rooms some 138,000 rows of the
+store, each unsealed and parsed.
+
+- **Read once, then only changes.** `account/network_map/known.rs` keeps
+  the joined members of each room, as the profile's numbers, and each
+  person's name once. The SDK says who changed
+  (`room_member_updates_sender`), which it does under sliding sync since
+  `matrix-sdk-base` 0.21, or that all were fetched. Where it can't tell,
+  the room is read again.
+- **Gone when the map closes**: `Command::LeaveNetworkMap`. Names of
+  people are in memory for as long as somebody looks at them.
+- **A profile is enough for a name.** The reading takes the members'
+  profiles from the store, not the SDK's `RoomMember`, for which the
+  member's event, the power levels and the other bearers of a name are
+  read too.
+- **Each person once** in what an account tells, and the memberships as
+  three numbers each. Before, every membership held a copy of the name.
+- **The graph is made in the background** (`network_map/building.rs`),
+  from what the accounts told and by reference. What an account tells
+  that is already known has nothing built.
+
+Considered and not taken: keeping the members in a file, since they are
+in the sealed store already and the first reading is short enough.
+
 ### D1300. The mark of a device says who vouches for it, and only a device that somebody vouches for has a green one (accepted; the choices listed as proposed are proposed)
 
 The owner found on 2027-01-01 that the person panel draws a green lock
@@ -23068,3 +23227,29 @@ the second start would have to hand over (`TODO.md`).
 
 Reason: these are the places where people look for such an entry, and
 each system keeps them without Kyubi running.
+
+### D1400. A message's readers stand at its end, on its last line (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-01 for the readers' avatars at the end of a
+message of several lines, at the right edge as before, and said on
+2027-01-02 that they never cover the text, which wraps before them. This
+supersedes at which line D185 and D703 put them; who stands there, how
+many, their tooltip and their card stand.
+
+- **Level with the last line of what the message shows**: of its text,
+  or of what follows it, such as a picture, its reactions or the line of
+  its thread (**proposed**). A message of one line has them where they
+  were. An open run of changes of the room has them on its last line
+  too.
+- **How far the sending is** stands there as well, since the readers
+  take its place (D703).
+- **The column is kept free on every line of every message**, read or
+  not. So the text never runs under an avatar, and a receipt that comes
+  or goes wraps no line anew and moves no message.
+
+Considered and not taken: room for them on the last line alone. A
+message whose last line is full would need a line more, either always or
+from the moment somebody reads it, which moves every message below.
+
+Reason: the owner's request. Who has read a message has read it to its
+end.

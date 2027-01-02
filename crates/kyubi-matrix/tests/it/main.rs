@@ -109,6 +109,8 @@ mod matrix_uri;
 mod media;
 #[path = "../media_on_disk.rs"]
 mod media_on_disk;
+#[path = "../member_lists_properties.rs"]
+mod member_lists_properties;
 #[path = "../members.rs"]
 mod members;
 #[path = "../membership.rs"]
@@ -205,6 +207,8 @@ mod removal_effects;
 mod reporting;
 #[path = "../require_tor.rs"]
 mod require_tor;
+#[path = "../reruns_properties.rs"]
+mod reruns_properties;
 #[path = "../resend_state.rs"]
 mod resend_state;
 #[path = "../restore.rs"]

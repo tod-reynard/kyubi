@@ -18,20 +18,21 @@ use kyubi_core::network_map::{NodeKind, NodeRef};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::network_map::{
-    NetworkMapSnapshot, NetworkPersonInfo, NetworkPulse, NetworkRoomInfo,
+    NetworkMapSnapshot, NetworkMembership, NetworkPersonInfo, NetworkPulse, NetworkRoomInfo,
 };
 use kyubi_matrix::account::network_members::FetchMembers;
-use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey};
+use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, UserKey};
 use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
 
 use super::super::network_map::NetworkMapSnap;
 use super::super::network_map::actions::{
-    AdjustForce, CancelChooseAccount, ClearSelection, CycleLabels, ForceParamArg, LabelsArg,
-    NextSizeMode, NodeKindArg, Open, OpenSelected, OpenSelectedAs, ResetForces, ResetLayout,
-    SelectNode, SetAccountFilter, SetLabels, SetPeopleCaps, SetSizeMode, SetWindow, SizeModeArg,
-    StepNext, StepPrev, StepSpaceNext, Toggle, ToggleControls, ToggleHierarchy, ToggleHulls,
-    ToggleInspector, ToggleLegend, TogglePeople, TogglePin, ToggleSignals, WindowArg,
+    CancelChooseAccount, ClearSelection, CycleLabels, LabelsArg, NextSizeMode, NodeKindArg,
+    NumberArg, Open, OpenSelected, OpenSelectedAs, ResetForces, ResetLayout, ResetLimits,
+    SelectNode, SetAccountFilter, SetLabels, SetNumber, SetSizeMode, SetWindow, SizeModeArg,
+    StepNext, StepNumber, StepPrev, StepSpaceNext, Toggle, ToggleControls, ToggleHierarchy,
+    ToggleHulls, ToggleInspector, ToggleLegend, TogglePeople, TogglePin, ToggleSignals, WindowArg,
+    ZoomIn,
 };
 use super::super::stage_tests::Config;
 use super::super::{PanelKind, Workspace};
@@ -40,6 +41,9 @@ use crate::settings::SettingsGlobal;
 use crate::snapshot::ModelSnap;
 use crate::views::ViewKind;
 
+/// Time and memory on a large made-up profile.
+mod scale;
+
 #[derive(Default)]
 pub(super) struct Recorded {
     collects: usize,
@@ -47,6 +51,8 @@ pub(super) struct Recorded {
     watch_calls: Vec<bool>,
     pub(super) fetches: Vec<FetchMembers>,
     pub(super) snapshot: Option<NetworkMapSnapshot>,
+    /// How often the account was told to forget what it read for the map.
+    left: usize,
     /// Whether the readings that are asked for wait in `held`.
     slow: bool,
     held: Vec<oneshot::Sender<NetworkMapSnapshot>>,
@@ -79,6 +85,7 @@ impl AccountHandle for FakeAccount {
                     let _sent = done.send(snap);
                 }
             }
+            Command::LeaveNetworkMap => rec.left += 1,
             Command::WatchNetworkPulses { enabled } => {
                 rec.watch_calls.push(enabled);
             }
@@ -91,6 +98,15 @@ impl AccountHandle for FakeAccount {
 
     fn busy(&self) -> usize {
         0
+    }
+
+    fn shared_room(&self, room: RoomKey) -> Option<u64> {
+        // As the snapshots here number them.
+        Some(room.0)
+    }
+
+    fn shared_user(&self, user: UserKey) -> Option<u64> {
+        Some(user.0)
     }
 }
 
@@ -167,16 +183,24 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
         people: vec![
             NetworkPersonInfo {
                 shared_id: 501,
-                name: "Alice".to_owned(),
+                name: "Alice".into(),
                 colour_seed: 5501,
-                room_shared_id: 101,
-                msgs_in_window: 42,
             },
             NetworkPersonInfo {
                 shared_id: 502,
-                name: "Bob".to_owned(),
+                name: "Bob".into(),
                 colour_seed: 5502,
-                room_shared_id: 102,
+            },
+        ],
+        memberships: vec![
+            NetworkMembership {
+                person: 501,
+                room: 101,
+                msgs_in_window: 42,
+            },
+            NetworkMembership {
+                person: 502,
+                room: 102,
                 msgs_in_window: 3,
             },
         ],
@@ -205,9 +229,12 @@ fn snap_for_acct_2() -> NetworkMapSnapshot {
         }],
         people: vec![NetworkPersonInfo {
             shared_id: 501,
-            name: "Alice".to_owned(),
+            name: "Alice".into(),
             colour_seed: 5501,
-            room_shared_id: 101,
+        }],
+        memberships: vec![NetworkMembership {
+            person: 501,
+            room: 101,
             msgs_in_window: 10,
         }],
         activity_partial: true,
@@ -661,6 +688,81 @@ fn profile_step_back_and_account_removal_keep_map_clean(cx: &mut TestAppContext)
     assert_eq!(after.accounts, 1);
 }
 
+/// D1280: a closed map, or one whose profile stepped back, holds nothing of
+/// what it showed, and opens as it was left.
+#[gpui::test]
+fn a_closed_map_holds_nothing_and_opens_as_it_was_left(cx: &mut TestAppContext) {
+    let (ws, logs, cx) = setup_two_accounts(cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+    cx.dispatch_action(StepSpaceNext);
+    cx.dispatch_action(TogglePin);
+    cx.dispatch_action(ZoomIn);
+    cx.run_until_parked();
+    let before = map_snap(&ws, cx);
+    assert!(before.people > 0);
+    assert!(before.selected.as_ref().is_some_and(|node| node.pinned));
+    assert!(cx.update(|_, cx| ws.read(cx).network_map.holds_data()));
+
+    cx.dispatch_action(Toggle);
+    cx.run_until_parked();
+    assert!(!cx.update(|_, cx| ws.read(cx).network_map.holds_data()));
+    let left = || -> Vec<usize> {
+        let locked = logs.iter().map(|log| log.lock());
+        locked
+            .map(|log| log.unwrap_or_else(PoisonError::into_inner).left)
+            .collect()
+    };
+    assert_eq!(left(), [1, 1], "each account forgets what it read");
+
+    // The accounts answer again, and the map is as it was.
+    for (log, snapshot) in logs.iter().zip([snap_for_acct_1(), snap_for_acct_2()]) {
+        let mut log = log.lock().unwrap_or_else(PoisonError::into_inner);
+        log.snapshot = Some(snapshot);
+    }
+    cx.dispatch_action(Toggle);
+    cx.run_until_parked();
+    assert_eq!(map_snap(&ws, cx), before);
+
+    ws.update_in(cx, Workspace::step_back);
+    assert!(!cx.update(|_, cx| ws.read(cx).network_map.holds_data()));
+    assert_eq!(left(), [2, 2]);
+}
+
+/// D1282: an account that tells what is known has nothing built again, and
+/// each person is one node however many rooms they are in.
+#[gpui::test]
+fn a_reading_without_news_builds_nothing(cx: &mut TestAppContext) {
+    let (ws, logs, cx) = setup_two_accounts(cx);
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+    // Where the graph lies in memory, which another one doesn't share.
+    let built = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| ws.read(cx).network_map.graph.nodes.as_ptr().addr())
+    };
+    let before = built(cx);
+    ws.update(cx, Workspace::collect_network_map_now);
+    cx.run_until_parked();
+    assert_eq!(built(cx), before);
+
+    let mut told = snap_for_acct_1();
+    told.memberships.push(NetworkMembership {
+        person: 502,
+        room: 101,
+        msgs_in_window: 1,
+    });
+    logs[0]
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .snapshot = Some(told);
+    let people = map_snap(&ws, cx).people;
+    ws.update(cx, Workspace::collect_network_map_now);
+    cx.run_until_parked();
+    assert_ne!(built(cx), before);
+    assert_eq!(map_snap(&ws, cx).people, people);
+}
+
 /// Display & Forces controls adjust physics/caps live, and `ResetLayout`
 /// clears manual pins.
 #[gpui::test]
@@ -671,21 +773,17 @@ fn controls_forces_and_caps(cx: &mut TestAppContext) {
 
     // Open Display & Forces popover, tweak forces & caps, and reset.
     cx.dispatch_action(ToggleControls);
-    cx.dispatch_action(AdjustForce {
-        param: ForceParamArg::Repel,
-        delta: 2,
+    cx.dispatch_action(StepNumber {
+        number: Some(NumberArg::RepelForce),
+        by: 2,
     });
-    cx.dispatch_action(SetPeopleCaps {
-        per_room: Some(1),
-        total: Some(1),
-    });
+    for number in [NumberArg::PeoplePerRoom, NumberArg::PeopleTotal] {
+        cx.dispatch_action(SetNumber { number, to: 1 });
+    }
     cx.run_until_parked();
     assert_eq!(map_snap(&ws, cx).people, 1);
 
-    cx.dispatch_action(SetPeopleCaps {
-        per_room: Some(500),
-        total: Some(5000),
-    });
+    cx.dispatch_action(ResetLimits);
     cx.dispatch_action(ResetForces);
     cx.run_until_parked();
     assert_eq!(map_snap(&ws, cx).people, 2);
@@ -760,10 +858,9 @@ fn a_written_setting_leaves_the_map_as_it_is(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
     let (ws, logs, cx) = setup_two_accounts(cx);
     cx.dispatch_action(Open);
-    cx.dispatch_action(SetPeopleCaps {
-        per_room: Some(1),
-        total: Some(1),
-    });
+    for number in [NumberArg::PeoplePerRoom, NumberArg::PeopleTotal] {
+        cx.dispatch_action(SetNumber { number, to: 1 });
+    }
     cx.dispatch_action(SetLabels {
         labels: LabelsArg::All,
     });
@@ -892,6 +989,7 @@ fn what_changes_is_followed_while_the_map_is_looked_at(cx: &mut TestAppContext) 
     let mut fewer = snap_for_acct_1();
     fewer.rooms.truncate(1);
     fewer.people.clear();
+    fewer.memberships.clear();
     logs[0]
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

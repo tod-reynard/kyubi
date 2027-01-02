@@ -1903,6 +1903,12 @@ pub struct NetworkMap {
     /// Most locally observed people shown across the whole map (0 to 20000).
     #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "people", "cap", "limit"])]
     pub max_people_total: Within<0, 20000, 1500>,
+    /// # Lines at once
+    /// Most lines between people and rooms drawn at the same time (0 to
+    /// 200000). Of more, each person's busiest line comes first, then others
+    /// with messages. More lines need more memory and a faster graphics card.
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "lines", "edges", "speed", "memory", "limit"])]
+    pub max_lines: Within<0, 200_000, 20_000>,
 }
 
 impl Default for NetworkMap {
@@ -1917,6 +1923,7 @@ impl Default for NetworkMap {
             live_signals: true,
             max_people_per_room: Within::default(),
             max_people_total: Within::default(),
+            max_lines: Within::default(),
         }
     }
 }

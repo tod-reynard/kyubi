@@ -1111,6 +1111,9 @@ pub enum Command {
         /// Answered with this account's opaque local snapshot.
         done: oneshot::Sender<NetworkMapSnapshot>,
     },
+    /// The network map closed: forget the members that were read for it
+    /// (D1282).
+    LeaveNetworkMap,
     /// Enable or disable forwarding live synced message signals as
     /// [`AccountEvent::NetworkPulse`] while a network map panel is open
     /// (D1070).
@@ -1824,6 +1827,13 @@ pub trait AccountHandle: Send + Sync {
         None
     }
 
+    /// The number person `user` of this account has for every account of its
+    /// profile, so that the network map shows them once (D1070). None before
+    /// its actor runs and for somebody it does not know.
+    fn shared_user(&self, _user: UserKey) -> Option<u64> {
+        None
+    }
+
     /// The number the root of thread `thread` of this account has as an event
     /// for every account of its profile (D508). None before its actor runs
     /// and for a thread it does not know.
@@ -1949,6 +1959,11 @@ impl AccountHandle for ActorHandle {
     fn shared_room(&self, room: RoomKey) -> Option<u64> {
         let ids = self.numbers.0.get()?;
         self.table.keys.room_id(room).map(|room| ids.room(&room))
+    }
+
+    fn shared_user(&self, user: UserKey) -> Option<u64> {
+        let ids = self.numbers.0.get()?;
+        self.table.keys.user_id(user).map(|user| ids.user(&user))
     }
 
     fn shared_root(&self, thread: ThreadKey) -> Option<u64> {
@@ -3093,6 +3108,7 @@ pub async fn start_prepared(
             index,
             notify_ids,
             network_pulses,
+            network_known: Arc::default(),
             pulse_rx,
             network_changes: None,
             focused,
@@ -3273,6 +3289,8 @@ struct Actor {
     notify_ids: ProfileIds,
     /// Whether synced messages emit [`AccountEvent::NetworkPulse`].
     network_pulses: Arc<AtomicBool>,
+    /// The rooms' members, while the network map is open.
+    network_known: Arc<tokio::sync::Mutex<network_map::Known>>,
     /// Bounded lossy queue carrying live synced message pulses (capacity 64).
     pulse_rx: mpsc::Receiver<NetworkPulse>,
     /// Says when the network map has to read again, while one is open; gone
@@ -4580,18 +4598,36 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 );
                 let _answered = done.send(ok);
             }
-            Command::CollectNetworkMap { cutoff_ms, done } => {
+            Command::CollectNetworkMap {
+                cutoff_ms,
+                mut done,
+            } => {
                 let client = actor.client.clone();
                 let index = actor.index.clone();
                 let ids = actor.notify_ids.clone();
                 let keys = actor.keys.clone();
                 let lists = actor.member_lists.clone();
+                let known = Arc::clone(&actor.network_known);
                 actor.tasks.retain(|task| !task.is_finished());
                 actor.tasks.push(tokio::spawn(async move {
-                    let snap =
-                        network_map::collect(&client, &index, &ids, &keys, &lists, cutoff_ms).await;
+                    let collected = async {
+                        let mut known = known.lock().await;
+                        network_map::collect(
+                            &client, &index, &ids, &keys, &mut known, &lists, cutoff_ms,
+                        )
+                        .await
+                    };
+                    // A map that has closed waits for no answer.
+                    let snap = tokio::select! {
+                        biased;
+                        () = done.closed() => return,
+                        snap = collected => snap,
+                    };
                     let _answered = done.send(snap);
                 }));
+            }
+            Command::LeaveNetworkMap => {
+                actor.network_known = Arc::default();
             }
             Command::WatchNetworkPulses { enabled } => {
                 actor.network_pulses.store(enabled, Ordering::Relaxed);

@@ -4285,21 +4285,18 @@ What M6 built is under Done. What is left of the rules in
       fail on the frozen spec's stub and pass on the proved body, and
       the last passes on the shell that keeps the time of arrival.
 
-- [ ] The property test of one run at a time, component 211
-      ([verification.md §211](docs/verification.md#211-one-run-at-a-time)),
-      by neither Verus role
-      ([D77](docs/architecture.md#decision-records)), from D1274 and the
-      prose of RU-1 to RU-6. Done when it fails on a state that starts a
-      second run or loses a change, and passes on the core's.
+- [ ] The property test of the numbers of the map's controls, component
+      215 (MC-1 to MC-4;
+      [verification.md §215](docs/verification.md#215-the-numbers-of-the-maps-controls),
+      [D1293](docs/architecture.md#decision-records)). By neither Verus
+      role (D77), from D1293 and the prose, against a model that lists
+      the marks. Done when it is in `kyubi-ui` and passes.
 
-- [ ] The property test of the network map's member lists, component 212
-      ([verification.md §212](docs/verification.md#212-member-lists-of-the-network-map)),
-      by neither Verus role
-      ([D77](docs/architecture.md#decision-records)), from D1270, D1271
-      and the prose of ML-1 to ML-7. Done when it fetches random lists
-      in the order given until nothing is left, fails on a body that
-      fetches a room twice or forgets a fetched list, and passes on the
-      core's.
+- [ ] The theme editor's sliders use the shared slider. *Problem:* the
+      network map's numbers have a slider of their own
+      (`kyubi-ui::workspace::slider`, D1293), written so that others can
+      use it; the theme editor draws its own. *Done when* there is one
+      slider in `kyubi-ui`.
 
 - [ ] **The test of which servers a link names** (component 221, VS-1 to
       VS-8), by neither Verus role (D77), since 2027-01-01. Outcome: a
@@ -7456,6 +7453,16 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] The property tests of one run at a time and of the network map's
+      member lists, components 211 and 212
+      ([verification.md §211](docs/verification.md#211-one-run-at-a-time),
+      [§212](docs/verification.md#212-member-lists-of-the-network-map)),
+      by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), 2027-01-02.
+      `reruns_properties.rs` and `member_lists_properties.rs` in
+      `kyubi-matrix/tests` pass on the core's functions, and the same
+      checks fail on two wrong ones each.
 
 - [x] The independent mutation pass of the profile network map,
       component 183 (NM-1 to NM-13;

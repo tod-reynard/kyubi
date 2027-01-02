@@ -89531,6 +89531,76 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   once more (`stands`); `begin` asks `may_begin`, so the two cannot come
   apart. `Place` has no `Debug`: no function gives one out.
 
+### 2027-01-01, The numbers of the map's controls, verified
+
+- **Component and properties**:
+  [component 215](verification.md#215-the-numbers-of-the-maps-controls),
+  MC-1 to MC-4, all proved.
+
+- **Kind**: core (`kyubi-core::map_controls`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the proof. The roles were not split: four functions
+  over whole numbers without state.
+
+- **Size**: 351 lines from `verus!` to its end, comments included; exec
+  and proof lines were not counted apart.
+
+- **Effort**: one session. Two runs: the first ended with one resource
+  limit, at `mark % step == 0` after nonlinear arithmetic, which
+  `lemma_mod_multiples_basic` settles; the second proved all 24
+  functions. After the review one more run failed, at the lemma of (3),
+  for a fact about the end, and one at the rule that further is no less,
+  a resource limit that `lemma_mul_inequality` settles; then it went
+  through under three seeds. The file needs nothing of the crate but
+  `vstd`, so `verus` checks it by itself in seconds, against five and a
+  half minutes in the crate.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 215 lists them.
+
+- **Mutants**: thirteen run, all rejected. Slips: the knob one place too
+  far on either side; a number at the greatest value becomes the least;
+  the step at 20; + goes to the mark it is at; − takes the step at the
+  number and not at the one below; a slider forgets the least number;
+  curved and straight are swapped. Misreadings in body and
+  specification: − takes the step at the number; + adds a step without
+  going to a mark; curved and straight are swapped; 2,000 has the lower
+  step; the slider's end is a mark and not the greatest number.
+
+- **Second check**: partial; the view tests of the controls. An
+  independent property test is in [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor, the same day, after the first
+  proof. It found no wrong rule for the ranges in use, and:
+  1. The shell worked out where a slider's knob is, by a rule that did
+     not fit MC-4: a press on the knob lowered the number at about half
+     of all marks. `place_of` and its lemma do it now, and a press on
+     the knob places nothing.
+  2. With the least number above the greatest, `kept_within` answered
+     the greatest at times, against the text. It answers the least.
+  3. That − takes back what + did was proved only for whole steps. It
+     holds up to the end, and is proved so.
+  4. The shell read "1,5" as 15 and took any unit. It refuses both now.
+  5. Nothing said what a number outside its range becomes. MC-3 does.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: pixels to thousandths of a slider and back
+  (EX-1).
+
+- **Notes**: none.
+
 ### 2027-01-01, One run at a time, verified
 
 - **Component and properties**:
@@ -89566,8 +89636,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - RU-4: (6) a wish during a run is followed by a pause. The clauses of
     `ended`.
   - RU-5: (7) the end of a run starts a pause where nothing changed.
-- **Second check**: none yet: TODO.md, "The property test of one run at
-  a time".
+- **Second check**: `reruns_properties.rs` in `kyubi-matrix/tests`,
+  since 2027-01-02, by an agent of neither Verus role
+  (`claude-sonnet-5-6`) that had D1274, the prose and the signatures and
+  not the specification functions. It passes, and the same check fails
+  on a step that starts a second run and on one that loses a change. It
+  found that the prose did not say that a pause that was given up must
+  not report its end; section 211 says so now, and the shell drops the
+  timer.
 - **Human help**: none.
 - **Unsupported features met**: none.
 - **Trusted assumptions added**: none.
@@ -89738,8 +89814,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - ML-5: (7) outdated lists are fetched beside partial ones; (8) a room
     nobody can fetch keeps the outdated ones back.
   - ML-6: (9) the largest first; (10) two alike in reverse.
-- **Second check**: none yet: TODO.md, "The property test of the network
-  map's member lists".
+- **Second check**: `member_lists_properties.rs` in
+  `kyubi-matrix/tests`, since 2027-01-02, by an agent of neither Verus
+  role (`claude-sonnet-5-6`) that had D1270, D1271, the prose and the
+  signatures and not the specification functions. It passes, and the
+  same check fails on a body that fetches a room twice and on one that
+  forgets a fetched list. It found the prose silent on what a room's
+  `can` and `members` are; section 212 says so now.
 - **Human help**: none.
 - **Unsupported features met**: a struct named `View` hid the trait of
   that name that `vstd`'s prelude brings; it was renamed.

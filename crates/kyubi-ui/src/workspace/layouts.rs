@@ -294,6 +294,9 @@ impl Workspace {
         if !nm_was_open && self.network_map_is_open() {
             self.on_network_map_opened(cx);
         } else {
+            if nm_was_open && !self.network_map_is_open() {
+                self.network_map_closed();
+            }
             self.sync_network_pulse_watch(cx);
         }
         self.status = if dropped {

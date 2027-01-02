@@ -1012,13 +1012,14 @@ Not covered by Kani, and why:
   states the same property over every text of up to five characters of
   the eight and every placement of one identifier, about 754,000 cases,
   as `every_condition_set_reads_back` does for `CondSet`.
-- The network map's quadtree: a step down inserts two nodes, the one
-  that was there and the new one, and Kani unrolls both to the last
-  level, which doubles the work with each. Two nodes in one place ran 44
-  minutes without a verdict at the app's depth of 20, and 8 at a depth
-  of 2 (2026-12-30). A unit test,
-  `coincident_nodes_end_the_tree_at_its_last_level`, states it at the
-  app's depth over a grid of 160,801 places.
+- The network map's tree of nodes. On its first form, a quadtree that
+  nodes were put into one by one, two nodes in one place ran 44 minutes
+  without a verdict at the app's depth of 20, and 8 at a depth of 2
+  (2026-12-30). Since D1280 the tree is cut from a sorted list and goes
+  16 levels deep by construction. Unit tests in
+  `workspace/network_map/layout.rs` state that each node is in one leaf
+  (`leaves_hold_each_node_once`) and that no place becomes infinite or
+  not a number (`places_stay_finite`).
 
 **How it runs.** `just kani [<crate>|all] [<harness>]` runs
 `scripts/kani.sh`, which runs
@@ -3727,7 +3728,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | leak in-process | yes | yes | yes | every PR |
 | leak OS-level (built 2026-12-14; trial jobs `leak-os-windows` and `leak-os-linux`, outside `gate`) | trial, every push: Filtering Platform auditing and a block rule | trial, every push: sudo netns, tcpdump, strace | | every push |
 | fuzz smoke, then long runs | | yes | | PRs touching a parser; nightly |
-| CodeQL code scanning (Actions, Python, Rust; no build) | | yes | | every push to master but documentation; weekly |
+| CodeQL code scanning (Actions, Python, Rust; no build) | | yes | | every four hours where master changed (D1177); weekly |
 | Kani (`kani.yml`, built 2026-12-18) | | yes | | nightly; on demand |
 | a11y smoke over AT-SPI | | NixOS VM; built as the GitHub Actions variant in `a11y-linux.yml` (2026-12-03) | | nightly |
 | a11y smoke over UIA (the `a11y` tier) | trial, every push: a step of `gui-windows` since 2026-12-14, expecting UIA's refusal at the divider move until [Q314](open-questions.md#waiting-on-upstream); by hand before (2026-12-03) | | | every push |
@@ -3766,11 +3767,13 @@ runs on the runner is not yet seen in a CI log (M6 12C).
 `.github/workflows/release-check.yml`, which runs `just release-check`
 on Linux and Windows on every push and pull request that changes a
 manifest, the lockfile, the automation crates, the check or its
-workflow, and on macOS too on a version tag and when started by hand. A
-release build takes long (thin LTO, one codegen unit), so it is not a
-job of `ci.yml`. Its control builds the automation binary after the
-release build, and whether both fit a hosted runner's disk is untested:
-the workflow had not run when it was committed.
+workflow, and on macOS too on a version tag and when started by hand.
+Since 2027-01-02 a push to master no longer starts it; it looks every
+few hours instead (D1177). A release build takes long (thin LTO, one
+codegen unit), so it is not a job of `ci.yml`. Its control builds the
+automation binary after the release build, and whether both fit a hosted
+runner's disk is untested: the workflow had not run when it was
+committed.
 
 *Built, 2026-12-07:* CodeQL code scanning moved from GitHub's default
 setup to advanced setup, `.github/workflows/codeql.yml`, because default
@@ -4122,16 +4125,17 @@ or was cancelled fails it, and so does one skipped when `plan` asked for
 all of them. Since D93 the 50-seed run of the view tests is a job of its
 own (`test-ui`); it had held the gate back by seven minutes. Since
 2026-12-23 it is two on each system, each with half of the tests
-([D227](architecture.md#decision-records)). CodeQL runs on master after
-a landing and weekly, and `release-check.yml` on master when what it
-reads changed: they take 20 and 44 minutes, and did not gate before
-either.
+([D227](architecture.md#decision-records)). CodeQL and
+`release-check.yml` run on master every few hours when what they read
+changed ([D1177](architecture.md#decision-records)): they take 20 and 44
+minutes, and did not gate before either.
 
 **In a fork** the same workflows run in the fork, on its own allowance,
 once its owner has enabled Actions on the Actions tab
 ([Workflows in forked repositories](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflows-in-forked-repositories),
 read 2026-12-17). A workflow with a schedule (`fuzz`, `a11y-linux`,
-`codeql`, `ci-macos`) has to be enabled there by itself
+`codeql`, `ci-macos`, `ci-windows`, `ci-e2e`, `release-check`) has to be
+enabled there by itself
 ([Disabling and enabling a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows),
 read 2026-12-17); landing works without them. Every script takes the
 repository from this clone's `origin` (`scripts/origin_repo.py`),
@@ -4276,9 +4280,18 @@ checked live, and landed after.
 
 *Built, 2026-12-17* ([D93](architecture.md#decision-records)). Some
 checks are too slow or too unreliable to hold a landing: the nightly
-macOS, fuzz and accessibility runs, CodeQL, `release-check.yml` and the
-app build. Master can therefore pass `gate` and still be broken on
-macOS.
+macOS, fuzz and accessibility runs, Windows (`ci-windows.yml`), the
+end-to-end tiers (`ci-e2e.yml`), CodeQL, `release-check.yml` and the app
+build. Master can therefore pass `gate` and still be broken on macOS or
+Windows.
+
+Only the app build follows each landing. Since 2027-01-02 the Windows,
+end-to-end, CodeQL and release checks run every four hours on the newest
+master, if it changed since their last good run
+([D1177](architecture.md#decision-records)): each landing's own runs
+took the runners that the next landing waited for. To check one commit
+sooner, start the workflow by hand:
+`just gh workflow run ci-windows.yml --ref <branch>`.
 
 `just attention` (`scripts/attention.py`) lists what they found: each
 workflow whose newest verdict on master is a failure, the open issues a
@@ -4290,9 +4303,11 @@ what its own change caused and tells the user of the rest.
 
 Asked to clear the list, take each entry in turn:
 
-- **A failed workflow.** Read the log with the command given. A failure
-  already in [TODO.md](../TODO.md) or fixed on master since needs no
-  second fix. Check a fix where it failed:
+- **A failed workflow.** Read the log with the command given. Under it
+  stand the landings since the workflow's last good run, oldest first:
+  the cause is one of them, unless the test is flaky. A failure already
+  in [TODO.md](../TODO.md) or fixed on master since needs no second fix.
+  Check a fix where it failed:
   `just gh workflow run ci-macos.yml --ref <branch>` for macOS, and for
   a fuzz crash its input as a seed of the target.
 - **The `ci-macos` issue** closes itself at the next nightly run that
@@ -4302,6 +4317,11 @@ Asked to clear the list, take each entry in turn:
   a false one only with the user's go-ahead, with the reason as its
   comment. The repository is public: describe an unfixed vulnerability
   in no issue, commit message or file.
+
+**Before a release**, push the version's tag and wait until every run it
+started has passed: `app`, `ci-windows`, `ci-e2e`, `ci-macos`,
+`ci-ui-stress` and `release-check` (`just gh run list --branch <tag>`),
+and `packages` after `app`. A tag always starts all of their jobs.
 
 ### What kyubi waits for in other projects
 
