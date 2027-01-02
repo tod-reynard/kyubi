@@ -2627,6 +2627,18 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "controls.keyboard.which_key_delay": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 900,
+      "title": "Delay of the key list",
+      "description": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+      "markdownDescription": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+      "default": 300,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "controls.mouse.fast_scroll": {
       "type": "integer",
       "minimum": 1,
@@ -2990,6 +3002,31 @@ expression: s
       "markdownDescription": "Whether the space has a tab in the space rail. Pinning a space and\ntaking it off the rail write it for that space; set anywhere else it\ndoes nothing.",
       "default": "automatic",
       "x-kyubi-max-scope": "space",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "interface.navigator.tooltips": {
+      "description": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+      "type": "string",
+      "enum": [
+        "always",
+        "as-rows",
+        "never"
+      ],
+      "enumDescriptions": [
+        "Every room, also while the list shows names alone.",
+        "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+        "None."
+      ],
+      "markdownEnumDescriptions": [
+        "Every room, also while the list shows names alone.",
+        "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+        "None."
+      ],
+      "title": "Latest message in tooltips",
+      "markdownDescription": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+      "default": "as-rows",
+      "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -10733,6 +10770,18 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "keyboard.which_key_delay": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 900,
+          "title": "Delay of the key list",
+          "description": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+          "markdownDescription": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+          "default": 300,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "mouse.fast_scroll": {
           "type": "integer",
           "minimum": 1,
@@ -10834,6 +10883,18 @@ expression: s
               "markdownDescription": "The keyboard shortcuts Kyubi starts from. Your own keymap file is\napplied over them.",
               "default": "kyubi",
               "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "which_key_delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 900,
+              "title": "Delay of the key list",
+              "description": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+              "markdownDescription": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+              "default": 300,
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             }
@@ -11440,6 +11501,31 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "navigator.tooltips": {
+          "description": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+          "type": "string",
+          "enum": [
+            "always",
+            "as-rows",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Every room, also while the list shows names alone.",
+            "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+            "None."
+          ],
+          "markdownEnumDescriptions": [
+            "Every room, also while the list shows names alone.",
+            "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+            "None."
+          ],
+          "title": "Latest message in tooltips",
+          "markdownDescription": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+          "default": "as-rows",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "network_map.labels": {
           "description": "Which node labels are shown on the canvas (auto, all, or none).",
           "type": "string",
@@ -11949,6 +12035,31 @@ expression: s
               "markdownDescription": "Whether the space has a tab in the space rail. Pinning a space and\ntaking it off the rail write it for that space; set anywhere else it\ndoes nothing.",
               "default": "automatic",
               "x-kyubi-max-scope": "space",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "tooltips": {
+              "description": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+              "type": "string",
+              "enum": [
+                "always",
+                "as-rows",
+                "never"
+              ],
+              "enumDescriptions": [
+                "Every room, also while the list shows names alone.",
+                "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+                "None."
+              ],
+              "markdownEnumDescriptions": [
+                "Every room, also while the list shows names alone.",
+                "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+                "None."
+              ],
+              "title": "Latest message in tooltips",
+              "markdownDescription": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+              "default": "as-rows",
+              "x-kyubi-max-scope": "account",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             }

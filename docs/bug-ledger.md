@@ -87,6 +87,7 @@ found is answered under I or V, which would have come before it.
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 11: B178, B340, B341, B342, B343, B348, B680, B1160, B1163, B1183, B1611 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
 | H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 12: B1030, B1207, B1243, B1250, B1460, B1461, B1631, B1641, B1642, B1643, B1644, B1645 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
 | J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 5: B98, B651, B743, B1180, B1186, B1552 | in part, since 2026-12-26: a view test that hands the workspace a room's setting which no watch asks for stops (`only_asked_for`), and since 2027-01-02 a test that each setting has a reader (`readers.rs` in `kyubi-settings`); the rest: `TODO.md`, "A lint for settings read in too broad a place" |
+| AA. Documented settings | nothing run: every row of configuration.md's tables, each of which says whether its setting is read yet | a setting the tables call read is in the registry with the default and bounds of its row, and the registry has none without a row | 1: B686 | no; most rows do not say it yet |
 
 ## Entries
 
@@ -14850,6 +14851,30 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: a menu's ground is never taken for
   plain.
 
+### B686. 2026-12-23, `controls.keyboard.which_key_delay` is documented and does nothing
+
+- **Found by**: the one-time audit of the core's specifications
+  (2026-12-16, KT-10), which read the caller of `which_key` beside
+  configuration.md.
+- **Where**: `kyubi-settings`, which did not register the setting, and
+  `kyubi-ui`, `which_key.rs`, which passed a constant; unverified shell.
+- **What goes wrong**: whoever sets it has it reported as an unknown
+  setting, and the keys that can follow are listed after 300 ms as
+  before. The same finding has a second half: where no binding that acts
+  here goes on from the pending keys, an empty overlay stood over the
+  window.
+- **Since**: the overlay was written (2026-12-05).
+- **Would have caught it first**: a comparison of the settings that
+  configuration.md's tables call built with the registry, both ways. The
+  row did not say whether it was built, so the check needs that word in
+  every row first.
+- **Regression test**: `kyubi-ui`'s
+  `palette_tests::the_pending_keys_wait_as_long_as_the_setting_says` for
+  the setting; none for the empty overlay, which no preset reaches.
+- **Fixed by**: this entry's commit: the setting is registered, 0 to 900
+  ms, and read for the window's profile, and an empty list shows no
+  overlay.
+
 ### B688. 2026-12-26, a small WebP can ask for 4 GB of memory
 
 - **Found by**: the fuzzer `attachment`
@@ -19917,6 +19942,41 @@ found is answered under I or V, which would have come before it.
   button now.
 - **Fixed by**: this entry's commit: what stays free is what the fuller
   end takes.
+
+### B1574. 2026-12-25, a part taken from Kyubi's own theme is still the chosen theme's
+
+- **Found by**: reading `Library::colours` for D1210.
+- **Where**: `kyubi_ui::theme::library` (`colours`, `settings`,
+  `icons`), unverified shell.
+- **What goes wrong**: with Nord chosen and the dark colours taken from
+  Kyubi's own theme, Nord's are drawn. The shell put Kyubi's own values
+  behind all others, whatever order `part_order` gave. The shape, the
+  fonts, the icons and the window were Nord's too, since Kyubi's own
+  file gives none of them and leaves them to the settings' defaults.
+- **Since**: `appearance.from` was built (D881, D886).
+- **Would have caught it first**: a test over every pair of bundled
+  themes that a part taken from a theme is drawn as that theme draws it
+  by itself wherever that theme gives the value. The tests took parts
+  from themes made for them, never from Kyubi's own.
+- **Regression test**:
+  `library_tests::a_part_taken_from_kyubis_own_is_kyubis`.
+- **Fixed by**: this entry's commit: no theme after Kyubi's own counts.
+
+### B1575. 2026-12-25, one mistake in a theme is told several times
+
+- **Found by**: the second audit of component 199, which read its
+  caller.
+- **Where**: `kyubi_ui::workspace` (`apply_appearance`) and
+  `kyubi_ui::theme::library` (`settings`), unverified shell.
+- **What goes wrong**: the mistakes on the way to each part were joined,
+  and `Vec::dedup` takes out only the neighbours that are equal. A theme
+  that extends one that isn't there said so again after each other
+  mistake.
+- **Since**: each part has its own way to a value (D881).
+- **Would have caught it first**: a lint on `dedup` of a list that isn't
+  sorted just before.
+- **Regression test**: `library_tests::each_mistake_is_told_once`.
+- **Fixed by**: this entry's commit: a list takes up each mistake once.
 
 ### B1580. 2027-01-01, a system that asks for less motion gets none of it
 

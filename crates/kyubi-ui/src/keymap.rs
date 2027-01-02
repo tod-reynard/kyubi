@@ -428,7 +428,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SENDS: &str = "(Composer && (completing || !enter_breaks)) > Input";
     // While the card of who reacted, or of the emoji, is open and no dialog
     // is.
-    const REACTED: &str = "(Timeline || ThreadPanel) && reactions_open && !Input";
+    const REACTED: &str = "(Timeline || ThreadPanel || Navigator) && reactions_open && !Input";
     // While the card of the room's topic is open, and nothing completes what
     // is typed.
     const TOPIC: &str = "Timeline && topic_open && !Input";
@@ -752,6 +752,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("o", navigator::Open, NAV),
         bare("i", navigator::Write, NAV),
         bare("p", navigator::Preview, NAV),
+        // A card of the selected thing, as the messages have them on `g`.
+        bare("g m", navigator::ShowLatest, NAV),
         bare("l", navigator::Expand, NAV),
         all("right", navigator::Expand, NAV),
         bare("h", navigator::Collapse, NAV),

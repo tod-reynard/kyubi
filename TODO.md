@@ -2364,70 +2364,61 @@ What M6 built is under Done. What is left of the rules in
       SDK's stop always returns and the first two are taken out.
 
 - [ ] Smaller findings of Fable's second look
-  ([2026-12-19](docs/audits/2026-12-19-fable-second-look.md)):
-  - HS7-2: `kyubi-tor`'s `target_host` refuses a domain the core granted
-    and pinned (bytes that are no host name), a decision over plain data
-    in the shell with no exception class named; the slot stays pinned to
-    a host nothing reaches. Name its class at the code, or move the
-    check into `kyubi-socks`.
-  - HS7-4: the frozen `kyubi-socks` sources (`creds.rs`, `handshake.rs`)
-    still call SX-9 to SX-11 "proposed" and "not yet in
-    verification.md", a comment change for the verus-specifier (D71);
-    and privacy-and-security.md marks "The SOCKS5 subset" **Proposed**,
-    though the helper is built on it, which takes the owner's word to
-    become decided. HS7-5: `Debug` of `Slot`, `Authorized` and
-    `Step::Connect` prints a slot's ID and a token's port; no log line
-    formats one today, and the helper's messages "name no host,
-    credential or slot".
-  - HS9-6: every send-as caller builds the relation's context from the
-    command's own account and room, and `confirmed_for` from the
-    command's own account, so SA-5's `CrossContext` and SA-6's "names
-    the account" never refuse; the actor's row lookup in the permit's
-    own room holds the rule. Pass the target row's context, or document
-    `SendFacts.relation` as what it is given.
-  - HS17-4: `kyubi-matrix`'s `account/attachments.rs` says Q141 "asks
-    the owner", which was answered on 2026-12-12. HS17-5:
-    `kyubi-media`'s `sniff::stem_of`, which decides what an item is sent
-    as, is a decision over plain data in the shell (D15), the one Q335
-    (f) turns on.
+  ([2026-12-19](docs/audits/2026-12-19-fable-second-look.md)). Left,
+  both for the owner's word:
+  - HS7-4: privacy-and-security.md marks "The SOCKS5 subset"
+    **Proposed**, though the helper is built on it.
   - HS19-6: D26's record in architecture.md lacks the subject of "They"
     ("... is a `kyubi-core` decision. the file-backed fixture credential
     store ..."), as written on 2026-11-29. An accepted record is
     corrected only with the owner's word or by a record that supersedes
     it; testing-and-automation.md's Gating has the rule whole.
-  - HS20-6: `kyubi`'s `main.rs` cites `choose_secret_store` as "ST-1 to
-    ST-3"; it is ST-3 to ST-5.
-  - HS23-4: the capture setting is read for the profile `default` only,
-    and a window restored with another profile (D110) does not apply it
-    again. Unreachable until windows choose profiles
-    ([Q347](docs/open-questions.md#for-the-user)), when the shell's
-    "each window's profile" should name capture.
+
+  And HS17-5: `kyubi-media`'s `sniff::stem_of`, which decides what an
+  item is sent as, is a decision over plain data in the shell (D15); it
+  moves to the core with the answer to
+  [Q335](docs/open-questions.md#for-the-user) (f), which it turns on.
+
+  Settled on 2026-12-23: HS7-2 (the class is named at `target_host`:
+  whether bytes are text is the standard library's), HS7-4's comments,
+  HS7-5 (`Debug` leaves out a slot's ID and a destination's port), HS9-6
+  (`SendFacts.relation` says what it is given), HS17-4 (both comments),
+  HS20-6 (right since the citation was corrected with the secret store),
+  and HS23-4 (the capture setting is read for the window's profile since
+  the profile switcher, PF-16).
 
   Done when each is fixed or dropped with a reason.
 
 - [ ] Smaller findings of the one-time audit
-      ([core specs, 2026-12-16](docs/audits/2026-12-16-core-specs.md)):
-  - S-4, fixed 2026-12-16: `appearance.colours.mode` had no effect. S-8:
-    `pick_profile` cannot be told which window a new one was opened
-    from.
+      ([core specs, 2026-12-16](docs/audits/2026-12-16-core-specs.md)).
+      Left:
   - R-4: nothing warns of a non-compliant user ID; `compliant()` has no
     caller (R-9, in Q334, first).
-  - C-4, fixed 2026-12-23 (B479): an event panel did not move its
-    selection when the selected row went, nor did a thread panel. C-5,
-    gone by 2026-12-23: no list reads the scroll event's range any more,
-    and the layout that follows a scroll steps the watch.
-  - KT-4: the palette does not rank recently run actions first. KT-10:
-    which-key ignores `keyboard.which_key_delay`.
-  - P-5, fixed 2026-12-22 (B340): on Windows, two equal announcements in
-    a row were spoken once. P-8, fixed 2026-12-23 (B680): a polite
-    announcement could replace a failure before it was read.
-  - G-3: `on_ready` can run before the first sync response. G-4 and
-    G-10: the declaration check accepts a default, a merge kind or a
-    switch that the design rules out.
-  - RT-8, fixed 2026-12-23 (B276): the text of a `style` or `script`
-    inside an SVG was shown.
-  - M-6: a merged notification takes the room's encryption from the last
-    event alone.
+  - G-4, its third case: a module that publishes data about the user
+    through the homeserver alone (a location) may be declared with
+    `replace`, and a space's settings could then turn it on. The
+    declaration has no field that says so. No module does yet; the field
+    and its rule come with the first one, before it lands.
+
+  Settled: S-4, C-4, C-5, P-5, P-8 and RT-8 are fixed or gone (B340,
+  B479, B680, B276). KT-4, built (D334, component 100), and KT-10, built
+  too (`controls.keyboard.which_key_delay`, B686). Dropped on
+  2026-12-23, with the reason:
+  - S-8: nothing calls `pick_profile` since the core decides the launch
+    and each switch (component 92).
+  - G-3: `on_ready` runs once the sync runs, maybe before its first
+    answer. matrix-sdk-ui does not report that answer, and no module
+    waits for it; features-and-mscs.md now says what holds.
+  - G-4, its other cases: a default that is off, or a stricter merge
+    kind, than the design's table costs a user a feature and discloses
+    nothing.
+  - G-10: a switch that is some other module's setting. No module has an
+    egress entry with a switch, and the entry needs the owner's egress
+    review (D16), which reads the key.
+  - M-6: with one account that does not know the room's encryption yet
+    and one that knows it is off, the merged notification shows the
+    text. The second account alone would show the same text on the same
+    screen, so nothing more is disclosed.
 
   Done when each is fixed or dropped with a reason.
 
@@ -4232,6 +4223,25 @@ What M6 built is under Done. What is left of the rules in
       that are not grey. Done when the test fails on the stubs of
       `36ed1b37` and passes on the proved bodies, and each surviving
       mutant is fixed or explained.
+
+- [ ] The property test of the parts a theme takes from others,
+      component 199 (TX-1 to TX-8;
+      [verification.md §199](docs/verification.md#199-parts-a-theme-takes-from-others),
+      [D1210](docs/architecture.md#decision-records)), and its
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The component is
+      specified, audited, amended and verified since 2027-01-01, and
+      `kyubi-ui`'s theme library calls it since 2027-01-02. What was
+      amended is audited too (2027-01-02, D89). Left: the test that the
+      row "Parts a theme takes from others" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, in `kyubi-ui`, by neither Verus role and by somebody
+      who has not read the specification functions (D77); and the
+      mutants that the ledger entries "Parts a theme takes from others,
+      not verified" and "Parts a theme takes from others, amended after
+      its audit, not verified" plan. Done when the test fails on the
+      stub of `fae64eca` and passes on the proved code, and each
+      surviving mutant is fixed or explained.
 
 - [ ] The property test of see-through surfaces, component 171 (TW-1 to
       TW-16;
@@ -8291,6 +8301,17 @@ to a verified rule begins with the verus-specifier.
       divider. Evidence: `kyubi-ui`'s `workspace/mouse_alone_tests.rs`,
       `the_search_is_emptied_by_mouse`, `the_filter_is_emptied_by_mouse`
       and `do_not_disturb_is_switched_by_mouse`.
+
+- [x] The palette lists what was run lately first (KT-4, D334, component
+      100), and the key list waits as long as
+      `controls.keyboard.which_key_delay` says (KT-10, B686). Done
+      2027-01-02: the specification (HY-1 to HY-8) is audited and
+      proved, `palette/recent.rs` numbers the commands, and
+      `workspace/palette_tests.rs` tests the palette. The property test
+      of component 100 is `kyubi-ui/tests/core/recent_props.rs`, by
+      neither Verus role (D77); it was written against the proved bodies
+      and not run on the frozen spec's stubs, but refuses nineteen wrong
+      variants.
 
 - [x] The privacy dashboard's second part: when an account is connected
       ([plan](docs/plans/privacy-dashboard.md),
