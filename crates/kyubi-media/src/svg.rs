@@ -276,7 +276,8 @@ fn is_path(value: &str) -> bool {
 }
 
 /// The rules of every style sheet in the file, in the order usvg applies them
-/// (`resolve_css` in its `src/parser/svgtree/parse.rs`, 0.49.0).
+/// (`resolve_css` in its `src/parser/svgtree/parse.rs`, 0.49.0), without the
+/// declarations that aren't whole in their sheet.
 fn sheets<'a>(doc: &'a Document<'_>, kinds: &mut Kinds) -> StyleSheet<'a> {
     let mut sheet = StyleSheet::new();
     for node in doc.descendants().filter(|n| n.has_tag_name("style")) {
@@ -288,9 +289,97 @@ fn sheets<'a>(doc: &'a Document<'_>, kinds: &mut Kinds) -> StyleSheet<'a> {
         if text.contains("/*") || text.contains('@') {
             kinds.add_value(text, FindingKind::Embedded);
         }
-        sheet.parse_more(text);
+        let whole = declarations(text);
+        // Where a part of `text` begins in it.
+        let at = |part: &str| part.as_ptr().addr().wrapping_sub(text.as_ptr().addr());
+        for mut rule in StyleSheet::parse(text).rules {
+            rule.declarations.retain(|of| {
+                let place = (at(of.name), at(of.value).wrapping_add(of.value.len()));
+                let is_whole = whole.binary_search(&place).is_ok();
+                if !is_whole {
+                    kinds.add_value(of.value, FindingKind::Embedded);
+                }
+                is_whole
+            });
+            sheet.rules.push(rule);
+        }
     }
+    // As `parse_more` does after each sheet, by a sort that keeps the order too.
     sheet
+        .rules
+        .sort_by_cached_key(|rule| rule.selector.specificity());
+    sheet
+}
+
+/// Where the declarations of a style sheet stand, each from its name to the end
+/// of its value, in order, as CSS has it: strings, comments and brackets are
+/// read as such, and a declaration ends at a `;`, a `}`, its `!important` or
+/// the sheet's end.
+///
+/// `simplecss` is less exact. Of `rect{fill:red .Bob{stroke:blue}}`, where a
+/// `;` is missing, it gives `red .Bob` as a value, and a selector can be the
+/// name of a layer. What it gives is used only where it stands here as well
+/// (D1375; verification.md §232, *Not proved*).
+fn declarations(sheet: &str) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    // Whether a declaration may begin, where the one being read began, and the
+    // end of what was last read of it.
+    let mut may_begin = false;
+    let mut begun = None;
+    let mut end = 0;
+    let mut brackets = 0_usize;
+    let mut quote = None;
+    let mut bytes = sheet.bytes().enumerate().peekable();
+    while let Some((at, byte)) = bytes.next() {
+        if quote.is_none() && byte == b'/' && bytes.next_if(|next| next.1 == b'*').is_some() {
+            let mut star = false;
+            for (_, inside) in bytes.by_ref() {
+                if star && inside == b'/' {
+                    break;
+                }
+                star = inside == b'*';
+            }
+            continue;
+        }
+        if quote.is_none() && byte.is_ascii_whitespace() {
+            continue;
+        }
+        if quote.is_none() && brackets == 0 {
+            if matches!(byte, b';' | b'}' | b'!') {
+                found.extend(begun.take().map(|begun| (begun, end)));
+                may_begin = byte == b';';
+                continue;
+            }
+            if byte == b'{' {
+                begun = None;
+                may_begin = true;
+                continue;
+            }
+            // A `*` before the name is an old trick that `simplecss` passes over.
+            if may_begin && byte != b'*' {
+                begun = Some(at);
+                may_begin = false;
+            }
+        }
+        end = at.saturating_add(1);
+        match (quote, byte) {
+            (_, b'\\') => {
+                if let Some((escaped, _)) = bytes.next() {
+                    end = escaped.saturating_add(1);
+                }
+            }
+            (Some(open), _) if byte == open || byte == b'\n' => quote = None,
+            (Some(_), _) => {}
+            (None, b'"' | b'\'') => quote = Some(byte),
+            (None, b'(' | b'[') => brackets = brackets.saturating_add(1),
+            (None, b')' | b']') => brackets = brackets.saturating_sub(1),
+            (None, _) => {}
+        }
+    }
+    if quote.is_none() && brackets == 0 {
+        found.extend(begun.map(|begun| (begun, end)));
+    }
+    found
 }
 
 /// An element as a selector sees it, with a count of how many were looked at:

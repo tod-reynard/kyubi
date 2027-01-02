@@ -12280,3 +12280,57 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; no code of the app.
 - **Follow-up**: the type is named.
 - **Model**: not known for the test.
+
+### 2027-01-02, `an_open_parenthesis_takes_no_selector_along`, bug
+
+- **Check**: property test of component 232, `kyubi-media`, in a cloud
+  thread's own container.
+- **Change under test**: the cleaning of an SVG (D1375), before it
+  landed.
+- **What failed**: a made-up class name was in the cleaned file.
+- **Cause**: `simplecss` reads a function up to the next `)`, over the
+  end of its rule.
+- **Bug**: [B1741](bug-ledger.md).
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `tf1_to_tf4_a_name_claims_before_a_type`, wrong check
+
+- **Check**: unit test of `kyubi-ui`, run by the author of the property
+  test above.
+- **Change under test**: the same.
+- **What failed**: `text_claim("md", "IMAGE/SVG+XML")` was a text, where
+  the test has nothing.
+- **Cause**: the test holds a list of its own, which had not got the
+  type that TF-3 got.
+- **Bug**: none.
+- **Follow-up**: the list has it. The crate's other tests had not been
+  run since.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, four tests and two builds of the SVG files, wrong check and slip
+
+- **Check**: unit tests of `kyubi-media` and the build of `kyubi-ui`'s
+  tests, in the same container.
+- **Change under test**: the same.
+- **What failed**: two of the change's own tests in `kyubi-media`, and
+  the tests of `kyubi-ui`, which lacked two fields and a type.
+- **Cause**: the tests, not the code: two expected what the design
+  doesn't say, and others had not got the new fields.
+- **Bug**: none.
+- **Follow-up**: mended.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `an_svg_at_original_quality_has_a_small_picture_beside_it`, wrong check
+
+- **Check**: integration test of `kyubi-matrix`, in a cloud thread's own
+  container.
+- **Change under test**: an SVG sent at original quality with a small
+  picture beside it (D1375).
+- **What failed**: no event was sent within a minute.
+- **Cause**: the test's homeserver gave both uploads the same address,
+  which no homeserver does, and matrix-sdk's send queue went no further.
+  With an address for each the event goes out.
+- **Bug**: none.
+- **Follow-up**: the test's server gives each upload its own.
+- **Model**: Claude Opus 5.6.

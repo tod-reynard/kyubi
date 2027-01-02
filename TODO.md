@@ -7205,53 +7205,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       opens the room from the entry, by mouse and by keys, and the entry
       goes when the card does.
 
-- [ ] **The property test of what an SVG keeps** (SG-1 to SG-8, and what
-      the same change added to AT-1, AT-9, AT-32, AT-68, WR-6 and TF-3,
-      [verification.md §232](docs/verification.md#232-svg-files-the-user-sends)),
-      in `kyubi-media`, and in `kyubi-matrix` for `claims_drawing`, by
-      neither Verus role (D77), from D1375, D1376 and the prose of the
-      properties, without reading the specification functions. Problem:
-      nothing checks the specification apart from its author, and the
-      lists are a copy of names in usvg that a new version can change.
-      Done when the test reads the names from the locked crate's source
-      and finds the lists equal to them, but for what section 232 takes
-      out, and finds no use in usvg or resvg of the 42 names it says
-      nothing asks for; every listed name is asked about with its first
-      letter in the other case, a letter more and a letter less; random
-      values, put together from the pieces of an address in either case,
-      white space, quotes, backslashes and comments, are kept only where
-      a reader of CSS that the test has apart finds no address but `#`
-      ones; `href` is asked with every element and every type of
-      picture; the picture's side is compared with 128-bit arithmetic at
-      and around each limit; `claims_drawing` with the standard
-      library's `rsplit_once`, and never without a claim of
-      `text_claim`; an SVG is saved, under random names, as the same
-      bytes sniffed as text are; made-up files as Inkscape, Illustrator
-      and Figma write them, with names, paths and notes seeded in every
-      place these programs have for them, go through the whole step, and
-      none of the seeds is in what comes out, nor any finding; the table
-      of property tests says so, and the test fails on the frozen stubs.
-
-- [ ] **The proof of SG-4 with braces**
-      ([verification.md §232](docs/verification.md#232-svg-files-the-user-sends)).
-      Problem: the specification refuses a value with `{` or `}` since
-      2027-01-02, and the body, `stays_inside` in
-      `kyubi-core::attachment::svg`, lets both through, so it fails its
-      contract and the property test
-      `an_open_parenthesis_takes_no_selector_along` fails. Done when the
-      crate verifies with `--no-cheating` and no clause is changed, and
-      the test passes.
-
-- [ ] **A selector beside a value of a style sheet**
-      ([verification.md §232](docs/verification.md#232-svg-files-the-user-sends),
-      the first point of *Not proved*). Problem: of
-      `rect{fill:red .Bob{stroke:blue}}` `simplecss` gives `red .Bob` as
-      a value, with no brace in it, so the core keeps it and the name
-      goes out, against D1375. Done when `kyubi-media` writes no
-      declaration behind which something other than `;`, `!`, `}` or the
-      end stands in the sheet, and none that was read out of a selector,
-      and `tests/svg_seeds.rs` has the sheets of section 232.
-
 - [ ] **The mutation pass of component 232**
       ([verification.md §232](docs/verification.md#232-svg-files-the-user-sends),
       [D84](docs/architecture.md#decision-records)). Problem: the five

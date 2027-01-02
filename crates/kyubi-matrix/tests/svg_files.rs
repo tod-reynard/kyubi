@@ -5,12 +5,16 @@
 //! against matrix-sdk's `MatrixMockServer`: what the review says of it, and
 //! what reaches the homeserver. Every identifier and file is synthetic.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use kyubi_core::attachment::NameMode;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command, Options};
 use kyubi_matrix::account::attachments::{Attachment, AttachmentSend, Done, Review, SvgGoes};
 use kyubi_matrix::account::send_as::SendAs;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
-use serde_json::Value;
+use matrix_sdk::test_utils::wiremock::matchers::path_regex;
+use matrix_sdk::test_utils::wiremock::{Mock, Request, ResponseTemplate};
+use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use crate::actor_timelines::Account;
@@ -32,6 +36,16 @@ async fn started(name: &str) -> Account {
         ..Options::default()
     };
     let (account, _queue) = start_with(name, options).await;
+    // Each upload gets an address of its own, as on a homeserver.
+    let given = AtomicUsize::new(0);
+    Mock::given(path_regex("/media/.*/upload"))
+        .respond_with(move |_: &Request| {
+            let file = given.fetch_add(1, Ordering::Relaxed);
+            let stored = json!({ "content_uri": format!("mxc://hs.test/file{file}") });
+            ResponseTemplate::new(200).set_body_json(stored)
+        })
+        .mount(account.server.server())
+        .await;
     takes_files(&account).await;
     account
 }

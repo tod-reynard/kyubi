@@ -308,7 +308,7 @@ const NAMES_IN_STYLE: [&str; 8] = [
 
 /// Whether usvg's reader of styles ends `value` where it ends, and takes nothing
 /// behind it for a part of it, as it does where a parenthesis or a quote is
-/// open. [`an_open_parenthesis_takes_no_selector_along`] has those.
+/// open. [`a_broken_sheet_lets_no_selector_out`] has those.
 fn ends_by_itself(value: &str) -> bool {
     ["", ")", "'", "\""].iter().all(|end| {
         let style = format!("fill:{value};{SEED}:1{end}");
@@ -502,19 +502,83 @@ proptest! {
 }
 
 /// "A selector, which can hold the name of a layer, is written nowhere", also
-/// where a parenthesis that nothing closes makes the rules behind it a part of
-/// a value.
+/// where a parenthesis that nothing closes, a missing semicolon or a brace in a
+/// string makes it a part of a value.
 #[test]
-fn an_open_parenthesis_takes_no_selector_along() {
+fn a_broken_sheet_lets_no_selector_out() {
     for sheet in [
         "rect{fill:rgb(1} .zqseed{stroke:url(#a)}",
         "rect{fill:rgb(1}\n.zqseed{stroke:red}\ng{fill:rgb(1,2,3)}",
+        "rect{fill:red .zqseed{stroke:blue}}",
+        "rect{fill:red\n.zqseed{stroke:blue}",
+        "rect{fill:red/*}*/.zqseed/**/{stroke:blue}",
+        "rect{fill:rgb(1;.zqseed:not(g){stroke:blue}}",
+        "rect, :is([x=\"{fill:zqseed}\"]){stroke:blue}",
+        "rect, [x={fill:zqseed}]{stroke:blue}",
+        "rect, .a\\{fill:zqseed\\}{stroke:blue}",
     ] {
         let clean = cleaned(&file(&[
             Part::Sheet(sheet.to_owned()),
             Part::Open("rect".to_owned(), BTreeMap::new()),
         ]));
         assert!(!clean.contains(SEED), "{sheet}\n{clean}");
+    }
+}
+
+/// Pieces of a sheet in any order. A seed is always part of a selector, with
+/// its `{` behind it.
+fn broken_sheet() -> impl Strategy<Value = String> {
+    let piece = select(
+        &[
+            "rect",
+            "rect{",
+            "}",
+            ";",
+            "{",
+            "fill:red",
+            "fill:rgb(1,2,3)",
+            "stroke:rgb(1",
+            "font-family:'a b'",
+            "font-family:\"a",
+            "stroke:url(#a)",
+            " ",
+            "\n",
+            ",",
+            "(",
+            ")",
+            "[",
+            "]",
+            "'",
+            "\"",
+            "/*",
+            "*/",
+            "\\",
+            "!important",
+            ".zqseed{",
+            ".zqseed {",
+            " .zqseed/**/{",
+            " .zqseed, rect{",
+            " rect:not(.zqseed){",
+            " [id=zqseed]{",
+            " [id=\"zqseed\"]{",
+            "#zqseed{",
+            "zqseed{",
+        ][..],
+    );
+    prop::collection::vec(piece, 1..24).prop_map(|pieces| pieces.concat())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(4_096))]
+
+    /// The same of every sheet, however broken.
+    #[test]
+    fn no_sheet_lets_a_selector_out(sheet in broken_sheet()) {
+        let clean = cleaned(&file(&[
+            Part::Sheet(sheet.clone()),
+            Part::Open("rect".to_owned(), BTreeMap::new()),
+        ]));
+        prop_assert!(!clean.contains(SEED), "{}\n{}", sheet, clean);
     }
 }
 

@@ -20080,9 +20080,11 @@ gives its author away. Kyubi draws the SVG pictures that others send
   programs make them of the names of layers.
 - **No style sheet is sent.** What its rules say is written into the
   `style` of each element they fit, in the order resvg would apply them,
-  and the sheet and every `class` go. At-rules go unread, `@media` among
-  them, so a drawing that had colours for a dark theme keeps those for a
-  light one.
+  and the sheet and every `class` go. In a broken sheet, only a
+  declaration that stands whole in it counts, so that no selector, which
+  can be the name of a layer, gets into a value. At-rules go unread,
+  `@media` among them, so a drawing that had colours for a dark theme
+  keeps those for a light one.
 - **It names nothing outside itself.** A reference stays when it points
   into the file. An embedded JPEG, PNG, GIF or WebP stays and is cleaned
   as a file of its own. Every other address goes, and with it paths on

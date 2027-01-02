@@ -91339,3 +91339,41 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   two braces beside the backslash in the `if` that gives `false`; in
   `read_to`, the first conjunct says of every place read that it is no
   backslash and no brace. No hint is needed.
+
+### 2027-01-02, No brace in a value of an SVG, verified
+
+- **Component and properties**:
+  [232. SVG files the user sends](verification.md#232-svg-files-the-user-sends),
+  SG-4, and with it SG-2 and SG-5, against the spec frozen in the commit
+  "Refuse braces in the values of an SVG (component 232)" (the entry
+  above). Proved: the contract of `stays_inside`, and so the whole
+  component again. No specification function, `requires` or `ensures`
+  was changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, the session that builds D1375
+  itself (Claude Code harness, cloud container), at a reasoning-effort
+  setting of 8, which has written no specification. No switch of model.
+- **Size**: one exec line and one line of an invariant changed, as the
+  specifier's notes say.
+- **Effort**: one run of the gate, `just verus kyubi-core`, after master
+  was merged: 15,188 verified, 0 errors, at the first run. No `rlimit`
+  is raised.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as in the entry above; all proved.
+- **Mutants**: (39) to (42) of the entry above are planned and not run
+  (D84), with those of the first entry an open item of `TODO.md`.
+- **Second check**: `kyubi-media`'s `tests/svg_kept.rs` and
+  `tests/svg_seeds.rs` pass. The test that found the gap is now
+  `a_broken_sheet_lets_no_selector_out`, with seven sheets more.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: as in the entry above.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing of the component. The ways by which a
+  selector gets into a value without a brace are closed in the shell,
+  which reads the sheet a second time (`declarations` in `kyubi-media`'s
+  `svg` module), by tests alone.
+- **Notes**: none.

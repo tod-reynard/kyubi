@@ -953,7 +953,7 @@ fn stays_inside(value: &str) -> (inside: bool)
                 awaited = Awaited::Nothing;
             },
         }
-        if c == '\\' || (c == '*' && slash) {
+        if c == '\\' || c == '{' || c == '}' || (c == '*' && slash) {
             return false;
         }
         if c == '(' {
@@ -2913,7 +2913,8 @@ spec fn so_far(value: Seq<char>, place: int, word: Seq<char>, count: int) -> boo
 /// met stays inside the file but for the `url(` at `open`, of which what is
 /// awaited is not there yet.
 spec fn read_to(value: Seq<char>, place: int, awaited: Awaited, open: int) -> bool {
-    &&& forall|k: int| 0 <= k < place ==> #[trigger] value[k] != '\\'
+    &&& forall|k: int|
+        0 <= k < place ==> #[trigger] value[k] != '\\' && value[k] != '{' && value[k] != '}'
     &&& forall|k: int|
         0 <= k < place && #[trigger] value[k] == '*' ==> !letter_before(value, k, '/', '/')
     &&& forall|o: int|
