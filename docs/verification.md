@@ -58752,8 +58752,9 @@ pub fn step(held: &[Held], wanted: &[Wanted], agreed: &[u64]) -> Step;
 pub fn stands_when_added(held: &[Held], wanted: &[Wanted]) -> Stands;
 ```
 
-**What the shell supplies** (planned: the account's actor in
-`kyubi-matrix`, for the page of D1265 in "Manage room"):
+**What the shell supplies** (`Addresses::facts` and `change` in
+`kyubi-matrix`'s `account/room_addresses.rs`, for "Manage room"; the
+page draws what is wanted as `step` says it would be done):
 
 - A number for each address, the same one in all three lists and in no
   other address's place. Two addresses are the same if all their

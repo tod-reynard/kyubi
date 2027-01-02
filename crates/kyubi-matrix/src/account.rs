@@ -108,6 +108,7 @@ pub mod reporting;
 pub mod requests;
 pub mod resend_state;
 pub mod restart;
+pub mod room_addresses;
 pub mod room_admin;
 pub mod room_info;
 pub mod room_picture;

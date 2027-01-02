@@ -60,6 +60,7 @@ use super::moderation::{
 };
 use super::read_only::ReadOnly;
 use super::resend_state::{ResendOutcome, Why, resend};
+use super::room_addresses::{self, AddressRefusal, Addresses, AddressesEdit, Unmade};
 use super::room_picture::{self, NewPicture};
 use super::rows::{Keys, RoomKey};
 use super::state_writes::{Seals, StateError, encrypts_state, would_leave};
@@ -289,6 +290,8 @@ pub enum EditKind {
     Encrypt,
     /// Encryption of the name, the topic and the rest of the state.
     EncryptState,
+    /// The addresses.
+    Addresses,
     /// Who may join.
     Join,
     /// Who may read what was said before.
@@ -313,6 +316,7 @@ impl EditKind {
             Self::EncryptState => "encrypt_state",
             Self::Join => "join",
             Self::History => "history",
+            Self::Addresses => "addresses",
             Self::Listed => "listed",
             Self::Levels => "levels",
             Self::Servers => "servers",
@@ -330,7 +334,7 @@ impl EditKind {
             Self::Encrypt | Self::EncryptState => StateEventType::RoomEncryption,
             Self::Join => StateEventType::RoomJoinRules,
             Self::History => StateEventType::RoomHistoryVisibility,
-            Self::Listed => StateEventType::RoomCanonicalAlias,
+            Self::Listed | Self::Addresses => StateEventType::RoomCanonicalAlias,
             Self::Levels => StateEventType::RoomPowerLevels,
             Self::Servers => StateEventType::RoomServerAcl,
         }
@@ -506,6 +510,8 @@ pub struct RoomAdmin {
     pub topic: Option<Topic>,
     /// Whether it was given a picture.
     pub picture: bool,
+    /// Its addresses.
+    pub addresses: Result<Addresses, Failure>,
     /// How it has them, if its state is encrypted and was read.
     pub sealed: Option<StateMarks>,
     /// Whether its state is encrypted.
@@ -596,6 +602,8 @@ pub enum RoomEdit {
     Join(Joins, Vec<RoomKey>),
     /// Who may read what was said before.
     History(History),
+    /// Its addresses.
+    Addresses(AddressesEdit),
     /// Whether it is in the homeserver's public list.
     Listed(bool),
     /// Its permissions.
@@ -616,6 +624,7 @@ impl RoomEdit {
             Self::EncryptState => EditKind::EncryptState,
             Self::Join(..) => EditKind::Join,
             Self::History(_) => EditKind::History,
+            Self::Addresses(_) => EditKind::Addresses,
             Self::Listed(_) => EditKind::Listed,
             Self::Levels(_) => EditKind::Levels,
             Self::Servers(_) => EditKind::Servers,
@@ -644,6 +653,14 @@ pub enum Question {
         /// take back itself.
         own_falls: bool,
     },
+    /// Addresses would lead nowhere, and anybody of the account's homeserver
+    /// could take them for another room.
+    Addresses {
+        /// The room asked about.
+        room: RoomKey,
+        /// The addresses.
+        names: Vec<String>,
+    },
     /// Servers with members here would newly be shut out.
     Servers {
         /// The room asked about.
@@ -666,6 +683,7 @@ impl Question {
                 own_falls: true, ..
             } => "own_level_falls",
             Self::Levels { .. } => "everyone_may",
+            Self::Addresses { .. } => "frees_addresses",
             Self::Servers { .. } => "shuts_out",
         }
     }
@@ -712,6 +730,9 @@ pub enum EditAnswer {
     SpoilerTooLong,
     /// The room is as it was: the new picture was not uploaded.
     Picture(PictureError),
+    /// The homeserver did not take all of the addresses. What came before is
+    /// done.
+    Address(AddressRefusal),
     /// Done.
     Done,
     /// The state is encrypted from now on, but not all of what the room had
@@ -738,6 +759,7 @@ impl EditAnswer {
             Self::NoSpace => "no_space",
             Self::SpoilerTooLong => "spoiler_too_long",
             Self::Picture(_) => "picture",
+            Self::Address(refusal) => refusal.name(),
             Self::Done => "done",
             Self::StateLeft(_) => "state_left",
             Self::Failed(failure) => failure.name(),
@@ -748,7 +770,7 @@ impl EditAnswer {
     /// anything was sent and the user's own stop are none of that.
     pub(super) const fn broke(&self) -> bool {
         match self {
-            Self::StateLeft(_) | Self::Picture(_) => true,
+            Self::StateLeft(_) | Self::Picture(_) | Self::Address(_) => true,
             Self::Failed(failure) => !matches!(failure, Failure::Stopped),
             _ => false,
         }
@@ -989,6 +1011,9 @@ async fn read(client: &Client, keys: &Keys, room: &Room) -> Result<Box<RoomAdmin
         name: set_name(keys, room).filter(|name| !name.is_empty()),
         topic: topic::Held::default().read(keys, room).await,
         picture: encrypted_state::room_avatar(keys, room).is_some(),
+        addresses: room_addresses::read(client, room, &mut stop)
+            .await
+            .map(|(addresses, _)| addresses),
         sealed: keys.sealed_state().marks(room.room_id()),
         state_encrypted: known_on(keys, room),
         now: now(room, public.unwrap_or(false)),
@@ -1564,6 +1589,7 @@ impl Change<'_> {
             },
             RoomEdit::EncryptState => write_encryption(&mut content)?,
             RoomEdit::Encrypt
+            | RoomEdit::Addresses(_)
             | RoomEdit::Listed(_)
             | RoomEdit::Levels(_)
             | RoomEdit::Servers(_) => {}
@@ -1635,6 +1661,40 @@ impl Change<'_> {
         made(write_state(self.room, kind.event_type(), content, seals, tries).await)
     }
 
+    /// Changes the addresses, in the directory and in the room (inventory row
+    /// 56).
+    async fn addresses(&self, edit: &AddressesEdit, tries: &mut Tries) -> Made {
+        let step = edit_step(
+            self.key.0,
+            Edit::Addresses,
+            self.standing.own(),
+            Levels::from(&self.standing.levels).needed(EditKind::Addresses, false),
+            now(self.room, false),
+            None,
+        );
+        match step {
+            EditStep::Refuse(refusal) => return Err(EditAnswer::Refused(refusal)),
+            EditStep::Ask(warning) => return Err(EditAnswer::Asks(Question::Setting(warning))),
+            EditStep::Do(_) => {}
+        }
+        let agreed = match self.agreed {
+            Some(Question::Addresses { room, names }) if *room == self.key => names.as_slice(),
+            _ => &[],
+        };
+        let (client, room) = (self.client, self.room);
+        match room_addresses::change(client, room, edit, agreed, self.dry, tries).await {
+            Ok(Sent::Got(())) if self.dry => Ok(Sent::Got(EditAnswer::Ready)),
+            Ok(Sent::Got(())) => Ok(Sent::Got(EditAnswer::Done)),
+            Ok(Sent::Paused) => Ok(Sent::Paused),
+            Err(Unmade::Asks(names)) => Err(EditAnswer::Asks(Question::Addresses {
+                room: self.key,
+                names,
+            })),
+            Err(Unmade::Refused(refusal)) => Err(EditAnswer::Address(refusal)),
+            Err(Unmade::Failed(failure)) => Err(EditAnswer::Failed(failure)),
+        }
+    }
+
     async fn make(&self, edit: &RoomEdit, tries: &mut Tries) -> Made {
         let core = match edit {
             RoomEdit::Name(_) => Edit::Name,
@@ -1643,6 +1703,7 @@ impl Change<'_> {
             RoomEdit::Encrypt | RoomEdit::EncryptState => Edit::Encrypt,
             RoomEdit::Join(rule, _) => Edit::Join(*rule),
             RoomEdit::History(history) => Edit::History(*history),
+            RoomEdit::Addresses(edit) => return self.addresses(edit, tries).await,
             RoomEdit::Listed(listed) => Edit::Listed(*listed),
             RoomEdit::Levels(changes) => {
                 let content = judge_levels(self.key, self.standing, changes, self.agreed)?;

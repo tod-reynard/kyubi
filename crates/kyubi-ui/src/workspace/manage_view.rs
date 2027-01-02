@@ -16,6 +16,7 @@ use gpui::{
     Styled as _, div,
 };
 use gpui_base::input::{Input, Textarea};
+use kyubi_core::addresses::Stands;
 use kyubi_core::layout::PanelId;
 use kyubi_core::moderation::EditRefusal;
 use kyubi_matrix::account::room_admin::{EditKind, LevelName, MemberServer, Question, RoomAdmin};
@@ -24,8 +25,8 @@ use kyubi_matrix::account::rows::RoomKey;
 use super::acting::counted;
 use super::identity::Element;
 use super::manage::{
-    Half, Line, MANAGE_VIEW, PanelState, Saving, Section, Stage, actions, level_known, level_now,
-    level_text, taken_off, warning_text, who_has,
+    Half, Line, MANAGE_VIEW, PanelState, Saving, Section, Stage, actions, address_now, level_known,
+    level_now, level_text, taken_off, warning_text, who_has,
 };
 use super::navigator_view::id_text;
 use super::questions::Answer;
@@ -77,6 +78,8 @@ fn line_label(line: &Line, space: bool) -> String {
         Line::History if space => "Who can see the space's rooms".to_owned(),
         Line::History => "Who can read earlier messages".to_owned(),
         Line::Listed => "Show in the server's public list".to_owned(),
+        Line::NewAddress => "New address".to_owned(),
+        Line::Address(_) => "Address".to_owned(),
         Line::Level(name) => level_text(name),
         Line::NewEntry => "Server or pattern".to_owned(),
         Line::Server(_) => "Server".to_owned(),
@@ -127,6 +130,9 @@ impl Workspace {
         let mut heading = None;
         for (at, line) in self.manage_lines(p).iter().enumerate() {
             let section = line.section();
+            if before == Some(Section::Addresses) && section != Section::Addresses {
+                children.extend(self.more_note(state.unlisted.addresses));
+            }
             if before != Some(section) {
                 if state.led && at == state.selected {
                     lead = Some(children.len());
@@ -160,12 +166,7 @@ impl Workspace {
             }
             children.push(self.render_manage_line(p, &base, state, admin, room, (at, line), cx));
         }
-        if state.unlisted > 0 {
-            children.push(self.manage_note(format!(
-                "{} not shown. Type a part of the name above to find one.",
-                counted(state.unlisted, "more is", "more are")
-            )));
-        }
+        children.extend(self.more_note(state.unlisted.servers));
         let name = self
             .accounts
             .get(account)
@@ -327,6 +328,16 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// Says that `more` of a list are not drawn, if any.
+    fn more_note(&self, more: usize) -> Option<AnyElement> {
+        (more > 0).then(|| {
+            self.manage_note(format!(
+                "{} not shown. Type a part of the name above to find one.",
+                counted(more, "more is", "more are")
+            ))
+        })
+    }
+
     fn manage_note(&self, text: String) -> AnyElement {
         div()
             .on_page(self.page_width)
@@ -352,6 +363,11 @@ impl Workspace {
         let title = section.title();
         let mut notes: Vec<String> = section_lock(admin, room, section).into_iter().collect();
         match section {
+            Section::Addresses => notes.push(format!(
+                "An address leads people to the {}. The main one stands for it, and those listed \
+                 are shown beside it. One that is not listed works all the same.",
+                if admin.space { "space" } else { "room" }
+            )),
             Section::Permissions => notes.push("Who is allowed to:".to_owned()),
             Section::Servers => {
                 notes.push(
@@ -438,9 +454,41 @@ impl Workspace {
             .join(", ");
         let tall = matches!(
             line,
-            Line::Picture | Line::Name | Line::Topic | Line::NewEntry | Line::Join | Line::History
+            Line::Picture
+                | Line::Name
+                | Line::Topic
+                | Line::NewAddress
+                | Line::NewEntry
+                | Line::Join
+                | Line::History
         );
         let left = match line {
+            Line::Address(text) => {
+                let now = address_now(admin, &state.draft, text);
+                let off = now.as_ref().is_none_or(|now| now.stands == Stands::Gone);
+                let lost = now.is_some_and(|now| now.leads == Some(false) && now.was.is_some());
+                let shown = div()
+                    .font_family(fonts::code())
+                    .child(id_text(text.clone(), &[text.as_str()]))
+                    .truncate()
+                    .when(off, |d| d.line_through().text_color(t.text_muted));
+                let lost = (lost && !off).then(|| {
+                    div()
+                        .flex_none()
+                        .text_color(t.warning)
+                        .child("Does not lead here")
+                });
+                Some(
+                    div()
+                        .min_w_0()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(scaled(8.))
+                        .child(shown)
+                        .children(lost),
+                )
+            }
             Line::Entry(half, text) => {
                 let off = taken_off(&state.draft, *half, text);
                 let shown = if text == "*" {
@@ -491,7 +539,7 @@ impl Workspace {
         };
         let form = match line {
             _ if tall => None,
-            Line::Server(_) | Line::Entry(..) => Some(SERVER_COLUMN),
+            Line::Server(_) | Line::Entry(..) | Line::Address(_) => Some(SERVER_COLUMN),
             _ => Some(LABEL_COLUMN),
         };
         let select = Box::new(actions::Select { line: at });
@@ -757,6 +805,72 @@ impl Workspace {
                     controls.push(self.render_number(p, id, state, name, &value, cx));
                 }
                 (value, controls)
+            }
+            Line::NewAddress => {
+                let field = self
+                    .manage_box(
+                        "ManageAddress",
+                        &format!("{id}.field"),
+                        state.address.focus_handle(cx),
+                    )
+                    .flex_1()
+                    .min_w(scaled(180.))
+                    .child(Input::new(&state.address));
+                // It stays while a save asks, so that nothing below moves.
+                let may = admin.refuses(state.at().1, line.kind()).is_none();
+                let add = open.then(|| {
+                    let add = Box::new(actions::AddAddress);
+                    self.text_button(p, format!("{id}.add"), "Add", false, add)
+                });
+                let row = div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(scaled(6.))
+                    // As tall without the button.
+                    .min_h(scaled(32.))
+                    .child(field)
+                    .children(add);
+                let server = admin.addresses.as_ref().ok().filter(|_| may);
+                let note = server.map(|held| {
+                    let text = format!(
+                        "A name alone becomes an address of {}. Write another server's address \
+                         whole, as in #tea-house:example.org.",
+                        held.server
+                    );
+                    div()
+                        .text_size(scaled(11.5))
+                        .text_color(t.text_muted)
+                        .child(id_text(text, &[held.server.as_str()]))
+                        .into_any_element()
+                });
+                let shown = [row.into_any_element()].into_iter().chain(note);
+                (String::new(), shown.collect())
+            }
+            Line::Address(text) => {
+                let now = address_now(admin, &state.draft, text);
+                let gone = now.is_none_or(|now| now.stands == Stands::Gone);
+                let values = self.manage_values(p, line);
+                let chosen = values.iter().find(|(_, on)| *on);
+                let value = chosen.map_or("taken away", |(text, _)| text).to_owned();
+                if !open {
+                    let shown = if gone {
+                        "Taken away".to_owned()
+                    } else {
+                        value.clone()
+                    };
+                    return (value, vec![words(shown)]);
+                }
+                let off = choose(values.len());
+                let (part, label) = if gone {
+                    ("put_back", "Keep")
+                } else {
+                    ("take_off", "Take away")
+                };
+                let take = self.text_button(p, format!("{id}.{part}"), label, false, off);
+                let choice = self.render_choice(p, id, at, &values, Choice::Row);
+                (value, vec![choice, take])
             }
             Line::NewEntry if open => {
                 let row = div()
@@ -1138,8 +1252,8 @@ impl Workspace {
 }
 
 /// What a save asks, a sentence for each question of `room` itself and one
-/// for the other rooms of the space, each with the servers it shuts out. The
-/// names of servers are drawn, and said to no one else (D92).
+/// for the other rooms of the space, each with the servers it shuts out or
+/// the addresses it frees. Their names are drawn, and said to no one else (D92).
 fn asked_lines<'q>(
     room: Option<RoomKey>,
     questions: impl Iterator<Item = (RoomKey, &'q Question)>,
@@ -1156,6 +1270,16 @@ fn asked_lines<'q>(
                 format!(
                     "{} with people here will be shut out, and those people with it:",
                     counted(names.len(), "server", "servers")
+                ),
+                names.clone(),
+            )),
+            Question::Addresses { names, .. } => lines.push((
+                format!(
+                    "{} will lead here no longer. Links with {} stop working, and anybody on \
+                     your homeserver can use {} for another room:",
+                    counted(names.len(), "address", "addresses"),
+                    if names.len() == 1 { "it" } else { "them" },
+                    if names.len() == 1 { "it" } else { "them" },
                 ),
                 names.clone(),
             )),
@@ -1216,6 +1340,7 @@ fn section_lock(admin: &RoomAdmin, room: RoomKey, section: Section) -> Option<St
             EditKind::EncryptState,
         ],
         Section::Access => &[EditKind::Join, EditKind::History, EditKind::Listed],
+        Section::Addresses => &[EditKind::Addresses],
         Section::Permissions => &[EditKind::Levels],
         Section::Servers => &[EditKind::Servers],
     };

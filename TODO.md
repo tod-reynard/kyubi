@@ -1727,13 +1727,13 @@ What M6 built is under Done. What is left of the rules in
       stubs and pass on the proved bodies.
 
 - [ ] What the Manage view does not set yet
-      ([D471](docs/architecture.md#decision-records)): a room's
-      addresses, an upgrade to a newer room version, and the policy
-      lists and policy servers (MSC2313, MSC4284) many rooms moderate
-      with. Each is another client's work today. Outcome: each is a line
-      or a section of the view, through `kyubi_core::moderation` where
-      it can lock somebody out. Done when each is built with its tests
-      and checked live against the local homeserver.
+      ([D471](docs/architecture.md#decision-records)): an upgrade to a
+      newer room version, and the policy lists and policy servers
+      (MSC2313, MSC4284) many rooms moderate with. Each is another
+      client's work today. Outcome: each is a line or a section of the
+      view, through `kyubi_core::moderation` where it can lock somebody
+      out. Done when each is built with its tests and checked live
+      against the local homeserver.
 
 - [ ] A member list that misses a burst of others' changes (B410,
       [bug-ledger.md](docs/bug-ledger.md)). Sliding sync brings a room

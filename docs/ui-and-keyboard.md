@@ -4717,26 +4717,41 @@ the navigator shows. Its head says that everyone sees what is set here
 and leads to the members and to Kyubi's own settings. It opens in place,
 in the preview tab, and stays open once something in it is changed.
 
-It is a list of lines in the sections *Overview*, *Access*,
+It is a list of lines in the sections *Overview*, *Access*, *Addresses*,
 *Permissions* and *Servers*. In `Manage && !Input`, `j`/`k` select a
 line, `]`/`[` or `pagedown`/`pageup` the first of the next or previous
 section, whose heading comes to the top, `l`/`h` choose the next or
 previous value, `enter` goes into a line's field, turns it on or off, or
 opens the field for a power level of any number, `x` takes an entry off
 the server list or puts it back, shuts a server out or lets it in, and
-takes the picture away, `p` chooses a picture (`manage::SetPicture`),
-`u` takes the line's change back, `shift-u` all of them, `r` reads the
-room again and `secondary-s` saves, from the fields too. In the field
-for a new entry `enter` shuts out what is typed and `secondary-enter`
-lets it in. Each list shows 60 entries or servers at most; what is typed
-there narrows a longer one. A server with people here says how many they
-are, and how many of them are creators, admins and moderators. By mouse
-every value, box and button is a control of its own.
+takes an address or the picture away, `p` chooses a picture
+(`manage::SetPicture`), `u` takes the line's change back, `shift-u` all
+of them, `r` reads the room again and `secondary-s` saves, from the
+fields too. In the field for a new entry `enter` shuts out what is typed
+and `secondary-enter` lets it in. Each list shows 60 entries or servers
+at most; what is typed there narrows a longer one. A server with people
+here says how many they are, and how many of them are creators, admins
+and moderators. By mouse every value, box and button is a control of its
+own.
 
 The picture ([D1264](architecture.md#decision-records), since
 2027-01-02) is chosen from a file, and is drawn from then on as it would
 be uploaded. Nothing of it leaves this computer before the save. With
 `path`, `manage::SetPicture` takes that file instead of asking for one.
+
+Addresses ([D1265](architecture.md#decision-records), since 2027-01-02)
+have a line each: what was just added on top, then the main one. Its
+values are *Main*, *Listed* and *Not listed*, and "Take away" beside
+them; an address of another homeserver is listed or none of the room's.
+In the field over them (key context `ManageAddress`) `enter` adds what
+is typed (`manage::AddAddress`): a name alone is an address of the
+account's homeserver. The old main address is listed once there is a new
+one, and has the dot of a change; `u` on it takes the new main address
+back. An address of the account's homeserver that the room names and
+that leads nowhere, or to another room, says so, and is made when it is
+chosen to be *Listed* or *Main*. A save asks before an address is freed,
+and names it. Where an address is not taken, its line is selected, and
+the reason at the foot names none.
 
 The topic is written as Markdown, whatever `writing.composer.markdown`
 says of the room's messages (D950). Its field starts from the Markdown
