@@ -171,7 +171,9 @@ impl SealedChanges {
             };
         }
         let json: Arc<str> = event.to_string().into();
-        let Some(change) = Change::inside(&self.keys, &event, &json) else {
+        let Some(change) =
+            Change::inside(&self.keys, self.keys.room(room.room_id()), &event, &json)
+        else {
             return Told::Nothing;
         };
         let change = Arc::new(change);

@@ -980,13 +980,7 @@ impl Workspace {
         };
         self.close_viewer(window, cx);
         self.choose_message(at, row.key, cx);
-        if at.thread.is_some() {
-            // What is written there answers the thread.
-            self.focus_composer_at(at, window, cx);
-        } else {
-            let here = (at.panel.raw(), at.account, at.room);
-            self.act_on(here, Act::Reply, &row, window, cx);
-        }
+        self.act_on(at, Act::Reply, &row, window, cx);
     }
 
     /// The same, to react to it.

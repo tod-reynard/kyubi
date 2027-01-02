@@ -780,6 +780,8 @@ impl Workspace {
                 let same = Same {
                     review,
                     file: key,
+                    name: file.name,
+                    bytes: file.bytes,
                     from: from.room,
                     fetching: None,
                 };
@@ -844,7 +846,7 @@ impl Workspace {
         let what = What::Save {
             name: name.to_string(),
             bytes,
-            forward: true,
+            to: super::tasks::FetchedTo::Forward,
         };
         let listed = self.begin_task(Some(from.account), what, vec![About::Unnamed], None, cx);
         self.forwards.fetching = Some(Fetching {

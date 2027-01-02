@@ -73,6 +73,8 @@ struct Sent {
     notify: bool,
     send_confirmed: bool,
     row_confirmed: bool,
+    /// Whether the user agreed to write under the thread's first message.
+    root_confirmed: bool,
 }
 
 struct Account {
@@ -129,7 +131,8 @@ impl AccountHandle for Account {
                 asked.stickers.push(Sent {
                     name: image.shortcode.to_string(),
                     answers,
-                    thread,
+                    root_confirmed: thread.as_ref().is_some_and(|to| to.confirmed),
+                    thread: thread.map(|to| to.thread),
                     notify,
                     send_confirmed: send_as.confirmed_for == Some(self.acct),
                     row_confirmed: confirmed,
@@ -384,6 +387,7 @@ fn sent(name: &str) -> Sent {
         notify: true,
         send_confirmed: false,
         row_confirmed: false,
+        root_confirmed: false,
     }
 }
 
@@ -827,7 +831,7 @@ fn a_sticker_in_a_thread_asks_for_its_root(cx: &mut TestAppContext) {
     });
     w.cx.run_until_parked();
     w.write();
-    w.asked().refusals = vec![SendError::NeedsConfirmation, SendError::ConfirmSend];
+    w.asked().refusals = vec![SendError::RootNeedsConfirmation, SendError::ConfirmSend];
     w.keys("secondary-e secondary-e enter");
     let asks = |w: &mut Window<'_>| thread_waiting(&w.workspace, w.cx).map(|(what, _)| what);
     assert_eq!(asks(&mut w).as_deref(), Some("pooled_thread_reply"));
@@ -835,10 +839,10 @@ fn a_sticker_in_a_thread_asks_for_its_root(cx: &mut TestAppContext) {
     assert_eq!(asks(&mut w).as_deref(), Some("sticker"));
     w.keys("enter");
     assert_eq!(asks(&mut w), None);
-    let to = |send_confirmed, row_confirmed| Sent {
+    let to = |send_confirmed, root_confirmed| Sent {
         thread: Some(ThreadKey(7)),
         send_confirmed,
-        row_confirmed,
+        root_confirmed,
         ..sent("nap")
     };
     assert_eq!(

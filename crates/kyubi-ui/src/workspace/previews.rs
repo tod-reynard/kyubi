@@ -1075,16 +1075,9 @@ impl Workspace {
 
     /// The preview `action` names, and its row.
     fn find_image(&self, action: &actions::ShowImage) -> Result<(Place, RowKey), &'static str> {
-        let (panel, account, room) = self.find_panel(action.panel)?;
-        let key = self.find_row(panel, action.row)?;
-        let row = self
-            .accounts
-            .get(account)
-            .and_then(|m| m.timelines.get(&room))
-            .and_then(|rows| rows.iter().find(|r| r.key == key))
-            .ok_or("Refused: no such message")?;
+        let (_, account, room, row) = self.find_message(action.panel, action.row)?;
         let image = image_of(row).ok_or("Refused: the message has no image")?;
-        Ok(((account, room, image.preview), key))
+        Ok(((account, room, image.preview), row.key))
     }
 }
 

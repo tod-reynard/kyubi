@@ -32,7 +32,7 @@ use crate::snapshot::ModelSnap;
 const SNAP: f32 = 1.;
 
 /// Reader `n`, who read at minute `n`. The first has no display name.
-fn reader(n: u64) -> RowReader {
+pub(super) fn reader(n: u64) -> RowReader {
     let name = (n != 1).then(|| format!("P{n}"));
     RowReader {
         person: person(n, name.as_deref(), &format!("@p{n}:example.org")),
@@ -366,8 +366,8 @@ fn a_press_or_a_key_lists_every_reader(cx: &mut TestAppContext) {
     assert!(bounds(cx, card).is_none(), "and close it");
 }
 
-/// D185: a thread panel draws its rows' readers as a timeline does, and
-/// its snapshot counts them.
+/// D185: a thread panel draws its rows' readers as a timeline does, a press
+/// on them or `g v` lists them (D1436), and its snapshot counts them.
 #[gpui::test]
 fn a_thread_panel_draws_its_rows_readers(cx: &mut TestAppContext) {
     let acct = AcctId::new_random();
@@ -402,6 +402,23 @@ fn a_thread_panel_draws_its_rows_readers(cx: &mut TestAppContext) {
         panic!("the thread has a model");
     };
     assert_eq!(rows.iter().map(|r| r.readers).collect::<Vec<_>>(), [1, 2]);
+    let p = panel.raw();
+    let listed = |cx: &mut VisualTestContext| {
+        draw(cx);
+        let card = bounds(cx, format!("kyubi.panel.thread.{p}.readers"));
+        let lines = (0..5).filter(|i| bounds(cx, format!("read-{p}-{i}")).is_some());
+        card.map(|_| lines.count())
+    };
+    let at = part(cx, p, 2, "readers").expect("the readers");
+    cx.simulate_click(at.center(), gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(listed(cx), Some(2));
+    cx.dispatch_action(super::super::threads::actions::SelectRow { row: 1 });
+    assert_eq!(listed(cx), Some(1), "it follows the selection");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(listed(cx), None);
+    cx.simulate_keystrokes("g v");
+    assert_eq!(listed(cx), Some(1), "the keys open it");
 }
 
 /// Hands the workspace an event of account 0, as its drain does.

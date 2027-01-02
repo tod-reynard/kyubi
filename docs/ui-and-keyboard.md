@@ -2559,7 +2559,9 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
   is joined ([D1367](architecture.md#decision-records)).
 - **The check of the account's older photos** is listed in the same way,
   with how many are left to download, and can be cancelled. A file that
-  is fetched to be forwarded can too, and then no review opens.
+  is fetched to be forwarded can too, and then no review opens. One that
+  is fetched for a new copy of it ends with its review, and a cancel
+  leaves the review open with the file as it is.
 - **Leaving a space with its rooms** is one task, whose steps are the
   rooms and then the space. A room that could not be left does not stop
   the others.
@@ -4244,9 +4246,10 @@ that ends the reply and leaves the text (`.reply.cancel`,
 (`composer::ToggleReplyBell`), as do the composer's menu and the
 palette; struck through and faint it is off. It belongs to that reply
 and starts as `writing.composer.notify_on_reply` says for the room.
-There is none on an answer to one's own message, in a thread, or while
-the message is still looked for
-([D695](architecture.md#decision-records)). The snapshot's `reply_bell`
+There is none on an answer to one's own message, or while the message is
+still looked for ([D695](architecture.md#decision-records)). In a thread
+the line, the bell and the cross are there too, since 2027-01-02
+([D1437](architecture.md#decision-records)). The snapshot's `reply_bell`
 is `notifies`, `silent` or nothing (protocol 85). *Built (2026-12-05):*
 a message, reply or reaction the account's actor answers with "confirm
 first" (`writing.composer.confirm_send`,
@@ -4539,8 +4542,16 @@ Your dictionary, open above a composer ([Spelling](#spelling)).
 #### ThreadPanel
 
 Context `ThreadPanel`, around the thread's timeline and composer. The
-bindings are `kyubi-feature-threads`' keymap fragment; the view is
-hosted by `kyubi-ui`.
+bindings of the thread itself are `kyubi-feature-threads`' keymap
+fragment; the view is hosted by `kyubi-ui`.
+
+**Decided** ([D1436](architecture.md#decision-records)), built on
+2027-01-02: every key of a [timeline](#timelineevent)'s message acts on
+the selected message of a thread, in each preset, and so do the keys
+that move the selection, go to the composer (`i`, `a`) and
+[select several](#selecting-several). Only `t` and `z a` have nothing to
+do here. The table has the keys that are the thread's own, and those
+that came to threads one by one before that.
 
 | Keys | Action | Not in text |
 |---|---|---|
@@ -4549,6 +4560,7 @@ hosted by `kyubi-ui`.
 | `q` | close the thread panel and focus the parent timeline | yes |
 | `shift-p` | keep this thread panel: the next thread opened from the timeline is added beside it instead of replacing it (`panel::KeepOpen`) | yes |
 | `shift-s` | toggle the thread subscription (MSC4306; gated per account) | yes |
+| `g shift-u`; `shift-r` too in the `kyubi` preset | mark the thread read (`threads::MarkRead`) | yes |
 | `e`; `shift-d`, `delete` | edit, delete the selected message, as in a [timeline](#timelineevent) (D250) | yes |
 | `g a` / `g x` | send again / give up what was not sent, as in a [timeline](#timelineevent) (D251) | yes |
 | `g shift-v` / `g y` | verify the person whose identity changed / take note of it, as in a [timeline](#timelineevent) (D870) | yes |
@@ -4558,7 +4570,7 @@ hosted by `kyubi-ui`.
 | `g o` | go to the message the selected one answers, as in a [timeline](#timelineevent) (D693) | yes |
 | `y`; `secondary-shift-c` | copy the selected message's text with its formatting (`timeline::CopyText`); as plain text (`timeline::CopyPlain`, D1330) | yes |
 | `.` | the menu of the selected message | yes |
-| `+`; `1` … `9`; `g +` | pick a reaction to the selected message, toggle its nth reaction, show who reacted, as in a [timeline](#timelineevent); the `kyubi` preset's quick reactions `l`, `h` and `d` too (built 2026-12-23, D614). `r` writes in the thread here | yes |
+| `+`; `1` … `9`; `g +` | pick a reaction to the selected message, toggle its nth reaction, show who reacted, as in a [timeline](#timelineevent); the `kyubi` preset's quick reactions `l`, `h` and `d` too (built 2026-12-23, D614), and `r` since D1436 | yes |
 | `o`, `g h`, `g d`, `g z` | on the selected message, as in a timeline panel: open what it holds, an image, a drawing, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details`, show the code of its [drawings](#drawings) (`timeline::ToggleDrawing`, D932) (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click). The link's question waits in this panel and is answered with the timeline's keys | yes |
 
 *Built (2026-12-03):* the thread panel (view `thread`, key context
@@ -4566,11 +4578,11 @@ hosted by `kyubi-ui`.
 `Navigation ThreadList`), hosted in `kyubi-ui`
 (`src/workspace/threads.rs`) for the threads module. The module's
 fragment binds `t` and, with Vim keys, `space o h` (`threads::OpenList`)
-in `Timeline && !Input`; `g r`, `g p`, `q`, `shift-s`, `r`
-(`threads::ReplyInThread`), `shift-r` (`threads::MarkRead`, a threaded
-read receipt), `n`/`shift-n` (`threads::NextUnread`/`PrevUnread`) and
-`j`/`k` (`threads::SelectNext`/`SelectPrev`) in `ThreadPanel && !Input`;
-and `enter`/`o`, `shift-s`, `f` (`threads::ToggleFilter`), `m`
+in `Timeline && !Input`; `g r`, `g p`, `q`, `shift-s`, `g shift-u` and,
+without Vim keys, `shift-r` (`threads::MarkRead`, a threaded read
+receipt), `n`/`shift-n` (`threads::NextUnread`/`PrevUnread`) and `j`/`k`
+(`threads::SelectNext`/`SelectPrev`) in `ThreadPanel && !Input`; and
+`enter`/`o`, `shift-s`, `f` (`threads::ToggleFilter`), `m`
 (`threads::LoadMore`), `n`/`shift-n` and `j`/`k` in
 `ThreadList && !Input`. Accessibility IDs: `kyubi.panel.thread.<p>`, its
 `.header`, `.badge`, `.composer` and `.row.<k>`;
@@ -5120,8 +5132,14 @@ joined, the room's own settings (`room::OpenSettings`, D146). It follows
 the room while it is open and sends nothing but, at most, the fetch of
 the room's avatar.
 
+A space has the same view since 2027-01-02, opened from a change that
+names it ([D1408](architecture.md#decision-records)), without the search
+and with "Manage space". Where the room or the space is not open in a
+panel already, "Go to the room" or "Go to the space" opens it.
+
 | Keys | Action |
 |---|---|
+| `enter` | go to the room or the space (`room_info::GoTo`), as its button does |
 | `y` | copy the room's address (`room_info::CopyAddress`), as its button does |
 | `shift-y` | copy the room ID (`room_info::CopyId`), as its button does |
 | `/` | search this room |
@@ -6165,7 +6183,7 @@ names the subject by its per-process key and `at` a place in the window.
 | Subject | Entries |
 |---|---|
 | A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, emoji in this message, who has read it, quote, forward, edit; copy text (or the selected text), select text, copy link, view source, view source redacted; show sender's profile, or show it to the right; "Did this notify?"; what `@room` counts as here, where it used that (D506); send again or give up what was not sent; pin or unpin, report message, report sender; delete |
-| A message in a thread panel | open image and save file, where it holds one; forward, edit, copy text, send again or give up what was not sent, delete |
+| A message in a thread panel | the same but for reply in thread (D1436) |
 | A room | open, open in a new tab, to the right, below; search messages, room info; notifications, mute or take the mute off, "Does this room notify?"; settings, reset settings; report room; leave |
 | A room where people ask to join, if the account may answer | who asks to join, besides |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
@@ -6255,8 +6273,9 @@ names the subject by its per-process key and `at` a place in the window.
 
 **Decided** ([D1010](architecture.md#decision-records)), built on
 2026-12-26 for the members view and its sidebar, for the messages of a
-room (`kyubi-ui` `workspace/tick.rs`) and for the navigator
-(`workspace/nav_ticks.rs`). The core decides what every step ticks
+room and, since 2027-01-02, of a thread (`kyubi-ui` `workspace/tick.rs`)
+and for the navigator (`workspace/nav_ticks.rs`). The core decides what
+every step ticks
 ([verification.md §174](verification.md#174-ticks)).
 
 Ticking a row is apart from selecting it: `j`, `k` and a plain click
@@ -6298,10 +6317,11 @@ move the selection and leave the ticks alone.
 
 **Decided** ([D1011](architecture.md#decision-records)), built on
 2026-12-26 for a room's timeline (`workspace/message_ticks.rs`,
-`several_messages.rs`, `message_tasks.rs`). The bar stands in the place
-of the room's title bar, so no message moves when it comes. Each act has
-the key it has for one message, and takes the ticked messages it can be
-done to:
+`several_messages.rs`, `message_tasks.rs`) and on 2027-01-02 for a
+thread ([D1438](architecture.md#decision-records)). The bar stands in
+the place of the room's or the thread's title bar, so no message moves
+when it comes. Each act has the key it has for one message, and takes
+the ticked messages it can be done to:
 
 | Act | Keys | With several ticked |
 |---|---|---|
@@ -7610,6 +7630,31 @@ name from “Garden” to “Garden club”". A type of change Kyubi has no
 words for says "Aiko changed `<type>`". Where the homeserver did not
 send what the content was before, the line leaves the old value out.
 
+**It says what it concerns** (since 2027-01-02,
+[D1406](architecture.md#decision-records)): "Mei put the room in the
+space Garden club", "Aiko added the room Seed swap to the space", "Kenji
+banned the server spam.example", with the addresses, messages, rooms and
+people that came and went. Rooms and spaces go by the names that the
+panel's account has for them, or that a preview has shown since Kyubi
+started; any other is "an unknown room" or "an unknown space", with its
+ID in the tooltip. No server is asked to draw a line. Where there is no
+place for all, the line counts, and the difference has the rest.
+
+**Names have their identity colours** while the pointer is on the line
+or the selection rests on it, and are muted like the rest at other
+times. `appearance.identity_colours.change_names` makes that `always` or
+`never` (D1407). Nothing moves when the colours come.
+
+**A name is a link** (D1408). A click on a person opens their profile,
+on a pinned message goes there, and on a room or a space the account is
+in opens its [info](#room-info), with a button to go to it. One the
+account is invited to, or asks to join, opens its own page; any other
+opens its preview, which has "Join" or "Ask to join" where the room
+allows it, and asks the homeserver only then. With the keys, `o` opens
+the first name, `g k` or "Named in this line" in the menu lists all of
+them, and the link hints reach each. Servers, addresses and the rooms on
+a ban list open nothing.
+
 **Changes in a row fold into one line**, "Mei, Kenji and 3 others joined
 · Aiko left", with an arrow. A click on it, `g d` or `z a` shows a line
 for each, and `z a` or a click on the run's line folds them again. A
@@ -7634,7 +7679,11 @@ content as it is now is listed. The whole event is one step further, in
 has the same line and the same differences
 ([D1098](architecture.md#decision-records), since 2027-01-01). Without
 its key the line says "Mei changed the name; it is encrypted, and can’t
-be read here", until the key comes.
+be read here", until the key comes. It has the shield a message would
+have, and a change sent in the clear that should have been encrypted has
+the red one ([D1409](architecture.md#decision-records)); a folded line
+has the worst of its changes'. Changes that are never encrypted, and all
+changes in other rooms, have none.
 
 **With the mouse** the line's right-click menu has "Show each change" or
 "Fold into one line", "Show what changed", "Copy link", "View source",
@@ -7823,9 +7872,8 @@ it ([D185, D1400](architecture.md#decision-records)).
 - `timeline::ShowRowNotes` (`g n`) says the selected row's readers in
   the status line, after its notes.
 - The group's `accessibility_id` is
-  `kyubi.panel.<view>.<p>.row.<k>.readers`, a `Button` in a timeline and
-  a `Status` in a thread panel, and its label names the readers by
-  display name alone.
+  `kyubi.panel.<view>.<p>.row.<k>.readers`, a `Button`, and its label
+  names the readers by display name alone.
 
 Where each reader stands, the order and the number of avatars are
 `kyubi-core::readers`
@@ -9894,17 +9942,18 @@ mark, swatch or bar the muted text colour, and a fallback avatar its
 initials in muted ink on a plain raised tile; no element takes a colour
 from an account's place (D140), and the room title bar's accent off is
 the muted text colour too. The member list's avatars, no element of
-D116, have obeyed D499's switch since. The head of the room tree shows
-the space's avatar. Since 2026-12-21 (D127) neither rail rings its
-chosen account or space; the dot of an account that has a panel open
-takes its identity colour too, and the account's tooltip says what the
-dot means, and a space's unread dot its space's (D128); since 2026-12-22
-a room's dot in the room list follows the same rule (D451), and since
-2026-12-23 mentions are a number in the highlight colour on the rail
-too, no larger dot (D501), and a room's tab has the marks of its row, by
-the same switch (D505). While the centre is split, the focused group's
-frame, one solid pixel (D141), takes the colour of the room its active
-tab shows, or the accent where it shows none
+D116, have obeyed D499's switch since. The names in the lines of a
+room's changes have a setting of three values, not a switch (D1407). The
+head of the room tree shows the space's avatar. Since 2026-12-21 (D127)
+neither rail rings its chosen account or space; the dot of an account
+that has a panel open takes its identity colour too, and the account's
+tooltip says what the dot means, and a space's unread dot its space's
+(D128); since 2026-12-22 a room's dot in the room list follows the same
+rule (D451), and since 2026-12-23 mentions are a number in the highlight
+colour on the rail too, no larger dot (D501), and a room's tab has the
+marks of its row, by the same switch (D505). While the centre is split,
+the focused group's frame, one solid pixel (D141), takes the colour of
+the room its active tab shows, or the accent where it shows none
 (`interface.panels.focus_mark`, `room` by default; `accent` or a neutral
 grey instead, D117; or no frame, with `dim`, `tab-only` or `off`, D493,
 D414, D1223), mixed 40% into the theme's `border` (D141). Round avatars,
@@ -10466,7 +10515,8 @@ the test boundary in
   (2026-12-22, `kyubi-ui`'s `workspace/contract_tests.rs`;
   [testing-and-automation.md](testing-and-automation.md#4-gpui-view-tests)):
   every view test's window has a screen reader connected, and every
-  frame it draws is judged by the tree GPUI made for the reader. The
+  frame it draws is judged by the tree GPUI made for the reader. One of
+  its rules is that no dialog stands twice in a panel (2027-01-02). The
   dump of that tree holds no `accessibility_id`, so the
   `accessibility_id` scheme ([Accessibility](#accessibility)) is checked
   only out of process. The out-of-process smoke test over the live OS

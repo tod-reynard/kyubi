@@ -1,0 +1,18 @@
+(* SPDX-FileCopyrightText: 2027 The Kyubi contributors *)
+(* SPDX-License-Identifier: GPL-3.0-or-later *)
+
+(* X25519 as an equation, for scenarios in which the curve holds. Both
+   devices get one key from it whoever speaks first, so a message can be
+   sent back to its author. *)
+
+free net: channel.
+
+type scalar.
+type point.
+
+const g: point.
+fun exp(point, scalar): point.
+equation forall x: scalar, y: scalar; exp(exp(g, x), y) = exp(exp(g, y), x).
+
+letfun dh_first(x: scalar, p: point) = exp(p, x).
+letfun dh_second(x: scalar, p: point) = exp(p, x).

@@ -1206,6 +1206,39 @@ fn a_new_copy_can_be_made_instead(cx: &mut TestAppContext) {
     );
 }
 
+/// The file of a new copy is listed while it is fetched. A cancel there
+/// leaves its dialog open, and the end of the dialog ends it.
+#[gpui::test]
+fn a_file_for_a_new_copy_is_among_the_tasks(cx: &mut TestAppContext) {
+    let mut two = two(cx, vec![file(5, "notes.txt", None, None)]);
+    two.log(0, |a| a.weighs = true);
+    two.forward("lake");
+    let _item = two.may_go(0);
+    let listed = |two: &mut Two<'_>| {
+        two.workspace.read_with(two.cx, |ws, _| {
+            let tasks = ws.tasks.all().map(|(id, task)| (id, ws.task_title(task)));
+            tasks.collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(listed(&mut two), []);
+    two.keys("alt-m");
+    let now = listed(&mut two);
+    let (id, title) = now.first().expect("it is fetched");
+    assert_eq!(title, "Fetch notes.txt to forward a new copy");
+    let id = *id;
+    two.workspace.update(two.cx, |ws, cx| ws.end_task(id, cx));
+    two.settle();
+    assert_eq!(listed(&mut two), []);
+    assert_eq!(two.review().expect("open").stage, "same");
+
+    two.keys("alt-m");
+    assert_eq!(listed(&mut two).len(), 1);
+    two.keys("escape");
+    two.settle();
+    assert!(two.review().is_none());
+    assert_eq!(listed(&mut two), [], "gone with its dialog");
+}
+
 /// Nothing else that the dialog can do loses the file, which is not there yet
 /// to be processed, and one that turns out to be altered is not sent as it is
 /// either.

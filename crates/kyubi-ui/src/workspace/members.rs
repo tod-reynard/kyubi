@@ -1706,7 +1706,7 @@ impl Workspace {
         let Some((account, room)) = self.room_acted_on() else {
             return;
         };
-        let Some(row) = self.chosen_row(cx) else {
+        let Some((_, row)) = self.chosen_in_focus(cx) else {
             return;
         };
         let Some(user) = row.sender else {

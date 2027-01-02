@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Ticking the messages of a timeline panel, to act on several
+//! Ticking the messages of a timeline or a thread panel, to act on several
 //! (D1010, D1011;
 //! [ui-and-keyboard.md, Selecting several](../../../../docs/ui-and-keyboard.md#selecting-several)).
 //!
@@ -22,12 +22,14 @@ use kyubi_core::ticks::{Counts, MenuBy, Step as TickStep, Takes, Ticks};
 use kyubi_core::timeline_list::{ListRow, Move, move_selection};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 
+use super::messages_at::MessagesAt;
 use super::page_turns::AskedBy;
 use super::several_messages::{MessageAct, Offer};
+use super::threads::rows_in_view;
 use super::tick::{RowTick, TickBar, TickPlace};
 use super::timeline_list::screen_of;
 use super::timeline_view::{FRAME_APART, HEADER, row_side};
-use super::{PanelId, PanelKind, Workspace, move_in};
+use super::{Workspace, move_in};
 use crate::actions::ActivatePanel;
 use crate::theme::scaled;
 
@@ -56,7 +58,7 @@ pub mod actions {
         ]
     );
 
-    /// Tick a message of the focused timeline by its interned key, or take
+    /// Tick a message of the focused panel by its interned key, or take
     /// the tick off: what a click on its box does, and one on its row with
     /// `ctrl` (`cmd` on macOS).
     #[derive(
@@ -68,7 +70,7 @@ pub mod actions {
         pub row: u64,
     }
 
-    /// Tick every message from the selected one of the focused timeline to
+    /// Tick every message from the selected one of the focused panel to
     /// the one of this interned key: what a click with `shift` does.
     #[derive(
         Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
@@ -102,7 +104,7 @@ fn about_width(label: &str) -> f32 {
     label.chars().fold(26., |width, _| width + 6.5)
 }
 
-/// The ticked messages of one timeline panel.
+/// The ticked messages of one timeline or thread panel.
 pub(super) struct MessageTicks {
     ticks: Ticks,
     /// The keys of the rows the last change of the ticks read, by which the
@@ -128,7 +130,7 @@ impl Default for MessageTicks {
     }
 }
 
-/// What an act of a timeline panel is about.
+/// What an act of a panel is about.
 pub(super) enum Taken {
     /// The selected message alone, or none where none is.
     Selected,
@@ -178,7 +180,7 @@ pub(super) fn click_alone(
     }
 }
 
-/// A click on message `row` of timeline panel `panel`: `select`, or with
+/// A click on message `row` of panel `panel`: `select`, or with
 /// `ctrl` (`cmd` on macOS) its box, or with `shift` all up to it. A `shift`
 /// click extends a selection of text (D207) while no message is ticked,
 /// which `any` says.
@@ -229,36 +231,27 @@ fn carried(ticks: &Ticks, rows: &[u64], carried: &HashMap<u64, u64>) -> Ticks {
 }
 
 impl Workspace {
-    /// The rows of timeline panel `panel` that can be ticked, and the place
+    /// The rows of `at`, listed as `list`, that can be ticked, and the place
     /// of the selected one.
-    fn message_places(&self, panel: u64, list: &[ListRow]) -> (Vec<u64>, Option<usize>) {
+    fn message_places(&self, at: MessagesAt, list: &[ListRow]) -> (Vec<u64>, Option<usize>) {
         let rows = tickable(list);
-        let selected = self.timeline_ui.get(&panel).and_then(|ui| ui.selected);
-        let at = selected.and_then(|key| place(&rows, key.0));
+        let at = self.chosen_message(at).and_then(|key| place(&rows, key.0));
         (rows, at)
     }
 
-    /// What `panel` shows, if it is a timeline.
-    pub(super) fn timeline_of(&self, panel: u64) -> Option<(PanelId, usize, RoomKey)> {
-        let panel = self.panel_numbered(panel)?;
-        match self.panel_kind(panel) {
-            PanelKind::Timeline(account, room) => Some((panel, account, room)),
-            _ => None,
-        }
-    }
-
-    /// Has the core tick the focused timeline's messages by the step that
+    /// Has the core tick the focused panel's messages by the step that
     /// `step` makes of its rows and the selected place.
     fn tick_messages(
         &mut self,
         cx: &mut Context<'_, Self>,
         step: impl FnOnce(&[u64], Option<usize>) -> Option<TickStep>,
     ) {
-        let Some((panel, account, room)) = self.focused_timeline() else {
+        let Some(here) = self.focused_messages() else {
             return self.refuse("Refused: go to a room first", cx);
         };
-        let list = self.list_rows(account, room, cx);
-        let (rows, at) = self.message_places(panel, &list);
+        let (panel, account, room) = (here.panel.raw(), here.account, here.room);
+        let list = self.listed_at(here, cx);
+        let (rows, at) = self.message_places(here, &list);
         let Some(step) = step(&rows, at) else {
             return self.refuse("Refused: select a message first", cx);
         };
@@ -278,8 +271,12 @@ impl Workspace {
         if let Some(key) = next
             && !matches!(step, TickStep::All | TickStep::Clear)
         {
-            let focused = self.layout.focused_panel();
-            let _listed = self.show_key(focused, RowKey(key), AskedBy::Press, cx);
+            match here.thread {
+                None => {
+                    let _listed = self.show_key(here.panel, RowKey(key), AskedBy::Press, cx);
+                }
+                Some(thread) => self.select_in_thread(here, thread, RowKey(key), cx),
+            }
         }
         self.status = None;
         self.count_messages(panel);
@@ -316,21 +313,26 @@ impl Workspace {
         }
     }
 
-    /// The key of the row that `j` or `k` would select in the focused
-    /// timeline from none.
+    /// The key of the row that `j` or `k` would select in the focused panel
+    /// from none.
     fn first_marked(&self, next: bool, cx: &App) -> Option<u64> {
-        let (panel, account, room) = self.focused_timeline()?;
-        let list = self.list_rows(account, room, cx);
-        let screen = screen_of(self.lists.on_screen(panel)?);
+        let at = self.focused_messages()?;
+        let panel = at.panel.raw();
+        let list = self.listed_at(at, cx);
+        let screen = match at.thread {
+            None => screen_of(self.lists.on_screen(panel)?),
+            Some(_) => self.threads.list_of(panel).and_then(rows_in_view),
+        };
         let step = if next { Move::Next } else { Move::Prev };
         let to = move_selection(&list, None, screen, step)?;
         list.get(to.place).map(|row| row.key)
     }
 
-    /// The selection of timeline panel `panel` went elsewhere by another way
-    /// than a tick: an open range is over, and the user has chosen again.
-    pub(super) fn message_chosen(&mut self, panel: u64, list: &[ListRow]) {
-        let (rows, at) = self.message_places(panel, list);
+    /// The selection of `at`, which lists `list`, went elsewhere by another
+    /// way than a tick: an open range is over, and the user has chosen again.
+    pub(super) fn message_chosen(&mut self, at: MessagesAt, list: &[ListRow]) {
+        let panel = at.panel.raw();
+        let (rows, at) = self.message_places(at, list);
         let Some(ui) = self.timeline_ui.get_mut(&panel) else {
             return;
         };
@@ -370,13 +372,13 @@ impl Workspace {
         self.count_messages(panel);
     }
 
-    /// Works out what the bar of timeline panel `panel` says and offers.
+    /// Works out what the bar of panel `panel` says and offers.
     pub(super) fn count_messages(&mut self, panel: u64) {
-        let bar = self.timeline_of(panel).and_then(|(_, account, room)| {
+        let bar = self.messages_in(panel).and_then(|at| {
             let held = &self.timeline_ui.get(&panel)?.ticks;
             held.ticks.any().then(|| Bar {
                 counts: held.ticks.counts(&held.rows),
-                offers: self.message_offers((account, room), &self.ticked_messages(panel)),
+                offers: self.message_offers((at.account, at.room), &self.ticked_messages(panel)),
             })
         });
         if let Some(ui) = self.timeline_ui.get_mut(&panel) {
@@ -387,8 +389,8 @@ impl Workspace {
     /// What the account may do in `room` became known: the bars that offer
     /// acts on senders.
     pub(super) fn count_messages_in(&mut self, account: usize, room: RoomKey) {
-        for panel in self.panels_of(account, room) {
-            self.count_messages(panel);
+        for at in self.message_panels(account, room) {
+            self.count_messages(at.panel.raw());
         }
     }
 
@@ -400,26 +402,25 @@ impl Workspace {
             .is_some_and(|offers| offers.iter().any(|offer| offer.act == act))
     }
 
-    /// The ticked messages of timeline panel `panel`, in the room's order.
+    /// The ticked messages of panel `panel`, in the room's order.
     fn ticked_messages(&self, panel: u64) -> Vec<&TimelineRow> {
         let found = || {
-            let (_, account, room) = self.timeline_of(panel)?;
             let ticks = &self.timeline_ui.get(&panel)?.ticks.ticks;
-            let rows = self.accounts.get(account)?.timelines.get(&room)?;
+            let rows = self.rows_at(self.messages_in(panel)?)?;
             let ticked = rows.iter().filter(|row| ticks.is_ticked(row.key.0));
             Some(ticked.collect())
         };
         found().unwrap_or_default()
     }
 
-    /// What an act of timeline panel `panel` takes (TC-11): the ticked
+    /// What an act of panel `panel` takes (TC-11): the ticked
     /// messages, or the selected one, which a menu about one message always
     /// means.
     pub(super) fn messages_taken(&self, panel: u64) -> Taken {
         let Some(ui) = self.timeline_ui.get(&panel) else {
             return Taken::Selected;
         };
-        if self.alone.is_some_and(|(at, _)| at == panel) || self.timeline_of(panel).is_none() {
+        if self.alone.is_some_and(|(at, _)| at == panel) || self.messages_in(panel).is_none() {
             return Taken::Selected;
         }
         if ui.ticks.ticks.any() {
@@ -432,7 +433,7 @@ impl Workspace {
         }
     }
 
-    /// What the menu of a message of timeline panel `panel` offers for all
+    /// What the menu of a message of panel `panel` offers for all
     /// the ticked ones; none where it is about one message.
     pub(super) fn several_offered(&self, panel: u64) -> Option<Vec<Offer>> {
         if self.alone.is_some_and(|(at, _)| at == panel) {
@@ -442,7 +443,7 @@ impl Workspace {
         Some(bar.offers.clone())
     }
 
-    /// Whether a menu that `by` opened on message `row` of timeline panel
+    /// Whether a menu that `by` opened on message `row` of panel
     /// `panel` is about it alone, whatever is ticked (TC-7).
     pub(super) fn message_menu_is_alone(&self, panel: u64, row: u64, by: MenuBy) -> bool {
         self.timeline_ui.get(&panel).is_some_and(|ui| {
@@ -453,7 +454,7 @@ impl Workspace {
         })
     }
 
-    /// The first ticked message of timeline panel `panel` that is loaded:
+    /// The first ticked message of panel `panel` that is loaded:
     /// what a menu opens on where no message is selected.
     pub(super) fn first_ticked(&self, panel: u64) -> Option<u64> {
         let held = &self.timeline_ui.get(&panel)?.ticks;
@@ -461,32 +462,33 @@ impl Workspace {
         held.rows.iter().find(ticked).copied()
     }
 
-    /// Whether message `row` of timeline panel `panel` is ticked.
+    /// Whether message `row` of panel `panel` is ticked.
     pub(super) fn message_is_ticked(&self, panel: u64, row: u64) -> bool {
         self.timeline_ui
             .get(&panel)
             .is_some_and(|ui| ui.ticks.ticks.is_ticked(row))
     }
 
-    /// Whether any message of timeline panel `panel` is ticked.
+    /// Whether any message of panel `panel` is ticked.
     pub(super) fn messages_ticked(&self, panel: u64) -> bool {
         self.timeline_ui
             .get(&panel)
             .is_some_and(|ui| ui.ticks.ticks.any())
     }
 
-    /// The box in the margin of message `row`, `label`, of timeline panel
-    /// `panel`, in the middle of the message (D1401).
+    /// The box in the margin of message `row`, `label`, of `at`, in the
+    /// middle of the message (D1401).
     pub(super) fn message_tick(
         &self,
-        panel: u64,
+        at: MessagesAt,
         row: u64,
         group: gpui::SharedString,
         label: &str,
     ) -> AnyElement {
+        let panel = at.panel.raw();
         self.row_tick(RowTick {
             panel: Some(panel),
-            id: format!("kyubi.panel.timeline.{panel}.row.{row}.tick"),
+            id: format!("kyubi.panel.{}.{panel}.row.{row}.tick", at.view()),
             group,
             label: label.to_owned().into(),
             on: self.message_is_ticked(panel, row),
@@ -501,11 +503,12 @@ impl Workspace {
         })
     }
 
-    /// The bar of timeline panel `p`, in the place of its title bar, while
+    /// The bar of `at`, in the place of its panel's title bar, while
     /// messages are ticked.
-    pub(super) fn render_messages_bar(&self, p: u64) -> Option<AnyElement> {
+    pub(super) fn render_messages_bar(&self, at: MessagesAt) -> Option<AnyElement> {
+        let p = at.panel.raw();
         let bar = self.timeline_ui.get(&p)?.ticks.bar.as_ref()?;
-        let id = format!("kyubi.panel.timeline.{p}.ticked");
+        let id = format!("kyubi.panel.{}.{p}.ticked", at.view());
         let shown = bar.offers.iter().filter(|offer| offer.act.is_in_bar());
         let acts: Vec<(f32, AnyElement)> = shown
             .filter_map(|offer| {

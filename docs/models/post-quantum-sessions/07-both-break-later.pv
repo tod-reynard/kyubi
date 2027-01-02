@@ -1,0 +1,12 @@
+(* SPDX-FileCopyrightText: 2027 The Kyubi contributors *)
+(* SPDX-License-Identifier: GPL-3.0-or-later *)
+
+(* curve: oracle *)
+(* expect: false false *)
+(* Both break afterwards. An attack has to be found. *)
+
+query attacker(fromOfferer) phase 1.
+query attacker(fromAnswerer) phase 1.
+
+process
+  OwnScalars | Pair(noshared, false) | (phase 1; (BreakCurve | BreakKem))

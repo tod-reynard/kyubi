@@ -1,0 +1,19 @@
+(* SPDX-FileCopyrightText: 2027 The Kyubi contributors *)
+(* SPDX-License-Identifier: GPL-3.0-or-later *)
+
+(* curve: public *)
+(* expect: false false false false *)
+(* The curve is broken while the upgrade happens. An attack has to
+   be found: this is the limit the plan names. *)
+
+query attacker(fromOfferer).
+query attacker(fromAnswerer).
+query t: bitstring, m: key;
+  inj-event(OffererInstalled(A, B, t, m))
+    ==> inj-event(AnswerSent(B, A, t, m)).
+query t: bitstring, m: key;
+  inj-event(AnswererPinned(B, A, t, m))
+    ==> inj-event(OffererInstalled(A, B, t, m)).
+
+process
+  Pair(noshared, false)

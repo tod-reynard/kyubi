@@ -106,7 +106,7 @@ use crate::settings::SettingsGlobal;
 use crate::settings_editor;
 use crate::snapshot::RichSnap;
 use crate::syntax::{self, Syntax};
-use crate::theme::{OUTLINE, TEXT, Tokens, fonts, scaled, spaced};
+use crate::theme::{MARK, OUTLINE, TEXT, Tokens, fonts, scaled, spaced};
 
 pub(super) mod document;
 pub(super) mod formatted;
@@ -1821,6 +1821,8 @@ pub(super) struct Tipped {
     range: Range<usize>,
     tip: TipOf,
     under: Option<Under>,
+    /// The line drawn under it while the pointer is on it.
+    line: Option<Hsla>,
 }
 
 impl Tipped {
@@ -1829,7 +1831,23 @@ impl Tipped {
             range,
             tip,
             under: None,
+            line: None,
         }
+    }
+
+    /// Does `under` as soon as the pointer comes over it, before the tooltip
+    /// does.
+    pub(super) fn at_once(self, under: impl Fn(&mut App) + 'static) -> Self {
+        Self {
+            under: Some(Box::new(under)),
+            ..self
+        }
+    }
+
+    /// Draws a line in `colour` under it while the pointer is on it.
+    pub(super) const fn underlined(mut self, colour: Hsla) -> Self {
+        self.line = Some(colour);
+        self
     }
 }
 
@@ -1848,7 +1866,13 @@ pub(super) fn tips_over(
     canvas(
         move |_, window, cx| {
             let mut spots: Vec<AnyElement> = Vec::new();
-            for (n, Tipped { range, tip, under }) in tips.into_iter().enumerate() {
+            for (n, tipped) in tips.into_iter().enumerate() {
+                let Tipped {
+                    range,
+                    tip,
+                    under,
+                    line: underline,
+                } = tipped;
                 let (tip, under) = (Rc::new(tip), under.map(Rc::new));
                 for (line, place) in pill_pieces(&layout, &text, &range).into_iter().enumerate() {
                     let id = format!("{name}-{n}-{line}");
@@ -1859,6 +1883,9 @@ pub(super) fn tips_over(
                         .debug_selector(|| id)
                         .w(place.size.width)
                         .h(place.size.height)
+                        .when_some(underline, |d, colour| {
+                            d.hover(|d| d.border_b(MARK).border_color(colour))
+                        })
                         .when_some(under, |d, under| {
                             d.on_hover(move |inside, _, cx| {
                                 if *inside {
@@ -1932,7 +1959,7 @@ pub(super) fn pill_pieces(
 /// One part of a message's text that a click acts on, as hint mode presses
 /// it (D122): its `accessibility_id`, its range in the block's text and
 /// what a click on it dispatches.
-type RichPress = (String, Range<usize>, Box<dyn gpui::Action>);
+pub(super) type RichPress = (String, Range<usize>, Box<dyn gpui::Action>);
 
 /// What a press on the link at a place dispatches; see [`Presses`].
 pub(super) type OpensLink = Rc<dyn Fn(usize, bool) -> Box<dyn gpui::Action>>;
@@ -2008,7 +2035,11 @@ fn rich_pressables(
 /// first piece of its text the layout places, which a click on it acts on
 /// as the text's own click handler does. It comes after the text, whose
 /// layout is placed by then.
-fn rich_targets(layout: TextLayout, text: String, parts: Vec<RichPress>) -> impl IntoElement {
+pub(super) fn rich_targets(
+    layout: TextLayout,
+    text: String,
+    parts: Vec<RichPress>,
+) -> impl IntoElement {
     canvas(
         move |_, window, cx| {
             for (id, range, action) in parts {
@@ -2045,7 +2076,7 @@ fn rich_targets(layout: TextLayout, text: String, parts: Vec<RichPress>) -> impl
 /// the press on, so it loses a click whose two events come together, as a
 /// touchpad's tap may send them (B215). It comes after the text, whose
 /// layout is placed by then.
-fn text_clicks(
+pub(super) fn text_clicks(
     id: SharedString,
     layout: TextLayout,
     ranges: Vec<Range<usize>>,
@@ -2947,20 +2978,8 @@ impl Workspace {
                     };
                     return Some(Tipped::new(r.clone(), tip));
                 };
-                let (workspace, at) = (spot.workspace.clone(), link.clone());
-                let tip: TipOf = Box::new(move |window, cx| {
-                    let said = said.clone().into();
-                    link_tips::link_tip(workspace.clone(), at.clone(), said, window, cx)
-                });
                 let workspace = spot.workspace.clone();
-                Some(Tipped {
-                    // What it names is read before the tooltip comes.
-                    under: Some(Box::new(move |cx| {
-                        let _gone =
-                            workspace.update(cx, |ws, cx| ws.look_at_link(link.clone(), cx));
-                    })),
-                    ..Tipped::new(r.clone(), tip)
-                })
+                Some(link_tips::tipped(workspace, link, said.into(), r.clone()))
             })
             .collect();
         // The emoji outside those, which show themselves large (D514).
@@ -3514,7 +3533,7 @@ impl Workspace {
             .filter(|row| matches!(row.content, RowContent::Change(_)))
         {
             // Nothing is left of a deleted message to look at.
-            if super::changes::deletion(row).is_some() {
+            if super::changes::is_deletion(row) {
                 return Err(NONE);
             }
             // What changed, which `None` opens and closes, and beside it all
@@ -3559,36 +3578,6 @@ impl Workspace {
         }
     }
 
-    /// The timeline panel `raw` names, or the focused panel, with its
-    /// account and room.
-    pub(super) fn find_panel(
-        &self,
-        raw: Option<u64>,
-    ) -> Result<(u64, usize, RoomKey), &'static str> {
-        let panel = match raw {
-            Some(raw) => self
-                .layout
-                .panels()
-                .into_iter()
-                .find(|p| p.raw() == raw)
-                .ok_or("Refused: no such panel")?,
-            None => self.layout.focused_panel(),
-        };
-        let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
-            return Err("Refused: go to a room first");
-        };
-        Ok((panel.raw(), account, room))
-    }
-
-    /// The row `row` names in timeline panel `panel`, or its selected row.
-    pub(super) fn find_row(&self, panel: u64, row: Option<u64>) -> Result<RowKey, &'static str> {
-        match row {
-            Some(row) => Some(RowKey(row)),
-            None => self.timeline_ui.get(&panel).and_then(|ui| ui.selected),
-        }
-        .ok_or("Refused: select a message first")
-    }
-
     /// What the rich text of the message `found` names is made from, if it
     /// has any.
     fn row_rich(&self, found: PanelRow) -> Option<RichSource> {
@@ -3604,6 +3593,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        match self.find_named(action, cx) {
+            Some(Ok((found, named))) => return self.open_named(found, &named, window, cx),
+            Some(Err(why)) => return self.say(why, cx),
+            None => {}
+        }
         match self.find_link(action) {
             Ok(link) => self.open_followed(link, action.ask, window, cx),
             Err(why) => self.say(why, cx),

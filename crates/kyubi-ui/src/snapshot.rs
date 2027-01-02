@@ -448,6 +448,15 @@ pub enum ModelSnap {
         draft_chars: usize,
         /// The selected row's key.
         selected: Option<u64>,
+        /// The key of the message of the thread that the next one replies to.
+        reply_to: Option<u64>,
+        /// What the bell on the reply says, while one is shown (D695):
+        /// `notifies` or `silent`.
+        reply_bell: Option<&'static str>,
+        /// The report dialog, while it is open.
+        report: Option<ReportSnap>,
+        /// The confirmation before acting on a pooled row, while it waits.
+        confirm: Option<ConfirmSnap>,
         /// `unavailable`, `unknown`, `unsubscribed` or `subscribed`.
         subscription: &'static str,
         /// Whether subscribing is offered here (TH-11).

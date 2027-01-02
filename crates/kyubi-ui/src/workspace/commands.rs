@@ -531,7 +531,8 @@ impl Workspace {
             ],
         );
         needs(
-            self.selected_row().is_some_and(|row| row.sender.is_some())
+            self.focused_message()
+                .is_some_and(|(_, row)| row.sender.is_some())
                 || self.offers_ticked(MessageAct::Remove)
                 || self.offers_ticked(MessageAct::Ban),
             &["timeline::RemoveSender", "timeline::BanSender"],
@@ -594,6 +595,7 @@ impl Workspace {
             &["search::NextDepth", "search::StartFetching"],
         );
         needs(self.info_has_address(panel), &["room_info::CopyAddress"]);
+        needs(self.info_goes_on(panel), &["room_info::GoTo"]);
         needs(
             self.person_in_focus(),
             &["person::Open", "person::OpenRight"],
@@ -659,7 +661,10 @@ impl Workspace {
         needs(self.pin_selected(), &["timeline::GoToPinned"]);
 
         needs(
-            self.find_link(&OpenLink::default()).is_ok(),
+            self.find_named(&OpenLink::default(), cx).map_or_else(
+                || self.find_link(&OpenLink::default()).is_ok(),
+                |named| named.is_ok(),
+            ),
             &["timeline::OpenLink"],
         );
         needs(self.links_open_unasked(), &["link::AskAgain"]);
@@ -680,8 +685,8 @@ impl Workspace {
             &["timeline::ToggleDrawing"],
         );
         needs(
-            self.selected_row()
-                .is_some_and(|row| matches!(row.thread, Some(RowThread::Reply { .. }))),
+            self.focused_message()
+                .is_some_and(|(_, row)| matches!(row.thread, Some(RowThread::Reply { .. }))),
             &["timeline::SelectThreadRoot"],
         );
         needs(
@@ -703,7 +708,7 @@ impl Workspace {
         );
         needs(self.has_editable(), &["composer::EditLast"]);
         needs(
-            self.selected_row().is_some(),
+            self.focused_message().is_some(),
             &["timeline::Mark", "timeline::MarkNext", "timeline::MarkPrev"],
         );
         needs(self.messages_ticked(panel.raw()), &["timeline::ClearMarks"]);

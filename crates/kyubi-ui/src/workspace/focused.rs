@@ -546,7 +546,7 @@ fn row_text(ws: &Workspace, p: u64, reader: Reader, row: &TimelineRow) -> Option
         (RowContent::Undecryptable, _) => Some(row_actions::undecryptable_text(row)),
         (RowContent::Virtual(_), _) => None,
         (RowContent::Change(change), _) if change.is_deleted_message() => {
-            Some(super::change_words::line(row, change).label)
+            super::changes::deletion(row).map(|line| line.label)
         }
         _ => Some("A message this panel does not draw".to_owned()),
     }
@@ -1045,6 +1045,7 @@ impl Workspace {
                 shown: self.selection_shown(p),
                 readers: None,
                 select: Box::new(actions::SelectRow { row: row.key.0 }),
+                workspace: cx.weak_entity(),
             };
             return self.render_change(frame, &focused.rows, ix, Place::Apart);
         }
@@ -1068,6 +1069,8 @@ impl Workspace {
             label.push_str(", ");
             label.push_str(b);
         }
+        let shown =
+            self.selection_shown(p) || focused.led.is_some() && focused.led == focused.selected;
         let frame = RowFrame {
             view: EVENT_VIEW,
             id: format!("event-{p}-row"),
@@ -1077,8 +1080,7 @@ impl Workspace {
             row,
             at: None,
             selected,
-            shown: self.selection_shown(p)
-                || focused.led.is_some() && focused.led == focused.selected,
+            shown,
             label,
             // It follows nothing live (D185).
             readers: None,
@@ -1088,7 +1090,9 @@ impl Workspace {
         // A message's formatted body is drawn as the timeline draws it, and
         // its links and spoilers act (D382).
         let body = if let Some(line) = super::changes::deletion(row) {
-            self.render_deleted(&line)
+            let at = (EVENT_VIEW, format!("event-{p}-row"), p);
+            let place = (focused.account, focused.room);
+            self.render_deleted(at, place, (row, selected && shown), &line, cx)
         } else if matches!(row.content, RowContent::Message { .. }) {
             self.render_panel_body(
                 EVENT_VIEW,
@@ -1133,7 +1137,8 @@ impl Workspace {
                         Some(as_said(r, self.shown_body(panel, r, body)))
                     }
                     RowContent::Change(change) if focused.row_kind(r) == RowKind::Change => {
-                        Some(super::change_words::line(r, change).label)
+                        let called = |room| self.called(focused.account, room);
+                        Some(super::change_words::line(r, change, &called).label)
                     }
                     _ => None,
                 },

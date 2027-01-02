@@ -787,14 +787,12 @@ impl Workspace {
                 .or_else(|| self.first_ticked(p))
                 .map_or(panel, |row| Subject::Row { panel: p, row }),
             PanelKind::Members(..) => member().unwrap_or(panel),
-            PanelKind::Thread(..) => {
-                self.threads
-                    .selected_row(p)
-                    .map_or(panel, |row| Subject::Row {
-                        panel: p,
-                        row: row.0,
-                    })
-            }
+            PanelKind::Thread(..) => self
+                .threads
+                .selected_row(p)
+                .map(|row| row.0)
+                .or_else(|| self.first_ticked(p))
+                .map_or(panel, |row| Subject::Row { panel: p, row }),
             _ => panel,
         }
     }
@@ -1427,38 +1425,11 @@ impl Workspace {
         }
         let has_emoji = !self.emoji_of(panel, (at.account, at.room), row).is_empty();
         let has_links = !self.links_of(panel, row).is_empty();
-        // A thread panel's rows take only these of the rest.
-        if at.thread.is_some() {
-            items.on_chosen("react", "React", accounts::PickReaction);
-            if !row.reactions.is_empty() {
-                items.on_chosen("reacted", "Who reacted", accounts::ShowReactions);
-            }
-            if has_emoji {
-                items.on_chosen("emoji", "Emoji in this message", accounts::ShowEmoji);
-            }
-            if has_links {
-                items.on_chosen("links", "Links in this message", accounts::ShowLinks);
-            }
-            if super::completion::may_mention(row) {
-                items.on_chosen("mention", "Mention the sender", accounts::MentionSender);
-            }
-            if edit {
-                items.on_chosen("edit", "Edit", edits::EditMessage);
-            }
-            if matches!(row.content, RowContent::Message { .. }) {
-                items.on_chosen("copy", "Copy text", accounts::CopyText);
-                items.on_chosen("copy_plain", "Copy as plain text", COPY_PLAIN);
-            }
-            if forward {
-                items.on_chosen("forward", "Forward", Forward);
-            }
-            if delete {
-                items.on_chosen("delete", "Delete", edits::DeleteMessage);
-            }
-            return;
-        }
         items.on_chosen("reply", "Reply", accounts::Reply);
-        items.module("thread", "Reply in thread", THREAD, window, cx);
+        // A thread has no thread of its own (D1436).
+        if at.thread.is_none() {
+            items.module("thread", "Reply in thread", THREAD, window, cx);
+        }
         items.on_chosen("react", "React", accounts::PickReaction);
         if super::completion::may_mention(row) {
             items.on_chosen("mention", "Mention the sender", accounts::MentionSender);
@@ -1567,7 +1538,7 @@ impl Workspace {
         if let Some(label) = run {
             items.on_chosen("fold", label, ToggleFold::default());
         }
-        let deleted = super::changes::deletion(row).is_some();
+        let deleted = super::changes::is_deletion(row);
         if let Some(failed) = Self::failed_of(row) {
             items.on_chosen("send_again", "Send again", unsent::SendAgain);
             items.on_chosen("give_up", failed, unsent::GiveUp);
@@ -1584,6 +1555,11 @@ impl Workspace {
                 "Show what changed"
             };
             items.on_chosen("details", label, ToggleDetails::default());
+        }
+        let found = self.message_row(Some(at.panel.raw()), Some(row.key.0));
+        let named = found.ok().and_then(|found| self.named_at(found, cx));
+        if named.is_some_and(|named| !named.is_empty()) {
+            items.on_chosen("links", "Named in this line", accounts::ShowLinks);
         }
         items.line();
         items.on_chosen(
@@ -1720,13 +1696,7 @@ impl Workspace {
     /// is chosen.
     fn sender_items(&self, items: &mut Items, panel: u64) {
         use super::members::actions as members;
-        let place = self
-            .panel_numbered(panel)
-            .and_then(|panel| match self.panel_kind(panel) {
-                PanelKind::Timeline(account, room) => Some((account, room)),
-                _ => None,
-            });
-        let Some((account, room)) = place else {
+        let Some(MessagesAt { account, room, .. }) = self.messages_in(panel) else {
             return;
         };
         let Some(rights) = self.rights_of(account, room) else {

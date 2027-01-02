@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 97,
+  "protocol_version": 98,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1554,6 +1554,46 @@ expression: schema
                   "string",
                   "null"
                 ]
+              },
+              "reply_to": {
+                "description": "`msg:<k>`: the message of the thread that the next one replies to\n(protocol 98).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "reply_bell": {
+                "description": "What the bell on the reply says, while one is shown: `notifies`\nor `silent` (protocol 98).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "report": {
+                "description": "The report dialog, while it is open (protocol 98).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReportSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "confirm": {
+                "description": "The confirmation before acting on a row decrypted with another\naccount's keys, while it waits (D46, protocol 98).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ConfirmSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               },
               "subscription": {
                 "description": "`unavailable`, `unknown`, `unsubscribed` or `subscribed`.",

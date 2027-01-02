@@ -1,0 +1,139 @@
+(* SPDX-FileCopyrightText: 2027 The Kyubi contributors *)
+(* SPDX-License-Identifier: GPL-3.0-or-later *)
+
+(* The upgrade of an Olm session with an ML-KEM secret, for ProVerif 2.05.
+   docs/plans/post-quantum-sessions.md describes it; README.md says what
+   each scenario shows and what the model leaves out.
+
+   The attacker owns the network, may own any number of other devices, and
+   may register a device with somebody else's public key. *)
+
+type device.
+type kemsk.
+type kempk.
+type secret32.
+type key.
+
+(* --- ML-KEM, pessimistic: whoever encapsulates chooses the secret, so two
+   keys can be given one secret. ML-KEM itself doesn't allow that. --- *)
+fun kpub(kemsk): kempk.
+fun encap(kempk, secret32): bitstring.
+reduc forall d: kemsk, s: secret32; decap(encap(kpub(d), s), d) = s.
+reduc forall p: kempk, s: secret32; kembreak(encap(p, s)) = s [private].
+
+(* --- Symmetric --- *)
+fun senc(bitstring, key): bitstring.
+reduc forall m: bitstring, k: key; sdec(senc(m, k), k) = m.
+fun hash(bitstring): bitstring.
+fun mac(bitstring, key): bitstring.
+
+(* The old session. One key for both directions and no counters, so the
+   attacker may replay, reorder and reflect, which Olm prevents. *)
+fun oldkey(point): key.
+
+(* HKDF(mlkem ‖ offer ‖ answer ‖ shared, label ‖ T), and its outputs. *)
+fun mix(secret32, secret32, secret32, secret32, bitstring): key.
+fun rootof(key): key.
+fun confirmof(key): key.
+(* The first message keys of the new session: root and a fresh X25519
+   result. *)
+fun firstkey(key, point): key.
+fun replykey(key, point): key.
+
+const OFFER, ANSWER, FINISH, REPLY, V1: bitstring.
+
+(* The secret that own devices share, or the constant for none. *)
+const noshared: secret32.
+free shared: secret32 [private].
+
+free A, B: device.
+
+(* What the two send each other once they hold the new session. *)
+free fromOfferer, fromAnswerer: bitstring [private].
+
+(* This device, its peer, everything the two exchanged, and the key. *)
+event AnswerSent(device, device, bitstring, key).
+event OffererInstalled(device, device, bitstring, key).
+event AnswererPinned(device, device, bitstring, key).
+
+(* What goes into the key: agreed(own secret or `noshared`, whether the
+   peer says it has it, whether this device insists). A device that insists
+   stops when the peer says it has none. *)
+fun agreed(secret32, bool, bool): secret32
+reduc forall t: bool, i: bool; agreed(noshared, t, i) = noshared
+otherwise forall m: secret32, i: bool; agreed(m, true, i) = m
+otherwise forall m: secret32; agreed(m, false, false) = noshared.
+
+let Offerer(a: device, xa: scalar, b: device, pb: point, honest: bool,
+            mine: secret32, strict: bool) =
+  let k = oldkey(dh_first(xa, pb)) in
+  let has = (mine <> noshared) in
+  in(net, attempt: bitstring); (* a number that anybody may know or choose *)
+  new d: kemsk;
+  new na: secret32;
+  out(net, senc((OFFER, attempt, kpub(d), na, has), k));
+  in(net, c: bitstring);
+  let (=ANSWER, =attempt, ct: bitstring, nb: secret32, r: point, theirs: bool,
+       tag: bitstring) = sdec(c, k) in
+  let s = decap(ct, d) in
+  let extra = agreed(mine, theirs, strict) in
+  let T = hash((V1, a, b, exp(g, xa), pb, attempt, kpub(d), na, has, ct, nb,
+                r, theirs)) in
+  let m = mix(s, na, nb, extra, T) in
+  if tag = mac(T, confirmof(m)) then
+  event OffererInstalled(a, b, (attempt, kpub(d), na, has, ct, nb, r, theirs), m);
+  new y: scalar;
+  if honest then (
+    out(net, (exp(g, y),
+              senc((FINISH, fromOfferer), firstkey(rootof(m), dh_first(y, r))))))
+  else (
+    new other: bitstring;
+    out(net, (exp(g, y),
+              senc((FINISH, other), firstkey(rootof(m), dh_first(y, r)))))).
+
+let Answerer(b: device, xb: scalar, a: device, pa: point, honest: bool,
+             mine: secret32, strict: bool) =
+  let k = oldkey(dh_second(xb, pa)) in
+  let has = (mine <> noshared) in
+  in(net, c: bitstring);
+  let (=OFFER, attempt: bitstring, ek: kempk, na: secret32, theirs: bool) =
+    sdec(c, k) in
+  let extra = agreed(mine, theirs, strict) in
+  new s: secret32;
+  new nb: secret32;
+  new z: scalar;
+  let ct = encap(ek, s) in
+  let r = exp(g, z) in
+  let T = hash((V1, a, b, pa, exp(g, xb), attempt, ek, na, theirs, ct, nb, r,
+                has)) in
+  let m = mix(s, na, nb, extra, T) in
+  let view = (attempt, ek, na, theirs, ct, nb, r, has) in
+  event AnswerSent(b, a, view, m);
+  out(net, senc((ANSWER, attempt, ct, nb, r, has, mac(T, confirmof(m))), k));
+  in(net, (ry: point, f: bitstring));
+  let (=FINISH, body: bitstring) = sdec(f, firstkey(rootof(m), dh_second(z, ry))) in
+  event AnswererPinned(b, a, view, m);
+  if honest then
+    out(net, senc((REPLY, fromAnswerer), replykey(rootof(m), dh_second(z, ry)))).
+
+(* One device in both roles, with any peer: the other honest device under
+   its own key, or any other name under any key. *)
+let Device(me: device, x: scalar, other: device, po: point,
+           mine: secret32, strict: bool) =
+  !(in(net, (peer: device, pp: point));
+    if peer = other then (
+      if pp = po then (
+        Offerer(me, x, peer, pp, true, mine, strict)
+        | Answerer(me, x, peer, pp, true, mine, strict)))
+    else if peer <> me then (
+      Offerer(me, x, peer, pp, false, noshared, false)
+      | Answerer(me, x, peer, pp, false, noshared, false))).
+
+let Pair(mine: secret32, strict: bool) =
+  new xa: scalar;
+  new xb: scalar;
+  out(net, (exp(g, xa), exp(g, xb)));
+  (Device(A, xa, B, exp(g, xb), mine, strict)
+   | Device(B, xb, A, exp(g, xa), mine, strict)).
+
+let BreakKem = !(in(net, c: bitstring); out(net, kembreak(c))).

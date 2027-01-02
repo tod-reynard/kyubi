@@ -688,6 +688,58 @@ fn an_action_is_offered_wherever_a_key_runs_it() {
     assert_eq!(problems, Vec::<String>::new());
 }
 
+/// What the palette offers for a room's message and not for a thread's, and
+/// why.
+const ROOM_ONLY: [(&str, &str); 2] = [
+    ("timeline::ToggleFold", "a thread holds messages alone"),
+    (
+        "timeline::SelectThreadRoot",
+        "threads::SelectRoot, `g r` too",
+    ),
+];
+
+/// What acts on a room's message acts on a thread's (D1436): the palette
+/// offers it in both, and each preset that has a key for it in one has the
+/// same key in the other, but for [`ROOM_ONLY`]. It would have found B1840.
+#[test]
+fn what_acts_on_a_rooms_message_acts_on_a_threads() {
+    let eval = |when: &str, panel: &str| {
+        let stack = ["Workspace", panel].map(|c| gpui::KeyContext::parse(c).unwrap());
+        let when = KeyBindingContextPredicate::parse(when).unwrap();
+        when.eval(&stack)
+    };
+    let mut problems = Vec::new();
+    for row in ROWS
+        .iter()
+        .filter(|row| row.group == crate::palette::catalogue::MESSAGE)
+    {
+        if ROOM_ONLY.iter().any(|(name, _)| *name == row.name) {
+            continue;
+        }
+        for state in ["", " ticked", " confirming"] {
+            let [room, thread] = ["Timeline", "ThreadPanel"].map(|panel| format!("{panel}{state}"));
+            if eval(row.when, &room) != eval(row.when, &thread) {
+                problems.push(format!("{}: offered in one of {room}, {thread}", row.name));
+            }
+            for preset in PRESETS {
+                let keys = |panel: &str| -> BTreeSet<&'static str> {
+                    let bound = crate::keymap::defaults(preset).into_iter();
+                    let here = bound.filter(|d| d.action.name() == row.name);
+                    here.filter(|d| eval(d.context, panel))
+                        .map(|d| d.keystrokes)
+                        .collect()
+                };
+                let (in_room, in_thread) = (keys(&room), keys(&thread));
+                if in_room != in_thread {
+                    let name = row.name;
+                    problems.push(format!("{name} in {preset:?}: {in_room:?}, {in_thread:?}"));
+                }
+            }
+        }
+    }
+    assert_eq!(problems, Vec::<String>::new());
+}
+
 /// What the offered actions are chosen from, one state for each kind of
 /// panel the catalogue has actions for.
 #[derive(Clone, Copy, Debug)]
