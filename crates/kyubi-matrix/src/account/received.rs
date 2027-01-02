@@ -67,7 +67,7 @@ const KEPT_SERVER: &str = "preview.invalid";
 /// server's (RFC 6761), and nothing is ever fetched by it: the fetcher refuses
 /// an event that names it, whose file would otherwise be kept in the place of
 /// another (B889).
-fn kept_as(request: &MediaRequestParameters) -> MediaRequestParameters {
+pub(super) fn kept_as(request: &MediaRequestParameters) -> MediaRequestParameters {
     let MediaSource::Encrypted(file) = &request.source else {
         return request.clone();
     };
@@ -131,6 +131,22 @@ pub(super) async fn kept(client: &Client, request: &MediaRequestParameters) -> O
         let _still_there = store.remove_media_content(&place).await;
     }
     right
+}
+
+/// The same for another account of the profile, whose event `request` comes
+/// from (D1205), and only of an encrypted file: the place is then made from
+/// its key and hash too, so nobody gets what their event does not open. A
+/// file without encryption is named by its address alone, and under that
+/// the SDK keeps in the clear what this account sent encrypted
+/// ([`sent_from_here`]).
+///
+/// Nothing is taken out: what another's event says of a file is no reason to
+/// forget it here.
+pub(super) async fn lent(client: &Client, request: &MediaRequestParameters) -> Option<Vec<u8>> {
+    if !matches!(request.source, MediaSource::Encrypted(_)) {
+        return None;
+    }
+    compared(held(client, &kept_as(request)).await?, &request.source).await
 }
 
 /// A file of the account's own that is still being sent, from its own store,

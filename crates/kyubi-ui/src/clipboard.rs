@@ -28,6 +28,13 @@
 //!
 //! A refused copy is not tried again.
 //!
+//! A copy of formatted text has HTML beside it ([`copy_formatted`], D1332),
+//! which GPUI carries on no platform: it is made with the platform calls of
+//! [`crate::secret_clipboard`] on each. Where that is refused, as on Wayland
+//! without a data-control protocol, the text is copied as any other and its
+//! HTML is kept in memory with a hash of the text, so that a paste into
+//! Kyubi still has it ([`html`]).
+//!
 //! Input the automation endpoint sends in a session on real accounts copies
 //! nothing (D156): the endpoint calls [`withhold`] around it, and then
 //! [`copy`], the secret clipboard's `current` and the text fields' own copy
@@ -38,11 +45,13 @@
 //! ([`ClipboardGlobal`]) or the platform's. In this crate's own tests the
 //! default is GPUI's test clipboard, never the operating system's.
 
+use std::hash::{BuildHasher as _, RandomState};
 use std::rc::Rc;
 
 use gpui::{App, SharedString};
 
 use crate::paste_check::{self, Origin};
+use crate::secret_clipboard;
 pub use crate::secret_clipboard::ClipboardError;
 
 /// What is known of a copy the clipboard did not refuse.
@@ -63,6 +72,82 @@ pub trait Clipboard {
     ///
     /// [`ClipboardError::Os`] when the copy was not made.
     fn copy(&self, text: &str, cx: &mut App) -> Result<Copied, ClipboardError>;
+
+    /// Places `text` on the clipboard, unmarked, with `html` beside it.
+    /// Where the clipboard takes no HTML, Kyubi remembers it.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Clipboard::copy`].
+    fn copy_formatted(
+        &self,
+        text: &str,
+        html: &str,
+        cx: &mut App,
+    ) -> Result<Copied, ClipboardError> {
+        let copied = self.copy(text, cx)?;
+        keep_html(text, html, cx);
+        Ok(copied)
+    }
+
+    /// The text on the clipboard, as the text fields read it.
+    fn text(&self, cx: &App) -> Option<String> {
+        cx.read_from_clipboard().and_then(|item| item.text())
+    }
+
+    /// The HTML beside `text`, which the clipboard holds.
+    fn html(&self, text: &str, cx: &mut App) -> Option<String> {
+        kept_html(text, cx)
+    }
+}
+
+/// The HTML of the last copy, where the clipboard did not take it.
+struct KeptHtml {
+    key: RandomState,
+    /// The keyed hash of the text it is of.
+    hash: u64,
+    html: String,
+    /// The copy's number ([`paste_check::noted`]): a later copy of the same
+    /// words, by a text field too, is without it.
+    copy: u64,
+}
+
+impl gpui::Global for KeptHtml {}
+
+fn keep_html(text: &str, html: &str, cx: &mut App) {
+    let key = RandomState::new();
+    let copy = paste_check::noted(cx);
+    cx.set_global(KeptHtml {
+        hash: key.hash_one(paste_check::read_back(text).as_ref()),
+        key,
+        html: html.to_owned(),
+        copy,
+    });
+}
+
+fn kept_html(text: &str, cx: &mut App) -> Option<String> {
+    let last = paste_check::noted(cx);
+    cx.try_global::<KeptHtml>()
+        .filter(|kept| kept.copy == last)
+        .filter(|kept| kept.key.hash_one(paste_check::read_back(text).as_ref()) == kept.hash)
+        .map(|kept| kept.html.clone())
+}
+
+/// Has the test clipboard hold `text` with `html` beside it, as another
+/// program leaves them.
+#[cfg(test)]
+pub(crate) fn leave_formatted(text: &str, html: &str, cx: &mut App) {
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_owned()));
+    keep_html(text, html, cx);
+}
+
+/// GPUI's test clipboard, which is in memory.
+struct InMemory;
+
+impl Clipboard for InMemory {
+    fn copy(&self, text: &str, cx: &mut App) -> Result<Copied, ClipboardError> {
+        write_and_read_back(text, cx)
+    }
 }
 
 /// The clipboard a test installs; without one, views use [`Platform`].
@@ -100,7 +185,7 @@ pub struct Platform;
 impl Clipboard for Platform {
     #[cfg(any(windows, target_os = "macos"))]
     fn copy(&self, text: &str, _cx: &mut App) -> Result<Copied, ClipboardError> {
-        crate::secret_clipboard::copy_unmarked(text).map(|()| Copied::Made)
+        secret_clipboard::copy_unmarked(text).map(|()| Copied::Made)
     }
 
     #[cfg(not(any(windows, target_os = "macos")))]
@@ -110,6 +195,25 @@ impl Clipboard for Platform {
         }
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_owned()));
         Ok(Copied::Unknown)
+    }
+
+    fn copy_formatted(
+        &self,
+        text: &str,
+        html: &str,
+        cx: &mut App,
+    ) -> Result<Copied, ClipboardError> {
+        if secret_clipboard::copy_formatted(text, html, cx).is_ok() {
+            return Ok(Copied::Made);
+        }
+        // A copy is not lost for its formatting.
+        let copied = self.copy(text, cx)?;
+        keep_html(text, html, cx);
+        Ok(copied)
+    }
+
+    fn html(&self, text: &str, cx: &mut App) -> Option<String> {
+        secret_clipboard::html(cx).or_else(|| kept_html(text, cx))
     }
 }
 
@@ -135,27 +239,62 @@ fn write_and_read_back(text: &str, cx: &mut App) -> Result<Copied, ClipboardErro
 /// As for [`Clipboard::copy`], and [`ClipboardError::Withheld`] while
 /// copies are withheld.
 pub fn copy(text: &str, from: Option<&Origin>, cx: &mut App) -> Result<Copied, ClipboardError> {
+    copy_formatted(text, None, from, cx)
+}
+
+/// [`copy`] with `html` beside the text, if there is any: the same text with
+/// its formatting. The note of whose copy it is goes by the text.
+///
+/// # Errors
+///
+/// As for [`copy`].
+pub fn copy_formatted(
+    text: &str,
+    html: Option<&str>,
+    from: Option<&Origin>,
+    cx: &mut App,
+) -> Result<Copied, ClipboardError> {
     if withheld(cx) {
         return Err(ClipboardError::Withheld);
     }
-    let copied = place(text, cx)?;
+    if cx.has_global::<KeptHtml>() {
+        cx.remove_global::<KeptHtml>();
+    }
+    let clipboard = current(cx);
+    let copied = match html {
+        Some(html) => clipboard.copy_formatted(text, html, cx),
+        None => clipboard.copy(text, cx),
+    }?;
     paste_check::note(text, from, cx);
+    let noted = paste_check::noted(cx);
+    if cx.has_global::<KeptHtml>() {
+        cx.global_mut::<KeptHtml>().copy = noted;
+    }
     Ok(copied)
 }
 
-/// Puts `text` on that clipboard.
-fn place(text: &str, cx: &mut App) -> Result<Copied, ClipboardError> {
-    let installed = cx
-        .try_global::<ClipboardGlobal>()
-        .map(|global| Rc::clone(&global.0));
-    if let Some(clipboard) = installed {
-        return clipboard.copy(text, cx);
+/// The text on the clipboard. On Wayland it may be what was there before a
+/// copy made a moment ago.
+pub fn text(cx: &App) -> Option<String> {
+    current(cx).text(cx)
+}
+
+/// The HTML beside `text`, which the clipboard holds: what another program
+/// or Kyubi put there. It is a stranger's.
+pub fn html(text: &str, cx: &mut App) -> Option<String> {
+    current(cx).html(text, cx)
+}
+
+/// That clipboard.
+fn current(cx: &App) -> Rc<dyn Clipboard> {
+    if let Some(installed) = cx.try_global::<ClipboardGlobal>() {
+        return Rc::clone(&installed.0);
     }
-    // GPUI's test platform keeps its clipboard in memory.
     if cfg!(test) {
-        return write_and_read_back(text, cx);
+        Rc::new(InMemory)
+    } else {
+        Rc::new(Platform)
     }
-    Platform.copy(text, cx)
 }
 
 /// What the status line says of a copy of `what` ("Source", "Link"): that

@@ -132,6 +132,7 @@ What a change to the interface is asked, before it is done:
 | Pointing at a message shows its buttons | built (D206, [Buttons on pointing](#buttons-on-pointing-and-scroll-bars)) |
 | A scroll bar on the timeline, the rooms and the members | built (D206), on every list that scrolls but the pinned messages, the menus and the pickers |
 | Dragging over a message's text selects it | built (D207, [Selecting text](#selecting-text)) |
+| A copy keeps its formatting, and a paste becomes Markdown | built (D1330, D1331, [Selecting text](#selecting-text), [Pasting](#pasting-into-the-composer)) |
 | The mouse's back and forward buttons | built (D205) |
 | A click on a thread in the list opens it, and a thread has buttons | built (D260) |
 | A question is answered with a button | built (D261) |
@@ -3917,10 +3918,12 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g x` | give that up: drop the edit, the deletion, the reaction or the vote, or take the message back after a question (`timeline::GiveUp`, D251) | yes |
 | `g shift-v` | verify the person of whom the notice over the composer says that their identity changed (`timeline::VerifyIdentity`, D870) | yes |
 | `g y` | take note of the changed identities the notice tells of: dismiss a reset, or go on without verifying (`timeline::AcceptIdentity`, D870) | yes |
+| `g shift-b` | block all devices of the people that notice is about, those they add later too (`timeline::BlockIdentity`, D1301), which asks: `enter` or `y` blocks them (`timeline::ConfirmBlock`), `escape` or `n` does not (`timeline::CancelBlock`) | yes |
 | `g f` | forward the message: choose a room of any account, where it waits in the composer, or its file in the attachment review, to be sent (`timeline::Forward`, D252; [Forwarding a message](#forwarding-a-message)) | yes |
 | `+` | open the [emoji picker](#the-emoji-picker) for a reaction (`timeline::PickReaction`) | yes |
 | `1` … `9`, not with Vim keys, where digits are a count | toggle the nth existing reaction | yes |
-| `y` / `shift-y` | copy the plain text, or the part of it that is selected (`timeline::CopyText`, D207) / copy a permalink | yes |
+| `y` / `shift-y` | copy the text with its formatting, or the part of it that is selected (`timeline::CopyText`, D207, D1330) / copy a permalink | yes |
+| `secondary-shift-c` | copy the same as plain text (`timeline::CopyPlain`, D1330) | yes |
 | `o`; `enter` in the `standard` preset | open what the message holds (`media::Open`, D301): an image, a [drawing](#drawings), a text file or a video in the [media viewer](#media-viewer), a sound where it is, another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
 | `s`, `secondary-s` | save the message's file, or give up fetching it (`media::Save`, D300; [Files in messages](#files-in-messages)); the `standard` preset has `secondary-s` alone. In a thread panel and an event panel too, as `o` is | yes |
 | `shift-o`; `shift-enter` in the standard preset | open the message's first link and ask which browser does, whatever is set (`timeline::OpenLink` with `ask`, D900; [Links and mentions](#rich-text-formatted_body-to-kyubis-span-model)) | yes |
@@ -4035,6 +4038,20 @@ and says so. A message that is held back stays in the composer, with the
 reason in the status line. The snapshot has the timeline's and the
 thread's `identity`: `change`, `people` as a number and `holds`
 (automation protocol 84).
+
+*Built (2027-01-02, [D1301](architecture.md#decision-records)):* for a
+reset and a broken identity the bar has a third button, "Block their
+devices" (`.identity.block`, `g shift-b`). It asks below the bar
+(`.identity.ask`), whose own buttons are gone meanwhile, says what the
+block does and what it does not, and takes the keys from the message
+field; whoever was writing has them back with the answer. The block
+covers everybody the bar is about but the user's own accounts, and there
+is no such button where nobody else is left. A question about an
+identity that has changed once more is gone. The key context is
+`Timeline dialog_open identity_blocking`, or `ThreadPanel` with the same
+two. The snapshot's `identity` has `blockable`, how many the button
+covers, and `asks`, the question's text (protocol 95).
+
 *Built (2026-12-26, [D1110](architecture.md#decision-records)):* what
 does not go out (`workspace/outages.rs`). Where that bar tells of no
 failure, a `Status` in its place (`kyubi.panel.<view>.<p>.outage`) says
@@ -4388,6 +4405,8 @@ answered by a test on 2026-12-14;
 | `secondary-shift-enter` | `Composer` | send the draft to several rooms (`broadcast::Open`; broadcast module): opens the [picker](#sending-to-several-rooms) |
 | `secondary-u` | `Composer` | attach a file through the platform's file dialog (`composer::Attach`), then review it before it is sent |
 | `secondary-l` | `Composer` | open the dialog that drafts a poll, or close it and keep the draft (`composer::TogglePoll`, D1050); in a room, where polls are offered |
+| `secondary-v` | `Input` (gpui-base default) | paste; in a composer, formatted text [as Markdown](#pasting-into-the-composer) |
+| `secondary-shift-v` | `Input` | paste as plain text (`composer::PastePlain`, D1331); in every text input |
 | `alt-o` (`ctrl-alt-o` on macOS) | `Composer` | go to the message that the reply answers (`composer::GoToReplied`, [D1251](architecture.md#decision-records)) |
 | `alt-i` (`ctrl-alt-i` on macOS) | `Composer` | have the reply notify the person it answers, or not (`composer::ToggleReplyBell`, [D695](architecture.md#decision-records)) |
 | `secondary-shift-a` | `Composer` | send as (`composer::SwitchAccount`): replace this panel, in place, with the same room seen through the next local account that has joined it, or focus that account's panel if one is open ([accounts-and-crypto.md](accounts-and-crypto.md#choosing-send-as)); the layout edit is `replace_context` |
@@ -4419,7 +4438,7 @@ hosted by `kyubi-ui`.
 | `g l` | load the message the selected reply answers, after that failed, as in a [timeline](#timelineevent) (D691) | yes |
 | `g shift-k` | look for the selected message's key in the backup, as in a [timeline](#timelineevent) (D773) | yes |
 | `g o` | go to the message the selected one answers, as in a [timeline](#timelineevent) (D693) | yes |
-| `y` | copy the selected message's text (`timeline::CopyText`) | yes |
+| `y`; `secondary-shift-c` | copy the selected message's text with its formatting (`timeline::CopyText`); as plain text (`timeline::CopyPlain`, D1330) | yes |
 | `.` | the menu of the selected message | yes |
 | `+`; `1` … `9`; `g +` | pick a reaction to the selected message, toggle its nth reaction, show who reacted, as in a [timeline](#timelineevent); the `kyubi` preset's quick reactions `l`, `h` and `d` too (built 2026-12-23, D614). `r` writes in the thread here | yes |
 | `o`, `g h`, `g d`, `g z` | on the selected message, as in a timeline panel: open what it holds, an image, a drawing, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details`, show the code of its [drawings](#drawings) (`timeline::ToggleDrawing`, D932) (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click). The link's question waits in this panel and is answered with the timeline's keys | yes |
@@ -4658,13 +4677,30 @@ marked (D443), and in a space the box for its rooms. `y` or
 (`tasks::ToBackground`) closes the question while the work goes on in
 the [tasks](#tasks), `r` or `tab` goes to the field, where a question
 about people who ask to join begins (D1080), `h` and `l` choose the
-role, `s` or `alt-s` takes the space's rooms in, and `w` or `alt-w`
+role, `s` or `alt-s` takes the space's rooms in, `d` and `shift-d`, or
+`alt-d` and `alt-shift-d` also from the field (`moderate::NextDelete`,
+`PrevDelete`; a click is `SetDelete`), choose how far back the messages
+of whoever is removed or banned are deleted too
+([D1261](architecture.md#decision-records)), and `w` or `alt-w`
 (`moderate::WithoutHistory`) goes on with invitations that failed over
 the room's earlier messages without sharing them. `enter` alone agrees
 to nothing. While requests go out it counts them. Afterwards it closes
 if all were done and otherwise stays with why not, and "Try again" for
 those that failed. The snapshot's `acting` names nobody, and a member's
 `marked` says who is marked (automation protocol 50).
+
+*Built (2027-01-02, [D1261](architecture.md#decision-records)):* "Delete
+their messages" in the question before a removal or a ban, as *None*,
+*Last hour*, *Last day* and *Last week*, where the account may delete
+what others wrote in one of the rooms. It starts at *None*. With a span
+the button says that messages are deleted too, and a line under the
+choice says that this cannot be undone. Once the people are out their
+messages are looked for and then deleted, each as a background task that
+shows in the [tasks](#tasks) when it takes longer than a moment. Nothing
+takes the keys meanwhile, and a search that is cancelled deletes
+nothing. Where everybody on the list is out already, the button says
+*Delete messages*. The snapshot's `acting` has `offers_delete` and
+`delete_past` (automation protocol 93).
 
 #### Manage view
 
@@ -4995,17 +5031,20 @@ view says while an account still asks, when one failed, and when one is
 offline.
 
 Opening it asks the homeserver for the profile and for the shared rooms,
-and so does *Refresh*. The other accounts ask their own homeservers in
-turns, seconds apart; for somebody the panel's account knew of no shared
-room with when the view opened, as a link may name them, only on
-*Refresh*, which the view says
-([D714](architecture.md#decision-records)). A view that comes back with
-a saved window asks nothing, says so, and offers *Load the profile*. The
-devices are asked for only by *Ask for the devices*, which is there
-where the account does not keep their list up to date by itself (D441).
-Names of devices that the panel's account was not given come through an
-account of yours on the person's homeserver, if there is one, and the
-view says which.
+and so does *Refresh*. The other accounts ask nothing when it opens, and
+their rooms are those this computer knows of, which the view says. On
+*Refresh* they ask their own homeservers in turns, seconds apart
+([D1204](architecture.md#decision-records)). With
+`privacy.people.other_accounts` set to `always` they ask when it opens
+too, but not for somebody the panel's account knew of no shared room
+with at that moment, as a link may name them
+([D714](architecture.md#decision-records)); with `never` they don't ask
+at all. A view that comes back with a saved window asks nothing, says
+so, and offers *Load the profile*. The devices are asked for only by
+*Ask for the devices*, which is there where the account does not keep
+their list up to date by itself (D441). Names of devices that the
+panel's account was not given come through an account of yours on the
+person's homeserver, if there is one, and the view says which.
 
 Since 2026-12-23 each device of another person has a **Block** button
 (D444). It asks first, under the device, and says what a block does and
@@ -5024,6 +5063,14 @@ said in the status line. The user's own devices cannot be blocked. One
 that was, while the account it belongs to was locked or had not joined
 the profile, has *Unblock*.
 
+Since 2027-01-02 a button under the devices blocks them all, those the
+person adds later too, or lifts the block of them all
+([D1301](architecture.md#decision-records)). It asks in the same place,
+for the view's own account alone. While the person is blocked a line
+over the devices says so. There is no button for the user's own
+accounts, nor where the account can't tell whether it blocks the person,
+as where it knows no identity of theirs and has none of its own.
+
 | Keys | Action |
 |---|---|
 | `m` | open the direct chat with them, or ask whether to start one (`person::Message`): `enter` starts it (`person::StartChat`), `escape` drops the question (`person::CancelChat`) |
@@ -5039,19 +5086,21 @@ the profile, has *Unblock*.
 | `a` | have the selected one open as the next of your accounts in it (`person::NextAccount`); a click on a badge opens it as that account at once |
 | `]` / `[`, `alt-shift-down` / `alt-shift-up` | select a device (`person::SelectNextDevice`, `SelectPreviousDevice`); the keys are on a device or on a room, never on both |
 | `shift-b`, `shift-delete` | block the selected device or lift its block (`person::BlockDevice`), which asks: `enter` or `y` for this account (`person::BlockHere`), `a` or `alt-enter` for all of them (`person::BlockForAll`), `o` or `shift-enter` for the reverse for the others alone (`person::BlockForOthers`), `escape` or `n` for neither (`person::CancelBlock`) |
+| `g shift-b`, `alt-shift-delete` | block all devices of the person, those they add later too, or lift the block of them all (`person::BlockPerson`, D1301), which asks: `enter` or `y` does it, `escape` or `n` does not |
 | `space r u` | report them to the account's homeserver (`reporting::ReportUser`; reporting module), as the *Report* button does |
 | `j` / `k`, `g g` / `shift-g`, and their other keys | scroll, as in [Room info](#room-info) |
 
 Key context `Navigation Person`, `Navigation Person chat_asking` while
 it asks about the chat, and `Navigation Person block_asking` while it
-asks about a device. The snapshot's `person` model (automation protocol
-51; the accounts, the roles and the spaces since 64, the blocks since
-65) names the person by key, the shared rooms and the devices by numbers
-of the window's own, and has the texts, redacted unless values are asked
-for. The user ID and the device IDs are drawn and copied and are in no
-label, accessibility ID or snapshot, and the snapshot only counts the
-fields kyubi does not know (D92). A saved window names the person by
-their user ID, in the sealed file alone, as it names rooms.
+asks about a device or about all of them. The snapshot's `person` model
+(automation protocol 51; the accounts, the roles and the spaces since
+64, the blocks since 65, those of a person since 95) names the person by
+key, the shared rooms and the devices by numbers of the window's own,
+and has the texts, redacted unless values are asked for. The user ID and
+the device IDs are drawn and copied and are in no label, accessibility
+ID or snapshot, and the snapshot only counts the fields kyubi does not
+know (D92). A saved window names the person by their user ID, in the
+sealed file alone, as it names rooms.
 
 #### Verification panel
 
@@ -5423,6 +5472,7 @@ to it, or nothing. The keys chosen are **proposed**.
 | `secondary-n` | new window, new message | create or join a room, or start a chat |
 | `secondary-,` | settings | the same |
 | `secondary-c`, `-x`, `-v`, `-z`, `-a` | copy, cut, paste, undo, select all | the same; `secondary-v` outside a field pastes into the composer |
+| `secondary-shift-c`, `secondary-shift-v` | copy, paste as plain text | the same (D1330, D1331); `secondary-shift-v` in a text field |
 | `secondary-s` | save | save the message's file |
 | `secondary-e` / `secondary-u` | emoji / attach a file | the same in the composer, `secondary-u` among the messages too |
 | `up` in an empty composer | edit the last message | the same; without one to edit, go to the messages |
@@ -5476,7 +5526,8 @@ Since no printable key does anything by itself, one that is typed
 outside a text field is the beginning of a message
 ([D1060](architecture.md#decision-records)). It goes into the composer
 of the room or thread in view, its first character included, and the
-focus goes with it. A paste does the same (`composer::Paste`).
+focus goes with it. A paste does the same (`composer::Paste`), with its
+[formatting](#pasting-into-the-composer).
 
 - **Which composer.** The focused panel's. From a dock whose panel shows
   no messages, such as the navigator, the room or thread in front where
@@ -6171,9 +6222,24 @@ Nothing looks different for it. A new button in the window bar is a
   through no selection. Once revealed it is copied as text. The core
   decides which part is which
   ([component 86](verification.md#86-copied-text)).
+- **Its formatting goes with it**
+  ([D1330](architecture.md#decision-records), built 2027-01-01). Beside
+  the plain text the clipboard gets the same text as HTML, and the
+  program it is pasted into takes the one it wants. Bold, italic,
+  underlined and struck text, code, links, headings, quotes, lists, code
+  blocks and tables are kept, and of a part of one block only the
+  formatting inside it. Text in which nothing is formatted is copied as
+  plain text alone. The HTML says nothing more than the plain text but
+  the address of a link that has a label, and not that one where a
+  masked spoiler hides any of the link
+  ([component 224](verification.md#224-the-shape-of-a-formatted-copy)).
 - **What copies it:** `ctrl-c` from anywhere, `y` and the menu's
   *Copy selected text* where it takes in some of the message they act
   on. The right click that opens the menu keeps the selection.
+  `ctrl-shift-c` and *Copy as plain text* in the menu
+  (`timeline::CopyPlain`) copy the same without formatting. What
+  `shift-v` shows, several ticked messages, links, sources and log lines
+  are always copied plain.
 - **What ends it:** a press elsewhere, or a scroll so far that the
   message at one of its ends is no longer drawn.
 - **A drag presses nothing:** one that ends on the link, spoiler or
@@ -6762,14 +6828,17 @@ the [media viewer](#media-viewer), which fetches the image itself.
   one file a preview is made from: the homeserver's thumbnail for an
   image that is not encrypted, else the sender's encrypted thumbnail,
   else the encrypted image. An encrypted file declared over 8 MiB waits
-  for a click, and one over 64 MiB is not fetched
-  ([Q355](open-questions.md#for-the-user)); an image known to have 8 MiB
-  or fewer is fetched in place of a thumbnail that has more. The core's
-  `media_loads` then says whether that file may load, as for an avatar.
-  The account's own image that is still being sent is read from the
-  store the SDK put it in. An image whose event declares an SVG is
-  always fetched itself, up to 1 MiB, and one over that is not, clicked
-  or not ([D931](architecture.md#decision-records)).
+  for a click, and one over 64 MiB is not fetched, unless the settings
+  of the room give other sizes
+  ([D1202](architecture.md#decision-records)); an image known to have 8
+  MiB or fewer is fetched in place of a thumbnail that has more. The
+  core's `media_loads` then says whether that file may load, as for an
+  avatar. The account's own image that is still being sent is read from
+  the store the SDK put it in. An image whose event declares an SVG is
+  always fetched itself, up to 1 MiB or what the settings say, and one
+  over that is not, clicked or not
+  ([D931](architecture.md#decision-records)). It may be packed, as
+  `.svgz` is ([D1203](architecture.md#decision-records)).
 - **Where it comes from.** As [avatars](#avatars) do: drawing the row
   asks the actor of the panel's account once, naming the image by an
   interned key and the room it is shown in; a request nobody clicked for
@@ -7167,11 +7236,11 @@ beside the image closes the viewer.
   frame is without either. The place is that of the size the sender
   declares. Where they declare none, or one of another shape, a preview
   that was shrunk is taken to be of an image that fills the window. The
-  actor fetches that up to 64 MiB, decodes it as it does a preview and
-  hands over at most 4096 pixels a side. The scale in the head counts
-  those pixels, so a larger photo at 100 % is not drawn at its camera's
-  pixels; saving it gives the file as it was sent. An animation plays
-  ([Animated pictures](#animated-pictures)).
+  actor fetches that up to 64 MiB, or what the settings say, decodes it
+  as it does a preview and hands over at most 4096 pixels a side. The
+  scale in the head counts those pixels, so a larger photo at 100 % is
+  not drawn at its camera's pixels; saving it gives the file as it was
+  sent. An animation plays ([Animated pictures](#animated-pictures)).
 - **What it fetches** is the image it shows and never its neighbours.
 - **A drawing** ([Drawings](#drawings)) is stepped to like an image. It
   is all of the drawing, on white where it has to be, and follows a
@@ -8180,7 +8249,10 @@ handling, and stable accessibility IDs.
   its buttons and, in `paste_asking && !Input`, `enter`
   (`paste::Confirm`) and `escape` (`paste::Cancel`) answer it, and the
   focus goes back to the field. It is answered before any other question
-  the panel holds. Snapshots carry it as the panel's `paste`.
+  the panel holds. Snapshots carry it as the panel's `paste`. It goes by
+  the plain text, whether the paste is formatted or plain.
+- **Formatted text** is pasted as Markdown
+  ([Pasting into the composer](#pasting-into-the-composer)).
 - **Height** (built 2026-12-21). Both composers are one line tall and
   grow with the draft, wrapped lines counted, up to ten lines; a longer
   draft scrolls.
@@ -8380,6 +8452,34 @@ picker at the stickers. Which pictures show at all follows the media
 settings, as
 [below](#custom-emoji-and-stickers).
 
+### Pasting into the composer
+
+**Decided** ([D1331](architecture.md#decision-records)), built on
+2027-01-01 (`kyubi-ui` `workspace/rich_paste.rs`,
+`edit_source/pasted.rs`).
+
+- **`secondary-v`** pastes formatted text, such as a part of a web page,
+  a document or a message, as the Markdown that gives the same
+  formatting when it is sent. Bold, italic, struck text, code, links,
+  headings, quotes, lists, code blocks and tables are kept. Colours,
+  fonts and sizes are not, and a picture leaves its description. What no
+  Markdown gives is pasted as its text.
+- **`secondary-shift-v`**, *Paste as plain text* in the composer's menu
+  and in the palette (`composer::PastePlain`), paste the plain text. So
+  do `/paste` and Vim's `p`.
+- **Where it is plain anyway:** with `writing.composer.markdown` off, in
+  a slash command, inside code, and in every field but a composer. Text
+  copied from a code editor, whose only formatting is its colours, is
+  pasted as typed.
+- **Where it goes:** a single line of text goes in at the caret. A
+  heading, a list, a table or several paragraphs are set apart from the
+  text around them by an empty line
+  ([component 223](verification.md#223-what-a-paste-puts-in)).
+- **Undo** takes the whole paste back in one step. Nothing is sent by
+  it, and nobody is mentioned by a name in it.
+- **The source is untrusted**, and nothing in it is loaded
+  ([privacy-and-security.md](privacy-and-security.md#clipboard)).
+
 ### Long messages
 
 **Decided** ([D670](architecture.md#decision-records)), built on
@@ -8417,12 +8517,13 @@ says what is lost: the text it hides, or that it is an emote or a
 notice.
 
 **`/paste`** sends a file without asking: `/paste --as rs <text>`, or
-`/paste` alone, which first puts the clipboard's text behind the command
-to be looked at, through the [check of every paste](#the-composer). Run
-by its action (`composer::RunCommand`) while the composer holds a draft
-or an edit, it is refused and writes over neither. Text that begins on a
-line of its own keeps its indentation, and text that begins with a dash
-gets the `--` that says it is no flag.
+`/paste` alone, which first puts the clipboard's plain text behind the
+command to be looked at, through the
+[check of every paste](#the-composer). Run by its action
+(`composer::RunCommand`) while the composer holds a draft or an edit, it
+is refused and writes over neither. Text that begins on a line of its
+own keeps its indentation, and text that begins with a dash gets the
+`--` that says it is no flag.
 
 **An edit** too long for one event is not sent, and one message for
 [several rooms](#sending-to-several-rooms) that is too long for any of
@@ -9066,13 +9167,42 @@ bundled theme is used in its place. The file has:
 | `[shape]` | `corners`, `panel_corners`, `round_people`, `spacing`, `gaps`, `message_cards`, `message_gaps`, `lines`, `focus_line`, `shadows`, `panel_shadows`, `raised`, `focus_mark`, as the settings `appearance.shape.*` and `interface.panels.focus_mark` have them |
 | `[fonts]` | `interface`, `messages` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system; `messages` is `interface`, the interface's own, where it is left out |
 | `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
-| `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `overlays_opacity`, `keep_readable`, `in_high_contrast`, `system_accent`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
+| `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `overlays_opacity`, `keep_readable`, `in_high_contrast`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
+| `[platform.windows]`, `.macos`, `.gnome`, `.kde`, `.linux` | What is different on one system: another `extends`, and any of the schemes and parts above, as `[platform.kde.dark]` or `[platform.macos.window]` |
 | `icons/<name>.svg`, beside the file | Icons in the place of Kyubi's own, by the names of the files in `crates/kyubi-ui/assets/icons` |
 | `fonts/<name>/`, beside the file | One font: a file for each weight and slant, each `.ttf`, `.otf`, `.woff` or `.woff2` |
 | `images/`, beside the file | The picture that `window.picture` names: PNG, JPEG, WebP or GIF, up to 32 MiB |
 
 A colour is `"#rrggbb"`, `"#rgb"`, `"oklch(L C H)"` or a name from the
 palette. An OKLCH colour a screen cannot show loses chroma until it can.
+Since 2027-01-01 it can also be made from others when it is drawn
+([D1221](architecture.md#decision-records)):
+
+- `"system(accent, #0a64bd)"` is a colour of the system's, and the one
+  after the comma where the system has none. Without that one the next
+  theme's colour is taken.
+- `"mix(accent, #ffffff, 16%)"` is the second colour with 16% of the
+  first laid over it.
+- Each can stand in the other and in the palette, up to eight deep.
+
+| Of the system's | Windows | macOS | GNOME | KDE |
+|---|---|---|---|---|
+| `accent` | yes | yes | yes | yes |
+| `accent-light-1` to `-3`, `accent-dark-1` to `-3` | yes | `accent` | `accent` | `accent` |
+| `text`, `text-muted`, `text-disabled`, `link`, `window`, `surface`, `border`, `divider`, `highlight`, `on-highlight`, `button`, `on-button`, `danger`, `warning`, `success`, `sidebar`, `header`, `header-inactive` | with a contrast theme, as far as Windows has them | as far as macOS has them | no | as far as the colour scheme has them |
+
+A `no` in the table, and a colour that one system lacks, is the theme's
+own after the comma. All of them are made readable where they are drawn,
+but for those of a Windows contrast theme, which the user chose to be
+able to read. `appearance.colours.system` turns them off, or gives every
+theme the accent colour. In high contrast only a contrast theme's count,
+unless `in_high_contrast` is on.
+
+**What differs between systems (D1221).** A table under `[platform]`
+comes before the rest of the theme on its system. `linux` is for every
+desktop of Linux and FreeBSD, and `gnome` and `kde` come before it. The
+theme editor writes a colour where the theme has it, which can be such a
+table.
 
 | Token group | Tokens |
 |---|---|
@@ -9093,9 +9223,15 @@ default, so the user's own setting wins over it, and
 `appearance.from.shape`, `.fonts`, `.icons` and `.window` take each from
 another theme (D886).
 
-**A see-through window (D884, D1000, D1008).** `effect` is `solid`,
-`wallpaper` (Mica on Windows 11), `blur`, `glass` (a blur until Kyubi
-draws Liquid Glass) or `clear`, which leaves what is behind as it is.
+**A see-through window (D884, D1000, D1008, D1222).** `effect` is
+`solid`, a material by its maker's name, `blur`, or `clear`, which
+leaves what is behind as it is. The materials are `mica`, `mica-alt`
+(the wallpaper's colours, more strongly tinted in the second) and
+`acrylic` (a blur) of Windows 11, and `vibrancy` and `liquid-glass` of
+macOS. Each is drawn as the nearest thing the system has: a blur stands
+in for Mica outside Windows 11, and Mica for Apple's two on it. Liquid
+Glass is what vibrancy is until Kyubi can draw it. The settings editor
+says so beside the setting, as it says what else keeps an effect away.
 Each part has an opacity in percent: `opacity` is that of the window bar
 and the status bar, and `navigator_opacity`, `messages_opacity` (every
 other panel) and `cards_opacity` (fields, cards, code and marked rows)
@@ -9113,7 +9249,7 @@ What decides whether anything shows through:
 
 - Where the system's own transparency is off, a theme's effect gives way
   and one the user chose stays. Windows itself then draws one colour for
-  `wallpaper` and `blur`; `clear` is drawn.
+  Mica and Acrylic; `clear` is drawn.
 
 - `blur` needs a system that can: not X11, nor a Wayland compositor
   without `ext-background-effect-v1` or KDE's older protocol. `clear`
@@ -9386,10 +9522,12 @@ label stays in the accessible names and the snapshot.
 
 *Built (2026-12-16).* Accounts, spaces, senders and members are drawn
 with their avatars. People are round, rooms and spaces rounded squares,
-and accounts squares rounded a little more. Where there is no image the
-name's initials stand in its place, on the person's, room's or space's
-[hashed colour](#hashed-colours) (rooms and spaces since 2026-12-18,
-D106).
+and accounts squares rounded a little more. A direct chat with one other
+person is drawn as that person
+([below](#a-direct-chat-looks-like-a-person)). Where there is no image
+the name's initials stand in its place, on the person's, room's or
+space's [hashed colour](#hashed-colours) (rooms and spaces since
+2026-12-18, D106).
 
 - **Where it comes from.** The view knows an avatar by an interned key.
   Each frame tells the actor of the account that shows them which ones
@@ -9441,6 +9579,27 @@ D106).
   samples once per screen pixel without mipmaps, draws each pixel once
   and edges stay smooth (B92). A module's thumbnail is drawn the same
   way.
+
+#### A direct chat looks like a person
+
+*Built (2027-01-02, [D1380](architecture.md#decision-records)).* A
+direct chat with one other person has a person's outline wherever a room
+is drawn: in the navigator, tabs, headers, the switcher, the inbox and
+every list to choose rooms from. So it is round while
+`appearance.shape.round_people` is on. A room without a picture of its
+own shows that person's, also where the chat has a name.
+
+A direct chat with more people, one that is marked as direct with
+several, and one with a picture that isn't the person's look like every
+other room. A bridge's bot that the room declares as a helper does not
+count as a person. Initials, tabs and borders keep the room's colour,
+and the account's badge and the unread marks stand where they stand on a
+room.
+
+An invitation to a new chat looks like a room until it is accepted,
+because only then does the account's own list say with whom the chat is.
+A chat with a name that the account was removed from looks like a room
+in the inbox.
 
 ### Hashed colours
 

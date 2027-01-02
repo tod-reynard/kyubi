@@ -338,6 +338,32 @@ const fn kind_named(kind: FindingKind) -> &'static str {
     }
 }
 
+/// Whether `kind` stands for all of the file under review, since kyubi has
+/// no parser for its type (Q186).
+fn nothing_read(review: &Review, kind: FindingKind) -> bool {
+    kind == FindingKind::Unknown && !kyubi_media::has_parser(review.sniffed.mime)
+}
+
+/// The dialog's line for something that was found.
+fn found_line(review: &Review, kind: FindingKind) -> String {
+    if nothing_read(review, kind) {
+        "Kyubi can't read this kind of file. It can't tell you what is hidden in it, such as \
+         a place, a name, a time or your camera, and it removes nothing"
+            .to_owned()
+    } else {
+        format!("Found: {}", kind_named(kind))
+    }
+}
+
+/// The same after "The file still holds".
+fn held_named(review: &Review, kind: FindingKind) -> &'static str {
+    if nothing_read(review, kind) {
+        "whatever is hidden in it, which Kyubi can't read"
+    } else {
+        kind_named(kind)
+    }
+}
+
 /// What the processing step did, as snapshotted.
 const fn done_word(done: Done) -> &'static str {
     match done {
@@ -600,7 +626,11 @@ impl ReviewDraft {
                 review.reviewed.clone().into(),
                 review.item,
                 what_it_is(review),
-                review.findings.iter().map(|f| kind_named(f.kind)).collect(),
+                review
+                    .findings
+                    .iter()
+                    .map(|f| held_named(review, f.kind))
+                    .collect(),
             ),
             Stage::Same(same) => {
                 let file = &same.review.file;
@@ -919,6 +949,7 @@ impl Workspace {
             || self.link_asking(panel)
             || self.edits.is_asking(panel)
             || self.threads.waits(panel)
+            || self.identity_asking(panel)
         {
             return None;
         }
@@ -1730,7 +1761,7 @@ impl Workspace {
                     lines.push(quiet("picture_note", note.to_owned()));
                 }
                 for (at, finding) in review.findings.iter().enumerate() {
-                    let found = format!("Found: {}", kind_named(finding.kind));
+                    let found = found_line(review, finding.kind);
                     lines.push(
                         div()
                             .id(SharedString::from(format!("{base}.finding_{at}")))

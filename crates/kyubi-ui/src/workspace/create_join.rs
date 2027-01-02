@@ -544,7 +544,7 @@ impl Workspace {
                         let space = kind == NewRoomKind::Space;
                         let arriving = Arriving::new(account, room, space);
                         if this.create_done(id, arriving, window, cx) && !space {
-                            this.show_room(account, room, window, cx);
+                            this.show_room_later(account, room, window, cx);
                         }
                         if !named {
                             this.status = Some(StatusLine::failed(UNNAMED));
@@ -599,7 +599,7 @@ impl Workspace {
                     Some(Ok(LinkTarget::Room { room, event })) => {
                         let arriving = Arriving::new(account, room, false);
                         if this.create_done(id, arriving, window, cx) {
-                            this.show_room(account, room, window, cx);
+                            this.show_room_later(account, room, window, cx);
                             this.go_to_linked(account, room, event, window, cx);
                         }
                     }

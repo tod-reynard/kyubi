@@ -307,6 +307,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::BlockingSleep,
     ),
     (
+        "crates/kyubi-decoder/tests/it/client.rs",
+        "pause",
+        Class::BlockingSleep,
+    ),
+    (
         "crates/kyubi-player/src/bin/hostile.rs",
         "crate",
         Class::BlockingSleep,

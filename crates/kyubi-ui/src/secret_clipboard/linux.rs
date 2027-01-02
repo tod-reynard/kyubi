@@ -13,6 +13,11 @@
 //! then zeroes its copy of the text and ends. The copy's number counts
 //! kyubi's own secret copies; only the latest can be cleared, and only
 //! while it still holds the selection.
+//!
+//! A formatted copy ([`copy_formatted`], D1332) is served the same way: the
+//! text with its HTML beside it in the marker's place, until another copy
+//! takes the selection. The HTML another program offers is read over a
+//! connection of its own too ([`html`]), since GPUI asks for text alone.
 
 mod wayland;
 mod x11;
@@ -20,8 +25,9 @@ mod x11;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::time::Instant;
 
-use super::ClipboardError;
+use super::{ClipboardError, HTML_MOST};
 
 /// The MIME type, or X11 target, that marks the copy.
 pub(super) const HINT: &str = "x-kde-passwordManagerHint";
@@ -79,23 +85,49 @@ impl Display {
     }
 }
 
-/// A secret's bytes, zeroed when dropped (best effort, as on Windows).
-pub(super) struct Secret(Vec<u8>);
+/// The type of HTML.
+pub(super) const HTML: &str = "text/html";
 
-impl Secret {
-    fn new(text: &str) -> Self {
-        Self(text.as_bytes().to_vec())
+/// What one copy offers: its text, and one more type beside it. Both are
+/// zeroed when dropped (best effort, as on Windows).
+pub(super) struct Offered {
+    text: Vec<u8>,
+    /// The type of `beside`: [`HINT`] or [`HTML`].
+    pub(super) kind: &'static str,
+    beside: Vec<u8>,
+}
+
+impl Offered {
+    fn secret(text: &str) -> Self {
+        Self {
+            text: text.as_bytes().to_vec(),
+            kind: HINT,
+            beside: HINT_VALUE.to_vec(),
+        }
     }
 
-    pub(super) fn bytes(&self) -> &[u8] {
-        &self.0
+    fn formatted(text: &str, html: &str) -> Self {
+        Self {
+            text: text.as_bytes().to_vec(),
+            kind: HTML,
+            beside: html.as_bytes().to_vec(),
+        }
+    }
+
+    pub(super) fn text(&self) -> &[u8] {
+        &self.text
+    }
+
+    pub(super) fn beside(&self) -> &[u8] {
+        &self.beside
     }
 }
 
-impl Drop for Secret {
+impl Drop for Offered {
     fn drop(&mut self) {
-        self.0.fill(0);
-        std::hint::black_box(&self.0);
+        self.text.fill(0);
+        self.beside.fill(0);
+        std::hint::black_box((&self.text, &self.beside));
     }
 }
 
@@ -122,13 +154,39 @@ pub(super) fn os<E>(_error: E) -> ClipboardError {
     ClipboardError::Os
 }
 
+fn offer(display: &Display, offered: Offered) -> Result<Release, ClipboardError> {
+    match display {
+        Display::X11(name) => x11::copy(name, offered),
+        Display::Wayland(socket) => wayland::copy(socket, offered),
+    }
+}
+
+/// The plain copy of `text` with `html` beside it.
+pub(super) fn copy_formatted(
+    display: Option<&Display>,
+    text: &str,
+    html: &str,
+) -> Result<(), ClipboardError> {
+    let display = display.ok_or(ClipboardError::Unsupported)?;
+    // Nothing clears this copy: its thread ends when another takes its place.
+    offer(display, Offered::formatted(text, html)).map(drop)
+}
+
+/// The HTML on the clipboard, if it holds any that arrives before `until`.
+pub(super) fn html(
+    display: Option<&Display>,
+    until: Instant,
+) -> Result<Option<Vec<u8>>, ClipboardError> {
+    let read = match display.ok_or(ClipboardError::Unsupported)? {
+        Display::X11(name) => x11::html(name, until)?,
+        Display::Wayland(socket) => wayland::html(socket, until)?,
+    };
+    Ok(read.filter(|html| html.len() <= HTML_MOST))
+}
+
 pub(super) fn copy(display: Option<&Display>, text: &str) -> Result<u64, ClipboardError> {
     let display = display.ok_or(ClipboardError::Unsupported)?;
-    let secret = Secret::new(text);
-    let release = match display {
-        Display::X11(name) => x11::copy(name, secret)?,
-        Display::Wayland(socket) => wayland::copy(socket, secret)?,
-    };
+    let release = offer(display, Offered::secret(text))?;
     let sequence = COPIES.fetch_add(1, Ordering::Relaxed) + 1;
     *LIVE.lock().unwrap_or_else(PoisonError::into_inner) = Some(Live { sequence, release });
     Ok(sequence)

@@ -90,7 +90,7 @@ fn less_transparency_counts_as_it_is_asked(cx: &mut TestAppContext) {
     let blurs = |transparency| SystemWindow {
         transparency,
         can: Can {
-            wallpaper: false,
+            mica: false,
             blur: true,
             clear: true,
         },

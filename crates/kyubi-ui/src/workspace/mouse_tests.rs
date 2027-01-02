@@ -137,6 +137,12 @@ fn clipboard(cx: &mut VisualTestContext) -> String {
     item.and_then(|item| item.text()).unwrap_or_default()
 }
 
+/// The HTML beside the clipboard's text.
+fn formatted(cx: &mut VisualTestContext) -> Option<String> {
+    let text = clipboard(cx);
+    cx.update(|_, cx| crate::clipboard::html(&text, cx))
+}
+
 fn selected_row(ws: &Entity<Workspace>, p: u64, cx: &mut VisualTestContext) -> Option<RowKey> {
     cx.update(|_, cx| ws.read(cx).timeline_ui.get(&p)?.selected)
 }
@@ -216,6 +222,72 @@ fn a_drag_selects_a_messages_text(cx: &mut TestAppContext) {
     assert_eq!(clipboard(cx), "alpha", "from the composer");
     clicks(cx, from, 1);
     assert_eq!(selected_text(cx), "", "a click selects nothing");
+}
+
+/// `ctrl-c` keeps the formatting of the text a drag selected, over messages
+/// and from the composer, and `ctrl-shift-c` copies the same text without.
+/// A whole message's copy does as well, by key and plain from its menu.
+#[gpui::test]
+fn a_copy_keeps_its_formatting_unless_asked_for_plain(cx: &mut TestAppContext) {
+    let (_ws, cx, p) = room(
+        cx,
+        vec![
+            html_row(6, "alpha beta gamma", "alpha <b>beta</b> gamma"),
+            html_row(7, "- one\n- two", "<ul><li>one</li><li>two</li></ul>"),
+        ],
+    );
+    let first = bounds(cx, &format!("text-{p}-6-0"));
+    let last = bounds(cx, &format!("text-{p}-7-1"));
+    let start = point(first.left() + px(0.5), first.center().y);
+    let text = "alpha beta gamma\n\u{2022} one\n\u{2022} two";
+    let html = "<p>alpha <strong>beta</strong> gamma</p><ul><li>one</li><li>two</li></ul>";
+    drag(cx, start, point(last.right() - px(1.), last.center().y));
+    for (keys, kept) in [
+        ("ctrl-c", Some(html)),
+        ("ctrl-shift-c", None),
+        ("i ctrl-c", Some(html)),
+        ("ctrl-shift-c", None),
+    ] {
+        cx.simulate_keystrokes(keys);
+        settle(cx);
+        assert_eq!(clipboard(cx), text, "{keys}");
+        assert_eq!(formatted(cx).as_deref(), kept, "{keys}");
+    }
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+
+    // One message, with nothing selected.
+    clicks(cx, start, 1);
+    assert_eq!(selected_text(cx), "");
+    let html = "alpha <strong>beta</strong> gamma";
+    for (keys, kept) in [("y", Some(html)), ("ctrl-shift-c", None)] {
+        cx.simulate_keystrokes(keys);
+        settle(cx);
+        assert_eq!(clipboard(cx), "alpha beta gamma", "{keys}");
+        assert_eq!(formatted(cx).as_deref(), kept, "{keys}");
+    }
+    cx.dispatch_action(crate::accounts::CopyText);
+    settle(cx);
+    assert!(formatted(cx).is_some());
+    cx.dispatch_action(crate::accounts::CopyPlain { message: true });
+    settle(cx);
+    assert_eq!(formatted(cx), None);
+    cx.dispatch_action(crate::accounts::CopyText);
+    settle(cx);
+    assert!(formatted(cx).is_some(), "the next copy is not plain");
+    let key = cx.update(|window, cx| {
+        let focus = window.focused(cx).expect("the timeline has the keys");
+        crate::a11y::shortcut(
+            &crate::accounts::CopyPlain { message: true },
+            &focus,
+            window,
+            cx,
+        )
+    });
+    assert!(
+        key.is_some_and(|key| key.ends_with("shift-c")),
+        "the menu names the key"
+    );
 }
 
 /// Selected text is copied as the account of the panel it is selected in,
