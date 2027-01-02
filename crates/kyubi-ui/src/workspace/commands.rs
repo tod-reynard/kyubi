@@ -557,6 +557,7 @@ impl Workspace {
         needs(manage.save, &["manage::Save", "manage::Discard"]);
         needs(manage.revert, &["manage::Revert"]);
         needs(manage.take_off, &["manage::TakeOff"]);
+        needs(manage.picture, &["manage::SetPicture"]);
         needs(manage.resend, &["manage::ResendState"]);
         needs(
             self.room_in_focus().is_some(),

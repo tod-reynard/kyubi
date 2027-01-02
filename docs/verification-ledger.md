@@ -93500,6 +93500,42 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: that the shell passes what the row shows, and
   draws the tooltip where the answer is yes and there is a message.
 
+### 2027-01-02, The picture and the addresses of a room are edits, verified
+
+- **Component and properties**:
+  [115. Moderation](verification.md#115-moderation), MO-11 to MO-13, in
+  `kyubi-core::moderation`: `Edit` has two more cases, `Picture` and
+  `Addresses` (D1264), which are refused and allowed as the name and the
+  topic are, are never called unchanged, and ask nothing. In
+  `kyubi-core::several_rooms`, MR-10's `spec_says` has neither of them,
+  and `lemma_mr10_an_edit_has_one_line` says so of both.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: specification, body and shell by
+  `claude-opus-5-6`, at a reasoning-effort setting of 8 (Claude Code
+  harness, in a cloud container), one session. The roles of D71 were not
+  split: the change is two names in lists that have such names already,
+  and its proof has no step of its own.
+- **Size**: two cases; two lines of specification, four of the bodies,
+  four of two lemmas.
+- **Effort**: one session. The proof went through at the first run that
+  ended: 92 verified, 0 errors in `moderation` and 214 verified, 0
+  errors in `several_rooms`, each module alone.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: `lemma_mo12_the_warnings` names both as edits
+  without a warning. The property test `moderation_props.rs` has both
+  among its edits.
+- **Mutants**: none run.
+- **Second check**: none yet.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none; the owner has not read it.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what the shell writes for either edit.
+- **Notes**: none.
+
 ### 2027-01-01, The limits of received media as settings, packed drawings and who asks about a person, not verified
 
 - **Component and properties**:

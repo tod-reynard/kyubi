@@ -1875,6 +1875,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("left", manage::PrevValue, LINES),
             all("enter", manage::Edit, LINES),
             bare("x", manage::TakeOff, LINES),
+            bare("p", manage::SetPicture::default(), LINES),
             bare("u", manage::Revert, LINES),
             bare("shift-u", manage::Discard, LINES),
             bare("r", manage::Refresh, LINES),
