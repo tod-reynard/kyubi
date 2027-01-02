@@ -363,6 +363,7 @@ impl Workspace {
             yes: false,
             choose: false,
             dry: false,
+            delete: None,
             typed: None,
         };
         self.act_on_people(wanted, window, cx);
