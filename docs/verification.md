@@ -216,6 +216,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [231. The same file again](#231-the-same-file-again)
   - [233. Spell checking](#233-spell-checking)
   - [234. VPN exits](#234-vpn-exits)
+  - [236. What a change names](#236-what-a-change-names)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -422,6 +423,7 @@ attempt, successful or not, is recorded in
 | 232 | SVG files the user sends | `kyubi-core::attachment` (`svg`) | SG-1 to SG-8 | Of an SVG that is sent as one, exactly the elements, attributes and style properties on fixed lists stay, those that kyubi draws; no style sheet and no `class` stays, and an `id` only where something kept refers to it; an address stays only when it points into the file, and an embedded JPEG, PNG, GIF or WebP is cleaned as a file of its own; the picture sent in its place has twice the SVG's own side, at least 512 pixels, at most the setting and at most 8192; and a file somebody sent as a file claims to be a drawing exactly when its type is `image/svg+xml` or its name ends in `.svg`, and then claims to be a text too ([D1375, D1376](architecture.md#decision-records)); specified, audited and revised 2027-01-01, proved 2027-01-02; SG-4 extended that day, and its body not proved against that yet |
 | 233 | Spell checking | `kyubi-core::spelling` | SP-1 to SP-9 | Of a draft exactly the runs of letters are checked that are written as a word is, and none that lies in a mention, a link, code or markup, touches a digit or a sign of names, or is still being typed; a word is marked only if a dictionary reads its alphabet, none has it and the user did not add it; which marked word a caret means, and the next one; which dictionaries a setting means, each once; and suggestions come in turn from each, none twice and none left out while there is room ([D1384 to D1386](architecture.md#decision-records)); verified 2027-01-02 |
 | 234 | VPN exits | `kyubi-core::vpn_exits` | VX-1 to VX-10 | A list of exits holds only addresses inside its provider's VPN, and the user's own only private and loopback ones; an exit is drawn only from entries that are up and in an allowed country, never the one the account has nor one that another account has, and none exactly when nothing fits; one that no other account had comes first, then, where that is preferred, one in a country without another account's exit, and each of those alike can be drawn; an exit changes without a press exactly when its profile is activated and the setting says so; a list is fetched only after a press, by the proxy inside that VPN and under a permit for a third party by a proxy; and one that is too large or has no usable entry changes nothing ([D1390, D1391](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-02 |
+| 236 | What a change names | `kyubi-core::event_lines` | EL-1 to EL-10 | The names in a change of the room have their colours always, never, or while the pointer or the selection is on the line; a link between a space and a room is told as added only where none is known to have stood, so one that is sent again with another `suggested` or `order` is told as recommended or moved; a server is asked about a room that is named exactly where the account is neither in it nor invited nor asking to join, and its information opens exactly where it is in it ([D1406 to D1408](architecture.md#decision-records)); specified 2027-01-02, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -861,6 +863,7 @@ existing one:
 | Whether a paste asks for the clipboard's HTML, whether it puts in Markdown or the plain text, and how many line ends stand around it | [223. What a paste puts in](#223-what-a-paste-puts-in) | [D1331](architecture.md#decision-records) |
 | Whether a copy has HTML beside its text, whether that holds blocks, which links keep their address, and in which order the containers around its parts are opened and closed | [224. The shape of a formatted copy](#224-the-shape-of-a-formatted-copy) | [D1330](architecture.md#decision-records) |
 | What a second start may hand to the Kyubi that runs, a link or the wish to choose a profile, and in which bytes; that a launch with the wish activates nothing; and what a Kyubi that runs does about it | [225. The wish to choose a profile](#225-the-wish-to-choose-a-profile) | [D1340](architecture.md#decision-records) |
+| When the names in a change of the room have their colours, what is said of a changed link between a space and a room, and what a press on a name opens | [236. What a change names](#236-what-a-change-names) | [D1406 to D1408](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -61909,6 +61912,137 @@ shell is to do:
 
 **Effort.** The ledger entries give it.
 
+### 236. What a change names
+
+**Purpose.** A line of a change of the room names people, messages,
+rooms and spaces, in their colours and each open to a press
+([D1406 to D1408](architecture.md#decision-records)). Three decisions
+over plain data come with that, so under D15 the core makes them:
+`kyubi-core::event_lines`. How such a line is drawn, folded and compared
+stays component [177](#177-changes-of-the-room)'s. A wrong answer claims
+something that did not happen, as today an `m.space.child` that is sent
+again with another `suggested` or `order` reads "put a room in the
+space", or it asks a homeserver about a room unasked.
+
+**Status.** Specified on 2027-01-02 (ledger entry "What a change names,
+not verified"). The bodies are stubs; not audited and not proved.
+
+*Sketch (signatures as frozen; each has the clauses below too):*
+
+```rust
+pub enum Colours { Always, AtHand, Never }              // timeline.change_colours
+pub fn coloured(setting: Colours, pointed: bool, chosen: bool) -> (coloured: bool);
+
+pub struct SpaceLink { pub linked: bool, pub suggested: bool, pub main: bool, pub order: u64 }
+pub enum LinkDeed { Added, Removed, Suggested, NotSuggested, MadeMain, NotMain, Moved, Changed, StillNone }
+pub fn link_deed(before: Option<SpaceLink>, after: SpaceLink) -> (deed: LinkDeed);
+
+pub enum Named { Person, Message, Room, Space }
+pub enum Standing { Joined, Invited, Knocked, Outside }
+pub enum Opens { Person, Message, Info, Page, Preview }
+pub fn opens(named: Named, standing: Standing) -> (opens: Opens);
+```
+
+**The callers** come in the same change: `kyubi-matrix`'s
+`account/changes.rs`, which reads the contents of an event, for
+`link_deed`, and `kyubi-ui`'s lines of changes for the other two and for
+the words of a deed.
+
+**What the specification assumes**, and does not check (the
+specification's `m.space.child`, `m.space.parent` and `prev_content`,
+v1.19, read 2027-01-02):
+
+- `linked` is that `via` is a list that names a server. `suggested` is
+  `false` for an `m.space.parent` and `main` for an `m.space.child`, and
+  both are `false` where the content has no boolean there.
+- `order` has one number for no text, which no text has. A text that the
+  specification calls invalid counts as none, and so does any for an
+  `m.space.parent`.
+- A homeserver sends `prev_content` only where there was an event before
+  and the account may see it. So `before` is `None` for the first event
+  of a link too.
+- `Standing` is the panel's account's own, when the press comes. Banned,
+  put out, left and never there are all `Outside`.
+
+**Properties.**
+
+- EL-1. Colours. Under `always` the names of a line have their colours,
+  under `never` they have none, and under `at_hand` they have them
+  exactly while the pointer is on the line or the shown selection rests
+  on it, one as good as the other. Second statements: the three clauses
+  of `coloured` by what is on the line, and
+  `lemma_el1_keys_count_as_the_pointer`.
+- EL-2. No link now. It was removed, or, where it is known that there
+  was none before, there still is none. Second statements: the clauses
+  of `link_deed` on `StillNone` and `Removed`; `lemma_el4_back_again`;
+  `lemma_el4_in_values`.
+- EL-3. A link is told as added exactly where one stands now and none is
+  known to have stood before. So one that is sent again is never told as
+  added. Second statements: the clause on `Added`, and the two lemmas.
+- EL-4. A link that stood and stands. The first of these that differs is
+  told, and which way: whether the space recommends the room, whether it
+  is the room's main one, its place in the order. Where none differs, it
+  changed. Second statements: the clauses on those six answers, each of
+  which says what is so now and was not, and that what goes before it
+  stayed; `lemma_el4_back_again`, that a change which puts back what was
+  says the opposite; and `lemma_el4_in_values`, seventeen changes.
+- EL-5. Where it is not known what was there, the answer is `Added` or
+  `Removed`, by what stands now alone. Second statements: the last
+  clause of `link_deed`, and the last three of `lemma_el4_in_values`.
+- EL-6. A person opens the view of them and a message is gone to,
+  whatever `standing` says, and nothing else opens either. Second
+  statements: the first two clauses of `opens` after the one on the
+  rule, and `lemma_el7_a_space_opens_as_a_room`.
+- EL-7. A room and a space open alike, and the page opens exactly for
+  one that the account is invited to or asks to join. Second statements:
+  the clause on `Page`, and `lemma_el7_a_space_opens_as_a_room`.
+- EL-8. A server is asked about a room, which is `Preview`, exactly for
+  a room or a space that the account is not in, is not invited to and
+  does not ask to join. Second statements: the clause on `Preview`, and
+  `lemma_el8_in_values`.
+- EL-9. The information opens exactly for a room or a space that the
+  account is in. Second statements: the clause on `Info`, and
+  `lemma_el8_in_values`.
+- EL-10. Totality. No function has a precondition, and none panics.
+  Second statement: none beside the scan for `requires`
+  ([API-safety check](#api-safety-check)); Verus checks it of the
+  bodies.
+
+**Readings** (where D1406 to D1408 are silent; all **proposed**):
+
+1. **Of several differences one is told**, in the order recommended,
+   main, place. The difference has the rest (D1406).
+2. **The ways back have words of their own**: recommended no more, the
+   main one no more. D1406 names only the ways there.
+3. **A link that came is told as added** and no more, also where the
+   space recommends it at once.
+4. **No link now and nothing known before is told as removed.** D1406
+   says only what a link that stands is then. It claims that there was
+   one, which a first event without servers never had; that is rare, and
+   "still none" would claim as much.
+5. **Another `order` is another place.** The text is all that one event
+   tells; the room may stand where it stood among the others.
+6. **What stays told apart.** Other servers, and an event that says
+   nothing new, are both `Changed`; there was no link before or after,
+   whatever else the two contents say, is `StillNone`.
+7. **A person who is the account itself** is a person like any other
+   (D1230).
+
+**Not proved.**
+
+- That the shell reads the contents as assumed above, and tells how the
+  account stands at the time of the press.
+- That names have no colours where identity colours are off for names
+  (D1407): the shell asks that setting beside `coloured`.
+- That nothing else asks a server: neither drawing a line nor pointing
+  at it (D1406), nor what opens on the other answers; and that only the
+  preview's button joins. What the preview asks is component
+  [143](#143-previews-of-rooms-not-joined)'s.
+- What opens on a server, an address or an entry of a ban list. Those
+  are no `Named`.
+
+**Effort.** The ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -62227,6 +62361,7 @@ island lands.
 | What the picture of a Tor circuit says | `kyubi-ui` | Built 2027-01-01 in `tests/core/tor_circuit.rs` by the verus-prover, who had read the specification functions, so not yet the independent check of [D77](architecture.md#decision-records): that it be written or gone through by neither Verus role and by somebody who has not read them is an open item of [TODO.md](../TODO.md) ("The property test of the picture of a Tor circuit"). From D1350, D1351 and the prose of section 227: `stops` over every list of up to nine hops (29,524), built through a `match` with no wildcard, against a reader that takes the list apart from its two ends; `said` over every policy, every state, `unsettled`, and no answer or one about the same, an earlier and a later run with 0, 1 and the largest number of circuits, of age 0, 10,000, 10,001 and the largest, and `asks_now` over everything `said` can say, `watched`, `out`, and no question or one 0, 2,999, 3,000, 9,999, 10,000 and the largest number of milliseconds ago, against a table of D1350's sentences. Passes on the proved bodies; all three tests fail on the frozen stubs |
 | Device trust | `kyubi-matrix` | Built 2027-01-01, `tests/device_trust_props.rs`, by the author of D1300, who had read the specification: it failed on the stubs and passes on the proved bodies. From D1300's list and the prose of section 217, not from the specification functions ([D77](architecture.md#decision-records)), and exhaustive, with each list built through a `match` with no wildcard: `device_trust` over all 1,152 inputs (3 own identities, 3 owners', 2^5 flags, 4 trust states) against D1300's six conditions, each written as a test of its own, and the first that holds taken; `vouched_for` over the six answers; `this_device` over its 9 inputs against a table written by hand; and for this device with facts that agree, *verified* in one exactly when in the other |
 | An account's line (TQ-1 to TQ-10) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of an account's line"), by neither Verus role and by an agent that has not read `task_line`'s specification functions ([D77](architecture.md#decision-records)), from D1361 and the prose of section 229: random runs of stands, begins, leaves and pauses over lines of width 0 to 4, on a clock that moves on, against a reference that keeps a list of names for each rank and searches the time when a name may begin by asking for every millisecond; that no run has more under way than the width, that each `Wait` is the shortest that helps, and that after everybody left nothing holds a newcomer up but the pause and the half second; two commands of ten steps beside a fetch, whose order is written out; and both ends of the half second, of each limit of the pause and of the clock |
+| What a change names (EL-1 to EL-10) | `kyubi-ui` | Not built: owed by neither Verus role and by somebody who has not read `event_lines`'s specification functions ([D77](architecture.md#decision-records)), from D1406 to D1408 and the prose of the section: `coloured` and `opens` over every input, and `link_deed` over every pair of links with the order's number from 0 to 2 and over an unknown one before, each list built through a `match` with no wildcard, against tables written by hand |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
