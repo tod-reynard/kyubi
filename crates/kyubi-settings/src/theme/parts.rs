@@ -41,6 +41,11 @@ const fn given(part: Part, name: &'static str, key: &'static str) -> Given {
     Given { part, name, key }
 }
 
+/// Keys of a theme file that were renamed, as (part, former name, name). A
+/// file that still says the former one is read as if it said the new one, as
+/// with `RENAMED` settings, and an edit of the value writes the new one.
+pub(super) const RENAMED: [(Part, &str, &str); 1] = [(Part::Shape, "focus_border", "focus_mark")];
+
 impl Part {
     /// The parts, in the order a file has them.
     pub const ALL: [Self; 4] = [Self::Shape, Self::Fonts, Self::Icons, Self::Window];
@@ -100,6 +105,7 @@ impl Given {
         given(Part::Shape, "raised", "appearance.shape.raised"),
         given(Part::Shape, "focus_mark", "appearance.focus_mark"),
         given(Part::Fonts, "interface", "appearance.fonts.interface"),
+        given(Part::Fonts, "messages", "appearance.fonts.messages"),
         given(Part::Fonts, "code", "appearance.fonts.code"),
         given(Part::Icons, "lines", "appearance.icon_stroke"),
         given(Part::Icons, "emoji", "appearance.emoji"),
@@ -148,6 +154,26 @@ impl Given {
     /// The settings of one part.
     pub fn of(part: Part) -> impl Iterator<Item = &'static Self> {
         Self::ALL.iter().filter(move |g| g.part == part)
+    }
+
+    /// The setting that `name` stands for in the table of `part`, also by a
+    /// name it had before.
+    #[must_use]
+    pub fn named(part: Part, name: &str) -> Option<&'static Self> {
+        let former = RENAMED
+            .iter()
+            .find(|(of, old, _)| (*of, *old) == (part, name));
+        let name = former.map_or(name, |(_, _, new)| new);
+        Self::of(part).find(|given| given.name == name)
+    }
+
+    /// The names it had before in its table.
+    pub(super) fn former_names(&self) -> impl Iterator<Item = &'static str> {
+        let (part, name) = (self.part, self.name);
+        let of_it = RENAMED
+            .iter()
+            .filter(move |(of, _, new)| (*of, *new) == (part, name));
+        of_it.map(|(_, old, _)| *old)
     }
 
     /// The setting itself. A test holds that every one is there.

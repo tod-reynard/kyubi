@@ -470,11 +470,6 @@ impl Simulation {
         }
     }
 
-    /// Restores default force parameters and gently reheats.
-    pub(super) fn reset_forces(&mut self) {
-        self.set_force_config(ForceConfig::default());
-    }
-
     /// Clears all manual pins, scatters nodes deterministically, and reheats.
     pub(super) fn reset_layout(&mut self) {
         for n in &mut self.nodes {
@@ -1301,7 +1296,7 @@ mod tests {
         assert!((cfg.link_distance - 0.4).abs() < 1e-6);
         assert!((cfg.collide_padding - 20.0).abs() < 1e-6);
 
-        sim.reset_forces();
+        sim.set_force_config(ForceConfig::default());
         assert_eq!(sim.force_config(), ForceConfig::default());
 
         sim.reset_layout();
