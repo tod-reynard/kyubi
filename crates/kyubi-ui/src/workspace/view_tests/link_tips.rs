@@ -103,8 +103,9 @@ impl AccountHandle for Knowing {
                 let known = (href == MIKA).then_some(UserKey(3));
                 let _heard = done.send(known.ok_or(LinkError::Identifier));
             }
-            Command::LoadAvatars { wants, .. } => {
-                let faces = wants.iter().filter(|want| want.avatar == AvatarKey(9));
+            Command::LoadAvatars { asks } => {
+                let wants = asks.iter().filter(|ask| ask.anew).map(|ask| ask.want);
+                let faces = wants.filter(|want| want.avatar == AvatarKey(9));
                 asked
                     .faces
                     .extend(faces.map(|want| (want.avatar, want.room)));

@@ -11830,3 +11830,63 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the attribute.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, the random walk picks a theme with gaps, wrong check
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` of
+  `kyubi-ui`, run with other seeds than CI's.
+- **Change under test**: none; it was tried on `master`.
+- **What failed**: "arrangement: the centre has 296 to 1400, and its
+  groups Some((304.0, 1392.0))", after a press in the theme editor.
+- **Cause**: the press chose Floating Cards, whose panels lie 8 pixels
+  apart and from the window's edges. The rule wanted the groups to reach
+  the edges of the centre.
+- **Bug**: none.
+- **Follow-up**: the rule leaves the theme's gap at both ends.
+  `walk_tests::a_theme_with_gaps_is_arranged_too` replays the steps, and
+  failed with the same numbers before.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, `is_ok` in an `assert!` of a new test, slip
+
+- **Check**: the `clippy` job of `check.yml`, run 53208747770.
+- **Change under test**: a video always needs a confirmation (AT-30 and
+  AT-31), with its tests in `kyubi-media`.
+- **What failed**: `clippy::assertions_on_result_states`, on the last
+  line of `a_video_is_never_permitted_without_a_confirmation`. The same
+  test passed in run 53208750386.
+- **Cause**: the lint is on for tests too, and nothing compiles before
+  CI.
+- **Bug**: none.
+- **Follow-up**: the test compares the answer with `Ok(())`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, `stored_avatars_keep_to_the_order_and_the_limit`, wrong check
+
+- **Check**: integration test of `kyubi-matrix`, run in a cloud thread.
+- **Change under test**: stored avatars keep to the order and the limit
+  of D1155 (B1461). The test is new with it.
+- **What failed**: the homeserver was asked for 236 avatars that the
+  store was to have.
+- **Cause**: the test's client kept its media in the SDK's store in
+  memory, which did not have them all any more.
+- **Bug**: none.
+- **Follow-up**: the test uses the stores on disk that kyubi gives an
+  account.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, clippy on the avatars' queue, slip
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread.
+- **Change under test**: the proved queue of avatars and the window's
+  side of it (D1155).
+- **What failed**: six warnings in `kyubi-core::avatar_queue`
+  (`should_implement_trait`, `single_match_else`,
+  `semicolon_if_nothing_returned`, `collapsible_if`, twice `ptr_arg`)
+  and one in `kyubi-ui` (`wrong_self_convention`).
+- **Cause**: the module had been through Verus and `verusfmt` only.
+- **Bug**: none.
+- **Follow-up**: mended, two of them expected with a reason; the module
+  was proved again.
+- **Model**: Claude Opus 5.6 in Claude Code.

@@ -13,7 +13,7 @@ use gpui::{Action, Context, Window};
 use kyubi_core::moderation::Act as People;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::deleting::Which;
-use kyubi_matrix::account::links::{LinkCommand, permalink_reply};
+use kyubi_matrix::account::links::{LinkCommand, Permalink, Through, permalink_reply};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, SendState, TimelineRow, UserKey};
 
 use super::acting::{Target, Wanted};
@@ -374,6 +374,7 @@ impl Workspace {
         if self.copy_withheld("Links", cx) {
             return;
         }
+        let panel = self.layout.focused_panel().raw();
         let Some(model) = self.accounts.get(account) else {
             return;
         };
@@ -393,24 +394,29 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let of = answers.len();
             let mut links = Vec::with_capacity(of);
+            // They are links to one room, but the members can come between two
+            // of them.
+            let mut through = Through::Servers;
             for answer in answers {
                 if let Ok(Ok(link)) = answer.await {
-                    links.push(link);
+                    through = through.max(link.through);
+                    links.push(link.link);
                 }
             }
             let _updated = this.update(cx, |this, cx| {
-                this.status = Some(if links.is_empty() {
-                    "Refused: the account gave no link to these messages".into()
+                if links.is_empty() {
+                    this.status =
+                        Some("Refused: the account gave no link to these messages".into());
                 } else {
-                    let from = this.origin(account);
-                    let copied = clipboard::copy(&links.join("\n"), from.as_ref(), cx);
                     let what = match links.len() {
                         some if some < of => format!("Links to {some} of {of} messages"),
                         1 => "Permalink".to_owned(),
                         all => format!("{all} links"),
                     };
-                    StatusLine::copied(&what, copied)
-                });
+                    let link = links.join("\n");
+                    let links = Permalink { link, through };
+                    this.copy_permalink_text(&what, panel, (account, room), links, cx);
+                }
                 cx.notify();
             });
         })

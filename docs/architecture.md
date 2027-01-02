@@ -20864,6 +20864,57 @@ Reason: which look somebody can read and likes is theirs to say. A
 default that is safe serves whoever doesn't care, and a limit only takes
 something from whoever does.
 
+### D1155. An account loads the avatars on the screen first, and a window keeps at most 1,024 images (accepted as a feature; the choices listed as proposed are proposed)
+
+2027-01-01, the owner's approval of limits on loading avatars. An
+account loaded every avatar that was ever drawn, in the order they were
+drawn. After a quick scroll through a long list, the faces on the screen
+came after all that had passed by, and behind a slow homeserver that
+could take minutes. Nothing limited how many waited, and a window kept
+every image for as long as Kyubi ran.
+
+- **What is on the screen first** (**proposed**). Each frame names all
+  the avatars that it draws and has no image of, those it named before
+  too. That is a batch, and the newest batch goes before all others. So
+  what has stayed on the screen, and what came back to it, goes before
+  what was scrolled past. The window says nothing while this does not
+  change.
+- **Random within a batch.** Each request still waits a time of its own,
+  up to a second, and of a batch the first whose time is over goes
+  first. So two accounts that show one room don't ask for the avatars on
+  the screen together or in one order ([D11](#decision-records)). What
+  was scrolled past follows in the order of the scroll, as it did
+  before. Four are fetched at a time, as before.
+- **Nothing waits twice.** A want is an avatar for one room. One that
+  waits or is being fetched and is asked for again begins no second
+  load. Where a setting changed or the account came back in between, and
+  the image did not come, it is tried once more.
+- **At most 256 wait for each account** (**proposed**). Beyond that, the
+  ones that were drawn longest ago are put off, and the window is told
+  which, so that it asks for them when it draws them again.
+- **A window keeps at most 1,024 images** (**proposed**). Beyond that it
+  drops the one drawn longest ago, and never one that is on the screen,
+  so a window that shows more keeps more. An image is 96 by 96 pixels
+  (37 kB) and a few smaller copies, so 1,024 take some 60 MB, by
+  calculation. A dropped one comes back from the account's own encrypted
+  store, without a request, as long as the account runs and may still
+  load it. An account at rest shows initials in its place until it
+  connects.
+- **Stored images keep to the same order and limit**, in a line of their
+  own, so that they never wait for the homeserver.
+- **Within a profile, one account's news can set off another's loads.**
+  What was put off is asked for by the next frame that draws it, and any
+  account's event may be why that frame is drawn. Each request still
+  waits its own random time, and accounts of two profiles never share a
+  window's frames ([D134](#decision-records)).
+- **No setting.** Neither limit changes what is shown, only when.
+
+Which one is next, which are put off and which image goes are the
+verified core's answers
+([component 180](verification.md#180-which-avatars-load-and-which-are-kept)).
+An avatar that is wanted in two rooms at once can still be fetched
+twice, as before: each room has rules of its own.
+
 ### D1133. Menus can be see-through and outlines can go, where a theme or the user says so (accepted; the choices listed as proposed are proposed)
 
 Supersedes two points of "What stays fixed" in D1008: that menus,
@@ -20903,6 +20954,80 @@ least one pixel thick.
 Reason: both were limits of taste. A theme may mark its focus by colour,
 and may want menus like glass, and whoever wants neither gets what there
 was.
+
+### D1220. What the system says of motion, transparency, text size, scroll bars and fonts counts, and each can be refused (accepted; the choices listed as proposed are proposed)
+
+The user asked on 2027-01-01 to have
+[the plan for native looks](plans/native-platform-looks.md) built. This
+is its first phase.
+
+- **One group of settings**, `appearance.accessibility`, holds what the
+  system can wish for: `reduce_motion`, `reduce_transparency`,
+  `follow_text_scale`, `scrollbars` and `differentiate_without_colour`.
+  Each follows the system by default and can be set either way.
+  `appearance.contrast` stays where it is (D400, D401).
+- **Less motion reaches everything that moves.** GPUI asks no system for
+  it, so Kyubi tells it (`App::set_reduce_motion`): smooth scrolling,
+  animated pictures and the network map then hold still.
+- **Less transparency goes further when it is asked for here.** The
+  system's own setting gives way to an effect that the user chose in
+  Kyubi (D1008). `reduce_transparency = on` does not: nothing shows
+  through then, and there is no picture behind the window either. `off`
+  draws what a theme asks for although the system says no.
+- **The system's text size multiplies the zoom** of Kyubi (D170), and
+  the result stays from 50 to 300 percent. Everything grows, not the
+  text alone, since Kyubi sizes everything by its text.
+- **Cues without colour** (**proposed**): a count of unread messages
+  with a mention among them has an `@` in front of it. Its colour alone
+  tells it from another count otherwise.
+- **`system` is a font.** As `appearance.fonts.interface` or `.code` it
+  is the system's own: what the desktop's settings name, or the first
+  that is installed of a short list for each system. Where none is,
+  Kyubi's own stands in, and nothing is said.
+- **None of it leaves the computer** (D23): no log line and no report
+  has any of these answers.
+
+Reason: somebody who set their system up so that they can use it should
+not have to do it again in Kyubi, and somebody who wants Kyubi otherwise
+should not have to change their system.
+
+### D1221. A theme can ask for the system's colours and can differ from desktop to desktop (accepted; the choices listed as proposed are proposed)
+
+The second phase of
+[the plan for native looks](plans/native-platform-looks.md). It
+supersedes the setting of D1001, `appearance.window.system_accent`, and
+keeps what D1001 says of readability.
+
+- **`system(<role>)` is a colour**, with a colour to fall back on as
+  `system(<role>, <colour>)`. The roles are the same on every system,
+  and one that a system lacks falls back. Without a fallback the next
+  theme's colour is taken (D881).
+- **`mix(<colour>, <colour>, <n>%)`** is the second colour with `n`
+  percent of the first laid over it.
+- **No colour is see-through** (**proposed**), unlike in the plan. How
+  much shows through is said for each part of the window (D1008), and
+  that is what keeps text readable. A faint line is a `mix`.
+- **`appearance.system_colours`** is the user's: `theme` takes them
+  where the theme asks, `accent` also gives every theme the system's
+  accent colour, and `off` takes none.
+- **The colours of a Windows contrast theme are taken as they are.** The
+  user picked them one by one to be able to read. Every other colour of
+  the system's is made readable where it is drawn (D883).
+  `appearance.accessibility.contrast_theme_colours = off` leaves them
+  out. Security marks stay Kyubi's (D885).
+- **The user's own colour wins** over the system's, in
+  `appearance.custom` and in the editor.
+- **`[platform.<name>]`** in a theme file holds what is different on one
+  system: `windows`, `macos`, `gnome`, `kde`, or `linux` for every
+  desktop of Linux and FreeBSD. It can have another `extends`, schemes
+  and parts. On GNOME and KDE the narrower table comes before `linux`,
+  and both before the rest of the theme. So one theme, `system`, can be
+  a different one on each system.
+
+Reason: the accent was one switch for one colour. A contrast theme has
+eight, and a desktop such as KDE a whole scheme, and they differ between
+light, dark and high contrast, which a theme's tables already tell
+apart.
 
 ### D1009. Matrix IDs follow the code font (accepted)
 
@@ -21791,6 +21916,45 @@ nobody has looked at yet got the key to it. Under the other values
 matrix-sdk refused or left the person out, and the user was told only
 that it could not be encrypted.
 
+### D1098. An encrypted change of a room says what it changed (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. D1030 words a room's changes, and D1090 reads the state that
+comes encrypted. The timeline did not join the two: a new encrypted name
+was "changed m.room.encrypted", with the mark of an event that was sent
+in the clear.
+
+- **The line is the one a plain change has**, from the type and the
+  content inside: "Mei changed the name from “Garden” to “Garden club”".
+  The settings of D1030 go by that type too, and "What changed" and
+  "View source" show the event decrypted.
+- **The rules for what counts are those of the room's state** (ST-2):
+  the packed state key and the event inside name one state, the key is
+  the sender's, and the type is one that Kyubi sends encrypted itself.
+  Any other has no line, whether matrix-sdk decrypted it, as it does
+  with a room's history, or left it as it came, as it does with a sync.
+- **What was before is encrypted as well** (`unsigned.prev_content`),
+  and matrix-sdk never opens it. Kyubi does, as the event the homeserver
+  says it was: with its sender (`prev_sender`) and its ID
+  (`replaces_state`), by the same rules. Where that gives nothing, the
+  line leaves the old value out and never says that there was none, also
+  where the homeserver names one in the clear, which an encrypted change
+  can't have replaced. A homeserver can still name an older value than
+  the last one, as it can with a plain change, but it has to be one that
+  was encrypted for this state of this room, by its sender as far as the
+  account knows whose the key is.
+- **What can't be read** says so, mostly for want of the key. It is read
+  when a key comes: from its sender, the key backup, or a history that
+  somebody shared (D1103). What was read already is read again then,
+  since a key can also tell whose an older one was.
+- **The shield is that of a decrypted message**, and one that is still
+  encrypted has none. A line draws no shield; the source panel does.
+- **Each open timeline reads for itself**, in `kyubi-matrix`'s
+  `account/sealed_changes.rs`, and forgets it when it closes. Nothing of
+  it becomes the room's state.
+- **Proposed:** the words, "it is encrypted, and can’t be read here".
+
+Repeats that change nothing (D1094) still have a line each.
+
 ### D1100. A member shares a room's older messages with somebody already in it (accepted; the choices listed as proposed are proposed)
 
 Somebody who joins an encrypted room without an invitation, such as a
@@ -22173,3 +22337,65 @@ which does not fit a window that the user divides themselves.
   whose lines are hard to follow when they are long.
 - **A new page** calls `.on_page(self.page_width)` on each part that
   runs across the panel, and has no width of its own.
+
+### D1320. A copied link names the servers of the room, never the user's own unasked (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-01 that a copied link to a message stop
+naming the homeservers of their own accounts as `via`, and that it use
+what the room itself has for that.
+
+**What a room has.** No released version of Matrix lets a room say which
+servers links should name
+([v1.20, Routing](https://spec.matrix.org/v1.20/appendices/#routing),
+read 2027-01-01): the choice is the client's. The recommendation there,
+which matrix-sdk 0.20.1's `Room::route` follows, is the server of the
+most powerful member and the two with the most members. A client that
+loads members lazily knows its own accounts and who wrote lately, so its
+own servers come out far too often. What a room does publish is its
+addresses (`m.room.canonical_alias`), each on a server that knows it.
+
+- **The room's addresses first**, the main one before the others. They
+  are the same whoever copies the link, so they say nothing about the
+  user, also where one is on a server of the user's. To leave that one
+  out would say more: the link would lack the one server everybody
+  expects. Since an address can be one that nobody checked, the whole
+  member list is read where no member on its server is known, and a
+  server without one is not named.
+- **Then the members' servers**, as the specification recommends,
+  without those of the user's own accounts, of every profile of this
+  Kyubi. An account whose user ID Kyubi can't read, as of a locked one,
+  counts as somebody else's, as it does when somebody is invited
+  ([Q258](open-questions.md#for-the-user) (2)). At most three servers in
+  all, none that the room shuts out or that is an IP address.
+- **Where the user's own servers are all there is**, Kyubi says so
+  before it copies. The link then names what the room's addresses name,
+  or else only the server of the account whose panel it is. Before it
+  says so, it reads the whole member list, from the account's own
+  homeserver, if it does not have it.
+- **The user can choose** (`links.own_server`, for a room, a space, an
+  account, a profile or all): `ask` is the above and the default,
+  `never` names no own server at all, so that some links open only for
+  those who are in the room already, and `allow` treats them like any
+  other (**proposed**).
+- **Links that Kyubi writes into a message**, to a room that is
+  mentioned and in what a bot is told, name servers by the same rule.
+  They ask nothing where only the user's own are left: who sends the
+  message names their server already, and the room's address the others.
+  A message to several rooms can go out through another account than the
+  one that writes its links, so then such a link names none. Under
+  `never` no message names a server of the user's own, also not by the
+  room's main address (**proposed**).
+- **A room's entry in a space** (its `via`) goes by the same rule, since
+  it stands there for years. It never names the server of another of the
+  user's accounts unless the room's address does. Where nobody else is
+  there it names the sender's server without a question and whatever the
+  setting says: the event carries its sender's name, and Matrix takes an
+  entry without a server for none.
+- **Not changed**: the servers that a request to the account's own
+  homeserver names, to join a room again for example. They go to nobody
+  else, and the servers that are then asked are in the room.
+
+The core chooses: `kyubi_core::link_servers` (component 221).
+
+Reason: a link is made to be passed on, often to where nobody is to know
+which account its sender has.

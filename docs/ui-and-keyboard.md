@@ -3953,9 +3953,14 @@ sent. *Built (2026-12-13):* `shift-y` (`timeline::CopyPermalink`, in
 `Timeline && !Input`) copies the selected row's `matrix.to` permalink,
 which the panel's account writes through the core's `of_event` and
 `format_matrix_to` (ID-13, ID-14) from the room ID, the event ID and the
-SDK's `Room::route` servers, read from the store alone, each identifier
-read first by the core's parser. The status line says "Permalink copied"
-only when the clipboard took it
+servers that the core chooses (VS-1 to VS-10,
+[D1320](architecture.md#decision-records), since 2027-01-01), each
+identifier read first by the core's parser. Those are servers of the
+room's addresses and of its other members, never the homeserver of one
+of the user's accounts where another will do. Where only that one is
+left, a question in the panel says so before anything is copied
+(`links.own_server`). The status line says "Permalink copied" only when
+the clipboard took it
 ([privacy-and-security.md](privacy-and-security.md#clipboard)), and
 never shows the link. `link::OpenUri` (an argument, no binding;
 `kyubi-ctl do`) opens a `matrix:` URI given as text in the focused
@@ -6128,8 +6133,8 @@ built.
   most. A key that repeats does not wait for the slide. Where messages
   on the way were never drawn, their heights are not known and the list
   jumps as before.
-- **Off** with `appearance.smooth_scrolling`, and by itself while the
-  system asks for less motion.
+- **Off** with `appearance.smooth_scrolling`, and by itself while
+  [less motion is asked for](#what-the-system-asks-for).
 
 ## Quiet
 
@@ -7222,6 +7227,12 @@ default. Past six lines a button, "Show all", has the rest. Where the
 homeserver did not send the content before, a sentence says so and the
 content as it is now is listed. The whole event is one step further, in
 "View source" (`g s`).
+
+**In a room with encrypted state** (D1090) a change that came encrypted
+has the same line and the same differences
+([D1098](architecture.md#decision-records), since 2027-01-01). Without
+its key the line says "Mei changed the name; it is encrypted, and can’t
+be read here", until the key comes.
 
 **With the mouse** the line's right-click menu has "Show each change" or
 "Fold into one line", "Show what changed", "Copy link", "View source",
@@ -8834,7 +8845,8 @@ window under a light native title bar.
 is 16 logical pixels times it, and text, icons, avatars, spacing, rows,
 docks, the frame and the window's own buttons in it are measured in that
 text size, so they grow and shrink together. One-pixel lines stay one
-pixel. The display's own scale factor applies on top.
+pixel. The display's own scale factor applies on top, and so does the
+[system's text size](#what-the-system-asks-for).
 
 - `secondary-+` (or `secondary-=`) goes to the next larger of 50, 60,
   70, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300, `secondary--`
@@ -8852,6 +8864,37 @@ pixel. The display's own scale factor applies on top.
   zoom, window size and display scale (D143), so they stay smooth.
 - The timeline keeps its place: its rows are measured again at the new
   size.
+
+### What the system asks for
+
+*Built 2027-01-01* ([D1220](architecture.md#decision-records)). A
+system's settings have wishes that hold for every program. Kyubi follows
+each of them, and `appearance.accessibility` can refuse or force each
+([configuration.md](configuration.md#initial-registry-outline)). An open
+window changes at once on Linux, and on Windows and macOS when it comes
+forward again, which it does after a visit to the settings.
+
+| Wish | Windows | macOS | GNOME, KDE and others |
+|---|---|---|---|
+| Less motion | Animation effects | Reduce motion | the portal's `reduced-motion`, GNOME's `enable-animations`, KDE's `AnimationDurationFactor` |
+| Less transparency | Transparency effects | Reduce transparency | no such setting |
+| Text size | Text size, 100 to 225 percent | none for every program | GNOME's `text-scaling-factor`; KDE scales the display |
+| Scroll bars | Always show scrollbars | Show scroll bars | as GPUI reads it |
+| More than colour | none for every program | Differentiate without colour | GNOME's `show-status-shapes` |
+| Contrast | Contrast themes | Increase contrast | the portal's `contrast`; see [High contrast](#high-contrast) |
+
+- **Less motion**: the wheel and jumps don't glide, the network map
+  stands still, and animated pictures wait for a press.
+- **Less transparency**: a theme's effect, see-through menus and grain
+  give way. An effect or an opacity of the user's own still counts, but
+  not against `reduce_transparency = on`, which leaves nothing that
+  shows through and no picture.
+- **Text size** multiplies the [zoom](#interface-zoom), so everything
+  grows and not the text alone. The zoom keys still change the zoom.
+- **`system` as a font** (`appearance.fonts.interface`, `.code`) is the
+  one the desktop uses itself: what GNOME's or KDE's settings name, or
+  Segoe UI and Cascadia Mono on Windows, San Francisco and SF Mono or
+  Menlo on macOS. Where none is installed, Kyubi's own is drawn.
 
 ### Theme files and tokens
 
@@ -9201,8 +9244,9 @@ name's initials stand in its place, on the person's, room's or space's
 D106).
 
 - **Where it comes from.** The view knows an avatar by an interned key.
-  Drawing one that is not here asks the actor of the account that shows
-  it, once; the actor asks the core's `media_loads` whether it may load
+  Each frame tells the actor of the account that shows them which ones
+  it draws and has no image of, where that changed since the frame
+  before; the actor asks the core's `media_loads` whether each may load
   ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)),
   fetches a thumbnail through the account's own client from the
   authenticated endpoints alone, a few at a time, and answers with a PNG
@@ -9214,12 +9258,21 @@ D106).
   time drawn for each, so two accounts that show one room do not ask for
   its avatars together or in one order
   ([D11](architecture.md#decision-records), proposed).
+- **What is on the screen comes first** (since 2027-01-01,
+  [D1155](architecture.md#decision-records)). What the last frame named
+  goes before what an earlier one did, so after a quick scroll the faces
+  in view don't wait for those that passed by. At most 256 wait for each
+  account. Those drawn longest ago are put off beyond that, and are
+  asked for again when they are drawn.
 - **Just before a request goes out** the core is asked again: a setting
   or the membership may have changed while it waited. Requests that wait
   or run end when the account stops, before its data is deleted.
 - **What did not come** is asked for again when a setting changes or the
-  account itself syncs again, and not before. An image that came stays
-  for the run, also when a setting would hold it back by then.
+  account itself syncs again, and not before. An image that came stays,
+  also when a setting would hold it back by then. A window keeps 1,024
+  of them (D1155): beyond that the one drawn longest ago goes, never one
+  that is on the screen. It comes back from the account's own store when
+  it is drawn, if the account runs and may still load it.
 - **Limits.** A thumbnail over 8 MiB is neither kept nor decoded, and
   decoding stops at 4096 pixels a side and 64 MiB. The SDK reads an
   answer's whole body into memory before kyubi can measure it, for media

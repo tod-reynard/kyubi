@@ -172,7 +172,9 @@
 //! panel: whether its room's members or threads are drawn, beside the messages
 //! or over them, and what the lists' buttons and keys leave of it
 //! ([`room_sidebar`]). For going to another tab: which part of it gets the keys
-//! ([`tab_keys`]). For image packs: which are listed and in which order,
+//! ([`tab_keys`]). For avatars: which an account loads next, how many wait,
+//! and which images a window drops ([`avatar_queue`]). For image packs: which
+//! are listed and in which order,
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
@@ -336,6 +338,8 @@ pub mod appearance;
 
 pub mod attachment;
 
+pub mod avatar_queue;
+
 pub mod bot_button;
 
 pub mod bot_command;
@@ -429,6 +433,8 @@ pub mod log_file;
 pub mod levels;
 
 pub mod link_browser;
+
+pub mod link_servers;
 
 pub mod log_badge;
 
@@ -575,6 +581,8 @@ pub mod sweep;
 pub mod switcher;
 
 pub mod sync_restart;
+
+pub mod system_looks;
 
 pub mod tasks;
 
