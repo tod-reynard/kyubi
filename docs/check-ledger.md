@@ -12097,3 +12097,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: mended; the two modules were proved again, and the lint
   runs with warnings denied.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `fmt` of a landing of six features, slip
+
+- **Check**: CI's `fmt` job on `ci/landing`.
+- **Change under test**: the settings of D1200 to D1204, in one run with
+  five other features.
+- **What failed**: a call in `kyubi-matrix::account::previews` was not
+  broken over lines as `rustfmt` wants it.
+- **Cause**: the third argument that matrix-sdk 0.21 wants was added
+  while the branch was fitted onto `master`, and the formatter did not
+  run again after it.
+- **Bug**: none.
+- **Follow-up**: formatted. `just fmt-check` runs as the last step
+  before a request.
+- **Model**: Claude Opus 5.6 in Claude Code.

@@ -876,7 +876,11 @@ impl Loader {
     ) -> Result<matrix_sdk::Result<Vec<u8>>, tokio::time::error::Elapsed> {
         let limit = if clicked { CLICKED_TIMEOUT } else { TIMEOUT };
         let fetcher = AuthenticatedMedia::with_file_timeout(limit);
-        tokio::time::timeout(limit, fetcher.fetch_media_content(&self.client, request, None)).await
+        tokio::time::timeout(
+            limit,
+            fetcher.fetch_media_content(&self.client, request, None),
+        )
+        .await
     }
 
     /// The file the account's media store holds for `request`, once it is
