@@ -95167,6 +95167,247 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the specifier's hint, an `assert` with an `exists`, did not
   carry the proof in either of the two forms above.
 
+### 2027-01-02, The own master key and what hangs from it, not verified
+
+- **Component and properties**:
+  [238. The own master key](verification.md#238-the-own-master-key),
+  OI-1 to OI-8, in `kyubi-core::own_master`;
+  [239. What hangs from the own master key](verification.md#239-what-hangs-from-the-own-master-key),
+  GV-1 to GV-11, in `kyubi-core::trust_chain`; and KV-26 of
+  [component 25](verification.md#25-verification-actions), in
+  `key_verification::same`. The frozen specification, with stub bodies;
+  not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, in the
+  session that builds D1414 (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8.
+
+- **Size**: about 1,300 lines with comments: 21 specification functions,
+  13 lemmas and 11 exec functions, all stubs.
+
+- **Effort**: one session. A draft of 2027-01-02
+  (`docs/plans/trust-check-draft.rs`) came before. Two runs of the
+  `verus` binary on a scratch crate with the three files and copies of
+  `SendTo` and `same_text`, under 20 s each: 32 verified and 12 errors,
+  which are the stubs, as expected. After the audit, one run more: 33
+  verified, 11 errors, the stubs.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: in the two sections, and for KV-26 in section
+  25.
+
+- **Mutants**: planned. Misreadings, for the specification function and
+  the body together: (1) OI-3, a key that was sent counts; (2) OI-2,
+  evidence for any key counts; (3) OI-1, the first of several keys is
+  taken; (4) OI-1, the name is not looked at; (5) OI-4, a comparison
+  with anybody counts, or for each of several keys; (6) OI-4, other
+  emoji count; (7) OI-6, what was noted before is not looked at, or any
+  recovery makes a key *recovered*; (8) OI-8, Kyubi's yes is enough; (9)
+  GV-1, the device ID or one of its keys is not compared; (10) GV-1, the
+  master key may sign the device; (11) GV-2, the self-signing key may
+  sign a person; (12) GV-3, `all-devices` before the block; (13) GV-3, a
+  kind without a rule goes out; (14) GV-6, secrets go to a verified
+  person; (15) GV-7, the record is not looked at, or only after
+  `all-devices`; (16) GV-8, `verified-devices` as the default; (17)
+  GV-9, any own device's signature is enough; (18) GV-10, a key at
+  second hand counts; (19) GV-10, the own user's messages by the key the
+  homeserver names. Slips, the body alone: (20) the last signature of
+  the list is not looked at; (21) KV-26 compares the lengths only; (22)
+  KV-26, nothing shown counts.
+
+- **Second check**: missing. The row in verification.md's
+  *Property tests in the shell* says what it compares; part of an open
+  item of [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by its author against D1414 to D1417, the
+  plan, and matrix-sdk-crypto 0.21.0 as it is vendored. That reading
+  changed the draft: a private key that another device sent had been
+  evidence. Audited on 2027-01-02 (D89, `verus-auditor`, same model):
+  one clause wrong, five weak, three doubts. Wrong: a key that was sent
+  became *recovered* or *made* when matrix-sdk stored it again, in a
+  recovery that opened nothing or after a key query. Repaired: that one,
+  by what was noted before and the key that the recovery key opened; the
+  same for the backup, whose origin had been a word with no key to it; a
+  replaced identity under `all-devices`; a comparison that covered no
+  key or several; a record written with another account's key; and a
+  sender who was verified once. Kept as readings: forwarded room keys at
+  hook 1, and a yes of Kyubi alone. The repaired parts were not audited
+  again. Not reviewed by a person. On the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies, which the next entry proves; what the
+  sections list under *Not proved*.
+
+- **Notes**: none.
+
+### 2027-01-02, The own master key and what hangs from it, verified
+
+- **Component and properties**:
+  [238. The own master key](verification.md#238-the-own-master-key),
+  OI-1 to OI-8, in `kyubi-core::own_master`;
+  [239. What hangs from the own master key](verification.md#239-what-hangs-from-the-own-master-key),
+  GV-1 to GV-11, in `kyubi-core::trust_chain`; and KV-26 of
+  [component 25](verification.md#25-verification-actions), in
+  `key_verification::same`: the eleven bodies, against the specification
+  frozen in `a162b6bc` (the entry before this one). All proved. No
+  specification function, clause or lemma changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  entry before this one says. The bodies and the proof,
+  `claude-opus-5-6`, as the verus-prover, a subagent of the session that
+  builds D1414 (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. Nothing went back to the specifier and
+  no other model took over.
+
+- **Size**: 390 non-blank lines added without comments, counted by a
+  script, contracts and invariants of the helpers included: the eleven
+  bodies and nine private helpers with contracts of their own
+  (`same_key`, `is_key`, `vouches`, `own_key`, `same_says`, `said`,
+  `owns`, `verified`, `owns_some`). Five loops. Three `assert`s in the
+  bodies, and no new lemma or specification function.
+
+- **Effort**: one session.
+  - The `verus` binary on a scratch crate with the three files and
+    copies of `SendTo` and `same_text`, about 2 s a run: with the stubs
+    33 verified, 11 errors; with the bodies, on the first run, 58
+    verified, 0 errors, and the same with `--no-cheating`.
+  - Seven runs of it, each without one hint. Four hints were not needed
+    and went. Three failed without, as they should, and stay: that two
+    lists equal at each place are equal (`same_emoji`), and the first
+    link of the chain as `spec_said` has it (`owns`, `verified`).
+  - `cargo verus focus` on the crate, one module at a time, about 5
+    minutes each, on the final source: `own_master` 24 verified,
+    `trust_chain` 28 verified, `key_verification::same` 3 verified, 0
+    errors.
+  - The whole gate, `just verus kyubi-core`, was not run by the prover.
+
+- **Exec bugs a failed proof exposed**: none. No run of the written
+  bodies failed but those without a hint.
+
+- **Second statements**: as in the entry before this one.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  entry before this one, and the independent pass is still owed.
+
+- **Second check**: missing, as in the entry before this one.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `if let` chains, so three nested `if`s
+  carry an `expect` for clippy.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry before this one. The prover noticed
+  one gap, by reading and with no run: `OtherPerson` of `own_master`,
+  and `NoOwnMaster`, `OwnerChanged`, `NotSigned` and `NotVerified` of
+  `give`, have neither a clause nor an example of their own that says
+  when they are the reason. A reason mixed up in the body and the
+  specification function together could pass. Which answers are a yes is
+  not touched by it. On the high-stakes list; the owner has not read the
+  top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the two sections, and section 25 for KV-26,
+  list under *Not proved*.
+
+- **Notes**: clippy's first run on the bodies had 13 errors. Beside the
+  bodies, it asked for `# Errors` in two comments, an `expect` on the
+  four public functions and one helper that take `&Option<OwnMaster>`,
+  and `impl View for Says<'_>` without its named lifetime. A second
+  focused run on another module is answered from Cargo's cache, says
+  nothing and ends well, as
+  [implementation/verus.md](implementation/verus.md#kyubi-gotchas) has
+  it; a source was touched before each.
+
+### 2027-01-02, The own master key and what hangs from it, the mutation pass (D84), verified
+
+- **Component and properties**:
+  [238. The own master key](verification.md#238-the-own-master-key),
+  OI-1 to OI-8;
+  [239. What hangs from the own master key](verification.md#239-what-hangs-from-the-own-master-key),
+  GV-1 to GV-11; and KV-26 of
+  [component 25](verification.md#25-verification-actions). No body and
+  no specification function changes. The second statements grow.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Who ran it**: a subagent (`claude-opus-5-6`) that is neither the
+  specifier nor the prover. It wrote the new statements too. The
+  specifier read them against the design and took all.
+
+- **How**: the three files with copies of `SendTo` and `same_text` as a
+  crate of their own, `--no-cheating`, about 3 s a run and 235 runs. A
+  misreading changes the body and the specification function together, a
+  slip the body alone. Unchanged: 58 verified, 0 errors.
+
+- **Refused**: 87 of 146 that change anything. All slips, 7 planned and
+  10 of its own; of the 22 planned in the first entry every one but the
+  nineteenth in its clean form (the own user's messages by the key the
+  homeserver names, only while there is an own master key).
+
+- **Survivors**: 59, all misreadings. 31 change only the reason of a
+  refusal. 28 change an answer, and 8 of those trust or give too much: a
+  name on a message that anybody's signature vouched for; the own user's
+  messages and devices by the key the homeserver names; *verified* for
+  everybody signed, or by the record of an older yes; what was noted of
+  another private key taken over for this one (two); and a room's past
+  for everybody under `all-devices`. The body had none of them. The
+  pattern: the clauses said what a yes implies and seldom what is
+  enough, and those of `sender` named no chain.
+
+- **Repaired**: clauses of `own_master`, `came` and `back_up` that say
+  what is enough and when each reason is given; a wider
+  `lemma_gv8_what_a_yes_means`; and five lemmas in `trust_chain`
+  (`lemma_gv4_all_devices`, `lemma_gv5_own_devices`,
+  `lemma_gv_what_a_refusal_says`, `lemma_gv10_what_a_name_means`,
+  `lemma_gv11_the_chain_is_enough`). With them 63 verified, 0 errors,
+  and all 59 are refused.
+
+- **Second check**: `kyubi-matrix`'s `account/trust/model_tests.rs`, by
+  a second subagent (`claude-opus-5-6`), which is neither Verus role. It
+  had seen scattered lines of the specification functions in the output
+  of a search before it wrote its model, mostly the order of refusals,
+  and says so. Of 53 planted mistakes it caught all. It found one place
+  where the prose said two things: somebody verified once who has no one
+  master key now gets nothing under `all-devices`, as the core has it;
+  the reading in section 239 says so now.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the additions were not audited. They only add to what
+  the specification demands.
+
+- **Left unverified**: what the two sections list under *Not proved*.
+
+- **Notes**: a misreading was not run against the whole gate, as
+  [implementation/verus.md](implementation/verus.md) asks. No other
+  module of the crate uses the three.
+
 ### 2027-01-02, The rooms a space lists, not verified
 
 - **Component and properties**:
@@ -96060,89 +96301,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what the two sections list under *Not proved*.
 
 - **Notes**: nothing in the app calls these functions.
-
-### 2027-01-02, The own master key and what hangs from it, not verified
-
-- **Component and properties**:
-  [238. The own master key](verification.md#238-the-own-master-key),
-  OI-1 to OI-8, in `kyubi-core::own_master`;
-  [239. What hangs from the own master key](verification.md#239-what-hangs-from-the-own-master-key),
-  GV-1 to GV-11, in `kyubi-core::trust_chain`; and KV-26 of
-  [component 25](verification.md#25-verification-actions), in
-  `key_verification::same`. The frozen specification, with stub bodies;
-  not proved.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, in the
-  session that builds D1414 (Claude Code harness, cloud container), at a
-  reasoning-effort setting of 8.
-
-- **Size**: about 1,300 lines with comments: 21 specification functions,
-  13 lemmas and 11 exec functions, all stubs.
-
-- **Effort**: one session. A draft of 2027-01-02
-  (`docs/plans/trust-check-draft.rs`) came before. Two runs of the
-  `verus` binary on a scratch crate with the three files and copies of
-  `SendTo` and `same_text`, under 20 s each: 32 verified and 12 errors,
-  which are the stubs, as expected. After the audit, one run more: 33
-  verified, 11 errors, the stubs.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: in the two sections, and for KV-26 in section
-  25.
-
-- **Mutants**: planned. Misreadings, for the specification function and
-  the body together: (1) OI-3, a key that was sent counts; (2) OI-2,
-  evidence for any key counts; (3) OI-1, the first of several keys is
-  taken; (4) OI-1, the name is not looked at; (5) OI-4, a comparison
-  with anybody counts, or for each of several keys; (6) OI-4, other
-  emoji count; (7) OI-6, what was noted before is not looked at, or any
-  recovery makes a key *recovered*; (8) OI-8, Kyubi's yes is enough; (9)
-  GV-1, the device ID or one of its keys is not compared; (10) GV-1, the
-  master key may sign the device; (11) GV-2, the self-signing key may
-  sign a person; (12) GV-3, `all-devices` before the block; (13) GV-3, a
-  kind without a rule goes out; (14) GV-6, secrets go to a verified
-  person; (15) GV-7, the record is not looked at, or only after
-  `all-devices`; (16) GV-8, `verified-devices` as the default; (17)
-  GV-9, any own device's signature is enough; (18) GV-10, a key at
-  second hand counts; (19) GV-10, the own user's messages by the key the
-  homeserver names. Slips, the body alone: (20) the last signature of
-  the list is not looked at; (21) KV-26 compares the lengths only; (22)
-  KV-26, nothing shown counts.
-
-- **Second check**: missing. The row in verification.md's
-  *Property tests in the shell* says what it compares; part of an open
-  item of [TODO.md](../TODO.md).
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: checked by its author against D1414 to D1417, the
-  plan, and matrix-sdk-crypto 0.21.0 as it is vendored. That reading
-  changed the draft: a private key that another device sent had been
-  evidence. Audited on 2027-01-02 (D89, `verus-auditor`, same model):
-  one clause wrong, five weak, three doubts. Wrong: a key that was sent
-  became *recovered* or *made* when matrix-sdk stored it again, in a
-  recovery that opened nothing or after a key query. Repaired: that one,
-  by what was noted before and the key that the recovery key opened; the
-  same for the backup, whose origin had been a word with no key to it; a
-  replaced identity under `all-devices`; a comparison that covered no
-  key or several; a record written with another account's key; and a
-  sender who was verified once. Kept as readings: forwarded room keys at
-  hook 1, and a yes of Kyubi alone. The repaired parts were not audited
-  again. Not reviewed by a person. On the high-stakes list.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the bodies, the prover's; what the sections list
-  under *Not proved*.
-
-- **Notes**: none.

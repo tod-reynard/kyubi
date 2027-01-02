@@ -33,6 +33,10 @@ account.identity_notice debug room:number,change:string,people:number,holds:bool
 account.identity_settled info what:string
 account.identity_unread warn what:string,why:string,status:number,code:string
 account.own_identity warn replaced:boolean
+account.trust_differs info what:string,reason:string,number:number
+account.trust_agrees debug what:string,number:number
+account.trust_failed warn step:string,why:string,status:number,code:string
+account.emoji_changed warn step:string
 account.own_keys_asked debug number:number
 account.recovery_enabled info|warn ok:boolean
 account.signed_out info|warn ok:boolean

@@ -241,6 +241,19 @@ impl FlowRow {
         self.step.as_ref().map_or("created", VerificationStep::name)
     }
 
+    /// Moves to `step`. The emoji on screen stay those the flow showed first:
+    /// others in their place are another comparison than the one the user
+    /// looks at, and the actor refuses a yes to that (KV-26).
+    fn move_to(&mut self, step: VerificationStep) {
+        if let (Some(VerificationStep::Emoji(shown)), VerificationStep::Emoji(_)) =
+            (&self.step, &step)
+            && !shown.is_empty()
+        {
+            return;
+        }
+        self.step = Some(step);
+    }
+
     fn emoji(&self) -> &[SasEmoji] {
         match &self.step {
             Some(VerificationStep::Emoji(emoji)) => emoji,
@@ -401,7 +414,7 @@ impl VerificationUi {
                     _ => None,
                 };
                 if let Some(row) = state.flows.iter_mut().find(|r| r.key == flow) {
-                    row.step = Some(step);
+                    row.move_to(step);
                     row.own_user = row.own_user.or(own_user);
                     false
                 } else {
@@ -941,6 +954,7 @@ impl Workspace {
             return;
         }
         let flow = row.key;
+        let shown = row.emoji().iter().map(|emoji| emoji.number).collect();
         let Some(model) = self.accounts.get(account) else {
             return;
         };
@@ -949,7 +963,7 @@ impl Workspace {
             FlowAction::Accept => Command::AcceptVerification { flow, done },
             FlowAction::StartSas => Command::StartSas { flow, done },
             FlowAction::AcceptSas => Command::AcceptSas { flow, done },
-            FlowAction::Confirm => Command::ConfirmSas { flow, done },
+            FlowAction::Confirm => Command::ConfirmSas { flow, shown, done },
             FlowAction::Cancel => Command::CancelVerification { flow, done },
         };
         if model.handle.command(command).is_err() {

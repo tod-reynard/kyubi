@@ -13,7 +13,7 @@
 //! key, and [`verdict`] what comes of two answers about one thing. What hangs
 //! from the key by signatures is [`trust_chain`](crate::trust_chain)'s, and
 //! that a user's yes goes to the emoji they saw is
-//! [`same_emoji`](crate::key_verification::same_emoji)'s.
+//! [`same_emoji`]'s.
 use crate::key_verification::same_emoji;
 #[cfg(verus_only)]
 use crate::key_verification::spec_same_emoji;
@@ -216,9 +216,11 @@ impl OwnMaster {
                 None
             }),
     {
-        // The frozen spec's stub.
-        let _ = me;
-        None
+        if same_text(&self.user, me) {
+            Some(self.key)
+        } else {
+            None
+        }
     }
 }
 
@@ -229,6 +231,38 @@ pub open spec fn spec_key_for(own: Option<OwnMaster>, me: Seq<char>) -> Option<K
         Some(own->0.spec_key())
     } else {
         None
+    }
+}
+
+/// Whether two keys are the same, in all 32 bytes.
+pub(crate) fn same_key(left: Key, right: Key) -> (same: bool)
+    ensures
+        same == (left == right),
+{
+    left.a == right.a && left.b == right.b && left.c == right.c && left.d == right.d
+}
+
+/// Whether there is a key, and it is this one.
+pub(crate) fn is_key(there: Option<Key>, key: Key) -> (same: bool)
+    ensures
+        same == (there == Some(key)),
+{
+    match there {
+        Some(there) => same_key(there, key),
+        None => false,
+    }
+}
+
+/// OI-3. Whether a private key that came this way is evidence, beside this
+/// record.
+fn vouches(came: Came, kept: Option<Key>) -> (yes: bool)
+    ensures
+        yes == spec_vouches(came, kept),
+{
+    match came {
+        Came::Made | Came::Recovered => true,
+        Came::Found => kept.is_none(),
+        Came::Sent => false,
     }
 }
 
@@ -248,6 +282,10 @@ pub open spec fn spec_key_for(own: Option<OwnMaster>, me: Seq<char>) -> Option<K
 /// - OI-5: each refusal has its reason, the first that holds.
 ///
 /// The function has no precondition and never panics.
+///
+/// # Errors
+///
+/// OI-5: the first [`OwnRefusal`] that holds.
 pub fn own_master(facts: OwnFacts<'_>) -> (own: Result<OwnMaster, OwnRefusal>)
     ensures
         own is Ok <==> spec_own_master(facts) is Ok,
@@ -283,10 +321,72 @@ pub fn own_master(facts: OwnFacts<'_>) -> (own: Result<OwnMaster, OwnRefusal>)
             && facts.compared->0.covered@[0].name == Some(facts.compared->0.covered@[0].key))),
         own is Err && own->Err_0 == OwnRefusal::OnlySent ==> facts.kept is None && facts.held
             == Some(Held { gives: facts.keys@[0].key, came: Came::Sent }),
+        // OI-2, the other way round: each piece of evidence is enough.
+        facts.of@ == facts.me@ && facts.keys@.len() == 1 && facts.keys@[0].name == Some(
+            facts.keys@[0].key,
+        ) && ({
+            let key = facts.keys@[0].key;
+            ||| facts.kept == Some(key)
+            ||| facts.held == Some(Held { gives: key, came: Came::Made })
+            ||| facts.held == Some(Held { gives: key, came: Came::Recovered })
+            ||| facts.held == Some(Held { gives: key, came: Came::Found }) && facts.kept is None
+            ||| {
+                &&& facts.compared is Some
+                &&& facts.compared->0.with@ == facts.me@
+                &&& facts.compared->0.shown@.len() > 0
+                &&& facts.compared->0.shown@ == facts.compared->0.confirmed@
+                &&& facts.compared->0.covered@ == seq![NamedKey { name: Some(key), key }]
+            }
+        }) ==> own is Ok,
+        // OI-5.
+        own is Err && own->Err_0 == OwnRefusal::OtherPerson <==> own is Err && own->Err_0
+            != OwnRefusal::OtherUser && own->Err_0 != OwnRefusal::NotOneKey
+            && facts.compared is Some && facts.compared->0.with@ != facts.me@,
+        own is Err && own->Err_0 == OwnRefusal::OtherComparison <==> own is Err && own->Err_0
+            != OwnRefusal::OtherUser && own->Err_0 != OwnRefusal::NotOneKey
+            && facts.compared is Some && facts.compared->0.with@ == facts.me@ && !(
+        facts.compared->0.shown@.len() > 0 && facts.compared->0.shown@
+            == facts.compared->0.confirmed@),
+        own is Err && own->Err_0 == OwnRefusal::OtherKey ==> facts.kept is Some || (
+        facts.held is Some && facts.held->0.came != Came::Sent) || (facts.compared is Some
+            && facts.compared->0.covered@.len() == 1),
 {
-    // The frozen spec's stub.
-    let _ = facts;
-    Err(OwnRefusal::NoEvidence)
+    if !same_text(facts.of, facts.me) {
+        return Err(OwnRefusal::OtherUser);
+    }
+    let Some(key) = only_key(facts.keys) else {
+        return Err(OwnRefusal::NotOneKey);
+    };
+    let held = match facts.held {
+        Some(held) if vouches(held.came, facts.kept) => Some(held.gives),
+        _ => None,
+    };
+    let with_me = match facts.compared {
+        Some(compared) => same_text(compared.with, facts.me),
+        None => false,
+    };
+    let counts = match facts.compared {
+        Some(compared) => with_me && same_emoji(compared.shown, compared.confirmed),
+        None => false,
+    };
+    let covered = match facts.compared {
+        Some(compared) if counts => only_key(compared.covered),
+        _ => None,
+    };
+    if is_key(facts.kept, key) || is_key(held, key) || is_key(covered, key) {
+        Ok(OwnMaster { user: facts.me.to_owned(), key })
+    } else if facts.compared.is_some() && !with_me {
+        Err(OwnRefusal::OtherPerson)
+    } else if facts.compared.is_some() && !counts {
+        Err(OwnRefusal::OtherComparison)
+    } else if facts.kept.is_some() || held.is_some() || covered.is_some() {
+        Err(OwnRefusal::OtherKey)
+    } else {
+        match facts.held {
+            Some(held) if same_key(held.gives, key) => Err(OwnRefusal::OnlySent),
+            _ => Err(OwnRefusal::NoEvidence),
+        }
+    }
 }
 
 /// Decides which key a master key has, for any identity.
@@ -303,9 +403,11 @@ pub fn only_key(keys: &[NamedKey]) -> (key: Option<Key>)
         key is Some <==> exists|only: Key| keys@ =~= seq![#[trigger] named(only)],
         key is Some ==> keys@ =~= seq![named(key->0)],
 {
-    // The frozen spec's stub.
-    let _ = keys;
-    None
+    if keys.len() == 1 && is_key(keys[0].name, keys[0].key) {
+        Some(keys[0].key)
+    } else {
+        None
+    }
 }
 
 /// What is known of a private master key each time it is stored.
@@ -358,10 +460,29 @@ pub fn came(arrival: Arrival) -> (how: Came)
         // A new one counts as sent unless something says otherwise.
         arrival.known is None ==> (how == Came::Sent <==> arrival.opened != Some(arrival.gives)
             && !arrival.first_look && !arrival.with_identity),
+        // OI-6. What the recovery key opened is recovered, whatever was noted.
+        arrival.opened == Some(arrival.gives) ==> how == Came::Recovered,
+        // OI-6. Else a key that was there keeps what was noted of it.
+        arrival.opened != Some(arrival.gives) && arrival.known is Some && arrival.known->0.gives
+            == arrival.gives ==> how == arrival.known->0.came,
+        // OI-6. What was noted of another key says nothing of this one.
+        arrival.opened != Some(arrival.gives) && (arrival.known is None || arrival.known->0.gives
+            != arrival.gives) ==> (how == Came::Found <==> arrival.first_look) && (how == Came::Made
+            <==> !arrival.first_look && arrival.with_identity) && how != Came::Recovered,
 {
-    // The frozen spec's stub.
-    let _ = arrival;
-    Came::Sent
+    if is_key(arrival.opened, arrival.gives) {
+        return Came::Recovered;
+    }
+    match arrival.known {
+        Some(known) if same_key(known.gives, arrival.gives) => known.came,
+        _ => if arrival.first_look {
+            Came::Found
+        } else if arrival.with_identity {
+            Came::Made
+        } else {
+            Came::Sent
+        },
+    }
 }
 
 /// OI-7. What is to be written on the record of this user's account.
@@ -391,9 +512,11 @@ pub fn to_keep(own: &OwnMaster, me: &str, kept: Option<Key>) -> (write: Option<K
         }) == Some(own.spec_key()),
         write is Some ==> write != kept && own.user() == me@,
 {
-    // The frozen spec's stub.
-    let _ = (own, me, kept);
-    None
+    if same_text(&own.user, me) && !is_key(kept, own.key) {
+        Some(own.key)
+    } else {
+        None
+    }
 }
 
 /// What comes of matrix-sdk's answer and Kyubi's own about one thing.
@@ -433,9 +556,13 @@ pub fn verdict(sdk: bool, ours: bool) -> (answer: Verdict)
         answer == Verdict::Disagree <==> sdk && !ours,
         answer == Verdict::NotTrusted <==> !sdk,
 {
-    // The frozen spec's stub.
-    let _ = (sdk, ours);
-    Verdict::NotTrusted
+    if !sdk {
+        Verdict::NotTrusted
+    } else if ours {
+        Verdict::Trusted
+    } else {
+        Verdict::Disagree
+    }
 }
 
 /// OI-3. Without a record and without a comparison, a private key that another

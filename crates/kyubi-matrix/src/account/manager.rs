@@ -1832,6 +1832,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
             shared.boards.profile(&profile),
         )),
         sharing: Some(beside.history.with_accounts(every_account(&shared))),
+        trust: Some(beside.trust),
         decoder: shared.decoder.clone(),
     };
     if let Err(error) = actor::start_prepared(pending, state.clone(), client, writer, options).await

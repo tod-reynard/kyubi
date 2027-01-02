@@ -217,6 +217,7 @@ impl Pair {
             send_to,
             events,
             Arc::clone(&self.key),
+            None,
         );
         identities.opened(&room);
         Rig {

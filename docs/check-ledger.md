@@ -13725,6 +13725,19 @@ Backfilled on 2026-12-19 (issue 2).
   s. The repair of 2026-12-27 of this test had left the fixed wait in.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, the pinned list of log events, right check, own change
+
+- **Check**: `declared_events_match_the_pinned_list` of `kyubi-matrix`,
+  in the full run before the landing, in the cloud container.
+- **Change under test**: the second check on encryption trust (D1414 to
+  D1417).
+- **What failed**: four new events were declared and not in the list.
+- **Cause**: while the change was written only its own tests were run.
+- **Bug**: none.
+- **Follow-up**: the list has them, with names and types as declared: a
+  kind, a reason and a number, and no value of an account.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, `a_room_joined_again_is_no_longer_refused` on Windows, bug
 
 - **Check**: all tests of the fetching on Windows, `on-ci.yml`, run
@@ -13756,4 +13769,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit. The test counts a page asked for
   twice once, and fails where a page is asked for before the one before
   it had its quarter of a second, which no slow machine can cause.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `cargo doc` with warnings denied, own change
+
+- **Check**: `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` over
+  `kyubi-core`, `kyubi-matrix` and `kyubi-ui`, in the cloud container.
+- **Change under test**: the second check on encryption trust (D1414 to
+  D1417).
+- **What failed**: four links in doc comments: two to private functions,
+  one to a name not in scope, one with a target it didn't need.
+- **Cause**: neither clippy nor the tests look at them.
+- **Bug**: none.
+- **Follow-up**: all four are written as plain code or without the
+  target.
 - **Model**: Claude Opus 5.6 in Claude Code.

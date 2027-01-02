@@ -571,6 +571,22 @@ pub const ACCOUNT_IDENTITY_UNREAD: &str = "account.identity_unread";
 /// The account's own identity was replaced by one this device does not
 /// trust (D872), or no longer is.
 pub const ACCOUNT_OWN_IDENTITY: &str = "account.own_identity";
+/// Kyubi's own answer about trust differs from matrix-sdk's, which alone says
+/// yes (D1414); nothing is held back by it yet. `what` is `own` (the account's
+/// identity), `comparison`, `person`, `device`, `backup` or `sender`, `reason`
+/// the core's reason, and `number` how many such things differ since the last
+/// such record. Each is said once in a run.
+pub const ACCOUNT_TRUST_DIFFERS: &str = "account.trust_differs";
+/// The two answers agree; `what` names what was looked at (`person` with their
+/// devices, `devices`, or as above), and `number` how many.
+pub const ACCOUNT_TRUST_AGREES: &str = "account.trust_agrees";
+/// Kyubi's record of the account's keys, or what it is compared with, could
+/// not be read or written; `step` is `read`, `write`, `first_look`,
+/// `identity`, `devices`, `backup` or `account_data`.
+pub const ACCOUNT_TRUST_FAILED: &str = "account.trust_failed";
+/// The emoji of a comparison are not those the user saw (KV-26), and the
+/// verification was cancelled.
+pub const ACCOUNT_EMOJI_CHANGED: &str = "account.emoji_changed";
 /// An automatic read receipt or typing notice failed; `kind` as for
 /// `account.receipt_sent`, or `not_own` for a permit that names another
 /// account; `reason` a written-out word.
@@ -1110,6 +1126,35 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_OWN_IDENTITY,
         level: "warn",
         fields: &[("replaced", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_TRUST_DIFFERS,
+        level: "info",
+        fields: &[
+            ("what", "string"),
+            ("reason", "string"),
+            ("number", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_TRUST_AGREES,
+        level: "debug",
+        fields: &[("what", "string"), ("number", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_TRUST_FAILED,
+        level: "warn",
+        fields: &[
+            ("step", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_EMOJI_CHANGED,
+        level: "warn",
+        fields: &[("step", "string")],
     },
     EventDecl {
         name: ACCOUNT_OWN_KEYS_ASKED,

@@ -32,9 +32,26 @@ pub fn same_emoji(shown: &[u8], there: &[u8]) -> (same: bool)
         same <==> shown@.len() > 0 && shown@.len() == there@.len() && forall|i: int|
             0 <= i < shown@.len() ==> shown@[i] == #[trigger] there@[i],
 {
-    // The frozen spec's stub.
-    let _ = (shown, there);
-    false
+    if shown.is_empty() || shown.len() != there.len() {
+        return false;
+    }
+    let mut at: usize = 0;
+    while at < shown.len()
+        invariant
+            shown@.len() == there@.len(),
+            at <= shown@.len(),
+            forall|i: int| 0 <= i < at ==> shown@[i] == #[trigger] there@[i],
+        decreases shown@.len() - at,
+    {
+        if shown[at] != there[at] {
+            return false;
+        }
+        at += 1;
+    }
+    proof {
+        assert(shown@ =~= there@);
+    }
+    true
 }
 
 /// KV-26 by example: the same seven, one of them another, two of them in

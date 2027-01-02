@@ -35,6 +35,7 @@ use kyubi_core::levels::RoomLevel;
 use kyubi_core::long_message::Encryption;
 use kyubi_core::message_arrivals::Came;
 use kyubi_core::notify::SharedEvent;
+use kyubi_core::own_master::NamedKey;
 use kyubi_core::quick_reactions::{Counting, counting};
 use kyubi_core::same_file::{SameFileFacts, SameFilePermit, same_file_for_all, same_file_permit};
 use kyubi_core::send::{PrivacyRead, SendPermit};
@@ -42,7 +43,7 @@ use kyubi_core::timeline::{DiffKind, asks_for_first_screen, refills_first_screen
 use kyubi_decoder::{Decoder, Palette};
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::encryption::identities::RequestVerificationError;
-use matrix_sdk::encryption::verification::{SasVerification, VerificationRequest};
+use matrix_sdk::encryption::verification::{SasState, SasVerification, VerificationRequest};
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::room::reply::ReplyError;
 use matrix_sdk::ruma::api::client::room::get_room_event;
@@ -83,9 +84,9 @@ use super::broadcast::{
 };
 use super::buttons::{Allowed, Buttons, UnderWay, off_text};
 use super::crypto::{
-    self, BackupStatus, CryptoError, CryptoOutcome, DeviceStatus, Flow, FlowKey, FlowOutcome,
-    IdentityOutcome, Incoming, InviteKey, Invitee, OtherUser, RecoveryKey, RecoveryOutcome,
-    RecoveryStatus, VerificationStep,
+    self, Agreed, BackupStatus, CryptoError, CryptoOutcome, DeviceStatus, Flow, FlowKey,
+    FlowOutcome, IdentityOutcome, Incoming, InviteKey, Invitee, OtherUser, RecoveryKey,
+    RecoveryOutcome, RecoveryStatus, VerificationStep,
 };
 use super::deed::{self, DeedCommand};
 use super::deleting;
@@ -184,6 +185,7 @@ use super::threads::{
     Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads, next_generic,
 };
 use super::tor_service::{AccountTor, CircuitAsker, Hop};
+use super::trust::{self, Compared, TrustStore};
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
 use super::uploads::{Follower, UploadNow, Uploads};
@@ -592,10 +594,14 @@ pub enum Command {
         /// Answered when the acceptance is sent.
         done: oneshot::Sender<CryptoOutcome>,
     },
-    /// Confirm that the emoji match.
+    /// Confirm that the emoji match. Answered with
+    /// [`CryptoError::OtherEmoji`], and the flow cancelled, when those shown
+    /// are not those of the comparison it would confirm (KV-26).
     ConfirmSas {
         /// The flow.
         flow: FlowKey,
+        /// The emoji the user saw, by their numbers (`SasEmoji::number`).
+        shown: Vec<u8>,
         /// Answered when the confirmation is sent.
         done: oneshot::Sender<CryptoOutcome>,
     },
@@ -1247,6 +1253,10 @@ pub struct Options {
     /// What sharing history needs (D1103); none, and the account shares and
     /// takes none. The account manager gives every account one.
     pub sharing: Option<HistoryParts>,
+    /// The account's key store with Kyubi's record beside it (D1414); none,
+    /// and trust is not judged a second time. The account manager gives every
+    /// account one.
+    pub trust: Option<Arc<TrustStore>>,
     /// The index files of the profile's accounts, whose space one setting
     /// limits (D893); none, and they count as empty. The account manager
     /// gives every account those of its profile.
@@ -2632,8 +2642,17 @@ pub async fn start_prepared(
         options.send_to,
         events.clone(),
         Arc::clone(&thread_key),
+        options.trust.clone(),
     );
     tasks.push(tokio::spawn(watch.run().instrument(span.clone())));
+    // The second answer about who is trusted (D1414).
+    let trust = options.trust.clone();
+    if let Some(watch) = trust
+        .clone()
+        .and_then(|trust| trust::Watch::new(client.clone(), trust, options.send_to))
+    {
+        tasks.push(tokio::spawn(watch.run().instrument(span.clone())));
+    }
     // Encryption: the recovery, backup and own-device states, and incoming
     // verification requests, which the SDK hands to event handlers: to-device
     // requests between devices, and in-room requests from other users.
@@ -3261,6 +3280,7 @@ pub async fn start_prepared(
             reaction_uses,
             member_lists,
             sharing,
+            trust,
             list_loaded,
             put_off: PutOff::new(),
             bridge: bridge::Bridge::new(options.tor),
@@ -3510,6 +3530,8 @@ struct Actor {
     member_lists: FetchedLists,
     /// What it shares of rooms' older messages, and is offered.
     sharing: Sharing,
+    /// Kyubi's own record of the account's keys (D1414).
+    trust: Option<Arc<TrustStore>>,
     /// Told once, when the room list is complete for this run.
     list_loaded: mpsc::UnboundedReceiver<()>,
     put_off: PutOff,
@@ -4101,12 +4123,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 };
                 let _answered = done.send(logged("accept_sas", result));
             }
-            Command::ConfirmSas { flow, done } => {
+            Command::ConfirmSas { flow, shown, done } => {
                 let result = match actor.permitted(flow, FlowAction::Confirm) {
-                    Ok((_request, Some(sas))) => sas
-                        .confirm()
-                        .await
-                        .map_err(CryptoError::at("emoji confirmation")),
+                    Ok((_request, Some(sas))) => actor.confirm_sas(flow, &sas, shown).await,
                     // `Confirm` is permitted only at a SAS's step (KV-8).
                     Ok((_request, None)) => Err(CryptoError::NotAllowed),
                     Err(e) => Err(e),
@@ -5305,6 +5324,7 @@ impl Actor {
                     held.sas = Some(sas);
                 }
             }
+            Incoming::Compared(flow, covered) => self.compared(flow, covered).await,
             Incoming::Reset(answer) => {
                 self.resume_sync().await;
                 let turn = self.reset.answer(answer);
@@ -5358,7 +5378,14 @@ impl Actor {
             self.flow_rooms.insert(flow, room.to_owned());
             self.subscribe_rooms().await;
         }
-        self.flows.insert(flow, Flow { request, sas: None });
+        self.flows.insert(
+            flow,
+            Flow {
+                request,
+                sas: None,
+                agreed: None,
+            },
+        );
         flow
     }
 
@@ -5796,6 +5823,59 @@ impl Actor {
         ));
     }
 
+    /// Takes a comparison that has ended well as evidence (D1414).
+    async fn compared(&mut self, flow: FlowKey, covered: Vec<NamedKey>) {
+        let Some(trust) = self.trust.clone() else {
+            return;
+        };
+        let Some(held) = self.flows.get_mut(&flow) else {
+            return;
+        };
+        let (Some(agreed), Some(me)) = (held.agreed.take(), self.client.user_id()) else {
+            return;
+        };
+        let compared = Compared {
+            with: held.request.other_user_id().to_owned(),
+            shown: agreed.shown,
+            confirmed: agreed.confirmed,
+            covered,
+        };
+        trust.compared(me, compared).await;
+    }
+
+    /// Confirms the comparison of `sas` if it is the one whose emoji the user
+    /// saw (KV-26). Another one in its place is nothing that happens by
+    /// itself, so the flow is cancelled then.
+    async fn confirm_sas(
+        &mut self,
+        flow: FlowKey,
+        sas: &SasVerification,
+        shown: Vec<u8>,
+    ) -> CryptoOutcome {
+        // Read from the very comparison that is confirmed.
+        let SasState::KeysExchanged { emojis, .. } = sas.state() else {
+            // The other side has just ended it.
+            return Err(CryptoError::NotAllowed);
+        };
+        let there = emojis.map_or_else(Vec::new, |there| Vec::from(there.indices));
+        if !key_verification::same_emoji(&shown, &there) {
+            tracing::warn!(name: log_events::ACCOUNT_EMOJI_CHANGED, step = "confirm");
+            sas.cancel()
+                .await
+                .map_err(CryptoError::at("cancellation"))?;
+            return Err(CryptoError::OtherEmoji);
+        }
+        if let Some(held) = self.flows.get_mut(&flow) {
+            held.agreed = Some(Agreed {
+                shown,
+                confirmed: there,
+            });
+        }
+        sas.confirm()
+            .await
+            .map_err(CryptoError::at("emoji confirmation"))
+    }
+
     /// The flow `key` names, if the core permits `action` at the step it
     /// has reached (KV-6): its request and its SAS, if it has one. Reads
     /// the SDK's states and calls nothing.
@@ -6123,6 +6203,7 @@ impl Actor {
         let permits = self.reset.permits_later();
         let mut settled = self.settled.clone();
         let client = self.client.clone();
+        let trust = self.trust.clone();
         let events = self.events.clone();
         let mut over = recovering::Over {
             incoming: self.incoming.clone(),
@@ -6139,7 +6220,9 @@ impl Actor {
                     let recovery = client.encryption().recovery().state();
                     permits(crypto::recovery_status(recovery), act)
                 };
-                over.ended = Some(recovering::carry_out(&client, ask, may_begin, &events).await);
+                over.ended = Some(
+                    recovering::carry_out(&client, trust.as_deref(), ask, may_begin, &events).await,
+                );
                 drop(over);
             };
             tokio::spawn(work.in_current_span())

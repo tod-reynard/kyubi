@@ -52,6 +52,9 @@ pub enum Purpose {
     EncryptedState,
     /// The verifications that are owed (D873), another such custom value.
     OwedVerifications,
+    /// What Kyubi itself knows of the account's keys (D1414), a custom value
+    /// in the account's key store.
+    TrustRecord,
     /// The rooms the account was put out of (D438), another such custom
     /// value.
     PutOut,
@@ -101,6 +104,7 @@ impl Purpose {
             Self::Mutes => b"kyubi mutes v1",
             Self::EncryptedState => b"kyubi encrypted state v1",
             Self::OwedVerifications => b"kyubi owed verifications v1",
+            Self::TrustRecord => b"kyubi trust record v1",
             Self::PutOut => b"kyubi put out v1",
             Self::HistoryOffers => b"kyubi history offers v1",
             Self::HistoryAhead => b"kyubi history ahead v1",

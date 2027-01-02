@@ -6347,19 +6347,26 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       matrix-sdk-crypto's word alone, and four flaws in that were fixed
       on 2026-12-17. *Intended outcome:* the core decides it again from
       keys and signatures, and where the two differ nothing is trusted
-      or sent. Steps 1 to 3 are approved (Q1604) and none is built; the
-      specification is written (components 238 and 239, KV-26). Owed
-      besides: its property test and the independent mutation pass. Done
-      when steps 1 to 3 of the plan are built, components 238 and 239
-      are proved, and the old behaviour of each flaw that the plan says
-      is caught fails a test.
+      or sent. Steps 1 to 3 are approved (Q1604). Step 1 is built
+      (2027-01-02): components 238 and 239 and KV-26 are proved, every
+      disagreement is in the log as `account.trust_differs`, and the
+      confirm button holds for the emoji that were shown. Nothing else
+      is held back yet. Owed: steps 2 and 3, Q1605 before step 2. Done
+      when they are built and the old behaviour of each flaw that the
+      plan says is caught fails a test.
 
 - [ ] Encryption under random input
       ([plan](docs/plans/trust-check.md#fuzzing-and-libolm)). *Problem:*
       no fuzz target or property test of Kyubi's reaches the encryption.
-      *Proposal:* (a) a property test that plays a hostile homeserver
-      against an `OlmMachine`, with the rules of components 238 and 239
-      as its judge, so after them; (b) a fuzz target for vodozemac's
+      *Built (2027-01-02):* (a) a property test that plays a hostile
+      homeserver against an `OlmMachine` (`kyubi-matrix`,
+      `account/trust/hostile_tests.rs`): false identities and devices,
+      old and mixed answers about keys, verification messages held back,
+      repeated, reordered and under other senders. It knows who made
+      each key, and judges Kyubi's answers and matrix-sdk's by that.
+      *Owed:* in (a) secrets and key backups, comparisons that the
+      homeserver begins again under the same number, and the order in
+      which the SDK's own tasks run; (b) a fuzz target for vodozemac's
       readers of keys and messages. Not proposed: a comparison with
       libolm. Done when both run in CI.
 
