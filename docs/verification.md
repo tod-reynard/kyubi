@@ -51759,8 +51759,10 @@ VP-11 and VP-12 are the ones for the owner to read: they are rule 4 of
   can't decode by itself, and says "refused" only when it can't go on.
 - **Sound comes without being asked for**, in answer to the question for
   the next picture. The player sorts the two by their moments, with
-  sound half a second ahead, however far apart the file keeps them, as
-  long as no more than 32 MiB of it has to wait for that.
+  sound half a second ahead, and a quarter before the first picture
+  after the start or a jump, so that it is seen early. That holds
+  however far apart the file keeps them, as long as no more than 32 MiB
+  of it has to wait for that.
 - **Sound that comes after such a silence can be late, and is then left
   out.** The silence lasts as long as the card is behind, and sound
   comes half a second before its picture, so a card that is less far

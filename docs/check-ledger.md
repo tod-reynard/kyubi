@@ -12568,3 +12568,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: formatted. `just fmt-check` runs as the last step
   before a request.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, two tests of a video that arrives slowly, bug
+
+- **Check**: `a_file_plays_while_it_loads` and `an_altered_file_stops`
+  of `kyubi-player` (through the real program), on a cloud machine, in
+  the run of the whole crate before landing.
+- **Change under test**: sound half a second ahead of the pictures
+  instead of a quarter (B1683).
+- **What failed**: "the first half: still at 0": with half of the file
+  there, no picture came.
+- **Cause**: the process gave the first picture only once it had half a
+  second of sound, which that half of the file doesn't hold.
+- **Bug**: B1872.
+- **Follow-up**: the commit of this entry.
+- **Model**: `claude-opus-5-6`, Claude Code, a cloud thread.
