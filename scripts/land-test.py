@@ -1328,6 +1328,20 @@ def test_since_good() -> None:
             "branches:" in text.split("\njobs:")[0], f"--since-good {name} -- " in text, jobs[0][0],
             {lines for _, lines in jobs[1:]}),
             (False, True, "plan", {"    needs: plan\n    if: needs.plan.outputs.run == 'true'"}))
+    def job(text: str, name: str) -> str:
+        return re.search(rf"^  {name}:\n((?:    .*\n|\n)+)", text, re.M)[1]
+
+    def steps(text: str) -> str:
+        return re.sub(r"save-if: .*", "", text[text.index("    steps:"):]).strip()
+
+    landing, there = job(files["ci.yml"], "clippy-windows"), job(files["ci-windows.yml"], "clippy")
+    expect("a landing compiles on Windows as ci-windows.yml does, whose cache it reads (D1178)",
+           steps(landing), steps(there))
+    settings = re.compile(r"^ +(CARGO_\w+: .+)$", re.M)
+    expect("and with the same settings of cargo, which the cache's key holds",
+           sorted(settings.findall(files["ci.yml"].split("\njobs:")[0] + landing)),
+           sorted(settings.findall(files["ci-windows.yml"].split("\njobs:")[0])))
+    expect("gate waits for it", "clippy-windows" in re.search(r"needs: \[(.+)\]", job(files["ci.yml"], "gate"))[1], True)
     release = asking["release-check.yml"]
     expect("release-check.yml asks about the paths a pull request names", re.findall(r"':\(glob\)(.+?)'", release),
            re.findall(r'^      - "(.+)"$', release, re.M))
