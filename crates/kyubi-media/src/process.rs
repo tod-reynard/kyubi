@@ -56,10 +56,10 @@ pub struct Settings {
     pub original_quality: bool,
     /// `privacy.attachments.unstrippable`.
     pub unstrippable: Unstrippable,
-    /// `privacy.attachments.max_dimension`: the longest edge, in pixels, of
+    /// `writing.images.max_dimension`: the longest edge, in pixels, of
     /// an image that is re-encoded without original quality.
     pub max_dimension: u32,
-    /// `privacy.attachments.jpeg_quality`, 1 to 100.
+    /// `writing.images.jpeg_quality`, 1 to 100.
     pub jpeg_quality: u8,
 }
 

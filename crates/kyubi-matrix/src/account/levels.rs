@@ -7,7 +7,7 @@
 //!
 //! Which level a room has, and what it lets through, are the core's
 //! (`kyubi_core::levels`). This file reads what the core is asked with: what
-//! `notifications.level` is in each room and whether the room sets it itself
+//! `notifications.messages.level` is in each room and whether the room sets it itself
 //! (the settings store, over the route of D54), whether the room is direct,
 //! and the account's push rules as the client has them stored. [`matches()`]
 //! asks those rules about one message, without the rules that another client
@@ -52,11 +52,11 @@ use crate::log_events;
 use crate::storage::AcctId;
 
 /// The setting of a room's level (D500).
-pub const LEVEL: &str = "notifications.level";
+pub const LEVEL: &str = "notifications.messages.level";
 /// The one of direct rooms' (D500).
-pub const DIRECT_LEVEL: &str = "notifications.direct_level";
+pub const DIRECT_LEVEL: &str = "notifications.messages.direct_level";
 
-/// A level by the name `notifications.level` gives it.
+/// A level by the name `notifications.messages.level` gives it.
 #[must_use]
 pub fn level_named(name: &str) -> Option<Level> {
     match name {
@@ -68,12 +68,12 @@ pub fn level_named(name: &str) -> Option<Level> {
     }
 }
 
-/// What `notifications.direct_level` says: a level, or none where direct
+/// What `notifications.messages.direct_level` says: a level, or none where direct
 /// rooms have none of their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct DirectLevel(Option<Level>);
 
-/// Reads `notifications.direct_level`; `None` for no value it has.
+/// Reads `notifications.messages.direct_level`; `None` for no value it has.
 fn direct_level(value: Option<&Value>) -> Option<DirectLevel> {
     match value?.as_str()? {
         "same" => Some(DirectLevel(None)),
@@ -83,13 +83,13 @@ fn direct_level(value: Option<&Value>) -> Option<DirectLevel> {
 
 /// What the settings say for some rooms.
 struct Answer {
-    /// `notifications.level` in each room, and whether the room sets it.
+    /// `notifications.messages.level` in each room, and whether the room sets it.
     rooms: Vec<Option<RoomsOwn>>,
     /// What `@room` counts as in each room.
     mentions: Vec<RoomMentions>,
-    /// `notifications.direct_level`.
+    /// `notifications.messages.direct_level`.
     direct: Option<Level>,
-    /// Whether `notifications.level` is `mute` in the account as a whole.
+    /// Whether `notifications.messages.level` is `mute` in the account as a whole.
     muted: bool,
 }
 
@@ -191,7 +191,7 @@ impl Levels {
     }
 
     /// What the settings say for the rooms of `inputs`; `None` where nothing
-    /// answers, or `notifications.direct_level` or the account's own level
+    /// answers, or `notifications.messages.direct_level` or the account's own level
     /// could not be read.
     async fn ask(&self, inputs: &ManyInputs) -> Option<Answer> {
         let Some(lookups) = &self.lookups else {

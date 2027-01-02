@@ -8,9 +8,9 @@
 //! upright, converted to sRGB, and then
 //! ([privacy-and-security.md](../../../../docs/privacy-and-security.md#images),
 //! steps 5 and 6) scaled "to a long edge of
-//! `privacy.attachments.max_dimension` (2048 px), unless the user picks
+//! `writing.images.max_dimension` (2048 px), unless the user picks
 //! original quality" and encoded as "JPEG at
-//! `privacy.attachments.jpeg_quality` (85) when no pixel is transparent, or
+//! `writing.images.jpeg_quality` (85) when no pixel is transparent, or
 //! lossless WebP when one is" (D85, the owner's answer of 2026-12-13 to
 //! Q260). A picture drawn from an SVG is a lossless WebP always (D1375).
 //! Until D85 the format was AT-22's: PNG for an image with an alpha
@@ -147,10 +147,10 @@ pub struct Pixels {
 pub enum ScaleRefusal {
     /// The image has no pixels: its width or its height is 0.
     Empty,
-    /// `privacy.attachments.max_dimension` could not be read, and original
+    /// `writing.images.max_dimension` could not be read, and original
     /// quality was not asked for.
     Unread,
-    /// `privacy.attachments.max_dimension` was read as 0, and original
+    /// `writing.images.max_dimension` was read as 0, and original
     /// quality was not asked for.
     Zero,
 }
@@ -166,7 +166,7 @@ pub enum Encoding {
 
 /// Decides the size a re-encoded image is encoded at. `width` and `height`
 /// are the decoded image's, after its orientation was applied;
-/// `max_dimension` is `privacy.attachments.max_dimension` as it was read,
+/// `max_dimension` is `writing.images.max_dimension` as it was read,
 /// `None` when the read failed; `original_quality` is what
 /// [`super::attachment_action`] was told for the item.
 ///

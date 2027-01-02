@@ -485,10 +485,10 @@ fn a_link_of_a_document_shows_a_setting(cx: &mut TestAppContext) {
     assert!(shown.viewer().is_some() && !asks(&mut shown));
     shown.keys("escape");
 
-    press_link(&mut shown, "kyubi://settings/composer.send_key");
+    press_link(&mut shown, "kyubi://settings/writing.composer.send_key");
     assert!(shown.viewer().is_none() && !asks(&mut shown));
     let open = super::setting_links::setting_shown(&shown.workspace, shown.cx);
-    assert_eq!(open, Some("composer.send_key"));
+    assert_eq!(open, Some("writing.composer.send_key"));
     assert_eq!(shown.cx.opened_url(), None);
 }
 

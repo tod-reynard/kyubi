@@ -448,7 +448,7 @@ impl Settings {
                     if meta.is_some_and(|meta| meta.identifies == Some(true)) {
                         let now = store.account_file(account, old.clone())?.read;
                         let edit = store.placed(checked, &now)?;
-                        old.keep(&edit);
+                        old.keep(store.registry(), &edit);
                         // A text that could not be split holds it still.
                         let gone = Checked {
                             file: checked.file.clone(),

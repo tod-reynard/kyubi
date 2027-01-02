@@ -27,10 +27,10 @@ use serde_json::{Value, json};
 
 const ACCT: &str = "acct-a";
 const ROOM: &str = "!r:example.org";
-const TOR: &str = "network.require_tor";
+const TOR: &str = "network.tor.required";
 const CAPTURE: &str = "privacy.screen_capture.exclude";
 const AUTOLOAD: &str = "privacy.media.autoload";
-const TYPING: &str = "privacy.typing.send";
+const TYPING: &str = "privacy.activity.typing_notices";
 const SPACE: &str = "!s:example.org";
 
 fn config(test: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -135,7 +135,7 @@ fn in_room(settings: &Settings, key: &str, direct: bool) -> Value {
 /// keeps the broader value; and the report says which layer was lost.
 #[test]
 fn a_profile_file_that_cannot_be_read_counts_as_the_safest() {
-    const APPLICATION: &str = r#"{ "network.require_tor": false, "privacy.screen_capture.exclude": false, "composer.send_key": "ctrl-enter" }"#;
+    const APPLICATION: &str = r#"{ "network.tor.required": false, "privacy.screen_capture.exclude": false, "writing.composer.send_key": "ctrl-enter" }"#;
     let broken: [(&str, &[(&str, &str)]); 5] = [
         ("syntax", &[("profiles/work/settings.jsonc", "{")]),
         ("no-object", &[("profiles/work/settings.jsonc", "[]")]),
@@ -150,7 +150,7 @@ fn a_profile_file_that_cannot_be_read_counts_as_the_safest() {
             "two-documents",
             &[(
                 "profiles/work/settings.yaml",
-                "composer.confirm_send: true\n---\nnetwork.require_tor: true\n",
+                "writing.composer.confirm_send: true\n---\nnetwork.tor.required: true\n",
             )],
         ),
         ("toml", &[("profiles/work/settings.toml", "network = ")]),
@@ -161,7 +161,10 @@ fn a_profile_file_that_cannot_be_read_counts_as_the_safest() {
         let settings = load(&dir);
         assert_eq!(value(&settings, TOR), json!(true), "{test}");
         assert_eq!(value(&settings, CAPTURE), json!(true), "{test}");
-        assert_eq!(value(&settings, "composer.send_key"), json!("ctrl-enter"));
+        assert_eq!(
+            value(&settings, "writing.composer.send_key"),
+            json!("ctrl-enter")
+        );
         let lost = FileId::Profile("work".to_owned());
         assert_eq!(settings.unread_files().collect::<Vec<_>>(), [&lost]);
         let report = inspect(&settings, &account(), TOR);
@@ -216,7 +219,7 @@ fn a_lost_layer_keeps_its_place() {
             ("settings.jsonc", "{"),
             (
                 "profiles/work/settings.jsonc",
-                r#"{ "network.require_tor": false, "privacy.screen_capture.exclude": false }"#,
+                r#"{ "network.tor.required": false, "privacy.screen_capture.exclude": false }"#,
             ),
         ],
     );
@@ -227,7 +230,7 @@ fn a_lost_layer_keeps_its_place() {
     // lost file's.
     assert!(!inspect(&settings, &account(), CAPTURE).stands_in());
     assert!(inspect(&settings, &account(), TOR).stands_in());
-    write(&dir, "policy.jsonc", r#"{ "network.require_tor": false }"#);
+    write(&dir, "policy.jsonc", r#"{ "network.tor.required": false }"#);
     assert_eq!(value(&load(&dir), TOR), json!(false), "the policy pins");
     write(&dir, "policy.jsonc", "{");
     let locked = load(&dir);
@@ -242,8 +245,8 @@ fn a_lost_layer_keeps_its_place() {
 #[test]
 fn a_value_that_nothing_stands_in_for_is_lost() {
     const APART: &str = "privacy.timing.apart";
-    let good = r#"{ "privacy.timing.apart": [["a", "b"]], "network.require_tor": 7 }"#;
-    let one = r#"{ "privacy.timing.apart": 7, "network.require_tor": true }"#;
+    let good = r#"{ "privacy.timing.apart": [["a", "b"]], "network.tor.required": 7 }"#;
+    let one = r#"{ "privacy.timing.apart": 7, "network.tor.required": true }"#;
     for (text, lost) in [(good, false), (one, true), ("{", true), ("{}", false)] {
         let dir = config("lost", &[("settings.jsonc", text)]);
         let settings = load(&dir);
@@ -265,7 +268,11 @@ fn a_value_that_nothing_stands_in_for_is_lost() {
 /// since what those had deleted would not come back with the file (D894).
 #[test]
 fn nothing_answers_for_a_lost_setting_that_deletes() {
-    const KEYS: [&str; 3] = ["search.history", "search.delete_after", "search.max_disk"];
+    const KEYS: [&str; 3] = [
+        "messages.search.history",
+        "messages.search.delete_after",
+        "messages.search.max_disk",
+    ];
     let keys = KEYS.map(ToOwned::to_owned);
     let facts = Facts {
         os: System::Linux,
@@ -291,7 +298,7 @@ fn nothing_answers_for_a_lost_setting_that_deletes() {
         assert_eq!(of_account, of_room, "{test}");
         of_room
     };
-    let good = r#"{ "search.delete_after": "30-days", "search.max_disk": 50 }"#;
+    let good = r#"{ "messages.search.delete_after": "30-days", "messages.search.max_disk": 50 }"#;
     let read = [json!("ask"), json!("30-days"), json!(50)].map(Some);
     let profile = "profiles/work/settings.jsonc";
     assert_eq!(answers("deletes-read", &[(profile, good)]), read);
@@ -301,7 +308,7 @@ fn nothing_answers_for_a_lost_setting_that_deletes() {
     );
     let files = [("settings.jsonc", "{"), (profile, good)];
     assert_eq!(answers("deletes-above", &files), [None, None, None]);
-    let one = r#"{ "search.delete_after": 30, "search.max_disk": 50 }"#;
+    let one = r#"{ "messages.search.delete_after": 30, "messages.search.max_disk": 50 }"#;
     let one = answers("deletes-one", &[(profile, one)]);
     assert_eq!(one, [Some(json!("ask")), None, Some(json!(50))]);
 
@@ -322,20 +329,20 @@ fn nothing_answers_for_a_lost_setting_that_deletes() {
 #[test]
 fn a_key_that_cannot_be_read_counts_as_the_safest() {
     for (test, tor) in [
-        ("key-type", r#""network.require_tor": "true""#),
-        ("key-null", r#""network.require_tor": null"#),
+        ("key-type", r#""network.tor.required": "true""#),
+        ("key-null", r#""network.tor.required": null"#),
         (
             "key-twice",
-            r#""network.require_tor": false, "network": { "require_tor": false }"#,
+            r#""network.tor.required": false, "network": { "tor.required": false }"#,
         ),
-        ("key-inside", r#""network.require_tor.on": false"#),
+        ("key-inside", r#""network.tor.required.on": false"#),
         ("key-group", r#""network": true"#),
     ] {
         let dir = config(
             test,
             &[(
                 "profiles/work/settings.jsonc",
-                &format!(r#"{{ {tor}, "privacy.typing.send": true }}"#),
+                &format!(r#"{{ {tor}, "privacy.activity.typing_notices": true }}"#),
             )],
         );
         let settings = load(&dir);
@@ -348,7 +355,7 @@ fn a_key_that_cannot_be_read_counts_as_the_safest() {
         "key-ignored",
         &[(
             "accounts/acct-a/settings.jsonc",
-            r#"{ "network.require_tor": "true", "network.require_torr": true }"#,
+            r#"{ "network.tor.required": "true", "network.require_torr": true }"#,
         )],
     );
     assert_eq!(value(&load(&dir), TOR), json!(false));
@@ -420,7 +427,7 @@ fn a_lost_room_table_or_block_counts_as_the_safest_where_it_applies() {
 /// below the chain's root; `default`'s `extends` and a cycle lose nothing.
 #[test]
 fn a_lost_base_profile_counts_as_the_safest() {
-    let loose = r#""network.require_tor": false, "privacy.screen_capture.exclude": false"#;
+    let loose = r#""network.tor.required": false, "privacy.screen_capture.exclude": false"#;
     for (test, extends) in [
         ("base-missing", r#""extends": "gone""#),
         ("base-type", r#""extends": 5"#),
@@ -479,7 +486,7 @@ fn a_lost_base_profile_counts_as_the_safest() {
         write(
             &dir,
             &format!("profiles/{name}/settings.jsonc"),
-            &format!(r#"{{ "extends": "{base}", "privacy.typing.send": true }}"#),
+            &format!(r#"{{ "extends": "{base}", "privacy.activity.typing_notices": true }}"#),
         );
     }
     write(&dir, "profiles/i/settings.jsonc", "{}");
@@ -496,7 +503,10 @@ fn a_lost_base_profile_counts_as_the_safest() {
 #[test]
 fn a_file_that_stops_parsing_keeps_its_last_good_values() {
     let file = "profiles/work/settings.jsonc";
-    let dir = config("reload", &[(file, r#"{ "privacy.typing.send": true }"#)]);
+    let dir = config(
+        "reload",
+        &[(file, r#"{ "privacy.activity.typing_notices": true }"#)],
+    );
     let mut settings = load(&dir);
     for broken in ["{", "{ \"privacy"] {
         write(&dir, file, broken);
@@ -523,7 +533,7 @@ fn a_write_never_saves_a_stand_in() {
         "write",
         &[(
             file,
-            r#"{ "privacy.screen_capture.exclude": "yes", "network.require_tor": 1 }"#,
+            r#"{ "privacy.screen_capture.exclude": "yes", "network.tor.required": 1 }"#,
         )],
     );
     let mut settings = load(&dir);
@@ -539,7 +549,7 @@ fn a_write_never_saves_a_stand_in() {
     assert_eq!(value(&settings, CAPTURE), json!(false));
     assert_eq!(value(&settings, TOR), json!(true), "still not read");
     let text = std::fs::read_to_string(dir.join(file)).expect("the file");
-    assert!(text.contains(r#""network.require_tor": 1"#), "{text}");
+    assert!(text.contains(r#""network.tor.required": 1"#), "{text}");
     assert!(!text.contains("true"), "{text}");
 }
 
@@ -673,7 +683,7 @@ fn a_value_read_beside_a_lost_one_does_not_hold() {
         "beside",
         &[(
             "profiles/work/settings.jsonc",
-            r#"{ "network.require_tor": false, "network.require_tor.on": 1 }"#,
+            r#"{ "network.tor.required": false, "network.tor.required.on": 1 }"#,
         )],
     );
     assert_eq!(value(&load(&dir), TOR), json!(true));
@@ -754,7 +764,7 @@ fn a_name_that_leads_to_no_file_counts_as_the_safest() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::symlink;
-        let tor = r#"{ "network.require_tor": true, "privacy.typing.send": true }"#;
+        let tor = r#"{ "network.tor.required": true, "privacy.activity.typing_notices": true }"#;
         let dir = config("links", &[("elsewhere/settings.jsonc", tor)]);
         std::fs::create_dir_all(dir.join("profiles")).expect("a directory");
         symlink(dir.join("elsewhere"), dir.join("profiles/work")).expect("a link");
@@ -774,13 +784,16 @@ fn a_name_that_leads_to_no_file_counts_as_the_safest() {
     }
 }
 
-/// `network.direct.ipv4_only` keeps a direct account from leaving over IPv6
+/// `network.connections.ipv4_only` keeps a direct account from leaving over IPv6
 /// beside its VPN, so a lost value counts as on.
 #[test]
 fn a_lost_ipv4_only_counts_as_on() {
-    let key = "network.direct.ipv4_only";
+    let key = "network.connections.ipv4_only";
     for (test, text) in [
-        ("ipv4-type", r#"{ "network.direct.ipv4_only": "true" }"#),
+        (
+            "ipv4-type",
+            r#"{ "network.connections.ipv4_only": "true" }"#,
+        ),
         ("ipv4-file", "{"),
     ] {
         let dir = config(test, &[("accounts/acct-a/settings.jsonc", text)]);
@@ -828,7 +841,7 @@ fn a_setting_that_is_gone_leaves_its_file_readable() {
     // As where no file holds the key: the defaults, not the safest values.
     let without = load(&config("gone-without", &[("settings.toml", "")]));
     assert_eq!(value(&settings, TOR), json!(false));
-    for key in [TOR, CAPTURE, AUTOLOAD, "privacy.receipts.send"] {
+    for key in [TOR, CAPTURE, AUTOLOAD, "privacy.activity.read_receipts"] {
         assert_eq!(value(&settings, key), value(&without, key), "{key}");
         for direct in [false, true] {
             let here = in_room(&settings, key, direct);

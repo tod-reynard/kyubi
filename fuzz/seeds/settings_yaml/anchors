@@ -1,11 +1,11 @@
 base: &base
-  composer.send_key: enter
+  writing.composer.send_key: enter
 "[dm]":
   <<: *base
-log.filter: |
+advanced.logs.filter: |
   info
   debug
-appearance.mode: ~
-keyboard.hint_alphabet: 'aoeu'
+appearance.colours.mode: ~
+controls.keyboard.hint_alphabet: 'aoeu'
 ---
 second: document

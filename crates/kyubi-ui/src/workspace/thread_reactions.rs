@@ -10,7 +10,7 @@
 //! goes the way of its other sends (`row_actions.rs`, `send_as.rs`). A
 //! thread panel's goes through the thread's own timeline and waits behind
 //! that panel's one question, for the same two reasons: another account's
-//! keys decrypted the message (KS-24, D46), or `composer.confirm_send` asks
+//! keys decrypted the message (KS-24, D46), or `writing.composer.confirm_send` asks
 //! which account sends.
 
 use gpui::{Context, Window};
@@ -41,7 +41,7 @@ pub(super) struct ThreadReaction {
     /// Whether the user confirmed reacting to a message that another
     /// account's keys decrypted.
     pooled: bool,
-    /// Whether the user confirmed the account, as `composer.confirm_send`
+    /// Whether the user confirmed the account, as `writing.composer.confirm_send`
     /// asks.
     send_confirmed: bool,
 }

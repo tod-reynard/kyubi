@@ -4,7 +4,7 @@
 //! What a panel of a read-only room shows and refuses (D350,
 //! [accounts-and-crypto.md, Never sending from the wrong account](../../../../docs/accounts-and-crypto.md#never-sending-from-the-wrong-account)).
 //!
-//! Where `composer.read_only` is on for the room, a timeline and a thread
+//! Where `writing.composer.read_only` is on for the room, a timeline and a thread
 //! panel draw a line in place of the composer, which says so, names the
 //! account and opens its settings. A draft written before is kept and
 //! comes back with the composer. The actions that would write there say why
@@ -35,7 +35,8 @@ use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// What the status line says of an action that would write in a read-only
 /// room.
-pub(super) const REFUSED: &str = "Refused: this account only reads here (composer.read_only)";
+pub(super) const REFUSED: &str =
+    "Refused: this account only reads here (writing.composer.read_only)";
 
 /// The line in place of the composer.
 fn notice(name: &str) -> String {

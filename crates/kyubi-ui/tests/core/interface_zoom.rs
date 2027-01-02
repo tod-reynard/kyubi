@@ -7,7 +7,7 @@
 //! neither Verus role from D170's text: the levels it lists, the nearest
 //! one above for a step in and below for a step out, the ends where a zoom
 //! stays, and 100 for a reset. The bounds and the default of
-//! `appearance.zoom` are checked against D170's numbers too.
+//! `appearance.size.zoom` are checked against D170's numbers too.
 
 use std::iter::successors;
 

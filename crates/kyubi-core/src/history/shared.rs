@@ -180,7 +180,7 @@ pub fn fetched_once(encrypted: bool, open: bool, closed: bool) -> (once: bool)
     !encrypted && open && !closed
 }
 
-/// Says how far back an account wants a room fetched: `depth` is its `search.history`,
+/// Says how far back an account wants a room fetched: `depth` is its `messages.search.history`,
 /// after what the user cancelled.
 ///
 /// KR-2: nothing for *only what arrives*, `off` and never chosen. KR-8: the function

@@ -201,7 +201,7 @@ enum Expected {
 /// "Never sending from the wrong account", read from accounts-and-crypto.md:
 /// a refusal "when the `acct-id` is not the actor's own or the room is not
 /// joined" (rule 1); "the send-as check refuses a relation whose target
-/// event belongs to another context" (rule 2); and `composer.confirm_send`
+/// event belongs to another context" (rule 2); and `writing.composer.confirm_send`
 /// "requires a confirmation that names the account" (rule 4).
 fn send_rules(
     cmd: SendFacts,
@@ -442,7 +442,7 @@ fn sa12_first_in_session_asks_until_a_confirmed_send_is_permitted() {
     ));
 }
 
-/// Every outcome of reading `privacy.receipts.send`. The match has no
+/// Every outcome of reading `privacy.activity.read_receipts`. The match has no
 /// wildcard, so a new one is missed by the compiler and not by the test.
 fn receipt_reads() -> Vec<ReceiptRead> {
     let all = [

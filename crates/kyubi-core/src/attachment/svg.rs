@@ -686,7 +686,7 @@ pub fn svg_property_kept(name: &str, value: &str) -> (kept: bool)
 /// Gives the longer side, in pixels, of the picture that is made of an SVG the
 /// user sends. `own` is the longer side the SVG gives itself, as the decoding
 /// process reports it (0 where it says none), and `most` the setting
-/// `privacy.attachments.max_dimension`.
+/// `writing.images.max_dimension`.
 ///
 /// - SG-6: twice `own`, but at least 512, and at most `most`; and always at least
 ///   1 and at most [`crate::decoding::MOST_LONGER_SIDE`], so that it may be asked

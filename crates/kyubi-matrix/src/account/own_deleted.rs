@@ -59,7 +59,7 @@ const LIST_KEY: &[u8] = b"messages.deleted_by_others.v1";
 
 /// Which deleted messages leave a line in a room (D1033). With `none` its
 /// deletions are not listed either.
-const SETTING: &str = "timeline.show_deleted_messages";
+const SETTING: &str = "messages.timeline.show_deleted_messages";
 
 /// How many deletions are taken in before the list is kept and told.
 const AT_ONCE: usize = 64;

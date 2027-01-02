@@ -3,7 +3,7 @@
 
 //! View tests of a whole workspace under GPUI's test platform, with fake
 //! accounts whose actors answer as a test says: the confirmation
-//! `composer.confirm_send` asks for (`send_as.rs`), drawn and answered
+//! `writing.composer.confirm_send` asks for (`send_as.rs`), drawn and answered
 //! through the real actions and the semantic snapshot; a space browser's
 //! marks of which local accounts joined each row (`space_edit.rs`, SH-7);
 //! the pinned mark on a row and `timeline::GoToPinned` (`pins.rs`); the
@@ -59,7 +59,7 @@ pub(super) const ANSWERED: &str = if MAC { "ctrl-alt-o" } else { "alt-o" };
 /// and the account its confirmation named.
 type Sent = Arc<Mutex<Vec<(String, Option<AcctId>)>>>;
 
-/// An actor whose `composer.confirm_send` is `always` (SA-6): it answers an
+/// An actor whose `writing.composer.confirm_send` is `always` (SA-6): it answers an
 /// unconfirmed message, reply or thread reply `ConfirmSend`, and queues one
 /// confirmed for itself.
 struct Asking {
@@ -431,7 +431,7 @@ fn a_browser_row_marks_the_accounts_that_joined_it(cx: &mut TestAppContext) {
     );
 }
 
-/// NP-4: an account the core refused by `network.require_tor` says so in
+/// NP-4: an account the core refused by `network.tor.required` says so in
 /// the status line, rather than only showing nothing.
 #[gpui::test]
 fn an_account_refused_for_tor_says_why(cx: &mut TestAppContext) {
@@ -866,7 +866,7 @@ fn the_navigator_reports_its_selected_room(cx: &mut TestAppContext) {
 }
 
 /// A module's send held in a thread panel, such as a vote on a poll in the
-/// thread that `composer.confirm_send` asks about, waits behind the thread
+/// thread that `writing.composer.confirm_send` asks about, waits behind the thread
 /// panel's own confirmation, which names its account: `send_as::Confirm`
 /// has the module send it again, and `send_as::Cancel` drops a second one
 /// unsent (TODO.md, the polls module).
@@ -1095,7 +1095,7 @@ fn a_timed_do_not_disturb_ends_by_itself(cx: &mut TestAppContext) {
         cx.update(|_, cx| {
             cx.global::<SettingsGlobal>()
                 .0
-                .session_toggle("notifications.enabled")
+                .session_toggle("notifications.messages.enabled")
                 .is_some()
         })
     };
@@ -1133,7 +1133,7 @@ fn a_timed_do_not_disturb_ends_by_itself(cx: &mut TestAppContext) {
 /// settings read on; once its minute is over, before the process's timer
 /// has ticked (the test drops the timer), the toggle is still set, and `end_dnd_if_over`, which the
 /// loop serving the actors' settings lookups calls before each lookup,
-/// ends it, so `notifications.enabled` reads on again; the status line
+/// ends it, so `notifications.messages.enabled` reads on again; the status line
 /// says that it ended; and the same event posts.
 #[gpui::test]
 fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppContext) {
@@ -1178,7 +1178,7 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         cx.update(|_, cx| {
             cx.global::<SettingsGlobal>()
                 .0
-                .session_toggle("notifications.enabled")
+                .session_toggle("notifications.messages.enabled")
                 .is_some()
         })
     };

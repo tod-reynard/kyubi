@@ -56,7 +56,7 @@ pub(crate) const SYSTEM: &str = if cfg!(windows) {
     "Noto Color Emoji"
 };
 
-/// `appearance.emoji` as of the window's last read of the settings: 0 for
+/// `appearance.icons.emoji` as of the window's last read of the settings: 0 for
 /// `system`, 1 for `twemoji`, 2 for `openmoji`, 3 for `noto` and 4 for
 /// `blobmoji`. Text is drawn in many
 /// places that have no window at hand, and the setting has application
@@ -85,12 +85,12 @@ fn from_number(number: u8) -> EmojiStyle {
     }
 }
 
-/// Records `appearance.emoji`, which the next frame draws with.
+/// Records `appearance.icons.emoji`, which the next frame draws with.
 pub(crate) fn set_style(style: EmojiStyle) {
     STYLE.store(number(style), Ordering::Relaxed);
 }
 
-/// `appearance.emoji` as last recorded.
+/// `appearance.icons.emoji` as last recorded.
 pub(crate) fn style() -> EmojiStyle {
     from_number(STYLE.load(Ordering::Relaxed))
 }
