@@ -88,6 +88,9 @@ pub struct AvatarKey(pub u64);
 pub struct Face {
     /// The avatar, if there is one.
     pub avatar: Option<AvatarKey>,
+    /// Whether it is drawn with the outline of a person: for people, and for
+    /// a room that is a direct chat with one (D1380).
+    pub person: bool,
     /// The room's or the user's colour seed: the same for one ID in every
     /// account and every run.
     pub seed: u64,
@@ -98,6 +101,7 @@ impl std::fmt::Debug for Face {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Face")
             .field("avatar", &self.avatar)
+            .field("person", &self.person)
             .finish_non_exhaustive()
     }
 }

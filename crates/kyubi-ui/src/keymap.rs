@@ -1735,6 +1735,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, FIELD),
+            bare("d", moderate::NextDelete, ASKING),
+            all("alt-d", moderate::NextDelete, ASKING),
+            all("alt-d", moderate::NextDelete, FIELD),
+            bare("shift-d", moderate::PrevDelete, ASKING),
+            all("alt-shift-d", moderate::PrevDelete, ASKING),
+            all("alt-shift-d", moderate::PrevDelete, FIELD),
         ]);
         // What goes with an invitation to a space (`share_ahead.rs`, D1104).
         rows.extend([

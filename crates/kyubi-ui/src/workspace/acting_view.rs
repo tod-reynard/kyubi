@@ -16,7 +16,8 @@ use kyubi_core::moderation::{Act, Lasting};
 use kyubi_matrix::account::members::Power;
 use kyubi_matrix::account::moderation::Answer;
 
-use super::acting::{Acting, Stage, Target, actions, answer_text, counted, role_words};
+use super::acting::{Acting, Stage, Target, actions, answer_text, counted, lowered, role_words};
+use super::cleaning::spans;
 use super::navigator_view::{id_text, id_wrap};
 use super::questions::Answer as Button;
 use super::tick::{tick_box, whole};
@@ -146,11 +147,15 @@ impl Workspace {
                 ));
             }
         }
-        let warnings: Vec<&'static str> = if question.stage == Stage::Asked {
-            question.lasting().into_iter().map(lasting_text).collect()
-        } else {
-            Vec::new()
-        };
+        let mut warnings: Vec<String> = Vec::new();
+        if question.stage == Stage::Asked {
+            let lasting = question.lasting().into_iter().map(lasting_text);
+            warnings.extend(lasting.map(str::to_owned));
+            warnings.extend(
+                self.delete_text(question, people, rooms)
+                    .filter(|_| !self.offers_delete(question)),
+            );
+        }
         let own = question
             .own_accounts()
             .filter(|_| question.stage == Stage::Asked)
@@ -165,12 +170,15 @@ impl Workspace {
                 (text, ids)
             });
         let label = format!(
-            "{title} As {}. {} {} {} {}",
+            "{title} As {}. {} {} {} {} {}",
             model.label,
             lines.join(" "),
             warnings.join(" "),
             own.as_ref().map_or("", |(text, _)| text.label.as_str()),
             Self::ahead_label(question),
+            self.delete_text(question, people, rooms)
+                .filter(|_| self.offers_delete(question))
+                .unwrap_or_default(),
         );
         // One person's user ID stands under the title, and one room's people
         // in the list, so that nobody is taken for a namesake.
@@ -251,6 +259,7 @@ impl Workspace {
                         .child(id_wrap(&text.drawn, &ids, &format!("{base}-own")))
                 }))
                 .children(self.render_space_rooms(p, &base, question))
+                .children(self.render_delete_choice(p, &base, question, (people, rooms)))
                 .children(self.render_ahead(p, &base, question, cx))
                 .children(
                     (!question.dry
@@ -264,7 +273,7 @@ impl Workspace {
                         self.add_field(reason_label(question.act), "ActingField", &question.reason)
                     }),
                 )
-                .child(self.render_acting_buttons(p, &base, question))
+                .child(self.render_acting_buttons(p, &base, question, cx))
                 .into_any_element(),
         )
     }
@@ -512,6 +521,111 @@ impl Workspace {
         ))
     }
 
+    /// What agreeing does to the messages of those the question is about.
+    fn delete_text(&self, question: &Acting, people: usize, rooms: usize) -> Option<String> {
+        let chosen = question.delete.as_deref()?;
+        let place = if rooms > 1 {
+            "these rooms"
+        } else {
+            "this room"
+        };
+        if question.asking {
+            return Some("They only asked to join, so no message is deleted.".to_owned());
+        }
+        if !self.can_delete(question) {
+            return Some(format!(
+                "You may not delete what others wrote in {place}, so their messages stay."
+            ));
+        }
+        let span = spans(Some(chosen))
+            .into_iter()
+            .find(|span| span.past == Some(chosen))?;
+        let who = if people > 1 { "these people" } else { "they" };
+        Some(if question.dry {
+            format!(
+                "Every message {who} wrote in {place} {} would go.",
+                span.words
+            )
+        } else {
+            format!(
+                "Every message {who} wrote in {place} {} is deleted for everybody. \
+                 This cannot be undone.",
+                span.words
+            )
+        })
+    }
+
+    /// How far back their messages are deleted too (D1261).
+    fn render_delete_choice(
+        &self,
+        p: u64,
+        base: &str,
+        question: &Acting,
+        (people, rooms): (usize, usize),
+    ) -> Option<AnyElement> {
+        if !self.offers_delete(question) {
+            return None;
+        }
+        let t = &self.tokens;
+        let choices = spans(question.delete.as_deref()).into_iter().map(|span| {
+            let chosen = span.past == question.delete.as_deref();
+            let id = format!("{base}.delete.{}", span.past.unwrap_or("none"));
+            let label = match span.past {
+                Some(_) => format!("Delete their messages of the {}", lowered(&span.name)),
+                None => "Delete none of their messages".to_owned(),
+            };
+            let past = span.past.map(str::to_owned);
+            div()
+                .id(SharedString::from(id.clone()))
+                .role(Role::RadioButton)
+                .aria_label(label)
+                .aria_toggled(chosen.into())
+                .pressable(
+                    id,
+                    a11y::click_handler(Some(p), Box::new(actions::SetDelete { past })),
+                )
+                .cursor_pointer()
+                .px(scaled(9.))
+                .py(spaced(4.))
+                .rounded(RADIUS_CONTROL)
+                .text_size(scaled(12.5))
+                .text_color(if chosen { t.text } else { t.text_muted })
+                .when(chosen, |d| d.bg(t.selection))
+                .when(!chosen, |d| d.hover(|d| d.bg(t.hover)))
+                .child(span.name)
+        });
+        let warning = self.delete_text(question, people, rooms);
+        let choice = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(scaled(10.))
+            .child("Delete their messages")
+            .child(
+                div()
+                    .id(SharedString::from(format!("acting-{p}-delete")))
+                    .role(Role::RadioGroup)
+                    .aria_label("Delete their messages")
+                    .accessibility_id(format!("{base}.delete"))
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(scaled(3.))
+                    .children(choices),
+            );
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(scaled(4.))
+                .text_size(scaled(12.5))
+                .child(choice)
+                .children(warning.map(|line| div().text_color(t.warning).child(line)))
+                .into_any_element(),
+        )
+    }
+
     /// A box to tick, with its label.
     pub(super) fn check_box(
         &self,
@@ -540,7 +654,13 @@ impl Workspace {
     }
 
     /// The buttons, or how far it has come while requests go out.
-    fn render_acting_buttons(&self, p: u64, base: &str, question: &Acting) -> gpui::Div {
+    fn render_acting_buttons(
+        &self,
+        p: u64,
+        base: &str,
+        question: &Acting,
+        cx: &gpui::App,
+    ) -> gpui::Div {
         let row = div()
             .flex()
             .flex_row()
@@ -564,7 +684,16 @@ impl Workspace {
         let row = match question.stage {
             Stage::Checking => row.child(status("Checking…".to_owned())),
             Stage::Asked if question.going() > 0 && !question.dry => {
-                answers.push(confirm(verb(question.act, question.asking)));
+                let deletes = question.delete.is_some() && self.offers_delete(question);
+                answers.push(confirm(match question.act {
+                    Act::Remove if deletes => "Remove and delete messages",
+                    Act::Ban if deletes => "Ban and delete messages",
+                    act => verb(act, question.asking),
+                }));
+                row
+            }
+            Stage::Asked if self.cleans_only(question, cx).is_some() => {
+                answers.push(confirm("Delete messages"));
                 row
             }
             Stage::Acting => {
