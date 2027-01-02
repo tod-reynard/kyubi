@@ -1368,6 +1368,9 @@ def test_start_checks() -> None:
     expect("release-check.yml is started for the paths a pull request names",
            [path.removeprefix(":(glob)") for path in start_checks.RELEASE],
            re.findall(r'^      - "(.+)"$', triggers["release-check.yml"], re.M))
+    systems = re.search(r"^ +os: (.+macos.+)$", files["release-check.yml"], re.M)[1]
+    expect("a run of release-check.yml that master-checks.yml starts asks for no macOS runner",
+           "github.event_name == 'workflow_dispatch' && github.actor != 'github-actions[bot]'" in systems, True)
     expect("a version's tag starts every check a release needs",
            sorted(name for name, text in files.items() if 'tags: ["v*"]' in text),
            ["app.yml", "ci-e2e.yml", "ci-macos.yml", "ci-ui-stress.yml", "ci-windows.yml", "release-check.yml"])
