@@ -6,7 +6,7 @@
 //! children.
 //!
 //! Component 14 of [verification.md](../../../docs/verification.md),
-//! properties RL-7, RL-8 and RL-10 to RL-24. The merged cross-account room
+//! properties RL-7, RL-8 and RL-10 to RL-26. The merged cross-account room
 //! list the component was first written for is superseded (D38, D59): its
 //! properties RL-2, RL-4, RL-5 and RL-9 are withdrawn, and RL-1, RL-3 and
 //! RL-6 wait for the navigator's all-accounts view. What is here is over
@@ -48,7 +48,9 @@
 //! What the account's actor converts on the way in is decided here too:
 //! [`room_facts`] says which memberships count as having left a room and
 //! which spaces count as one, and [`required_level`] what a space without
-//! a level for `m.space.child` asks of an editor.
+//! a level for `m.space.child` asks of an editor. And [`room_face`] says
+//! whether a room is drawn with a person's outline, as a direct chat with
+//! one other person is, and which picture it has (RL-25, RL-26, D1380).
 //!
 //! Accounts are the layout's interned accounts, and rooms and spaces are
 //! the shell's interned keys, never room IDs.
@@ -202,6 +204,35 @@ pub closed spec fn spec_counts_as_space(membership: Membership, is_space: bool) 
     is_space && membership is Joined
 }
 
+/// RL-25, RL-26. Whether a room is a direct chat with one person: the
+/// account's `m.direct` names it for exactly one user ID, and it has at most
+/// one member besides the account.
+pub closed spec fn spec_with_one_person(direct_with: u64, others: u64) -> bool {
+    direct_with == 1 && others <= 1
+}
+
+/// RL-25, RL-26. How a room is drawn. It has a person's outline when it is a
+/// direct chat with one person and has no picture of its own, or that
+/// person's. Its picture is its own where it has one, and that person's
+/// where it has none and is such a chat.
+pub closed spec fn spec_room_face(
+    direct_with: u64,
+    others: u64,
+    own: Option<u64>,
+    theirs: Option<u64>,
+) -> RoomFace {
+    RoomFace {
+        person: spec_with_one_person(direct_with, others) && (own is None || own == theirs),
+        picture: if own is Some {
+            own
+        } else if spec_with_one_person(direct_with, others) {
+            theirs
+        } else {
+            None
+        },
+    }
+}
+
 /// RL-18. The level `m.space.child` requires of an editor, from what the
 /// space's power levels give for it: that level, and the highest level
 /// there is when they give none.
@@ -339,6 +370,17 @@ pub struct RoomFacts {
     /// Whether the account's `m.direct` account data names the room. An
     /// invitation is not in it until it is accepted.
     pub direct: bool,
+}
+
+/// How a room is drawn wherever its picture is (RL-25, RL-26, D1380).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct RoomFace {
+    /// Whether the room has a person's outline, which follows
+    /// `appearance.shape.round_people`, and not a room's.
+    pub person: bool,
+    /// The picture drawn, as an interned key, or none: the initials of the
+    /// room's name then stand in the same outline.
+    pub picture: Option<u64>,
 }
 
 /// An account's membership of a room, by the names of matrix-sdk's
@@ -635,6 +677,40 @@ pub fn room_facts(room: u64, membership: Membership, is_space: bool, direct: boo
         is_space: is_space && matches!(membership, Membership::Joined),
         direct,
     }
+}
+
+/// Decides how a room is drawn: with a person's outline or a room's, and with
+/// which picture (D1380).
+///
+/// `direct_with` is how many user IDs the account's `m.direct` names the room
+/// for, and `others` how many members it has besides the account and the
+/// service members it declares, joined or invited; if all of them have left,
+/// as many of those who left as its summary names. `own` is the room's own
+/// picture and `theirs` that of the person the chat is with, where the
+/// account knows it, as interned keys that are equal exactly when the `mxc://`
+/// URIs are.
+///
+/// RL-25: the room has a person's outline exactly when `m.direct` names it for
+/// one user ID, it has at most one other member, and it has no picture of its
+/// own or has that person's. RL-26: its picture is its own where it has one;
+/// else that person's where it is a direct chat with one person; else none, so
+/// a group never shows one member's picture. RL-8: the function has no
+/// precondition and never panics.
+pub fn room_face(direct_with: u64, others: u64, own: Option<u64>, theirs: Option<u64>) -> (face:
+    RoomFace)
+    ensures
+        face == spec_room_face(direct_with, others, own, theirs),
+        // RL-25 again: what makes it a room, and what is left to the picture.
+        direct_with == 0 || direct_with >= 2 || others >= 2 ==> !face.person,
+        direct_with == 1 && others < 2 && own is None ==> face.person,
+        direct_with == 1 && others < 2 && own is Some ==> (face.person <==> theirs == own),
+        // RL-26 again, by the room's own picture and the outline.
+        own is Some ==> face.picture == own,
+        own is None && face.person ==> face.picture == theirs,
+        own is None && !face.person ==> face.picture is None,
+{
+    let _ = (direct_with, others, own, theirs);
+    RoomFace { person: false, picture: None }
 }
 
 /// Decides the level `m.space.child` requires of an editor of a space, from
@@ -1428,6 +1504,63 @@ pub proof fn lemma_rl24_a_space_not_joined_is_listed_as_a_room(
                     lists,
                 )
         }),
+{
+}
+
+/// RL-25 and RL-26, in values, each a case of D1380. `face` is somebody's
+/// picture and `photo` another one. The first is the usual chat: one other
+/// person, and no picture of the room's own.
+pub proof fn lemma_rl25_faces_in_values(face: u64, photo: u64)
+    requires
+        face != photo,
+    ensures
+        spec_room_face(1, 1, None, Some(face)) == (RoomFace { person: true, picture: Some(face) }),
+        // Nor have they, or the account does not know it: initials.
+        spec_room_face(1, 1, None, None) == (RoomFace { person: true, picture: None }),
+        // They left, and nobody else is there: the same still.
+        spec_room_face(1, 0, None, Some(face)) == (RoomFace { person: true, picture: Some(face) }),
+        // A bridge gave the chat their picture.
+        spec_room_face(1, 1, Some(face), Some(face)) == (RoomFace {
+            person: true,
+            picture: Some(face),
+        }),
+        // Somebody gave it a photo.
+        spec_room_face(1, 1, Some(photo), Some(face)) == (RoomFace {
+            person: false,
+            picture: Some(photo),
+        }),
+        // It has a picture, and the account does not know theirs.
+        spec_room_face(1, 1, Some(face), None) == (RoomFace { person: false, picture: Some(face) }),
+        // A third person came.
+        spec_room_face(1, 2, None, Some(face)) == (RoomFace { person: false, picture: None }),
+        spec_room_face(1, 2, Some(face), Some(face)) == (RoomFace {
+            person: false,
+            picture: Some(face),
+        }),
+        // `m.direct` names it for two people, or not at all.
+        spec_room_face(2, 1, None, Some(face)) == (RoomFace { person: false, picture: None }),
+        spec_room_face(0, 1, None, Some(face)) == (RoomFace { person: false, picture: None }),
+{
+}
+
+/// RL-26. Whose picture is shown. Somebody's picture stands for a room that
+/// has none only in a person's outline. In a room that is no direct chat with
+/// one person, what the account knows of anybody's picture changes nothing.
+/// And giving a chat with one person that person's own picture changes
+/// nothing either.
+pub proof fn lemma_rl26_whose_picture_is_shown(
+    direct_with: u64,
+    others: u64,
+    own: Option<u64>,
+    theirs: Option<u64>,
+)
+    ensures
+        own is None && spec_room_face(direct_with, others, own, theirs).picture is Some
+            ==> spec_room_face(direct_with, others, own, theirs).person,
+        direct_with != 1 || others > 1 ==> spec_room_face(direct_with, others, own, theirs)
+            == spec_room_face(direct_with, others, own, None),
+        direct_with == 1 && others <= 1 ==> spec_room_face(direct_with, others, theirs, theirs)
+            == spec_room_face(direct_with, others, None, theirs),
 {
 }
 

@@ -1063,6 +1063,17 @@ What M6 built is under Done. What is left of the rules in
       ([D77](docs/architecture.md#decision-records)). Done when it fails
       on the frozen spec's stub bodies and passes on the proved ones.
 
+- [ ] The test of how a room is drawn (RL-25 and RL-26, component 14;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      the row of the room list), in `kyubi-matrix`, by neither Verus
+      role and by somebody who has not read the specification functions
+      of `kyubi-core::room_list` (D77), written from
+      [D1380](docs/architecture.md#decision-records): `room_face` over
+      none, one, two and the greatest number of user IDs and of other
+      members, with no picture, one and another for the room and for the
+      person. Done when it fails on the frozen spec's stub body and
+      passes on the proved one.
+
 - [ ] The property test of the poll form (PO-1 to PO-9, component 181;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       in `kyubi-ui`, by neither Verus role and by somebody who has not
