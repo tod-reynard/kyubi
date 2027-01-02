@@ -1,3 +1,0 @@
-player.started debug took_ms:number
-player.start_failed error failures:number,reason:string
-player.ended warn reason:string

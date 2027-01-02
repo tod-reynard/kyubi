@@ -1,4 +1,0 @@
-interface:
-  display_name: "matrix-sdk"
-  short_description: "Build and review Rust Matrix clients on matrix-rust-sdk"
-  default_prompt: "Use $matrix-sdk to write or review this Rust code that uses matrix-sdk and ruma."
