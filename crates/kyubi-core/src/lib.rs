@@ -80,6 +80,10 @@
 //! ([`person`]).
 //! For the mark of a device: who vouches for it, which marks are green, and
 //! whether the device the account runs on is verified ([`device_trust`]).
+//! For the second check on encryption trust: which master key is the account's
+//! own, by Kyubi's evidence ([`own_master`]), and who is verified, what a
+//! device or the key backup may be given and who sent a message, by the
+//! signatures that hang from it ([`trust_chain`]).
 //! For the block of a person: what the one button of all their devices does,
 //! for which change of their identity the warning offers it, and what settles
 //! that change then ([`person_block`]).
@@ -556,6 +560,8 @@ pub mod network_map;
 
 pub mod notify;
 
+pub mod own_master;
+
 pub mod own_member;
 
 pub mod outside_link;
@@ -711,6 +717,8 @@ pub mod timing;
 pub mod topic;
 
 pub mod tor_circuit;
+
+pub mod trust_chain;
 
 pub mod vim;
 

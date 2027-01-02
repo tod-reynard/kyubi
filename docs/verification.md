@@ -217,6 +217,8 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [233. Spell checking](#233-spell-checking)
   - [234. VPN exits](#234-vpn-exits)
   - [236. What a change names](#236-what-a-change-names)
+  - [238. The own master key](#238-the-own-master-key)
+  - [239. What hangs from the own master key](#239-what-hangs-from-the-own-master-key)
   - [240. The post-quantum upgrade of a session](#240-the-post-quantum-upgrade-of-a-session)
   - [241. What is said of post-quantum protection](#241-what-is-said-of-post-quantum-protection)
   - [244. Upgrading a room](#244-upgrading-a-room)
@@ -270,7 +272,7 @@ attempt, successful or not, is recorded in
 | 22 | Account markers and selection moves | `kyubi-core::navigator` (`kyubi-core::markers` until D140) | NV-1 to NV-14 (MK-1 to MK-3 retired by [D140](architecture.md#decision-records), 2026-12-21) | A navigator list's selection stays in the list, moves by one and clamps without wrapping; the n-th room is the room row with n - 1 room rows above it, space rows not counted (NV-6, NV-7, specified 2026-12-18, interim reading of [Q344](open-questions.md#for-the-user)). The selection stays on its entry when the rows change (NV-8, NV-9), and the navigator goes to the open room when the setting asks for it, and again when the focus comes back to it (NV-10 to NV-13, specified and verified 2026-12-25; NV-14, 2027-01-01). The `auto` account marker colour by registry position, which MK-1 to MK-3 specified, is gone: an account is in its identity colour or neutral (D140) |
 | 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-8 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)). Specified and verified 2026-12-23 (SC-5 to SC-8): a failed read is always said and never with the advice to change the setting, the window is called hidden only where the call hid it, and the first-hidden notice is given once in a process and stays owed until then |
 | 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
-| 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-25 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)); one of the user's accounts asks for another's identity only for a pair listed in `security.encryption.cross_verify`, with a second confirmation when either is routed through Tor, and signs the other's master key only when the key its homeserver returned equals, byte for byte, the key the other account holds for itself; no account asks another of the user's accounts to verify, and a flow with one takes `Cancel` alone, also while the list of the user's accounts cannot be read (KV-13 to KV-16, specified and proved on 2026-12-12; the actor asks `request_permit`, `party` and `permits_with` since 2026-12-12, the panel not yet `allowed_with`; the rule holds of the accounts the actor lists, which leave out locked and paused accounts, and the actor never gives the list as not read: V-7, [Q258](open-questions.md#for-the-user)); an invite or a direct chat from one of the user's accounts to another goes out only after the user agreed to a question that names both, each time ([D821](architecture.md#decision-records); KV-23 to KV-25, specified and proved 2026-12-23, asked by the actor since); a permit for a request is one account's, for one of its three steps (KV-14 as amended and KV-17, specified and proved 2026-12-22); when a room key comes late, a room's last messages are read again from the first one that is worth it and has no harmful request after it, so that no reading, as far as the account knew when it asked, asks the user again about a verification that has ended or has the SDK cancel one that runs (KV-18 to KV-22, specified and proved 2026-12-23) |
+| 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-26 | The emoji are confirmed only while they are shown, and only those of the comparison the user saw (KV-26, [D1414](architecture.md#decision-records), specified 2027-01-02, not proved); a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)); one of the user's accounts asks for another's identity only for a pair listed in `security.encryption.cross_verify`, with a second confirmation when either is routed through Tor, and signs the other's master key only when the key its homeserver returned equals, byte for byte, the key the other account holds for itself; no account asks another of the user's accounts to verify, and a flow with one takes `Cancel` alone, also while the list of the user's accounts cannot be read (KV-13 to KV-16, specified and proved on 2026-12-12; the actor asks `request_permit`, `party` and `permits_with` since 2026-12-12, the panel not yet `allowed_with`; the rule holds of the accounts the actor lists, which leave out locked and paused accounts, and the actor never gives the list as not read: V-7, [Q258](open-questions.md#for-the-user)); an invite or a direct chat from one of the user's accounts to another goes out only after the user agreed to a question that names both, each time ([D821](architecture.md#decision-records); KV-23 to KV-25, specified and proved 2026-12-23, asked by the actor since); a permit for a request is one account's, for one of its three steps (KV-14 as amended and KV-17, specified and proved 2026-12-22); when a room key comes late, a room's last messages are read again from the first one that is worth it and has no harmful request after it, so that no reading, as far as the account knew when it asked, asks the user again about a verification that has ended or has the SDK cancel one that runs (KV-18 to KV-22, specified and proved 2026-12-23) |
 | 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-28 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters; the ballot a toggle sends names answers of the poll alone, each once and at most `max_selections`, so it is counted as sent; no vote is sent before the poll's related events are back-filled or after the back-fill failed, and a vote starts from the account's own response that is still on its way ([D67](architecture.md#decision-records)); a failed back-fill is asked for again by itself at most five times, each after a seeded wait that doubles from 30 seconds, one at a time, and otherwise only by a vote, or once for each time the account's sync comes back after it was offline, after a seeded wait ([D80](architecture.md#decision-records)); a poll is sent only with a question, 1 to 20 answers and a number of selections it can honour |
 | 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-17 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `messages.threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone; a thread panel's move to an unread thread that waits for the room's thread list is made at most once, only while its panel has focus, shows the thread it was asked from and holds no draft, only from a list whose first page has ended, and it waits no longer than that page (TH-14 to TH-17, specified and proved 2026-12-14) |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-15 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts; a list is asked for a page only while it has more and none is loading; a join goes through the list that holds the room; collapsing a subspace drops exactly what is shown under it; only a row of the browser's own list is removed from its space ([D11](architecture.md#decision-records)) |
@@ -428,6 +430,8 @@ attempt, successful or not, is recorded in
 | 233 | Spell checking | `kyubi-core::spelling` | SP-1 to SP-9 | Of a draft exactly the runs of letters are checked that are written as a word is, and none that lies in a mention, a link, code or markup, touches a digit or a sign of names, or is still being typed; a word is marked only if a dictionary reads its alphabet, none has it and the user did not add it; which marked word a caret means, and the next one; which dictionaries a setting means, each once; and suggestions come in turn from each, none twice and none left out while there is room ([D1384 to D1386](architecture.md#decision-records)); verified 2027-01-02 |
 | 234 | VPN exits | `kyubi-core::vpn_exits` | VX-1 to VX-10 | A list of exits holds only addresses inside its provider's VPN, and the user's own only private and loopback ones; an exit is drawn only from entries that are up and in an allowed country, never the one the account has nor one that another account has, and none exactly when nothing fits; one that no other account had comes first, then, where that is preferred, one in a country without another account's exit, and each of those alike can be drawn; an exit changes without a press exactly when its profile is activated and the setting says so; a list is fetched only after a press, by the proxy inside that VPN and under a permit for a third party by a proxy; and one that is too large or has no usable entry changes nothing ([D1390, D1391](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-02 |
 | 236 | What a change names | `kyubi-core::event_lines` | EL-1 to EL-10 | The names in a change of the room have their colours always, never, or while the pointer or the selection is on the line; a link between a space and a room is told as added only where none is known to have stood, so one that is sent again with another `suggested` or `order` is told as recommended or moved; a server is asked about a room that is named exactly where the account is neither in it nor invited nor asking to join, and its information opens exactly where it is in it ([D1406 to D1408](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
+| 238 | The own master key | `kyubi-core::own_master` | OI-1 to OI-8 | A cross-signing identity counts as the account's own only if it has exactly one master key under its own name and something speaks for that very key: Kyubi's record of it, the private key where it was made here, opened with the recovery key or found at the first look, or a comparison of emoji with the account's own user that the user said yes to and that covered it alone; a private key that another device sent speaks for nothing, however often it is stored again; and of matrix-sdk's answer and Kyubi's own, only two yeses are a yes ([D1414, D1417](architecture.md#decision-records)); specified 2027-01-02, not proved |
+| 239 | What hangs from the own master key | `kyubi-core::trust_chain` | GV-1 to GV-11 | By signatures Kyubi checked itself: a person is verified, a device is given the key of messages to come, a room's past, a whole room key or a secret, the key backup gets an upload and a message counts as its sender's only where the chain leads there from the account's own master key or from the person's one master key; whole keys and secrets go to the account's own devices alone, a blocked device gets nothing, somebody who was verified gets nothing under another key, whatever `send_to` says, and a kind of message without a rule goes to nobody ([D1414](architecture.md#decision-records)); specified 2027-01-02, not proved |
 | 240 | The post-quantum upgrade of a session | `kyubi-core::pq_session` | PQ-1 to PQ-9 | Once two devices use an upgraded session, no message and no order of messages sends a key through another, only the user can allow it, and a key needs a permit that names the session and is checked again when it is used; a session is installed only for an answer with a right tag to the offer that waits; no offer gets two keys; the one that answered keeps the session until it is used or a newer one replaces it; of two offers at once one counts; starting over after a lost session asks first; a device with the secret of own devices insists on it ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
 | 241 | What is said of post-quantum protection | `kyubi-core::pq_claim` | PQ-10 to PQ-13 | A message is called protected exactly where this device sent it, every device that got its key got it through an upgraded session, none is dehydrated, and no backup that Kyubi knows or has to expect holds it; else the first reason is named ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
 | 244 | Upgrading a room | `kyubi-core::room_upgrade` | UP-1 to UP-12 | A room is never upgraded without the user's yes to a question that says what it means in this room as it is now, and a yes to another question is none; offered is only a version that is known and newer than the room's, finished numbers first and from the newest down, and never chosen by itself is an unfinished one; only the creators of a room, or where its version has none with unlimited power the others who may upgrade it, can be made creators of the new one; the others are to be invited exactly where they can't all get in by themselves; and the new room is in a space before the old one is taken out, so that at no point neither is ([D1266](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
@@ -20078,6 +20082,22 @@ for KV-23 to KV-25, for the owner to confirm:
   (LA-9). It then has to say what this one says.
 - Two logins of one user ID are one user (`SameUser`), so nothing is
   asked, as KV-13 has it.
+
+**The comparison the user saw** (KV-26, added 2027-01-02,
+[D1414](architecture.md#decision-records)). matrix-sdk-crypto 0.20.0 let
+a second start put another comparison in the place of the one on the
+screen, and the user's yes went to it. So the panel hands back the emoji
+it drew, and the actor asks `same_emoji` whether they are those of the
+comparison it is about to confirm.
+
+- KV-26. A yes confirms a comparison exactly when something was shown
+  and the emoji shown are those of that comparison, each by its number
+  in the specification's table, in the same order.
+
+Second statements (D77): the clause of `same_emoji` over each place, and
+`lemma_kv26_by_example`. Not proved for it: that the panel hands back
+what it drew, that the actor reads the emoji from the very object it
+confirms, and that the object does not change between the two.
 
 **Not proved.** That the actor asks `permits` before every call into the
 SDK's verification objects, and the panel offers only what `allowed`
@@ -62057,6 +62077,256 @@ v1.19, read 2027-01-02):
 
 **Effort.** The ledger entry gives it.
 
+### 238. The own master key
+
+**Purpose.** Which cross-signing identity is the account's own, by
+evidence Kyubi has itself and not by matrix-sdk's word
+([D1414, D1417](architecture.md#decision-records);
+[plans/trust-check.md](plans/trust-check.md)). Everything else about
+trust hangs from that key by signatures, so it is the one thing that no
+signature settles.
+
+**Status.** Specified on 2027-01-02, with stub bodies (ledger entry "The
+own master key and what hangs from it, not verified"). Not proved.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct Key { a: u64, b: u64, c: u64, d: u64 }          // 32 bytes
+pub struct NamedKey { name: Option<Key>, key: Key }
+pub enum Came { Made, Recovered, Found, Sent }
+pub struct Held { gives: Key, came: Came }
+pub struct Comparison<'a> { with: &'a str, shown: &'a [u8], confirmed: &'a [u8], covered: &'a [NamedKey] }
+pub struct OwnFacts<'a> { me: &'a str, of: &'a str, keys: &'a [NamedKey],
+    kept: Option<Key>, held: Option<Held>, compared: Option<Comparison<'a>> }
+pub struct Arrival { gives: Key, opened: Option<Key>, known: Option<Held>, first_look: bool, with_identity: bool }
+pub struct OwnMaster { /* token */ }
+pub fn own_master(facts: OwnFacts) -> Result<OwnMaster, OwnRefusal>;
+pub fn only_key(keys: &[NamedKey]) -> Option<Key>;
+pub fn came(arrival: Arrival) -> Came;
+pub fn to_keep(own: &OwnMaster, me: &str, kept: Option<Key>) -> Option<Key>;
+pub fn verdict(sdk: bool, ours: bool) -> Verdict;
+```
+
+**What the shell supplies.**
+
+- `of` and `keys` are those of the identity that matrix-sdk has for the
+  account's user, each entry with the key its name spells.
+- `kept` is the key on Kyubi's record, which lies in the account's key
+  store, sealed, and is written only from `to_keep`.
+- `held` is the private master key in that store. `gives` is derived
+  from it by `aws-lc-rs`, and not read from matrix-sdk.
+- `compared` is a comparison that matrix-sdk says has ended well.
+  `shown` are the emoji the panel handed back with the user's yes,
+  `confirmed` those read from the comparison as it was confirmed, and
+  `covered` the `keys` of the own master key, where matrix-sdk says that
+  it verified the own identity, and else empty. Which keys the codes
+  really covered stays inside matrix-sdk (Q1606).
+- `came` is asked each time matrix-sdk stores a private master key, and
+  its answer is noted beside the record. `gives` is derived here.
+  `opened` is derived from the private master key in the account's
+  secret storage, which Kyubi opens itself with the recovery key the
+  user gave, and is none where that holds no such key: *that* a recovery
+  runs or went well says nothing. `known` is what was noted of the key
+  stored before. `first_look` only when the account has no record of any
+  kind, not even an empty one; one is written right after, whatever came
+  of it. `with_identity` when matrix-sdk stores the public identity in
+  the same change.
+- What the last one rests on (0.21.0, read 2027-01-02): a private key
+  that is *new* to the store comes in one change with the identity where
+  matrix-sdk makes an identity, imports one with the recovery key, or
+  signs in by a code, which Kyubi does not do. One that another device
+  sent is stored first by itself (`import_secret`). A key that is
+  *there already* is stored again with the identity in a recovery that
+  opened nothing and after a key query that changed another of the keys,
+  and by itself once the homeserver has a new identity. That is why
+  `known` goes before.
+
+**Properties.**
+
+- OI-1. An identity has an own master key only if it is of the account's
+  own user and its master key has exactly one entry, under its own name.
+  `only_key` says the same of anybody's master key.
+- OI-2. That key is the account's own exactly when something speaks for
+  that very key: the record, a private key (OI-3), or a comparison
+  (OI-4).
+- OI-3. A private key speaks for the public key it gives when it was
+  made here or opened with the recovery key, and when it was found at
+  the first look, as long as there is no record. One that another device
+  sent speaks for nothing.
+- OI-4. A comparison speaks for the one key it covered, under its own
+  name, if it was with the account's own user and its emoji are those
+  the user said yes to (KV-26). One that covered several speaks for
+  none.
+- OI-5. Each refusal has its reason, the first that holds: somebody
+  else's identity; not one key; a comparison with somebody else; other
+  emoji; evidence for another key; only a key that was sent; nothing. A
+  comparison that covered no key is no evidence for another.
+- OI-6. A private key was *recovered* when the recovery key opened this
+  very key; else, where it is the key that was there already, it is what
+  was noted of it; else it was *found* at the first look, *made* when
+  the identity came with it, and else *sent*.
+- OI-7. The record gets the own master key exactly when it is that of
+  the record's account and the record has another or none.
+- OI-8. Of the two answers about one thing, it is trusted exactly when
+  both say yes, and they disagree exactly when matrix-sdk alone does.
+
+No function has a precondition or panics. `OwnMaster` is a token: only
+`own_master` makes one, and it cannot be copied.
+
+Second statements (D77): the clauses of each function that name no
+specification function; `lemma_oi1_a_second_key`;
+`lemma_oi2_a_new_identity_needs_evidence_of_its_own`, over two
+identities; `lemma_oi3_a_key_that_was_sent_is_no_evidence`;
+`lemma_oi6_a_key_that_was_sent_stays_sent` and
+`lemma_oi6_a_key_that_was_made_stays_made`, over two stores of one key;
+and `lemma_oi_by_example`, the flaws of matrix-sdk-crypto 0.20.0 beside
+ordinary use.
+
+**Readings chosen.**
+
+- *Evidence adds up, and none takes another away.* A record of one key
+  does not keep a reset made here, or the recovery key, from putting
+  another in its place. A homeserver can do neither.
+- *A private key that was sent is taken for nothing even where it fits.*
+  matrix-sdk asks for it only after it holds the sender for verified,
+  and that is the answer under test. In ordinary use the comparison came
+  first, and it is evidence by itself.
+- *What was found at the first look counts.* An account from before the
+  check has nothing else. A false identity whose private key had been
+  sent before that day is not told from a true one
+  ([Q1605](open-questions.md#for-the-user) is about accounts without the
+  private key).
+- *Where Kyubi alone says yes, that is no disagreement* (OI-8). Nothing
+  is trusted then either, and the user already sees *not verified*.
+- *Codes are left out*: Kyubi neither shows nor scans any.
+
+**Not proved.** What the shell supplies, as said above; that an account
+has one record, and nothing else writes it; that the derivation is
+right; that matrix-sdk asks Kyubi's store each time it needs the own
+identity.
+
+### 239. What hangs from the own master key
+
+**Purpose.** Who is verified, what may be encrypted to which device,
+whether room keys may go into the key backup, and whose message it is,
+each from signatures that Kyubi checked itself
+([D1414](architecture.md#decision-records)).
+
+**Status.** Specified on 2027-01-02, with stub bodies (the ledger entry
+of component 238). Not proved.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Says<'a> { SelfSigning { user, key }, UserSigning { user, key }, Master { user, key },
+    Device { user, device, signing, agreement }, Backup { key } }
+pub struct Checked<'a> { by: Key, says: Says<'a> }
+pub enum Payload { RoomKey, History, WholeKey, Secret, Nothing, Unknown }
+pub struct Owner { master: Option<Key>, verified_as: Option<Key> }
+pub enum Sender { Verified, Changed, Signed, Unknown }
+pub fn person_verified(me: &str, own: &Option<OwnMaster>, person: &str, master: Option<Key>, checked: &[Checked]) -> bool;
+pub fn give(me: &str, own: &Option<OwnMaster>, payload: Payload, send_to: SendTo, to: Recipient, owner: Owner, checked: &[Checked]) -> Result<(), GiveRefusal>;
+pub fn back_up(me: &str, own: &Option<OwnMaster>, key: Key, gives: Key, opened: Option<Key>, checked: &[Checked]) -> bool;
+pub fn sender(me: &str, own: &Option<OwnMaster>, owner: Owner, heard: Heard, checked: &[Checked]) -> Sender;
+```
+
+`SendTo` is `person`'s, and `OwnMaster` is component 238's.
+
+**What the shell supplies.**
+
+- `checked` has one entry for each signature that `aws-lc-rs` found to
+  hold, and none for another. `says` is read from the bytes that were
+  signed. The order means nothing, and an entry too many that is true
+  does no harm.
+- `to` has the keys that matrix-sdk is about to encrypt to. `owner` is
+  read from the store in the same moment: `master` is `only_key` of the
+  person's master key, and `verified_as` the one they were verified
+  under by Kyubi's own record, written from `person_verified` and taken
+  back where the user lets a verification go (D870), and not while a new
+  one is owed (D873).
+- `key` is the public key of the backup that the homeserver names, and
+  `gives` is derived from the private one here. `opened` is derived from
+  the backup's private key in the secret storage that the recovery key
+  opened, and kept in the record. A recovery that went well does not say
+  that the backup's key came from it: matrix-sdk leaves an enabled
+  backup as it is.
+- `heard` has the keys of the device that the room key came from, as the
+  store has them beside it. `sender` is asked when the room key is
+  stored, and the answer is kept: after a reset, messages from before it
+  would otherwise lose their sender.
+- A forwarded room key is a `WholeKey` unless the one who asks knows
+  that it starts where the device was given it before. At hook 1 that is
+  not known, so somebody else's device that asks again gets nothing
+  until the hook is told.
+- Step 1 of [the plan](plans/trust-check.md#the-order) asks `give` for
+  room keys only and logs the answer. Its other kinds are first asked
+  about in step 3.
+
+**Properties.**
+
+- GV-1. A master key leads to a device when it signed a self-signing key
+  for that user, and that key signed the device with that user, ID and
+  both keys.
+- GV-2. The account has verified a person exactly when its own master
+  key signed its user-signing key, and that one the person's one master
+  key.
+- GV-3. What carries nothing may go to any device. A kind of message
+  without a rule goes to none. A blocked device is given nothing else.
+- GV-4. Under `all-devices` the key of messages to come goes to every
+  device that is not blocked, but for GV-7.
+- GV-5. Everything else needs the account's own master key. A device of
+  the account's own user is given it exactly when that key leads to the
+  device.
+- GV-6. Whole room keys and secrets go to nobody else's device.
+- GV-7. Somebody who was verified and has another master key now is
+  given nothing until the account has verified that one too, whatever
+  `send_to` says (*broken*, D871). Where the key is the same and the
+  verification no longer holds (*lapsed*), they are given only what
+  `all-devices` lets everybody have.
+- GV-8. Another person's device needs the chain from their one master
+  key; under `verified-devices` they have to be verified too.
+- GV-9. Room keys are uploaded exactly when the private key here gives
+  the public key of the backup, and the recovery key opened this very
+  key or the own master key signed it.
+- GV-10. A message is from the person it names exactly when its room key
+  came from its device itself, and their master key leads to a device
+  with these very keys. For the account's own user that is the own
+  master key.
+- GV-11. It is from a *verified* person exactly when they are the
+  account's own user, or verified as by GV-2; else from a *changed* one
+  exactly when they were verified once; and else from a *signed* one.
+
+No function has a precondition or panics.
+
+Second statements (D77): the clauses of each function that name no chain
+or say it in the list of signatures;
+`lemma_gv6_secrets_stay_with_the_own_devices` and
+`lemma_gv10_no_name_without_a_signature`, in who really signed what;
+`lemma_gv7_a_changed_person_gets_nothing`; `lemma_gv8_what_a_yes_means`,
+without the order of the refusals;
+`lemma_gv_a_planted_device_gets_nothing`, what the flaws of 0.20.0 were
+for; and `lemma_gv_by_example`, what has to go through.
+
+**Readings chosen.**
+
+- *A block comes before `all-devices`, and before the question of an own
+  master key.* So does a changed identity of somebody verified.
+- *A person without an identity is given nothing* but under
+  `all-devices`, and the reason is *not signed*.
+- *A backup whose public key only a device signed is refused*, unless
+  the recovery key opened it. Step 1 shows how often that is met.
+- *A room's past goes to other people's devices by the same rule as the
+  key of messages to come*, but never by `all-devices` alone.
+- *A name on a message that came by way of a backup, a file or another
+  device is vouched for by nobody.*
+- *Trust set by hand counts for nothing*, as D1300 has it for the mark.
+
+**Not proved.** What the shell supplies, as said above; that Ed25519
+signatures cannot be forged and `aws-lc-rs` checks them rightly, which
+two lemmas take as their condition; that every key that leaves passes
+one of these functions; and that matrix-sdk does as it is told.
+
 ### 240. The post-quantum upgrade of a session
 
 **Purpose.** Two Kyubi devices mix an ML-KEM secret into their Olm
@@ -63008,6 +63278,7 @@ island lands.
 | An account's line (TQ-1 to TQ-10) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of an account's line"), by neither Verus role and by an agent that has not read `task_line`'s specification functions ([D77](architecture.md#decision-records)), from D1361 and the prose of section 229: random runs of stands, begins, leaves and pauses over lines of width 0 to 4, on a clock that moves on, against a reference that keeps a list of names for each rank and searches the time when a name may begin by asking for every millisecond; that no run has more under way than the width, that each `Wait` is the shortest that helps, and that after everybody left nothing holds a newcomer up but the pause and the half second; two commands of ten steps beside a fetch, whose order is written out; and both ends of the half second, of each limit of the pause and of the clock |
 | What a change names (EL-1 to EL-10) | `kyubi-ui` | Not built: owed by neither Verus role and by somebody who has not read `event_lines`'s specification functions ([D77](architecture.md#decision-records)), from D1406 to D1408 and the prose of the section: `coloured` and `opens` over every input, and `link_deed` over every pair of links with the order's number from 0 to 2 and over an unknown one before, each list built through a `match` with no wildcard, against tables written by hand |
 | Post-quantum sessions (PQ-1 to PQ-13) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("Post-quantum sessions, components 240 and 241"). By neither Verus role, from the [exchange](plans/post-quantum-sessions-protocol.md) and the prose of sections 240 and 241: two devices and a homeserver that drops, repeats, delays and reorders their messages, over random runs, against the sentences of the exchange, and `claim` over every list of up to three recipients |
+| The own master key, and what hangs from it (OI-1 to OI-8, GV-1 to GV-11, KV-26) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("A second check on encryption trust"), by neither Verus role and from [the plan](plans/trust-check.md), D1414 and D1417 and the prose of sections 25, 238 and 239: each function against a model that follows the graph of real signatures, made with real keys, over random identities, devices and lists with entries left out, doubled and swapped |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
