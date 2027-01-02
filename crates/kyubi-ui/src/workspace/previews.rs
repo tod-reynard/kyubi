@@ -52,8 +52,9 @@ use crate::device_px::preview_size;
 use crate::picture::{Cut, Picture, pictured_later};
 use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled};
 
-/// The longest a preview is drawn on either side, in design pixels.
-const MOST: f32 = 320.;
+/// The longest a preview is drawn on either side, in design pixels, until
+/// `messages.media.picture_size` is read, whose default it is.
+pub(super) const MOST: f32 = 320.;
 
 /// The same for a sticker (D510).
 const STICKER_MOST: f32 = 160.;
@@ -584,9 +585,13 @@ impl PreviewsUi {
         let stays = |(account, ..): &Place, entry: Option<&Entry>| {
             of.is_some_and(|of| of != *account)
                 || entry.is_some_and(|entry| {
-                    // Of a code block that was refused nothing else can come:
-                    // no server and no setting has a part in it.
-                    entry.refused || matches!(entry.shown, Shown::Picture(_) | Shown::TooLarge)
+                    // A code block that was refused is drawn again only when
+                    // the user asks: no server has a part in it. What was too
+                    // large may not be by another setting (D1202), and no
+                    // account's state changes that.
+                    entry.refused
+                        || matches!(entry.shown, Shown::Picture(_))
+                        || (matches!(entry.shown, Shown::TooLarge) && of.is_some())
                 })
         };
         self.asked.borrow_mut().retain(|place, asked| {
@@ -878,7 +883,11 @@ impl Workspace {
             Shown::Picture(picture) => Some(picture.dimensions()),
             _ => None,
         };
-        let most = if image.sticker { STICKER_MOST } else { MOST };
+        let most = if image.sticker {
+            STICKER_MOST
+        } else {
+            self.picture_size
+        };
         // A drawing has a rule of its own (D932), which goes by what the event
         // declares until it is there.
         let declared = image.size.filter(|_| image.drawing);

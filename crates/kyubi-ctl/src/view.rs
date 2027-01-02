@@ -1142,6 +1142,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             other_fields,
             fields_open,
             devices,
+            blocked,
+            block_button,
             devices_followed,
             devices_asked,
             names_through,
@@ -1174,6 +1176,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr_opt("time", time.clone())
                 .attr("other_fields", other_fields.to_string())
                 .flag("fields_open", *fields_open)
+                .attr_opt("blocked", blocked.map(|blocked| blocked.to_string()))
+                .attr_opt("block_button", block_button.clone())
                 .flag("devices_followed", *devices_followed)
                 .attr_opt("devices_asked", devices_asked.clone())
                 .attr_opt("names_through", names_through.clone())
@@ -1228,7 +1232,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             if let Some(ask) = block {
                 panel = panel.child(
                     Node::new("alertdialog", ask.text.clone())
-                        .attr("device", ask.device.clone())
+                        .attr_opt("device", ask.device.clone())
                         .attr("act", ask.act.clone())
                         .attr("all", ask.all.join(" "))
                         .attr("others", ask.others.join(" ")),
@@ -2298,10 +2302,15 @@ fn rooms_node(question: &RoomsSnapshot) -> Node {
 
 /// What a panel's room says of changed identities.
 fn identity_node(identity: &IdentitySnapshot) -> Node {
-    Node::new("status", String::new())
+    let node = Node::new("status", String::new())
         .attr("identity_changed", identity.change.clone())
         .attr("people", identity.people.to_string())
         .flag("holds", identity.holds)
+        .attr("blockable", identity.blockable.to_string());
+    match &identity.asks {
+        Some(asks) => node.child(Node::new("alertdialog", asks.clone())),
+        None => node,
+    }
 }
 
 /// What holds back the sends of a panel's room.

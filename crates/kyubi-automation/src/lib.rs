@@ -1308,11 +1308,13 @@ fn unsent_snapshot(unsent: &UnsentSnap) -> UnsentSnapshot {
 }
 
 /// What a panel's room says of changed identities, for the wire.
-fn identity_snapshot(identity: &IdentitySnap) -> IdentitySnapshot {
+fn identity_snapshot(identity: &IdentitySnap, clear: Option<&RevealPermit>) -> IdentitySnapshot {
     IdentitySnapshot {
         change: identity.change.to_owned(),
         people: identity.people,
         holds: identity.holds,
+        blockable: identity.blockable,
+        asks: identity.asks.as_deref().map(|asks| shown(asks, clear)),
     }
 }
 
@@ -1827,7 +1829,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
             }),
             unsent: unsent.as_ref().map(|u| Box::new(unsent_snapshot(u))),
-            identity: identity.as_ref().map(|i| Box::new(identity_snapshot(i))),
+            identity: identity
+                .as_ref()
+                .map(|i| Box::new(identity_snapshot(i, clear))),
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
@@ -2131,7 +2135,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
             }),
             unsent: unsent.as_ref().map(|u| Box::new(unsent_snapshot(u))),
-            identity: identity.as_ref().map(|i| Box::new(identity_snapshot(i))),
+            identity: identity
+                .as_ref()
+                .map(|i| Box::new(identity_snapshot(i, clear))),
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
@@ -2375,6 +2381,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             other_fields,
             fields_open,
             devices,
+            blocked,
+            block_button,
             devices_followed,
             devices_asked,
             names_through,
@@ -2448,6 +2456,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                             .collect(),
                     })
                     .collect(),
+                blocked: *blocked,
+                block_button: block_button.map(str::to_owned),
                 devices_followed: *devices_followed,
                 devices_asked: devices_asked.map(str::to_owned),
                 names_through: names_through.map(|n| format!("acct:{n}")),
@@ -2458,7 +2468,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 selected: selected.map(|k| format!("shared:{k}")),
                 device: device.map(|k| format!("device:{k}")),
                 block: block.as_ref().map(|ask| BlockAskSnapshot {
-                    device: format!("device:{}", ask.device),
+                    device: ask.device.map(|k| format!("device:{k}")),
                     act: ask.act.to_owned(),
                     all: accounts(&ask.all),
                     others: accounts(&ask.others),
@@ -3908,6 +3918,8 @@ mod reveal {
                 blocking: Vec::new(),
                 block_failed: Vec::new(),
             }],
+            blocked: Some(false),
+            block_button: Some("block"),
             devices_followed: true,
             devices_asked: None,
             names_through: None,
@@ -3918,7 +3930,7 @@ mod reveal {
             selected: None,
             device: Some(1),
             block: Some(kyubi_ui::snapshot::BlockAskSnap {
-                device: 1,
+                device: Some(1),
                 act: "block",
                 all: vec![1],
                 others: Vec::new(),
@@ -3958,6 +3970,25 @@ mod reveal {
                 assert!(!written(None).contains(word), "{word}");
             }
         }
+    }
+
+    #[test]
+    fn a_question_about_a_block_is_shown_only_under_a_permit_for_text() {
+        let identity = kyubi_ui::snapshot::IdentitySnap {
+            change: "reset",
+            people: 1,
+            holds: false,
+            blockable: 1,
+            asks: Some("Block all devices of Hana?".to_owned()),
+        };
+        let text = permit(&fixture(), &[], Reveal::SnapshotText);
+        let asks = |clear| {
+            super::identity_snapshot(&identity, clear)
+                .asks
+                .expect("a question")
+        };
+        assert!(asks(text.as_ref()).contains("Hana"));
+        assert!(!asks(None).contains("Hana"));
     }
 
     #[test]

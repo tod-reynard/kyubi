@@ -103,6 +103,7 @@ use tokio::time::Instant;
 use tracing::Instrument as _;
 
 use crate::account::history_share::{ImportedKeys, keys_received};
+use crate::account::lending::{FileAsk, FileRoute, lender};
 use crate::account::notify::html_body;
 use crate::account::polls::is_poll_start_type;
 use crate::account::rows::{
@@ -461,6 +462,7 @@ struct Running {
     receive_from: ReceiveFrom,
     decrypt: mpsc::UnboundedSender<Request>,
     asks: mpsc::UnboundedSender<Ask>,
+    files: FileRoute,
     changed: broadcast::Sender<OwnedRoomId>,
 }
 
@@ -938,6 +940,9 @@ struct Lagged;
 pub(crate) struct SeatTasks {
     pub(crate) asks: mpsc::UnboundedReceiver<Ask>,
     pub(crate) requests: mpsc::UnboundedReceiver<Request>,
+    /// What other accounts of the profile ask for of the account's media
+    /// store (D1205).
+    pub(crate) files: mpsc::UnboundedReceiver<FileAsk>,
     keys: Option<BoxStream<'static, KeyBatch>>,
 }
 
@@ -1170,6 +1175,7 @@ impl KeyPool {
     ) -> Option<(Seat, SeatTasks)> {
         let (decrypt, requests) = mpsc::unbounded_channel();
         let (asks, asks_rx) = mpsc::unbounded_channel();
+        let (files, files_rx) = mpsc::unbounded_channel();
         let (changed, _) = broadcast::channel(256);
         let (again, _) = broadcast::channel(16);
         let step = self.change_facts(|inner| {
@@ -1178,6 +1184,7 @@ impl KeyPool {
                 receive_from,
                 decrypt,
                 asks: asks.clone(),
+                files,
                 changed: changed.clone(),
             });
             member.keys_live = keys_live;
@@ -1195,9 +1202,25 @@ impl KeyPool {
             SeatTasks {
                 asks: asks_rx,
                 requests,
+                files: files_rx,
                 keys: None,
             },
         ))
+    }
+
+    /// The next account whose downloads `acct` may use, where its profile
+    /// shares them (D1205), and the route to it; none of those `asked`. Who
+    /// they are is the core's answer for the key pool (KS-17), asked as if
+    /// that were on: the running accounts of the same profile but `acct`, in
+    /// the registry's order.
+    fn lender(&self, acct: AcctId, asked: &[AcctId]) -> Option<(AcctId, FileRoute)> {
+        let inner = self.lock();
+        let facts = policy::PoolFacts::new(core_acct(acct), inner.core_members(), true).ok()?;
+        policy::candidates(&facts).iter().find_map(|other| {
+            let member = inner.members.iter().find(|m| core_acct(m.acct) == *other)?;
+            let route = member.running.as_ref()?.files.clone();
+            (!asked.contains(&member.acct)).then_some((member.acct, route))
+        })
     }
 
     /// `acct`'s room-key stream ended: it is not live any more (KS-45).
@@ -1290,6 +1313,12 @@ impl KeyPool {
 }
 
 impl Seat {
+    /// An account that may have downloaded already what this one is about to,
+    /// and was not `asked` yet (D1205).
+    pub(crate) fn lender(&self, asked: &[AcctId]) -> Option<(AcctId, FileRoute)> {
+        self.pool.lender(self.acct, asked)
+    }
+
     /// What the pool holds for a row of this account, if it took the row.
     pub(crate) fn entry(&self, event: &EventId) -> Option<PoolEntry> {
         self.pool.entry(self.acct, event)
@@ -2409,7 +2438,8 @@ async fn watch_keys(seat: Seat, keys: Option<BoxStream<'static, KeyBatch>>) {
     seat.pool.keys_ended(seat.acct);
 }
 
-/// Spawns the seat's three tasks in the current span.
+/// Spawns the seat's tasks, and the one that lends the account's downloads
+/// (D1205), in the current span.
 pub(crate) fn spawn(
     seat: &Seat,
     tasks: SeatTasks,
@@ -2424,6 +2454,7 @@ pub(crate) fn spawn(
         tokio::spawn(asker(seat.clone(), client.clone(), fetches, tasks.asks).in_current_span()),
         tokio::spawn(fetcher(client.clone(), ends).in_current_span()),
         tokio::spawn(server(acct, client.clone(), keys.clone(), tasks.requests).in_current_span()),
+        tokio::spawn(lender(client.clone(), tasks.files).in_current_span()),
     ]
 }
 

@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 94,
+  "protocol_version": 96,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1535,6 +1535,46 @@ expression: schema
                   "null"
                 ]
               },
+              "reply_to": {
+                "description": "`msg:<k>`: the message of the thread that the next one replies to\n(protocol 96).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "reply_bell": {
+                "description": "What the bell on the reply says, while one is shown: `notifies`\nor `silent` (protocol 96).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "report": {
+                "description": "The report dialog, while it is open (protocol 96).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReportSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "confirm": {
+                "description": "The confirmation before acting on a row decrypted with another\naccount's keys, while it waits (D46, protocol 96).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ConfirmSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "subscription": {
                 "description": "`unavailable`, `unknown`, `unsubscribed` or `subscribed`.",
                 "type": "string"
@@ -2359,6 +2399,20 @@ expression: schema
                 "items": {
                   "$ref": "#/$defs/PersonDeviceSnapshot"
                 }
+              },
+              "blocked": {
+                "description": "Whether the account blocks them with all their devices, those they\nadd later too; none where that is not known (protocol 95).",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "block_button": {
+                "description": "What `person::BlockPerson` does: `block` or `unblock` (protocol\n95).",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "devices_followed": {
                 "description": "Whether the account keeps the list of devices up to date.",
@@ -4359,12 +4413,26 @@ expression: schema
           "holds": {
             "description": "Whether nothing encrypted is sent into the room meanwhile.",
             "type": "boolean"
+          },
+          "blockable": {
+            "description": "How many of them `timeline::BlockIdentity` covers (protocol 95).",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "asks": {
+            "description": "The question before they are blocked, while it waits, or a length\nmarker (protocol 95).",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "change",
           "people",
-          "holds"
+          "holds",
+          "blockable"
         ]
       },
       "CompletionSnapshot": {
@@ -5903,12 +5971,15 @@ expression: schema
         ]
       },
       "BlockAskSnapshot": {
-        "description": "A person view's question about a device (protocol 65).",
+        "description": "A person view's question about a device (protocol 65), or about all of\nthem (protocol 95).",
         "type": "object",
         "properties": {
           "device": {
-            "description": "`device:<k>`.",
-            "type": "string"
+            "description": "`device:<k>`; none where it is about all devices of the person.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "act": {
             "description": "`block` or `unblock`.",
@@ -5934,7 +6005,6 @@ expression: schema
           }
         },
         "required": [
-          "device",
           "act",
           "all",
           "others",

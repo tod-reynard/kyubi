@@ -80,31 +80,32 @@ and time is never read.
 `log_badge`, `history_share`, `history_ahead`, `history`, `tab_keys`,
 `encrypted_state`, `app_link`, `outside_link`, `choose_profile`,
 `link_registration`, `link_command`, `link_list`, `ticks`,
-`settings_outline`, plus `trusted`. The names for components 8 to 18 are
-**proposed**. A new decision gets its own module, or a fold into an
-existing one as verification.md proposes, never a helper in the shell
-crate that needed it. Kept sends (component 99) are `send_queue`'s.
-Message edits and forwarding (component 93) are `message_edit`'s,
-completion (component 108) is `completion`'s, and a broadcast's message
-in its room's send queue (component 91) is `broadcast_queue`'s. Which
-rooms a space keeps out of a broadcast (BR-21 of component 49) is
-`broadcast_spaces`'s. What a file gives away (component 125) is
-`exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
-Key badges (component 154) are in `keys`, in its `badges` module. The
-message a reply answers (component 139) is `replied`'s. Vim keys
-(component 123) are `vim`'s. How a sum is spelled (component 164) is
-`sums`'s. Long messages (component 135) are `long_message`'s. Deleting
-many messages (component 176) is `sweep`'s. The account's own name and
-picture in one room (component 182) are `own_member`'s. The profile
-network map (component 183) is `network_map`'s, and the numbers of its
-controls (component 215) are `map_controls`'s. The redacted source
-(component 188) is `source_copy`'s. One run at a time (component 211) is
-`reruns`'s. The message index (component 157) is `message_index`'s.
-Beyond the two crates, [D18](../architecture.md#decision-records) has
-agents also try *verified islands*: synchronous kernels inside shell
-crates that touch library types. The principle is **decided**; the
-mechanics and the four candidates (in `kyubi-matrix`, `kyubi-tor`,
-`kyubi-settings` and `kyubi-media`) are **proposed** in
+`settings_outline`, `rich_paste`, `formatted_copy`, `media_limits`, plus
+`trusted`. The names for components 8 to 18 are **proposed**. A new
+decision gets its own module, or a fold into an existing one as
+verification.md proposes, never a helper in the shell crate that needed
+it. Kept sends (component 99) are `send_queue`'s. Message edits and
+forwarding (component 93) are `message_edit`'s, completion (component
+108) is `completion`'s, and a broadcast's message in its room's send
+queue (component 91) is `broadcast_queue`'s. Which rooms a space keeps
+out of a broadcast (BR-21 of component 49) is `broadcast_spaces`'s. What
+a file gives away (component 125) is `exposure`'s. Sealed settings
+(component 129) are `sealed_settings`'s. Key badges (component 154) are
+in `keys`, in its `badges` module. The message a reply answers
+(component 139) is `replied`'s. Vim keys (component 123) are `vim`'s.
+How a sum is spelled (component 164) is `sums`'s. Long messages
+(component 135) are `long_message`'s. Deleting many messages (component
+176) is `sweep`'s. The account's own name and picture in one room
+(component 182) are `own_member`'s. The profile network map (component
+183) is `network_map`'s, and the numbers of its controls (component 215)
+are `map_controls`'s. The redacted source (component 188) is
+`source_copy`'s. One run at a time (component 211) is `reruns`'s. The
+message index (component 157) is `message_index`'s. Beyond the two
+crates, [D18](../architecture.md#decision-records) has agents also try
+*verified islands*: synchronous kernels inside shell crates that touch
+library types. The principle is **decided**; the mechanics and the four
+candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
+`kyubi-media`) are **proposed** in
 [verification.md, Verified islands](../verification.md#verified-islands).
 A crate that gains an island sets `verify = true`, pins `vstd` exactly
 as `kyubi-core` does, keeps everything but the island outside
@@ -130,7 +131,8 @@ one more of the capability tokens below. Text files (component 124) are
 the wheel scrolls (component 219) is `wheel`'s, and where a zoom is
 saved (component 220) is `appearance`'s.
 
-Changed identities (component 155) are `identity_change`'s.
+Changed identities (component 155) are `identity_change`'s. The block of
+a person (component 218) is `person_block`'s.
 
 How the rails are arranged (component 162) is `rail_order`'s.
 
@@ -354,6 +356,7 @@ From
 - **`PO-`** is the prefix of the poll form (component 181, in `poll`'s
   `form` module).
 - **`KB-`** is the prefix of key badges (component 154).
+- **`PB-`** is the prefix of the block of a person (component 218).
 - **`LU-`** is the prefix of the badge of the log's button (component
   151).
 - **`ST-`** is the prefix of encrypted room state (component 185).
@@ -372,6 +375,8 @@ From
 - **`HF-`** is the prefix of fetching old messages (component 187),
   **`HL-`** of letting go of them (component 191), and **`KR-`** of
   which account keeps a shared room (component 192).
+- **`BL-`** is the prefix of the limits of received media (component
+  197).
 - **`TF-`** is the prefix of text files (component 124).
 - **`AV-`** is the prefix of which avatars load and are kept (component
   180, module `avatar_queue`).
@@ -398,6 +403,8 @@ From
   `reruns`).
 - **`OU-`** is the prefix of the settings outline (component 195, module
   `settings_outline`).
+- **`PM-`** is the prefix of what a paste puts in (component 223), and
+  **`FC-`** of the shape of a formatted copy (component 224).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -2011,6 +2018,22 @@ the ledger entry is "Quick reactions, verified".
   look at the rlimit units before and after a removal are cheap; put a
   hint back whose removal multiplies the cost.
 
+### Findings of 2027-01-01, formatted copy and paste
+
+Found by the verus-prover's run on FC-5 to FC-9, at the pinned release;
+the ledger entry is "Formatted copy and paste, verified".
+
+- **Some recursive functions over `Seq` literals do compute.** Each of
+  the seven copies of `lemma_fc_copies_in_values`, lists of up to three
+  paths of up to two numbers, is one `assert(..) by (compute)`, and the
+  lemma takes 0.4 s. Two others, above, did not end. Try it once, with a
+  limit on the time, before any fuel.
+- **Hide what an induction only carries.** `lemma_opens` adds one step
+  through a lemma for one step, and names three specification functions
+  that it need not look into. With those hidden it took 0.4 million
+  units instead of 7.2 million. The case of nothing to add then needs
+  its equality of the two lists asserted.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)
@@ -2112,26 +2135,30 @@ that every other statement named. What that means in kyubi:
   previews), 86 (copied text: a masked spoiler is never copied as text),
   111 (person panel: PV-1 to PV-4, what is asked of the homeserver about
   a person, PV-18 to PV-22, which other accounts are looked through and
-  what each asks, PV-8 to PV-12 and PV-16, which devices are said to
-  read, and PV-30 to PV-36 and PV-38, which device is blocked, by which
-  accounts, and what each asks for it), 92 (profiles: PF-1, what launch
-  connects, and PF-15, capture during a switch), 106 (identity reset),
-  98 (adding an account: AA-1 to AA-3, what an add undoes and leaves on
-  the server, AA-7 to AA-9, the login page and a proxy's address, and
-  AA-11, when OAuth may be used), 95 (joining and leaving a room), 115
-  (moderation) and 96 (what a re-encoded picture is written with) and
-  102 (wrong-account guards) and 114 (the command language: CL-8, what
-  is refused before a command acts, CL-18, whom a pattern names, and
-  CL-22, whom a word names), 121 (editing an account: AE-1 to AE-3, with
-  which policy an account starts again, AE-4 to AE-6, which devices are
-  signed out, and AE-8 to AE-12, when a request that cannot be undone is
-  sent and what is said of its end), 158 (which browser a link opens in:
-  LB-4, LB-5 and LB-8, what opens outside Tor, and LB-14, what is agreed
-  to), 130 (encrypted databases: DB-1 to DB-6), 144 (asking to join:
-  KN-2 to KN-4, when a request is sent and with which reason, and KN-6,
-  who is told of one) and 136 (the lock: LK-1) and 137 (log files: LE-1
-  to LE-6). A new component that decides what leaves the machine, what
-  is shown in clear, or what is kept secret joins the list.
+  what each asks, PV-39, when those are asked at all, PV-8 to PV-12 and
+  PV-16, which devices are said to read, and PV-30 to PV-36 and PV-38,
+  which device is blocked, by which accounts, and what each asks for
+  it), 92 (profiles: PF-1, what launch connects, and PF-15, capture
+  during a switch), 106 (identity reset), 98 (adding an account: AA-1 to
+  AA-3, what an add undoes and leaves on the server, AA-7 to AA-9, the
+  login page and a proxy's address, and AA-11, when OAuth may be used),
+  95 (joining and leaving a room), 115 (moderation) and 96 (what a
+  re-encoded picture is written with) and 102 (wrong-account guards) and
+  114 (the command language: CL-8, what is refused before a command
+  acts, CL-18, whom a pattern names, and CL-22, whom a word names), 121
+  (editing an account: AE-1 to AE-3, with which policy an account starts
+  again, AE-4 to AE-6, which devices are signed out, and AE-8 to AE-12,
+  when a request that cannot be undone is sent and what is said of its
+  end), 158 (which browser a link opens in: LB-4, LB-5 and LB-8, what
+  opens outside Tor, and LB-14, what is agreed to), 130 (encrypted
+  databases: DB-1 to DB-6), 144 (asking to join: KN-2 to KN-4, when a
+  request is sent and with which reason, and KN-6, who is told of one)
+  and 136 (the lock: LK-1) and 137 (log files: LE-1 to LE-6). A new
+  component that decides what leaves the machine, what is shown in
+  clear, or what is kept secret joins the list.
+
+Component 224 (the shape of a formatted copy) is there with FC-11, when
+a link is copied with its address.
 
 Component 92 (profiles) is there with three more statements: PF-18 and
 PF-23, a rename's steps and end, and PF-19 to PF-21, when a profile may
@@ -2192,11 +2219,13 @@ Component 153 (the decoding process) is on it too: DC-1, which process
 may be given a file, DC-3 and DC-11, what may be asked of it, and DC-4,
 DC-5, DC-12 and DC-13, which of its answers are believed.
 
-Component 221 (which servers a link names) is on it too: VS-3 and VS-5,
-when one of the user's own is named, and VS-6, when the user is asked.
-
-Component 173 (fonts a theme brings) is on it too: FT-2, that no such
-file is cleaned, drawn in or handed to the system without a yes.
+Component 197 (the limits of received media) is on it too: BL-1, BL-3
+and BL-4, how much may be downloaded that nobody asked for, whatever a
+file of settings says. Component 221 (which servers a link names) is on
+it too: VS-3 and VS-5, when one of the user's own is named, and VS-6,
+when the user is asked. Component 173 (fonts a theme brings) is on it
+too: FT-2, that no such file is cleaned, drawn in or handed to the
+system without a yes.
 
 Component 225 (the wish to choose a profile) is on it too: CP-3, that a
 start with the wish connects nothing.
@@ -2209,15 +2238,18 @@ room visible to two or more active accounts under `All accounts` asks
 instead of picking one silently. Component 155 (changed identities) is
 on it too: CK-4 and CK-5, when nothing encrypted goes out into a room,
 CK-6, what takes a verification back, and CK-10, until when one that is
-owed keeps the room held. Component 175 (several rooms at once) is on it
-too: MR-4, MR-5, MR-8 to MR-11 and MR-13 to MR-15, which rooms and
-settings a request may be made for, whom a join rule lets in, and that a
-room's power levels go once and last. Component 184 (a message on one
-line) is on it too: OL-2, what is covered on the line over a reply,
-OL-3, what is left out of it, and OL-7, when the plain body may stand
-there instead. Component 209 (cleaning up after a wave of spam) is on it
-too: CU-1 to CU-3, whose messages are deleted after a removal or a ban,
-CU-4 to CU-7, CU-11 and CU-12, who is taken for a newcomer.
+owed keeps the room held. Component 218 (the block of a person) is on it
+too: PB-1 to PB-3, who can be blocked and unblocked, and PB-4 and PB-5,
+what a block settles and when nobody is blocked. Component 175 (several
+rooms at once) is on it too: MR-4, MR-5, MR-8 to MR-11 and MR-13 to
+MR-15, which rooms and settings a request may be made for, whom a join
+rule lets in, and that a room's power levels go once and last. Component
+184 (a message on one line) is on it too: OL-2, what is covered on the
+line over a reply, OL-3, what is left out of it, and OL-7, when the
+plain body may stand there instead. Component 209 (cleaning up after a
+wave of spam) is on it too: CU-1 to CU-3, whose messages are deleted
+after a removal or a ban, CU-4 to CU-7, CU-11 and CU-12, who is taken
+for a newcomer.
 
 ### Checking a spec by mutating it
 
