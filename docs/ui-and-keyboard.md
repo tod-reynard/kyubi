@@ -2859,6 +2859,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space q w` / `q r` | `notifications::Why`: say why the selected message did or did not notify, or whether the room notifies now | yes |
 | `space o t` | open the [tasks](#tasks) in the bottom dock, or focus them where they are (`tasks::Open`, built 2026-12-23, D680) | yes |
 | `space o shift-t` / `o l` | open Tor status (not built) / log viewer | yes |
+| `space o shift-l` | `log::OpenReports`: show the [reports of freezes and crashes](#reports-of-freezes-and-crashes), or put them away (built 2027-01-01, D1160); the other presets reach it through the log viewer, its menu and the palette | yes |
 | `space o m` / `o i` / `o h` / `o b` | open members / room info / thread list / space browser for the focused room | yes |
 | `space o /` | search every room of the focused account (`search::InAccount`); `/` in a timeline searches that room ([Search](#search)) | yes |
 | `space o v` | `verification::Open`: the verification panel of the focused panel's account, of the one selected in the account manager, or of the only account (built 2026-12-07; [Verification](#verification-panel)) | yes |
@@ -3798,12 +3799,35 @@ on, they go on from the first selected one left.
 | `1` … `5` | keep `error` … `trace` and above | yes |
 | `a` | keep the account of the panel focused before | yes |
 | `shift-l`, `shift-x` | set / reset the session's `advanced.logs.filter` | yes |
+| `r` | show the reports of freezes and crashes (`log::OpenReports`, D1160) | yes |
 
 With Vim keys `f` and `shift-f` stay hint mode's. The rows are a
 `uniform_list` (`kyubi.panel.log.<p>.list`) whose items are labelled
 with the record's names and types alone; a value and an account's user
 ID, in a tooltip too, are drawn as text with no role, so neither the
 accessibility tree nor the snapshot's `log` model holds one.
+
+##### Reports of freezes and crashes
+
+*Built (2027-01-01, [D1160](architecture.md#decision-records)).* After
+the window did not respond for five seconds and then went on, the status
+bar says that there is a report of it; after a freeze that did not end,
+or a panic, it says so at the next start. The log viewer's "Reports"
+button, "Freezes and crashes" in its menu, `r` and the palette open the
+list, a dialog over the window: each report with what it is about and
+its time, newest first, and under them the text of the selected one.
+What is in a report is in
+[privacy-and-security.md](privacy-and-security.md#reports-of-freezes-and-crashes).
+
+Context `FreezeReports`. Every key has its button or row for the mouse.
+
+| Keys | Action |
+|---|---|
+| `j` / `k`, `down` / `up` | select the next or previous report (`freeze_reports::SelectNext`, `SelectPrev`) |
+| `pagedown` / `pageup`; with Vim keys also `ctrl-d` / `ctrl-u` | scroll its text (`freeze_reports::PageDown`, `PageUp`) |
+| `y`, `secondary-c` | copy its text (`freeze_reports::Copy`) |
+| `d`, `delete` | delete it, after a question that `enter` answers with yes and `escape` with no (`freeze_reports::Delete`, `Confirm`) |
+| `escape` | close the dialog (`freeze_reports::Close`) |
 
 #### Notifications
 
@@ -4358,6 +4382,8 @@ and runs the step again (`ToggleOriginalQuality`), `alt-c` confirms
 every kind of thing found (`ConfirmFindings`), once it is shown, and
 `alt-i` turns the bell of the reply the file goes as (`ToggleReplyBell`,
 `.bell`), where it has one ([D695](architecture.md#decision-records)).
+`alt-m` makes a new copy of a file that is
+[forwarded as it is](#forwarding-a-message) (`MakeCopy`, `.copy`).
 `secondary-shift-enter` (`SendToRooms`), or the button
 *Send to several rooms…* (`.several`), sends the item and its caption to
 [several rooms](#sending-to-several-rooms), where the broadcast module
@@ -7201,6 +7227,16 @@ say.
   the review opens in the first of them, names all, and sends to all. A
   room that cannot receive the message says why. Where the broadcast
   module is off there are no tick boxes.
+- **An encrypted file as it is**
+  ([D1372](architecture.md#decision-records), built 2027-01-02). With
+  `privacy.attachments.forward_without_copying` on for both rooms, a
+  file the same account forwards into an encrypted room isn't fetched:
+  the review opens at once, without a picture, and says "Ready to send:
+  not downloaded, and not checked for metadata". *Make a new copy*
+  (`alt-m`, `attachment_review::MakeCopy`, `.copy`) fetches it, keeps
+  the caption and the rooms, and goes on as for any other file. For
+  several rooms this takes the setting, the encryption and the account
+  to be right for all of them; otherwise each gets a new copy.
 - **For a room that was not open yet** a text first waits for the room's
   settings, since they say whether its composer reads Markdown. The
   status line says so. A second text takes the place of one that waits,

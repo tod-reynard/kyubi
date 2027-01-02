@@ -6403,15 +6403,16 @@ document in brackets at the end of an entry is the one that raised it.
   [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md#4-notifications-for-invitations-and-requests)
 
 - **Q1390. Should decoding videos on the graphics card become an
-  option?** Off by default, and saying that a hostile video then reaches
-  the graphics driver, part of which runs in the system's kernel. It
-  would save battery with large videos: 4K at 60 pictures a second takes
-  about two processor cores ([D1206](architecture.md#decision-records)).
-  The confined process would need a second, weaker kind of confinement
-  on each system, and FFmpeg its hardware decoding (D851).
-  *Recommendation:* not before somebody finds 4K too slow or too hungry,
-  and then measured first on a laptop with a graphics card, which
-  neither CI nor a cloud machine has. [architecture.md,
+  option?** *Answered by the owner, 2027-01-02:* not now. It waits until
+  4K proves too slow. The question was: off by default, and saying that
+  a hostile video then reaches the graphics driver, part of which runs
+  in the system's kernel. It would save battery with large videos: 4K at
+  60 pictures a second takes about two processor cores
+  ([D1206](architecture.md#decision-records)). The confined process
+  would need a second, weaker kind of confinement on each system, and
+  FFmpeg its hardware decoding (D851). When somebody finds 4K too slow
+  or too hungry, it is measured first on a laptop with a graphics card,
+  which neither CI nor a cloud machine has. [architecture.md,
   plans/compromises.md]
 
 - **Q1434. What reading a message in one account does in the profile's
@@ -6436,12 +6437,34 @@ document in brackets at the end of an entry is the one that raised it.
   button of its own for it. Recommended: (a). Raised 2027-01-01 by the
   audit of component 217. [accounts-and-crypto.md, verification.md]
 
+- **Q1604. Whether the second check on encryption trust is built, and
+  how far.** Recommended: steps 1 to 3 of
+  [the plan](plans/trust-check.md#the-order), the first of which only
+  reports. Raised 2027-01-02 with D1414. *Answered 2027-01-02:* steps 1
+  to 3 are built, in that order. Q1605 is settled before step 2 enforces
+  anything.
+
+- **Q1605. What an account does that is marked as verified while Kyubi
+  has no evidence for it**, once the check is enforced. (a) Ask the user
+  to verify this device or enter the recovery key; under the default
+  `send_to` nothing encrypted is sent until then. (b) Take the mark over
+  once and say so in the account's settings; then a wrong mark from
+  before stays. Recommended: (a), after step 1 has shown how many
+  accounts it meets. Raised 2027-01-02. [plans/trust-check.md]
+
+- **Q1606. Whether the patched copy gets the second hook**, which shows
+  that a finished comparison covered the very keys that are then trusted
+  and signed. For it: two of the four flaws were in verification.
+  Against it: the file it changes moves with nearly every release.
+  Recommended: not at first, and before Kyubi has QR codes. Raised
+  2027-01-02. [plans/trust-check.md]
+
 - **Q1610. Whether Kyubi builds post-quantum sessions of its own before
   Matrix has PQXDH.** (a) In steps: a formal model and the key backup
   first, then the account's own devices, and a look at upstream before
-  anybody else is involved. (b) The model and the backup alone, and
-  PQXDH when it is out. (c) Nothing until then. Recommended: (a), since
-  its first two steps are (b). Nothing is built until this is answered.
+  anybody else is involved. (b) The key backup alone, and PQXDH when it
+  is out. (c) Nothing until then. Recommended: (a), which can stop after
+  the backup and then is (b). Nothing is built until this is answered.
   Raised 2027-01-02.
   [plans/post-quantum-sessions.md](plans/post-quantum-sessions.md#steps-each-with-a-place-to-stop)
 
@@ -7944,6 +7967,17 @@ document in brackets at the end of an entry is the one that raised it.
   event of `/messages` and in `/versions`. If a common homeserver says
   neither, `--joined` is of little use there, and the question should
   say why. [verification.md §209]
+
+- **Q1350. A report of an end without a panic.** (Raised 2027-01-01 with
+  [D1160](architecture.md#decision-records).) An access violation, a
+  full stack and an abort end the process without the panic hook, and
+  leave no report. Can a handler (`SetUnhandledExceptionFilter` and a
+  stack of its own on Windows, a signal handler on Unix) write the
+  addresses of the calls into a file that was opened and encrypted
+  beforehand, without allocating and without weakening D632? Or is it
+  enough that the next start sees that the last run did not end in
+  order, and says so? Recommended: the second first, since it also finds
+  an end that no handler sees.
 
 - **Q1370. Pings when the computer wakes.** An HTTP/2 ping whose time
   passed during sleep goes out at once on waking

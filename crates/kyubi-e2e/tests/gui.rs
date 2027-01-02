@@ -2923,6 +2923,69 @@ fn with_a_reset_instance_a_recorded_session_replays() {
     let _removed = std::fs::remove_file(&recording);
 }
 
+/// A window that hangs leaves a report that names the function it was in
+/// (D1160): `stall` blocks the app's main thread for longer than a freeze
+/// takes to count as one, and `kyubi reports` prints what was written. A
+/// session started without `--reports` writes none.
+#[test]
+#[ignore = "needs the automation build and a desktop; run it through `just e2e`"]
+fn a_frozen_window_leaves_a_report_that_says_where_it_was() {
+    let fixture = fixture();
+    let mut ctl = Ctl::new(&fixture);
+    ctl.instance = format!("gui-freeze-{}", fixture.run_id);
+    ctl.fixture = "empty";
+    let window = window_mode();
+    for reports in [false, true] {
+        let mut launch = vec!["launch", "--window", &window, "--timeout", "120"];
+        if reports {
+            launch.push("--reports");
+        }
+        let launched = ctl.run(&launch);
+        let root = launched["data_root"].as_str().map(PathBuf::from);
+        let root = root.expect("the session's root");
+        ctl.root = Some(root.clone());
+        ctl.run(&["wait", "idle"]);
+        ctl.run(&["stall", "8s"]);
+        if !reports {
+            let printed = report_of(&ctl, &root);
+            assert_eq!(printed, None, "nothing is written unless it is wanted");
+            continue;
+        }
+        // The file is there before the functions have their names, and is
+        // renamed once the user was told of it, so a look may come too early
+        // or find nothing under the name it saw.
+        let started = Instant::now();
+        let mut printed = None;
+        while started.elapsed() < Duration::from_secs(20) {
+            printed = report_of(&ctl, &root);
+            if printed.iter().any(|p| p.contains("stall_on_purpose")) {
+                break;
+            }
+            pause(Duration::from_millis(200));
+        }
+        let printed = printed.expect("a report");
+        assert!(printed.contains("stall_on_purpose"), "{printed}");
+    }
+}
+
+/// The newest report in `root`, as `kyubi reports` prints it just now.
+fn report_of(ctl: &Ctl, root: &Path) -> Option<String> {
+    let folder = std::fs::read_dir(root.join("cache").join("reports")).ok()?;
+    let names = folder
+        .flatten()
+        .map(|f| f.file_name().to_string_lossy().into_owned());
+    let name = names.max()?;
+    // kyubi-ctl is in <target>/debug, and what it starts in
+    // <target>/kyubi-ctl/bin/dev.
+    let built = ctl.exe.with_file_name("../kyubi-ctl/bin/dev");
+    let out = Command::new(built.join(format!("kyubi{}", std::env::consts::EXE_SUFFIX)))
+        .args(["reports", &name, "--data-root"])
+        .arg(root)
+        .output()
+        .expect("kyubi prints the report");
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
 /// A seeded user's devices as `GET /devices` lists them, read by a session
 /// of the user's own that sends no device name and never syncs.
 struct DeviceReader {

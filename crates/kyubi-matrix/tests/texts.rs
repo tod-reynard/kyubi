@@ -235,6 +235,7 @@ fn sent(source: MediaSource, bytes: Option<u64>) -> SentFile {
         pending: false,
         own: false,
         picture: false,
+        said: None,
     }
 }
 

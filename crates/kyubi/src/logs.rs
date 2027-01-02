@@ -324,13 +324,19 @@ impl RingLayer {
 
     /// The level a record is kept with, or none where the filter leaves it
     /// out: its own, or `debug` for a harmless warning of a library (D772).
-    fn level(&self, given: Level, target: &str, fields: &[(String, FieldValue)]) -> Option<Level> {
+    fn level(
+        &self,
+        given: Level,
+        target: &str,
+        fields: &[(String, FieldValue)],
+        spans: &[(String, FieldValue)],
+    ) -> Option<Level> {
         // `Level` orders the most urgent as the least.
         if given > Level::WARN {
             return Some(given);
         }
         let module = harmless::module(target, fields);
-        if !harmless::is_harmless(module, fields, &self.own) {
+        if !harmless::is_harmless(module, fields, spans, &self.own, jiff::Timestamp::now()) {
             return Some(given);
         }
         // Without a filter to ask, the record stays.
@@ -388,9 +394,6 @@ where
         let metadata = event.metadata();
         let mut collect = Collect::of(&self.redactor, metadata.target());
         event.record(&mut collect);
-        let Some(level) = self.level(*metadata.level(), metadata.target(), &collect.fields) else {
-            return;
-        };
         let mut spans = Vec::new();
         if let Some(scope) = ctx.event_scope(event) {
             for span in scope.from_root() {
@@ -399,6 +402,14 @@ where
                 }
             }
         }
+        let Some(level) = self.level(
+            *metadata.level(),
+            metadata.target(),
+            &collect.fields,
+            &spans,
+        ) else {
+            return;
+        };
         // The SDK starts tasks without the span they belong to (D775).
         if !spans.iter().any(|(name, _)| name == ACCOUNT_FIELD)
             && let Some(acct) = kyubi_matrix::account::of_this_thread()
@@ -738,7 +749,14 @@ mod tests {
             target: "matrix_sdk::http_client::native",
             "Error Reqwest(reqwest::Error {{ kind: Request }}) received, will retry in 1s"
         );
-        for path in ["sync?timeout=0", "keys/upload"] {
+        for (status, wait) in [(502, "500ms"), (502, "16.5s"), (429, "7200s")] {
+            tracing::warn!(
+                target: "matrix_sdk::http_client::native",
+                "Error Api(Server(MatrixError(Error {{ status_code: {status} }}))) received, \
+                 will retry in {wait}"
+            );
+        }
+        for path in ["sync?timeout=0", "rooms/!qz/messages?dir=b", "keys/upload"] {
             tracing::error!(
                 target: "matrix_sdk::http_client",
                 "Error while sending request: Reqwest(reqwest::Error {{ kind: Request, url: \
@@ -756,6 +774,16 @@ mod tests {
                 target: "matrix_sdk_ui::sync_service",
                 "unable to stop encryption sync: {why}"
             );
+        }
+        tracing::warn!(
+            target: "matrix_sdk_crypto::machine",
+            "Received an unexpected encrypted to-device event"
+        );
+        for text in [
+            "Timeline item not found, can't update send state",
+            "We looked for a local item, but it transitioned to remote.",
+        ] {
+            tracing::warn!(target: "matrix_sdk_ui::timeline::controller", "{text}");
         }
     }
 
@@ -779,8 +807,10 @@ mod tests {
             ("error", "kind: Unrecognized", ""),
             ("error", "status_code: 500", ""),
             ("warn", "redecrypt Http(NotFound)", ""),
+            ("warn", "will retry in 7200s", ""),
             ("error", "/keys/upload", ""),
             ("warn", "unable to stop encryption sync: timed out", ""),
+            ("warn", "We looked for a local item", ""),
         ];
         assert_eq!(records.len(), real.len(), "{records:?}");
         for (record, (level, one, other)) in records.iter().zip(real) {
@@ -806,17 +836,92 @@ mod tests {
             .collect();
         assert_eq!(debug, ["log"], "the font alone, of the four");
         let all = capture(harmless_and_real);
-        assert_eq!(all.len(), 20, "none is lost");
-        assert_eq!(all.iter().filter(|r| r.level == "debug").count(), 10);
+        assert_eq!(all.len(), 27, "none is lost");
+        assert_eq!(all.iter().filter(|r| r.level == "debug").count(), 15);
     }
 
-    /// The devices whose one-time keys ran out, as matrix-sdk-crypto 0.20.1
+    /// D1433: a message without a key is a warning for a week after it was
+    /// sent, and so is one whose time nobody knows. Another failure to decrypt
+    /// an old message stays a warning.
+    #[test]
+    fn an_old_message_without_a_key_is_left_out() {
+        let default = kyubi_settings::groups::Log::default().filter;
+        let now = jiff::Timestamp::now();
+        let hours_ago = |hours| {
+            // As the SDK writes it.
+            let sent = now - jiff::SignedDuration::from_hours(hours);
+            sent.strftime("%Y-%m-%dT%H:%M:%S.%3fZ").to_string()
+        };
+        let no_key = "Can't find the room key to decrypt the event, withheld code: None";
+        let too_early = "The message was encrypted using an unknown message index, first known \
+                         index 2, index of the message 0";
+        let broken = "The room key used to decrypt the message is broken";
+        let records = capture_under(&default, || {
+            for (at, (sent, error)) in [
+                (hours_ago(7 * 24 - 1), no_key),
+                (hours_ago(7 * 24 + 1), no_key),
+                (hours_ago(9_000), too_early),
+                (hours_ago(1), too_early),
+                (hours_ago(9_000), broken),
+                ("no time".to_owned(), no_key),
+                (hours_ago(-48), no_key),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let span = tracing::info_span!(
+                    target: "matrix_sdk_crypto::machine",
+                    "decrypt_room_event",
+                    room_id = %format!("!qz{at}:hs.example.org"),
+                    origin_server_ts = tracing::field::Empty,
+                );
+                span.record("origin_server_ts", sent);
+                let _entered = span.enter();
+                tracing::warn!(
+                    target: "matrix_sdk_crypto::machine",
+                    "Failed to decrypt a room event: {error}"
+                );
+            }
+        });
+        let kept: Vec<&str> = records
+            .iter()
+            .filter_map(|r| harmless::text(&r.spans, "room_id"))
+            .filter_map(|room| room.strip_prefix("!qz")?.split(':').next())
+            .collect();
+        assert_eq!(kept, ["0", "3", "4", "5", "6"], "{records:?}");
+    }
+
+    /// D1433: devices without one-time keys are other people's business, and
+    /// a warning where one of them is the user's own.
+    #[test]
+    fn a_device_of_ones_own_without_keys_is_a_warning() {
+        let default = kyubi_settings::groups::Log::default().filter;
+        for (people, warns) in [
+            (vec!["@alice:hs.example.org"], false),
+            (vec!["@alice:hs.example.org", "@me:hs.example.org"], true),
+            (vec![], true),
+        ] {
+            let records = capture_under(&default, || missing_one_time_keys(&people));
+            assert_eq!(!records.is_empty(), warns, "{people:?}");
+        }
+        let many: Vec<String> = (0..2_000)
+            .map(|n| format!("@a{n}:hs.example.org"))
+            .collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        let records = capture_under(&default, || missing_one_time_keys(&many));
+        assert_eq!(records.len(), 1, "a list that was cut says not whose");
+    }
+
+    /// The devices whose one-time keys ran out, as matrix-sdk-crypto 0.21.0
     /// logs them (`session_manager/sessions.rs`).
-    fn missing_one_time_keys() {
-        let missing_devices_by_user = std::collections::BTreeMap::from([(
-            "@alice:hs.example.org",
-            std::collections::BTreeSet::from(["QZPHONE", "QZLAPTOP"]),
-        )]);
+    fn missing_one_time_keys(people: &[&str]) {
+        let missing_devices_by_user: std::collections::BTreeMap<_, _> = people
+            .iter()
+            .map(|user| {
+                let devices = std::collections::BTreeSet::from(["QZPHONE", "QZLAPTOP"]);
+                (*user, devices)
+            })
+            .collect();
         tracing::warn!(
             target: "matrix_sdk_crypto::session_manager::sessions",
             ?missing_devices_by_user,
@@ -841,7 +946,7 @@ mod tests {
             span.record("session_id", "QZSESSION");
             span.record("sender_key", "QZKEY");
             let _entered = span.enter();
-            missing_one_time_keys();
+            missing_one_time_keys(&["@alice:hs.example.org"]);
             tracing::warn!(target: "matrix_sdk_crypto::gossiping::machine", device = "QZPHONE");
             tracing::warn!(target: "kyubi_matrix::account", device = "unverified");
         });
@@ -887,8 +992,9 @@ mod tests {
                      event, withheld code: None"
                 );
             }
-            missing_one_time_keys();
-            missing_one_time_keys();
+            for _ in 0..2 {
+                missing_one_time_keys(&["@me:hs.example.org"]);
+            }
             for _ in 0..2 {
                 tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, reason = "timeout");
             }
