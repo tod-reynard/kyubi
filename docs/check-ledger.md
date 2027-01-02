@@ -12066,8 +12066,9 @@ Backfilled on 2026-12-19 (issue 2).
 
 ### 2027-01-02, packages tried with a newer commit's trials, wrong check
 
-- **Check**: `try-linux` and `try-windows` of `packages.yml`, end-to-end,
-  run 53227970913, jobs 164837521541 and 164837521528, on master.
+- **Check**: `try-linux` and `try-windows` of `packages.yml`,
+  end-to-end, run 53227970913, jobs 164837521541 and 164837521528, on
+  master.
 - **Change under test**: the packages of 699e62d4e, the landing before
   the entry in the icon's menu (D1341).
 - **What failed**: "the icon's menu cannot choose a profile" on all
