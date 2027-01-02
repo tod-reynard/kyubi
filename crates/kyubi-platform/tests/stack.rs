@@ -114,9 +114,6 @@ fn a_waiting_thread_says_what_it_waits_in() {
         "{places:#?}"
     );
     assert_ne!(calls.first(), calls.get(1), "{places:#?}");
-    for (call, place) in calls.iter().zip(&places).take(6) {
-        eprintln!("LOOK {call:#x} {place:?} {:?}", functions(&[*call]));
-    } // TEMPORARY
     stuck.free.send(()).expect("the thread waits");
     assert_eq!(stuck.thread.join().expect("the thread ends well"), 2);
 }

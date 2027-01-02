@@ -13439,6 +13439,21 @@ Backfilled on 2026-12-19 (issue 2).
   reader, which that run did not reach, and D1160 says it.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, the calls of a waiting thread on macOS, bug
+
+- **Check**: `a_waiting_thread_says_what_it_waits_in` of
+  `kyubi-platform`, on macOS, run 53277474083 of `ci-macos.yml`, which
+  ran that crate alone for it. A run before had passed without these
+  tests: they need the crate's feature `stack`, which only the workspace
+  turns on.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: the calls began with the signal's handler.
+- **Cause**: the unwinder there does not name the place that the signal
+  interrupted, by which the handler was told from the thread.
+- **Bug**: B1475.
+- **Follow-up**: this entry's commit; its run 53278421263 passed.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, a view test on the buttons of an address, found a bug
 
 - **Check**: `addresses_work_by_mouse`, new with D1265, on a cloud
