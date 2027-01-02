@@ -15445,10 +15445,35 @@ with how much of it is sent, and lets the user cancel it.
 - **A file to several rooms stays one task**, that of the message, whose
   rooms are its steps.
 - **A cancel takes the whole message back**, as deleting it in its room
-  does.
+  does. One that comes as the upload ends removes the message that
+  follows, or deletes it where it is on its way already. A stop waits a
+  quarter of a second for it, since a file whose cancel is lost goes out
+  at the next start.
 
 Reason: an upload is the slow work a user meets most, and the room that
 shows it may be closed.
+
+### D1366. What nobody can stop is listed too, and only watched (accepted)
+
+2027-01-02. The removal of an account, the start of Kyubi's own Tor and
+the setting up of recovery, which saves every room key of the account,
+may take a minute or more. Each has its own steps and its own owner, and
+none can be stopped half way: an account whose keys are deleted is no
+account. Tasks lists them by what their owners say.
+
+- **They take no turn in an account's line** (D1360) and have no
+  buttons. For the core each is like a room's images (BT-16): listed
+  once it is slow, and its end is said where it was not done.
+- **A failure is dealt with where the work was asked for**: in the
+  removal's dialog, on the account's page, in the verification panel.
+  Tasks says why, and offers no second way.
+- **Tor is listed in a window one of whose accounts uses it.** Another
+  profile's use of it is not shown (D134).
+- **A removal belongs to no account in the list**, since it outlives its
+  own.
+
+Reason: an account's removal and the saving of its keys are what a user
+must not cut off by quitting, so they have to be able to see it.
 
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 

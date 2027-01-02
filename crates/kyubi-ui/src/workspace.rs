@@ -7445,6 +7445,10 @@ impl Workspace {
                 this.older_photos_counted(index, older, cx);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::KeysSaved { saved, all } => {
+                this.keys_saved(index, (saved, all), cx);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::Upload(now) => {
                 this.upload_heard(index, now, cx);
                 None

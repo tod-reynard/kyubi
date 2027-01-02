@@ -23,7 +23,7 @@ use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::{Face, Profile};
 use kyubi_matrix::account::knocking::KnockCommand;
-use kyubi_matrix::account::membership::MembershipChange;
+use kyubi_matrix::account::membership::{MembershipChange, MembershipError};
 use kyubi_matrix::account::rows::{Keys, RoomKey};
 use kyubi_matrix::account::space_edits::{EditorLocal, SpaceEdit, SpaceEditError};
 use kyubi_matrix::account::spaces::{
@@ -56,6 +56,8 @@ struct Heard {
     leaves: Vec<LeaveRoom>,
     /// The rooms that were left, in order, each with why.
     left: Vec<(RoomKey, String)>,
+    /// The room that can't be left.
+    stays: Option<RoomKey>,
     /// Joins the homeserver has not answered: each is to be refused.
     joins: Vec<Box<dyn FnOnce() + Send>>,
 }
@@ -126,7 +128,12 @@ impl AccountHandle for Editing {
             Command::ChangeMembership(change) => {
                 let why = change.reason.map_or_default(|why| why.text().to_owned());
                 heard.left.push((change.room, why));
-                let _answered = change.done.send(Ok(MembershipChange::Left));
+                let answer = if heard.stays == Some(change.room) {
+                    Err(MembershipError::Refused)
+                } else {
+                    Ok(MembershipChange::Left)
+                };
+                let _answered = change.done.send(answer);
             }
             Command::JoinChild { done, .. } => heard.joins.push(Box::new(move || {
                 let _answered = done.send(Err(HierarchyError::Forbidden));
@@ -601,6 +608,24 @@ fn a_space_is_left_with_a_reason(cx: &mut TestAppContext) {
     request(cx, HostRequest::ConfirmLeaveSpace);
     let said = Some("Left the space".to_owned());
     assert_eq!(left(cx), (vec![(team, String::new())], said));
+
+    // A room that can't be left does not keep the user in the space.
+    {
+        let mut heard = heard.lock().expect("one test");
+        heard.leaves = listed();
+        heard.stays = Some(lobby);
+    }
+    request(cx, HostRequest::LeaveSpace);
+    request(cx, HostRequest::ToggleLeaveRoom);
+    request(cx, HostRequest::ConfirmLeaveSpace);
+    let (asked, _) = left(cx);
+    assert_eq!(asked, [(lobby, String::new()), (team, String::new())]);
+    let task = workspace.read_with(cx, |ws, _| {
+        let tasks = ws.tasks_snap().tasks.into_iter();
+        tasks.max_by_key(|task| task.id).expect("it is listed")
+    });
+    assert_eq!((task.kind, task.state), ("rooms", "missed"));
+    assert!(task.offers.contains(&"try_again"), "{:?}", task.offers);
 }
 
 /// Each question of the browser stands beside the header's buttons, which

@@ -2032,6 +2032,7 @@ mod fetching;
 mod inbox;
 mod tasks;
 mod uploads;
+mod watched;
 
 /// The 2D profile network map (`view_tests/network_map.rs`, D1070).
 mod network_map;

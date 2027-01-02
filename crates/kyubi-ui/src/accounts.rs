@@ -1206,6 +1206,8 @@ impl AccountModel {
             | AccountEvent::OlderPhotos(_)
             // How far an upload is, to the tasks (`workspace/tasks/uploads.rs`).
             | AccountEvent::Upload(_)
+            // And how many keys the setting up of recovery saved.
+            | AccountEvent::KeysSaved { .. }
             // And a room's image packs too (`workspace/custom_emoji.rs`).
             | AccountEvent::ImagePacks { .. }
             // And the commands of a room's bots (`workspace/bot_commands.rs`).

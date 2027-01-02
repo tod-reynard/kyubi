@@ -55,8 +55,9 @@ use tokio::sync::oneshot;
 
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::tasks::watched::Own;
 use super::{PanelKind, Workspace};
-use crate::accounts::{AccountsGlobal, Text};
+use crate::accounts::{AccountsGlobal, Reader, Text};
 use crate::settings::SettingsGlobal;
 
 /// The dialog's actions.
@@ -169,6 +170,20 @@ fn kind_name(kind: RemovalKind) -> &'static str {
     match kind {
         RemovalKind::Remove => "remove",
         RemovalKind::ForgetLocally => "forget_locally",
+    }
+}
+
+/// What step `step` of a removal does, for its line in Tasks.
+const fn step_words(step: RemovalStep) -> &'static str {
+    match step {
+        RemovalStep::SignOut => "Signing out",
+        RemovalStep::ClosePanels => "Closing its panels",
+        RemovalStep::StopActor => "Disconnecting",
+        RemovalStep::DeleteSecrets => "Deleting its keys",
+        RemovalStep::DeleteData => "Deleting its messages",
+        RemovalStep::DeleteCache => "Deleting its cached files",
+        RemovalStep::DeleteSettings => "Deleting its settings",
+        RemovalStep::DeleteEntry => "Taking it off the list",
     }
 }
 
@@ -875,6 +890,19 @@ async fn run(
     mut ticket: RemovalTicket,
 ) -> bool {
     let acct = ticket_acct(&ticket);
+    let task = this.update(cx, |this, cx| {
+        // By its label: a task's line is in the accessibility tree too.
+        let index = this.accounts.iter().position(|a| a.acct == acct);
+        let name = index.map(|index| this.account_name(index, Reader::Tree));
+        let what = Own::Removal(name.unwrap_or_default());
+        this.watch_work(None, what, step_words(ticket.step()), cx)
+    });
+    let task = task.ok();
+    let ended = |this: &mut Workspace, ended, cx: &mut Context<'_, Workspace>| {
+        if let Some(task) = task {
+            this.watched_ended(task, ended, cx);
+        }
+    };
     loop {
         let (back, ok) = match ticket.step() {
             RemovalStep::SignOut => {
@@ -912,7 +940,10 @@ async fn run(
                 if let Ok(answer) = manager.delete(ticket).await {
                     answer
                 } else {
-                    let _updated = this.update(cx, |this, cx| this.removal_lost(panel, acct, cx));
+                    let _updated = this.update(cx, |this, cx| {
+                        ended(this, Err("A step did not answer".to_owned()), cx);
+                        this.removal_lost(panel, acct, cx);
+                    });
                     return false;
                 }
             }
@@ -922,11 +953,20 @@ async fn run(
                 let step = next.step();
                 ticket = next;
                 let _updated = this.update(cx, |this, cx| {
+                    if let Some(task) = task {
+                        this.watched_stands(task, step_words(step), None, cx);
+                    }
                     this.removal_at(panel, acct, Stage::Running(step), cx);
                 });
             }
             end => {
                 let _updated = this.in_place(cx, |this, window, cx| {
+                    let gone = match &end {
+                        RemovalNext::Finished => Ok(()),
+                        RemovalNext::Failed(step) => Err(format!("{} failed", step_words(*step))),
+                        RemovalNext::NotRunning | RemovalNext::Do(_) => Err("It stopped".into()),
+                    };
+                    ended(this, gone, cx);
                     this.removal_ended(panel, acct, &end, window, cx);
                 });
                 return matches!(end, RemovalNext::Finished);

@@ -64,6 +64,7 @@ use kyubi_matrix::account::crypto::{
 use kyubi_matrix::account::rows::UserKey;
 
 use super::status::StatusLine;
+use super::tasks::watched::Own;
 use super::{PanelKind, SettingsOf, Workspace, move_in};
 use crate::accounts::Reader;
 use crate::secret_clipboard::{self, ClipboardError};
@@ -1131,12 +1132,19 @@ impl Workspace {
             return;
         }
         self.verification.sent(account).task = Some("setting_up");
+        let task = self.watch_work(Some(account), Own::Recovery, "", cx);
         self.data_revision += 1;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let outcome: Result<RecoveryOutcome, _> = answer.await;
             let _updated = this.update(cx, |this, cx| {
                 this.verification.pending = this.verification.pending.saturating_sub(1);
+                let ended = match &outcome {
+                    Ok(Ok(_key)) => Ok(()),
+                    Ok(Err(why)) => Err(why.to_string()),
+                    Err(_gone) => Err("The account is not connected".to_owned()),
+                };
+                this.watched_ended(task, ended, cx);
                 this.recovery_key_answered(account, outcome, "Recovery setup failed");
                 this.data_revision += 1;
                 cx.notify();

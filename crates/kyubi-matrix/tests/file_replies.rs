@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use kyubi_core::attachment::NameMode;
-use kyubi_matrix::account::actor::{AccountHandle as _, Command, SendError};
+use kyubi_matrix::account::actor::{AccountHandle as _, Command, Options, SendError};
 use kyubi_matrix::account::attachments::{Attachment, AttachmentSend};
 use kyubi_matrix::account::rows::RowKey;
 use kyubi_matrix::account::send_as::{SendAs, Target};
@@ -270,14 +270,7 @@ async fn a_text_is_no_upload() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_upload_is_cancelled() {
     let (mut account, _queue) = start("upload-cancelled").await;
-    let stored = json!({ "content_uri": "mxc://hs.test/slow" });
-    let slow = ResponseTemplate::new(200)
-        .set_body_json(stored)
-        .set_delay(Duration::from_secs(60));
-    Mock::given(path_regex("/media/.*/upload"))
-        .respond_with(slow)
-        .mount(account.server.server())
-        .await;
+    takes_long(&account).await;
     takes_files(&account).await;
     let me = SendAs::new(account.handle.acct());
     let file = note(&mut account, None).await;
@@ -323,4 +316,51 @@ async fn an_upload_that_fails_says_how() {
         assert!(refused || stood(&account).last() == Some(&UploadStands::Waits));
         account.stop().await;
     }
+}
+
+/// Lets the homeserver take a minute for an upload.
+async fn takes_long(account: &Account) {
+    let stored = json!({ "content_uri": "mxc://hs.test/slow" });
+    let slow = ResponseTemplate::new(200)
+        .set_body_json(stored)
+        .set_delay(Duration::from_secs(60));
+    Mock::given(path_regex("/media/.*/upload"))
+        .respond_with(slow)
+        .mount(account.server.server())
+        .await;
+}
+
+/// An upload that a stop cut off is told of again by the next start, and one
+/// that was being taken back is not there any more.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_upload_is_told_of_again_after_a_restart() {
+    let (mut account, _queue) = start("upload-again").await;
+    takes_long(&account).await;
+    takes_files(&account).await;
+    let me = SendAs::new(account.handle.acct());
+    let file = note(&mut account, None).await;
+    let queued = send(&mut account, &file, None, None, me, true).await;
+    queued.expect("it is queued");
+    let all = |account: &Account| account.uploads.iter().any(|now| now.sent == now.bytes);
+    account.until(all).await;
+    let before = account.uploads[0].id;
+
+    let mut account = account.start_again(Options::default()).await;
+    // The client is the same one here, and has nothing more to say of how
+    // much is sent.
+    account.until(|account| !account.uploads.is_empty()).await;
+    let again = account.uploads[0].clone();
+    assert!(again.id > before);
+    assert_eq!(
+        (again.room, again.name.as_str()),
+        (account.room, "file.txt")
+    );
+
+    // Stopped at once, the cancel holds all the same.
+    account.command(Command::CancelUpload { id: again.id });
+    let mut account = account.start_again(Options::default()).await;
+    account.settle().await;
+    assert_eq!(account.uploads, []);
+    assert_eq!(seen(&account, "/send/").await, []);
+    account.stop().await;
 }

@@ -155,6 +155,12 @@ fn an_upload_is_cancelled_from_its_row(cx: &mut TestAppContext) {
     w.says(7, 1, UploadStands::Cancelled);
     let listed = w.listed();
     assert!(listed[0].starts_with("upload cancelled:"), "{listed:?}");
+    // Of one whose end was missed nothing is said.
+    w.says(8, 1, UploadStands::Going);
+    w.wait(6);
+    assert!(w.listed()[0].starts_with("upload running:"));
+    w.says(8, 1, UploadStands::Gone);
+    assert!(w.listed().iter().all(|line| !line.contains("running")));
 }
 
 /// One the homeserver refuses ends as not done and says why. Sent again from

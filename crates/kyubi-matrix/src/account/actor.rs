@@ -40,6 +40,7 @@ use kyubi_core::timeline::{DiffKind, refills_first_screen};
 use kyubi_decoder::{Decoder, Palette};
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::encryption::identities::RequestVerificationError;
+use matrix_sdk::encryption::recovery::EnableProgress;
 use matrix_sdk::encryption::verification::{SasVerification, VerificationRequest};
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::room::reply::{Reply, ReplyError};
@@ -1516,6 +1517,14 @@ pub enum AccountEvent {
     /// How an upload stands: as it is queued, now and then while it is sent,
     /// and as it ends (D1365).
     Upload(UploadNow),
+    /// The setting up of recovery saves the account's room keys
+    /// ([`Command::EnableRecovery`]), and is so far (D1366).
+    KeysSaved {
+        /// How many are saved.
+        saved: usize,
+        /// Of how many.
+        all: usize,
+    },
     /// A verification flow moved on.
     Verification {
         /// The flow.
@@ -4745,8 +4754,8 @@ const STOP_STORES: Duration = Duration::from_secs(5);
 
 /// Runs the command loop until it ends or the actor is told to end at once
 /// ([`Halts`]), which drops the command being carried out and those that
-/// wait, but for the drafts given before the stop and what was asked of the
-/// fetching of old messages; then ends everything the
+/// wait, but for the drafts given before the stop, the uploads taken back and what
+/// was asked of the fetching of old messages; then ends everything the
 /// actor started, and answers each [`Command::Stop`] last.
 async fn serve(mut actor: Actor) {
     let halts = actor.halts.clone();
@@ -4770,6 +4779,7 @@ async fn serve(mut actor: Actor) {
                 command @ (DraftCommand::Store { .. } | DraftCommand::Settle { .. }),
             )) => actor.draft_command(command).await,
             Some(Command::History(command)) => actor.history.command(command),
+            Some(Command::CancelUpload { id }) => actor.uploads.cancel(id),
             Some(_dropped) => {}
             None => break,
         }
@@ -4780,6 +4790,7 @@ async fn serve(mut actor: Actor) {
         match command {
             Command::Stop { done } => actor.commands.owed.push(done),
             Command::History(command) => actor.history.command(command),
+            Command::CancelUpload { id } => actor.uploads.cancel(id),
             _dropped => {}
         }
     }
@@ -5900,12 +5911,23 @@ impl Actor {
 
     async fn enable_recovery(&mut self) -> RecoveryOutcome {
         self.may_begin(RecoveryAct::SetUp).await?;
-        self.client
-            .encryption()
-            .recovery()
-            .enable()
-            .wait_for_backups_to_upload()
-            .await
+        let recovery = self.client.encryption().recovery();
+        let enable = recovery.enable().wait_for_backups_to_upload();
+        let mut progress = std::pin::pin!(enable.subscribe_to_progress());
+        let mut enable = std::pin::pin!(enable.into_future());
+        let enabled = loop {
+            tokio::select! {
+                enabled = &mut enable => break enabled,
+                // Of the rest the last one holds the recovery key.
+                Some(now) = progress.next() => {
+                    if let Ok(EnableProgress::BackingUp(counts)) = &now {
+                        let (saved, all) = (counts.backed_up, counts.total);
+                        let _gone = self.events.send(AccountEvent::KeysSaved { saved, all });
+                    }
+                }
+            }
+        };
+        enabled
             .map(crypto::recovery_key)
             .map_err(CryptoError::at("recovery setup"))
     }
@@ -6903,7 +6925,8 @@ impl Actor {
     /// starts a queue: they answer that their messages may still go. One
     /// that is taking its message out gets [`STOP_WAITS`] for it, since the
     /// SDK may hold its queue for as long as a request lasts; past that its
-    /// caller hears nothing, which it takes as the same answer.
+    /// caller hears nothing, which it takes as the same answer. An upload
+    /// that is being taken back has as long.
     async fn switch_queues_off(&mut self) {
         self.held_watch.abort();
         let _ended = (&mut self.held_watch).await;
@@ -6915,6 +6938,7 @@ impl Actor {
                 let _ended = wait.await;
             }
         }
+        let _late = tokio::time::timeout_at(end, self.uploads.settle()).await;
         // For a wait that had found the account running just before the
         // signal, and started its queue just after the switch.
         self.client.send_queue().set_enabled(false).await;

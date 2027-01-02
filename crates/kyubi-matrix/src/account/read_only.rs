@@ -300,7 +300,8 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::LookAtFiles { .. }
         | Command::Quotes(_)
         | Command::OlderPhotos(_)
-        // What is not sent yet asks nobody.
+        // What is not sent yet asks nobody. Should its message be on its
+        // way already, what is deleted is the account's own.
         | Command::CancelUpload { .. }
         | Command::LocateFile { .. }
         | Command::LoadImagePacks { .. }
