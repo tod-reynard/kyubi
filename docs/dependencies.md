@@ -794,6 +794,14 @@ the fonts in the program. An upgrade goes with GPUI's. Upstream's fixes
 are followed as `resvg-hostile-files` in [upstream.toml](upstream.toml);
 the time limit stays after them.
 
+`flate2` 1.1.11 (MIT OR Apache-2.0) is declared since 2027-01-01 to
+unpack an SVG that was sent packed
+([D1203](architecture.md#decision-records)), in the decoding process
+alone, with its default features (`miniz_oxide`, safe Rust). The
+lockfile had it already, through `image`'s `png` among others, so it
+gains an edge and no package. Version and licence read in the registry
+source on that day.
+
 ### kyubi-fonts: the fonts of themes
 
 `kyubi-fonts` ([D1005](architecture.md#decision-records)) cleans a font

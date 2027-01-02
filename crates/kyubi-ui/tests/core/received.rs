@@ -11,6 +11,7 @@
 //! privacy-and-security.md's "Received media", and the prose of component 97.
 
 use kyubi_core::key_pool::AcctId;
+use kyubi_core::media_limits::MediaLimits;
 use kyubi_core::received::{
     FilePurpose, FileRefusal, FileUse, HashCheck, MessageFile, Opens, ReceivedFacts, ReceivedImage,
     ViewZoom, WholeFetch, file_permit, image_fetch, image_kept, message_opens, zoom_clicked,
@@ -34,7 +35,8 @@ fn shown(zoom: ViewZoom, fit: u32) -> u32 {
 
 #[test]
 fn rf1_to_rf5_an_image_over_64_mib_is_not_fetched() {
-    let ask = |pending, size| image_fetch(&ReceivedImage { pending, size });
+    let ask =
+        |pending, size| image_fetch(&ReceivedImage { pending, size }, &MediaLimits::defaults());
     for size in [
         None,
         Some(0),
@@ -46,7 +48,10 @@ fn rf1_to_rf5_an_image_over_64_mib_is_not_fetched() {
         let small = size.is_none_or(|size| size <= MIB_64);
         assert_eq!((ask(false, size) == WholeFetch::Fetch), small);
         assert_ne!((ask(false, size) == WholeFetch::TooLarge), small);
-        assert_eq!(size.is_none_or(image_kept), small);
+        assert_eq!(
+            size.is_none_or(|size| image_kept(size, &MediaLimits::defaults())),
+            small
+        );
     }
 }
 

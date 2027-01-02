@@ -10521,7 +10521,7 @@ one looked. So:
   whether a device gets the account's keys, and where a long text is cut
   (`kyubi-core::person`, verification.md section 111).
 
-### D442. The person panel looks through every account of its profile (accepted; the choices listed as proposed are proposed)
+### D442. The person panel looks through every account of its profile (accepted; the choices listed as proposed are proposed; who asks by default superseded by D1204 on 2027-01-01)
 
 The owner asked on 2026-12-23 for the panel to show the rooms shared
 with any account of the profile, each room once with badges for the
@@ -13146,7 +13146,7 @@ is hard to reach, and left open what the `kyubi` preset should do, where
   are dozens of bindings for it, some of them the libraries', and a list
   of them would go stale.
 
-### D570. Text files show their beginning in the timeline and open in the media viewer (accepted; the choices listed as proposed are proposed)
+### D570. Text files show their beginning in the timeline and open in the media viewer (accepted; the choices listed as proposed are proposed; the sizes superseded by D1202 on 2027-01-01)
 
 The owner asked on 2026-12-23 for previews of text files in the
 timeline, which open in kyubi as images do, over the whole window, with
@@ -16654,7 +16654,7 @@ Reason: the owner's choice. Motion that nobody asked for draws the eye
 from the text, costs power, and can harm people whom flashing pictures
 make ill; a badge says that there is something to see.
 
-### D751. An animation is fetched whole, by the rules of its picture, and decoded a frame at a time (accepted; the choices listed as proposed are proposed)
+### D751. An animation is fetched whole, by the rules of its picture, and decoded a frame at a time (accepted; the choices listed as proposed are proposed; the sizes superseded by D1202 on 2027-01-01)
 
 A homeserver's thumbnail stands still, so playing needs the file itself.
 
@@ -18021,7 +18021,7 @@ users with the most to lose where they are, and two places for good. To
 copy always, also on one volume, would double the data for a moment and
 gain nothing over a rename, which is one step.
 
-### D850. The decoding process: one program, confined by each system's own means, that proves it before it gets a byte (accepted; the choices listed as proposed are proposed)
+### D850. The decoding process: one program, confined by each system's own means, that proves it before it gets a byte (accepted; the choices listed as proposed are proposed; how many processes work and wait superseded by D1201 on 2027-01-01)
 
 The owner asked on 2026-12-23 for received pictures and video to be
 decoded where a crafted file finds nothing worth taking, on Windows,
@@ -19819,7 +19819,7 @@ that is open.
 Reason: a second way to fetch media would need a second review, and who
 turned previews off for a room did not mean all but the buttons.
 
-### D930. Received SVG pictures are drawn, whole, each in a decoding process with a short time limit; Mermaid stays code (accepted; the choices listed as proposed are proposed)
+### D930. Received SVG pictures are drawn, whole, each in a decoding process with a short time limit; Mermaid stays code (accepted; the choices listed as proposed are proposed; "not compressed" and the limits superseded by D1202 and D1203 on 2027-01-01)
 
 The owner chose on 2026-12-25 that kyubi draws SVG pictures that people
 send, once the decoding process exists, and that a Mermaid diagram stays
@@ -22835,6 +22835,173 @@ place to hand a link over (B1541).
 
 Considered and not taken: a shorter name for the socket, which only
 moves the limit.
+
+### D1200. A trade-off is a default that the user can change, and the default is the private one (accepted; the list of what stays fixed is proposed)
+
+The owner asked on 2027-01-01 to go over the compromises kyubi made, or
+refused to make, and to consider making options of them, and added that
+the answer for most things in kyubi is "configurable, private by
+default".
+
+- **A choice between two goods is a setting**: speed or memory,
+  convenience or what a server learns, a size or what it costs. The
+  record that makes such a choice names the setting, or says why there
+  is none.
+- **Its default is the private one**, also where that is slower or shows
+  less. The words of the setting say what the other choice costs, and
+  who learns what.
+- **Three things are no settings** (**proposed**): what separates a
+  hostile file from the user's data (D841, D850), marks of security
+  (D885), and what the system or a library can't do. Each has its reason
+  in its record. A limit that protects the process which reads a hostile
+  file may be raised by the user up to a ceiling of the core, never
+  taken away.
+- **The list** of compromises, with what became of each, is
+  [plans/compromises.md](plans/compromises.md).
+
+Reason: a fixed choice is right for whoever made it. Who reads on a
+phone connection, on a computer with 128 GB or under threat weighs it
+differently, and only they know.
+
+### D1201. How many pictures are decoded at once, and how many processes wait ready and for how long, are settings (accepted; the names and bounds are proposed)
+
+D850 gave every received file a process of its own, had three at work at
+most, and kept up to three more ready for 20 seconds after the last
+picture. The owner found 20 seconds a poor trade: whoever reads text for
+half a minute waits for a start again at the next picture.
+
+- **`advanced.decoding.ready`**, 0 to 16 and 3 by default: so many
+  processes wait ready, confined and judged. They are started when Kyubi
+  starts, before the first picture. 0 starts each when its file is
+  there.
+- **`advanced.decoding.ready_minutes`**, 0 to 1,440: how long after the
+  last picture they wait. **0, the default, is as long as Kyubi runs.**
+- **`advanced.decoding.at_once`**, 1 to 16 and 3 by default: how many
+  files are worked on at once, over all accounts. Each may take 768 MiB
+  for the time of its picture, which the setting says.
+- **One account leaves the others a place**: it has at most one place
+  fewer than there are. With one place alone, the pictures of one
+  account can hold up another's, which the setting says too.
+- **HEIC and AVIF** have a program of their own (D856). Its processes
+  are not started ahead, since most people are never sent such a file.
+  Once one was, they wait ready as the others do.
+- **All three are the application's**, since the accounts of all
+  profiles share the processes (D850), and a change counts from the next
+  picture on.
+- **What doesn't change**: every file has a new process, which ends with
+  its answer. A process that waits has had no file, and knows of none.
+
+Measured on 2027-01-01 on Linux, in a cloud container with 4 cores, in a
+release build: 20 waiting processes took 0.63 MB each (their share of
+what they have in common counted; 0.43 MB are their own) and none of the
+processor's time within 5 seconds, and one starts in 2.0 ms (median).
+Windows and macOS were not measured.
+
+Reason: a process that waits costs little memory and no processor time,
+and its start is what a picture would wait for.
+
+### D1202. The largest picture, drawing and text file that Kyubi shows are settings (accepted; the bounds are proposed)
+
+It answers [Q355](open-questions.md#for-the-user) and
+[Q860](open-questions.md#for-the-user): the numbers they asked about
+become the defaults of settings. They are settings of a room, so a room
+of photographers can have others than the rest.
+
+| Setting | Default | From, to | What it bounds |
+|---|---|---|---|
+| `messages.media_limits.auto_mb` | 8 | 1, 256 | a picture or animation that loads without a click |
+| `messages.media_limits.largest_mb` | 64 | 1, 256 | a picture or animation that loads on a click, and one in the viewer |
+| `messages.media_limits.svg_mb` | 1 | 1, 16 | an SVG picture |
+| `messages.media_limits.svg_seconds` | 2 | 1, 30 | how long one SVG picture may be drawn |
+| `messages.media_limits.text_preview_kb` | 256 | 1, 4,096 | a text file whose beginning is shown in the timeline |
+| `messages.media_limits.text_mb` | 4 | 1, 64 | a text file that the viewer shows |
+
+- **They count in binary units**, 1 MB being 1,048,576 bytes, as the
+  limits did before.
+- **The ceilings are the core's.** Whatever a file of settings says, the
+  core holds every limit to its range before it compares, and a picture
+  that loads by itself is never larger than one that loads on a click:
+  where `auto_mb` is above `largest_mb`, the latter counts for both. So
+  do the two limits of text files.
+- **What stays fixed**: how many pixels a picture may have when it comes
+  back (256 MiB), the memory of a decoding process (768 MiB) and its
+  time for a picture (8 and 15 seconds). They hold what a hostile file
+  can take. They are why a picture's file ends at 256 MB: with it and
+  the 512 MiB its decoder may take, the process is full. The process of
+  an animation has 576 MiB instead of D752's 384, for the larger file,
+  and one that computes for ever without kyubi ends after a minute of
+  the processor's time instead of 30 seconds, for the longest drawing.
+- **A homeserver's thumbnail** keeps the limit `auto_mb` on a click too,
+  as before, and never has more than 8 MB: one of 640 pixels that did
+  would be no thumbnail.
+- **What a user clicked has longer to come**: five minutes instead of
+  one (**proposed**). 64 MB in one minute need 9 Mbit/s, which Tor
+  rarely has, and the user is waiting for it. Such files have places of
+  their own among an account's requests, four as well, so that what
+  loads by itself never waits five minutes for them.
+- **A drawing goes by its own limit alone** in the timeline: it never
+  waits for a click for its size, and one over `largest_mb` is drawn
+  there if `svg_mb` allows it, while the viewer then only offers to save
+  it.
+- **A change counts at once**: for what still waits for its turn, and
+  for what was too large before, which is then asked for again.
+
+Reason: where a limit lies is a matter of the connection, the computer
+and the patience of whoever reads. What it protects from, a flood of
+bytes nobody asked for, is kept by the defaults.
+
+### D1203. A compressed SVG picture is drawn too (accepted; the bound is proposed)
+
+It supersedes D930's "not compressed" and, for such files, D931's rule
+on the first byte. The owner named `.svgz` among the compromises to go
+over on 2027-01-01.
+
+- **Which file is one.** A file that begins with the bytes `1F 8B 08`, a
+  gzip member with the only method there is, is handed to the decoding
+  process as a drawing wherever a file that begins with `<` would be. No
+  picture format begins so. Kyubi's own process does not unpack it.
+- **It is unpacked in the decoding process**, by the library that kyubi
+  has for it already, up to 16 MiB. A file that unpacks to more is
+  refused. What comes out is drawn by every rule of a drawing: the two
+  seconds cover both.
+- **The size limit of a drawing** counts the file as it was sent.
+- **There is no switch.** It is the same picture, in the same process
+  and with the same time. The unpacking is safe Rust, in a process that
+  has nothing but this file.
+
+Reason: what spoke against it was that a small file can unpack to a
+large one. In a process with a limit on its memory and two seconds to
+live, that costs the sender's own picture and nothing else.
+
+### D1204. By default only the panel's account asks its homeserver about a person (accepted; the choices listed as proposed are proposed)
+
+It changes what D442 has by default. There, opening a person's panel has
+every account of the profile ask its own homeserver which rooms it
+shares with them, and one of them ask for the names of their devices. If
+two of the accounts are on one homeserver, or on two that compare, the
+server sees both look at the same person within seconds. The owner named
+it on 2027-01-01 as a leak.
+
+- **`privacy.people.other_accounts`**, a setting of the profile:
+  - `never`: the panel's account alone asks. The others give what this
+    computer has of them already.
+  - **`on-refresh`, the default**: the same when the panel opens and
+    when its devices are asked for. Only "Refresh" has the others ask
+    too. "Load the profile", which a panel that came back with its
+    window offers, is no "Refresh": it does what opening does.
+  - `always`: as D442 and D714 have it.
+- **The panel says so.** Where others were not asked, it says that the
+  rooms of the other accounts are those this computer knows, and under
+  `on-refresh` that Refresh asks their homeservers.
+- **A change counts at once**, also for turns that are still to come.
+  Where the setting can't be read, it counts as `never`.
+- **Nothing else changes**: shared rooms of every account are listed
+  from the local stores, the turns of D332 and the boundary of the
+  profile stay, and a panel that came back with its window asks nothing.
+
+Reason: nearly all shared rooms are in the local stores, since each
+account syncs the rooms it is in. What the request adds is small, and
+what it tells can't be taken back.
 
 ### D1260. A page fills its panel, and how wide it may get is a setting (accepted)
 

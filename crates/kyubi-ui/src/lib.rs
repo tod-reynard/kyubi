@@ -41,6 +41,7 @@ mod contrast_setting_tests;
 mod contrast_tests;
 #[cfg(test)]
 mod copied_tests;
+pub mod decoding;
 mod device_px;
 mod edit_source;
 mod emoji;

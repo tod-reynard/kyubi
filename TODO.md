@@ -3699,8 +3699,7 @@ What M6 built is under Done. What is left of the rules in
       with them (ledger entry "Text files, and opening one, verified").
       Left: the independent mutation pass
       ([D84](docs/architecture.md#decision-records)). Done when it has
-      run with each survivor fixed or explained. The limits wait for
-      [Q860](docs/open-questions.md#for-the-user), and the joiners and
+      run with each survivor fixed or explained. The joiners and
       variation selectors for
       [Q861](docs/open-questions.md#for-the-user).
 
@@ -7473,18 +7472,6 @@ to a verified rule begins with the verus-specifier.
       two accounts in one room sees one request, then the second after
       the focus moves.
 
-- [ ] Limits of image previews as settings (Q355). Not before 26
-      December 2026. *Problem:* the 8 MiB without a click, the 64 MiB on
-      one and the 60 seconds are fixed, and a large preview over a slow
-      route such as Tor fails each time, on a click too. *Outcome:*
-      settings for the two sizes and the time, with today's sizes as
-      defaults (proposed name of the first:
-      `privacy.media.preview_max_mib`), and a clicked preview gets
-      longer than 60 seconds. *Done when* the core's rules take the
-      sizes as values and are proved for each, and a test over a slow
-      server shows a clicked preview arriving after more than 60
-      seconds.
-
 - [ ] Verification while an account is locked (Q258 (2) to (4)).
       *Problem:* a locked account, and one not started yet, are left out
       of the list of own accounts, so a request to one of them goes
@@ -7529,6 +7516,15 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Limits of received media as settings (Q355, Q860;
+      [D1202](docs/architecture.md#decision-records)), done 2027-01-01.
+      Six settings of a room, `messages.media_limits.*`, with the sizes
+      there were as defaults, and five minutes instead of one for a
+      picture the user clicked. The core takes them as values (component
+      197, verified). Evidence: `limits_rules.rs`, and in
+      `media_rules.rs` `a_limit_is_read_from_its_own_setting`. Not
+      tested: a picture that takes more than a minute to come.
 
 - [x] An encrypted change of the room in the timeline says what it
       changed ([D1098](docs/architecture.md#decision-records)), done

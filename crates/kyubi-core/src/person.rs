@@ -1997,12 +1997,15 @@ pub fn others_asked(cause: Cause, met: bool, others: OthersAsk) -> (asked: bool)
         cause == Cause::Opened || cause == Cause::KeysAsked ==> (asked <==> others
             == OthersAsk::Always && met),
 {
-    // The setting is not read yet, for the frozen spec: what follows is the rule
-    // of `Always`.
-    let _ = others;
     match cause {
-        Cause::Opened | Cause::KeysAsked => met,
-        Cause::Refreshed => true,
+        Cause::Opened | Cause::KeysAsked => match others {
+            OthersAsk::Always => met,
+            OthersAsk::Never | OthersAsk::OnRefresh => false,
+        },
+        Cause::Refreshed => match others {
+            OthersAsk::Never => false,
+            OthersAsk::OnRefresh | OthersAsk::Always => true,
+        },
         Cause::Restored => false,
     }
 }

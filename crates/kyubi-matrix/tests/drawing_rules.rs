@@ -17,6 +17,7 @@ use kyubi_core::egress::{
     PreviewFetch, PreviewFile, PreviewImage, PreviewOver, SenderThumbnail, preview_fetch,
     preview_limit, preview_over,
 };
+use kyubi_core::media_limits::MediaLimits;
 
 const MIB: u64 = 1_048_576;
 const ITSELF: PreviewFetch = PreviewFetch::Fetch(PreviewFile::Drawing);
@@ -37,7 +38,8 @@ fn permit() -> DecodePermit {
 }
 
 fn asked(side: u32) -> DrawingRequest {
-    request_drawing(permit(), side, 1).expect("a small file may be asked for")
+    request_drawing(permit(), side, 1, &MediaLimits::defaults())
+        .expect("a small file may be asked for")
 }
 
 /// "At most 1 MiB", at the sides a picture may be asked for.
@@ -56,7 +58,7 @@ fn a_file_of_at_most_one_mebibyte_may_be_drawn() {
         (8193, 1, false),
         (u32::MAX, 1, false),
     ] {
-        let request = request_drawing(permit(), side, bytes);
+        let request = request_drawing(permit(), side, bytes, &MediaLimits::defaults());
         assert_eq!(request.is_some(), may, "{side} px, {bytes} bytes");
         if let Some(request) = request {
             assert_eq!((request.side(), request.bytes()), (side, bytes));
@@ -129,7 +131,7 @@ fn the_declared_type_says_that_an_image_is_a_drawing() {
 }
 
 /// "where its first byte is `<`, after a UTF-8 byte order mark and XML's
-/// white space if there are any".
+/// white space if there are any". A packed one is tested in `limits_rules`.
 #[test]
 fn the_first_byte_says_that_a_file_is_a_drawing() {
     let cases: [(&[u8], bool); 22] = [
@@ -228,12 +230,20 @@ fn a_drawing_is_fetched_itself_or_is_too_large() {
                     drawing: true,
                     clicked,
                 };
-                assert_eq!(preview_fetch(&image), expected, "{image:?}");
+                assert_eq!(
+                    preview_fetch(&image, &MediaLimits::defaults()),
+                    expected,
+                    "{image:?}"
+                );
                 let pending = PreviewImage {
                     pending: true,
                     ..image
                 };
-                assert_eq!(preview_fetch(&pending), PreviewFetch::Stored, "{pending:?}");
+                assert_eq!(
+                    preview_fetch(&pending, &MediaLimits::defaults()),
+                    PreviewFetch::Stored,
+                    "{pending:?}"
+                );
             }
         }
     }
@@ -243,9 +253,15 @@ fn a_drawing_is_fetched_itself_or_is_too_large() {
 #[test]
 fn a_body_over_one_mebibyte_is_refused() {
     for clicked in [false, true] {
-        assert_eq!(preview_limit(ITSELF, clicked), MIB);
+        assert_eq!(
+            preview_limit(ITSELF, clicked, &MediaLimits::defaults()),
+            MIB
+        );
         for body in [MIB + 1, 9 * MIB, u64::MAX] {
-            assert_eq!(preview_over(ITSELF, clicked, body), PreviewOver::TooLarge);
+            assert_eq!(
+                preview_over(ITSELF, clicked, body, &MediaLimits::defaults()),
+                PreviewOver::TooLarge
+            );
         }
     }
 }

@@ -83,6 +83,35 @@ pub closed spec fn spec_smaller(one: int, other: int) -> int {
     }
 }
 
+/// BL-1. A setting's number, held to its range from 1 to `most`.
+fn counts_as(number: u32, most: u32) -> (r: u32)
+    requires
+        most >= 1,
+    ensures
+        r == spec_counts_as(number, most),
+        1 <= r <= most,
+{
+    if number == 0 {
+        1
+    } else if number > most {
+        most
+    } else {
+        number
+    }
+}
+
+/// BL-3. The smaller of two limits.
+fn smaller(one: u64, other: u64) -> (r: u64)
+    ensures
+        r == spec_smaller(one as int, other as int),
+{
+    if one <= other {
+        one
+    } else {
+        other
+    }
+}
+
 /// BL-1 to BL-3. The limits that six numbers of settings stand for.
 pub closed spec fn spec_media_limits(numbers: MediaNumbers) -> MediaLimits {
     let largest = spec_counts_as(numbers.largest_mb, MOST_PICTURE_MB) * 1024 * 1024;
@@ -247,15 +276,17 @@ impl MediaLimits {
             numbers.text_preview_kb > 4_096 && numbers.text_mb >= 4
                 ==> limits.spec_text_preview_bytes() == 4_194_304,
     {
-        // A stub, for the frozen spec: the least of each.
-        let _ = numbers;
+        let largest = u64::from(counts_as(numbers.largest_mb, MOST_PICTURE_MB)) * 1024 * 1024;
+        let auto = u64::from(counts_as(numbers.auto_mb, MOST_PICTURE_MB)) * 1024 * 1024;
+        let text = u64::from(counts_as(numbers.text_mb, MOST_TEXT_MB)) * 1024 * 1024;
+        let preview = u64::from(counts_as(numbers.text_preview_kb, MOST_TEXT_PREVIEW_KB)) * 1024;
         MediaLimits {
-            auto: 1_048_576,
-            largest: 1_048_576,
-            svg: 1_048_576,
-            svg_ms: 1_000,
-            text_preview: 1_024,
-            text: 1_048_576,
+            auto: smaller(auto, largest),
+            largest,
+            svg: u64::from(counts_as(numbers.svg_mb, MOST_SVG_MB)) * 1024 * 1024,
+            svg_ms: u64::from(counts_as(numbers.svg_seconds, MOST_SVG_SECONDS)) * 1000,
+            text_preview: smaller(preview, text),
+            text,
         }
     }
 
@@ -275,15 +306,16 @@ impl MediaLimits {
             limits.spec_text_preview_bytes() == 262_144,
             limits.spec_text_bytes() == 4_194_304,
     {
-        // A stub, for the frozen spec: the least of each.
-        MediaLimits {
-            auto: 1_048_576,
-            largest: 1_048_576,
-            svg: 1_048_576,
-            svg_ms: 1_000,
-            text_preview: 1_024,
-            text: 1_048_576,
-        }
+        MediaLimits::of(
+            MediaNumbers {
+                auto_mb: AUTO_MB,
+                largest_mb: LARGEST_MB,
+                svg_mb: SVG_MB,
+                svg_seconds: SVG_SECONDS,
+                text_preview_kb: TEXT_PREVIEW_KB,
+                text_mb: TEXT_MB,
+            },
+        )
     }
 
     /// The most bytes of a picture or an animation that loads without a click.

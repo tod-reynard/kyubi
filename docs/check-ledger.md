@@ -11985,6 +11985,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-01, a test of the homeserver's small copy disagrees with the core, real
+
+- **Check**: `limits_rules::a_small_copy_of_the_server_stays_small` of
+  `kyubi-matrix`, a new property test, on a cloud machine.
+- **Change under test**: the limits of received media as settings
+  (D1202).
+- **What failed**: with `auto_mb` over 8 the core accepted more than 8
+  MB for the homeserver's small copy of a picture, which D1202 rules
+  out.
+- **Cause**: the specification left that half sentence out. The fetcher
+  refuses such a body, so nobody would have met it. The test was first
+  made to fit the core, until the verus-auditor named the same gap.
+- **Bug**: none that showed; the finding is in the verification ledger.
+- **Follow-up**: the core holds the 8 MB itself, and the test says what
+  D1202 says.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, two tests of whole crates on a cloud thread's machine, environment
 
 - **Check**: all tests of `kyubi-settings` and of `kyubi-matrix`, one
@@ -12215,3 +12232,35 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: both jobs check out the commit that the packages were
   made of, as the job that makes them does.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, clippy on the media limits, slip
+
+- **Check**: `cargo clippy` of the workspace, in a cloud thread.
+- **Change under test**: the size limits, the waiting processes and the
+  packed SVG files of D1200 to D1202.
+- **What failed**: eleven warnings: six `cast_lossless` in
+  `kyubi-core::media_limits`, `unreachable_pub` in
+  `kyubi-core::egress::preview`, and in tests `std::thread::sleep`
+  twice, `assertions_on_result_states` and `manual_assert_eq`.
+- **Cause**: an earlier run of the same lint ended well, and only its
+  exit code was looked at. Without `CARGO_BUILD_WARNINGS=deny`, which CI
+  sets, a warning does not change that.
+- **Bug**: none.
+- **Follow-up**: mended; the two modules were proved again, and the lint
+  runs with warnings denied.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `fmt` of a landing of six features, slip
+
+- **Check**: CI's `fmt` job on `ci/landing`.
+- **Change under test**: the settings of D1200 to D1204, in one run with
+  five other features.
+- **What failed**: a call in `kyubi-matrix::account::previews` was not
+  broken over lines as `rustfmt` wants it.
+- **Cause**: the third argument that matrix-sdk 0.21 wants was added
+  while the branch was fitted onto `master`, and the formatter did not
+  run again after it.
+- **Bug**: none.
+- **Follow-up**: formatted. `just fmt-check` runs as the last step
+  before a request.
+- **Model**: Claude Opus 5.6 in Claude Code.

@@ -1645,6 +1645,7 @@ impl Opened {
         // bound after the core's (features-and-mscs.md, Build tier).
         kyubi_ui::features::install(modules, cx);
         kyubi_ui::keymap::follow(cx);
+        kyubi_ui::decoding::follow(cx);
         // Every built-in binding is made; the user's come after them (D531).
         kyubi_ui::keymap::user::install(Some(config.clone()), cx);
         kyubi_ui::live_files::install(cx);
