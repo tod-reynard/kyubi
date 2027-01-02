@@ -55,7 +55,8 @@ account.server_facts debug versions:number,flags:number,capabilities:number
 account.services_started debug module:string,services:number
 account.services_stopped debug module:string
 account.space_order_sent debug|warn ok:boolean
-account.hierarchy_paged debug|warn ok:boolean,end:boolean
+account.hierarchy_paged debug|warn ok:boolean,end:boolean,ms:number
+account.space_list.not_kept warn why:string
 account.thread_opened debug room:number,rows:number
 account.thread_read debug public:boolean,sent:boolean
 account.thread_subscription info subscribed:boolean

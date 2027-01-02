@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 95;
+pub const PROTOCOL_VERSION: u32 = 96;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1152,7 +1152,7 @@ pub enum PanelModel {
         /// `more`, `loading`, `end` or `failed`.
         paging: String,
         /// How many more rooms the space names, of which nothing is known
-        /// until the homeserver has answered (protocol VVV).
+        /// until the homeserver has answered (protocol 96).
         waiting: usize,
         /// The children with a row, in the space's order.
         entries: Vec<SpaceEntrySnapshot>,

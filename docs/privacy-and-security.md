@@ -3745,8 +3745,9 @@ is proposed:*
 - **Associated data.** It is the file's purpose label
   (`kyubi accounts.enc v1`, `kyubi session/windows.enc v1`,
   `kyubi session.enc v1`, `kyubi thread memory v1`, `kyubi drafts v1`,
-  `kyubi arrivals v1` and a hash of the room, `kyubi rooms.enc v1`), so
-  a sealed file put in another one's place does not open.
+  `kyubi arrivals v1` and a hash of the room, `kyubi space list v1` and
+  a hash of the space, `kyubi rooms.enc v1`), so a sealed file put in
+  another one's place does not open.
 - **Writing.** The file is written to a temporary name beside the
   target, flushed with `sync_all`, then renamed over it.
 - **The thread memory** (2026-12-03, the threads module): which threads
@@ -3775,6 +3776,15 @@ is proposed:*
   is asked of the homeserver for the list, and nothing tells it that the
   user saw an entry. A value that does not open is read as an empty
   list. It goes with the store when the account is removed.
+- **What the homeserver last said of a space's rooms** (2027-01-02,
+  [D1440](architecture.md#decision-records),
+  `kyubi_matrix::account::space_list`): the ID, name, topic, number of
+  members, join rule, kind and `via` servers of at most 500 rooms is one
+  such value for each space that was browsed, named by a keyed hash of
+  the space's ID, which its label holds too. It is read when the browser
+  of that space opens, by the same account alone, and asks the
+  homeserver nothing. A value that does not open is read as none. It
+  goes with the store when the account is removed.
 - **How often each reaction was sent** (2026-12-25,
   [D516](architecture.md#decision-records),
   `kyubi_matrix::account::reaction_uses`): at most 64 emoji or addresses

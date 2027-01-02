@@ -2677,7 +2677,11 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!("sbpaging-{p}")))
                     .role(Role::Status)
-                    .aria_label(paging)
+                    .aria_label(if footer.is_empty() {
+                        SharedString::from(paging)
+                    } else {
+                        footer.clone().into()
+                    })
                     .accessibility_id(format!("kyubi.panel.space_browser.{p}.paging"))
                     .text_color(t.text_muted)
                     .text_size(scaled(12.))
@@ -2704,7 +2708,9 @@ mod tests {
     use kyubi_matrix::account::rows::RoomKey;
     use kyubi_matrix::account::spaces::{LeaveRoom, Paging};
 
-    use super::{BrowserUi, Expansion, LeaveUi, browser_keeps, chain_below, list_paging};
+    use super::{
+        BrowserUi, Expansion, LeaveUi, browser_keeps, chain_below, list_paging, paging_text,
+    };
 
     /// An action of `module` whose palette entry is meant for `when`.
     fn entry(module: &'static str, when: &'static str) -> kyubi_feature_api::actions::ActionEntry {
@@ -2805,6 +2811,7 @@ mod tests {
             name: String::new(),
             rows: eyeball_im::Vector::new(),
             paging: Paging::Idle { end: false },
+            waiting: 0,
             selection: 0,
             confirm: None,
             preview: None,
@@ -2828,6 +2835,7 @@ mod tests {
             name: String::new(),
             rows: eyeball_im::Vector::new(),
             paging: Paging::Idle { end: false },
+            waiting: 0,
             selection: 0,
             confirm: None,
             preview: None,
@@ -2847,7 +2855,41 @@ mod tests {
             chain,
             rows: eyeball_im::Vector::new(),
             paging: Paging::Idle { end: false },
+            waiting: 0,
         }
+    }
+
+    /// What stands below the rows says what is going on, for the browser's own
+    /// list and for a subspace shown in place.
+    #[test]
+    fn the_footer_says_what_is_still_to_come() {
+        let (idle, end) = (Paging::Idle { end: false }, Paging::Idle { end: true });
+        for (paging, waiting, text) in [
+            (Paging::Loading, 0, "Asking the homeserver…"),
+            (Paging::Loading, 1, "Loading 1 more room…"),
+            (Paging::Loading, 5, "Loading 5 more rooms…"),
+            (Paging::Failed, 0, "Loading failed."),
+            (
+                Paging::Failed,
+                2,
+                "Loading failed. 2 more rooms could not be read.",
+            ),
+            (idle, 3, "3 more rooms"),
+            (idle, 0, ""),
+            (end, 0, ""),
+        ] {
+            assert_eq!(paging_text(paging, waiting, false), text);
+        }
+        let mut ui = browser();
+        ui.paging = end;
+        let mut under = expansion(3, None, 5, Vec::new());
+        under.paging = Paging::Loading;
+        ui.expanded.push(under);
+        assert_eq!(ui.footer(), "Loading…");
+        ui.expanded[0].waiting = 4;
+        assert_eq!(ui.footer(), "Loading 4 more rooms…");
+        ui.expanded[0].paging = end;
+        assert_eq!(ui.footer(), "");
     }
 
     /// The chain the browser records for a subspace two levels down leads

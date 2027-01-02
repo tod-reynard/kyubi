@@ -16,10 +16,12 @@ use std::time::Duration;
 use eyeball_im::{Vector, VectorDiff};
 use kyubi_core::attachment::NameMode;
 use kyubi_core::egress::Stage;
+use kyubi_core::layout::AcctRef;
 use kyubi_core::message_arrivals::Came;
 use kyubi_core::network::Environment;
 use kyubi_core::quiet::Mute;
 use kyubi_core::send::PrivacyRead;
+use kyubi_core::space::{BrowserContext, hierarchy_permit};
 use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, Events, Options, PageAnswer,
     SendError, SessionWriter, page_reply, resets_list,
@@ -52,6 +54,7 @@ use kyubi_matrix::account::rows::{
     Keys, RoomEntry, RoomKey, RowContent, RowKey, SpaceTab, TimelineRow,
 };
 use kyubi_matrix::account::send_as::{SendAs, Target};
+use kyubi_matrix::account::spaces::SpaceTarget;
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, Threading, Versions, build_client,
@@ -2017,6 +2020,37 @@ async fn two_accounts_of_a_profile_number_a_room_alike() {
     for account in [one, two, alone] {
         account.stop().await;
     }
+}
+
+/// B1860: while the homeserver takes its time over a page of a space, the
+/// actor does what else it is asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_space_holds_no_other_command_up() {
+    let mut account = Account::start("slow-space", 1, 1).await;
+    let slow = ResponseTemplate::new(200).set_delay(STEP * 2);
+    let page = Mock::given(path_regex("/hierarchy$"));
+    let page = page.respond_with(slow);
+    page.mount(account.server.server()).await;
+    let one = AcctRef::new(1);
+    // Any room will do for a space: the account's own one.
+    account.command(Command::OpenHierarchy {
+        browser: 1,
+        target: SpaceTarget::Room(account.room),
+        account: one,
+        space: 7,
+    });
+    let context = BrowserContext {
+        account: one,
+        space: 7,
+    };
+    let permit = hierarchy_permit(Some(context), one, 7).expect("the browser's own account");
+    account.command(Command::PageHierarchy { browser: 1, permit });
+    while account.asked("/hierarchy").await == 0 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    account.served().await;
+    account.command(Command::CloseHierarchy { browser: 1 });
+    account.stop().await;
 }
 
 /// The actor hears of the deletions of its syncs, and of what the user has

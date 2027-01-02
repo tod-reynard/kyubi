@@ -2433,6 +2433,15 @@ until the SDK's replacement is whole (`actor/space_lists.rs`,
 2026-12-22; before, a tab could list a space's rooms by a list cleared
 and not filled again).
 
+**What is there before the homeserver answers** (2027-01-02,
+[D1440](architecture.md#decision-records)). A browser lists at once the
+rooms of the space that the account is in, from its own store, and those
+of the homeserver's last answer, which is kept sealed. Each page fills
+in the rest, and the line below the rows says how many are still to
+come. `kyubi_matrix::account::space_list` puts it together, and the core
+decides what has a row
+([verification.md §248](verification.md#248-the-rooms-a-space-lists)).
+
 **Space browser.** View *space browser*, context (account, space), key
 context `SpaceBrowser`, hosted in `kyubi-ui` and enabled by the spaces
 module's gate. It shows the space's hierarchy as a tree from

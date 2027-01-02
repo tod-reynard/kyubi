@@ -12668,3 +12668,16 @@ Backfilled on 2026-12-19 (issue 2).
   and `the_controls_of_the_network_map_are_painted_in_order` hold it.
   The walk passed with its own seed and with the seeds 2 to 9.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, type check of the space browser's new fields, slip
+
+- **Check**: `cargo check --workspace --all-targets`, on a cloud
+  thread's machine.
+- **Change under test**: the rooms of a space at once (D1440).
+- **What failed**: six values of `BrowserUi` and `Expansion` in
+  `kyubi-ui`'s tests lacked the new field `waiting`, and a `match` in
+  `kyubi-matrix`'s the new update.
+- **Cause**: the crates' tests were not searched when the types grew.
+- **Bug**: none.
+- **Follow-up**: added.
+- **Model**: Claude Opus 5.6 in Claude Code.

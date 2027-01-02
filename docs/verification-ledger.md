@@ -93417,8 +93417,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   specifier tried on its own bodies are in its entry. The independent
   pass is owed.
 
-- **Second check**: missing, as in the specifier's entry; an open item
-  of [TODO.md](../TODO.md).
+- **Second check**: `tests/space_list_props.rs` of `kyubi-matrix`, added
+  later the same day by the author of D1440. The frozen stubs and 13
+  wrong bodies each fail it.
 
 - **Human help**: none.
 

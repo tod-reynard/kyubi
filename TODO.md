@@ -4437,13 +4437,6 @@ What M6 built is under Done. What is left of the rules in
       it (ledger entry "The rooms a space lists, verified"). Left: the
       mutation pass (D84). Done when no mutant is left unexplained.
 
-- [ ] The property test of the rooms a space lists (component 248), by
-      neither Verus role ([D77](docs/architecture.md#decision-records)),
-      in `kyubi-matrix`, as its row in
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
-      describes it. Done when it fails on the frozen stubs and on a few
-      wrong bodies, and passes on the proved ones.
-
 - [ ] Person block, component 218 (PB-1 to PB-6;
       [verification.md §218](docs/verification.md#218-person-block),
       [D1301](docs/architecture.md#decision-records)). Specified on
@@ -5079,6 +5072,18 @@ What M6 built is under Done. What is left of the rules in
       `mock_server::a_drop_needs_no_budget` passes with the release.
 
 ## Feature modules
+
+- [ ] Commands that an account's actor waits for.
+      *Found 2027-01-02 with B1860.* `Command::LeaveSpace` leaves the
+      space and each chosen room one after another, and the account does
+      nothing else until the homeserver has answered for all of them;
+      there may be more such commands. Outcome: a command that waits for
+      a homeserver runs beside the others, as pages, joins and previews
+      of a space do since
+      [D1440](docs/architecture.md#decision-records), unless a later one
+      relies on its result. Done when each `.await` of the actor's
+      commands is read for this, what should move has, and a test like
+      `a_slow_space_holds_no_other_command_up` holds it.
 
 The module path is built (2026-12-03): `kyubi-feature-api` (trait, gate,
 registries, flag macro, widget-kit trait), the freeze in
@@ -7666,6 +7671,15 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] The property test of the rooms a space lists (component 248, CH-1
+      to CH-7; [D1440](docs/architecture.md#decision-records)), done
+      2027-01-02. `tests/space_list_props.rs` of `kyubi-matrix`, written
+      by the author of D1440 from the record and the prose of
+      [§248](docs/verification.md#248-the-rooms-a-space-lists), by
+      neither Verus role. It passes on the proved bodies. The frozen
+      stubs and 13 wrong bodies, one after another in a copy of the
+      module, each fail it.
 
 - [x] 2027-01-02: The composer's send key setting
       ([D1193](docs/architecture.md#decision-records)). With
