@@ -29,7 +29,7 @@ use gpui_component::Theme;
 use kyubi_core::appearance::{ZOOM_DEFAULT, ZoomStep};
 use kyubi_core::glide::{Glide, Turn, UNIT, Way, step, turned};
 use kyubi_core::wheel::{in_lines, in_pixels};
-use kyubi_settings::groups::{Appearance, Mouse};
+use kyubi_settings::groups::Mouse;
 
 use super::{PanelKind, Workspace};
 use crate::theme::scaled;

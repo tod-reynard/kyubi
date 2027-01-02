@@ -1150,7 +1150,10 @@ order.
 8. **Choose its [max scope](#max-scope)**, the narrowest place where a
    different value makes sense, and its `keywords`: the words that other
    programs use for it.
-9. **Add its row** to the [outline](#initial-registry-outline) below,
+9. **Read it in the change that adds it.** A row in the settings editor
+   that changes nothing is a bug to whoever tries it. `readers.rs`, a
+   test of `kyubi-settings`, fails for a setting that no source reads.
+10. **Add its row** to the [outline](#initial-registry-outline) below,
    and regenerate the pinned schemas
    ([testing-and-automation.md](testing-and-automation.md)).
 
@@ -1189,7 +1192,7 @@ configuration contribution fields where they mean the same thing
 | enum descriptions | Markdown per variant | the variants' doc comments | Shown in dropdowns, emitted to the schema |
 | `identifies` | bool | none | Whether the value can say who the user is, or name a room or a person. It is then kept out of any text shown outside kyubi ([D621](architecture.md#decision-records)). A setting that takes free text and may be set on an account, a space or a room must say `true` or `false`; a registry test checks it |
 | `feature` | module ID | none | Set for groups a feature module contributes |
-| `unlisted` | bool | `false` | Whether the settings editor leaves it out, because only the interface writes it, such as a space's place on the rail (D940). A file may still set it, and the schema has it |
+| `unlisted` | bool | `false` | Whether the settings editor leaves it out, because only the interface writes it, such as a space's place on the rail (D940), or because nothing reads it yet. A file may still set it, and the schema has it |
 
 Rules on the metadata, checked by the derive at compile time or by a
 registry test:

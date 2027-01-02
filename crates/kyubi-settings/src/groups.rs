@@ -3110,8 +3110,8 @@ pub struct Clipboard {
     /// # Mark copied messages as sensitive
     /// Mark message text you copy as sensitive, as secrets always are. Not
     /// applied yet: Kyubi does not mark copied message text, whatever this
-    /// says.
-    #[setting(safe = true, tags = ["privacy"], keywords = ["copy", "clipboard history", "cloud clipboard"])]
+    /// says, and so the settings editor leaves it out.
+    #[setting(safe = true, unlisted, tags = ["privacy"], keywords = ["copy", "clipboard history", "cloud clipboard"])]
     pub mark_messages: bool,
 }
 

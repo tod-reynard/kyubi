@@ -5425,12 +5425,13 @@ What is left:
       `room` can be read for `Place::Account` alone, and a room's own
       value is then ignored without a word. Wanted: a check, in the
       registry's tests or `just lint`, that each such read outside the
-      account actors is on a list with its reason. And that every
-      registered setting is read by something at all (B1180): on
-      2026-12-26 a search for each key and its field's name found one
-      that is not, `privacy.clipboard.mark_messages`, which has an item
-      of its own. Done when removing an entry of the list fails the
-      check, and so does a new setting that nothing reads.
+      account actors is on a list with its reason. Done when removing an
+      entry of the list fails the check. That every registered setting
+      is read by something at all (B1180) has its test since 2027-01-02:
+      `readers.rs` in `kyubi-settings`. It lists the three that nothing
+      reads: `privacy.clipboard.mark_messages` and
+      `writing.composer.send_key`, which have items of their own, and
+      `writing.spelling.languages`, which waits for spell checking.
 
 - [ ] The settings store over the core's layer model. Built (M3,
       2026-12-01): `kyubi_settings::store::Settings` reads every scope

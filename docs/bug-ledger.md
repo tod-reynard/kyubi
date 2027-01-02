@@ -86,7 +86,7 @@ found is answered under I or V, which would have come before it.
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 11: B178, B340, B341, B342, B343, B348, B680, B1160, B1163, B1183, B1611 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
 | H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 7: B1030, B1207, B1243, B1250, B1460, B1461, B1631 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
-| J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 5: B98, B651, B743, B1180, B1186 | in part, since 2026-12-26: a view test that hands the workspace a room's setting which no watch asks for stops (`only_asked_for`); the rest: `TODO.md`, "A lint for settings read in too broad a place" |
+| J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 5: B98, B651, B743, B1180, B1186, B1552 | in part, since 2026-12-26: a view test that hands the workspace a room's setting which no watch asks for stops (`only_asked_for`), and since 2027-01-02 a test that each setting has a reader (`readers.rs` in `kyubi-settings`); the rest: `TODO.md`, "A lint for settings read in too broad a place" |
 
 ## Entries
 
@@ -19407,6 +19407,31 @@ found is answered under I or V, which would have come before it.
   the registry (`identifies`) in place of writing them out.
 - **Regression test**: the same tests, with the names as they are now.
 - **Fixed by**: this entry's commit.
+
+### B1552. 2027-01-02, two settings in the settings editor change nothing
+
+- **Found by**: the user, who changed `writing.spelling.languages` and
+  saw no difference; then a search for a reader of each of the 206
+  settings.
+- **Where**: `crates/kyubi-settings/src/groups.rs`:
+  `writing.spelling.languages` and `writing.composer.send_key`.
+- **What goes wrong**: both have a row in the editor and can be changed
+  there, and no code reads either. Their descriptions promise what
+  doesn't happen. The third that nothing reads,
+  `privacy.clipboard.mark_messages`, said so itself.
+- **Since**: each setting's registration. For the send key it has been
+  known since 2026-12-14 ([Q318](open-questions.md#for-the-user)), and
+  its row stayed. The search of 2026-12-26 for B1180 looked for a key or
+  its field's name anywhere, and the editor's own tests have both.
+- **Would have caught it first**: a check that every registered setting
+  has a reader outside the crate that registers it, the settings editor
+  and tests.
+- **Regression test**: `readers::every_setting_is_read_by_something` in
+  `kyubi-settings`, which is that check, with what is not built yet on a
+  list.
+- **Fixed by**: nothing yet for the two: spell checking is being built,
+  and the send key has an item in `TODO.md`. This entry's commit takes
+  `mark_messages` out of the editor.
 
 ### B1580. 2027-01-01, a system that asks for less motion gets none of it
 

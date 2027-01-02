@@ -33,6 +33,8 @@ mod look;
 mod profiles;
 #[path = "../random_stacks.rs"]
 mod random_stacks;
+#[path = "../readers.rs"]
+mod readers;
 #[path = "../reformat.rs"]
 mod reformat;
 #[path = "../registry.rs"]
