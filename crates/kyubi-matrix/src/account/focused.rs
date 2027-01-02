@@ -41,11 +41,13 @@ use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, BusyGuard, PAGE, PageAnswer};
+use super::encrypted_state::TurnsOn;
 use super::everyone::MentionMarks;
 use super::history::Loads;
 use super::rows::{self, Keys, RoomKey, RowKey, TimelineRow};
 use super::sealed_changes::{NewKeys, SealedChanges};
 use super::threads::ThreadKey;
+use super::waits::WaitsFor;
 use crate::fault::{self, Cause};
 use crate::key_pool::{self, Seat};
 use crate::log_events;
@@ -141,6 +143,7 @@ pub enum FocusEvent {
 
 /// An open focused timeline.
 struct Open {
+    room: RoomKey,
     timeline: Arc<Timeline>,
     /// What its rows' keys are made with.
     generation: u64,
@@ -207,7 +210,7 @@ impl Focused {
         // Every option explicit (skill gotcha 10): no receipt tracking, so
         // opening it sends nothing; thread replies are shown, not hidden,
         // so the event is found whether or not it is in a thread.
-        let _load = self.loads.begin();
+        let _load = self.loads.begin(WaitsFor::Messages, room);
         let built = TimelineBuilder::new(&sdk_room)
             .with_focus(TimelineFocus::Event {
                 target: target.clone(),
@@ -251,6 +254,7 @@ impl Focused {
         self.open.insert(
             focus,
             Open {
+                room,
                 timeline,
                 generation,
                 forward: task,
@@ -270,7 +274,7 @@ impl Focused {
         };
         let timeline = Arc::clone(&open.timeline);
         while self.pages.try_join_next().is_some() {}
-        let load = self.loads.begin();
+        let load = self.loads.begin(WaitsFor::Messages, open.room);
         self.pages.spawn(
             async move {
                 let _load = load;
@@ -427,6 +431,7 @@ impl Forward {
         let mut quotes = Some(self.keys.quotes().changes());
         // And the keys, before any encrypted change is opened.
         let mut new_keys = NewKeys::of(&self.keys);
+        let mut turns_on = TurnsOn::of(&self.keys, &self.room_id);
         let mut mirror = items;
         self.mention_marks
             .learn(&self.sdk_room, mirror.iter())
@@ -480,6 +485,11 @@ impl Forward {
                             continue;
                         }
                     }
+                    if !self.resend(&mirror, &mut shown) {
+                        break;
+                    }
+                }
+                () = turns_on.came(&self.room_id) => {
                     if !self.resend(&mirror, &mut shown) {
                         break;
                     }

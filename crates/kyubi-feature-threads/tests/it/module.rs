@@ -149,8 +149,9 @@ fn every_action_and_binding_is_in_the_threads_namespace() {
         assert!(!seen.contains(&key), "{key:?} bound twice");
         seen.push(key);
     }
-    // Every action is reachable from a key (D25).
-    for action in &actions {
+    // Every action is reachable from a key (D25). Writing in the thread has
+    // the core's, `i` and `a`, as writing in a room has (D1436).
+    for action in actions.iter().filter(|a| **a != "threads::ReplyInThread") {
         assert!(
             Threads.keybindings().iter().any(|b| b.action == *action),
             "{action} has no binding"

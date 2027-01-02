@@ -13,8 +13,8 @@ pub struct WorkspaceSnap {
     /// The elements that take identity colours, by their key under
     /// `appearance.identity_colours` (D116).
     pub identity_colours: Vec<&'static str>,
-    /// `interface.panels.focus_mark`: `room`, `accent`, `neutral`, `dim` or
-    /// `off` (D117, D493).
+    /// `interface.panels.focus_mark`: `room`, `accent`, `neutral`, `dim`,
+    /// `tab-only` or `off` (D117, D493, D1223).
     pub focus_mark: &'static str,
     /// Centre, left, right, bottom.
     pub regions: Vec<RegionSnap>,
@@ -448,6 +448,15 @@ pub enum ModelSnap {
         draft_chars: usize,
         /// The selected row's key.
         selected: Option<u64>,
+        /// The key of the message of the thread that the next one replies to.
+        reply_to: Option<u64>,
+        /// What the bell on the reply says, while one is shown (D695):
+        /// `notifies` or `silent`.
+        reply_bell: Option<&'static str>,
+        /// The report dialog, while it is open.
+        report: Option<ReportSnap>,
+        /// The confirmation before acting on a pooled row, while it waits.
+        confirm: Option<ConfirmSnap>,
         /// `unavailable`, `unknown`, `unsubscribed` or `subscribed`.
         subscription: &'static str,
         /// Whether subscribing is offered here (TH-11).
@@ -1395,8 +1404,9 @@ pub struct RichSnap {
     /// `held`, `failed`, or `masked` in a masked spoiler. One in a closed
     /// `details` is left out.
     pub drawings: Vec<&'static str>,
-    /// What stands for an image message's image: `loading`, `shown`,
-    /// `held`, `too_large` or `failed`; none for any other row (D190).
+    /// What stands for an image message's image, or for the drawing that the
+    /// message's file is (D1376): `loading`, `shown`, `held`, `too_large` or
+    /// `failed`; none for any other row (D190).
     pub image: Option<&'static str>,
     /// What an image that may move does: `plays`, `holds`, `ended` or
     /// `still`; none for any other row (D750).
@@ -1411,7 +1421,8 @@ pub struct RichSnap {
     pub file: Option<&'static str>,
     /// What the card of a file that claims to be text shows of it: `loading`,
     /// `shown`, `not_loaded`, `held`, `too_large`, `not_text` or `failed`;
-    /// none for any other row (D570).
+    /// none for any other row, and for a file whose drawing stands in place of
+    /// its text (D570, D1376).
     pub text: Option<&'static str>,
     /// What the message's file gives away, by kind (D580); none for a row
     /// without a file that was sent.

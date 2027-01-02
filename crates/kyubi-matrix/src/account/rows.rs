@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex};
 use eyeball_im::VectorDiff;
 use futures_util::{StreamExt as _, stream};
 use kyubi_core::animation::ImageKind;
+use kyubi_core::attachment::claims_drawing;
 use kyubi_core::decoding::drawing::declares_drawing;
 pub use kyubi_core::history_share::SharedWords;
 use kyubi_core::history_share::{SdkShield, ShieldCode, ShieldLook, row_says};
@@ -77,6 +78,7 @@ use super::previews::{PreviewFiles, PreviewKey, unsent};
 pub use super::quotes::QuoteText;
 use super::quotes::Quotes;
 use super::reactions::Reacted;
+use super::room_settings::LookupFor;
 use super::threads::{ThreadInfo, ThreadKey};
 use crate::key_pool::{PooledContent, item_own};
 use crate::markdown::EMOTICON;
@@ -722,6 +724,10 @@ pub struct RowFile {
     /// Whether it claims to be text, by the core's `text_claim`: nothing but
     /// a file (`m.file`) does. Its bytes decide whether it is (D570).
     pub text: TextClaim,
+    /// Where it claims to be a drawing, by the core's `claims_drawing`: what to
+    /// ask for it by. Nothing but a file (`m.file`) does, and such a one claims
+    /// to be text too (D1376).
+    pub drawing: Option<PreviewKey>,
 }
 
 impl std::fmt::Debug for RowFile {
@@ -1579,6 +1585,12 @@ impl Keys {
             .find(|((of, _), row)| *of == room && **row == key)
             .map(|((_, event), _)| event.clone())
     }
+
+    /// Whether the sent message `row` stands in `room`'s timeline or in that
+    /// of a thread, for the settings that an act on it reads.
+    pub(crate) fn lookup_of(&self, room: RoomKey, row: RowKey) -> LookupFor {
+        LookupFor::of(self.threaded_event(room, row).as_ref())
+    }
 }
 
 /// How many rooms' latest messages are named at once: each reads the store
@@ -1718,8 +1730,8 @@ pub(super) fn sticker_content(sticker: &StickerEventContent) -> RowContent {
 
 /// What the account's own client shows of an event: its content, as the
 /// core timeline or the renderer dispatch reads it.
-fn own_content(keys: &Keys, event: &EventTimelineItem) -> RowContent {
-    if let Some(change) = Change::of(keys, event) {
+fn own_content(keys: &Keys, room: RoomKey, event: &EventTimelineItem) -> RowContent {
+    if let Some(change) = Change::of(keys, room, event) {
         return RowContent::Change(Arc::new(change));
     }
     match event.content() {
@@ -2306,6 +2318,7 @@ fn file(keys: &Keys, said: Said<'_>, whose: Whose<'_>) -> Option<RowFile> {
             length: None,
             captioned: false,
             text: TextClaim::Nothing,
+            drawing: None,
         });
     }
     let message = said.message()?;
@@ -2329,6 +2342,20 @@ fn file(keys: &Keys, said: Said<'_>, whose: Whose<'_>) -> Option<RowFile> {
         };
     }
     let pending = whose.echo && unsent(named.source);
+    let claims =
+        named.kind == FileKind::File && claims_drawing(named.name, named.mime.unwrap_or_default());
+    // No event's thumbnail is asked for: the file is what is drawn.
+    let drawing = claims.then(|| {
+        keys.preview(PreviewFiles {
+            pending,
+            image: named.source.clone(),
+            bytes: named.bytes,
+            thumbnail: None,
+            thumbnail_bytes: None,
+            drawing: Some(DrawnFor::Message { declared: None }),
+            small: false,
+        })
+    });
     let sent = named.sent(whose.own, pending);
     let key = if text == TextClaim::Nothing {
         keys.file(sent)
@@ -2346,6 +2373,7 @@ fn file(keys: &Keys, said: Said<'_>, whose: Whose<'_>) -> Option<RowFile> {
         length,
         captioned: named.captioned,
         text,
+        drawing,
     })
 }
 
@@ -2440,7 +2468,7 @@ pub fn row(
         // it shows as the client holds it.
         (RowStanding::Own, _) if undecryptable => (RowContent::Undecryptable, None),
         (RowStanding::Own, _) if !counts(event) => (RowContent::Other, None),
-        (RowStanding::Own, _) => (own_content(keys, event), None),
+        (RowStanding::Own, _) => (own_content(keys, room, event), None),
         (
             RowStanding::Pooled,
             Some(PoolMark::Shown {

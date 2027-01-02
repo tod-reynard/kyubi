@@ -12,23 +12,19 @@
 # A release build takes long (thin LTO, one codegen unit), so this is not a
 # job of ci.yml: it runs on a version tag, when started by hand, on a pull
 # request that touches what decides the release feature set (the manifests, the
-# lockfile, the automation crates, the check itself), and every four hours on
-# master where that changed since the last good run (D1177); not before a
-# landing, which it would hold back by 44 minutes (D93).
+# lockfile, the automation crates, the check itself), and every few hours on
+# master where that changed since the last good run (master-checks.yml starts
+# it, D1179); not before a landing, which it would hold back by 44 minutes (D93).
 # macOS joins on a tag and by hand only: GitHub's macOS runners turned every
 # per-push job away for capacity on 2026-12-02 (ci-macos.yml). Actions are
 # pinned by commit SHA; each comment names the tag the SHA was read from.
-# In a new GitHub repository it exists only once a push to master has changed
-# this file (`just github-setup` says which are missing).
 name: release-check
 
 on:
-  schedule:
-    - cron: "37 3-23/4 * * *"
   push:
     tags: ["v*"]
   pull_request:
-    # `plan` below names the same.
+    # scripts/start_checks.py names the same.
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
@@ -47,7 +43,7 @@ permissions:
 
 concurrency:
   group: release-check-${{ github.ref }}
-  # A scheduled run ends before the next one starts.
+  # A run on master is not cut off.
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 env:
@@ -56,28 +52,7 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  # Whether master changed since the last good run, and by which landings.
-  plan:
-    runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      run: ${{ github.event_name != 'schedule' || steps.since.outputs.run }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The history back to that run, without old files.
-          fetch-depth: 0
-          filter: blob:none
-      - id: since
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/attention.py --since-good release-check.yml -- ':(glob)Cargo.toml' ':(glob)Cargo.lock' ':(glob)crates/*/Cargo.toml' ':(glob)crates/kyubi-automation/**' ':(glob)crates/kyubi-automation-proto/**' ':(glob)scripts/release-check.py' ':(glob)scripts/release_build.py' ':(glob)scripts/build_paths.py' ':(glob)e2e/harness/automation-build.sh' ':(glob).github/workflows/release-check.yml'
-
   release-check:
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:

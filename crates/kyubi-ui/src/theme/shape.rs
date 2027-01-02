@@ -14,12 +14,16 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AbsoluteLength, AnyElement, Bounds, BoxShadow, ContentMask, Corners, Div, Hsla, IntoElement,
-    ParentElement, Pixels, Rems, Styled, canvas, div, fill, hsla, point, px, size,
+    AbsoluteLength, AnyElement, Bounds, BoxShadow, ContentMask, Corners, Div, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement, Pixels, Rems, Styled, canvas, div, fill,
+    hsla, point, px, size,
 };
-use kyubi_settings::groups::AppearanceShape;
+use kyubi_core::window_chrome::{self, Borders, CloseSide, Edge};
+use kyubi_settings::groups::{
+    AppearanceShape, DimStyle, Edges, NavigatorStyle, SelectionStyle, TabCloseSide, TabStyle,
+};
 
-use super::scaled;
+use super::{Tokens, scaled};
 
 /// The shape in numbers: design pixels, but for `spacing`, which is a share
 /// of the usual.
@@ -41,6 +45,30 @@ struct Shape {
     shadows: f32,
     panel_shadows: f32,
     raised: bool,
+    panel_edges: Edges,
+    card_edges: Edges,
+    /// Which of the two are the user's own choice and not a theme's.
+    own_edges: OwnEdges,
+    card_padding: f32,
+    navigator: NavigatorStyle,
+    chosen: SelectionStyle,
+    double_focus: bool,
+    bar_line: bool,
+    tabs: TabStyle,
+    tab_close: TabCloseSide,
+    dim: DimStyle,
+    dim_strength: f32,
+    dialog_shade: f32,
+}
+
+/// Which edges the user chose, and no theme, which can't take them away in
+/// high contrast (WC-6).
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) struct OwnEdges {
+    /// `appearance.shape.panel_borders`.
+    pub(crate) panels: bool,
+    /// `appearance.shape.card_borders`.
+    pub(crate) cards: bool,
 }
 
 /// Kyubi's own shape, which the settings' defaults are; a test holds them to
@@ -58,6 +86,22 @@ const USUAL: Shape = Shape {
     shadows: 15.,
     panel_shadows: 0.,
     raised: false,
+    panel_edges: Edges::Hairline,
+    card_edges: Edges::Hairline,
+    own_edges: OwnEdges {
+        panels: false,
+        cards: false,
+    },
+    card_padding: 10.,
+    navigator: NavigatorStyle::Panel,
+    chosen: SelectionStyle::Fill,
+    double_focus: false,
+    bar_line: true,
+    tabs: TabStyle::Kyubi,
+    tab_close: TabCloseSide::Auto,
+    dim: DimStyle::Fade,
+    dim_strength: 0.35,
+    dialog_shade: 0.,
 };
 
 thread_local! {
@@ -70,9 +114,16 @@ fn shape() -> Shape {
     SHAPE.get()
 }
 
-/// Draws in `wanted` from now on, and says whether that is another shape
-/// than before.
+/// Draws in `wanted` from now on, of which the user chose none, and says
+/// whether that is another shape than before.
+#[cfg(test)]
 pub(crate) fn set(wanted: &AppearanceShape) -> bool {
+    set_with(wanted, OwnEdges::default())
+}
+
+/// Draws in `wanted` from now on, in which the user chose `own_edges`, and
+/// says whether that is another shape than before.
+pub(crate) fn set_with(wanted: &AppearanceShape, own_edges: OwnEdges) -> bool {
     // Every setting's bound is far below 65,536, so the conversion is exact.
     let number = |n: u32| f32::from(u16::try_from(n).unwrap_or(u16::MAX));
     let wanted = Shape {
@@ -90,6 +141,19 @@ pub(crate) fn set(wanted: &AppearanceShape) -> bool {
         shadows: number(wanted.shadows.get()),
         panel_shadows: number(wanted.panel_shadows.get()),
         raised: wanted.raised,
+        panel_edges: wanted.panel_borders,
+        card_edges: wanted.card_borders,
+        own_edges,
+        card_padding: number(wanted.card_padding.get()),
+        navigator: wanted.navigator_style,
+        chosen: wanted.selection_style,
+        double_focus: wanted.focus_line_double,
+        bar_line: wanted.window_bar_line,
+        tabs: wanted.tab_style,
+        tab_close: wanted.tab_close_side,
+        dim: wanted.dim_style,
+        dim_strength: number(wanted.dim_strength.get()) / 100.,
+        dialog_shade: number(wanted.dialog_shade.get()) / 100.,
     };
     SHAPE.replace(wanted) != wanted
 }
@@ -254,6 +318,180 @@ pub fn field_frame(focused: bool, colour: Hsla) -> Div {
         .rounded(RADIUS_CONTROL)
         .border(if focused { FOCUS } else { OUTLINE })
         .border_color(colour)
+        .children(focused.then(second_line).flatten().map(inner_ring))
+}
+
+/// The colour of the second outline of a field with the keys, one pixel
+/// inside the first, where there is one: dark in a dark look and light in a
+/// light one, where the first is the other way round.
+pub(crate) fn second_line() -> Option<Hsla> {
+    shape().double_focus.then(|| {
+        if DARK.get() {
+            gpui::black()
+        } else {
+            gpui::white()
+        }
+    })
+}
+
+/// The second outline of a field with the keys, in `ink`.
+fn inner_ring(ink: Hsla) -> Div {
+    let inside = (RADIUS_CONTROL.design() - FOCUS.design()).max(0.);
+    div()
+        .absolute()
+        .inset_0()
+        .rounded(scaled(inside))
+        .border(px(1.))
+        .border_color(ink)
+        .debug_selector(|| "focus-inner".to_owned())
+}
+
+const fn borders(edges: Edges) -> Borders {
+    match edges {
+        Edges::None => Borders::Nothing,
+        Edges::Hairline => Borders::Hairline,
+        Edges::Solid => Borders::Solid,
+    }
+}
+
+/// The line round a panel, as the core decides it (WC-6): `apart` is whether
+/// there is space round it, and `marked` whether its frame marks the focus.
+pub(crate) fn panel_edge(apart: bool, marked: bool, high_contrast: bool) -> Edge {
+    let Shape {
+        panel_edges,
+        own_edges,
+        lines,
+        ..
+    } = shape();
+    window_chrome::edge(
+        borders(panel_edges),
+        own_edges.panels,
+        apart,
+        lines > 0.,
+        marked,
+        high_contrast,
+    )
+}
+
+/// The same for a message's card, `marked` where it is selected, edited or
+/// mentions the account.
+pub(crate) fn card_edge(marked: bool, high_contrast: bool) -> Edge {
+    let Shape {
+        card_edges,
+        own_edges,
+        lines,
+        ..
+    } = shape();
+    window_chrome::edge(
+        borders(card_edges),
+        own_edges.cards,
+        true,
+        lines > 0.,
+        marked,
+        high_contrast,
+    )
+}
+
+/// The room between the edge of a message's card and what is in it.
+pub fn card_padding() -> f32 {
+    shape().card_padding
+}
+
+/// How the navigator stands in a dock beside the centre.
+pub(crate) fn navigator_style() -> NavigatorStyle {
+    shape().navigator
+}
+
+/// How what is chosen in a list is marked.
+pub(crate) fn chosen() -> SelectionStyle {
+    shape().chosen
+}
+
+/// How the chosen row of a list is drawn (D1223).
+pub(crate) trait Chosen: Styled + ParentElement + Sized {
+    /// The chosen row's ground, and what else `appearance.shape.selection_style`
+    /// has mark it. The row has [`RADIUS_CONTROL`].
+    #[must_use]
+    fn chosen(self, t: &Tokens) -> Self {
+        let row = self.relative().bg(t.selection);
+        match chosen() {
+            SelectionStyle::Fill => row,
+            SelectionStyle::Bar => row.child(chosen_bar(t.accent)),
+            SelectionStyle::Pill => row.rounded(PILL),
+            SelectionStyle::Outline => row.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(RADIUS_CONTROL)
+                    .border(MARK)
+                    .border_color(t.accent),
+            ),
+        }
+    }
+}
+
+impl<E: Styled + ParentElement> Chosen for E {}
+
+/// A short bar at the start of a chosen row, in `colour`.
+pub(crate) fn chosen_bar(colour: Hsla) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .top_0()
+        .bottom_0()
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .w(scaled(3.))
+                .h(scaled(16.))
+                .rounded(Corner::Small(1.5))
+                .bg(colour)
+                .debug_selector(|| "chosen-bar".to_owned()),
+        )
+}
+
+/// Whether a line divides the window bar from what is under it.
+pub(crate) fn has_bar_line() -> bool {
+    shape().bar_line
+}
+
+/// The look of tabs.
+pub(crate) fn tab_style() -> TabStyle {
+    shape().tabs
+}
+
+/// Whether tabs fill their bar, where they have room.
+pub(crate) fn tabs_fill() -> bool {
+    matches!(shape().tabs, TabStyle::Macos | TabStyle::Adwaita)
+}
+
+/// Whether a tab's button to close it is at its left (WC-4).
+pub(crate) fn tab_closes_at_left() -> bool {
+    let side = match shape().tab_close {
+        TabCloseSide::Auto => CloseSide::Auto,
+        TabCloseSide::Left => CloseSide::Left,
+        TabCloseSide::Right => CloseSide::Right,
+    };
+    window_chrome::closes_at_left(side, shape().tabs == TabStyle::Macos)
+}
+
+/// What lies over a panel on `under` that is dimmed.
+pub(crate) fn dimming(under: Hsla) -> Hsla {
+    let Shape {
+        dim, dim_strength, ..
+    } = shape();
+    match dim {
+        DimStyle::Fade => under.opacity(dim_strength),
+        DimStyle::Shade => gpui::black().opacity(dim_strength),
+    }
+}
+
+/// What lies over the window while a dialog is open, or `None` where
+/// nothing does.
+pub(crate) fn dialog_shade() -> Option<Hsla> {
+    let shade = shape().dialog_shade;
+    (shade > 0.).then(|| gpui::black().opacity(shade))
 }
 
 /// The room above or below something that is `pixels` at the usual spacing.
@@ -582,10 +820,11 @@ mod tests {
     fn corners_follow_the_setting() {
         let of = |corners: u32| {
             let corners = corners.try_into().unwrap_or_default();
-            set(&AppearanceShape {
+            let shape = AppearanceShape {
                 corners,
                 ..AppearanceShape::default()
-            });
+            };
+            set(&shape);
             [RADIUS_CONTROL, RADIUS_OVERLAY, RADIUS_SMALL, PILL].map(Corner::design)
         };
         assert_eq!(of(0), [0.; 4]);
@@ -599,11 +838,12 @@ mod tests {
     #[test]
     fn lines_can_go() {
         let of = |lines: u32, focus_line| {
-            set(&AppearanceShape {
+            let shape = AppearanceShape {
                 lines: lines.try_into().unwrap_or_default(),
                 focus_line,
                 ..AppearanceShape::default()
-            });
+            };
+            set(&shape);
             assert_eq!(FRAME.design(), OUTLINE.design());
             [OUTLINE, FOCUS, MARK].map(Line::design)
         };

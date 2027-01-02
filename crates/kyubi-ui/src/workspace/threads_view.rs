@@ -161,7 +161,7 @@ impl Workspace {
         account: usize,
         room: RoomKey,
         thread: ThreadKey,
-        cx: &Context<'_, Self>,
+        cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
@@ -260,11 +260,13 @@ impl Workspace {
                     .into_iter()
                     .chain(self.render_held(p))
                     .chain(self.render_deletion(p))
+                    .chain(self.render_row_confirm(p, THREAD_VIEW, model))
                     .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),
             )
             .children(self.render_who_reacted(panel))
             .children(self.render_emoji_card(panel))
             .children(self.render_links_card(panel, cx))
+            .children(self.render_readers(panel, cx))
             // One taller than the panel scrolls, as in a timeline.
             .children(self.render_review(p, model, cx).map(|review| {
                 scrolled(
@@ -291,7 +293,19 @@ impl Workspace {
                         .flex_col()
                         .px(scaled(14.))
                         .children(self.render_link_ask(p, false))
-                        .children(self.render_button_form(p, cx)),
+                        .children(self.render_leaving(p, THREAD_VIEW))
+                        .children(self.render_acting(p, THREAD_VIEW, cx))
+                        .children(self.render_deleting(p, THREAD_VIEW, cx))
+                        .children(self.render_knock(p, THREAD_VIEW))
+                        .children(self.render_sharing(p, THREAD_VIEW))
+                        .children(self.render_invite(p, THREAD_VIEW, cx))
+                        .children(self.render_report(p, &room_name))
+                        .children(self.render_button_form(p, cx))
+                        .children(
+                            self.messages_at(panel)
+                                .and_then(|at| self.render_message_text(at)),
+                        )
+                        .children(self.render_own_words(p, cx)),
                 ),
             )
             .children(
@@ -326,17 +340,32 @@ impl Workspace {
     }
 
     /// The strip over a thread view's content, where no header of its own
-    /// says the same: under a tab bar, and at a timeline's side.
-    fn view_strip(&self, panel: PanelId, cx: &App) -> Option<Div> {
+    /// says the same: under a tab bar, and at a timeline's side. While
+    /// messages of a thread are ticked, their bar takes its place.
+    fn view_strip(&self, panel: PanelId, cx: &App) -> Option<AnyElement> {
         if self.is_headed(panel) {
             return None;
+        }
+        if let Some(bar) = self.thread_bar(panel) {
+            return Some(bar);
         }
         let head = self.thread_head(panel, cx)?;
         // The timeline's header says which account it is beside.
         let own = (!self.threads_shown(panel.raw()))
             .then(|| self.panel_account(panel))
             .flatten();
-        Some(self.thread_strip(own, head.what, head.buttons))
+        Some(
+            self.thread_strip(own, head.what, head.buttons)
+                .into_any_element(),
+        )
+    }
+
+    /// The bar of the messages ticked in thread panel `panel`, as a room's
+    /// header has it; none while nothing is ticked there.
+    pub(super) fn thread_bar(&self, panel: PanelId) -> Option<AnyElement> {
+        let at = self.messages_at(panel)?;
+        at.thread?;
+        self.render_messages_bar(at)
     }
 
     /// A thread panel's head: whose message the thread is under and how it
@@ -417,11 +446,10 @@ impl Workspace {
             })
             .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.badge"))
             .flex_none()
-            .children(
-                badge
-                    .filter(|b| wants_reading(*b))
-                    .map(|b| self.unread_pill(b.count, b.mentions > 0, None)),
-            );
+            .children(badge.filter(|b| wants_reading(*b)).map(|b| {
+                let called = self.is_called((account, room), b.count, b.mentions);
+                self.unread_pill(b.count, called, None)
+            }));
         let id = |name: &str| format!("kyubi.panel.{THREAD_VIEW}.{p}.{name}");
         let press = |name: &str, which, label, action: &str| {
             module_action(action, cx).map(|action| {
@@ -776,7 +804,11 @@ impl Workspace {
                 whole_time::timed(drawn, format!("{id}-time"), "Last message", at)
             }))
             .when(unread, |d| {
-                d.child(self.unread_pill(badge.count, badge.mentions > 0, None))
+                d.child(self.unread_pill(
+                    badge.count,
+                    self.is_called((account, room), badge.count, badge.mentions),
+                    None,
+                ))
             });
         let foot = div()
             .flex()

@@ -81,7 +81,7 @@ pub(crate) struct Row {
 const APP: &str = "App";
 const GO: &str = "Go to";
 const ROOM: &str = "Room";
-const MESSAGE: &str = "Message";
+pub(crate) const MESSAGE: &str = "Message";
 const MEMBERS: &str = "Members";
 const ACCOUNTS: &str = "Accounts";
 const NAVIGATOR: &str = "Navigator";
@@ -101,8 +101,8 @@ const ANYWHERE: &str = "";
 const IN_TIMELINE: &str = "Timeline";
 /// A room's timeline, also while one writes in it.
 const IN_ROOM: &str = "Timeline || (Timeline > Composer > Input)";
-/// The panels whose messages take a reaction (D614).
-const REACTABLE: &str = "Timeline || ThreadPanel";
+/// The panels whose messages one acts on: a room's and a thread's (D1436).
+const IN_TALK: &str = "Timeline || ThreadPanel";
 /// Every panel that shows messages.
 const IN_MESSAGES: &str = "Timeline || ThreadPanel || EventPanel";
 const IN_MEMBERS: &str = "Members";
@@ -118,6 +118,7 @@ const WAS_PUT_OUT: &str = "Timeline || ThreadPanel || Notifications";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
 const IN_DEVICES: &str = "AccountManager && devices";
+const IN_EXITS: &str = "VpnExits";
 const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
 /// The inbox's tab of those who ask to join (D742).
@@ -161,8 +162,9 @@ const fn found_by(
     }
 }
 
-/// An action on the focused timeline's selected message.
-const fn on_message(name: &'static str, title: &'static str) -> Row {
+/// An action on the selected message of a room's own timeline, which a
+/// thread has nothing for.
+const fn on_room_message(name: &'static str, title: &'static str) -> Row {
     Row {
         name,
         group: MESSAGE,
@@ -171,12 +173,12 @@ const fn on_message(name: &'static str, title: &'static str) -> Row {
     }
 }
 
-/// An action on the selected message of a timeline or a thread panel.
-const fn on_reactable(name: &'static str, title: &'static str) -> Row {
+/// An action on the selected message of a room or a thread (D1436).
+const fn on_message(name: &'static str, title: &'static str) -> Row {
     Row {
         name,
         group: MESSAGE,
-        when: REACTABLE,
+        when: IN_TALK,
         entry: Entry::OnMessage((title, "")),
     }
 }
@@ -471,6 +473,18 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         INBOX,
         IN_INBOX,
+        "notifications::MarkReadAlone",
+        "Mark the selected room read for its account only",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::OpenAs",
+        "Open the selected message in another account",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
         "notifications::MarkAllRead",
         "Mark every room the inbox shows read",
     ),
@@ -497,6 +511,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_INBOX,
         "notifications::LookFurther",
         "Look for older unread messages of the selected room",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::CheckRooms",
+        "Look further back in the rooms not checked yet",
     ),
     one(
         INBOX,
@@ -647,13 +667,67 @@ pub(crate) const ROWS: &[Row] = &[
         NETWORK_MAP,
         IN_NETWORK_MAP,
         "network_map::ToggleHulls",
-        "Show or hide canonical space hulls",
+        "Show or hide the outlines of spaces",
     ),
     one(
         NETWORK_MAP,
         IN_NETWORK_MAP,
         "network_map::TogglePeople",
         "Show or hide observed people",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ToggleCircles",
+        "Draw the network map's nodes as circles, or in a shape for each type",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ToggleTypeColours",
+        "Colour the network map's nodes by type, or each by itself",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::TogglePictures",
+        "Show or hide pictures in the network map",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ToggleSpaceRooms",
+        "Count rooms in the size of the network map's spaces, or not",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ToggleTalk",
+        "Draw replies and mentions in the network map as lines between people, or not",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::FilterNode",
+        "Show only the selected node and its connections, or stop that",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::HideNode",
+        "Hide the selected node in the network map",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ShowHidden",
+        "Show the network map's hidden nodes again",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ClearFilter",
+        "Show everything in the network map again",
     ),
     one(
         NETWORK_MAP,
@@ -678,6 +752,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_NETWORK_MAP,
         "network_map::ZoomOut",
         "Zoom the network map out",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::FindNode",
+        "Find a room, a space or a person in the network map",
     ),
     one(
         NETWORK_MAP,
@@ -768,6 +848,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_NETWORK_MAP,
         "network_map::SetSizeMode",
         network_map_size_modes,
+    ),
+    each(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::SetDirects",
+        network_map_directs,
     ),
     each(
         NETWORK_MAP,
@@ -970,13 +1056,13 @@ pub(crate) const ROWS: &[Row] = &[
     // The room a timeline shows, and its selected message.
     one(
         ROOM,
-        "Timeline && !Input",
+        "(Timeline || ThreadPanel) && !Input",
         "timeline::FocusComposer",
         "Write a message",
     ),
     found_by(
         ROOM,
-        "Timeline || Composer",
+        "Timeline || ThreadPanel || Composer",
         "composer::Attach",
         "Attach a file",
         "upload send image",
@@ -994,6 +1080,41 @@ pub(crate) const ROWS: &[Row] = &[
         "composer::PickEmoji",
         "Insert an emoji",
         "smiley symbol",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::SuggestSpelling",
+        "Suggest a spelling",
+        "spellcheck typo misspelled word correct fix",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::NextMisspelling",
+        "Go to the next misspelled word",
+        "spellcheck spelling typo",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::PreviousMisspelling",
+        "Go to the previous misspelled word",
+        "spellcheck spelling typo",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::AddToDictionary",
+        "Add the misspelled word to your dictionary",
+        "spellcheck spelling learn ignore",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::OpenDictionary",
+        "Open your dictionary",
+        "spellcheck spelling words learned remove",
     ),
     found_by(
         ROOM,
@@ -1069,7 +1190,7 @@ pub(crate) const ROWS: &[Row] = &[
         "broadcast dismiss failed",
     ),
     on_message("timeline::Reply", "Reply to the selected message"),
-    on_reactable("timeline::PickReaction", "React to the selected message"),
+    on_message("timeline::PickReaction", "React to the selected message"),
     found_by(
         MESSAGE,
         "Timeline || ThreadPanel",
@@ -1077,14 +1198,14 @@ pub(crate) const ROWS: &[Row] = &[
         "Mention the selected message's sender",
         "ping @",
     ),
-    each(MESSAGE, REACTABLE, "timeline::QuickReact", quick_reactions),
+    each(MESSAGE, IN_TALK, "timeline::QuickReact", quick_reactions),
     each(
         MESSAGE,
-        REACTABLE,
+        IN_TALK,
         "timeline::ToggleNthReaction",
         toggle_reactions,
     ),
-    each(MESSAGE, REACTABLE, "timeline::PressButton", press_buttons),
+    each(MESSAGE, IN_TALK, "timeline::PressButton", press_buttons),
     on_message("timeline::Quote", "Quote the selected message"),
     one(
         MESSAGE,
@@ -1133,31 +1254,31 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         MESSAGE,
-        "Timeline",
+        IN_TALK,
         "timeline::Mark",
         "Select the message the keys are on, or unselect it",
     ),
     one(
         MESSAGE,
-        "Timeline",
+        IN_TALK,
         "timeline::MarkNext",
         "Select this message and the next one too",
     ),
     one(
         MESSAGE,
-        "Timeline",
+        IN_TALK,
         "timeline::MarkPrev",
         "Select this message and the previous one too",
     ),
     one(
         MESSAGE,
-        "Timeline",
+        IN_TALK,
         "timeline::MarkAll",
         "Select every message loaded",
     ),
     one(
         MESSAGE,
-        "Timeline",
+        IN_TALK,
         "timeline::ClearMarks",
         "Clear the selection of messages",
     ),
@@ -1336,7 +1457,7 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ToggleDrawing",
         "Show the code of the selected message's drawings, or the drawings",
     ),
-    on_message(
+    on_room_message(
         "timeline::SelectThreadRoot",
         "Go to the start of the selected message's thread",
     ),
@@ -1350,15 +1471,15 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ShowRowNotes",
         "Say when the selected message was sent and what its icons mean",
     ),
-    on_reactable(
+    on_message(
         "timeline::ShowReactions",
         "Show who reacted to the selected message",
     ),
-    on_reactable(
+    on_message(
         "timeline::ShowEmoji",
         "Show the selected message's emoji large, with their names",
     ),
-    on_reactable(
+    on_message(
         "timeline::ShowLinks",
         "Show what the selected message's links name",
     ),
@@ -1394,19 +1515,19 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         MESSAGE,
-        "Timeline || EventSource",
+        "Timeline || ThreadPanel || EventSource",
         "timeline::CopySource",
         "Copy the shown source",
     ),
     one(
         ROOM,
-        IN_ROOM,
+        "Timeline || ThreadPanel || (Timeline > Composer > Input) || (ThreadPanel > Composer > Input)",
         "timeline::SelectNewestRow",
         "Go to the newest message",
     ),
     one(
         ROOM,
-        IN_TIMELINE,
+        IN_TALK,
         "timeline::SelectOldestRow",
         "Go to the oldest loaded message",
     ),
@@ -1652,6 +1773,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         ROOM,
         IN_ROOM_INFO,
+        "room_info::GoTo",
+        "Go to the room or space",
+    ),
+    one(
+        ROOM,
+        IN_ROOM_INFO,
         "room_info::CopyAddress",
         "Copy the room's address",
     ),
@@ -1664,19 +1791,19 @@ pub(crate) const ROWS: &[Row] = &[
     each(ROOM, ANYWHERE, "navigator::RevealFocused", reveal_room),
     one(
         MESSAGE,
-        "Timeline && confirming",
+        "(Timeline || ThreadPanel) && confirming",
         "pooled_row::OpenInDecrypter",
         "Open the room as the account that decrypted the message",
     ),
     one(
         MESSAGE,
-        IN_TIMELINE,
+        IN_TALK,
         "timeline::RemoveSender",
         "Remove the message's sender from the room",
     ),
     one(
         MESSAGE,
-        IN_TIMELINE,
+        IN_TALK,
         "timeline::BanSender",
         "Ban the message's sender from the room",
     ),
@@ -1875,7 +2002,13 @@ pub(crate) const ROWS: &[Row] = &[
         ROOM,
         IN_MANAGE,
         "manage::TakeOff",
-        "Keep the selected server out, or take the entry off",
+        "Take the selected address, entry or picture away, or keep the server out",
+    ),
+    one(
+        ROOM,
+        IN_MANAGE,
+        "manage::SetPicture",
+        "Choose a picture for this room",
     ),
     one(
         ROOM,
@@ -1981,7 +2114,7 @@ pub(crate) const ROWS: &[Row] = &[
     one(MEMBERS, IN_PERSON, "person::Verify", "Verify this person"),
     found_by(
         MEMBERS,
-        "Timeline || Members || Person",
+        "Timeline || ThreadPanel || Members || Person",
         "share_history::Open",
         "Share the room's older messages with this person",
         "sharehistory history keys past",
@@ -2243,6 +2376,14 @@ pub(crate) const ROWS: &[Row] = &[
     // One account, from anywhere.
     each(ACCOUNTS, ANYWHERE, "account::TorCircuit", circuits),
     each(ACCOUNTS, ANYWHERE, "account::NewTorCircuit", new_circuits),
+    each(ACCOUNTS, ANYWHERE, "account::NewExit", new_exits),
+    found_by(
+        ACCOUNTS,
+        ANYWHERE,
+        "vpn_exits::Open",
+        "VPN exits: lists of Mullvad, IVPN and your own",
+        "proxy socks fetch country location",
+    ),
     each(ACCOUNTS, ANYWHERE, "account::Pause", pauses),
     each(ACCOUNTS, ANYWHERE, "account::Resume", resumes),
     each(ACCOUNTS, ANYWHERE, "account::Connection", connections),
@@ -2275,6 +2416,43 @@ pub(crate) const ROWS: &[Row] = &[
         "account::Deactivate",
         "Deactivate the selected account on its homeserver, for good",
         "delete close",
+    ),
+    // The lists of VPN exits.
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::FetchMullvad",
+        "Get Mullvad's list of exits through the VPN",
+    ),
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::FetchIvpn",
+        "Get IVPN's list of exits through the VPN",
+    ),
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::LoadFile",
+        "Load your own list of exits from a file",
+    ),
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::ForgetMullvad",
+        "Forget Mullvad's list of exits",
+    ),
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::ForgetIvpn",
+        "Forget IVPN's list of exits",
+    ),
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::ForgetOwn",
+        "Forget your own list of exits",
     ),
     // The devices of an account.
     found_by(
@@ -3007,6 +3185,8 @@ fn set_level(offer: &Offer) -> Vec<Filled> {
     if !offer.mutable {
         return Vec::new();
     }
+    // Whether another app set a level for the room is the account's to say, so
+    // only the dialog offers to follow it.
     [
         (LevelArg::Default, "Notify in this room: the default"),
         (LevelArg::All, "Notify in this room: all messages"),
@@ -3082,9 +3262,10 @@ fn split_from_inbox(_: &Offer) -> Vec<Filled> {
 fn inbox_tabs(_: &Offer) -> Vec<Filled> {
     use crate::notify::actions::{SetTab, TabArg};
     [
-        (TabArg::Notifications, "Show the inbox's notifications"),
+        (TabArg::Messages, "Show the unread messages in the inbox"),
         (TabArg::Invites, "Show the invitations in the inbox"),
         (TabArg::Requests, "Show who asks to join, in the inbox"),
+        (TabArg::Removals, "Show removals and deletions in the inbox"),
     ]
     .into_iter()
     .map(|(tab, title)| filled(SetTab { tab }, title))
@@ -3156,6 +3337,10 @@ fn network_map_numbers(_: &Offer) -> Vec<Filled> {
     use crate::workspace::network_map_actions::{EditNumber, NumberArg};
     [
         (
+            NumberArg::Connections,
+            "Type how many connections the network map's filter goes",
+        ),
+        (
             NumberArg::PeoplePerRoom,
             "Type how many people each room shows in the network map",
         ),
@@ -3211,6 +3396,24 @@ fn network_map_size_modes(_: &Offer) -> Vec<Filled> {
     ]
     .into_iter()
     .map(|(mode, title)| filled(SetSizeMode { mode }, title))
+    .collect()
+}
+
+fn network_map_directs(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::network_map_actions::{DirectsArg, SetDirects};
+    [
+        (
+            DirectsArg::Lines,
+            "Show direct chats as lines between people",
+        ),
+        (DirectsArg::Rooms, "Show direct chats as rooms"),
+        (
+            DirectsArg::Hidden,
+            "Leave direct chats out of the network map",
+        ),
+    ]
+    .into_iter()
+    .map(|(directs, title)| filled(SetDirects { directs }, title))
     .collect()
 }
 
@@ -3366,6 +3569,19 @@ fn new_circuits(offer: &Offer) -> Vec<Filled> {
         .map(|(account, name)| {
             let account = Some(*account);
             naming(NewTorCircuit { account }, "New Tor circuit for", name)
+        })
+        .collect()
+}
+
+/// For each account that has a VPN exit, by its name.
+fn new_exits(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::NewExit;
+    let accounts = offer.accounts.iter();
+    accounts
+        .filter(|(account, _)| offer.with_exit.contains(account))
+        .map(|(account, name)| {
+            let account = Some(*account);
+            naming(NewExit { account }, "New VPN exit for", name)
         })
         .collect()
 }

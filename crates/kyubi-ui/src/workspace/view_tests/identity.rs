@@ -183,6 +183,9 @@ fn timeline(workspace: &gpui::Entity<Workspace>, cx: &mut VisualTestContext, roo
 fn opened(cx: &mut TestAppContext) -> (gpui::Entity<Workspace>, &mut VisualTestContext) {
     let (handle, _) = hearing();
     let (workspace, cx) = browsing(cx, handle);
+    workspace.update(cx, |ws, _| {
+        ws.accounts[0].navigator.open_account_dot = true;
+    });
     seed(&workspace, cx);
     for room in [2, 1] {
         cx.dispatch_action(crate::actions::OpenNavigator);
@@ -491,6 +494,7 @@ fn a_name_takes_its_colour_through_its_switch(cx: &mut TestAppContext) {
             Element::ComposerRoomAlias,
             Element::TimelineNames,
             Element::TimelineMentions,
+            Element::ChangeNames,
         ] {
             ws.identity_colours = identity::only(element, true);
             assert_eq!(
@@ -1338,6 +1342,9 @@ fn no_account_takes_a_colour_from_its_place(cx: &mut TestAppContext) {
     let handles = (0..3).map(|_| hearing().0).collect();
     let (workspace, cx) = super::workspace_of(cx, handles);
     workspace.update_in(cx, |ws, window, cx| {
+        for model in &mut ws.accounts {
+            model.navigator.open_account_dot = true;
+        }
         ws.open_view(ViewKind::Navigator, window, cx);
     });
     draw(cx);

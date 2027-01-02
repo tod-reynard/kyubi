@@ -97,12 +97,13 @@ How a sum is spelled (component 164) is `sums`'s. Long messages
 (component 135) are `long_message`'s. Deleting many messages (component
 176) is `sweep`'s. The account's own name and picture in one room
 (component 182) are `own_member`'s. The profile network map (component
-183) is `network_map`'s, and the numbers of its controls (component 215)
-are `map_controls`'s. The redacted source (component 188) is
-`source_copy`'s. One run at a time (component 211) is `reruns`'s. The
-network map's member lists (component 212) are `member_lists`'s. The
-message index (component 157) is `message_index`'s. Beyond the two
-crates, [D18](../architecture.md#decision-records) has agents also try
+183) is `network_map`'s, the numbers of its controls (component 215) are
+`map_controls`'s, what of it is shown (component 216) is `map_view`'s,
+and its member lists (component 212) are `member_lists`'s. The redacted
+source (component 188) is `source_copy`'s. One run at a time (component
+211) is `reruns`'s. The message index (component 157) is
+`message_index`'s. Beyond the two crates,
+[D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
 candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
@@ -137,21 +138,28 @@ a person (component 218) is `person_block`'s.
 
 How the rails are arranged (component 162) is `rail_order`'s.
 
+VPN exits (component 234) are `vpn_exits`'s.
+
 The settings of several rooms (component 175) are `several_rooms`'s.
-Cleaning up after a wave of spam (component 209) is `cleanup`'s.
+Cleaning up after a wave of spam (component 209) is `cleanup`'s, and
+changing a room's addresses (component 210) is `addresses`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
 
-An account's line (component 229) is `task_line`'s.
+An account's line (component 229) is `task_line`'s. What a change names
+(component 236) is `event_lines`'s. The post-quantum upgrade of a
+session (component 240) is `pq_session`'s, and what is said of it
+(component 241) `pq_claim`'s.
 
 Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
 found (component 193) are `emoji_search`'s. Device trust (component 217)
 is `device_trust`'s.
 
 Received drawings (component 161) are `decoding`'s modules `drawing` and
-`code_block`.
+`code_block`. SVG files the user sends (component 232) are
+`attachment`'s module `svg`.
 
 Property tests of the verified crates do not live in them, so the crates
 keep `vstd` as their only dependency (**proposed**,
@@ -360,8 +368,12 @@ From
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`PO-`** is the prefix of the poll form (component 181, in `poll`'s
   `form` module).
+- **`VX-`** is the prefix of VPN exits (component 234, module
+  `vpn_exits`).
 - **`KB-`** is the prefix of key badges (component 154).
 - **`PB-`** is the prefix of the block of a person (component 218).
+- **`PQ-`** is the prefix of post-quantum sessions, in `pq_session` and
+  `pq_claim` (components 240 and 241).
 - **`LU-`** is the prefix of the badge of the log's button (component
   151).
 - **`ST-`** is the prefix of encrypted room state (component 185).
@@ -376,7 +388,8 @@ From
   forwarding (component 93).
 - **`MI-`** is the prefix of the message index (component 157).
 - **`DC-`** is the prefix of the decoding process (component 153).
-- **`DS-`** is the prefix of received drawings (component 161).
+- **`DS-`** is the prefix of received drawings (component 161), and
+  **`SG-`** of SVG files the user sends (component 232).
 - **`HF-`** is the prefix of fetching old messages (component 187),
   **`HL-`** of letting go of them (component 191), and **`KR-`** of
   which account keeps a shared room (component 192).
@@ -389,6 +402,7 @@ From
 - **`VS-`** is the prefix of the servers that a link names (component
   221, module `link_servers`).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).
+- **`SP-`** is the prefix of spell checking (component 233).
 - **`DV-`** is the prefix of device trust (component 217).
 - **`DL-`** is the prefix of deleting many messages (component 176).
 - **`WD-`** is the prefix of how far the wheel scrolls (component 219),
@@ -397,13 +411,17 @@ From
 - **`OM-`** is the prefix of the account's own name and picture in one
   room (component 182).
 - **`NM-`** is the prefix of the profile network map (component 183,
-  module `network_map`), and **`MC-`** of the numbers of its controls
-  (component 215).
+  module `network_map`), **`MC-`** of the numbers of its controls
+  (component 215), and **`MV-`** of what of it is shown (component 216).
 - **`RC-`** is the prefix of the redacted source (component 188).
 - **`CU-`** is the prefix of cleaning up after a wave of spam (component
   209).
+- **`AD-`** is the prefix of changing a room's addresses (component
+  210).
 - **`TQ-`** is the prefix of an account's line (component 229, module
   `task_line`).
+- **`EL-`** is the prefix of what a change names (component 236, module
+  `event_lines`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
   `reruns`).
 - **`ML-`** is the prefix of the network map's member lists (component
@@ -2028,6 +2046,16 @@ the ledger entry is "Quick reactions, verified".
   look at the rlimit units before and after a removal are cheap; put a
   hint back whose removal multiplies the cost.
 
+### Findings of 2027-01-02, VPN exits
+
+Found by the verus-prover's run on VX-1 to VX-10, at the pinned release;
+the ledger entry is "VPN exits, verified".
+
+- **`u8::from` of a `bool` has no specification**, unlike `u32::from` of
+  a `u8`: `u8::from(had) * 2 + u8::from(near)` was refused as a possible
+  overflow. A `match` on the pair of booleans verifies and passes clippy
+  (`vpn_exits::Question::cost`).
+
 ### Findings of 2027-01-01, formatted copy and paste
 
 Found by the verus-prover's run on FC-5 to FC-9, at the pinned release;
@@ -2225,6 +2253,10 @@ Component 161 (received drawings) is on it too: DS-1 to DS-3, what may
 be asked of such a process for an SVG picture, which answer is believed,
 and for how long it is let work, and DS-6, which file is drawn.
 
+Component 232 (SVG files the user sends) is on it too: SG-1 to SG-5,
+what an SVG that leaves the machine as one still says, and of component
+17 AT-68, as what one is saved.
+
 Component 153 (the decoding process) is on it too: DC-1, which process
 may be given a file, DC-3 and DC-11, what may be asked of it, and DC-4,
 DC-5, DC-12 and DC-13, which of its answers are believed.
@@ -2237,31 +2269,42 @@ when the user is asked. Component 173 (fonts a theme brings) is on it
 too: FT-2, that no such file is cleaned, drawn in or handed to the
 system without a yes.
 
+Component 234 (VPN exits) is on it too: VX-1, which addresses an account
+may be sent to, VX-3 and VX-4, which exit is never given to it, VX-7,
+when its address changes without a press, VX-8, when and how a list is
+fetched, and VX-10, which list is refused.
+
 Component 225 (the wish to choose a profile) is on it too: CP-3, that a
 start with the wish connects nothing.
 
-Component 141 (app links) is on it too: KL-13 to KL-17, which answer
-opens a link that a stranger chose. Component 183 (the profile network
-map) is on it too: NM-1, that only accounts of the active profile
-contribute nodes, edges or `seen_by` entries, and NM-10, that opening a
-room visible to two or more active accounts under `All accounts` asks
-instead of picking one silently. Component 155 (changed identities) is
-on it too: CK-4 and CK-5, when nothing encrypted goes out into a room,
-CK-6, what takes a verification back, and CK-10, until when one that is
-owed keeps the room held. Component 218 (the block of a person) is on it
-too: PB-1 to PB-3, who can be blocked and unblocked, and PB-4 and PB-5,
-what a block settles and when nobody is blocked. Component 175 (several
-rooms at once) is on it too: MR-4, MR-5, MR-8 to MR-11 and MR-13 to
-MR-15, which rooms and settings a request may be made for, whom a join
-rule lets in, and that a room's power levels go once and last. Component
-184 (a message on one line) is on it too: OL-2, what is covered on the
-line over a reply, OL-3, what is left out of it, and OL-7, when the
-plain body may stand there instead. Component 209 (cleaning up after a
-wave of spam) is on it too: CU-1 to CU-3, whose messages are deleted
-after a removal or a ban, CU-4 to CU-7, CU-11 and CU-12, who is taken
-for a newcomer. Components 238 and 239 (the second check on encryption
-trust) are on it with every property but OI-7, and component 25 with
-KV-26.
+Component 236 (what a change names) is on it too: EL-8, when a press
+asks a server about a room. Components 240 and 241 (post-quantum
+sessions) are on it too: PQ-1 to PQ-3, PQ-5 and PQ-7 to PQ-9, through
+which session a key may go and when a session is believed, and PQ-10 and
+PQ-12, when a message is called protected. Component 141 (app links) is
+on it too: KL-13 to KL-17, which answer opens a link that a stranger
+chose. Component 183 (the profile network map) is on it too: NM-1, that
+only accounts of the active profile contribute nodes, edges or `seen_by`
+entries, and NM-10, that opening a room visible to two or more active
+accounts under `All accounts` asks instead of picking one silently.
+Component 155 (changed identities) is on it too: CK-4 and CK-5, when
+nothing encrypted goes out into a room, CK-6, what takes a verification
+back, and CK-10, until when one that is owed keeps the room held.
+Component 218 (the block of a person) is on it too: PB-1 to PB-3, who
+can be blocked and unblocked, and PB-4 and PB-5, what a block settles
+and when nobody is blocked. Component 175 (several rooms at once) is on
+it too: MR-4, MR-5, MR-8 to MR-11 and MR-13 to MR-15, which rooms and
+settings a request may be made for, whom a join rule lets in, and that a
+room's power levels go once and last. Component 184 (a message on one
+line) is on it too: OL-2, what is covered on the line over a reply,
+OL-3, what is left out of it, and OL-7, when the plain body may stand
+there instead. Component 209 (cleaning up after a wave of spam) is on it
+too: CU-1 to CU-3, whose messages are deleted after a removal or a ban,
+CU-4 to CU-7, CU-11 and CU-12, who is taken for a newcomer. Components
+238 and 239 (the second check on encryption trust) are on it with every
+property but OI-7, and component 25 with KV-26. Component 210 (changing
+a room's addresses) is on it too: AD-5, which address is given up for
+good, and AD-6, when the user is asked first.
 
 ### Checking a spec by mutating it
 

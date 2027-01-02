@@ -84,6 +84,9 @@
 //! For the block of a person: what the one button of all their devices does,
 //! for which change of their identity the warning offers it, and what settles
 //! that change then ([`person_block`]).
+//! For the post-quantum upgrade of a session with one device: its steps, through
+//! which session a key may go ([`pq_session`]), and what may be said of a
+//! message's protection ([`pq_claim`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
 //! identity reset: which call comes next, and that the old key backup is
@@ -224,6 +227,10 @@
 //! are downloaded for that, which of the values found reach the window, and
 //! when the user is warned or a message marked ([`exposure`]).
 //!
+//! For the line of a change of the room: when its names have their colours, what
+//! became of a link between a space and a room, and what a press on a name
+//! opens ([`event_lines`]).
+//!
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
 //!
@@ -243,6 +250,10 @@
 //! For a redacted copy of an event's source: what is shown of each value, how a
 //! text is cut into pieces, which of them are copied, whether the real text stays,
 //! and how a time is told from the event's own ([`source_copy`]).
+//!
+//! For spell checking: which stretches of a draft are words, which are
+//! marked, which one a caret means, which dictionaries are used and how
+//! their suggestions are put together ([`spelling`]).
 //!
 //! For deleting many messages: how far back a room is read, which of its events
 //! are deleted, when enough was read, and whether one message is deleted, asked
@@ -306,12 +317,18 @@
 //! notice speaks when messages came later, and which bundles of others are
 //! taken without a question ([`history_ahead`]).
 //!
+//! For the exit of a VPN that an account has of its own: which addresses a list
+//! of exits may hold, which one is drawn, whether it changes without a press,
+//! by which proxy a list is fetched, and whether what came is taken
+//! ([`vpn_exits`]).
+//!
 //! For the profile network map: profile-isolated graph unification,
 //! canonical vs. listed space edges, opposing-arc detection, shared-room
 //! max merging, filtering, people capping, integer log scores, multi-account
 //! room opening, canonical space hulls and keyboard stepping
-//! ([`network_map`]), and the steps and sliders of the numbers in its
-//! controls ([`map_controls`]).
+//! ([`network_map`]), the steps and sliders of the numbers in its controls
+//! ([`map_controls`]), and which nodes a narrowed map shows and which direct
+//! chats are lines in it ([`map_view`]).
 //!
 //! For the settings of several rooms together: whether the rooms agree and
 //! which has what, the list of changes the user agrees to, and what may still
@@ -357,6 +374,8 @@ pub mod action_answer;
 pub mod add_account;
 
 pub mod address_facts;
+
+pub mod addresses;
 
 pub mod animation;
 
@@ -424,6 +443,8 @@ pub mod encrypted_state;
 
 pub mod emoji_search;
 
+pub mod event_lines;
+
 pub mod exposure;
 
 pub mod formatted_copy;
@@ -455,6 +476,8 @@ pub mod image_packs;
 pub mod inbox;
 
 pub mod invite;
+
+pub mod invite_notice;
 
 pub mod kept_read;
 
@@ -499,6 +522,8 @@ pub mod long_message;
 pub mod member_lists;
 
 pub mod map_controls;
+
+pub mod map_view;
 
 pub mod media_limits;
 
@@ -548,6 +573,10 @@ pub mod playing;
 
 pub mod poll;
 
+pub mod pq_claim;
+
+pub mod pq_session;
+
 pub mod privacy_audit;
 
 pub mod profiles;
@@ -563,6 +592,8 @@ pub mod reactions;
 pub mod readers;
 
 pub mod reading;
+
+pub mod read_together;
 
 pub mod received;
 
@@ -626,6 +657,8 @@ pub mod stills;
 
 pub mod storage;
 
+pub mod spelling;
+
 pub mod strong_scheme;
 
 pub mod sums;
@@ -641,6 +674,8 @@ pub mod sync_restart;
 pub mod task_line;
 
 pub mod system_looks;
+
+pub mod window_chrome;
 
 pub mod tasks;
 
@@ -677,6 +712,8 @@ pub mod tor_circuit;
 pub mod trust_chain;
 
 pub mod vim;
+
+pub mod vpn_exits;
 
 pub mod wheel;
 

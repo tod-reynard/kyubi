@@ -484,7 +484,7 @@ fn a_tor_accounts_page_never_opens(cx: &mut TestAppContext) {
 }
 
 /// The settings of the configuration directory `dir`.
-fn settings(dir: &std::path::Path) -> kyubi_settings::store::Settings {
+pub(super) fn settings(dir: &std::path::Path) -> kyubi_settings::store::Settings {
     use kyubi_settings::schema::FileFormat;
     use kyubi_settings::store::{Options, Settings};
     Settings::load(Options {

@@ -975,6 +975,7 @@ fn a_messages_buttons_have_one_place(cx: &mut TestAppContext) {
         r#""appearance.shape.spacing": 200"#,
         r#""appearance.shape.message_cards": true"#,
         r#""appearance.shape.message_cards": true, "appearance.shape.message_gaps": 20"#,
+        r#""appearance.shape.message_cards": true, "appearance.shape.card_padding": 20"#,
     ] {
         let config = Config::new(&[]);
         config.write("settings.jsonc", &format!("{{ {look} }}"));

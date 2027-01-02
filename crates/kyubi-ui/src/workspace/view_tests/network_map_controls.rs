@@ -42,7 +42,7 @@ fn controls(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestConte
 }
 
 /// Where the control whose ID ends with `end` is drawn.
-fn place(end: &str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
+pub(super) fn place(end: &str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
@@ -57,7 +57,7 @@ fn number(ws: &Entity<Workspace>, number: NumberArg, cx: &mut VisualTestContext)
     cx.update(|_, cx| ws.read(cx).map_number(number))
 }
 
-fn press(at: Point<Pixels>, cx: &mut VisualTestContext) {
+pub(super) fn press(at: Point<Pixels>, cx: &mut VisualTestContext) {
     cx.simulate_click(at, NONE);
     cx.run_until_parked();
 }
@@ -104,8 +104,9 @@ fn the_keys_walk_step_and_reset_the_numbers(cx: &mut TestAppContext) {
     cx.dispatch_action(ToggleControls);
     cx.run_until_parked();
     // The first press opens the controls.
-    cx.simulate_keystrokes("c right");
+    cx.simulate_keystrokes("c right down right");
     cx.run_until_parked();
+    assert_eq!(number(&ws, NumberArg::Connections, cx), 2);
     assert_eq!(number(&ws, NumberArg::PeoplePerRoom, cx), 55);
     cx.simulate_keystrokes("down shift-left");
     cx.run_until_parked();
@@ -308,6 +309,88 @@ fn the_view_moves_without_grabbing_a_node(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("shift-left shift-up");
     let back = cx.update(|_, cx| ws.read(cx).network_node_place().expect("a node"));
     assert!((back.x - before.x).abs() < px(1.) && (back.y - before.y).abs() < px(1.));
+}
+
+#[gpui::test]
+fn arrows_go_to_the_nearest_node(cx: &mut TestAppContext) {
+    let (ws, cx) = controls(cx);
+    cx.dispatch_action(ToggleControls);
+    let mut from = node(&ws, cx);
+    let mut been = std::collections::HashSet::new();
+    for _ in 0..4 {
+        let mut led_on = false;
+        for (key, x, y) in [
+            ("right", 1., 0.),
+            ("down", 0., 1.),
+            ("left", -1., 0.),
+            ("k", 0., -1.),
+        ] {
+            let before = map_snap(&ws, cx).selected.expect("selected").id;
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+            let now = map_snap(&ws, cx).selected.expect("selected").id;
+            let to = cx.update(|_, cx| ws.read(cx).network_node_place().expect("a node"));
+            if now == before {
+                continue;
+            }
+            led_on = true;
+            been.insert(now);
+            let (right, down) = (f32::from(to.x - from.x), f32::from(to.y - from.y));
+            let ahead = right * x + down * y;
+            let aside = (right * y).abs() + (down * x).abs();
+            assert!(ahead > 0. && aside <= ahead + 2., "{key}: {ahead} {aside}");
+            from = to;
+        }
+        assert!(led_on, "no arrow leads on from a node");
+    }
+    assert!(been.len() > 1);
+    // With nothing selected a key selects something.
+    cx.simulate_keystrokes("escape");
+    assert!(map_snap(&ws, cx).selected.is_none());
+    cx.simulate_keystrokes("up");
+    assert!(map_snap(&ws, cx).selected.is_some());
+}
+
+#[gpui::test]
+fn a_node_is_found_by_its_name(cx: &mut TestAppContext) {
+    let (ws, cx) = controls(cx);
+    cx.dispatch_action(ToggleControls);
+    let named = |ws: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        map_snap(ws, cx).selected.map(|node| node.kind)
+    };
+
+    // With the keys alone: what is typed is no key of the map.
+    cx.simulate_keystrokes("/");
+    cx.run_until_parked();
+    cx.simulate_input("harness");
+    cx.run_until_parked();
+    assert_eq!(named(&ws, cx), None);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(named(&ws, cx), Some("room"));
+    let (at, middle) = cx.update(|_, cx| {
+        let ws = ws.read(cx);
+        let canvas = ws.network_map.canvas_bounds.get();
+        (ws.network_node_place().expect("a node"), canvas.center())
+    });
+    assert!((at.x - middle.x).abs() < px(2.) && (at.y - middle.y).abs() < px(2.));
+
+    // The field is shut, so the map has its keys again.
+    cx.simulate_keystrokes("escape");
+    assert_eq!(named(&ws, cx), None);
+
+    // Escape shuts the field and selects nothing.
+    cx.simulate_keystrokes("/");
+    cx.run_until_parked();
+    cx.simulate_input("harness");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(named(&ws, cx), None);
+
+    // With the mouse: the button, and a click on what was found.
+    press(place("find.toggle", cx).center(), cx);
+    cx.simulate_input("matrix");
+    press(place("find.item.0", cx).center(), cx);
+    assert_eq!(named(&ws, cx), Some("space"));
 }
 
 #[gpui::test]

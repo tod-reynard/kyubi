@@ -3701,6 +3701,7 @@ debug_variants!(crate::attachment::MimeKey {
     Pdf,
     Zip,
     Text,
+    Svg,
 });
 
 impl fmt::Debug for crate::attachment::Sniffed {
@@ -3833,9 +3834,17 @@ debug_variants!(crate::attachment::Action {
     Ask,
     Refuse
 });
+debug_variants!(crate::attachment::SvgAttribute {
+    Keep,
+    Drop,
+    Empty,
+    Declarations,
+    Picture
+});
 debug_variants!(crate::attachment::Class {
     Raster,
     Converted,
+    Drawn,
     Tagged,
     Opaque
 });
@@ -4416,6 +4425,7 @@ impl fmt::Debug for crate::thread_rules::RoomBadge {
             .field("unread", &self.unread)
             .field("count", &self.count)
             .field("mentions", &self.mentions)
+            .field("called", &self.called)
             .finish()
     }
 }
@@ -7796,9 +7806,10 @@ debug_model!(
 );
 
 debug_variants!(crate::inbox::Tab {
-    Notifications,
+    Messages,
     Invites,
-    Requests
+    Requests,
+    Removals
 });
 
 impl fmt::Debug for crate::person::Local {
@@ -7946,6 +7957,7 @@ impl fmt::Debug for crate::inbox::Note {
             .field("at", &self.at)
             .field("done", &self.done)
             .field("stands", &self.stands)
+            .field("out", &self.out)
             .finish()
     }
 }
@@ -7963,8 +7975,8 @@ impl fmt::Debug for crate::inbox::InboxRoom {
             .field("whole", &self.whole)
             .field("further", &self.further)
             .field("unread", &self.unread)
-            .field("notifying", &self.notifying)
-            .field("mentions", &self.mentions)
+            .field("missing", &self.missing)
+            .field("missing_mentions", &self.missing_mentions)
             .field("at", &self.at)
             .finish()
     }
@@ -8041,6 +8053,7 @@ impl fmt::Debug for crate::inbox::Row {
                 .field("room", room)
                 .finish(),
             Self::Bans => f.write_str("Bans"),
+            Self::Unchecked => f.write_str("Unchecked"),
             Self::Request { room, user } => f
                 .debug_struct("Request")
                 .field("room", room)
@@ -9786,6 +9799,8 @@ impl fmt::Debug for crate::moderation::Edit {
         match self {
             Self::Name => f.write_str("Name"),
             Self::Topic => f.write_str("Topic"),
+            Self::Picture => f.write_str("Picture"),
+            Self::Addresses => f.write_str("Addresses"),
             Self::Encrypt => f.write_str("Encrypt"),
             Self::Join(rule) => f.debug_tuple("Join").field(rule).finish(),
             Self::History(history) => f.debug_tuple("History").field(history).finish(),
@@ -10373,11 +10388,22 @@ impl fmt::Debug for crate::levels::LevelFacts {
         f.debug_struct("LevelFacts")
             .field("own", &self.own)
             .field("rule", &self.rule)
+            .field("follows", &self.follows)
             .field("direct", &self.direct)
             .field("direct_level", &self.direct_level)
             .field("outer", &self.outer)
             .field("account_muted", &self.account_muted)
             .field("pinned", &self.pinned)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::levels::Unset {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Unset")
+            .field("default", &self.default)
+            .field("other", &self.other)
+            .field("leaves", &self.leaves)
             .finish()
     }
 }
@@ -14481,6 +14507,76 @@ impl fmt::Debug for crate::several_rooms::LevelsWrite {
 impl fmt::Debug for crate::several_rooms::OwnWrite {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("OwnWrite").field(&self.line()).finish()
+    }
+}
+
+// VPN exits (VX-1 to VX-10). Which server an account leaves by, and in which
+// country, is not written: an endpoint and a country are only named.
+debug_variants!(crate::vpn_exits::ExitList { Mullvad, Ivpn, Own });
+debug_variants!(crate::vpn_exits::ExitChange {
+    ByHand,
+    WhenConnecting,
+    Unread
+});
+debug_variants!(crate::vpn_exits::FetchLists {
+    Never,
+    WhenAsked,
+    Unread
+});
+
+debug_variants!(crate::vpn_exits::Moment {
+    Activated,
+    Otherwise
+});
+debug_variants!(crate::vpn_exits::Intake {
+    TooLarge,
+    NothingUsable,
+    Taken
+});
+
+impl fmt::Debug for crate::vpn_exits::Endpoint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Endpoint")
+    }
+}
+
+impl fmt::Debug for crate::vpn_exits::Country {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Country")
+    }
+}
+
+impl fmt::Debug for crate::vpn_exits::Exit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Exit")
+            .field("up", &self.up)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::vpn_exits::Other {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Other")
+            .field("now", &self.now)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::vpn_exits::Rules {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read {
+                only,
+                never,
+                different,
+            } => f
+                .debug_struct("Read")
+                .field("only", &only.len())
+                .field("never", &never.len())
+                .field("different", different)
+                .finish(),
+            Self::Unread => f.write_str("Unread"),
+        }
     }
 }
 

@@ -231,6 +231,19 @@ pub const ACCOUNT_DATABASE_MOVED: &str = "account.database_moved";
 /// A profile was disconnected and its last account has ended (D134);
 /// `accounts` counts them.
 pub const PROFILE_STOPPED: &str = "profile.stopped";
+/// Accounts of a profile that was being activated were to get another VPN
+/// exit (D1390): `changed` counts those that did, and `kept` those that had
+/// none to change to; `ok` is false where nothing could be read or written.
+pub const EXITS_CHANGED: &str = "exits.changed";
+/// An exit was drawn for an account or a form; `list` is `mullvad`, `ivpn`
+/// or `own`, `found` says whether one was left, and `ok` whether the lists
+/// could be read.
+pub const EXITS_DRAWN: &str = "exits.drawn";
+/// A list of VPN exits was forgotten; `ok` says whether that was written.
+pub const EXITS_LIST_FORGOTTEN: &str = "exits.list_forgotten";
+/// The user fetched or loaded a list of VPN exits (D1391); `exits` counts
+/// the usable ones, and `reason` says why it was not taken, or is `none`.
+pub const EXITS_LIST_TAKEN: &str = "exits.list_taken";
 /// An invite was sent or failed; `history` says whether it shared history.
 pub const ACCOUNT_INVITE_SENT: &str = "account.invite_sent";
 /// Something kyubi asked the SDK or the homeserver for failed; `command`
@@ -580,6 +593,10 @@ pub const ACCOUNT_ROOM_MARKED_READ: &str = "account.room_marked_read";
 /// Marking a room read failed; `reason` is `request`, or `no_event` where
 /// the account holds no event of the room to name.
 pub const ACCOUNT_ROOM_MARK_FAILED: &str = "account.room_mark_failed";
+/// What another account of the profile has read could not be counted as read
+/// in this one (D1249); `reason` is `store` where it could not be kept here, or
+/// `request` where the homeserver was not told.
+pub const ACCOUNT_READ_TOGETHER_FAILED: &str = "account.read_together_failed";
 /// An avatar the UI asked for was loaded, held back or not loaded;
 /// `outcome` is `loaded`, `held`, `failed` or `refused` (bytes that are no
 /// image kyubi decodes).
@@ -730,6 +747,10 @@ pub const ACCOUNT_PERSON_MODERATED: &str = "account.person_moderated";
 /// `rooms` of them, `missed` of which could not be read to the end, and in
 /// all `read` events, of which `found` are to go.
 pub const ACCOUNT_MESSAGES_SEARCHED: &str = "account.messages_searched";
+/// The member events of rooms were read for who came in lately (D1262):
+/// `rooms` of them, `missed` of which could not be read, and in all `read`
+/// events, by which `found` came in and of `unclear` it is not known.
+pub const ACCOUNT_ARRIVALS_READ: &str = "account.arrivals_read";
 /// The user deleted several messages (D468): `asked` for, `done` and
 /// `failed`; the rest was refused or not sent.
 pub const ACCOUNT_MESSAGES_DELETED: &str = "account.messages_deleted";
@@ -835,6 +856,9 @@ pub const LAYOUT_KEPT: &str = "layout.kept";
 pub const LAYOUT_SAVE_PREPARED: &str = "layout.save_prepared";
 /// No save was made; `reason` is a written-out word.
 pub const LAYOUT_SAVE_SKIPPED: &str = "layout.save_skipped";
+/// A dictionary for spell checking could not be used (D1383); `reason` is a
+/// written-out word. Never which, as it may be a file of the user's.
+pub const DICTIONARY_NOT_READ: &str = "dictionary.not_read";
 /// The window opened in its profile's saved state (D121): `state` is
 /// `windowed`, `maximized` or `full_screen`, and `moved` whether no display
 /// showed enough of its saved bounds, so that it was centred on the main
@@ -1200,6 +1224,30 @@ pub const EVENTS: &[EventDecl] = &[
         name: PROFILE_STOPPED,
         level: "info",
         fields: &[("accounts", "number")],
+    },
+    EventDecl {
+        name: EXITS_CHANGED,
+        level: "info|warn",
+        fields: &[("changed", "number"), ("kept", "number"), ("ok", "boolean")],
+    },
+    EventDecl {
+        name: EXITS_DRAWN,
+        level: "info|warn",
+        fields: &[("list", "string"), ("found", "boolean"), ("ok", "boolean")],
+    },
+    EventDecl {
+        name: EXITS_LIST_FORGOTTEN,
+        level: "info|warn",
+        fields: &[("list", "string"), ("ok", "boolean")],
+    },
+    EventDecl {
+        name: EXITS_LIST_TAKEN,
+        level: "info|warn",
+        fields: &[
+            ("list", "string"),
+            ("exits", "number"),
+            ("reason", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_RESTORE_FAILED,
@@ -1805,6 +1853,16 @@ pub const EVENTS: &[EventDecl] = &[
         ],
     },
     EventDecl {
+        name: ACCOUNT_READ_TOGETHER_FAILED,
+        level: "warn",
+        fields: &[
+            ("reason", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
+    },
+    EventDecl {
         name: CONFIG_SCHEMAS_NOT_WRITTEN,
         level: "warn",
         fields: &[("why", "string")],
@@ -2059,6 +2117,17 @@ pub const EVENTS: &[EventDecl] = &[
         ],
     },
     EventDecl {
+        name: ACCOUNT_ARRIVALS_READ,
+        level: "info",
+        fields: &[
+            ("rooms", "number"),
+            ("read", "number"),
+            ("found", "number"),
+            ("unclear", "number"),
+            ("missed", "number"),
+        ],
+    },
+    EventDecl {
         name: ACCOUNT_MESSAGES_DELETED,
         level: "info|warn",
         fields: &[
@@ -2232,6 +2301,11 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: LAYOUT_SAVE_SKIPPED,
+        level: "warn",
+        fields: &[("reason", "string")],
+    },
+    EventDecl {
+        name: DICTIONARY_NOT_READ,
         level: "warn",
         fields: &[("reason", "string")],
     },

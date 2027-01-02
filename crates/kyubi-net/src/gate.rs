@@ -177,6 +177,7 @@ mod tests {
                 gate: Some(ConnectGate::new(gate, port)),
                 proxy: None,
                 key_exchange: KeyExchange::default(),
+                no_redirects: false,
             },
         )
         .expect("a tor client builds")

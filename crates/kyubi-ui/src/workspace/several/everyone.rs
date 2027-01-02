@@ -192,6 +192,7 @@ fn question_text(question: &Question) -> String {
             }
         }
         Question::Servers { .. } => "servers would be shut out".to_owned(),
+        Question::Addresses { .. } => "addresses would lead nowhere".to_owned(),
     }
 }
 
@@ -250,8 +251,10 @@ fn heard(answer: &LineAnswer) -> (Told, Item) {
             EditAnswer::SpoilerTooLong => {
                 not(format!("Not changed: {SPOILER_TOO_LONG}"), Item::Refused)
             }
+            EditAnswer::Picture(why) => not(format!("Not changed: {why}"), Item::Failed),
             EditAnswer::Ready
             | EditAnswer::Entry(..)
+            | EditAnswer::Address(_)
             | EditAnswer::ShutsOutOwn
             | EditAnswer::StateLeft(_) => not("Not changed".to_owned(), Item::Failed),
         },

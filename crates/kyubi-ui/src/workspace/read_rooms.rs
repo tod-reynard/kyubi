@@ -30,7 +30,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::Workspace;
 use super::acting::counted;
-use super::inbox::Place;
+use super::inbox::{Marks, Place};
 use super::room_commands::Which;
 use super::status::StatusLine;
 use super::tasks::job::{Doing, Job, Ready};
@@ -92,10 +92,12 @@ impl Workspace {
         ) {
             let first = shares.iter().map(|share| share.rooms.len()).sum();
             let (go, turn) = oneshot::channel();
-            let turn = (!alone).then_some(turn);
-            let Some((rooms, answers)) =
-                self.send_marks(account, rooms, turn, Some(stop.step(first)), cx)
-            else {
+            let how = Marks {
+                turn: (!alone).then_some(turn),
+                stop: Some(stop.step(first)),
+                alone: false,
+            };
+            let Some((rooms, answers)) = self.send_marks(account, rooms, how, cx) else {
                 continue;
             };
             shares.push(Share {

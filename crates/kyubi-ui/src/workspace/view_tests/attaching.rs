@@ -22,7 +22,7 @@ use kyubi_matrix::account::actor::{
     AccountHandle, ActorGone, Command, PrepareOutcome, SendError, SendOutcome,
 };
 use kyubi_matrix::account::attachments::{
-    AttachmentSend, Done, Drawn, Review, Reviewed, RoomAttachments,
+    AttachmentSend, Done, Drawn, Review, Reviewed, RoomAttachments, SvgGoes, SvgReview,
 };
 use kyubi_matrix::account::previews::PreviewPixels;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
@@ -104,7 +104,12 @@ impl AccountHandle for Keeping {
                 done,
                 ..
             } => {
-                asked.to.push((thread, answers, confirmed));
+                // The question before it is of the message it answers, or of
+                // the thread's first.
+                let confirmed = confirmed || thread.as_ref().is_some_and(|to| to.confirmed);
+                asked
+                    .to
+                    .push((thread.map(|to| to.thread), answers, confirmed));
                 asked.notify.push(notify);
                 asked.sent.push(send);
                 if asked.holds_sends {
@@ -153,6 +158,7 @@ pub(super) fn picture(item: u64, name: &str, found: bool) -> Review {
             rgba: vec![200; 2400],
             moves: None,
         })),
+        svg: None,
         mime_type: "image/jpeg",
         original_quality: false,
         room: RoomAttachments::DEFAULTS,
@@ -1182,7 +1188,7 @@ fn a_file_goes_to_the_thread_it_was_attached_in(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     settle(cx);
     let asks = |cx: &mut VisualTestContext| thread_waiting(&workspace, cx).map(|(what, _)| what);
-    answer_send(&asked, cx, Err(SendError::NeedsConfirmation));
+    answer_send(&asked, cx, Err(SendError::RootNeedsConfirmation));
     assert_eq!(asks(cx).as_deref(), Some("pooled_thread_reply"));
     assert!(dialog(&workspace, cx).expect("the dialog").sending);
     cx.simulate_keystrokes("enter");
@@ -1208,7 +1214,7 @@ fn a_file_goes_to_the_thread_it_was_attached_in(cx: &mut TestAppContext) {
     answer(&asked, cx, picture(2, "", false));
     cx.simulate_keystrokes("enter");
     settle(cx);
-    answer_send(&asked, cx, Err(SendError::NeedsConfirmation));
+    answer_send(&asked, cx, Err(SendError::RootNeedsConfirmation));
     click(cx, ".attachment.cancel");
     assert_eq!((dialog(&workspace, cx), asks(cx)), (None, None));
     assert_eq!(held(&asked).discarded, [2]);
@@ -1238,4 +1244,31 @@ fn a_file_dropped_on_a_thread_is_for_the_thread(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(&dir).expect("removed");
     assert!(dialog(&workspace, cx).is_some());
     assert_eq!(held(&asked).prepared, [Some(ThreadKey(7))]);
+}
+
+/// The dialog says what is sent of an SVG, and whether its picture may leave
+/// out some of its text (D1375); of any other file it says neither.
+#[gpui::test]
+fn the_dialog_says_what_an_svg_is_sent_as(cx: &mut TestAppContext) {
+    let (workspace, cx, asked) = open(cx);
+    let panel = focused(&workspace, cx);
+    let ways = [SvgGoes::Picture, SvgGoes::Itself, SvgGoes::File];
+    let ways = ways.map(|goes| {
+        let missing_text = goes == SvgGoes::Picture;
+        Some(SvgReview { goes, missing_text })
+    });
+    for svg in ways.into_iter().chain([None]) {
+        attach(&workspace, cx, panel, "fox.svg");
+        let review = Review {
+            svg,
+            ..picture(1, "fox.svg", false)
+        };
+        answer(&asked, cx, review);
+        let said = cx.debug_bounds("attachment-line-svg").is_some();
+        let missing = cx.debug_bounds("attachment-line-svg_text").is_some();
+        assert_eq!(said, svg.is_some(), "{svg:?}");
+        assert_eq!(missing, svg.is_some_and(|svg| svg.missing_text), "{svg:?}");
+        cx.dispatch_action(review::Cancel);
+        settle(cx);
+    }
 }

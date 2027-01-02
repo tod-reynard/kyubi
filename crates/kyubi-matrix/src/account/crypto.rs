@@ -334,6 +334,10 @@ pub enum CryptoError {
     /// to be finished; nothing was sent.
     #[error("the account's identity is being reset; finish that first")]
     Resetting,
+    /// Recovery is being set up or used, or its key is being made; nothing
+    /// was sent.
+    #[error("recovery is being set up or used; try again once that is done")]
+    Recovering,
     /// Recovery is not set up and complete on this device, so there is no
     /// recovery key to replace; nothing was sent.
     #[error("recovery is not set up on this device")]
@@ -397,6 +401,7 @@ impl CryptoError {
             Self::OwnAccount => "own_account",
             Self::NoSession => "no_session",
             Self::Resetting => "resetting",
+            Self::Recovering => "recovering",
             Self::NoRecovery => "no_recovery",
             Self::UnknownInvite => "unknown_invite",
             Self::OutOfInviteKeys => "out_of_invite_keys",
@@ -483,6 +488,12 @@ pub(super) enum Incoming {
     Ended(FlowKey),
     /// A call of the account's identity reset ended.
     Reset(super::identity_reset::Answer),
+    /// Work on the account's recovery is over, and how it ended unless it
+    /// broke off.
+    RecoveryOver(
+        Option<Box<super::recovering::Ended>>,
+        Option<super::actor::BusyGuard>,
+    ),
     /// Something changed that says whether the account asks for its own keys
     /// again (D393).
     OwnKeysMoved,

@@ -453,15 +453,15 @@ fn a_theme_is_chosen_from_a_list(cx: &mut TestAppContext) {
     let chooser = drawn(cx, "kyubi.panel.theme_editor.", ".themes");
     click(cx, chooser);
     assert_eq!(snap(&ws, cx).open, Some("themes"));
-    let nord = drawn(cx, "kyubi.panel.theme_editor.", ".choice.nord");
-    click(cx, nord);
+    let dusk = drawn(cx, "kyubi.panel.theme_editor.", ".choice.dusk");
+    click(cx, dusk);
     let now = snap(&ws, cx);
-    assert_eq!((now.theme.as_str(), now.open), ("nord", None));
+    assert_eq!((now.theme.as_str(), now.open), ("dusk", None));
 
     press(cx, "t");
     press(cx, "escape");
     let now = snap(&ws, cx);
-    assert_eq!((now.theme.as_str(), now.open), ("nord", None));
+    assert_eq!((now.theme.as_str(), now.open), ("dusk", None));
 }
 
 /// Every profile has the buttons of all docks beside the window's own, also

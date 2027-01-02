@@ -23,7 +23,7 @@ use super::navigator_view::Tip;
 use super::people::{label_of, listed};
 use super::people_lines::{self, DRAWN, PersonLine};
 use super::row_notes::MARK_GAP;
-use super::timeline_view::click_all;
+use super::timeline_view::{click_all, selects};
 use super::{PanelKind, Workspace, labels, row_actions};
 use crate::a11y::Pressable as _;
 use crate::accounts;
@@ -202,16 +202,14 @@ impl Workspace {
             let tip = tip.build(window, cx);
             cx.new(|_| Tip(tip)).into()
         };
-        // In a timeline a press lists them all, as `timeline::ShowReaders`
-        // does for the selected message.
+        // A press lists them all, as `timeline::ShowReaders` does for the
+        // selected message.
         let id = format!("kyubi.panel.{view}.{p}.row.{key}.readers");
-        let press = (view == "timeline").then(|| {
-            let actions: Vec<Box<dyn Action>> = vec![
-                Box::new(accounts::SelectRow { row: key }),
-                Box::new(accounts::ShowReaders),
-            ];
-            click_all(p, actions)
-        });
+        let actions = vec![
+            selects(view, key),
+            Box::new(accounts::ShowReaders) as Box<dyn Action>,
+        ];
+        let press = click_all(p, actions);
         let faces: Vec<AnyElement> = group
             .readers
             .iter()
@@ -232,10 +230,9 @@ impl Workspace {
                 .id(SharedString::from(format!("readers-{p}-{key}")))
                 .aria_label(said)
                 .tooltip(tip)
-                .map(|d| match press {
-                    Some(press) => d.role(Role::Button).cursor_pointer().pressable(id, press),
-                    None => d.role(Role::Status).accessibility_id(id),
-                })
+                .role(Role::Button)
+                .cursor_pointer()
+                .pressable(id, press)
                 .flex_none()
                 .h(scaled(FACE))
                 .flex()
@@ -260,13 +257,13 @@ impl Workspace {
         )
     }
 
-    /// Who has read up to row `key` of timeline panel `panel`, as the
+    /// Who has read up to row `key` of panel `panel`, a timeline or a thread, as the
     /// status line says it.
     pub(super) fn readers_said(&self, panel: PanelId, key: RowKey, cx: &App) -> Option<String> {
         self.group_at(panel, key, cx)?.said()
     }
 
-    /// Those who have read up to row `key` of timeline panel `panel`, the
+    /// Those who have read up to row `key` of panel `panel`, a timeline or a thread, the
     /// newest first.
     pub(super) fn readers_at(&self, panel: PanelId, key: RowKey, cx: &App) -> Vec<RowReader> {
         self.group_at(panel, key, cx)
@@ -276,10 +273,16 @@ impl Workspace {
     }
 
     fn group_at(&self, panel: PanelId, key: RowKey, cx: &App) -> Option<Group<'_>> {
-        let kind = self.panel_kind(panel);
         let modules = row_actions::modules_or_none(cx);
-        let PanelKind::Timeline(account, room) = kind else {
-            return None;
+        let (account, room) = match self.panel_kind(panel) {
+            PanelKind::Timeline(account, room) => (account, room),
+            PanelKind::Thread(account, room, thread) => {
+                let rows = self.threads.rows(account, room, thread)?;
+                let (places, _) = self.thread_positions(account, room, thread, &modules, cx);
+                let at = rows.iter().position(|r| r.key == key)?;
+                return Some(at_row(rows, &places, at));
+            }
+            _ => return None,
         };
         let model = self.accounts.get(account)?;
         let setting = self.features.unsupported_events(

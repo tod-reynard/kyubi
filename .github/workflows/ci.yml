@@ -14,7 +14,7 @@
 # - `clippy-windows` compiles everything on Windows, tests too, and runs none of
 #   them (D1178).
 # - Windows CI (`ci-windows.yml`) and Linux E2E/GUI/leak-os (`ci-e2e.yml`) run
-#   on the newest `master` every four hours (D1177), 50-seed GPUI stress testing
+#   on the newest `master` every few hours (D1179), 50-seed GPUI stress testing
 #   (`ci-ui-stress.yml`) and macOS (`ci-macos.yml`) nightly; all surface in
 #   `just attention`.
 #

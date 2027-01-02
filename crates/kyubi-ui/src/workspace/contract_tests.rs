@@ -15,6 +15,8 @@
 //! (`kyubi-e2e/tests/a11y.rs`): the `accessibility_id`s, and what the
 //! platform's own tree makes of ours.
 
+use std::collections::HashSet;
+
 use gpui::{Entity, VisualTestContext, Window};
 use serde_json::Value;
 
@@ -111,7 +113,25 @@ pub(super) fn violations(dump: &str) -> Vec<String> {
         }
     }
     found.extend(silent_selection(&dump, nodes));
+    found.extend(asked_twice(nodes));
     found
+}
+
+/// The dialogs one frame draws more than once: the same ID, which names the
+/// panel, with the same words (B1844).
+fn asked_twice(nodes: &serde_json::Map<String, Value>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let dialogs = nodes
+        .values()
+        .filter(|node| ["Dialog", "AlertDialog"].contains(&text(node, "role")));
+    dialogs
+        .filter_map(|node| {
+            let id = node.get("element_id").and_then(Value::as_str)?;
+            let own = id.rsplit('.').next()?;
+            let again = !seen.insert((own, text(node, "label")));
+            again.then(|| format!("a dialog drawn twice: {id}"))
+        })
+        .collect()
 }
 
 /// Roles whose selected element is the one the arrow keys are on.
@@ -344,6 +364,25 @@ fn each_rule_finds_what_breaks_it() {
         let said = found(serde_json::json!({ "aria": aria }));
         assert!(said.contains(broken), "{broken}: {said}");
     }
+}
+
+/// One question stands once in a panel, and may stand in two panels.
+#[test]
+fn a_dialog_is_drawn_once() {
+    let judged = |second: &str| {
+        let dialog = |id: &str| {
+            serde_json::json!({
+                "element_id": id,
+                "aria": { "role": "AlertDialog", "label": "Delete 2 messages?" },
+            })
+        };
+        let dump = serde_json::json!({
+            "nodes": { "one": dialog("group.body.deleting-3"), "two": dialog(second) },
+        });
+        violations(&dump.to_string()).len()
+    };
+    assert_eq!(judged("group.deleting-3"), 1);
+    assert_eq!(judged("group.deleting-4"), 0);
 }
 
 /// A list steered from a field is told of by a live region that names the

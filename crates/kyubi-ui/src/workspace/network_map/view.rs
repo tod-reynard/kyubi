@@ -22,17 +22,17 @@ use gpui::{
 use kyubi_core::layout::PanelId;
 use kyubi_core::member_lists::Coverage;
 use kyubi_core::network_map::{
-    ActivityWindow, GraphNode, LabelMode, NodeKind, NodeRef, SizeMode, SpaceEdgeKind,
+    ActivityWindow, GraphNode, LabelMode, MemberEdge, NodeKind, NodeRef, SizeMode, SpaceEdgeKind,
 };
 
 use super::actions::{
-    BurstSignals, CancelChooseAccount, ClearSelection, FetchSelectedMembers, Fit, LabelsArg,
-    NodeKindArg, OpenSelected, OpenSelectedAs, ResetLayout, SelectNode, SetAccountFilter,
-    SetLabels, SetSizeMode, SetWindow, SizeModeArg, SyncMembers, Toggle, ToggleControls,
-    ToggleHierarchy, ToggleHulls, ToggleInspector, ToggleLegend, TogglePeople, TogglePin,
-    ToggleSignals, WindowArg, ZoomIn, ZoomOut,
+    BurstSignals, CancelChooseAccount, ClearSelection, FetchSelectedMembers, FindNode, Fit,
+    LabelsArg, LeaveFind, NodeKindArg, OpenSelected, OpenSelectedAs, ResetLayout, SelectNode,
+    SetAccountFilter, SetLabels, SetSizeMode, SetWindow, SizeModeArg, SyncMembers, Toggle,
+    ToggleControls, ToggleHierarchy, ToggleHulls, ToggleInspector, ToggleLegend, TogglePeople,
+    TogglePin, ToggleSignals, ToggleTalk, WindowArg, ZoomIn, ZoomOut,
 };
-use super::{format_rate, node_kind_name};
+use super::{format_rate, look, node_kind_name};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::assets::{Icon, icon};
@@ -76,6 +76,8 @@ impl Workspace {
         let empty_notice = nm.graph.nodes.is_empty().then(|| {
             let msg = if self.live_accounts().is_empty() {
                 "No accounts connected in this profile yet"
+            } else if nm.choice.narrows() {
+                "Nothing of what the map is narrowed to is known here"
             } else if nm.account_filter.is_some() {
                 "No locally synced rooms match this account filter"
             } else {
@@ -118,7 +120,20 @@ impl Workspace {
             .bg(t.surface)
             .child(self.render_network_canvas(p, cx))
             .children(empty_notice)
-            .child(self.render_network_hud_stats(p))
+            .child(
+                div()
+                    .absolute()
+                    .top(scaled(10.))
+                    .left(scaled(10.))
+                    .max_w(gpui::relative(0.6))
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(scaled(6.))
+                    .child(self.render_network_hud_stats(p))
+                    .children(self.render_map_find(p, &base, cx))
+                    .children(self.render_map_filter(p, &base)),
+            )
             .children(controls_popover)
             .child(self.render_network_hud_legend(p, &base))
             .child(self.render_network_hud_zoom(p, &base));
@@ -234,6 +249,22 @@ impl Workspace {
             })
         };
 
+        let finding = nm.find.has_keys();
+        let find_btn = self
+            .nm_toolbar_button(
+                p,
+                format!("{base}.find.toggle"),
+                "Find a room, a space or a person in the map".to_owned(),
+                finding,
+                if finding {
+                    Box::new(LeaveFind)
+                } else {
+                    Box::new(FindNode)
+                },
+            )
+            .child(icon(Icon::Search, 13.).text_color(if finding { t.text } else { t.text_muted }))
+            .child("Find");
+
         let controls_btn = self
             .nm_toolbar_button(
                 p,
@@ -302,6 +333,7 @@ impl Workspace {
                     .items_center()
                     .gap(scaled(6.))
                     .children(member_sync_btn)
+                    .child(find_btn)
                     .child(controls_btn)
                     .child(inspector_btn),
             )
@@ -364,7 +396,7 @@ impl Workspace {
             .child(title)
         });
 
-        let [limits, forces] = self.render_map_numbers(p, base, cx);
+        let [filter, limits, forces] = self.render_map_numbers(p, base, cx);
 
         let body = div()
             .id(SharedString::from(format!("network-map-{p}-controls-body")))
@@ -400,6 +432,15 @@ impl Workspace {
                     )
                     .child(self.nm_segment_track().w_full().children(label_segments)),
             )
+            .child(self.render_map_directs(p, base))
+            .child(self.nm_switch_row(
+                p,
+                format!("{base}.talk"),
+                "Lines for replies and mentions",
+                self.network_map.choice.talk,
+                Box::new(ToggleTalk),
+            ))
+            .child(self.render_map_looks(p, base))
             .child(
                 div()
                     .flex()
@@ -415,7 +456,7 @@ impl Workspace {
                     .child(self.nm_switch_row(
                         p,
                         format!("{base}.layer.hulls"),
-                        "Space hulls",
+                        "Outlines of spaces",
                         nm.show_hulls,
                         Box::new(ToggleHulls),
                     ))
@@ -466,6 +507,8 @@ impl Workspace {
                             }),
                     ),
             )
+            .child(div().w_full().border_t(OUTLINE).border_color(t.divider))
+            .child(filter)
             .child(div().w_full().border_t(OUTLINE).border_color(t.divider))
             .child(limits)
             .child(div().w_full().border_t(OUTLINE).border_color(t.divider))
@@ -530,9 +573,6 @@ impl Workspace {
             .id(SharedString::from(format!("network-map-{p}-stats")))
             .role(Role::Status)
             .aria_label(summary.clone())
-            .absolute()
-            .top(scaled(10.))
-            .left(scaled(10.))
             .block_mouse_except_scroll()
             .px(scaled(10.))
             .py(spaced(5.))
@@ -647,6 +687,22 @@ impl Workspace {
                     )
                     .child(div().text_color(t.text_muted).child(desc))
             };
+            // The signs are what the nodes look like now.
+            let look = self.network_map.look;
+            let ink = |kind, usual| {
+                if look.by_type {
+                    look::type_colour(t, kind)
+                } else {
+                    usual
+                }
+            };
+            let node = |kind, corner| {
+                let size = if kind == NodeKind::Person { 8. } else { 11. };
+                div()
+                    .size(scaled(size))
+                    .rounded(px(if look.circles { size } else { corner }))
+                    .bg(ink(kind, t.link).opacity(0.25))
+            };
             div()
                 .id(SharedString::from(format!("network-map-{p}-legend-card")))
                 .p(scaled(11.))
@@ -659,39 +715,31 @@ impl Workspace {
                 .flex_col()
                 .gap(scaled(6.))
                 .child(swatch_row(
-                    div()
-                        .size(scaled(11.))
-                        .rounded(px(2.5))
+                    node(NodeKind::Space, 2.5)
                         .border(px(1.5))
-                        .border_color(t.accent)
-                        .bg(t.accent.opacity(0.2)),
-                    "Hexagon",
-                    "Matrix space",
+                        .border_color(ink(NodeKind::Space, t.accent)),
+                    "Space",
+                    "Larger with more members",
                 ))
                 .child(swatch_row(
-                    div()
-                        .size(scaled(11.))
-                        .rounded(px(3.0))
+                    node(NodeKind::Room, 3.0)
                         .border(px(1.5))
-                        .border_color(t.link)
-                        .bg(t.link.opacity(0.35)),
-                    "Square",
-                    "Room (outer = members, core = msgs/day)",
+                        .border_color(ink(NodeKind::Room, t.link)),
+                    "Room",
+                    "Size by members, filled by messages a day",
                 ))
                 .child(swatch_row(
-                    div().size(scaled(8.)).rounded(PILL).bg(t.text_muted),
-                    "Circle",
-                    "Locally observed person",
+                    node(NodeKind::Person, 8.0).bg(ink(NodeKind::Person, t.text_muted)),
+                    "Person",
+                    "Larger with more messages",
                 ))
                 .child(swatch_row(
-                    div()
-                        .size(scaled(11.))
-                        .rounded(px(3.0))
+                    node(NodeKind::Account, 3.0)
                         .border(px(1.5))
-                        .border_color(t.text)
+                        .border_color(ink(NodeKind::Account, t.text))
                         .bg(t.surface_raised),
-                    "Framed chip",
-                    "Your profile account (dashed = paused)",
+                    "Your account",
+                    "Dashed while paused",
                 ))
                 .child(swatch_row(
                     div().w(scaled(14.)).h(px(2.0)).bg(t.link),
@@ -707,6 +755,19 @@ impl Workspace {
                         .border_dashed(),
                     "Dashed arc",
                     "Listed in space (non-canonical)",
+                ))
+                .child(swatch_row(
+                    div().w(scaled(14.)).h(px(2.0)).bg(t.text_muted),
+                    "Line of two people",
+                    "Direct chat, or fainter: replies and mentions",
+                ))
+                .child(swatch_row(
+                    div()
+                        .size(scaled(11.))
+                        .rounded(PILL)
+                        .bg(t.accent.opacity(0.18)),
+                    "Outline",
+                    "What is in a space",
                 ))
                 .child(swatch_row(
                     div().size(scaled(6.)).rounded(PILL).bg(t.link),
@@ -847,6 +908,8 @@ impl Workspace {
         } else {
             snap.people.to_string()
         };
+        let between = &self.network_map.lines_between;
+        let chats = between.iter().filter(|line| line.chat).count();
         div()
             .id(SharedString::from(format!("network-map-{p}-overview")))
             .p(scaled(12.))
@@ -874,6 +937,9 @@ impl Workspace {
                 &format!("{} / {}", snap.members_synced_rooms, snap.members_total_rooms),
             ))
             .child(self.inspector_kv("Active people", &people_val))
+            .when(chats > 0, |d| {
+                d.child(self.inspector_kv("Direct chats", &chats.to_string()))
+            })
             .child(self.inspector_kv("Canonical links", &snap.canonical_edges.to_string()))
             .child(self.inspector_kv("Listed links", &snap.listed_edges.to_string()))
             .child(
@@ -883,7 +949,7 @@ impl Workspace {
                     .border_color(t.divider)
                     .text_size(scaled(11.5))
                     .text_color(t.text_muted)
-                    .child("Click a node or press n / p to inspect it. Drag any node to pin it; press , for Display & Forces."),
+                    .child("Click a node or go to one with the arrow keys to inspect it. Drag any node to pin it; press , for Display & Forces."),
             )
     }
 
@@ -901,7 +967,11 @@ impl Workspace {
             NodeKind::Account => "Profile account",
             NodeKind::Space => "Space",
             NodeKind::Room => {
-                if nm.room_meta.get(&node.id).is_some_and(|m| m.is_direct) {
+                if nm
+                    .room_meta
+                    .get(&node.id)
+                    .is_some_and(|m| m.is_direct(nm.account_filter))
+                {
                     "Direct message"
                 } else {
                     "Room"
@@ -1077,7 +1147,7 @@ impl Workspace {
         let chooser = nm
             .choosing_account
             .as_ref()
-            .filter(|(rid, _)| node.kind == NodeKind::Room && *rid == node.id)
+            .filter(|(id, _)| *id == node.id)
             .map(|(_, choices)| {
                 let buttons = choices.iter().enumerate().map(|(i, &acct_idx)| {
                     let display = self.account_name(acct_idx, Reader::Eye);
@@ -1133,16 +1203,21 @@ impl Workspace {
                     )
             });
 
-        let open_action = (node.kind == NodeKind::Room && chooser.is_none()).then(|| {
+        let opens = match node.kind {
+            NodeKind::Room => Some("Open room"),
+            NodeKind::Person if !self.rooms_to_open(nr).is_empty() => Some("Open direct chat"),
+            _ => None,
+        };
+        let open_action = opens.filter(|_| chooser.is_none()).map(|title| {
             self.nm_toolbar_button(
                 p,
                 format!("{base}.inspector.open"),
-                "Open selected room".to_owned(),
+                title.to_owned(),
                 true,
                 Box::new(OpenSelected),
             )
             .justify_center()
-            .child("Open room")
+            .child(title)
         });
 
         // Accounts observing this node.
@@ -1291,27 +1366,27 @@ impl Workspace {
         // Connected people (for rooms) or connected rooms (for people/accounts).
         let connected_section = match node.kind {
             NodeKind::Room => {
-                let people: Vec<NodeRef> = nm
-                    .graph
-                    .member_edges
-                    .iter()
-                    .filter(|e| e.room == node.id && e.member_kind == NodeKind::Person)
-                    .map(|e| NodeRef {
+                let people = self.ties_by_messages(|e| {
+                    let member = NodeRef {
                         kind: NodeKind::Person,
                         id: e.member,
-                    })
-                    .take(14)
-                    .collect();
+                    };
+                    (e.room == node.id && e.member_kind == NodeKind::Person).then_some(member)
+                });
                 (!people.is_empty()).then(|| {
-                    let rows = people.iter().enumerate().map(|(i, &person)| {
-                        self.inspector_link_row(
-                            p,
-                            format!("{base}.inspector.person.{i}"),
-                            person,
-                            "member",
-                            false,
-                        )
-                    });
+                    let rows = people
+                        .iter()
+                        .take(14)
+                        .enumerate()
+                        .map(|(i, &(person, sent))| {
+                            self.inspector_link_row(
+                                p,
+                                format!("{base}.inspector.person.{i}"),
+                                person,
+                                messages_badge(sent, "member"),
+                                false,
+                            )
+                        });
                     div()
                         .flex()
                         .flex_col()
@@ -1321,19 +1396,15 @@ impl Workspace {
                 })
             }
             NodeKind::Person | NodeKind::Account => {
-                let rooms: Vec<NodeRef> = nm
-                    .graph
-                    .member_edges
-                    .iter()
-                    .filter(|e| e.member_kind == node.kind && e.member == node.id)
-                    .map(|e| NodeRef {
+                let rooms = self.ties_by_messages(|e| {
+                    let room = NodeRef {
                         kind: nm.room_kind(e.room),
                         id: e.room,
-                    })
-                    .take(16)
-                    .collect();
+                    };
+                    (e.member_kind == node.kind && e.member == node.id).then_some(room)
+                });
                 (!rooms.is_empty()).then(|| {
-                    let rows = rooms.iter().enumerate().map(|(i, &room)| {
+                    let rows = rooms.iter().take(16).enumerate().map(|(i, &(room, sent))| {
                         let badge = if room.kind == NodeKind::Space {
                             "space"
                         } else {
@@ -1343,7 +1414,7 @@ impl Workspace {
                             p,
                             format!("{base}.inspector.room.{i}"),
                             room,
-                            badge,
+                            messages_badge(sent, badge),
                             false,
                         )
                     });
@@ -1357,6 +1428,32 @@ impl Workspace {
             }
             NodeKind::Space => None,
         };
+        let partners = self.partners(nr);
+        let partners_section = (!partners.is_empty()).then(|| {
+            let rows = partners
+                .iter()
+                .take(16)
+                .enumerate()
+                .map(|(i, (who, line))| {
+                    self.inspector_link_row(
+                        p,
+                        format!("{base}.inspector.direct.{i}"),
+                        *who,
+                        if line.chat {
+                            "direct chat"
+                        } else {
+                            "replies, mentions"
+                        },
+                        false,
+                    )
+                });
+            div()
+                .flex()
+                .flex_col()
+                .gap(scaled(3.))
+                .child(self.inspector_section_title("Speaks with"))
+                .children(rows)
+        });
 
         div()
             .id(SharedString::from(format!("network-map-{p}-selected")))
@@ -1368,10 +1465,12 @@ impl Workspace {
             .children(metrics)
             .children(chooser)
             .children(open_action)
+            .child(self.render_map_filter_offers(p, base, nr))
             .children(seen_by)
             .children(parents_section)
             .children(children_section)
             .children(connected_section)
+            .children(partners_section)
     }
 
     pub(super) fn controls_section_title(&self, title: &'static str) -> Div {
@@ -1432,17 +1531,32 @@ impl Workspace {
             )
     }
 
+    /// What `pick` takes of the lines between members and rooms, each with the
+    /// messages sent there, the busiest first.
+    fn ties_by_messages(
+        &self,
+        pick: impl Fn(&MemberEdge) -> Option<NodeRef>,
+    ) -> Vec<(NodeRef, u64)> {
+        let edges = self.network_map.graph.member_edges.iter();
+        let mut ties: Vec<_> = edges
+            .filter_map(|edge| Some((pick(edge)?, edge.msgs_in_window)))
+            .collect();
+        ties.sort_by_key(|(_, sent)| std::cmp::Reverse(*sent));
+        ties
+    }
+
     fn inspector_link_row(
         &self,
         p: u64,
         accessibility_id: String,
         target: NodeRef,
-        badge: &'static str,
+        badge: impl Into<SharedString>,
         strong_badge: bool,
     ) -> Stateful<Div> {
         let t = &self.tokens;
         let hue = t.hashed(self.node_colour_seed(target));
         let drawn = self.node_label_for(target, Reader::Eye);
+        let badge = badge.into();
         let a11y_label = format!("Select {} ({badge})", node_kind_name(target.kind));
         let action: Box<dyn Action> = Box::new(SelectNode {
             kind: NodeKindArg::from_core(target.kind),
@@ -1500,7 +1614,7 @@ impl Workspace {
     }
 
     /// Sunken track holding mutually-exclusive segmented options.
-    fn nm_segment_track(&self) -> Div {
+    pub(super) fn nm_segment_track(&self) -> Div {
         let t = &self.tokens;
         div()
             .p(scaled(2.))
@@ -1516,7 +1630,7 @@ impl Workspace {
     }
 
     /// One option inside a segmented track.
-    fn nm_segment(
+    pub(super) fn nm_segment(
         &self,
         p: u64,
         accessibility_id: String,
@@ -1554,7 +1668,7 @@ impl Workspace {
     }
 
     /// Calm bordered action button for the header bar and popover footer.
-    fn nm_toolbar_button(
+    pub(super) fn nm_toolbar_button(
         &self,
         p: u64,
         accessibility_id: String,
@@ -1639,7 +1753,7 @@ impl Workspace {
     }
 
     /// Tactile pill switch row (`label` on left, switch track + thumb on right).
-    fn nm_switch_row(
+    pub(super) fn nm_switch_row(
         &self,
         p: u64,
         accessibility_id: String,
@@ -1684,5 +1798,14 @@ impl Workspace {
             .gap(scaled(8.))
             .child(div().text_size(scaled(12.)).text_color(t.text).child(label))
             .child(track)
+    }
+}
+
+/// How many messages a line stands for, or else `silent`.
+fn messages_badge(sent: u64, silent: &'static str) -> SharedString {
+    match sent {
+        0 => silent.into(),
+        1 => "1 message".into(),
+        sent => format!("{sent} messages").into(),
     }
 }

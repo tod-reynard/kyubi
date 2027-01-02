@@ -90,6 +90,13 @@ impl Reroutes {
         self.runs.get(&index).copied().unwrap_or_default()
     }
 
+    /// Counts another actor for the account, as a test of what the last one
+    /// was asked for.
+    #[cfg(test)]
+    pub(super) fn next_run(&mut self, index: usize) {
+        *self.runs.entry(index).or_default() += 1;
+    }
+
     /// Whether the rooms just sent are the first of another actor.
     pub(super) fn first_rooms(&mut self, index: usize) -> bool {
         self.old_rooms.remove(&index)
@@ -205,6 +212,7 @@ fn refusal(why: NoRestart) -> &'static str {
         NoRestart::BadAddress => {
             "Refused: that is no address of a proxy, such as socks5h://127.0.0.1:9050"
         }
+        NoRestart::ExitTaken => "Refused: another account has that VPN exit. Pick another one",
         NoRestart::NoAccount => "Refused: the list of accounts could not be read",
         NoRestart::Held => {
             "Refused: the account's new connection could not be saved. Change its connection \
@@ -483,6 +491,7 @@ impl Workspace {
     /// The change left account `index` stopped.
     pub(super) fn stayed_stopped(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         self.file_facts.photos_unknown(index);
+        self.photos_gone(index, cx);
         self.reroutes.running.remove(&index);
         self.reroutes.stopped.insert(index);
         if let Some(model) = self.accounts.get_mut(index)
@@ -502,6 +511,7 @@ impl Workspace {
     /// it: its actor has ended.
     fn not_listed(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         self.file_facts.photos_unknown(index);
+        self.photos_gone(index, cx);
         self.reroutes.running.remove(&index);
         if let Some(model) = self.accounts.get_mut(index) {
             model.state = AccountState::Stopped;
@@ -533,6 +543,7 @@ impl Workspace {
         }
         *self.reroutes.runs.entry(index).or_default() += 1;
         self.file_facts.photos_unknown(index);
+        self.photos_gone(index, cx);
         self.reroutes.old_rooms.insert(index);
         self.reroutes.old_tab_rooms.insert(index);
         self.actor_gone(index, cx);
@@ -565,6 +576,7 @@ impl Workspace {
         // had.
         let starts = next.state == AccountState::Starting;
         if starts {
+            self.catch_up_with_others(index);
             self.ask_again(index, cx);
         } else {
             self.searches_stopped(index);

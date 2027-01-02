@@ -11,33 +11,28 @@ use matrix_sdk::room::reply::{EnforceThread, Reply};
 use matrix_sdk::ruma::OwnedEventId;
 use matrix_sdk::ruma::events::AnyMessageLikeEventContent;
 use matrix_sdk::ruma::events::room::message::{
-    AddMentions, Relation, RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
+    AddMentions, Relation, ReplyWithinThread, RoomMessageEventContent,
+    RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::events::sticker::{StickerEventContent, StickerEventContentWithoutRelation};
 use matrix_sdk_ui::Timeline;
 
 use super::{
-    Actor, Command, LookupFor, RowAction, SendAs, SendError, StickerSend, Target, sent_logged,
+    Actor, Command, Confirmed, LookupFor, RowAction, SendAs, SendError, StickerSend, Target,
+    ToThread, answering, sent_logged,
 };
 use crate::account::attachments::FileRelation;
+use crate::account::edits::Place;
 use crate::account::quotes::Answered;
-use crate::account::rows::{RoomKey, RowKey};
 
 impl Actor {
-    /// Whether `command` answers, in the room's main timeline, a message
-    /// that the replied-to messages hold.
+    /// Whether `command` answers a message that the replied-to messages hold,
+    /// and no row of a timeline.
     pub(super) fn answers_held(&self, command: &Command) -> bool {
         let answered = match command {
             Command::SendReply { room, row, .. } => Some((*room, *row)),
-            Command::SendSticker(send) if send.thread.is_none() => {
-                send.answers.map(|row| (send.room, row))
-            }
-            Command::SendAttachment {
-                room,
-                thread: None,
-                answers,
-                ..
-            } => answers.map(|row| (*room, row)),
+            Command::SendSticker(send) => send.answers.map(|row| (send.room, row)),
+            Command::SendAttachment { room, answers, .. } => answers.map(|row| (*room, row)),
             _ => None,
         };
         let quotes = self.keys.quotes();
@@ -47,56 +42,69 @@ impl Actor {
     /// Carries out a command for which [`Self::answers_held`] holds.
     pub(super) async fn send_held(&mut self, command: Command) {
         let _busy = self.busy.raise();
-        let (to, row, action, confirmed, done) = match command {
-            Command::SendReply {
-                send_as,
-                room,
-                row,
-                target,
-                body,
-                notify,
-                confirmed,
-                done,
-            } => {
-                let to = (send_as, room, target);
-                let action = RowAction::Reply { body, notify };
-                (to, row, action, confirmed, done)
-            }
-            Command::SendSticker(StickerSend {
-                send_as,
-                room,
-                target,
-                answers: Some(row),
-                image,
-                notify,
-                confirmed,
-                done,
-                ..
-            }) => {
-                let sticker = Box::new(image.as_sticker());
-                let to = (send_as, room, target);
-                let action = RowAction::Sticker { sticker, notify };
-                (to, row, action, confirmed, done)
-            }
-            Command::SendAttachment {
-                send_as,
-                room,
-                target,
-                answers: Some(row),
-                send,
-                notify,
-                confirmed,
-                done,
-                ..
-            } => {
-                let to = (send_as, room, target);
-                let action = RowAction::File { send, notify };
-                (to, row, action, confirmed, done)
-            }
-            // `answers_held` holds for no other.
-            _ => return,
-        };
-        let result = self.answer_quote(to, row, action, confirmed).await;
+        let (to, row, action, confirmed, done): ((_, (_, Option<ToThread>), _), _, _, _, _) =
+            match command {
+                Command::SendReply {
+                    send_as,
+                    room,
+                    thread,
+                    row,
+                    target,
+                    body,
+                    notify,
+                    confirmed,
+                    done,
+                } => {
+                    let to = (send_as, (room, thread), target);
+                    let action = RowAction::Reply { body, notify };
+                    (to, row, action, confirmed, done)
+                }
+                Command::SendSticker(StickerSend {
+                    send_as,
+                    room,
+                    target,
+                    thread,
+                    answers: Some(row),
+                    image,
+                    notify,
+                    confirmed,
+                    done,
+                    ..
+                }) => {
+                    let sticker = Box::new(image.as_sticker());
+                    let to = (send_as, (room, thread), target);
+                    let action = RowAction::Sticker { sticker, notify };
+                    (to, row, action, confirmed, done)
+                }
+                Command::SendAttachment {
+                    send_as,
+                    room,
+                    target,
+                    thread,
+                    answers: Some(row),
+                    send,
+                    notify,
+                    confirmed,
+                    done,
+                    ..
+                } => {
+                    let to = (send_as, (room, thread), target);
+                    let action = RowAction::File { send, notify };
+                    (to, row, action, confirmed, done)
+                }
+                // `answers_held` holds for no other.
+                _ => return,
+            };
+        let (send_as, (room, thread), target) = to;
+        let (place, confirmed) = answering(room, thread, row, confirmed);
+        let result = self
+            .answer_quote((send_as, place, target), action, confirmed)
+            .await;
+        if result.is_ok()
+            && let Some(thread) = place.thread
+        {
+            self.threads.took_part(thread).await;
+        }
         let _answered = done.send(sent_logged(result));
     }
 
@@ -109,81 +117,99 @@ impl Actor {
     /// homeserver.
     async fn answer_quote(
         &mut self,
-        (send_as, room, relation): (SendAs, RoomKey, Target),
-        row: RowKey,
+        (send_as, place, relation): (SendAs, Place, Target),
         action: RowAction,
-        confirmed: bool,
+        confirmed: Confirmed,
     ) -> Result<(), SendError> {
-        self.may_answer(room, row, confirmed)?;
+        self.may_answer(place, confirmed).await?;
+        let target = LookupFor::of(place.thread.as_ref());
         let permit = self
             .send_checks
             .check(
                 &self.client,
                 &self.keys,
                 send_as,
-                room,
-                LookupFor::Room,
+                place.room,
+                target,
                 Some(relation),
             )
             .await?;
         let room = self.permitted_room(&permit)?;
-        let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-        let quote = self.may_answer(room, row, confirmed)?;
+        let (timeline, root) = match place.thread {
+            None => (self.live_timeline(room), None),
+            Some(thread) => {
+                let root = self.threads.root_of(thread).ok_or(SendError::NotOpen)?;
+                (self.threads.open_timeline(room, thread), Some(root.1))
+            }
+        };
+        let (timeline, _) = timeline.ok_or(SendError::NotOpen)?;
+        let root = root.as_deref();
+        let quote = self.may_answer(place, confirmed).await?;
         let own = self.client.user_id();
         let content: AnyMessageLikeEventContent = match action {
             RowAction::Reply { body, notify } => {
-                let message = self.outgoing(room, LookupFor::Room, &body).await?;
-                let reply = quote.reply(own, message, notify);
+                let message = self.outgoing(room, target, &body).await?;
+                let reply = quote.reply(own, message, notify, root);
                 reply.ok_or(SendError::NoSuchRow)?.into()
             }
             RowAction::Sticker { sticker, notify } => {
                 let empty = RoomMessageEventContentWithoutRelation::text_plain("");
-                let reply = quote.reply(own, empty, notify);
+                let reply = quote.reply(own, empty, notify, root);
                 let reply = reply.ok_or(SendError::NoSuchRow)?;
-                return Box::pin(send_sticker(&open.timeline, *sticker, reply)).await;
+                return Box::pin(send_sticker(&timeline, *sticker, reply)).await;
             }
             RowAction::File { send, notify } => {
                 let empty = RoomMessageEventContentWithoutRelation::text_plain("");
-                let reply = quote.reply(own, empty, notify);
+                let reply = quote.reply(own, empty, notify, root);
                 let answer = reply.as_ref().and_then(FileRelation::of);
                 let answer = answer.ok_or(SendError::NoSuchRow)?;
-                return Box::pin(self.send_attachment(permit, Some(answer), &send)).await;
+                let to = (timeline.room(), target);
+                return Box::pin(self.send_attachment(permit, to, Some(answer), &send)).await;
             }
             // Nobody reacts to a message of a draft's reply line.
             RowAction::React(_) => return Err(SendError::NoSuchRow),
         };
         // Boxed, as is the caller's future of this: together they are too
         // deep for the compiler to lay out.
-        let sent = Box::pin(open.timeline.send(content)).await;
+        let sent = Box::pin(timeline.send(content)).await;
         sent.map(|_handle| ())
             .map_err(|e| SendError::Queue(Box::new(e)))
     }
 
     /// The held message `row` stands for, if an answer to it may go out as
-    /// it stands now: the core's `draft_step` (RP-11).
-    fn may_answer(
-        &self,
-        room: RoomKey,
-        row: RowKey,
-        confirmed: bool,
-    ) -> Result<Answered, SendError> {
+    /// it stands now: the core's `draft_step` (RP-11). In a thread the
+    /// answer is one to the thread's root too, as in `check_and_act`.
+    async fn may_answer(&self, place: Place, confirmed: Confirmed) -> Result<Answered, SendError> {
+        let Place { room, thread, row } = place;
         let held = self.keys.quotes().answered(&self.keys, room, row);
         let quote = held.ok_or(SendError::NoSuchRow)?;
         // No reply reads `key_pool.confirm` (KS-41).
-        match draft_step(quote.shown, ConfirmRead::Unresolved, confirmed) {
-            DraftStep::Send => Ok(quote),
-            DraftStep::AskFirst => Err(SendError::NeedsConfirmation),
-            DraftStep::Wait | DraftStep::Refuse => Err(SendError::NoSuchRow),
+        match draft_step(quote.shown, ConfirmRead::Unresolved, confirmed.row) {
+            DraftStep::Send => {}
+            DraftStep::AskFirst => return Err(SendError::NeedsConfirmation),
+            DraftStep::Wait | DraftStep::Refuse => return Err(SendError::NoSuchRow),
         }
+        if let Some(thread) = thread.filter(|_| !confirmed.root) {
+            self.root_asked(room, thread).await?;
+        }
+        Ok(quote)
     }
 }
 
-/// The answer to `event` as the SDK gives a text one: in the thread `event`
-/// is in, if any.
-pub(super) const fn answer_to(event_id: OwnedEventId, add_mentions: AddMentions) -> Reply {
+/// The answer to `event` as the SDK gives a text one. In a thread's timeline
+/// it stands in the thread and is no fallback for clients without threads
+/// (D1437); in the room's it is in the thread `event` is in, if any.
+pub(super) const fn answer_to(
+    event_id: OwnedEventId,
+    target: LookupFor,
+    add_mentions: AddMentions,
+) -> Reply {
     Reply {
         event_id,
-        enforce_thread: EnforceThread::MaybeThreaded,
+        enforce_thread: match target {
+            LookupFor::Thread => EnforceThread::Threaded(ReplyWithinThread::Yes),
+            LookupFor::Room => EnforceThread::MaybeThreaded,
+        },
         add_mentions,
     }
 }

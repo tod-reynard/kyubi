@@ -926,6 +926,32 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     IB-40 and the third tab
     ([D438, D439, D742, D1080, D1081](docs/architecture.md#decision-records)).
 
+- [ ] **See the native looks on real screens** (D1220 to D1225). Every
+      part of
+      [the plan for native looks](docs/plans/native-platform-looks.md)
+      that is built was tested in view tests and, where it says so,
+      looked at in pictures of a virtual display. Done when somebody has
+      used Kyubi with the themes Fluent on Windows 11, macOS on macOS,
+      Adwaita on GNOME and Breeze on KDE Plasma, each in light, dark and
+      high contrast, with one room and with a split, and what was wrong
+      is mended or listed here. The accent colour, the materials, the
+      window's buttons and the title bar are what most needs a real
+      screen.
+
+- [ ] **Menus in windows of their own on macOS and Wayland** (D1225,
+      proposed). `labs.native_menus` does nothing there. GPUI 0.3.0 has
+      an anchored pop-up window on Wayland alone, and on macOS a panel
+      that takes no activation. Done when each draws the menu with the
+      system's blur behind it and its own corners, takes no keys, and
+      ends with the main window's attention, or when a dated note says
+      why it can't.
+
+- [ ] **Glass behind the navigator alone on macOS**
+      ([plan, §4.3](docs/plans/native-platform-looks.md#43-kyubi-ui-nativeview-glass-acrylic-popups-chrome-and-cards),
+      proposed). The theme `macos` asks for `liquid-glass` and gets the
+      blur of the whole window. Done when a native view draws it under
+      the navigator, and is gone while Reduce Transparency is on.
+
 ## Accessibility
 
 What M6 built is under Done. What is left of the rules in
@@ -1415,16 +1441,14 @@ What M6 built is under Done. What is left of the rules in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
 
-- [ ] Several messages in a thread's panel, and their files forwarded
-      ([D1011](docs/architecture.md#decision-records)). *Problem:* only
-      the messages of a room's timeline are ticked; a thread's panel, an
-      event's and the pinned list have no boxes. Of several messages
-      only the texts are forwarded, and the menu says how many.
-      *Intended outcome:* boxes, keys, bar and menu in a thread's panel
-      as in the room's; and the files of several messages forwarded
-      after one review, each fetched and cleaned as one is. *Done when:*
-      view tests tick, copy and react in a thread, and forward two files
-      with a text, by mouse alone and by keys alone.
+- [ ] The files of several messages forwarded
+      ([D1011](docs/architecture.md#decision-records)). A thread's
+      messages are ticked as a room's since 2027-01-02 (D1438).
+      *Problem:* of several messages only the texts are forwarded, and
+      the menu says how many. *Intended outcome:* the files of several
+      messages forwarded after one review, each fetched and cleaned as
+      one is. *Done when:* view tests forward two files with a text from
+      a room and from a thread, by mouse alone and by keys alone.
 
 - [ ] The second check of the log table's selection
       ([D77](docs/architecture.md#decision-records),
@@ -1722,14 +1746,13 @@ What M6 built is under Done. What is left of the rules in
       stubs and pass on the proved bodies.
 
 - [ ] What the Manage view does not set yet
-      ([D471](docs/architecture.md#decision-records)): a room's picture
-      (its bytes go through the attachment pipeline first, D290), its
-      addresses, an upgrade to a newer room version, and the policy
-      lists and policy servers (MSC2313, MSC4284) many rooms moderate
-      with. Each is another client's work today. Outcome: each is a line
-      or a section of the view, through `kyubi_core::moderation` where
-      it can lock somebody out. Done when each is built with its tests
-      and checked live against the local homeserver.
+      ([D471](docs/architecture.md#decision-records)): an upgrade to a
+      newer room version, and the policy lists and policy servers
+      (MSC2313, MSC4284) many rooms moderate with. Each is another
+      client's work today. Outcome: each is a line or a section of the
+      view, through `kyubi_core::moderation` where it can lock somebody
+      out. Done when each is built with its tests and checked live
+      against the local homeserver.
 
 - [ ] A member list that misses a burst of others' changes (B410,
       [bug-ledger.md](docs/bug-ledger.md)). Sliding sync brings a room
@@ -2424,7 +2447,8 @@ What M6 built is under Done. What is left of the rules in
   - a link is refused while a question already waits in its panel, by a
     rule of the shell: a decision for the core beside `hold_send`
     (SA-15, D15);
-  - a permalink from a thread panel or an event panel;
+  - a permalink from an event panel (a thread's messages have it since
+    2027-01-02, D1436);
   - a T1b step for the join and the chat a link asks for;
   - an upstream report that ruma-common 0.21.0's
     `MatrixId::parse_with_sigil` panics on an empty piece of a
@@ -3388,6 +3412,18 @@ What M6 built is under Done. What is left of the rules in
       the test stands in `kyubi-ui` and passes on the proved body, and
       the ledger says what became of each mutant.
 
+- [ ] The property test of VPN exits
+      ([verification.md](docs/verification.md#234-vpn-exits)), by
+      neither Verus role and by an agent that has not read `vpn_exits`'
+      specification functions (D77), and its mutation pass (D84).
+      `belongs`, `gateway`, `Country::new`, `draw`, `still_free`,
+      `changes_itself`, `fetch_route` and `take_list` are specified and
+      have no check that does not come from the specification. What the
+      test covers is in verification.md, *Property tests in the shell*,
+      "VPN exits". Done when it stands in `kyubi-matrix`, fails on the
+      frozen spec's stubs and passes on the proved bodies, and the
+      ledger says what became of each mutant.
+
 - [ ] The property test of quick reactions
       ([verification.md](docs/verification.md#165-quick-reactions)), by
       neither Verus role and by an agent that has not read
@@ -3522,6 +3558,27 @@ What M6 built is under Done. What is left of the rules in
       top-level statements, since it is on the high-stakes list of
       [the companion](docs/implementation/verus.md).
 
+- [ ] The property test of a room's addresses
+      ([verification.md](docs/verification.md#210-changing-a-rooms-addresses),
+      AD-1 to AD-11 of component 210, D1265), by neither Verus role and
+      by somebody who has not read `addresses`'s specification functions
+      (D77). What it covers is in verification.md,
+      *Property tests in the shell*, "Changing a room's addresses". Done
+      when it stands in `kyubi-matrix`, fails on the frozen spec's stubs
+      and passes on the proved bodies.
+
+- [ ] Mutate the spec of changing a room's addresses, component 210
+      ([verification.md](docs/verification.md#210-changing-a-rooms-addresses),
+      AD-1 to AD-11). It was audited (D89) and proved on 2027-01-02; the
+      entry "Changing a room's addresses, not verified" of the
+      [ledger](docs/verification-ledger.md) holds the plan of mutants.
+      What remains is the independent mutation pass (D84), the property
+      test, which is the item above, and the owner's reading. Done when
+      the pass has run with each survivor fixed or explained, and the
+      owner has read the component's top-level statements, since it is
+      on the high-stakes list of
+      [the companion](docs/implementation/verus.md).
+
 - [ ] The property test of a message on one line
       ([verification.md](docs/verification.md#184-a-message-on-one-line),
       OL-1 to OL-8 of component 184, D696), by neither Verus role and by
@@ -3529,6 +3586,16 @@ What M6 built is under Done. What is left of the rules in
       (D77). What it covers is in verification.md,
       *Property tests in the shell*, "A message on one line". Done when
       it stands in `kyubi-matrix` and passes.
+
+- [ ] Spell checking, component 233
+      ([verification.md](docs/verification.md#233-spell-checking), SP-1
+      to SP-9): the independent property test, by neither Verus role and
+      by somebody who has not read `kyubi-core::spelling`'s
+      specification functions (D77), and the mutation pass
+      ([D84](docs/architecture.md#decision-records)). The view tests in
+      `kyubi-ui` and the word lists in `kyubi-spelling` compare it with
+      drafts written by the author of the feature. Done when the test
+      passes and each mutant is killed or explained.
 
 - [ ] Mutate the spec of a message on one line, component 184
       ([verification.md](docs/verification.md#184-a-message-on-one-line),
@@ -4401,6 +4468,14 @@ What M6 built is under Done. What is left of the rules in
       role (D77), from D1293 and the prose, against a model that lists
       the marks. Done when it is in `kyubi-ui` and passes.
 
+- [ ] The property test of what of the network map is shown, component
+      216 (MV-1 to MV-9;
+      [verification.md §216](docs/verification.md#216-what-of-the-network-map-is-shown),
+      [D1290, D1291, D1295, D1296](docs/architecture.md#decision-records)).
+      By neither Verus role (D77), from the records and the prose:
+      random small maps against a search that walks every path. Done
+      when it is in `kyubi-ui` and passes.
+
 - [ ] The theme editor's sliders use the shared slider. *Problem:* the
       network map's numbers have a slider of their own
       (`kyubi-ui::workspace::slider`, D1293), written so that others can
@@ -4415,6 +4490,15 @@ What M6 built is under Done. What is left of the rules in
       when it passes and a few wrong bodies of `choose` each fail it.
       The mutants planned in the ledger entry wait for the next
       independent pass (D84).
+
+- [ ] Post-quantum sessions, components 240 and 241 (PQ-1 to PQ-13;
+      [verification.md §240](docs/verification.md#240-the-post-quantum-upgrade-of-a-session),
+      [D1420](docs/architecture.md#decision-records)). Specified and
+      proved on 2027-01-02 (ledger entry "Post-quantum sessions,
+      verified"). Left: an audit of the last repair of the
+      specification, before the shell of step 2 of the plan calls it;
+      the property test of *Property tests in the shell*; the mutation
+      pass (D84). Done when all three are.
 
 - [ ] Person block, component 218 (PB-1 to PB-6;
       [verification.md §218](docs/verification.md#218-person-block),
@@ -4440,6 +4524,21 @@ What M6 built is under Done. What is left of the rules in
       [D1300](docs/architecture.md#decision-records)). Specified,
       audited, proved and given its exhaustive test on 2027-01-01. Done
       when no mutant is left unexplained.
+
+- [ ] The second looks at what a change names, component 236 (EL-1 to
+      EL-10;
+      [verification.md §236](docs/verification.md#236-what-a-change-names),
+      [D1406 to D1408](docs/architecture.md#decision-records)),
+      specified, audited and proved on 2027-01-02: the property test
+      that the row of that name in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, by neither Verus role and by somebody who has not read
+      the specification functions of `kyubi-core::event_lines`
+      ([D77](docs/architecture.md#decision-records)), and the mutants
+      planned in its ledger entry
+      ([D84](docs/architecture.md#decision-records)). Done when the test
+      fails on the frozen spec's stub bodies and passes on the proved
+      ones, and every mutant is rejected or explained.
 
 - [ ] The tests of the limits of received media (component 197, BL-1 to
       BL-7, and with it PI-11, RF-18, TF-22, AM-12, DS-1 and DS-3;
@@ -5614,10 +5713,9 @@ What is left:
       account actors is on a list with its reason. Done when removing an
       entry of the list fails the check. That every registered setting
       is read by something at all (B1180) has its test since 2027-01-02:
-      `readers.rs` in `kyubi-settings`. It lists the two that nothing
-      reads: `privacy.clipboard.mark_messages`, which has an item of its
-      own, and `writing.spelling.languages`, which waits for spell
-      checking.
+      `readers.rs` in `kyubi-settings`. It lists the one that nothing
+      reads, `privacy.clipboard.mark_messages`, which has an item of its
+      own.
 
 - [ ] The settings store over the core's layer model. Built (M3,
       2026-12-01): `kyubi_settings::store::Settings` reads every scope
@@ -6163,19 +6261,34 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and Olm's part
       [matrix-spec#2492](https://github.com/matrix-org/matrix-spec/issues/2492)
       (both opened 2026-12-04; upstream wait `matrix-post-quantum`).
-      Kyubi follows matrix-sdk there, unless the owner accepts the
-      [plan](docs/plans/post-quantum-sessions.md) for sessions between
-      Kyubi devices (Q1610). (b) `tor/` keeps rustls 0.23.46: it prefers
-      the hybrid already, but a newer one sends a P-384 share instead of
-      an X25519 one, which changes how the helper looks to relays and to
-      whoever watches the line, so it moves with arti (upstream wait
-      `arti-rustls`). (c) *Proposal:* a third value of
-      `network.connections.key_exchange` that refuses a server without
-      the hybrid. Done when each has its decision, (a) with a matrix-sdk
-      release that has it, (b) with an arti release that takes a newer
-      rustls, and (c) only with a message that says why the server was
-      refused: today a failed handshake looks like a server out of
-      reach.
+      Kyubi follows matrix-sdk there, and builds sessions between its
+      own devices meanwhile (next item). (b) `tor/` keeps rustls
+      0.23.46: it prefers the hybrid already, but a newer one sends a
+      P-384 share instead of an X25519 one, which changes how the helper
+      looks to relays and to whoever watches the line, so it moves with
+      arti (upstream wait `arti-rustls`). (c) *Proposal:* a third value
+      of `network.connections.key_exchange` that refuses a server
+      without the hybrid. Done when each has its decision, (a) with a
+      matrix-sdk release that has it, (b) with an arti release that
+      takes a newer rustls, and (c) only with a message that says why
+      the server was refused: today a failed handshake looks like a
+      server out of reach.
+
+- [ ] Post-quantum sessions between Kyubi devices
+      ([D1420](docs/architecture.md#decision-records),
+      [plan](docs/plans/post-quantum-sessions.md),
+      [protocol](docs/plans/post-quantum-sessions-protocol.md)).
+      *Problem:* room keys reach other devices and the server's backup
+      under Curve25519 alone, so recorded ones open if it breaks.
+      *Intended outcome:* two Kyubi devices mix an ML-KEM secret into
+      their session, the SDK never goes back to another for them, and
+      the interface claims it only where the core allows. Done so far:
+      the formal model, the exact exchange, and the rules of components
+      240 and 241, specified and proved (2027-01-02). *Left, in order:*
+      reading vodozemac's issue 477; rooms left out of the key backup;
+      own devices; a look at Matrix's own; direct chats; rooms. *Done*
+      when the owner stops it at a step or the last one is built. On by
+      default is no part of it.
 
 - [ ] A second check on encryption trust
       ([plan](docs/plans/trust-check.md), D1414 to D1417; Q1605 and
@@ -6332,33 +6445,14 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       thumbnails (later auto-detection phases tracked separately once
       their spikes and candidate decisions close).
 
-- [ ] The background tasks view: what is left
-      ([D680 to D682, D1360 to D1364](docs/architecture.md#decision-records),
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#tasks); the
-      [plan](docs/plans/tasks-system.md)). *Problem:* some slow work is
-      not in Tasks, so nobody sees how far it is or can stop it.
-      *Intended outcome:* whatever may take long runs through the
-      system. Built: the list, a line for each account with ranks, one
-      way to run a job, the settings of what is listed, and two checks
-      for what goes past it. *Left:*
-
-      - uploads, with how far they are (matrix-sdk tells that of an
-        upload, and gives a download only when all of it is there);
-      - the setting up of recovery, its key and the upload of the key
-        backup;
-      - the removal of an account and the start of Tor;
-      - a space that is left with many of its rooms, which also holds up
-        the account's other commands until the last one is left
-        (`Hierarchies::leave`, `crates/kyubi-matrix/src/account/spaces.rs`);
-      - a file that is fetched to be forwarded (`fetch_to_forward`);
-      - the check of older photos;
-      - the member lists of the network map, and the fetching of old
-        messages, which have rows but not the system's way to run;
-      - `Command::pace` (D1364), which is written and lands by itself;
-      - what is awaited and turns out to be slow.
-
-      *Done when:* no command says `Pace::NotYet`, and each kind of work
-      above is listed or has a reason not to be.
+- [ ] A saved file, a room's images and a message to several rooms begin
+      their background tasks by hand
+      ([plan](docs/plans/tasks-system.md), step 5). *Problem:* each says
+      by itself that its task is over, so a way out that forgets it
+      leaves the task on the list for ever. *Intended outcome:* they run
+      through `Workspace::run_job`, whose task ends with its code.
+      *Done when:* `begin_task` is called for work that Tasks only
+      watches or follows, and nowhere else.
 
 - [ ] A save of the layout waits for every account
       (`Workspace::save_layout`,
@@ -6718,37 +6812,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       address the account goes out from. *Done when:* each has a view
       test. (The buttons that lead to the device and to the connection
       were built on 2026-12-26.)
-
-- [ ] Per-account VPN SOCKS5 proxy pools (Mullvad / IVPN / manual)
-      ([plan](docs/plans/per-account-vpn-proxies.md),
-      [D6, D15, D16, D20, D48](docs/architecture.md#decision-records)).
-      *Problem:* Tor accounts already get isolated per-account circuits
-      (`tor/kyubi-tor/src/main.rs:360`, `IsolateSOCKSAuth`), but users
-      who cannot use Tor (latency or exit blocks) lack a way to give
-      each account a distinct VPN exit IP over a single VPN tunnel the
-      way Mullvad Browser's random proxy mode does. *Intended outcome:*
-      first wire `Route::UserProxy` in `kyubi-net` (currently
-      `ClientError::RouteNotWired("user proxy")` at `src/lib.rs:236`)
-      using `socks5h://<ip>:<port>` numeric literals so DNS resolves at
-      the proxy and accounts fail closed when a VPN tunnel drops; then
-      add a provider-agnostic `proxy-pool` selector inside
-      `NetworkPolicy::Proxy` (`EG-6`, calls blocked per D48) that
-      assigns each account a sticky, verified-disjoint random exit
-      (`kyubi-core`, `PP-1`..`PP-4`, manual or on-restart rotation,
-      never per-request). Support manual imported lists first (covering
-      Mullvad `10.124.x.x:1080`, IVPN `10.1.x.x:1080`, separate local
-      `nym-socks5-client` instances, or user-run `wireproxy`), followed
-      by opt-in in-tunnel refresh adapters for Mullvad
-      (`api.mullvad.net/network/v1-beta1/socks-proxies` via
-      `10.64.0.1:1080`, `10.124.0.0/16` CIDR check) and IVPN (via
-      `10.1.0.1:1080`, `10.1.0.0/16` CIDR check) after D16 review; show
-      an explicit warning that the VPN provider still sees all accounts
-      behind one tunnel and that SOCKS5-over-VPN terminates tunnel
-      encryption at the entry node. *Done when:* `Route::UserProxy`
-      passes DNS-leak and fail-closed tests, `proxy-pool` disjointness
-      and CIDR proofs pass in Verus, `network::RerollProxyExit` and
-      manual pool import work in tests, and Mullvad/IVPN refresh
-      adapters pass D16 review and mock-fixture tests.
 
 - [ ] Performance at scale, DWIM input composition and CI benchmarks
       ([plan](docs/plans/performance-and-responsiveness.md),
@@ -7191,6 +7254,19 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       of FFmpeg is written but untried. *Done when* a sent video plays
       with its sound in the real app on both.
 
+- [ ] What SVG files leave open
+      ([D1375, D1376](docs/architecture.md#decision-records),
+      2027-01-02). *Problem:* the details of a received message
+      (`media::ShowDetails`, D580) name nothing of an SVG, though it can
+      hold a path or a name; animation is taken out at original quality,
+      since nothing here draws it; a damaged SVG can't be sent at all,
+      and the dialog doesn't say what to do about it; and the cleaning
+      was tried with files laid out as Inkscape, Illustrator and Figma
+      write them, and with 13,687 SVGs from a Linux system, but with no
+      file that one of the three has just saved. *Intended outcome:*
+      each built, or ruled out with a reason. *Done when* each of the
+      four is one or the other.
+
 - [ ] Jumps in a video without an index ([B1682](docs/bug-ledger.md)).
       *Problem:* in an MPEG-TS file FFmpeg searches for a moment and not
       for a picture that stands for itself, so after a jump nothing is
@@ -7203,15 +7279,27 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `a_file_gives_the_same_from_its_start_again` in `kyubi-player`
       hold for it.
 
-- [ ] A 4K video with a slow sound card ([B1683](docs/bug-ledger.md)).
-      *Problem:* the pictures that may wait (VP-17) can span less than
-      the card is behind, and then the clock stays before all of them
-      where no sound follows. By the audit's model that happens from 90
-      ms at 4K and 60 pictures a second. *Intended outcome:* such a
-      video plays to its end. Done when a proved rule says that the
-      clock reaches the first waiting picture whenever no more are asked
-      for, and a test in `kyubi-player` plays such a file with a card
-      that is 200 ms behind.
+- [ ] A video that stands where its sound ends
+      ([B1871](docs/bug-ledger.md)). *Problem:* the first silence after
+      sound waits for as many pictures as may wait, which is seconds of
+      small ones, so a video that is still fetched stands there and says
+      that it loads. *Intended outcome:* it goes on with the pictures
+      that wait, and still waits for sound that is only late.
+      *Done when* VP-17 says what is enough, and a test in
+      `kyubi-player` plays such a file while it arrives.
+
+- [ ] Large videos with a sound card more than half a second behind
+      (VP-29's reading in
+      [verification.md](docs/verification.md#168-the-playing-process)).
+      *Problem:* a 4K video at 60 a second loses its sound when the card
+      says that it is more than about 550 milliseconds behind, since the
+      player gives sound half a second ahead (`SOUND_AHEAD` in
+      `c/player.c`). No card is known to be that slow: on Linux Kyubi
+      itself keeps it at 100 milliseconds, and on Windows and macOS
+      nobody has measured one. *Intended outcome:* its sound is heard.
+      *Done when* the process is told how far the card is behind and
+      gives sound that far ahead, or a measurement shows that no card
+      needs it.
 
 - [ ] A file the account sent encrypted answers for its bare address
       ([B1564](docs/bug-ledger.md)). *Problem:* matrix-sdk keeps what an
@@ -7405,6 +7493,19 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       opens the room from the entry, by mouse and by keys, and the entry
       goes when the card does.
 
+- [ ] **The mutation pass of component 232**
+      ([verification.md §232](docs/verification.md#232-svg-files-the-user-sends),
+      [D84](docs/architecture.md#decision-records)). Problem: the five
+      functions are proved, but nobody has tried a wrong rule against
+      their specification, and what SG-1 to SG-5 let through leaves the
+      machine. Done when an agent that is neither the specifier nor the
+      prover has run the 38 mutants planned in the ledger entry "SVG
+      files the user sends, not verified" and the four in "No brace in a
+      value of an SVG, not verified", each survivor is fixed or
+      explained there, and the ledger says whether the owner has read
+      the top-level statements, since SG-1 to SG-5 are on the
+      high-stakes list.
+
 - [ ] **The property test of shared history** (HX-1 to HX-20,
       [verification.md §186](docs/verification.md#186-sharing-history-with-somebody-already-in-the-room)),
       in `kyubi-matrix`, by neither Verus role (D77), from D1100 to
@@ -7465,16 +7566,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       rooms with different values, missing power and a value that
       changed meanwhile, and the Matrix part runs in the background
       tasks view.
-
-- [ ] Finish the notifications and the inbox
-      ([plan](docs/plans/notifications-and-inbox.md), proposed
-      2026-12-31, taken up 2027-01-01). Built: one rule for every number
-      (D1145, D1240), the account rail's dot (D1241). *Problem:* the
-      inbox doesn't say which rooms it has not looked through, bans
-      stand among messages, invitations never notify, and a message that
-      several accounts receive has to be read in each. *Outcome:* the
-      plan's steps 2 to 5, each landed by itself. Done when each step's
-      own condition in the plan holds and its questions have answers.
 
 - [ ] What acting on several rooms still lacks
       ([plan](docs/plans/several-rooms-at-once.md), D1020, D1021).
@@ -7697,6 +7788,56 @@ to a verified rule begins with the verus-specifier.
 
 ## Done
 
+- [x] Whatever may take long is in Tasks
+      ([plan](docs/plans/tasks-system.md),
+      [D1360 to D1369](docs/architecture.md#decision-records)), done
+      2027-01-02. Each account has one line with ranks (component 229,
+      verified); `run_job` is the one way to run a job; uploads, what
+      the user waits for, recovery and its keys, removals, Tor and
+      fetched files are listed; what is listed is a setting. Evidence:
+      no command compiles without `Command::pace`,
+      `only_tasks_steers_a_job`, and the view tests `tasks.rs`,
+      `uploads.rs`, `watched.rs` and `forward.rs`.
+
+- [x] The notifications and the inbox agree, and one message is read
+      once ([plan](docs/plans/notifications-and-inbox.md), D1240 to
+      D1249), done 2027-01-02. One rule gives every number and the
+      account rail has dots; the inbox says what it has not loaded and
+      looks for it; what others did to the user has a tab; invitations
+      notify from people one knows; and what is read in one account
+      counts in the profile's others, on this computer. Evidence:
+      `every_number_agrees_with_the_inbox` over random worlds, the tests
+      of `view_tests/inbox/look_rooms.rs`, `view_tests/invited.rs` and
+      `view_tests/inbox/read_together.rs`, `tests/looks.rs`,
+      `tests/put_out.rs` and `tests/read_together.rs` of `kyubi-matrix`,
+      the last with random accounts against a plain model; and the rules
+      HN, IB-42 to IB-45, IN-1 to IN-3 and RR-17 to RR-20, verified.
+
+- [x] A room's addresses in "Manage room"
+      ([D1265](docs/architecture.md#decision-records)). Done 2027-01-02:
+      added, made the main one, listed, left unlisted and taken away, in
+      view tests and against a mock homeserver. Live against the local
+      homeserver: three were added, the main one was freed after its
+      question, and one that leads to another room was refused before
+      anything was sent.
+
+- [x] Audit and prove the spec of changing a room's addresses (AD-1 to
+      AD-11 of component 210,
+      [D1265](docs/architecture.md#decision-records)), done 2027-01-02.
+      The audit (D89) found no contradiction, and its three doubts are
+      kept as specified. Both bodies are proved against the frozen
+      clauses, with no assumption. Evidence: the entry "Changing a
+      room's addresses, verified" of the
+      [ledger](docs/verification-ledger.md). The mutation pass, the
+      property test and the owner's reading are open items.
+
+- [x] A chosen person is kept by the network map's people limits
+      ([D1298](docs/architecture.md#decision-records), 2027-01-02). The
+      limits didn't know whom the user chose, so a quiet person who was
+      chosen could be left out while the bar named them. Everybody who
+      is chosen or selected ranks first now, and a limit makes room for
+      them: proved (NM-8, MV-10), and tested in `network_map_filter.rs`.
+
 - [x] The property tests of one run at a time and of the network map's
       member lists, components 211 and 212
       ([verification.md §211](docs/verification.md#211-one-run-at-a-time),
@@ -7730,6 +7871,32 @@ to a verified rule begins with the verus-specifier.
       `forward_several.rs` have the review that opens without a
       download, and *Make a new copy*. Not tried against a real
       homeserver.
+
+- [x] Each account can have a VPN exit of its own
+      ([D1390, D1391](docs/architecture.md#decision-records),
+      [plan](docs/plans/per-account-vpn-proxies.md)), done 2027-01-02.
+      Mullvad's and IVPN's lists are fetched by a button and through
+      that VPN alone, a list of one's own comes from a file, no two
+      accounts get the same exit, and an account keeps its exit until
+      the user asks for another one or sets it to change at each
+      activation. Evidence: VX-1 to VX-10 proved
+      ([component 234](docs/verification.md#234-vpn-exits)),
+      `exits_tests.rs` in `kyubi-matrix` with a stand-in for the VPN's
+      proxy, and `workspace/exits_tests.rs` in `kyubi-ui`. Not tried:
+      either provider from inside its VPN
+      ([Q1580](docs/open-questions.md#settled-by-a-test-or-prototype)).
+      The property test and the mutation pass are an item of their own
+      above.
+
+- [x] A 4K video with a slow sound card
+      ([B1683, B1870](docs/bug-ledger.md)), done 2027-01-02. It plays to
+      its end and at its speed, however far the card is behind, and with
+      all of its sound up to half a second. Evidence: VP-29's
+      `lemma_vp29_it_never_stands_before_a_picture` (verified), and in
+      `kyubi-player` `large_pictures_never_stand_before_a_slow_card` and
+      `a_very_large_video_ends_with_a_slow_card`, which plays a file of
+      3840 by 2160 through the real program with cards 200 and 400
+      milliseconds behind. Nobody tried it with real headphones.
 
 - [x] 2027-01-02: The composer's send key setting
       ([D1193](docs/architecture.md#decision-records)). With

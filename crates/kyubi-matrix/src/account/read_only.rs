@@ -57,7 +57,7 @@ use super::quiet::QuietCommand;
 use super::room_info::RoomInfoCommand;
 use super::room_preview::PreviewCommand;
 use super::room_settings::{self, LookupFor, ManyInputs, RoomSettingsLookups};
-use super::rows::{Keys, RoomKey};
+use super::rows::{Keys, RoomKey, RowKey};
 use super::search::SearchCommand;
 use super::space_edits::SpaceEditError;
 use super::spaces::SpaceRef;
@@ -148,6 +148,9 @@ enum Asks<'c> {
     /// the settings holds. What it sends there is also what a member's
     /// changed identity may hold back (D871).
     Room(Act, Outgoing, RoomKey, LookupFor),
+    /// The same on several messages, which stand in one timeline: the first
+    /// says whether that is the room's or a thread's.
+    Messages(Act, Outgoing, RoomKey, Option<RowKey>),
     /// An act that writes in two rooms: a space, and the child whose
     /// `m.space.parent` the SDK sets with the space's `m.space.child`.
     Both(Act, &'c SpaceRef, &'c SpaceRef),
@@ -163,8 +166,12 @@ enum Asks<'c> {
 /// does not compile.
 fn asks(command: &Command) -> Asks<'_> {
     match command {
-        Command::SendText { room, .. } | Command::SendReply { room, .. } => {
+        Command::SendText { room, .. } => {
             Asks::Room(Act::Message, Outgoing::Message, *room, LookupFor::Room)
+        }
+        Command::SendReply { room, thread, .. } => {
+            let target = LookupFor::of(thread.as_ref());
+            Asks::Room(Act::Message, Outgoing::Message, *room, target)
         }
         Command::SendAttachment { room, thread, .. } => {
             Asks::Room(Act::Message, Outgoing::File, *room, LookupFor::of(thread.as_ref()))
@@ -228,7 +235,6 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::Rejoin { .. }
         | Command::Knock(KnockCommand::Ask { .. })
         | Command::RoomPreview(PreviewCommand::Join { .. }) => Asks::Account(Act::Join),
-        Command::LeaveSpace { .. } => Asks::Account(Act::Leave),
         Command::ChangeMembership(change) => Asks::Account(match change.ask {
             MembershipAsk::Accept => Act::Join,
             MembershipAsk::Decline | MembershipAsk::Leave | MembershipAsk::Withdraw => Act::Leave,
@@ -236,8 +242,10 @@ fn asks(command: &Command) -> Asks<'_> {
         // A report goes to the homeserver, so no member's identity holds it back.
         Command::Report(_) => Asks::Account(Act::Report), // not into the room
         // Asked again before each request: the user can pause them.
-        Command::Messages(MessagesCommand { room, act, .. }) => match act {
-            MessagesAct::React { .. } => Asks::Room(Act::Reaction, Outgoing::Reaction, *room, LookupFor::Room),
+        Command::Messages(MessagesCommand { room, rows, act, .. }) => match act {
+            MessagesAct::React { .. } => {
+                Asks::Messages(Act::Reaction, Outgoing::Reaction, *room, rows.first().copied())
+            }
             MessagesAct::Report { .. } => Asks::Account(Act::Report),
         },
         Command::RequestVerification { .. }
@@ -263,6 +271,7 @@ fn asks(command: &Command) -> Asks<'_> {
         )
         | Command::Receipts(_)
         | Command::MarkRead(_)
+        | Command::ReadElsewhere(_)
         // Reads older events and sends nothing.
         | Command::LookFurther(_)
         | Command::Reach(_)
@@ -302,6 +311,9 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::LookAtFiles { .. }
         | Command::Quotes(_)
         | Command::OlderPhotos(_)
+        // What is not sent yet asks nobody. Should its message be on its
+        // way already, what is deleted is the account's own.
+        | Command::CancelUpload { .. }
         | Command::LocateFile { .. }
         | Command::LoadImagePacks { .. }
         | Command::LoadBotCommands { .. }
@@ -334,7 +346,6 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::PageHierarchy { .. }
         | Command::PreviewChild { .. }
         | Command::PrepareLeave { .. }
-        | Command::CancelLeave { .. }
         | Command::CloseHierarchy { .. }
         | Command::JoinedRooms { .. }
         | Command::SpaceEditor { .. }
@@ -404,9 +415,11 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::Moderation(
             ModerationCommand::Act { .. }
             | ModerationCommand::Plan { .. }
+            | ModerationCommand::CleanPicture { .. }
             | ModerationCommand::Edit { .. }
             | ModerationCommand::ResendState { .. }
             | ModerationCommand::FindMessages { .. }
+            | ModerationCommand::FindArrivals { .. }
             | ModerationCommand::DeleteMessages { .. }
             | ModerationCommand::Own { .. }
             | ModerationCommand::EditSeveral { .. }
@@ -419,9 +432,12 @@ fn asks(command: &Command) -> Asks<'_> {
         // What the user has seen of them is kept on this machine.
         | Command::PutOutSeen(_)
         | Command::DeletionsSeen(_)
-        // A mute is kept on this machine; the other two only read.
+        // A mute is kept on this machine; the others only read.
         | Command::Quiet(
-            QuietCommand::Mute { .. } | QuietCommand::Message { .. } | QuietCommand::Room { .. },
+            QuietCommand::Mute { .. }
+            | QuietCommand::Message { .. }
+            | QuietCommand::Room { .. }
+            | QuietCommand::Level { .. },
         )
         // The rooms a message could go to, which of them ask first, and
         // whom it mentions.
@@ -631,9 +647,24 @@ impl ReadOnly {
     ///
     /// Why the core refuses it.
     pub(super) async fn check_room(&self, act: Act, room: RoomKey) -> Result<(), HeldBack> {
+        self.check_in(act, room, LookupFor::Room).await
+    }
+
+    /// [`Self::check_room`], in the room or in a thread of it as `target`
+    /// says.
+    ///
+    /// # Errors
+    ///
+    /// Why the core refuses it.
+    pub(super) async fn check_in(
+        &self,
+        act: Act,
+        room: RoomKey,
+        target: LookupFor,
+    ) -> Result<(), HeldBack> {
         match self.known(room) {
             Some(room) => {
-                let answer = self.in_room(act, &room, LookupFor::Room).await;
+                let answer = self.in_room(act, &room, target).await;
                 logged(act, permitted(answer))
             }
             None => Ok(()),
@@ -676,6 +707,11 @@ impl ReadOnly {
             Asks::Account(act) => (act, vec![self.in_account(act).await]),
             Asks::Room(act, what, room, target) => {
                 sends = Some((what, room));
+                (act, self.in_rooms(act, [self.known(room)], target).await)
+            }
+            Asks::Messages(act, what, room, row) => {
+                sends = Some((what, room));
+                let target = row.map_or(LookupFor::Room, |row| self.keys.lookup_of(room, row));
                 (act, self.in_rooms(act, [self.known(room)], target).await)
             }
             Asks::Share(room) => {

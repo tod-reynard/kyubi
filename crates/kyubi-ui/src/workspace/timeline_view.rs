@@ -30,6 +30,7 @@ use kyubi_core::changes::Place;
 use kyubi_core::key_pool::RowKind;
 use kyubi_core::layout::{NodeView, PanelId};
 use kyubi_core::room_sidebar::SidebarList;
+use kyubi_core::window_chrome::Edge;
 use kyubi_matrix::account::actor::AccountState;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
@@ -87,8 +88,34 @@ pub(super) const ROW_ABOUT: f32 = 44.;
 /// the left where no margin is kept for boxes, in design pixels.
 pub(super) const FRAME_APART: f32 = 10.;
 
-/// How far what a row shows stands from its frame's edges, in design pixels.
-pub(super) const FRAME_PAD: f32 = 10.;
+/// How far what a row shows stands from its frame's left and right edges,
+/// where messages don't lie on cards, in design pixels.
+const FRAME_PAD: f32 = 10.;
+
+/// How far what a row shows stands from its frame's left and right edges, in
+/// design pixels: a message's and a change's alike. On a card it is what the
+/// theme or the user asks for (D1223, bug B1583).
+pub(super) fn frame_pad() -> f32 {
+    if shape::message_cards().is_some() {
+        shape::card_padding()
+    } else {
+        FRAME_PAD
+    }
+}
+
+/// The space between a message's text and the upper or lower edge of its
+/// frame, before the spacing of rows: what a card keeps free grows with its
+/// setting on all sides. `end` says that no message of the same run lies
+/// beyond that edge.
+fn row_pad(end: bool) -> f32 {
+    if shape::message_cards().is_some() {
+        ROW_PAD * shape::card_padding() / FRAME_PAD
+    } else if end {
+        ROW_PAD
+    } else {
+        RUN_PAD
+    }
+}
 
 /// How far the frame of a row of `view` stands from the left of its list, in
 /// design pixels: a message's and a change's alike, so that their texts
@@ -379,7 +406,10 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .size_full()
-                .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
+                .children(
+                    (self.merged != Some(panel))
+                        .then(|| self.render_timeline_header(panel, account, room, model, cx)),
+                )
                 .child(self.render_not_joined(p, account, room))
                 .children(self.render_knock(p, "timeline"))
                 .children(self.render_paste_ask("timeline", panel))
@@ -529,7 +559,11 @@ impl Workspace {
                         .children(self.render_invite(p, "timeline", cx))
                         .children(self.render_poll_dialog(p, cx))
                         .children(self.render_button_form(p, cx))
-                        .children(self.render_message_text(p))
+                        .children(
+                            self.messages_at(panel)
+                                .and_then(|at| self.render_message_text(at)),
+                        )
+                        .children(self.render_own_words(p, cx))
                         .children(self.render_review(p, model, cx))
                         .children(self.render_paste_ask("timeline", panel)),
                 ),
@@ -554,7 +588,10 @@ impl Workspace {
             .flex()
             .flex_col()
             .size_full()
-            .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
+            .children(
+                (self.merged != Some(panel))
+                    .then(|| self.render_timeline_header(panel, account, room, model, cx)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -680,18 +717,25 @@ impl Workspace {
     /// keeps it (D99), and dragging it moves the panel (D100).
     ///
     /// While messages are ticked, their bar takes its place.
-    fn render_timeline_header(
+    ///
+    /// It stands in the window bar where [`Workspace::merging`] says so, and
+    /// then moves the window instead of the panel (D1223).
+    pub(super) fn render_timeline_header(
         &self,
         panel: PanelId,
         account: usize,
         room: RoomKey,
         model: &AccountModel,
-        room_name: &str,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
-        if let Some(bar) = self.render_messages_bar(p) {
+        let room_name = &model.room_name(room);
+        let merged = self.merged == Some(panel);
+        let bar = self
+            .messages_at(panel)
+            .and_then(|at| self.render_messages_bar(at));
+        if let Some(bar) = bar {
             return bar;
         }
         let alone = self.alone(panel);
@@ -751,7 +795,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(9.));
-        let grip = if alone {
+        let grip = if alone && !merged {
             let keep = keep.clone();
             self.draggable(grip, What::Panel(p), room_name.to_owned())
                 .on_click(move |event, window, cx| {
@@ -956,8 +1000,14 @@ impl Workspace {
             .child(topic);
         let divider = t.divider;
         div()
-            .flex_none()
-            .h(scaled(HEADER))
+            .relative()
+            .map(|d| {
+                if merged {
+                    d.size_full()
+                } else {
+                    d.flex_none().h(scaled(HEADER))
+                }
+            })
             .child(container_query(move |size, window, _| {
                 let badge = badge.map(|(words, lock)| {
                     if header_fit::badge_words(size.width, window) {
@@ -975,9 +1025,9 @@ impl Workspace {
                     .gap(scaled(9.))
                     .pl(scaled(12.))
                     .pr(scaled(8.))
-                    .border_b(OUTLINE)
-                    .border_color(divider)
-                    .child(accent)
+                    .when(!merged, |d| {
+                        d.border_b(OUTLINE).border_color(divider).child(accent)
+                    })
                     .child(grip)
                     .child(sync)
                     .children(badge)
@@ -987,9 +1037,15 @@ impl Workspace {
                             .flex()
                             .flex_row()
                             .gap(scaled(3.))
+                            .occlude()
                             .children(buttons.fitting(size.width, more, window)),
                     )
             }))
+            .children(
+                self.layout
+                    .group_of(panel)
+                    .and_then(|group| self.bar_veil(group)),
+            )
             .into_any_element()
     }
 
@@ -1267,46 +1323,7 @@ impl Workspace {
         let Some(ui) = self.timeline_ui.get(&p) else {
             return asked;
         };
-        if let Some(pending) = &ui.confirm {
-            let text = Text::new(|reader| {
-                let by = self.decrypters(reader, &pending.decrypted_by());
-                row_actions::confirm_text(
-                    &pending.act,
-                    pending.several.len(),
-                    model.name(reader),
-                    &by,
-                )
-            });
-            let by = self.decrypters(Reader::Eye, &pending.decrypted_by());
-            let id = format!("kyubi.panel.timeline.{p}.confirm");
-            // Messages of several accounts are open in no one of them.
-            let open_as = pending.others.is_empty().then(|| {
-                Answer::plain(
-                    "open_as",
-                    Text::new(|reader| format!("Open as {}", self.decrypter(reader, pending.by).1)),
-                    accounts::pooled_row::OpenInDecrypter,
-                )
-            });
-            let answers = std::iter::once(Answer::strong(
-                "continue",
-                Text::new(|reader| format!("Continue as {}", model.name(reader))),
-                accounts::pooled_row::Continue,
-            ));
-            let answers = answers.chain(open_as);
-            let answers = answers.chain([Answer::cancel(accounts::pooled_row::Cancel)]);
-            asked.push(
-                self.ask(
-                    p,
-                    &id,
-                    text,
-                    answers.collect(),
-                    &[model.drawn_id(), Some(by.as_str())]
-                        .into_iter()
-                        .flatten()
-                        .collect::<Vec<_>>(),
-                ),
-            );
-        }
+        asked.extend(self.render_row_confirm(p, "timeline", model));
         let id = format!("kyubi.panel.timeline.{p}.send_confirm");
         if let Some(long) = self.render_long_ask(p, &id) {
             asked.push(long);
@@ -1317,6 +1334,50 @@ impl Workspace {
             asked.push(self.ask_send(p, &id, text, model, bot));
         }
         asked
+    }
+
+    /// The question panel `p`, a `view` of messages, asks before acting on a
+    /// row that another account's keys decrypted (KS-24).
+    pub(super) fn render_row_confirm(
+        &self,
+        p: u64,
+        view: &str,
+        model: &AccountModel,
+    ) -> Option<AnyElement> {
+        let pending = self.timeline_ui.get(&p)?.confirm.as_ref()?;
+        let text = Text::new(|reader| {
+            let by = self.decrypters(reader, &pending.decrypted_by());
+            row_actions::confirm_text(&pending.act, pending.several.len(), model.name(reader), &by)
+        });
+        let by = self.decrypters(Reader::Eye, &pending.decrypted_by());
+        let id = format!("kyubi.panel.{view}.{p}.confirm");
+        // Messages of several accounts are open in no one of them.
+        let open_as = pending.others.is_empty().then(|| {
+            Answer::plain(
+                "open_as",
+                Text::new(|reader| format!("Open as {}", self.decrypter(reader, pending.by).1)),
+                accounts::pooled_row::OpenInDecrypter,
+            )
+        });
+        let answers = std::iter::once(Answer::strong(
+            "continue",
+            Text::new(|reader| format!("Continue as {}", model.name(reader))),
+            accounts::pooled_row::Continue,
+        ));
+        let answers = answers.chain(open_as);
+        let answers = answers.chain([Answer::cancel(accounts::pooled_row::Cancel)]);
+        Some(
+            self.ask(
+                p,
+                &id,
+                text,
+                answers.collect(),
+                &[model.drawn_id(), Some(by.as_str())]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>(),
+            ),
+        )
     }
 
     /// The composer of a timeline or a thread panel. Its account's colour stands at its left
@@ -1554,13 +1615,19 @@ impl Workspace {
                 shown,
                 readers: Some(row_readers::at_row(rows, places, ix)),
                 select: Box::new(accounts::SelectRow { row: r.key.0 }),
+                workspace: cx.weak_entity(),
             };
             return self.render_change(frame, rows, ix, place);
         }
         let drawn_kind = drawn_rows.stood.get(ix).map(|stood| stood.kind);
         let (mut label, body) = if let Some(line) = deletion {
             let label = labels::row_head(accounts::sender_label(r), r.time, &line.label);
-            (label, self.render_deleted(&line))
+            let at = ("timeline", format!("row-{p}"), p);
+            let chosen = selected && shown;
+            (
+                label,
+                self.render_deleted(at, (account, room), (r, chosen), &line, cx),
+            )
         } else if r.content.is_dispatched() || drawn_kind == Some(RowKind::Module) {
             let setting = drawn_rows.setting;
             let resolutions = self.features.resolutions(account, Some(room));
@@ -2022,18 +2089,19 @@ impl Workspace {
         } else {
             label
         };
-        // A room's messages are ticked by the box in their margin (D1011),
-        // or by a click on them with a key held.
-        let ticks = view == "timeline";
+        // The messages of a room and of a thread are ticked by the box in
+        // their margin (D1011, D1438), or by a click on them with a key held.
+        let ticked_at = self.messages_in(p);
+        let ticks = ticked_at.is_some();
         let label = if ticks && self.message_is_ticked(p, key) {
             format!("{label}, ticked")
         } else {
             label
         };
         let row_group = SharedString::from(format!("{id}-{key}-row"));
-        let tick = ticks.then(|| {
+        let tick = ticked_at.map(|at| {
             let label = format!("message from {}", accounts::sender_label(r));
-            self.message_tick(p, key, row_group.clone(), &label)
+            self.message_tick(at, key, row_group.clone(), &label)
         });
         // Drawn as selected only while the panel's list holds the keys.
         let marked = selected && shown;
@@ -2202,20 +2270,22 @@ impl Workspace {
                     .group(group)
                     .relative()
                     .w_full()
-                    .px(scaled(FRAME_PAD))
-                    .pt(spaced(if first { ROW_PAD } else { RUN_PAD }))
-                    .pb(spaced(if last { ROW_PAD } else { RUN_PAD }))
+                    .px(scaled(frame_pad()))
+                    .pt(spaced(row_pad(first)))
+                    .pb(spaced(row_pad(last)))
                     .flex()
                     .flex_row()
                     .when(first, |d| d.rounded_t(corner))
                     .when(last, |d| d.rounded_b(corner))
                     .when(card.is_some(), |d| {
-                        d.border(OUTLINE).border_color(if marked || edited {
-                            t.link
-                        } else if r.mention {
-                            t.accent
-                        } else {
-                            t.divider
+                        let told = marked || edited || r.mention;
+                        let edge = shape::card_edge(told, t.high_contrast);
+                        d.border(OUTLINE).border_color(match edge {
+                            Edge::Focus if marked || edited => t.link,
+                            Edge::Focus => t.accent,
+                            Edge::Strong => t.border,
+                            Edge::Faint => t.divider,
+                            Edge::Nothing => gpui::transparent_black(),
                         })
                     })
                     .when_some(back, |d, token| d.bg(t.colour(token)).shows(token))
@@ -2463,7 +2533,7 @@ impl Workspace {
         // Their right edge is the head's.
         .top(as_.top(r.reply.is_some()))
         .left(scaled(16.))
-        .right(scaled(20. + row_notes::LOCK_APART))
+        .right(scaled(FRAME_APART + frame_pad() + row_notes::LOCK_APART))
         .w_auto()
         .h(scaled(ButtonsAs::HIGH))
         .into_any_element()
@@ -2523,13 +2593,9 @@ impl Workspace {
                 })
                 .into_any_element()
         };
-        // What is written in a thread's panel answers the thread, and the
-        // room's timeline has the rest.
+        // A thread has no thread of its own (D1436).
         let in_room = view != super::threads::THREAD_VIEW;
-        let mut buttons = Vec::new();
-        if in_room {
-            buttons.push(button("reply", "Reply", Icon::Reply, RowButton::Reply));
-        }
+        let mut buttons = vec![button("reply", "Reply", Icon::Reply, RowButton::Reply)];
         if in_room && threads {
             buttons.push(button(
                 "open_thread",
@@ -2539,9 +2605,7 @@ impl Workspace {
             ));
         }
         buttons.push(button("react", "React", Icon::React, RowButton::React));
-        if in_room {
-            buttons.push(button("source", "Source", Icon::Source, RowButton::Source));
-        }
+        buttons.push(button("source", "Source", Icon::Source, RowButton::Source));
         // Any other file has the button on its card.
         if super::media::file_of(r).is_some_and(|file| file.kind == FileKind::Image) {
             buttons.push(button("save", "Save", Icon::Download, RowButton::Save));
@@ -2763,11 +2827,6 @@ impl ButtonsAs {
         match self {
             Self::Above => over - scaled(Self::HIGH),
             Self::OnHead { .. } | Self::OnLine => {
-                let pad = if head || card.is_some() {
-                    ROW_PAD
-                } else {
-                    RUN_PAD
-                };
                 let line = if head {
                     head_line::LINE
                 } else {
@@ -2782,7 +2841,7 @@ impl ButtonsAs {
                 } else {
                     0.
                 };
-                over + spaced(pad) + quote + middle(line) + scaled(under)
+                over + spaced(row_pad(head)) + quote + middle(line) + scaled(under)
             }
         }
     }

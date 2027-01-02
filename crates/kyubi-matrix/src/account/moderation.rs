@@ -53,16 +53,19 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy};
+use super::attachments::PictureError;
 use super::deleting;
 use super::encrypted_state::{self, Inside};
 use super::history_share::ahead::{AheadChoice, AheadNote, AheadNotes};
 use super::members::{self, Member};
+use super::newcomers;
 use super::own_member::{OwnChange, OwnChanged, OwnError, change_own};
 use super::pictures::Pictures;
 use super::reach::{OwnAsked, ReachStep, Reaches};
 use super::read_only::{HeldBack, ReadOnly};
 use super::resend_state::{self, Invited, ResendOutcome};
 use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
+use super::room_picture::{self, NewPicture};
 use super::rows::{Keys, RoomKey, UserKey};
 use super::several_rooms::{self, Again, LineAnswer, Names, RoomRun, SeveralRead};
 use super::state_writes::{Seals, StateError, not_sent, send_plain_state, send_state};
@@ -343,6 +346,15 @@ pub enum ModerationCommand {
         /// How far it is, and what it found.
         told: mpsc::UnboundedSender<deleting::Told>,
     },
+    /// Finds who came into rooms in the last minutes (D1262). Only reads.
+    FindArrivals {
+        /// Which rooms, how far back, and what for.
+        search: newcomers::Search,
+        /// Ends the reading, and then nobody is found.
+        stop: Stop,
+        /// Whom it found, or `None` once it is stopped.
+        done: oneshot::Sender<Option<newcomers::Arrived>>,
+    },
     /// Deletes messages, each one the core allows (D468).
     DeleteMessages {
         /// The messages.
@@ -394,6 +406,14 @@ pub enum ModerationCommand {
     Unfollow {
         /// The room.
         room: RoomKey,
+    },
+    /// Cleans a picture the user chose for a room or a space, and gives it
+    /// as it would be uploaded. Nothing leaves this machine.
+    CleanPicture {
+        /// The file.
+        bytes: Vec<u8>,
+        /// Answered with the picture.
+        done: oneshot::Sender<Result<NewPicture, PictureError>>,
     },
     /// Changes what rooms are set to, one after the other, in the order
     /// given except that a room's permissions go last. With `dry` nothing is
@@ -734,6 +754,9 @@ pub(super) struct Tries {
     /// The places of the steps the act is, which are reported on.
     pub(super) places: Vec<usize>,
     put_off: u32,
+    /// Whether one of several acts is done, so that the steps have acted
+    /// whatever becomes of the rest.
+    acted: bool,
 }
 
 impl Tries {
@@ -742,12 +765,19 @@ impl Tries {
             stop: stop.clone(),
             places,
             put_off: 0,
+            acted: false,
         }
     }
 
     /// One of several acts is done: the next one has all its tries.
     pub(super) const fn done(&mut self) {
         self.put_off = 0;
+        self.acted = true;
+    }
+
+    /// Whether one of several acts is done.
+    pub(super) const fn acted(&self) -> bool {
+        self.acted
     }
 
     /// Sends a request that acts, once and in the account's turn. After a
@@ -788,6 +818,28 @@ impl Tries {
         self.stop.within(longest, work).await.map(Sent::Got)
     }
 
+    /// Uploads a file once, in the account's turn, for no longer than
+    /// `longest` ([`Stop::within`]). It changes no room, so no step is
+    /// reported on. After a pause it is not sent: whether it is still wanted
+    /// is judged again first.
+    pub(super) async fn upload<T>(
+        &mut self,
+        longest: Duration,
+        request: impl Future<Output = matrix_sdk::Result<T>>,
+    ) -> Result<Sent<T>, Failure> {
+        let (_turn, waited) = self.stop.turn().await?;
+        if self.stop.lost() || waited {
+            return Ok(Sent::Paused);
+        }
+        self.stop.send_out(&[])?;
+        match self.stop.within(longest, request).await {
+            Ok(answer) => self.answered(answer),
+            // What became of the file is not known, but the room is as it was.
+            Err(_) if self.stop.asked() => Err(Failure::Stopped),
+            Err(failure) => Err(failure),
+        }
+    }
+
     async fn send<T>(
         &mut self,
         request: impl Future<Output = matrix_sdk::Result<T>>,
@@ -796,6 +848,11 @@ impl Tries {
             fault::failed_by("manage_room", "timeout");
             return Err(Failure::Unclear);
         };
+        self.answered(answer)
+    }
+
+    /// What came of a request that was sent once.
+    fn answered<T>(&mut self, answer: matrix_sdk::Result<T>) -> Result<Sent<T>, Failure> {
         let error = match answer {
             Ok(answer) => return Ok(Sent::Got(answer)),
             Err(error) => error,
@@ -816,7 +873,9 @@ impl Tries {
         let again = self.stop.put_off(limit.retry_after.as_ref(), self.put_off);
         self.put_off = self.put_off.saturating_add(1);
         if again {
-            for place in &self.places {
+            // A later act's pause does not undo what an earlier one did.
+            let places = self.places.iter().filter(|_| !self.acted);
+            for place in places {
                 self.stop.tell(*place, Way::PutOff);
             }
         }
@@ -1659,6 +1718,14 @@ impl Moderation {
                     deleting::run_search(&client, &keys, &gate, &search, stop, &told).await;
                 });
             }
+            ModerationCommand::FindArrivals { search, stop, done } => {
+                let client = self.client.clone();
+                let keys = self.keys.clone();
+                let stop = stop.at(&self.turns);
+                self.spawn(async move {
+                    let _gone = done.send(newcomers::run(&client, &keys, &search, stop).await);
+                });
+            }
             ModerationCommand::DeleteMessages {
                 batch,
                 stop,
@@ -1724,6 +1791,13 @@ impl Moderation {
                 let stop = stop.at(&self.turns);
                 self.spawn(async move {
                     let _gone = done.send(parts.asked(room, &stop).await);
+                });
+            }
+            ModerationCommand::CleanPicture { bytes, done } => {
+                let (pictures, acct) = (self.pictures.clone(), self.acct);
+                self.spawn(async move {
+                    let cleaned = room_picture::clean(&pictures, acct, bytes).await;
+                    let _gone = done.send(cleaned);
                 });
             }
             ModerationCommand::Edit {

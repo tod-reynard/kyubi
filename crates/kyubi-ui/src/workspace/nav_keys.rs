@@ -27,6 +27,12 @@ impl Workspace {
     /// the first time, and puts focus in that field. Where no navigator
     /// can be focused, focus stays where the open left it.
     pub(super) fn find_room(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        // An open list would keep the workspace from moving the keys on from
+        // the filter (B1791), as from a search's field (B1351).
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        self.close_layout_list(window, cx);
         self.open_view(ViewKind::Navigator, window, cx);
         self.reconcile_navigator(window, cx);
         self.focus_nav_filter(window, cx);

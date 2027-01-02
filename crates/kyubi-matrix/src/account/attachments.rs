@@ -43,7 +43,9 @@
 //! type is the sniffed type's (`kyubi_media::mime_type`), and the size and,
 //! for a picture, the width and height in `info` are measured from the bytes
 //! that are uploaded
-//! ([D290](../../../docs/architecture.md#decision-records)).
+//! ([D290](../../../docs/architecture.md#decision-records)). An SVG that is
+//! sent as one has a small picture beside it, and its size is the one it gives
+//! itself (D1375).
 //!
 //! A failed re-parse gets no permit, whatever was confirmed (AT-6, as the
 //! owner decided it,
@@ -57,27 +59,29 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use image::RgbaImage;
 use kyubi_core::attachment::{
     AttachmentPermit, Finding, NameMode, NameSources, Naming, NotClean, Sniffed, Unstrippable,
-    Upload, UploadDest, attachment_permit, naming, outbound_name,
+    Upload, UploadDest, attachment_permit, naming, outbound_name, svg_picture_side,
 };
 use kyubi_core::decoding::MOST_LONGER_SIDE;
 use kyubi_core::egress::NetworkPolicy;
+use kyubi_core::media_limits::MediaLimits;
 use kyubi_core::send::SendPermit;
-use kyubi_decoder::Kind;
+use kyubi_decoder::{Kind, NotDecoded};
 pub use kyubi_media::{Done, MediaError};
-use kyubi_media::{ImageFormat, Prepared, Settings};
+use kyubi_media::{ImageFormat, Pixels, Prepared, Settings};
 use matrix_sdk::attachment::{
     AttachmentConfig, AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo,
+    Thumbnail,
 };
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::room::reply::{Reply, ReplyError};
 use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::room::message::{
-    RoomMessageEventContent, RoomMessageEventContentWithoutRelation, TextMessageEventContent,
+    Relation, RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
+    TextMessageEventContent,
 };
-use matrix_sdk::ruma::{OwnedMxcUri, UInt};
+use matrix_sdk::ruma::{OwnedEventId, OwnedMxcUri, UInt};
 use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::Error;
@@ -86,6 +90,7 @@ use tokio::sync::Semaphore;
 
 use super::actor::SendError;
 use super::long_messages::{self, TooLarge};
+use super::moderation::{Failure, Sent, Tries};
 use super::pictures::Pictures;
 use super::previews::PreviewPixels;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
@@ -160,6 +165,8 @@ pub struct Review {
     /// A small picture of the bytes to upload, when kyubi decodes them: of
     /// an animation, one still picture.
     pub picture: Option<Arc<PreviewPixels>>,
+    /// What an SVG is sent as; none of any other file.
+    pub svg: Option<SvgReview>,
     /// The MIME type the upload declares.
     pub mime_type: &'static str,
     /// Whether original quality was asked for: the panel's toggle, or the
@@ -174,6 +181,26 @@ pub struct Review {
     pub drawn: Option<Drawn>,
     /// The item itself, for sending it to several rooms.
     pub reviewed: Reviewed,
+}
+
+/// How an SVG the user attached is sent (D1375).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SvgReview {
+    /// What goes.
+    pub goes: SvgGoes,
+    /// Whether some of its text may not be drawn.
+    pub missing_text: bool,
+}
+
+/// What of an SVG is sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SvgGoes {
+    /// A picture of it.
+    Picture,
+    /// The SVG, with a small picture beside it.
+    Itself,
+    /// The SVG as a file: no picture could be made of it.
+    File,
 }
 
 impl Review {
@@ -223,6 +250,9 @@ pub enum PrepareError {
     /// The account's network policy is not known to the actor yet.
     #[error("the account's network policy is not known yet")]
     NoPolicy,
+    /// No decoding process could be asked to draw an SVG, which passes.
+    #[error("the SVG could not be drawn just now: try again, or start Kyubi again")]
+    NotDrawnNow,
     /// The processing thread stopped.
     #[error("the processing step stopped")]
     Stopped,
@@ -712,14 +742,17 @@ pub(super) async fn prepare(
     settings: Settings,
     resolved: RoomAttachments,
     pictures: &Pictures,
+    limits: MediaLimits,
 ) -> Result<Review, PrepareError> {
     let Attachment { bytes, name } = attachment;
     let original_quality = settings.original_quality;
     let own = pictures.turn_to_send().await.ok_or(PrepareError::Stopped)?;
-    let (bytes, pixels) = if settings.strip {
+    let (bytes, pixels, svg) = drawn_apart(pictures, bytes, &settings, limits).await?;
+    let is_drawn = pixels.is_some();
+    let (bytes, pixels) = if settings.strip && pixels.is_none() {
         decoded_apart(pictures, bytes).await
     } else {
-        (bytes, None)
+        (bytes, pixels)
     };
     let turn = STEP
         .acquire()
@@ -736,6 +769,14 @@ pub(super) async fn prepare(
     .map_err(|_stopped| PrepareError::Stopped)??;
     let prepared = reviewed.item();
     let drawn = Drawn::draw();
+    let svg = svg.map(|missing_text| SvgReview {
+        goes: match prepared.thumbnail() {
+            _ if !is_drawn => SvgGoes::File,
+            Some(_) => SvgGoes::Itself,
+            None => SvgGoes::Picture,
+        },
+        missing_text,
+    });
     let review = Review {
         original_quality,
         room: resolved,
@@ -748,6 +789,7 @@ pub(super) async fn prepare(
         dimensions: prepared.dimensions(),
         animated: prepared.animated(),
         picture,
+        svg,
         mime_type: prepared.mime_type(),
         drawn,
         reviewed: reviewed.clone(),
@@ -758,7 +800,7 @@ pub(super) async fn prepare(
 
 /// `bytes` and, of a HEIC or AVIF picture, all its pixels from the confined
 /// process (D856); none where it can't be decoded or is over 8192 pixels.
-async fn decoded_apart(pictures: &Pictures, bytes: Vec<u8>) -> (Vec<u8>, Option<RgbaImage>) {
+async fn decoded_apart(pictures: &Pictures, bytes: Vec<u8>) -> (Vec<u8>, Option<Pixels>) {
     if !kyubi_media::is_decoded_apart(kyubi_media::sniff(&bytes).mime) {
         return (bytes, None);
     }
@@ -767,17 +809,75 @@ async fn decoded_apart(pictures: &Pictures, bytes: Vec<u8>) -> (Vec<u8>, Option<
         .picture(Kind::Preview, MOST_LONGER_SIDE, Arc::clone(&bytes))
         .await
         .ok()
-        .map(|decoded| decoded.image);
+        .map(|decoded| Pixels {
+            image: decoded.image,
+            own_side: None,
+        });
     (Arc::unwrap_or_clone(bytes), pixels)
+}
+
+/// The longer side of the small picture that goes with an SVG, in pixels: what
+/// homeservers make of a large picture for a message.
+const SMALL_SIDE: u32 = 800;
+
+/// `bytes` and, of an SVG, a drawing of what is sent of it, at the size it is
+/// sent in, from the confined process (D1375): no drawing where there is none
+/// to make within `limits`, which are those of a received one (D1202). Last, of
+/// an SVG alone, whether some of its text may be missing.
+///
+/// # Errors
+///
+/// [`PrepareError::NotDrawnNow`] where no process could be asked. That passes,
+/// and the file itself tells more than the picture the user would have sent.
+async fn drawn_apart(
+    pictures: &Pictures,
+    bytes: Vec<u8>,
+    settings: &Settings,
+    limits: MediaLimits,
+) -> Result<(Vec<u8>, Option<Pixels>, Option<bool>), PrepareError> {
+    let strip = settings.strip;
+    let bytes = Arc::new(bytes);
+    let read = Arc::clone(&bytes);
+    let file = tokio::task::spawn_blocking(move || {
+        kyubi_media::to_draw(&read, strip)
+            .map(|(file, missing_text)| (Arc::new(file.into_owned()), missing_text))
+    });
+    let file = file.await.ok().flatten();
+    let bytes = Arc::unwrap_or_clone(bytes);
+    let Some((file, missing_text)) = file else {
+        return Ok((bytes, None, None));
+    };
+    // Its own size is known once it was drawn.
+    let small = pictures.own_drawing(SMALL_SIDE, Arc::clone(&file), limits);
+    let mut drawn = small.await;
+    if let (Ok(drawing), true) = (&drawn, strip && !settings.original_quality) {
+        let side = svg_picture_side(drawing.says.own_side, settings.max_dimension);
+        drawn = pictures.own_drawing(side, file, limits).await;
+    }
+    let drawing = match drawn {
+        Ok(drawing) => drawing,
+        Err(NotDecoded::Refused) => return Ok((bytes, None, Some(false))),
+        Err(NotDecoded::Unavailable) => return Err(PrepareError::NotDrawnNow),
+    };
+    let pixels = Pixels {
+        image: drawing.image,
+        own_side: Some(drawing.says.own_side),
+    };
+    let missing_text = missing_text || drawing.says.missing_text;
+    Ok((bytes, Some(pixels), Some(missing_text)))
 }
 
 /// A small picture made of the bytes `prepared` uploads, so the review panel
 /// shows what is sent and not the file it was made from. `None` for what
 /// kyubi does not decode, and for a picture too large to.
 #[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
-fn picture(prepared: &Prepared) -> Option<Arc<PreviewPixels>> {
+pub(super) fn picture(prepared: &Prepared) -> Option<Arc<PreviewPixels>> {
     prepared.dimensions()?;
-    let image = kyubi_media::sized::preview(prepared.bytes(), PICTURE_SIDE).ok()?;
+    // An SVG is drawn in the confined process alone, which made this of it.
+    let bytes = prepared
+        .thumbnail()
+        .map_or(prepared.bytes(), |small| &small.bytes);
+    let image = kyubi_media::sized::preview(bytes, PICTURE_SIDE).ok()?;
     Some(Arc::new(PreviewPixels {
         width: image.width(),
         height: image.height(),
@@ -814,6 +914,19 @@ fn declared(item: &Prepared) -> AttachmentInfo {
     }
 }
 
+/// The small picture that goes with an SVG, as the SDK takes it. It encrypts
+/// and uploads it beside the file.
+fn small_picture(small: &kyubi_media::Thumbnail) -> Option<Thumbnail> {
+    let (width, height) = small.dimensions;
+    Some(Thumbnail {
+        data: small.bytes.clone(),
+        content_type: "image/webp".parse().ok()?,
+        height: height.into(),
+        width: width.into(),
+        size: UInt::try_from(small.bytes.len()).ok()?,
+    })
+}
+
 /// What a file's event says of the message it answers or of its thread: the
 /// relation, and whom that mentions.
 ///
@@ -843,13 +956,34 @@ impl FileRelation {
     /// What `Room::make_reply_event` fails with, and
     /// [`ReplyError::Deserialization`] when it gives an answer to another
     /// message.
-    pub(super) async fn to(room: &Room, reply: Reply) -> Result<Self, ReplyError> {
+    pub(super) async fn to(room: &Room, reply: Answering) -> Result<Self, ReplyError> {
         let empty = RoomMessageEventContentWithoutRelation::text_plain("");
         Self::of(&make_reply(room, empty, reply).await?).ok_or(ReplyError::Deserialization)
     }
 }
 
+/// An answer to a message, and the thread it is written in.
+pub(super) struct Answering {
+    /// What the SDK is asked for.
+    pub(super) reply: Reply,
+    /// The root of the thread whose timeline shows the message, for an
+    /// answer written there.
+    pub(super) root: Option<OwnedEventId>,
+}
+
+/// Gives `made`, an answer written in the thread under `root`, that root,
+/// whatever the message it answers says.
+fn keep_in_thread(made: &mut RoomMessageEventContent, root: Option<OwnedEventId>) {
+    if let (Some(root), Some(Relation::Thread(thread))) = (root, &mut made.relates_to) {
+        thread.event_id = root;
+    }
+}
+
 /// `content` as the answer `reply` says.
+///
+/// A message deleted since it was chosen has lost its relation to the
+/// thread, and the SDK would begin a thread of its own under it. So
+/// [`keep_in_thread`] has the last word (B1842).
 ///
 /// The SDK reads the message answered, from the event cache or else from the
 /// homeserver, and doesn't check which one it was given. Another one would
@@ -863,10 +997,11 @@ impl FileRelation {
 pub(super) async fn make_reply(
     room: &Room,
     content: RoomMessageEventContentWithoutRelation,
-    reply: Reply,
+    Answering { reply, root }: Answering,
 ) -> Result<RoomMessageEventContent, ReplyError> {
     let asked = reply.event_id.clone();
-    let made = Box::pin(room.make_reply_event(content, reply)).await?;
+    let mut made = Box::pin(room.make_reply_event(content, reply)).await?;
+    keep_in_thread(&mut made, root);
     let to = FileRelation::of(&made);
     let to = to.as_ref().and_then(|answer| {
         let to = answer.relation.pointer("/m.in_reply_to/event_id");
@@ -936,6 +1071,7 @@ pub async fn upload(
     let config = AttachmentConfig {
         info: Some(declared(item)),
         caption,
+        thumbnail: item.thumbnail().and_then(small_picture),
         // Said even of nobody, as a text message says it (D410).
         mentions: Some(mentions),
         extra_content: relation.map(|it| serde_json::Map::from_iter([(RELATION.to_owned(), it)])),
@@ -955,8 +1091,9 @@ const OWN_PICTURE_SIDE: u32 = 1024;
 /// How long the upload of such a picture may take.
 const OWN_PICTURE_WAITS: Duration = Duration::from_secs(120);
 
-/// Why a picture the account is to be shown with was not uploaded.
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+/// Why a picture that the account or a room is to be shown with was not
+/// uploaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PictureError {
     /// It is no JPEG, PNG, WebP or GIF.
     #[error("that file is not a JPEG, PNG, WebP or GIF picture")]
@@ -967,13 +1104,25 @@ pub enum PictureError {
     /// Something in it could not be removed.
     #[error("the picture holds details that could not be removed")]
     Unclean,
+    /// It moves, and is larger than such a picture may be.
+    #[error("a picture that moves may be at most 1024 pixels wide and high")]
+    MovesTooLarge,
     /// The homeserver did not take it.
     #[error("the homeserver did not take the picture")]
     NotTaken,
 }
 
-/// Cleans a picture the account is to be shown with. Everybody can fetch it
-/// from the homeserver, without a key and for as long as the server keeps
+/// Why [`upload_own`] gave no address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NotUploaded {
+    /// For the picture's sake.
+    Picture(PictureError),
+    /// The user stopped, or the homeserver wanted too many pauses.
+    Failed(Failure),
+}
+
+/// Cleans a picture the account or a room is to be shown with. Everybody can
+/// fetch it from the homeserver, without a key and for as long as the server keeps
 /// it, so it is always cleaned as an attachment is by default, whatever the
 /// settings let a file in a message keep, and nobody is asked about what
 /// stays: it does not go out then.
@@ -992,7 +1141,7 @@ pub(super) async fn own_picture(
     let (bytes, pixels) = decoded_apart(pictures, bytes).await;
     let turn = STEP.acquire().await;
     let turn = turn.map_err(|_closed| PictureError::Unreadable)?;
-    tokio::task::spawn_blocking(move || {
+    let item = tokio::task::spawn_blocking(move || {
         let _turns = (own, turn);
         let is_picture = |mime| ImageFormat::of(mime).is_some();
         let given = kyubi_media::sniff(&bytes).mime;
@@ -1006,11 +1155,22 @@ pub(super) async fn own_picture(
             .ok_or(PictureError::Unreadable)
     })
     .await
-    .map_err(|_stopped| PictureError::Unreadable)?
+    .map_err(|_stopped| PictureError::Unreadable)??;
+    // One that moves is never made smaller (AT-9).
+    let fits = |(width, height): (u32, u32)| width.max(height) <= OWN_PICTURE_SIDE;
+    if item.dimensions().is_some_and(fits) {
+        Ok(item)
+    } else if item.animated() {
+        Err(PictureError::MovesTooLarge)
+    } else {
+        Err(PictureError::Unreadable)
+    }
 }
 
-/// Uploads a cleaned picture the account is to be shown with, under the
-/// core's permit, and gives its address. It has no name there.
+/// Uploads a cleaned picture that the account or a room is to be shown with,
+/// as `dest` says, under the core's permit, and gives its address. It has no
+/// name there. It goes out in the account's turn, and not after a pause,
+/// which may have changed whether it is wanted ([`Tries::upload`]).
 #[expect(
     clippy::disallowed_methods,
     reason = "the one upload of such a picture, under its AttachmentPermit (verification.md §17, AT-7)"
@@ -1018,33 +1178,38 @@ pub(super) async fn own_picture(
 pub(super) async fn upload_own(
     client: &Client,
     acct: AcctId,
-    item: Prepared,
-) -> Result<OwnedMxcUri, PictureError> {
+    dest: UploadDest,
+    item: &Prepared,
+    tries: &mut Tries,
+) -> Result<Sent<OwnedMxcUri>, NotUploaded> {
     let upload = Upload {
         acct: core_acct(acct),
-        dest: UploadDest::ProfileAvatar,
+        dest,
         item: item.item(),
         sniffed: item.sniffed(),
         caption: None,
         naming: Naming::Neutral,
     };
     let permit = attachment_permit(&upload, item.inventory(), &[], Unstrippable::Refuse)
-        .map_err(|_unclean| PictureError::Unclean)?;
-    if permit.item() != item.item() || permit.dest() != UploadDest::ProfileAvatar {
-        return Err(PictureError::NotTaken);
+        .map_err(|_unclean| NotUploaded::Picture(PictureError::Unclean))?;
+    if permit.item() != item.item() || permit.dest() != dest {
+        return Err(NotUploaded::Picture(PictureError::NotTaken));
     }
     let mime = item.mime_type().parse();
-    let mime = mime.map_err(|_unparsable| PictureError::NotAPicture)?;
+    let mime = mime.map_err(|_unparsable| NotUploaded::Picture(PictureError::NotAPicture))?;
     let once = RequestConfig::new()
         .disable_retry()
         .timeout(OWN_PICTURE_WAITS);
-    let answer = client
-        .media()
-        .upload(&mime, item.into_bytes(), Some(once))
-        .await;
-    answer
-        .map(|taken| taken.content_uri)
-        .map_err(|_refused| PictureError::NotTaken)
+    let media = client.media();
+    let upload = async {
+        let taken = media.upload(&mime, item.bytes().to_vec(), Some(once));
+        taken.await.map(|taken| taken.content_uri)
+    };
+    let sent = tries.upload(OWN_PICTURE_WAITS, upload).await;
+    sent.map_err(|failure| match failure {
+        Failure::Stopped | Failure::TooManyTries => NotUploaded::Failed(failure),
+        _ => NotUploaded::Picture(PictureError::NotTaken),
+    })
 }
 
 #[cfg(test)]
@@ -1052,10 +1217,37 @@ mod tests {
     use kyubi_core::attachment::{NameMode, Unstrippable};
     use kyubi_core::egress::NetworkPolicy;
     use kyubi_media::Prepared;
+    use matrix_sdk::ruma::events::relation::Thread;
+    use matrix_sdk::ruma::events::room::message::{Relation, RoomMessageEventContent};
+    use matrix_sdk::ruma::owned_event_id;
 
-    use super::{Drawn, NotSent, Reviewed, RoomAttachments, SendError, settings};
+    use super::{Drawn, NotSent, Reviewed, RoomAttachments, SendError, keep_in_thread, settings};
     use crate::account::rows::RoomKey;
     use crate::storage::AcctId;
+
+    /// An answer stays in the thread it is written in where the SDK would
+    /// begin one under the message answered, which still is the one named;
+    /// an answer in the room begins none (B1842).
+    #[test]
+    fn an_answer_stays_in_its_thread() {
+        let deleted = owned_event_id!("$deleted:hs.test");
+        let root = owned_event_id!("$root:hs.test");
+        let mut made = RoomMessageEventContent::text_plain("yes");
+        keep_in_thread(&mut made, Some(root.clone()));
+        assert!(made.relates_to.is_none());
+        let begun = Thread::reply(deleted.clone(), deleted.clone());
+        made.relates_to = Some(Relation::Thread(begun));
+        for (given, stands) in [(None, &deleted), (Some(root.clone()), &root)] {
+            keep_in_thread(&mut made, given);
+            let Some(Relation::Thread(thread)) = &made.relates_to else {
+                panic!("it is in a thread");
+            };
+            assert_eq!(&thread.event_id, stands);
+            let to = thread.in_reply_to.as_ref().map(|to| &to.event_id);
+            assert_eq!(to, Some(&deleted));
+            assert!(!thread.is_falling_back);
+        }
+    }
 
     /// Without random bytes a file that is to have a random name gets no
     /// permit, and no other name stands in for it (AT-46).

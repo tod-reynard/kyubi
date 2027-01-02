@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::actor_timelines::{Account, ROOM, STEP};
-use crate::message_edits::{requests, row, seen, start_with};
+use crate::message_edits::{open_thread, reply, requests, row, seen, start_with};
 
 const REACTIONS: &str = "/send/m.reaction/";
 
@@ -265,6 +265,65 @@ async fn a_room_made_read_only_meanwhile_gets_nothing() {
         |answer: &(usize, Result<(), Failure>)| matches!(answer.1, Err(Failure::HeldBack(_)));
     assert!(answers.iter().all(refused), "{answers:?}");
     assert_eq!(reacted(&account).await, [] as [Value; 0]);
+    account.stop().await;
+}
+
+/// What is done to several messages of a thread follows the thread's own
+/// setting, when it begins and before each request, and not the room's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_threads_messages_follow_the_threads_setting() {
+    let in_thread = Arc::new(AtomicBool::new(false));
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    let now = Arc::clone(&in_thread);
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
+            // Of the room and its threads, one is read-only.
+            let reads = lookup.facts.thread == now.load(Ordering::SeqCst);
+            let value = |key: &String| match key.as_str() {
+                "writing.composer.confirm_send" => Some(json!("never")),
+                "writing.composer.read_only" => Some(json!(reads)),
+                _ => None,
+            };
+            let answer = lookup.keys.iter().map(value).collect();
+            let _answered = lookup.reply.send(answer);
+        }
+    });
+    let options = Options {
+        room_settings: Some(route),
+        ..Options::default()
+    };
+    let (mut account, _queue) = start_with("several-in-thread", options).await;
+    let _thread = open_thread(&mut account).await;
+    let rows: Vec<RowKey> = ["first reply", "second reply"]
+        .iter()
+        .filter_map(|text| reply(&account, text))
+        .collect();
+    let send_as = acct(&account);
+    let adds = react(&account, true, send_as);
+    let mut run = begin(&mut account, adds, rows.clone(), false)
+        .await
+        .expect("the thread is not read-only");
+    assert_eq!(run.rest().await, [(0, Ok(())), (1, Ok(()))]);
+
+    let takes_back = react(&account, false, send_as);
+    let mut run = begin(&mut account, takes_back, rows.clone(), true)
+        .await
+        .expect("begins");
+    in_thread.store(true, Ordering::SeqCst);
+    run.stopper.go_on();
+    let answers = run.rest().await;
+    let held =
+        |answer: &(usize, Result<(), Failure>)| matches!(answer.1, Err(Failure::HeldBack(_)));
+    assert!(
+        answers.len() == 2 && answers.iter().all(held),
+        "{answers:?}"
+    );
+    let again = react(&account, true, send_as);
+    let refused = begin(&mut account, again, rows, false).await;
+    assert!(refused.is_err(), "nothing begins there now");
     account.stop().await;
 }
 

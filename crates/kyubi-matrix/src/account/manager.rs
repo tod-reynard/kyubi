@@ -74,6 +74,8 @@ use super::{
 use crate::fault::{Cause, Fault};
 use crate::key_pool::KeyPool;
 use crate::log_events;
+use crate::storage::book::Redrawn;
+use crate::storage::exits::ExitSettings;
 use crate::storage::{
     AccountBook, AcctId, Added, NetworkPolicy, RegistryEntry, SecretStore, StoreError, StoreKey,
     StoredSession,
@@ -146,6 +148,9 @@ pub struct RestoreInputs {
     /// whole table, as where no settings are read, each starts with its
     /// profile.
     pub modes: Option<HashMap<AcctId, StartMode>>,
+    /// What each account's settings say of its VPN exit (D1390). One that is
+    /// missing here keeps the exit it has.
+    pub exits: HashMap<AcctId, ExitSettings>,
 }
 
 impl RestoreInputs {
@@ -356,6 +361,8 @@ pub(super) struct Shared {
     /// How long a server may take over the browser's answer:
     /// [`super::adding::ANSWER_LIMIT`], or less in a test.
     pub(super) answer_limit: Duration,
+    /// What asks the VPN providers for their lists of exits (D1391).
+    pub(super) exit_fetcher: super::exits::Fetcher,
 }
 
 impl Shared {
@@ -496,6 +503,7 @@ impl Manager {
                 tor: None,
                 decoder: Decoder::default(),
                 answer_limit: super::adding::ANSWER_LIMIT,
+                exit_fetcher: super::exits::fetcher(),
             },
         }
     }
@@ -633,7 +641,7 @@ impl Manager {
             let exit = match &entry.network {
                 NetworkPolicy::Direct => Exit::Direct,
                 NetworkPolicy::Tor | NetworkPolicy::TorExternal { .. } => Exit::Isolated,
-                NetworkPolicy::Proxy { url } => {
+                NetworkPolicy::Proxy { url, .. } => {
                     let endpoint = proxy_endpoint(url);
                     let at = proxies
                         .iter()
@@ -667,7 +675,7 @@ impl Manager {
             address: match &entry.network {
                 NetworkPolicy::Direct => Some(number(Of::Address, "direct")),
                 NetworkPolicy::Tor | NetworkPolicy::TorExternal { .. } => None,
-                NetworkPolicy::Proxy { url } => Some(number(Of::Address, &proxy_endpoint(url))),
+                NetworkPolicy::Proxy { url, .. } => Some(number(Of::Address, &proxy_endpoint(url))),
             },
         };
         let own: Vec<Place> = accounts
@@ -1358,6 +1366,42 @@ async fn know_users(shared: &Shared, accounts: Vec<(AcctId, String)>) {
     }
 }
 
+/// Gives the accounts of `profile`, which is being activated, other VPN exits
+/// where their settings ask for that (VX-8): before any of them is listed,
+/// and so before one connects.
+async fn redraw_exits(
+    shared: &Shared,
+    profile: &str,
+    settings: HashMap<AcctId, ExitSettings>,
+    mut seeds: Seeds,
+) -> Seeds {
+    let (book, profile) = (Arc::clone(&shared.book), profile.to_owned());
+    let drawn = tokio::task::spawn_blocking(move || {
+        let redrawn = book.redraw_exits(&profile, &settings, &mut seeds);
+        (redrawn, seeds)
+    })
+    .await;
+    let Ok((redrawn, seeds)) = drawn else {
+        not_restored("exits", Fault::plain("panicked"));
+        return Box::new(crate::storage::keys::random_seed);
+    };
+    let ok = redrawn.is_ok();
+    let Redrawn { changed, kept } = redrawn.unwrap_or_default();
+    if changed > 0 {
+        shared.linked.touch();
+    }
+    if changed > 0 || kept > 0 || !ok {
+        log_events::ended!(
+            ok, info | warn,
+            name: log_events::EXITS_CHANGED,
+            changed,
+            kept,
+            ok
+        );
+    }
+    seeds
+}
+
 pub(super) async fn restore_all(
     shared: Shared,
     profile: String,
@@ -1367,6 +1411,9 @@ pub(super) async fn restore_all(
     rows_tx: oneshot::Sender<Vec<Listed>>,
     read_tx: oneshot::Sender<Vec<KeysRead>>,
 ) {
+    if only.is_none() {
+        seeds = redraw_exits(&shared, &profile, inputs.exits.clone(), seeds).await;
+    }
     // A registry that cannot be read is not an empty one: no answer is
     // sent, and the window restores no layout and saves none (D110).
     let registry = match shared.book.registry() {

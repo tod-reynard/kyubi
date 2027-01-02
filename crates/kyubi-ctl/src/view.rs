@@ -13,9 +13,9 @@
 use std::fmt::Write as _;
 
 use kyubi_automation_proto::{
-    AttachmentReviewSnapshot, CommandSnapshot, CompletionSnapshot, EmojiPickerSnapshot,
-    IdentitySnapshot, LinkAskSnapshot, LongMessageSnapshot, NodeSnapshot, PanelModel,
-    PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot, VimSnapshot,
+    AttachmentReviewSnapshot, CommandSnapshot, CompletionSnapshot, ConfirmSnapshot,
+    EmojiPickerSnapshot, IdentitySnapshot, LinkAskSnapshot, LongMessageSnapshot, NodeSnapshot,
+    PanelModel, PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot, VimSnapshot,
 };
 use kyubi_core::ctl::{FocusRef, NodeSeen, PanelSeen};
 use serde_json::{Value, json};
@@ -325,6 +325,15 @@ fn leaving_node(question: &kyubi_automation_proto::LeavingSnapshot) -> Node {
         .attr("reason", format!("{} chars", question.reason_chars))
 }
 
+/// The question before a panel acts on a row that another account's keys
+/// decrypted.
+fn confirm_node(confirm: &ConfirmSnapshot) -> Node {
+    Node::new("alertdialog", confirm.text.clone())
+        .attr("action", confirm.action.clone())
+        .attr("row", confirm.row.clone())
+        .attr_opt("by", confirm.by.clone())
+}
+
 /// An open report dialog: what it reports and the reason's length only.
 fn report_node(report: &kyubi_automation_proto::ReportSnapshot) -> Node {
     Node::new("dialog", "report")
@@ -505,12 +514,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 panel = panel.child(article);
             }
             if let Some(confirm) = confirm {
-                panel = panel.child(
-                    Node::new("alertdialog", confirm.text.clone())
-                        .attr("action", confirm.action.clone())
-                        .attr("row", confirm.row.clone())
-                        .attr_opt("by", confirm.by.clone()),
-                );
+                panel = panel.child(confirm_node(confirm));
             }
             if let Some(deletion) = deletion {
                 panel = panel.child(
@@ -797,6 +801,10 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             rows,
             draft_chars,
             selected,
+            reply_to,
+            reply_bell,
+            report,
+            confirm,
             subscription,
             subscription_offered,
             mark,
@@ -828,6 +836,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .flag("read-only", *read_only)
                 .attr_opt("put-out", put_out.as_ref().map(|out| out.how.clone()))
                 .attr_opt("selected", selected.clone())
+                .attr_opt("reply-to", reply_to.clone())
+                .attr_opt("reply-bell", reply_bell.clone())
                 .attr("mark", mark.clone())
                 .attr("count", count.to_string())
                 .attr("mentions", mentions.to_string());
@@ -842,6 +852,12 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     .attr("state", row.state.clone());
                 article.text.clone_from(&row.text);
                 panel = panel.child(rich_attrs(article, row));
+            }
+            if let Some(confirm) = confirm {
+                panel = panel.child(confirm_node(confirm));
+            }
+            if let Some(report) = report {
+                panel = panel.child(report_node(report));
             }
             if let Some(link) = link {
                 panel = panel.child(link_node(link));
@@ -1322,12 +1338,15 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             connection,
             devices,
             deed,
+            exits,
+            exit,
             reconnecting,
             left_stopped,
             circuit,
         } => {
             let panel = panel
                 .attr_opt("selected", selected.clone())
+                .flag("vpn_exit", *exit)
                 .flag("reconnecting", *reconnecting)
                 .flag("left_stopped", *left_stopped);
             let panel = match circuit {
@@ -1342,6 +1361,24 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     panel.child(list)
                 }
             };
+            let panel = match exits {
+                None => panel,
+                Some(exits) => {
+                    let mut lists = Node::new("list", "vpn exits")
+                        .attr_opt("busy", exits.busy.clone())
+                        .attr_opt("problem", exits.problem.clone())
+                        .flag("may_fetch", exits.may_fetch);
+                    for list in exits.lists.iter().flatten() {
+                        lists = lists.child(
+                            Node::new("listitem", list.list.clone())
+                                .attr("exits", list.exits.to_string())
+                                .attr("up", list.up.to_string())
+                                .attr("countries", list.countries.to_string()),
+                        );
+                    }
+                    panel.child(lists)
+                }
+            };
             let panel = match connection {
                 None => panel,
                 Some(form) => panel.child(
@@ -1350,6 +1387,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("now", form.now.clone())
                         .attr("chosen", form.connection.clone())
                         .attr_opt("address", form.endpoint_chars.map(|n| format!("{n} chars")))
+                        .flag("vpn_exit", form.exit)
                         .flag("problem", form.problem),
                 ),
             };
@@ -1395,6 +1433,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                             add.homeserver_chars.map(|n| format!("{n} chars")),
                         )
                         .flag("password", add.password)
+                        .flag("vpn_exit", add.exit)
                         .flag("sending", add.sending)
                         .attr_opt("problem", add.problem.clone()),
                 ),
@@ -1494,6 +1533,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             waiting,
             invites,
             requests,
+            removals,
             to_look,
             rows,
             selected,
@@ -1524,6 +1564,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("waiting", waiting.to_string())
                 .attr("invites", invites.to_string())
                 .attr("requests", requests.to_string())
+                .attr("removals", removals.to_string())
                 .attr_opt("to_look", (*to_look > 0).then(|| to_look.to_string()))
                 .child(list);
             if let Some(rooms) = asking {
@@ -1601,6 +1642,16 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             accounts,
             canonical_edges,
             listed_edges,
+            people_lines,
+            chosen,
+            connections,
+            hidden,
+            direct_chats,
+            talk_lines,
+            circles,
+            type_colours,
+            pictures,
+            space_rooms,
             account_filter,
             size_mode,
             window,
@@ -1625,6 +1676,16 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("accounts", accounts.to_string())
                 .attr("canonical_edges", canonical_edges.to_string())
                 .attr("listed_edges", listed_edges.to_string())
+                .attr("people_lines", people_lines.to_string())
+                .attr("chosen", chosen.to_string())
+                .attr("connections", connections.to_string())
+                .attr("hidden", hidden.to_string())
+                .attr("direct_chats", direct_chats.clone())
+                .flag("talk_lines", *talk_lines)
+                .flag("circles", *circles)
+                .flag("type_colours", *type_colours)
+                .flag("pictures", *pictures)
+                .flag("space_rooms", *space_rooms)
                 .attr_opt("account_filter", account_filter.clone())
                 .attr("size_mode", size_mode.clone())
                 .attr("window", window.clone())

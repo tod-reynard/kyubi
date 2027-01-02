@@ -110,9 +110,10 @@ use std::rc::Rc;
 
 use gpui::{App, AppContext, WindowDecorations, WindowHandle, WindowOptions};
 use gpui_component::{Root, TitleBar};
+use kyubi_settings::groups::WindowFrame;
 
 pub use stage::{CHOOSE_PROFILE, Stage, take_brought};
-pub use workspace::{ActionAnswer, Workspace, start_mode};
+pub use workspace::{ActionAnswer, Workspace, exit_settings, start_mode};
 
 use thiserror as _;
 use tracing as _;
@@ -155,7 +156,23 @@ pub enum WindowPresence {
 /// window then has two bars (B1581). GPUI keeps the system's all the same on
 /// an X11 desktop where a window's own frame would not work: one with no
 /// compositor, or a window manager without `_GTK_FRAME_EXTENTS`.
-fn own_frame() -> WindowOptions {
+///
+/// Where `frame` asks for the system's title bar, that is asked for instead
+/// (D1223).
+fn own_frame(frame: WindowFrame) -> WindowOptions {
+    let framed = frame == WindowFrame::System;
+    FRAMED.set(framed);
+    if framed {
+        return WindowOptions {
+            titlebar: Some(gpui::TitlebarOptions {
+                title: Some("Kyubi".into()),
+                ..gpui::TitlebarOptions::default()
+            }),
+            window_decorations: Some(WindowDecorations::Server),
+            app_id: Some(notify::DESKTOP_ID.to_owned()),
+            ..WindowOptions::default()
+        };
+    }
     WindowOptions {
         titlebar: Some(TitleBar::title_bar_options()),
         app_owns_titlebar_drag: true,
@@ -163,6 +180,35 @@ fn own_frame() -> WindowOptions {
         app_id: Some(notify::DESKTOP_ID.to_owned()),
         ..WindowOptions::default()
     }
+}
+
+thread_local! {
+    /// Whether Kyubi's window was opened with the system's title bar, which on
+    /// Windows and macOS stays so as long as it is open.
+    static FRAMED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether Kyubi's window was opened with the system's title bar.
+pub(crate) fn opened_framed() -> bool {
+    FRAMED.get()
+}
+
+/// Asks the system for its title bar, or for none, for a window that is open.
+/// Only Linux can change it then.
+pub(crate) fn ask_frame(frame: WindowFrame, window: &gpui::Window) {
+    let framed = frame == WindowFrame::System;
+    if cfg!(target_os = "linux") && FRAMED.replace(framed) != framed {
+        window.request_decorations(if framed {
+            WindowDecorations::Server
+        } else {
+            WindowDecorations::Client
+        });
+    }
+}
+
+/// `appearance.window.frame` of `profile`.
+fn frame_of(profile: &str, cx: &App) -> WindowFrame {
+    theme::Wanted::of(profile, cx).window.frame
 }
 
 /// The main window and its stage, once open.
@@ -208,13 +254,17 @@ pub fn open_main_window(
     // through a shared slot rather than a borrowed local.
     let built = Rc::new(Cell::new(None));
     let built_in_window = Rc::clone(&built);
+    let shown = launch
+        .as_deref()
+        .unwrap_or(kyubi_core::settings::DEFAULT_PROFILE);
+    let frame = frame_of(shown, cx);
     let opening = cx.open_window(
         WindowOptions {
             window_bounds: Some(window_bounds),
             display_id,
             show: true,
             focus: presence == WindowPresence::Shown,
-            ..own_frame()
+            ..own_frame(frame)
         },
         move |window, cx| {
             // The profile's accounts are listed and its saved layout is
@@ -253,7 +303,7 @@ mod tests {
     /// B1581: GPUI asks Linux for the system's title bar unless told not to.
     #[test]
     fn a_window_asks_for_no_second_title_bar() {
-        let frame = own_frame();
+        let frame = own_frame(WindowFrame::Integrated);
         assert_eq!(frame.window_decorations, Some(WindowDecorations::Client));
         assert!(frame.titlebar.is_some_and(|bar| bar.appears_transparent));
     }

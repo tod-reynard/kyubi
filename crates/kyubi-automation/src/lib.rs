@@ -32,14 +32,15 @@ use kyubi_automation_proto::{
     ChatAskSnapshot, CircuitSnapshot, CommandSnapshot, CommonRoomSnapshot, CompletionSnapshot,
     ConfirmSnapshot, ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot,
     DeletedSnapshot, DeletingSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot,
-    Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
-    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, IdentitySnapshot,
-    InCommonSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot,
-    LONGEST_STALL_MS, LackingKeysSnapshot, LeavingSnapshot, LinkAskSnapshot, LinkBrowserSnapshot,
-    LinkQuestionSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot,
-    MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot,
-    OfferedHistorySnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
-    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
+    Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, ExitListSnapshot,
+    ExitsSnapshot, FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot,
+    FoundSnapshot, HintSnapshot, IdentitySnapshot, InCommonSnapshot, InboxRowSnapshot,
+    InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot, LONGEST_STALL_MS, LackingKeysSnapshot,
+    LeavingSnapshot, LinkAskSnapshot, LinkBrowserSnapshot, LinkQuestionSnapshot, LogOutline,
+    LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot,
+    NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, OfferedHistorySnapshot,
+    PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot,
+    PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
     PrivacyAccountSnapshot, PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot,
     QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply,
     ReportSnapshot, Request, RequestsSnapshot, ResetSnapshot, Response, RichSnapshot,
@@ -54,8 +55,8 @@ use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_ui::snapshot::{
-    CompletionSnap, EmojiPickerSnap, IdentitySnap, ModelSnap, NodeSnap, PersonRoomSnap, UnsentSnap,
-    VimSnap, WorkspaceSnap,
+    CompletionSnap, ConfirmSnap, EmojiPickerSnap, IdentitySnap, ModelSnap, NodeSnap,
+    PersonRoomSnap, ReportSnap, UnsentSnap, VimSnap, WorkspaceSnap,
 };
 use kyubi_ui::workspace::{CommandSnap, ReviewSnap, RoomsSnap};
 use kyubi_ui::{ActionAnswer, Stage};
@@ -1257,6 +1258,26 @@ fn command_snapshot(command: &CommandSnap, clear: Option<&RevealPermit>) -> Comm
     }
 }
 
+/// A panel's report dialog.
+fn report_snapshot(report: &ReportSnap) -> ReportSnapshot {
+    ReportSnapshot {
+        subject: report.subject.to_owned(),
+        row: report.row.map(|k| format!("msg:{k}")),
+        reason_chars: report.reason_chars,
+    }
+}
+
+/// The question before a panel acts on a row that another account's keys
+/// decrypted.
+fn confirm_snapshot(confirm: &ConfirmSnap, clear: Option<&RevealPermit>) -> ConfirmSnapshot {
+    ConfirmSnapshot {
+        action: confirm.action.to_owned(),
+        row: format!("msg:{}", confirm.row),
+        by: confirm.by.map(|n| format!("acct:{n}")),
+        text: shown(&confirm.text, clear),
+    }
+}
+
 /// A panel's attachment review dialog.
 fn review_snapshot(review: &ReviewSnap) -> AttachmentReviewSnapshot {
     AttachmentReviewSnapshot {
@@ -1713,11 +1734,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     latest: e.latest.as_deref().map(|line| shown(line, clear)),
                 })
                 .collect(),
-            report: report.as_ref().map(|r| ReportSnapshot {
-                subject: r.subject.to_owned(),
-                row: r.row.map(|k| format!("msg:{k}")),
-                reason_chars: r.reason_chars,
-            }),
+            report: report.as_ref().map(report_snapshot),
         },
         ModelSnap::Timeline {
             account,
@@ -1817,12 +1834,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             selection_shown: *selection_shown,
             reply_to: reply_to.map(|k| format!("msg:{k}")),
             reply_bell: reply_bell.map(str::to_owned),
-            confirm: confirm.as_ref().map(|c| ConfirmSnapshot {
-                action: c.action.to_owned(),
-                row: format!("msg:{}", c.row),
-                by: c.by.map(|n| format!("acct:{n}")),
-                text: shown(&c.text, clear),
-            }),
+            confirm: confirm.as_ref().map(|c| confirm_snapshot(c, clear)),
             editing: editing.map(|k| format!("msg:{k}")),
             deletion: deletion.as_ref().map(|d| {
                 Box::new(DeletionSnapshot {
@@ -1869,11 +1881,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     .collect(),
                 selected: p.selected.map(|k| format!("pin:{k}")),
             }),
-            report: report.as_ref().map(|r| ReportSnapshot {
-                subject: r.subject.to_owned(),
-                row: r.row.map(|k| format!("msg:{k}")),
-                reason_chars: r.reason_chars,
-            }),
+            report: report.as_ref().map(report_snapshot),
             poll: poll.map(|p| PollDraftSnapshot {
                 question_chars: p.question_chars,
                 answers: p.answers,
@@ -2066,6 +2074,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             rows,
             draft_chars,
             selected,
+            reply_to,
+            reply_bell,
+            report,
+            confirm,
             subscription,
             subscription_offered,
             mark,
@@ -2120,6 +2132,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .collect(),
             draft_chars: *draft_chars,
             selected: selected.map(|k| format!("msg:{k}")),
+            reply_to: reply_to.map(|k| format!("msg:{k}")),
+            reply_bell: reply_bell.map(str::to_owned),
+            report: report.as_ref().map(report_snapshot),
+            confirm: confirm.as_ref().map(|c| confirm_snapshot(c, clear)),
             subscription: (*subscription).to_owned(),
             subscription_offered: *subscription_offered,
             mark: (*mark).to_owned(),
@@ -2194,11 +2210,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
                 .collect(),
             selected: selected.map(|k| format!("user:{k}")),
-            report: report.as_ref().map(|r| ReportSnapshot {
-                subject: r.subject.to_owned(),
-                row: r.row.map(|k| format!("msg:{k}")),
-                reason_chars: r.reason_chars,
-            }),
+            report: report.as_ref().map(report_snapshot),
             chat: chat.as_ref().map(|c| ChatAskSnapshot {
                 member: format!("user:{}", c.member),
                 text: shown(&c.text, clear),
@@ -2482,11 +2494,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     member: format!("user:{}", c.member),
                     text: shown(&c.text, clear),
                 }),
-                report: report.as_ref().map(|r| ReportSnapshot {
-                    subject: r.subject.to_owned(),
-                    row: r.row.map(|k| format!("msg:{k}")),
-                    reason_chars: r.reason_chars,
-                }),
+                report: report.as_ref().map(report_snapshot),
             }
         }
         ModelSnap::Event {
@@ -2611,6 +2619,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 connections: a.connections.iter().map(|c| (*c).to_owned()).collect(),
                 endpoint_chars: a.endpoint_chars,
                 warnings: a.warnings.iter().map(|w| (*w).to_owned()).collect(),
+                exit: a.exit,
                 signed_in: a.signed_in.map(str::to_owned),
                 sending: a.sending,
                 stopping: a.stopping,
@@ -2626,6 +2635,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 connections: c.connections.iter().map(|c| (*c).to_owned()).collect(),
                 endpoint_chars: c.endpoint_chars,
                 warnings: c.warnings.iter().map(|w| (*w).to_owned()).collect(),
+                exit: c.exit,
                 problem: c.problem,
             }),
             devices: manager.devices.as_ref().map(|d| DevicesSnapshot {
@@ -2655,6 +2665,23 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 warnings: d.warnings.iter().map(|w| (*w).to_owned()).collect(),
                 page: d.page.map(str::to_owned),
             }),
+            exits: manager.exits.as_ref().map(|e| ExitsSnapshot {
+                lists: e.lists.as_ref().map(|lists| {
+                    lists
+                        .iter()
+                        .map(|list| ExitListSnapshot {
+                            list: list.list.to_owned(),
+                            exits: list.exits,
+                            up: list.up,
+                            countries: list.countries,
+                        })
+                        .collect()
+                }),
+                busy: e.busy.map(str::to_owned),
+                problem: e.problem.map(str::to_owned),
+                may_fetch: e.may_fetch,
+            }),
+            exit: manager.exit,
             reconnecting: manager.reconnecting,
             left_stopped: manager.left_stopped,
             circuit: manager.circuit.as_ref().map(|c| CircuitSnapshot {
@@ -2716,6 +2743,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             waiting: inbox.waiting,
             invites: inbox.invites,
             requests: inbox.requests,
+            removals: inbox.removals,
             to_look: inbox.to_look,
             rows: inbox
                 .rows
@@ -2793,6 +2821,16 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             accounts: map.accounts,
             canonical_edges: map.canonical_edges,
             listed_edges: map.listed_edges,
+            people_lines: map.people_lines,
+            chosen: map.chosen,
+            connections: map.connections,
+            hidden: map.hidden,
+            direct_chats: map.direct_chats.to_owned(),
+            talk_lines: map.talk_lines,
+            circles: map.circles,
+            type_colours: map.type_colours,
+            pictures: map.pictures,
+            space_rooms: map.space_rooms,
             account_filter: map.account_filter.map(|a| format!("acct:{a}")),
             size_mode: map.size_mode.to_owned(),
             window: map.window.to_owned(),

@@ -47,6 +47,10 @@ account.identity_failed warn why:string,status:number,code:string
 account.restore_listed info accounts:number,starting:number
 profile.accounts_moved info|warn accounts:number,written:string
 profile.stopped info accounts:number
+exits.changed info|warn changed:number,kept:number,ok:boolean
+exits.drawn info|warn list:string,found:boolean,ok:boolean
+exits.list_forgotten info|warn list:string,ok:boolean
+exits.list_taken info|warn list:string,exits:number,reason:string
 account.restore_failed error|warn step:string,why:string,status:number,code:string
 account.database_moved info|warn store:string,outcome:string,reason:string,code:number
 account.invite_sent info|warn history:boolean,ok:boolean
@@ -141,6 +145,7 @@ account.receipt_kept debug thread:boolean
 account.receipt_not_needed debug kind:string,thread:boolean
 account.room_marked_read debug public:boolean
 account.room_mark_failed warn reason:string,why:string,status:number,code:string
+account.read_together_failed warn reason:string,why:string,status:number,code:string
 config.schemas_not_written warn why:string
 config.files_not_watched warn of:string,some:boolean,why:string
 ui.fonts_not_loaded warn count:number
@@ -184,6 +189,7 @@ account.requests_read debug|warn room:number,ok:boolean,total:number,listed:numb
 account.request_answered info room:number,outcome:string
 account.person_moderated info|warn act:string,outcome:string
 account.messages_searched info rooms:number,read:number,found:number,missed:number
+account.arrivals_read info rooms:number,read:number,found:number,unclear:number,missed:number
 account.messages_deleted info|warn asked:number,done:number,failed:number
 account.own_member_changed info|warn what:string,accounts:boolean,outcome:string
 account.message_acted info|warn act:string,outcome:string
@@ -213,6 +219,7 @@ layout.opened info rooms:boolean,panels:number,dropped:number
 layout.kept info rooms:boolean,panels:number
 layout.save_prepared debug panels:number,unnamed:number
 layout.save_skipped warn reason:string
+dictionary.not_read warn reason:string
 layout.window_placed debug state:string,moved:boolean
 accounts.woken info cause:string,accounts:number
 keys.not_locked warn 

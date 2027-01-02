@@ -704,9 +704,9 @@ The composer has commands of its own, and a feature module adds more
 | `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |
 | `/broadcast` (the broadcast module) | send one message to several rooms ([Sending to several rooms](#sending-to-several-rooms)) | `-g`, `--group`, `-s`, `--shown`, `-o`, `--open` |
 | `/invite` | invite people | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
-| `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-d`, `--delete` (`30s`, `5m`, `2h`, `1d`: also delete what they wrote in that time, D1261), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-j`, `--joined` (`30s`, `5m`, `2h`, `1d`: everybody who joined in that time, or those of them you name; the reason then only by its flag, D1262), `-d`, `--delete` (`30s`, `5m`, `2h`, `1d`: also delete what they wrote in that time, D1261), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/ban` | ban people | as `/kick` |
-| `/unban` | lift people's ban | as `/kick`, without `--delete` |
+| `/unban` | lift people's ban | as `/kick`, without `--joined` and `--delete` |
 | `/delete`, `/purge` | delete people's messages in the room | `-p`, `--past` (`30s`, `5m`, `2h`, `1d`), `-l`, `--last` (a number), `-a`, `--all`, `-t`, `--type`, and those of `/kick` |
 | `/op` | give people a role | `-l`, `--level` (`moderator`, if none is given, `admin` or a number), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/deop` | give people the power level everyone has | `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
@@ -2161,7 +2161,12 @@ account. Key context: `ThreadPanel`, around the panel's `Timeline`
   panel opened another way (the thread list, a move to the next unread
   thread) holds such a reply behind its confirmation dialog, which sends
   it again confirmed (built 2026-12-13).
-- `threads::ReplyInThread` focuses the thread composer.
+- `threads::ReplyInThread` focuses the thread composer. Answering one
+  message of the thread is `timeline::Reply`, as in a room: what is sent
+  then names that message with `is_falling_back` false
+  ([D1437](architecture.md#decision-records), built 2027-01-02). Every
+  other action on a room's message acts on a thread's too
+  ([D1436](architecture.md#decision-records)).
 - `threads::Close`.
 - `threads::ToggleSubscription`.
 - `threads::NextUnread` / `threads::PrevUnread`.
@@ -2402,26 +2407,25 @@ membership, and no avatar, alias or member. `spaces::Leave` asks the
 actor for the SDK's `SpaceService::leave_space` handle (matrix-sdk-ui
 0.20.0 `spaces/leave.rs`, read 2026-12-04), which lists the space and
 the rooms and subspaces under it that the account has joined, deepest
-first, each with whether the account is its last owner. The handle stays
-in the actor until the question is answered, cancelled or the browser
-closes. The leave question shows them with only the space chosen;
+first, each with whether the account is its last owner. The leave
+question shows them with only the space chosen;
 `spaces::ToggleLeaveRoom` chooses a room or not, the space always stays
-chosen, and `spaces::ConfirmLeave` leaves the space and the chosen
-rooms, the space last. Since 2026-12-22 each goes through the core's
+chosen, and `spaces::ConfirmLeave` leaves the chosen rooms and then the
+space, as a background task (since 2027-01-02,
+[D1360](architecture.md#decision-records)): each goes through the core's
 rule for leaving a room and not through `LeaveSpaceHandle::leave`, which
 could leave other rooms than those shown
-([D281](architecture.md#decision-records)). It stops at the first
-failure, and the status line then says that the rooms before it were
-left. The room menu's "Leave space" and `room::LeaveSpace` open this
-question for the space the navigator shows. The last owner mark is shown
-and never acted on. A space the account has not joined has no question.
-Both are requests to the account's own homeserver (egress inventory rows
-1 and 29). Tests: `kyubi-matrix`'s `spaces` tests (the summary is the
-only request and carries the child's `via`; leaving with no room chosen
-leaves the space alone; a chosen room is left before the space; no
-question, a cancelled one or an unjoined space leaves nothing), the
-browser's leave-question and key-context tests in `kyubi-ui`, and the
-GUI tier's space browser scenario against tuwunel
+([D281](architecture.md#decision-records)). A room that could not be
+left stays listed in Tasks with why, and can be tried again there; the
+others are left all the same. The room menu's "Leave space" and
+`room::LeaveSpace` open this question for the space the navigator shows.
+The last owner mark is shown and never acted on. A space the account has
+not joined has no question. Both are requests to the account's own
+homeserver (egress inventory rows 1 and 29). Tests: `kyubi-matrix`'s
+`spaces` tests (the summary is the only request and carries the child's
+`via`; the question lists the space last; no unjoined space has a
+question), the browser's leave-question and key-context tests in
+`kyubi-ui`, and the GUI tier's space browser scenario against tuwunel
 ([testing-and-automation.md](testing-and-automation.md)). When the space
 left was the navigator's browsed tab, the navigator browses its pinned
 tab once the account's list of spaces no longer holds it, however the

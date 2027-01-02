@@ -72,6 +72,7 @@ pub use super::message_index::lines::Reaches;
 use super::message_index::table::{FoundRow, Looked, Query};
 use super::message_index::{IndexError, MessageIndex, StopWhenGone};
 use super::rows::{Keys, Person, RoomKey};
+use super::waits::WaitsFor;
 use crate::fault::{self, Fault};
 use crate::log_events;
 use crate::storage::AcctId;
@@ -894,7 +895,9 @@ impl Task {
                 return;
             }
         };
-        let _load = self.loads.begin();
+        let _load = self
+            .loads
+            .begin(WaitsFor::Search, self.keys.room(room.room_id()));
         self.index.settle().await;
         let before = self.index.added(room.room_id());
         self.older = Older::Loading;

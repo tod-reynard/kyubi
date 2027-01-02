@@ -27,8 +27,9 @@ use vstd::prelude::*;
 verus! {
 
 /// AT-9. How kyubi can process a sniffed type: an image it can re-encode or
-/// strip by allow-list; an image that a confined process has to decode; audio
-/// and video, whose parts it cleans; and everything it cannot rewrite.
+/// strip by allow-list; an image that a confined process has to decode; an SVG,
+/// which such a process draws and whose parts it cleans too; audio and video,
+/// whose parts it cleans; and everything it cannot rewrite.
 pub closed spec fn spec_class(mime: Option<MimeKey>) -> Class {
     match mime {
         Some(MimeKey::Jpeg)
@@ -36,6 +37,7 @@ pub closed spec fn spec_class(mime: Option<MimeKey>) -> Class {
         | Some(MimeKey::Webp)
         | Some(MimeKey::Gif) => Class::Raster,
         Some(MimeKey::Heic) | Some(MimeKey::Avif) => Class::Converted,
+        Some(MimeKey::Svg) => Class::Drawn,
         Some(MimeKey::Mp4)
         | Some(MimeKey::QuickTime)
         | Some(MimeKey::Ogg)
@@ -57,7 +59,9 @@ pub closed spec fn spec_class(mime: Option<MimeKey>) -> Class {
 /// original quality is asked for and its parts could be read. An animated
 /// image is stripped, since re-encoding would lose the animation. HEIC and
 /// AVIF are re-encoded where there is something that decodes them, and left as
-/// they are where they move. Audio, and MP4 and QuickTime video, are stripped by the keep lists. Stripping needs the
+/// they are where they move. An SVG becomes a picture where there are pixels of
+/// it and original quality is not asked for, and is stripped by its keep list
+/// (SG-1 to SG-5) otherwise, moving or not. Audio, and MP4 and QuickTime video, are stripped by the keep lists. Stripping needs the
 /// item's parts, so an item whose parse failed is never stripped.
 pub closed spec fn spec_processing(facts: ActionFacts, parse_ok: bool) -> Option<Action> {
     if !facts.strip {
@@ -77,6 +81,13 @@ pub closed spec fn spec_processing(facts: ActionFacts, parse_ok: bool) -> Option
             },
             Class::Converted => if facts.decoder && !facts.animated {
                 Some(Action::ReEncode)
+            } else {
+                None
+            },
+            Class::Drawn => if !facts.original_quality && facts.decoder {
+                Some(Action::ReEncode)
+            } else if parse_ok {
+                Some(Action::Strip)
             } else {
                 None
             },
@@ -133,6 +144,10 @@ pub enum Class {
     /// A HEIC or AVIF image: a confined process decodes it before the image
     /// pipeline (D856).
     Converted,
+    /// An SVG: a confined process draws it, and the picture of it is sent; or
+    /// it is stripped by the keep list of its elements, attributes and style
+    /// properties (D1375).
+    Drawn,
     /// An audio file, or an MP4 or `QuickTime` video, cleaned by the keep lists
     /// of its parts.
     Tagged,
@@ -164,7 +179,8 @@ pub struct ActionFacts {
     /// The item's sniffed type on the allow-list, or `None` when it has no
     /// entry.
     pub mime: Option<MimeKey>,
-    /// Whether the item is an image with more than one frame.
+    /// Whether the item is an image with more than one frame. It counts for
+    /// nothing of an SVG, whose animation is not drawn and not kept.
     pub animated: bool,
     /// The resolved `privacy.attachments.strip`.
     pub strip: bool,
@@ -175,7 +191,9 @@ pub struct ActionFacts {
     /// The resolved `privacy.attachments.unstrippable`.
     pub unstrippable: Unstrippable,
     /// Whether there is something that decodes HEIC and AVIF: the confined
-    /// process of D856, which can reach no network.
+    /// process of D856, which can reach no network. Of an SVG: whether there
+    /// are pixels of this one, so whether that process drew it. One that was
+    /// too large, too slow or refused has none (D1375).
     pub decoder: bool,
 }
 
@@ -188,6 +206,7 @@ fn class_of(mime: Option<MimeKey>) -> (class: Class)
         Some(key) => match key {
             MimeKey::Jpeg | MimeKey::Png | MimeKey::Webp | MimeKey::Gif => Class::Raster,
             MimeKey::Heic | MimeKey::Avif => Class::Converted,
+            MimeKey::Svg => Class::Drawn,
             MimeKey::Mp4
             | MimeKey::QuickTime
             | MimeKey::Ogg
@@ -208,7 +227,9 @@ fn class_of(mime: Option<MimeKey>) -> (class: Class)
 /// - AT-9: with `privacy.attachments.strip` on, a still JPEG, PNG, WebP or
 ///   GIF is re-encoded, or stripped when original quality is asked for and
 ///   its parts could be read; an animated one is stripped; a HEIC or AVIF
-///   image is re-encoded where there is something that decodes it; audio and
+///   image is re-encoded where there is something that decodes it; an SVG is
+///   re-encoded where there are pixels of it and original quality is not asked
+///   for, and else stripped when its parts could be read; audio and
 ///   an MP4 or `QuickTime` video are stripped, for every account. Nothing is
 ///   stripped whose parse failed. Everything else, and every item while the
 ///   setting is off, is left as it is.
@@ -268,6 +289,13 @@ pub fn attachment_action(facts: ActionFacts, inventory: &Inventory) -> (action: 
             } else {
                 None
             },
+            Class::Drawn => if !facts.original_quality && facts.decoder {
+                Some(Action::ReEncode)
+            } else if parse_ok {
+                Some(Action::Strip)
+            } else {
+                None
+            },
             Class::Tagged => if parse_ok {
                 Some(Action::Strip)
             } else {
@@ -300,7 +328,9 @@ pub fn attachment_action(facts: ActionFacts, inventory: &Inventory) -> (action: 
 /// off nothing is. With it on: a still raster image is always processed,
 /// re-encoded unless original quality is asked for and its parts were read;
 /// an animated one is stripped or left; HEIC and AVIF need something that
-/// decodes them, and to be still; audio and video are stripped; and nothing else is touched.
+/// decodes them, and to be still; an SVG becomes a picture where it was drawn
+/// and original quality is not asked for, and is stripped where it was read
+/// otherwise; audio and video are stripped; and nothing else is touched.
 /// Only an item whose parse succeeded is ever stripped.
 pub proof fn lemma_at9_what_is_processed(facts: ActionFacts, parse_ok: bool)
     ensures
@@ -327,6 +357,15 @@ pub proof fn lemma_at9_what_is_processed(facts: ActionFacts, parse_ok: bool)
             <==> facts.strip && facts.decoder && !facts.animated),
         spec_class(facts.mime) is Converted && spec_processing(facts, parse_ok) is Some
             ==> spec_processing(facts, parse_ok) == Some(Action::ReEncode),
+        spec_class(facts.mime) is Drawn ==> spec_processing(facts, parse_ok) == if !facts.strip {
+            None::<Action>
+        } else if facts.decoder && !facts.original_quality {
+            Some(Action::ReEncode)
+        } else if parse_ok {
+            Some(Action::Strip)
+        } else {
+            None::<Action>
+        },
         spec_class(facts.mime) is Tagged ==> spec_processing(facts, parse_ok) == if facts.strip
             && parse_ok {
             Some(Action::Strip)
@@ -341,6 +380,7 @@ pub proof fn lemma_at9_what_is_processed(facts: ActionFacts, parse_ok: bool)
             == Some(MimeKey::Png) || facts.mime == Some(MimeKey::Webp) || facts.mime == Some(
             MimeKey::Gif,
         ),
+        spec_class(facts.mime) is Drawn <==> facts.mime == Some(MimeKey::Svg),
         spec_class(None) is Opaque,
 {
 }
@@ -353,6 +393,9 @@ pub proof fn lemma_at9_what_is_processed(facts: ActionFacts, parse_ok: bool)
 ///   animated one is stripped when its parts were read;
 /// - HEIC and AVIF are re-encoded exactly where there is something that
 ///   decodes them and they are still, and never stripped;
+/// - an SVG is re-encoded exactly where it was drawn and original quality is
+///   not asked for; otherwise it is stripped when its parts were read and
+///   refused when not; whether it is said to move counts for nothing;
 /// - Ogg, MP3, M4A, FLAC, WAV, MP4 and `QuickTime` are stripped when their
 ///   parts were read;
 /// - `WebM`, PDF, ZIP, plain text and a type without an entry are never
@@ -378,6 +421,11 @@ pub proof fn lemma_at9_the_action_of_each_type(facts: ActionFacts, inventory: In
                 Some(MimeKey::Heic) | Some(MimeKey::Avif) => {
                     &&& action is ReEncode <==> facts.decoder && !facts.animated
                     &&& !(action is Strip)
+                },
+                Some(MimeKey::Svg) => {
+                    &&& action is ReEncode <==> facts.decoder && !facts.original_quality
+                    &&& action is Strip <==> read && (facts.original_quality || !facts.decoder)
+                    &&& action is Refuse <==> !read && (facts.original_quality || !facts.decoder)
                 },
                 Some(MimeKey::Mp4)
                 | Some(MimeKey::QuickTime)

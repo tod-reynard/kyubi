@@ -62,8 +62,8 @@ expression: s
     "accounts.names.device": {
       "type": "string",
       "title": "Device name",
-      "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
-      "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+      "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
+      "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
       "default": "",
       "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
@@ -722,6 +722,88 @@ expression: s
         ]
       }
     },
+    "network.vpn_exits.avoid_countries": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z]{2}$"
+      },
+      "title": "Countries without a VPN exit",
+      "description": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+      "markdownDescription": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+      "default": [],
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
+    "network.vpn_exits.change": {
+      "description": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+      "type": "string",
+      "enum": [
+        "by-hand",
+        "when-connecting"
+      ],
+      "enumDescriptions": [
+        "When you ask for it. The homeserver sees one address until then.",
+        "Also each time the account's profile connects."
+      ],
+      "markdownEnumDescriptions": [
+        "When you ask for it. The homeserver sees one address until then.",
+        "Also each time the account's profile connects."
+      ],
+      "title": "When an account gets another VPN exit",
+      "markdownDescription": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+      "default": "by-hand",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "by-hand",
+          "when-connecting"
+        ]
+      }
+    },
+    "network.vpn_exits.countries": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z]{2}$"
+      },
+      "title": "Countries of VPN exits",
+      "description": "The countries an exit may stand in, by their two letters, such as\nSE. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+      "markdownDescription": "The countries an exit may stand in, by their two letters, such as\n`SE`. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+      "default": [],
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
+    "network.vpn_exits.different_countries": {
+      "type": "boolean",
+      "title": "Prefer a VPN exit in a country of its own",
+      "description": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+      "markdownDescription": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+      "default": true,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
     "notifications.details.content": {
       "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
       "type": "string",
@@ -857,6 +939,16 @@ expression: s
       "x-kyubi-sync": "never",
       "x-kyubi-session": true
     },
+    "notifications.messages.follow_other_apps": {
+      "type": "boolean",
+      "title": "Follow levels set in other apps",
+      "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+      "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "notifications.messages.from_own_accounts": {
       "type": "boolean",
       "title": "Notify for my own accounts",
@@ -864,6 +956,31 @@ expression: s
       "markdownDescription": "Notify for messages that another of your accounts here sent.",
       "default": false,
       "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.messages.invites": {
+      "description": "Whose invitations to a room show a desktop notification: those of\nall people, of known people, with whom the account has a direct\nchat, or of none. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+      "type": "string",
+      "enum": [
+        "all",
+        "known",
+        "none"
+      ],
+      "enumDescriptions": [
+        "Everybody's.",
+        "Those of people you have a direct chat with, in the account they\ninvite.",
+        "Nobody's."
+      ],
+      "markdownEnumDescriptions": [
+        "Everybody's.",
+        "Those of people you have a direct chat with, in the account they\ninvite.",
+        "Nobody's."
+      ],
+      "title": "Which invitations notify",
+      "markdownDescription": "Whose invitations to a room show a desktop notification: those of\n`all` people, of `known` people, with whom the account has a direct\nchat, or of `none`. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+      "default": "known",
+      "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -891,6 +1008,16 @@ expression: s
       "title": "Which messages notify",
       "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
       "default": "mentions",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.messages.requests": {
+      "type": "boolean",
+      "title": "Notify of requests to join",
+      "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+      "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+      "default": true,
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -1192,7 +1319,7 @@ expression: s
       }
     },
     "privacy.attachments.review": {
-      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
       "type": "string",
       "enum": [
         "always",
@@ -1207,7 +1334,7 @@ expression: s
         "Only for an attachment in which Kyubi found something it could not\nremove."
       ],
       "title": "Show the review",
-      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
       "default": "always",
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -1788,8 +1915,8 @@ expression: s
       "minimum": 1,
       "maximum": 100,
       "title": "JPEG quality",
-      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
       "default": 85,
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -1803,8 +1930,8 @@ expression: s
       "minimum": 1,
       "maximum": 16384,
       "title": "Largest image size",
-      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
       "default": 2048,
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -1900,6 +2027,16 @@ expression: s
         "safe": true
       }
     },
+    "writing.spelling.enabled": {
+      "type": "boolean",
+      "title": "Check spelling",
+      "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+      "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "writing.spelling.languages": {
       "type": "array",
       "uniqueItems": true,
@@ -1907,8 +2044,8 @@ expression: s
         "type": "string"
       },
       "title": "Spelling languages",
-      "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-      "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+      "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+      "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
       "default": [],
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "union",
@@ -1972,8 +2109,8 @@ expression: s
         "names.device": {
           "type": "string",
           "title": "Device name",
-          "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
-          "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+          "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
+          "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
           "default": "",
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
@@ -2057,8 +2194,8 @@ expression: s
             "device": {
               "type": "string",
               "title": "Device name",
-              "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
-              "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+              "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
+              "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
               "default": "",
               "x-kyubi-max-scope": "account",
               "x-kyubi-merge": "replace",
@@ -3308,6 +3445,88 @@ expression: s
             ]
           }
         },
+        "vpn_exits.avoid_countries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$"
+          },
+          "title": "Countries without a VPN exit",
+          "description": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+          "markdownDescription": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+          "default": [],
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
+        "vpn_exits.change": {
+          "description": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+          "type": "string",
+          "enum": [
+            "by-hand",
+            "when-connecting"
+          ],
+          "enumDescriptions": [
+            "When you ask for it. The homeserver sees one address until then.",
+            "Also each time the account's profile connects."
+          ],
+          "markdownEnumDescriptions": [
+            "When you ask for it. The homeserver sees one address until then.",
+            "Also each time the account's profile connects."
+          ],
+          "title": "When an account gets another VPN exit",
+          "markdownDescription": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+          "default": "by-hand",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "by-hand",
+              "when-connecting"
+            ]
+          }
+        },
+        "vpn_exits.countries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$"
+          },
+          "title": "Countries of VPN exits",
+          "description": "The countries an exit may stand in, by their two letters, such as\nSE. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+          "markdownDescription": "The countries an exit may stand in, by their two letters, such as\n`SE`. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+          "default": [],
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
+        "vpn_exits.different_countries": {
+          "type": "boolean",
+          "title": "Prefer a VPN exit in a country of its own",
+          "description": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+          "markdownDescription": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+          "default": true,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
         "connections": {
           "type": "object",
           "properties": {
@@ -3415,6 +3634,94 @@ expression: s
                   "addresses"
                 ]
               }
+            }
+          },
+          "additionalProperties": false
+        },
+        "vpn_exits": {
+          "type": "object",
+          "properties": {
+            "avoid_countries": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2}$"
+              },
+              "title": "Countries without a VPN exit",
+              "description": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+              "markdownDescription": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+              "default": [],
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
+            },
+            "change": {
+              "description": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+              "type": "string",
+              "enum": [
+                "by-hand",
+                "when-connecting"
+              ],
+              "enumDescriptions": [
+                "When you ask for it. The homeserver sees one address until then.",
+                "Also each time the account's profile connects."
+              ],
+              "markdownEnumDescriptions": [
+                "When you ask for it. The homeserver sees one address until then.",
+                "Also each time the account's profile connects."
+              ],
+              "title": "When an account gets another VPN exit",
+              "markdownDescription": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+              "default": "by-hand",
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "by-hand",
+                  "when-connecting"
+                ]
+              }
+            },
+            "countries": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2}$"
+              },
+              "title": "Countries of VPN exits",
+              "description": "The countries an exit may stand in, by their two letters, such as\nSE. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+              "markdownDescription": "The countries an exit may stand in, by their two letters, such as\n`SE`. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+              "default": [],
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
+            },
+            "different_countries": {
+              "type": "boolean",
+              "title": "Prefer a VPN exit in a country of its own",
+              "description": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+              "markdownDescription": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+              "default": true,
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
             }
           },
           "additionalProperties": false
@@ -3560,6 +3867,16 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-session": true
         },
+        "messages.follow_other_apps": {
+          "type": "boolean",
+          "title": "Follow levels set in other apps",
+          "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "messages.from_own_accounts": {
           "type": "boolean",
           "title": "Notify for my own accounts",
@@ -3567,6 +3884,31 @@ expression: s
           "markdownDescription": "Notify for messages that another of your accounts here sent.",
           "default": false,
           "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "messages.invites": {
+          "description": "Whose invitations to a room show a desktop notification: those of\nall people, of known people, with whom the account has a direct\nchat, or of none. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+          "type": "string",
+          "enum": [
+            "all",
+            "known",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Everybody's.",
+            "Those of people you have a direct chat with, in the account they\ninvite.",
+            "Nobody's."
+          ],
+          "markdownEnumDescriptions": [
+            "Everybody's.",
+            "Those of people you have a direct chat with, in the account they\ninvite.",
+            "Nobody's."
+          ],
+          "title": "Which invitations notify",
+          "markdownDescription": "Whose invitations to a room show a desktop notification: those of\n`all` people, of `known` people, with whom the account has a direct\nchat, or of `none`. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+          "default": "known",
+          "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -3594,6 +3936,16 @@ expression: s
           "title": "Which messages notify",
           "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
           "default": "mentions",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "messages.requests": {
+          "type": "boolean",
+          "title": "Notify of requests to join",
+          "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -3916,6 +4268,16 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
             },
+            "follow_other_apps": {
+              "type": "boolean",
+              "title": "Follow levels set in other apps",
+              "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "from_own_accounts": {
               "type": "boolean",
               "title": "Notify for my own accounts",
@@ -3923,6 +4285,31 @@ expression: s
               "markdownDescription": "Notify for messages that another of your accounts here sent.",
               "default": false,
               "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "invites": {
+              "description": "Whose invitations to a room show a desktop notification: those of\nall people, of known people, with whom the account has a direct\nchat, or of none. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+              "type": "string",
+              "enum": [
+                "all",
+                "known",
+                "none"
+              ],
+              "enumDescriptions": [
+                "Everybody's.",
+                "Those of people you have a direct chat with, in the account they\ninvite.",
+                "Nobody's."
+              ],
+              "markdownEnumDescriptions": [
+                "Everybody's.",
+                "Those of people you have a direct chat with, in the account they\ninvite.",
+                "Nobody's."
+              ],
+              "title": "Which invitations notify",
+              "markdownDescription": "Whose invitations to a room show a desktop notification: those of\n`all` people, of `known` people, with whom the account has a direct\nchat, or of `none`. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+              "default": "known",
+              "x-kyubi-max-scope": "account",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -3950,6 +4337,16 @@ expression: s
               "title": "Which messages notify",
               "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
               "default": "mentions",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -4266,7 +4663,7 @@ expression: s
           }
         },
         "attachments.review": {
-          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "type": "string",
           "enum": [
             "always",
@@ -4281,7 +4678,7 @@ expression: s
             "Only for an attachment in which Kyubi found something it could not\nremove."
           ],
           "title": "Show the review",
-          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "default": "always",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -4720,7 +5117,7 @@ expression: s
               }
             },
             "review": {
-              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "type": "string",
               "enum": [
                 "always",
@@ -4735,7 +5132,7 @@ expression: s
                 "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
-              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "default": "always",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -5520,8 +5917,8 @@ expression: s
           "minimum": 1,
           "maximum": 100,
           "title": "JPEG quality",
-          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
           "default": 85,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -5535,8 +5932,8 @@ expression: s
           "minimum": 1,
           "maximum": 16384,
           "title": "Largest image size",
-          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
           "default": 2048,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -5632,6 +6029,16 @@ expression: s
             "safe": true
           }
         },
+        "spelling.enabled": {
+          "type": "boolean",
+          "title": "Check spelling",
+          "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "spelling.languages": {
           "type": "array",
           "uniqueItems": true,
@@ -5639,8 +6046,8 @@ expression: s
             "type": "string"
           },
           "title": "Spelling languages",
-          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
           "default": [],
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
@@ -5788,8 +6195,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -5803,8 +6210,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -5918,6 +6325,16 @@ expression: s
         "spelling": {
           "type": "object",
           "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "languages": {
               "type": "array",
               "uniqueItems": true,
@@ -5925,8 +6342,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -6463,6 +6880,16 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-session": true
         },
+        "notifications.messages.follow_other_apps": {
+          "type": "boolean",
+          "title": "Follow levels set in other apps",
+          "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "notifications.messages.from_own_accounts": {
           "type": "boolean",
           "title": "Notify for my own accounts",
@@ -6497,6 +6924,16 @@ expression: s
           "title": "Which messages notify",
           "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
           "default": "mentions",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "notifications.messages.requests": {
+          "type": "boolean",
+          "title": "Notify of requests to join",
+          "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -6788,7 +7225,7 @@ expression: s
           }
         },
         "privacy.attachments.review": {
-          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "type": "string",
           "enum": [
             "always",
@@ -6803,7 +7240,7 @@ expression: s
             "Only for an attachment in which Kyubi found something it could not\nremove."
           ],
           "title": "Show the review",
-          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "default": "always",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -7198,8 +7635,8 @@ expression: s
           "minimum": 1,
           "maximum": 100,
           "title": "JPEG quality",
-          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
           "default": 85,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -7213,8 +7650,8 @@ expression: s
           "minimum": 1,
           "maximum": 16384,
           "title": "Largest image size",
-          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
           "default": 2048,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -7310,6 +7747,16 @@ expression: s
             "safe": true
           }
         },
+        "writing.spelling.enabled": {
+          "type": "boolean",
+          "title": "Check spelling",
+          "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "writing.spelling.languages": {
           "type": "array",
           "uniqueItems": true,
@@ -7317,8 +7764,8 @@ expression: s
             "type": "string"
           },
           "title": "Spelling languages",
-          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
           "default": [],
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
@@ -8249,6 +8696,16 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
             },
+            "messages.follow_other_apps": {
+              "type": "boolean",
+              "title": "Follow levels set in other apps",
+              "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "messages.from_own_accounts": {
               "type": "boolean",
               "title": "Notify for my own accounts",
@@ -8283,6 +8740,16 @@ expression: s
               "title": "Which messages notify",
               "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
               "default": "mentions",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "messages.requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -8554,6 +9021,16 @@ expression: s
                   "x-kyubi-sync": "never",
                   "x-kyubi-session": true
                 },
+                "follow_other_apps": {
+                  "type": "boolean",
+                  "title": "Follow levels set in other apps",
+                  "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "from_own_accounts": {
                   "type": "boolean",
                   "title": "Notify for my own accounts",
@@ -8588,6 +9065,16 @@ expression: s
                   "title": "Which messages notify",
                   "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
                   "default": "mentions",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "requests": {
+                  "type": "boolean",
+                  "title": "Notify of requests to join",
+                  "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "default": true,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"
@@ -8894,7 +9381,7 @@ expression: s
               }
             },
             "attachments.review": {
-              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "type": "string",
               "enum": [
                 "always",
@@ -8909,7 +9396,7 @@ expression: s
                 "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
-              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "default": "always",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -9313,7 +9800,7 @@ expression: s
                   }
                 },
                 "review": {
-                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "type": "string",
                   "enum": [
                     "always",
@@ -9328,7 +9815,7 @@ expression: s
                     "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "title": "Show the review",
-                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "default": "always",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -9762,8 +10249,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -9777,8 +10264,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -9874,6 +10361,16 @@ expression: s
                 "safe": true
               }
             },
+            "spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -9881,8 +10378,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -10020,8 +10517,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 100,
                   "title": "JPEG quality",
-                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
                   "default": 85,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -10035,8 +10532,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 16384,
                   "title": "Largest image size",
-                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
                   "default": 2048,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -10150,6 +10647,16 @@ expression: s
             "spelling": {
               "type": "object",
               "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -10157,8 +10664,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",
@@ -10663,6 +11170,16 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-session": true
         },
+        "notifications.messages.follow_other_apps": {
+          "type": "boolean",
+          "title": "Follow levels set in other apps",
+          "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "notifications.messages.from_own_accounts": {
           "type": "boolean",
           "title": "Notify for my own accounts",
@@ -10697,6 +11214,16 @@ expression: s
           "title": "Which messages notify",
           "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
           "default": "mentions",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "notifications.messages.requests": {
+          "type": "boolean",
+          "title": "Notify of requests to join",
+          "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -10988,7 +11515,7 @@ expression: s
           }
         },
         "privacy.attachments.review": {
-          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "type": "string",
           "enum": [
             "always",
@@ -11003,7 +11530,7 @@ expression: s
             "Only for an attachment in which Kyubi found something it could not\nremove."
           ],
           "title": "Show the review",
-          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "default": "always",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -11398,8 +11925,8 @@ expression: s
           "minimum": 1,
           "maximum": 100,
           "title": "JPEG quality",
-          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
           "default": 85,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -11413,8 +11940,8 @@ expression: s
           "minimum": 1,
           "maximum": 16384,
           "title": "Largest image size",
-          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
           "default": 2048,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -11510,6 +12037,16 @@ expression: s
             "safe": true
           }
         },
+        "writing.spelling.enabled": {
+          "type": "boolean",
+          "title": "Check spelling",
+          "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "writing.spelling.languages": {
           "type": "array",
           "uniqueItems": true,
@@ -11517,8 +12054,8 @@ expression: s
             "type": "string"
           },
           "title": "Spelling languages",
-          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
           "default": [],
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
@@ -12448,6 +12985,16 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
             },
+            "messages.follow_other_apps": {
+              "type": "boolean",
+              "title": "Follow levels set in other apps",
+              "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "messages.from_own_accounts": {
               "type": "boolean",
               "title": "Notify for my own accounts",
@@ -12482,6 +13029,16 @@ expression: s
               "title": "Which messages notify",
               "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
               "default": "mentions",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "messages.requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -12753,6 +13310,16 @@ expression: s
                   "x-kyubi-sync": "never",
                   "x-kyubi-session": true
                 },
+                "follow_other_apps": {
+                  "type": "boolean",
+                  "title": "Follow levels set in other apps",
+                  "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "from_own_accounts": {
                   "type": "boolean",
                   "title": "Notify for my own accounts",
@@ -12787,6 +13354,16 @@ expression: s
                   "title": "Which messages notify",
                   "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
                   "default": "mentions",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "requests": {
+                  "type": "boolean",
+                  "title": "Notify of requests to join",
+                  "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "default": true,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"
@@ -13093,7 +13670,7 @@ expression: s
               }
             },
             "attachments.review": {
-              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "type": "string",
               "enum": [
                 "always",
@@ -13108,7 +13685,7 @@ expression: s
                 "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
-              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "default": "always",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -13512,7 +14089,7 @@ expression: s
                   }
                 },
                 "review": {
-                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "type": "string",
                   "enum": [
                     "always",
@@ -13527,7 +14104,7 @@ expression: s
                     "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "title": "Show the review",
-                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "default": "always",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -13961,8 +14538,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -13976,8 +14553,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -14073,6 +14650,16 @@ expression: s
                 "safe": true
               }
             },
+            "spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -14080,8 +14667,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -14219,8 +14806,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 100,
                   "title": "JPEG quality",
-                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
                   "default": 85,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -14234,8 +14821,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 16384,
                   "title": "Largest image size",
-                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
                   "default": 2048,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -14349,6 +14936,16 @@ expression: s
             "spelling": {
               "type": "object",
               "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -14356,8 +14953,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",
@@ -14874,6 +15471,16 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
             },
+            "notifications.messages.follow_other_apps": {
+              "type": "boolean",
+              "title": "Follow levels set in other apps",
+              "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "notifications.messages.from_own_accounts": {
               "type": "boolean",
               "title": "Notify for my own accounts",
@@ -14908,6 +15515,16 @@ expression: s
               "title": "Which messages notify",
               "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
               "default": "mentions",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "notifications.messages.requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -15199,7 +15816,7 @@ expression: s
               }
             },
             "privacy.attachments.review": {
-              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "type": "string",
               "enum": [
                 "always",
@@ -15214,7 +15831,7 @@ expression: s
                 "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
-              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "default": "always",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -15609,8 +16226,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -15624,8 +16241,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -15721,6 +16338,16 @@ expression: s
                 "safe": true
               }
             },
+            "writing.spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "writing.spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -15728,8 +16355,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -16659,6 +17286,16 @@ expression: s
                   "x-kyubi-sync": "never",
                   "x-kyubi-session": true
                 },
+                "messages.follow_other_apps": {
+                  "type": "boolean",
+                  "title": "Follow levels set in other apps",
+                  "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "messages.from_own_accounts": {
                   "type": "boolean",
                   "title": "Notify for my own accounts",
@@ -16693,6 +17330,16 @@ expression: s
                   "title": "Which messages notify",
                   "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
                   "default": "mentions",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "messages.requests": {
+                  "type": "boolean",
+                  "title": "Notify of requests to join",
+                  "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "default": true,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"
@@ -16964,6 +17611,16 @@ expression: s
                       "x-kyubi-sync": "never",
                       "x-kyubi-session": true
                     },
+                    "follow_other_apps": {
+                      "type": "boolean",
+                      "title": "Follow levels set in other apps",
+                      "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                      "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                      "default": true,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never"
+                    },
                     "from_own_accounts": {
                       "type": "boolean",
                       "title": "Notify for my own accounts",
@@ -16998,6 +17655,16 @@ expression: s
                       "title": "Which messages notify",
                       "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
                       "default": "mentions",
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never"
+                    },
+                    "requests": {
+                      "type": "boolean",
+                      "title": "Notify of requests to join",
+                      "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                      "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                      "default": true,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
                       "x-kyubi-sync": "never"
@@ -17304,7 +17971,7 @@ expression: s
                   }
                 },
                 "attachments.review": {
-                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "type": "string",
                   "enum": [
                     "always",
@@ -17319,7 +17986,7 @@ expression: s
                     "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "title": "Show the review",
-                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "default": "always",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -17723,7 +18390,7 @@ expression: s
                       }
                     },
                     "review": {
-                      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                       "type": "string",
                       "enum": [
                         "always",
@@ -17738,7 +18405,7 @@ expression: s
                         "Only for an attachment in which Kyubi found something it could not\nremove."
                       ],
                       "title": "Show the review",
-                      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                       "default": "always",
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -18172,8 +18839,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 100,
                   "title": "JPEG quality",
-                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
                   "default": 85,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -18187,8 +18854,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 16384,
                   "title": "Largest image size",
-                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
                   "default": 2048,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -18284,6 +18951,16 @@ expression: s
                     "safe": true
                   }
                 },
+                "spelling.enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "spelling.languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -18291,8 +18968,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",
@@ -18430,8 +19107,8 @@ expression: s
                       "minimum": 1,
                       "maximum": 100,
                       "title": "JPEG quality",
-                      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-                      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+                      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
                       "default": 85,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -18445,8 +19122,8 @@ expression: s
                       "minimum": 1,
                       "maximum": 16384,
                       "title": "Largest image size",
-                      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-                      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+                      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
                       "default": 2048,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -18560,6 +19237,16 @@ expression: s
                 "spelling": {
                   "type": "object",
                   "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "title": "Check spelling",
+                      "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                      "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                      "default": true,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never"
+                    },
                     "languages": {
                       "type": "array",
                       "uniqueItems": true,
@@ -18567,8 +19254,8 @@ expression: s
                         "type": "string"
                       },
                       "title": "Spelling languages",
-                      "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                      "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                      "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                      "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                       "default": [],
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "union",
@@ -19133,6 +19820,16 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-session": true
         },
+        "notifications.messages.follow_other_apps": {
+          "type": "boolean",
+          "title": "Follow levels set in other apps",
+          "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "notifications.messages.from_own_accounts": {
           "type": "boolean",
           "title": "Notify for my own accounts",
@@ -19167,6 +19864,16 @@ expression: s
           "title": "Which messages notify",
           "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
           "default": "mentions",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "notifications.messages.requests": {
+          "type": "boolean",
+          "title": "Notify of requests to join",
+          "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -19458,7 +20165,7 @@ expression: s
           }
         },
         "privacy.attachments.review": {
-          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "type": "string",
           "enum": [
             "always",
@@ -19473,7 +20180,7 @@ expression: s
             "Only for an attachment in which Kyubi found something it could not\nremove."
           ],
           "title": "Show the review",
-          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "default": "always",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -19868,8 +20575,8 @@ expression: s
           "minimum": 1,
           "maximum": 100,
           "title": "JPEG quality",
-          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
           "default": 85,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -19883,8 +20590,8 @@ expression: s
           "minimum": 1,
           "maximum": 16384,
           "title": "Largest image size",
-          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
           "default": 2048,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -19980,6 +20687,16 @@ expression: s
             "safe": true
           }
         },
+        "writing.spelling.enabled": {
+          "type": "boolean",
+          "title": "Check spelling",
+          "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "writing.spelling.languages": {
           "type": "array",
           "uniqueItems": true,
@@ -19987,8 +20704,8 @@ expression: s
             "type": "string"
           },
           "title": "Spelling languages",
-          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
           "default": [],
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
@@ -21050,6 +21767,16 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
             },
+            "messages.follow_other_apps": {
+              "type": "boolean",
+              "title": "Follow levels set in other apps",
+              "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "messages.from_own_accounts": {
               "type": "boolean",
               "title": "Notify for my own accounts",
@@ -21084,6 +21811,16 @@ expression: s
               "title": "Which messages notify",
               "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
               "default": "mentions",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "messages.requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -21355,6 +22092,16 @@ expression: s
                   "x-kyubi-sync": "never",
                   "x-kyubi-session": true
                 },
+                "follow_other_apps": {
+                  "type": "boolean",
+                  "title": "Follow levels set in other apps",
+                  "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "from_own_accounts": {
                   "type": "boolean",
                   "title": "Notify for my own accounts",
@@ -21389,6 +22136,16 @@ expression: s
                   "title": "Which messages notify",
                   "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
                   "default": "mentions",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "requests": {
+                  "type": "boolean",
+                  "title": "Notify of requests to join",
+                  "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "default": true,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"
@@ -21695,7 +22452,7 @@ expression: s
               }
             },
             "attachments.review": {
-              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "type": "string",
               "enum": [
                 "always",
@@ -21710,7 +22467,7 @@ expression: s
                 "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
-              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "default": "always",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -22114,7 +22871,7 @@ expression: s
                   }
                 },
                 "review": {
-                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "type": "string",
                   "enum": [
                     "always",
@@ -22129,7 +22886,7 @@ expression: s
                     "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "title": "Show the review",
-                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "default": "always",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -22563,8 +23320,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -22578,8 +23335,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -22675,6 +23432,16 @@ expression: s
                 "safe": true
               }
             },
+            "spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -22682,8 +23449,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -22821,8 +23588,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 100,
                   "title": "JPEG quality",
-                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
                   "default": 85,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -22836,8 +23603,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 16384,
                   "title": "Largest image size",
-                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
                   "default": 2048,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -22951,6 +23718,16 @@ expression: s
             "spelling": {
               "type": "object",
               "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -22958,8 +23735,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",
@@ -23476,6 +24253,16 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
             },
+            "notifications.messages.follow_other_apps": {
+              "type": "boolean",
+              "title": "Follow levels set in other apps",
+              "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "notifications.messages.from_own_accounts": {
               "type": "boolean",
               "title": "Notify for my own accounts",
@@ -23510,6 +24297,16 @@ expression: s
               "title": "Which messages notify",
               "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
               "default": "mentions",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "notifications.messages.requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -23801,7 +24598,7 @@ expression: s
               }
             },
             "privacy.attachments.review": {
-              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "type": "string",
               "enum": [
                 "always",
@@ -23816,7 +24613,7 @@ expression: s
                 "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
-              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "default": "always",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -24211,8 +25008,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -24226,8 +25023,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -24323,6 +25120,16 @@ expression: s
                 "safe": true
               }
             },
+            "writing.spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "writing.spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -24330,8 +25137,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -25261,6 +26068,16 @@ expression: s
                   "x-kyubi-sync": "never",
                   "x-kyubi-session": true
                 },
+                "messages.follow_other_apps": {
+                  "type": "boolean",
+                  "title": "Follow levels set in other apps",
+                  "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "messages.from_own_accounts": {
                   "type": "boolean",
                   "title": "Notify for my own accounts",
@@ -25295,6 +26112,16 @@ expression: s
                   "title": "Which messages notify",
                   "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
                   "default": "mentions",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "messages.requests": {
+                  "type": "boolean",
+                  "title": "Notify of requests to join",
+                  "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "default": true,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"
@@ -25566,6 +26393,16 @@ expression: s
                       "x-kyubi-sync": "never",
                       "x-kyubi-session": true
                     },
+                    "follow_other_apps": {
+                      "type": "boolean",
+                      "title": "Follow levels set in other apps",
+                      "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                      "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                      "default": true,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never"
+                    },
                     "from_own_accounts": {
                       "type": "boolean",
                       "title": "Notify for my own accounts",
@@ -25600,6 +26437,16 @@ expression: s
                       "title": "Which messages notify",
                       "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
                       "default": "mentions",
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never"
+                    },
+                    "requests": {
+                      "type": "boolean",
+                      "title": "Notify of requests to join",
+                      "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                      "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                      "default": true,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
                       "x-kyubi-sync": "never"
@@ -25906,7 +26753,7 @@ expression: s
                   }
                 },
                 "attachments.review": {
-                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "type": "string",
                   "enum": [
                     "always",
@@ -25921,7 +26768,7 @@ expression: s
                     "Only for an attachment in which Kyubi found something it could not\nremove."
                   ],
                   "title": "Show the review",
-                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                  "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                   "default": "always",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -26325,7 +27172,7 @@ expression: s
                       }
                     },
                     "review": {
-                      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                       "type": "string",
                       "enum": [
                         "always",
@@ -26340,7 +27187,7 @@ expression: s
                         "Only for an attachment in which Kyubi found something it could not\nremove."
                       ],
                       "title": "Show the review",
-                      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+                      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
                       "default": "always",
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -26774,8 +27621,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 100,
                   "title": "JPEG quality",
-                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                  "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+                  "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
                   "default": 85,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -26789,8 +27636,8 @@ expression: s
                   "minimum": 1,
                   "maximum": 16384,
                   "title": "Largest image size",
-                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                  "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+                  "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
                   "default": 2048,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
@@ -26886,6 +27733,16 @@ expression: s
                     "safe": true
                   }
                 },
+                "spelling.enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "spelling.languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -26893,8 +27750,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",
@@ -27032,8 +27889,8 @@ expression: s
                       "minimum": 1,
                       "maximum": 100,
                       "title": "JPEG quality",
-                      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-                      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+                      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+                      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
                       "default": 85,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -27047,8 +27904,8 @@ expression: s
                       "minimum": 1,
                       "maximum": 16384,
                       "title": "Largest image size",
-                      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-                      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+                      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+                      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
                       "default": 2048,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
@@ -27162,6 +28019,16 @@ expression: s
                 "spelling": {
                   "type": "object",
                   "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "title": "Check spelling",
+                      "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                      "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                      "default": true,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never"
+                    },
                     "languages": {
                       "type": "array",
                       "uniqueItems": true,
@@ -27169,8 +28036,8 @@ expression: s
                         "type": "string"
                       },
                       "title": "Spelling languages",
-                      "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                      "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                      "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                      "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                       "default": [],
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "union",

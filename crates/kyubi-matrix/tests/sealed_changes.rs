@@ -76,7 +76,7 @@ fn said_in(rows: &Vector<TimelineRow>, id: &str) -> Option<String> {
             };
             format!("{before} > {}", after.as_deref().unwrap_or("nothing"))
         }
-        What::Pins(Some((more, fewer))) => format!("+{more} -{fewer}"),
+        What::Pins(Some((more, fewer))) => format!("+{} -{}", more.len(), fewer.len()),
         What::Locked => "locked".to_owned(),
         What::Deleted => "deleted".to_owned(),
         _ => "something else".to_owned(),
@@ -205,6 +205,70 @@ async fn an_encrypted_change_says_what_it_changed() {
     account.settle().await;
     assert_eq!(names(&account), ["m.room.name"]);
     account.stop().await;
+}
+
+/// D1409: whether a change is one that the room encrypts. Nobody has to be
+/// told of any other that it is readable.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_says_whether_its_kind_is_encrypted_there() {
+    let plain = |id: &str, at: u64, kind: &str, key: &str, content: Value| {
+        json!({
+            "event_id": id,
+            "origin_server_ts": at,
+            "sender": SENDER,
+            "type": kind,
+            "state_key": key,
+            "content": content,
+        })
+    };
+    let topic = json!({ "topic": "Beans" });
+    let space = json!({ "via": ["hs.test"] });
+    for (folder, sealed) in [("guarded-changes", true), ("open-changes", false)] {
+        let mut session = Session::new();
+        let server = Server::new(first(sealed), Vec::new());
+        let mut account = start(folder, &server, &[&session]).await;
+        account.open(TimelineClaims::none()).await;
+        server.tell_room(&json!({ "timeline": [
+            plain("$topic:hs.test", 10, "m.room.topic", "", topic.clone()),
+            plain("$space:hs.test", 11, "m.space.child", "!a:hs.test", space.clone()),
+            name(&mut session, "$tea:hs.test", 12, "Tea"),
+        ] }));
+        let guarded = |account: &Account| {
+            let changes = account.rows.iter().filter_map(|row| match &row.content {
+                RowContent::Change(change) => Some((change.event_type.to_string(), change.guarded)),
+                _ => None,
+            });
+            changes
+                .filter(|(kind, _)| !kind.starts_with("m.room.member"))
+                .collect::<Vec<_>>()
+        };
+        let expected = [
+            ("m.room.topic".to_owned(), sealed),
+            ("m.space.child".to_owned(), false),
+            ("m.room.name".to_owned(), true),
+        ];
+        account
+            .until(|account| guarded(account).len() >= expected.len())
+            .await;
+        account.settle().await;
+        let found = guarded(&account);
+        assert!(found.ends_with(&expected), "{folder}: {found:?}");
+        if !sealed {
+            // Once the room's state is encrypted, the rows that are there
+            // say so too.
+            let on = json!({
+                "algorithm": "m.megolm.v1.aes-sha2",
+                "io.element.msc4362.encrypt_state_events": true,
+            });
+            let on = plain("$on:hs.test", 13, "m.room.encryption", "", on);
+            server.tell_room(&json!({ "required_state": [on.clone()], "timeline": [on] }));
+            let topic = ("m.room.topic".to_owned(), true);
+            account
+                .until(|account| guarded(account).contains(&topic))
+                .await;
+        }
+        account.stop().await;
+    }
 }
 
 /// D1098: one without its key says so, and what it set once the key comes.

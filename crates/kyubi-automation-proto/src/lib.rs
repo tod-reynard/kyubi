@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 95;
+pub const PROTOCOL_VERSION: u32 = 98;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1196,6 +1196,21 @@ pub enum PanelModel {
         draft_chars: usize,
         /// `msg:<k>`: the selected row.
         selected: Option<String>,
+        /// `msg:<k>`: the message of the thread that the next one replies to
+        /// (protocol 98).
+        #[serde(default)]
+        reply_to: Option<String>,
+        /// What the bell on the reply says, while one is shown: `notifies`
+        /// or `silent` (protocol 98).
+        #[serde(default)]
+        reply_bell: Option<String>,
+        /// The report dialog, while it is open (protocol 98).
+        #[serde(default)]
+        report: Option<ReportSnapshot>,
+        /// The confirmation before acting on a row decrypted with another
+        /// account's keys, while it waits (D46, protocol 98).
+        #[serde(default)]
+        confirm: Option<ConfirmSnapshot>,
         /// `unavailable`, `unknown`, `unsubscribed` or `subscribed`.
         subscription: String,
         /// Whether subscribing is offered here (TH-11).
@@ -1592,6 +1607,13 @@ pub enum PanelModel {
         /// account, while it is open (protocol 63).
         #[serde(default)]
         deed: Option<DeedSnapshot>,
+        /// The lists of VPN exits, while they are open (protocol 96).
+        #[serde(default)]
+        exits: Option<ExitsSnapshot>,
+        /// Whether the selected account has a VPN exit of its own
+        /// (protocol 96).
+        #[serde(default)]
+        exit: bool,
         /// Whether the selected account is being reconnected (protocol 63).
         #[serde(default)]
         reconnecting: bool,
@@ -1663,22 +1685,27 @@ pub enum PanelModel {
     /// window that would have notified, under their rooms, and the
     /// invitations.
     Inbox {
-        /// The tab shown (D437): `notifications`, `invites` or `requests`
-        /// (protocol 80).
+        /// The tab shown (D437): `messages`, which was `notifications` before
+        /// protocol 92, `invites`, `requests` (protocol 80) or `removals`
+        /// (protocol 92).
         tab: String,
         /// Which messages the first tab lists: `all`, `mentions`, `direct`
         /// or `threads`.
         filter: String,
         /// Whether the messages already read are listed.
         show_read: bool,
-        /// How many messages, invitations and requests to join wait,
-        /// whatever the tab and the filter.
+        /// How many messages, invitations, requests to join and removals
+        /// wait, whatever the tab and the filter.
         waiting: usize,
         /// How many of them are invitations.
         invites: usize,
         /// How many of them are requests to join a room (protocol 80).
         #[serde(default)]
         requests: usize,
+        /// How many of them are removals from a room, bans and messages that
+        /// somebody else deleted (protocol 92).
+        #[serde(default)]
+        removals: usize,
         /// How many rooms are still to be looked through for older unread
         /// messages (D434).
         to_look: usize,
@@ -1739,6 +1766,27 @@ pub enum PanelModel {
         canonical_edges: usize,
         /// Visible non-canonical listed space edges.
         listed_edges: usize,
+        /// Lines between two people.
+        people_lines: usize,
+        /// How many nodes the map is narrowed to, with their connections; 0
+        /// when it shows everything.
+        chosen: usize,
+        /// How many connections from a chosen node are shown.
+        connections: u32,
+        /// How many nodes the user hid.
+        hidden: usize,
+        /// Direct chats as `lines`, as `rooms`, or `hidden`.
+        direct_chats: String,
+        /// Whether replies and mentions are lines between people.
+        talk_lines: bool,
+        /// Whether every node is a circle.
+        circles: bool,
+        /// Whether a node's colour says what it is.
+        type_colours: bool,
+        /// Whether nodes show their pictures.
+        pictures: bool,
+        /// Whether a space's size counts the members of its rooms.
+        space_rooms: bool,
         /// Filtered account (`acct:<n>`), or `None` for all accounts.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account_filter: Option<String>,
@@ -1940,7 +1988,7 @@ pub struct TaskSnapshot {
     /// `acct:<n>`; none for a message that goes out through several.
     pub account: Option<String>,
     /// `people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,
-    /// `images` or `fetch`.
+    /// `upload`, `images`, `removal`, `tor`, `recovery` or `fetch`.
     pub kind: String,
     /// `running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,
     /// `cancelled` or `cut_off`.
@@ -2182,6 +2230,9 @@ pub struct AddAccountSnapshot {
     /// system resolver learns it) and `clear_hop` (the way there is not
     /// encrypted).
     pub warnings: Vec<String>,
+    /// Whether that address is a VPN exit picked from a list (protocol 96).
+    #[serde(default)]
+    pub exit: bool,
     /// `here` when an account here is the user typed, `unknown` when that
     /// cannot be told.
     pub signed_in: Option<String>,
@@ -2339,8 +2390,40 @@ pub struct ConnectionSnapshot {
     /// What the form warns of about that address: `resolves_name` and
     /// `clear_hop`.
     pub warnings: Vec<String>,
+    /// Whether that address is a VPN exit picked from a list (protocol 96).
+    #[serde(default)]
+    pub exit: bool,
     /// Whether the last try changed nothing.
     pub problem: bool,
+}
+
+/// The account manager's lists of VPN exits. It tells how many each holds,
+/// and names none (protocol 96).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ExitsSnapshot {
+    /// The lists that are kept; none until they were read.
+    pub lists: Option<Vec<ExitListSnapshot>>,
+    /// `fetching` or `changing`, while something is done to them.
+    pub busy: Option<String>,
+    /// Why the last of that failed: `not_allowed`, `no_tunnel`,
+    /// `no_answer`, `too_large`, `nothing_usable`, `unreadable`, `no_file`
+    /// or `not_kept`.
+    pub problem: Option<String>,
+    /// Whether providers may be asked for their lists.
+    pub may_fetch: bool,
+}
+
+/// One list of VPN exits (protocol 96).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ExitListSnapshot {
+    /// `mullvad`, `ivpn` or `own`.
+    pub list: String,
+    /// How many exits it has.
+    pub exits: usize,
+    /// How many of them are in service.
+    pub up: usize,
+    /// In how many countries they stand.
+    pub countries: usize,
 }
 
 /// The account manager's list of an account's devices, without their names,

@@ -12,7 +12,7 @@ use super::sort::{
 };
 #[cfg(verus_only)]
 use super::sort::{lemma_push_contains, spec_pairs_sorted};
-use super::{AccountObs, Filter, RoomObs, RoomObsModel};
+use super::{AccountObs, Filter, FilterModel, RoomObs, RoomObsModel};
 #[cfg(verus_only)]
 use super::{
     spec_account_has_user, spec_account_observes_room, spec_active_room, spec_emitted_account,
@@ -39,7 +39,7 @@ pub(super) struct ActiveIndex {
 /// Complete specification of [`ActiveIndex`].
 pub(super) open spec fn spec_active_index_ok(
     accounts: Seq<AccountObs>,
-    filter: Filter,
+    filter: FilterModel,
     idx: ActiveIndex,
 ) -> bool {
     &&& spec_strictly_ascending_u64(idx.active_ids@)
@@ -72,7 +72,7 @@ pub(super) open spec fn spec_active_index_ok(
 pub(super) fn build_active_index(active_accounts: &[AccountObs], filter: &Filter) -> (idx:
     ActiveIndex)
     ensures
-        spec_active_index_ok(active_accounts@, *filter, idx),
+        spec_active_index_ok(active_accounts@, filter@, idx),
 {
     let mut raw_accts: Vec<u64> = Vec::new();
     let mut raw_users: Vec<u64> = Vec::new();
@@ -205,10 +205,10 @@ pub(super) fn build_active_index(active_accounts: &[AccountObs], filter: &Filter
     proof {
         assert forall|a: u64|
             #![trigger emitted_accounts@.contains(a)]
-            #![trigger spec_emitted_account(active_accounts@, *filter, a)]
+            #![trigger spec_emitted_account(active_accounts@, filter@, a)]
             emitted_accounts@.contains(a) <==> spec_emitted_account(
                 active_accounts@,
-                *filter,
+                filter@,
                 a,
             ) by {
             if let Some(fa) = filter.account {
@@ -219,7 +219,7 @@ pub(super) fn build_active_index(active_accounts: &[AccountObs], filter: &Filter
                     assert(a == fa);
                     assert(active_ids@.contains(fa));
                 }
-                if spec_emitted_account(active_accounts@, *filter, a) {
+                if spec_emitted_account(active_accounts@, filter@, a) {
                     assert(a == fa);
                     assert(active_ids@.contains(fa));
                     assert(emitted_accounts@[0] == a);
@@ -233,7 +233,7 @@ pub(super) fn build_active_index(active_accounts: &[AccountObs], filter: &Filter
 /// Checks whether `acct` is active using `idx`.
 pub(super) fn is_active_account(
     Ghost(accounts): Ghost<Seq<AccountObs>>,
-    Ghost(filter): Ghost<Filter>,
+    Ghost(filter): Ghost<FilterModel>,
     idx: &ActiveIndex,
     acct: u64,
 ) -> (res: bool)
@@ -248,7 +248,7 @@ pub(super) fn is_active_account(
 /// Checks whether `uid` is an own active account's `user_id` using `idx`.
 pub(super) fn is_own_user(
     Ghost(accounts): Ghost<Seq<AccountObs>>,
-    Ghost(filter): Ghost<Filter>,
+    Ghost(filter): Ghost<FilterModel>,
     idx: &ActiveIndex,
     uid: u64,
 ) -> (res: bool)
@@ -294,7 +294,7 @@ pub(super) struct RoomAgg {
 pub(super) open spec fn spec_room_aggs_ok(
     accounts: Seq<AccountObs>,
     rm: Seq<RoomObsModel>,
-    filter: Filter,
+    filter: FilterModel,
     aggs: Seq<RoomAgg>,
 ) -> bool {
     &&& (forall|i: int, j: int|
@@ -338,7 +338,7 @@ pub(super) open spec fn spec_room_aggs_ok(
 /// Collects sorted deduplicated active room IDs and `(room, account)` pairs.
 fn collect_active_rooms_and_pairs(
     Ghost(accounts): Ghost<Seq<AccountObs>>,
-    Ghost(filter): Ghost<Filter>,
+    Ghost(filter): Ghost<FilterModel>,
     idx: &ActiveIndex,
     rooms: &[RoomObs],
 ) -> (res: (Vec<u64>, Vec<Pair>))
@@ -514,7 +514,7 @@ fn collect_active_rooms_and_pairs(
 /// Computes merged scalar metrics for each room in `active_room_ids` in one pass.
 fn accumulate_room_metrics(
     Ghost(accounts): Ghost<Seq<AccountObs>>,
-    Ghost(filter): Ghost<Filter>,
+    Ghost(filter): Ghost<FilterModel>,
     idx: &ActiveIndex,
     rooms: &[RoomObs],
     active_room_ids: &[u64],
@@ -842,20 +842,20 @@ pub(super) fn build_room_aggs(
     filter: &Filter,
 ) -> (aggs: Vec<RoomAgg>)
     requires
-        spec_active_index_ok(accounts, *filter, *idx),
+        spec_active_index_ok(accounts, filter@, *idx),
     ensures
-        spec_room_aggs_ok(accounts, spec_rooms_model(rooms@), *filter, aggs@),
+        spec_room_aggs_ok(accounts, spec_rooms_model(rooms@), filter@, aggs@),
 {
     let ghost rm = spec_rooms_model(rooms@);
     let (active_room_ids, room_acct_pairs) = collect_active_rooms_and_pairs(
         Ghost(accounts),
-        Ghost(*filter),
+        Ghost(filter@),
         idx,
         rooms,
     );
     let metrics = accumulate_room_metrics(
         Ghost(accounts),
-        Ghost(*filter),
+        Ghost(filter@),
         idx,
         rooms,
         &active_room_ids,
@@ -925,7 +925,7 @@ pub(super) fn build_room_aggs(
                             acct,
                             a.room,
                         ))
-                    &&& a.emitted == spec_emitted_room_or_space(accounts, rm, *filter, a.room)
+                    &&& a.emitted == spec_emitted_room_or_space(accounts, rm, filter@, a.room)
                 },
         decreases active_room_ids@.len() - i,
     {
@@ -975,7 +975,7 @@ pub(super) fn build_room_aggs(
 pub(super) fn find_room_agg(
     Ghost(accounts): Ghost<Seq<AccountObs>>,
     Ghost(rm): Ghost<Seq<RoomObsModel>>,
-    Ghost(filter): Ghost<Filter>,
+    Ghost(filter): Ghost<FilterModel>,
     aggs: &[RoomAgg],
     room: u64,
 ) -> (found: Option<usize>)
@@ -1028,7 +1028,7 @@ pub(super) fn find_room_agg(
 pub(super) fn agg_account_observes_room(
     Ghost(accounts): Ghost<Seq<AccountObs>>,
     Ghost(rm): Ghost<Seq<RoomObsModel>>,
-    Ghost(filter): Ghost<Filter>,
+    Ghost(filter): Ghost<FilterModel>,
     aggs: &[RoomAgg],
     acct: u64,
     room: u64,
@@ -1057,7 +1057,7 @@ pub(super) fn agg_account_observes_room(
 pub(super) fn agg_emitted_room_or_space(
     Ghost(accounts): Ghost<Seq<AccountObs>>,
     Ghost(rm): Ghost<Seq<RoomObsModel>>,
-    Ghost(filter): Ghost<Filter>,
+    Ghost(filter): Ghost<FilterModel>,
     aggs: &[RoomAgg],
     room: u64,
 ) -> (res: bool)
@@ -1077,7 +1077,7 @@ pub(super) fn agg_emitted_room_or_space(
 pub(super) fn agg_emitted_space(
     Ghost(accounts): Ghost<Seq<AccountObs>>,
     Ghost(rm): Ghost<Seq<RoomObsModel>>,
-    Ghost(filter): Ghost<Filter>,
+    Ghost(filter): Ghost<FilterModel>,
     aggs: &[RoomAgg],
     room: u64,
 ) -> (res: bool)
@@ -1097,7 +1097,7 @@ pub(super) fn agg_emitted_space(
 pub(super) fn agg_space_allows_sender(
     Ghost(accounts): Ghost<Seq<AccountObs>>,
     Ghost(rm): Ghost<Seq<RoomObsModel>>,
-    Ghost(filter): Ghost<Filter>,
+    Ghost(filter): Ghost<FilterModel>,
     aggs: &[RoomAgg],
     parent: u64,
     sender_level: i64,

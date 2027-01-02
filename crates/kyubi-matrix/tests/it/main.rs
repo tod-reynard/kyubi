@@ -57,6 +57,8 @@ mod device_trust_props;
 mod direct_faces;
 #[path = "../downloads.rs"]
 mod downloads;
+#[path = "../drawing_claims.rs"]
+mod drawing_claims;
 #[path = "../drawing_rules.rs"]
 mod drawing_rules;
 #[path = "../edit_account.rs"]
@@ -141,6 +143,8 @@ mod network_map;
 mod network_map_properties;
 #[path = "../network_members.rs"]
 mod network_members;
+#[path = "../newcomers.rs"]
+mod newcomers;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../notify_apart.rs"]
@@ -201,12 +205,16 @@ mod rail;
 mod read_only;
 #[path = "../read_only_acts.rs"]
 mod read_only_acts;
+#[path = "../read_together.rs"]
+mod read_together;
 #[path = "../readers.rs"]
 mod readers;
 #[path = "../receipt_goes_rules.rs"]
 mod receipt_goes_rules;
 #[path = "../receipts.rs"]
 mod receipts;
+#[path = "../recovery_apart.rs"]
+mod recovery_apart;
 #[path = "../removal.rs"]
 mod removal;
 #[path = "../removal_effects.rs"]
@@ -259,6 +267,8 @@ mod still_tried;
 mod storage;
 #[path = "../streams.rs"]
 mod streams;
+#[path = "../svg_files.rs"]
+mod svg_files;
 #[path = "../sweep_properties.rs"]
 mod sweep_properties;
 #[path = "../sync_restart.rs"]
@@ -279,5 +289,7 @@ mod unread;
 mod uri_differential;
 #[path = "../verify_direct_room.rs"]
 mod verify_direct_room;
+#[path = "../vpn_exits.rs"]
+mod vpn_exits;
 #[path = "../window_layouts.rs"]
 mod window_layouts;

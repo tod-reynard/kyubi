@@ -36,6 +36,7 @@ use crate::accounts::{self, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, panel};
 use crate::settings_editor;
 use crate::workspace::account_settings_actions as account_settings;
+use crate::workspace::dictionary_actions as dictionary;
 use crate::workspace::event_panel_actions as event;
 use crate::workspace::message_text_actions as message_text;
 use crate::workspace::reactions_actions as reactions;
@@ -232,8 +233,8 @@ const ROW: &str = "Timeline && !Input && !MembersSidebar && !ThreadsSidebar && !
                    && !paste_asking";
 
 /// [`ROW`] in a thread panel.
-const THREAD_ROW: &str = "ThreadPanel && !Input && !send_confirming && !link_asking \
-                          && !dialog_open && !deleting && !paste_asking";
+const THREAD_ROW: &str = "ThreadPanel && !Input && !confirming && !send_confirming \
+                          && !link_asking && !dialog_open && !deleting && !paste_asking";
 
 /// The media viewer, but for the emoji picker's field in it, and while a link
 /// of a file asks nothing.
@@ -241,6 +242,10 @@ const VIEWER: &str = "MediaViewer && !Input && !link_asking";
 
 /// The same while it shows a text file, whose rows are bound after the others.
 const VIEWED_TEXT: &str = "MediaViewer && text_file && !Input && !link_asking";
+
+/// The same while it shows the drawing that a file is, whose text is a press
+/// away (D1376).
+const VIEWED_DRAWING: &str = "MediaViewer && drawn_file && !Input && !link_asking";
 
 /// The same while it shows a video.
 const VIEWED_VIDEO: &str = "MediaViewer && video && !Input && !link_asking";
@@ -422,6 +427,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_FIND: &str = "SettingsFind > Input";
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
+    // The messages of a room and of a thread, whose keys are the same
+    // (D1436).
+    const BOTH: &str = "(Timeline || ThreadPanel) && !Input";
     const COMPLETING: &str = "(Composer && completing) > Input";
     // Where `enter` starts a new line, the field's own binding does it
     // (D1193).
@@ -436,7 +444,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const EVENT: &str = "EventPanel && !Input";
     // The panels that show messages, whose rich text acts in each (D136).
     const MESSAGES: &str = "(Timeline || ThreadPanel || EventPanel) && !Input";
-    const CONFIRM: &str = "Timeline && confirming && !Input";
+    const CONFIRM: &str = "(Timeline || ThreadPanel) && confirming && !Input";
     const SEND_AS: &str = "Timeline && send_confirming && !long_asking && !Input";
     const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !long_asking && !Input";
     // It is asked in the place of the send-as confirmation.
@@ -799,8 +807,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("shift-m", navigator::OpenMessages { space: true }, NAV),
         bare("v", navigator::OpenRight, NAV),
         bare("s", navigator::OpenBelow, NAV),
-        bare("i", accounts::FocusComposer, TL),
-        bare("a", accounts::FocusComposer, TL),
+        bare("i", accounts::FocusComposer, BOTH),
+        bare("a", accounts::FocusComposer, BOTH),
         all("enter", accounts::composer::Send::default(), SENDS),
         all(
             "secondary-enter",
@@ -823,6 +831,23 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("tab", accounts::composer::Complete, "Composer > Input"),
         all("secondary-e", accounts::composer::PickEmoji, "Composer"),
         all("secondary-l", accounts::composer::TogglePoll, "Composer"),
+        // Spelling (D1386): the chord of VS Code's quick fixes, office
+        // programs' f7, and in Vim's Normal mode Vim's own.
+        all(
+            "secondary-.",
+            accounts::composer::SuggestSpelling,
+            "Composer",
+        ),
+        all("f7", accounts::composer::NextMisspelling, "Composer"),
+        all(
+            "shift-f7",
+            accounts::composer::PreviousMisspelling,
+            "Composer",
+        ),
+        vim("z =", accounts::composer::SuggestSpelling, WRITING),
+        vim("z g", accounts::composer::AddToDictionary, WRITING),
+        vim("] s", accounts::composer::NextMisspelling, WRITING),
+        vim("[ s", accounts::composer::PreviousMisspelling, WRITING),
         all(bell, accounts::composer::ToggleReplyBell, "Composer"),
         all(answered, accounts::composer::GoToReplied, "Composer"),
         // The composer's completion menu (D410).
@@ -837,17 +862,23 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     ]);
     // Ticking messages, to act on several (ui-and-keyboard.md, Selecting
     // several; D1010, D1011).
-    rows.extend([
-        bare("x", ticks::Mark, ROW),
-        yields("space", ticks::Mark, ROW),
-        standard("secondary-shift-x", ticks::Mark, ROW),
-        bare("shift-j", ticks::MarkNext, ROW),
-        all("shift-down", ticks::MarkNext, ROW),
-        bare("shift-k", ticks::MarkPrev, ROW),
-        all("shift-up", ticks::MarkPrev, ROW),
-        all("secondary-a", ticks::MarkAll, ROW),
-        all("escape", ticks::ClearMarks, "Timeline && ticked && !Input"),
-    ]);
+    for row in [ROW, THREAD_ROW] {
+        rows.extend([
+            bare("x", ticks::Mark, row),
+            yields("space", ticks::Mark, row),
+            standard("secondary-shift-x", ticks::Mark, row),
+            bare("shift-j", ticks::MarkNext, row),
+            all("shift-down", ticks::MarkNext, row),
+            bare("shift-k", ticks::MarkPrev, row),
+            all("shift-up", ticks::MarkPrev, row),
+            all("secondary-a", ticks::MarkAll, row),
+        ]);
+    }
+    rows.push(all(
+        "escape",
+        ticks::ClearMarks,
+        "(Timeline || ThreadPanel) && ticked && !Input",
+    ));
     // Editing and deleting the selected message (ui-and-keyboard.md, Default
     // keymap: TimelineEvent; D250), and the question before a deletion,
     // which the panel's context names `deleting` while it waits.
@@ -903,14 +934,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("down", accounts::SelectNextRow, TL),
         bare("k", accounts::SelectPrevRow, TL),
         all("up", accounts::SelectPrevRow, TL),
-        bare("g g", accounts::SelectOldestRow, TL),
-        all("home", accounts::SelectOldestRow, TL),
-        bare("shift-g", accounts::SelectNewestRow, TL),
-        all("end", accounts::SelectNewestRow, TL),
-        kyubi("ctrl-d", accounts::HalfPageDown, TL),
-        kyubi("ctrl-u", accounts::HalfPageUp, TL),
-        all("pagedown", accounts::PageDown, TL),
-        all("pageup", accounts::PageUp, TL),
+        bare("g g", accounts::SelectOldestRow, BOTH),
+        all("home", accounts::SelectOldestRow, BOTH),
+        bare("shift-g", accounts::SelectNewestRow, BOTH),
+        all("end", accounts::SelectNewestRow, BOTH),
+        kyubi("ctrl-d", accounts::HalfPageDown, BOTH),
+        kyubi("ctrl-u", accounts::HalfPageUp, BOTH),
+        all("pagedown", accounts::PageDown, BOTH),
+        all("pageup", accounts::PageUp, BOTH),
         // The event panel's moves, as the timeline's (D68, D25).
         bare("j", event::SelectNextRow, EVENT),
         all("down", event::SelectNextRow, EVENT),
@@ -924,27 +955,25 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         kyubi("ctrl-u", event::HalfPageUp, EVENT),
         all("pagedown", event::PageDown, EVENT),
         all("pageup", event::PageUp, EVENT),
-        bare(">", accounts::Quote, TL),
+        bare(">", accounts::Quote, BOTH),
         // As matui and concord have it.
         bare("r", accounts::PickReaction, ROW),
-        vim("shift-r", accounts::Reply, TL),
-        bare("g s", accounts::ViewSource, TL),
-        bare("g shift-s", accounts::ViewRedactedSource, TL),
-        bare("g c", accounts::CopySource, TL),
+        bare("r", accounts::PickReaction, THREAD_ROW),
+        vim("shift-r", accounts::Reply, BOTH),
+        bare("g s", accounts::ViewSource, BOTH),
+        bare("g shift-s", accounts::ViewRedactedSource, BOTH),
+        bare("g c", accounts::CopySource, BOTH),
         // The selected row's notes in the status line (D138).
-        bare("g n", accounts::ShowRowNotes, TL),
+        bare("g n", accounts::ShowRowNotes, BOTH),
         // Who reacted to it, in a card that stays while the selection moves
         // (D267).
-        bare("g +", accounts::ShowReactions, TL),
-        bare("g +", accounts::ShowReactions, THREAD_ROW),
+        bare("g +", accounts::ShowReactions, BOTH),
         // Its emoji in the same kind of card (D514).
-        bare("g e", accounts::ShowEmoji, TL),
-        bare("g e", accounts::ShowEmoji, THREAD_ROW),
+        bare("g e", accounts::ShowEmoji, BOTH),
         // And what its links open (D713).
-        bare("g k", accounts::ShowLinks, TL),
-        bare("g k", accounts::ShowLinks, THREAD_ROW),
+        bare("g k", accounts::ShowLinks, BOTH),
         // And who has read up to it, in the same card.
-        bare("g v", accounts::ShowReaders, TL),
+        bare("g v", accounts::ShowReaders, BOTH),
         all("escape", reactions::Close, REACTED),
         all("pagedown", reactions::ScrollDown, REACTED),
         all("pageup", reactions::ScrollUp, REACTED),
@@ -1073,7 +1102,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     rows.push(bare(
         "g i",
         crate::workspace::preview_actions::ShowImage::default(),
-        TL,
+        BOTH,
     ));
     // The message the selected one answers, where it could not be loaded
     // (ui-and-keyboard.md, Replies, D691).
@@ -1098,11 +1127,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     ));
     // The selected row's text, and `1` to `9` for the reactions it already
     // has (ui-and-keyboard.md, Default keymap: TimelineEvent).
-    rows.push(bare("y", accounts::CopyText, TL));
+    rows.push(bare("y", accounts::CopyText, BOTH));
     // The same text read-only, to select a part of it by key (D207); its
     // field pushes `Input` inside `MessageText`.
-    rows.push(bare("shift-v", accounts::SelectText, TL));
-    rows.push(vim("v", accounts::SelectText, TL));
+    rows.push(bare("shift-v", accounts::SelectText, BOTH));
+    rows.push(vim("v", accounts::SelectText, BOTH));
     rows.extend([
         bare(
             "y",
@@ -1112,8 +1141,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // Copies as in tmux; `standard` has no bare `y`.
         all("enter", message_text::Copy, "MessageText > Input"),
         all("escape", message_text::Close, "MessageText > Input"),
+        // The user's own words; `enter` starts the next line there.
+        all("secondary-enter", dictionary::Save, "Dictionary > Input"),
+        all("escape", dictionary::Close, "Dictionary > Input"),
     ]);
-    rows.push(bare("y", accounts::CopyText, THREAD_ROW));
     {
         // Below the keys of a row: of two bindings the later one wins.
         const ASKING: &str = "identity_blocking && !Input";
@@ -1159,7 +1190,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     rows.push(bare(
         "shift-y",
         crate::workspace::link_actions::CopyPermalink,
-        TL,
+        BOTH,
     ));
     // A link's question (privacy-and-security.md, Links and permalinks),
     // which the panel's context names `link_asking` while it waits.
@@ -1261,8 +1292,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("[", pins::PrevPinned, TL),
             bare("g p", pins::GoToPinned, TL),
             bare("g u", accounts::GoToUnread, TL),
-            bare("g b", accounts::ReturnToRow, TL),
-            bare("g b", accounts::ReturnToRow, THREAD_ROW),
+            bare("g b", accounts::ReturnToRow, BOTH),
             bare("g shift-u", accounts::MarkRead, TL),
             bare("g @", accounts::GoToNextMention, TL),
             bare("g o", accounts::GoToReplied::default(), MESSAGES),
@@ -1333,6 +1363,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("enter", search::LeaveField, FIELD),
             all("down", search::LeaveField, FIELD),
             all("escape", search::ClearField, FIELD),
+            bare("enter", info::GoTo, INFO),
             bare("y", info::CopyAddress, INFO),
             bare("shift-y", info::CopyId, INFO),
             bare("/", search::InRoom, INFO),
@@ -1830,7 +1861,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // D1100 and D1101). `enter` alone never shares.
     {
         use crate::workspace::share_history_actions as share;
-        const FROM: &str = "(Timeline || Members && !chat_asking \
+        const FROM: &str = "(Timeline || ThreadPanel || Members && !chat_asking \
              || Person && !chat_asking && !block_asking) && !Input";
         const ASKING: &str = "SharingHistory && !Input";
         rows.extend([
@@ -1856,6 +1887,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const ASKING: &str = "Manage && manage_asking && !Input";
         const SAVING: &str = "Manage && manage_saving && !Input";
         const TOPIC: &str = "ManageTopic > Input";
+        const ADDRESS: &str = "ManageAddress > Input";
         const ENTRY: &str = "ManageEntry > Input";
         const NUMBER: &str = "ManageNumber > Input";
         const NAME: &str = "ManageField > Input";
@@ -1875,6 +1907,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("left", manage::PrevValue, LINES),
             all("enter", manage::Edit, LINES),
             bare("x", manage::TakeOff, LINES),
+            bare("p", manage::SetPicture::default(), LINES),
             bare("u", manage::Revert, LINES),
             bare("shift-u", manage::Discard, LINES),
             bare("r", manage::Refresh, LINES),
@@ -1887,11 +1920,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", manage::Cancel, SAVING),
             bare("p", tasks::TogglePause::default(), SAVING),
             all("enter", manage::LeaveField, NAME),
+            all("enter", manage::AddAddress, ADDRESS),
             all("enter", manage::ShutOut, ENTRY),
             all("secondary-enter", manage::LetIn, ENTRY),
             all("enter", manage::SetNumber, NUMBER),
         ]);
-        rows.extend([NAME, TOPIC, ENTRY, NUMBER].map(|field| {
+        rows.extend([NAME, TOPIC, ADDRESS, ENTRY, NUMBER].map(|field| {
             // In a field `escape` goes back to the lines.
             all("escape", manage::LeaveField, field)
         }));
@@ -2047,7 +2081,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 accounts::composer::Attach::default(),
                 "Composer",
             ),
-            standard("secondary-u", accounts::composer::Attach::default(), TL),
+            standard("secondary-u", accounts::composer::Attach::default(), BOTH),
             all("enter", review::PressControl, CONTROL),
         ]);
         rows.extend([CAPTION, CONTROL].into_iter().flat_map(|at| {
@@ -2111,7 +2145,31 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::{
             account_actions as account, account_connection_actions as connection,
             account_deed_actions as deed, account_devices_actions as devices,
+            vpn_exits_actions as exits,
         };
+        // The lists of VPN exits, which lie over the rest of the panel.
+        const EXITS: &str = "VpnExits";
+        rows.extend(
+            [ADDING, ADD_FIELD, ADD_PASSWORD, CONNECTING, CONNECT_FIELD]
+                .into_iter()
+                .flat_map(|at| {
+                    [
+                        all("alt-m", exits::PickMullvad, at),
+                        all("alt-i", exits::PickIvpn, at),
+                        all("alt-e", exits::PickOwn, at),
+                        all("alt-v", exits::Open, at),
+                    ]
+                }),
+        );
+        rows.extend([
+            bare("m", exits::FetchMullvad, EXITS),
+            bare("shift-m", exits::ForgetMullvad, EXITS),
+            bare("i", exits::FetchIvpn, EXITS),
+            bare("shift-i", exits::ForgetIvpn, EXITS),
+            bare("o", exits::LoadFile, EXITS),
+            bare("shift-o", exits::ForgetOwn, EXITS),
+            all("escape", exits::Close, EXITS),
+        ]);
         rows.extend([ADD_FIELD, ADD_PASSWORD].into_iter().flat_map(|field| {
             [
                 all("tab", add::NextField, field),
@@ -2157,6 +2215,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-f", manager::ForgetAccount, AM),
             bare("c", account::Connection::default(), AM),
             bare("t", account::NewTorCircuit::default(), AM),
+            bare("e", account::NewExit::default(), AM),
+            bare("v", exits::Open, AM),
             bare("i", account::ToggleCircuitAddresses, AM),
             bare("p", account::Pause::default(), AM),
             bare("shift-p", account::Resume::default(), AM),
@@ -2353,6 +2413,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 IN,
             ),
             bare("shift-r", inbox::MarkRead::default(), IN),
+            bare("m", inbox::MarkReadAlone::default(), IN),
+            bare("w", inbox::OpenAs::default(), IN),
             bare("shift-a", inbox::MarkAllRead, IN),
             bare("]", inbox::NextTab, IN),
             bare("[", inbox::PrevTab, IN),
@@ -2362,6 +2424,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("b", inbox::ToggleBans, IN),
             bare("e", inbox::ShowMore::default(), IN),
             bare("o", inbox::LookFurther::default(), IN),
+            bare("shift-o", inbox::CheckRooms, IN),
             bare("a", inbox::LetIn, REQUESTS),
             all("secondary-enter", inbox::LetIn, REQUESTS),
             bare("d", inbox::TurnDown, REQUESTS),
@@ -2481,17 +2544,20 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const NODES: &str = "NetworkMap && !choosing && !numbers && !Input";
         const NUMBERS: &str = "NetworkMap && numbers && !Input";
         const TYPED: &str = "MapNumber > Input";
+        const FIND: &str = "MapFind > Input";
         const CHOOSING: &str = "NetworkMap && choosing && !Input";
         rows.extend([
             all("secondary-shift-g", network_map::Open, "Workspace"),
             vim("space o g", network_map::Open, WS),
             vim("space g r", network_map::ShowRoom::default(), WS),
             vim("space g p", network_map::ShowPerson, WS),
-            all("down", network_map::StepNext, IN),
-            bare("j", network_map::StepNext, IN),
+            bare("/", network_map::FindNode, IN),
+            all("secondary-f", network_map::FindNode, IN),
+            all("down", network_map::FoundNext, FIND),
+            all("up", network_map::FoundPrev, FIND),
+            all("enter", network_map::TakeFound::default(), FIND),
+            all("escape", network_map::LeaveFind, FIND),
             bare("n", network_map::StepNext, IN),
-            all("up", network_map::StepPrev, IN),
-            bare("k", network_map::StepPrev, IN),
             bare("p", network_map::StepPrev, IN),
             all("pagedown", network_map::StepSpaceNext, IN),
             bare("]", network_map::StepSpaceNext, IN),
@@ -2502,6 +2568,16 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("h", network_map::ToggleHierarchy, IN_PLAIN),
             bare("u", network_map::ToggleHulls, IN_PLAIN),
             bare("m", network_map::NextSizeMode, IN_PLAIN),
+            bare("b", network_map::ToggleCircles, IN_PLAIN),
+            bare("y", network_map::ToggleTypeColours, IN_PLAIN),
+            bare("a", network_map::TogglePictures, IN_PLAIN),
+            bare("e", network_map::ToggleSpaceRooms, IN_PLAIN),
+            bare("d", network_map::NextDirects, IN_PLAIN),
+            bare("t", network_map::ToggleTalk, IN_PLAIN),
+            bare("o", network_map::FilterNode::default(), IN_PLAIN),
+            bare("x", network_map::HideNode::default(), NODES),
+            bare("shift-x", network_map::ShowHidden, IN_PLAIN),
+            bare("shift-o", network_map::ClearFilter, IN_PLAIN),
             bare("shift-m", network_map::SyncMembers, IN_PLAIN),
             bare("shift-f", network_map::FetchSelectedMembers, IN_PLAIN),
             bare("l", network_map::CycleLabels, IN_PLAIN),
@@ -2552,6 +2628,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             ];
             for (key, direction) in ways {
                 rows.push(all(key, network_map::Pan { direction }, IN));
+            }
+            let ways = [("left", Left), ("right", Right), ("up", Up), ("down", Down)];
+            for (key, direction) in ways {
+                rows.push(all(key, network_map::StepTowards { direction }, IN));
+            }
+            // Left and right have arrows alone: `h` and `l` are taken.
+            for (key, direction) in [("j", Down), ("k", Up)] {
+                rows.push(bare(key, network_map::StepTowards { direction }, IN));
             }
         }
         for (key, account) in DIGITS.into_iter().zip(1..) {
@@ -2692,6 +2776,8 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         standard("secondary-shift-c", viewer::CopyText, VIEWED_TEXT),
         // As VS Code has it.
         standard("secondary-shift-v", viewer::ToggleSource, VIEWED_TEXT),
+        bare("m", viewer::ToggleSource, VIEWED_DRAWING),
+        standard("secondary-shift-v", viewer::ToggleSource, VIEWED_DRAWING),
         // A video fills the window, and takes the keys that video players have
         // (D851). The files beside it are a `shift` away.
         // In the `vim` preset `space` leads, so there is the key mpv has too
@@ -2816,15 +2902,15 @@ fn reading_rows(os: OperatingSystem) -> Vec<Row> {
     } else {
         ("alt-end", "alt-a")
     };
-    ["Timeline && !Input", "Timeline > Composer > Input"]
-        .into_iter()
-        .flat_map(|context| {
-            [
-                all(newest, accounts::SelectNewestRow, context),
-                all(mention, accounts::GoToNextMention, context),
-            ]
-        })
-        .collect()
+    let mut rows = Vec::new();
+    for context in ["Timeline && !Input", "Timeline > Composer > Input"] {
+        rows.push(all(newest, accounts::SelectNewestRow, context));
+        rows.push(all(mention, accounts::GoToNextMention, context));
+    }
+    for context in ["ThreadPanel && !Input", "ThreadPanel > Composer > Input"] {
+        rows.push(all(newest, accounts::SelectNewestRow, context));
+    }
+    rows
 }
 
 /// The rows of the `kyubi` preset on `os` (D101, D119): bare keys
@@ -2846,6 +2932,7 @@ fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
         // A new-tab panel (D104, D112), in text too, as `secondary-w` is.
         kyubi("secondary-t", actions::NewTab, "Workspace"),
         kyubi("enter", accounts::Reply, ROW),
+        kyubi("enter", accounts::Reply, THREAD_ROW),
         // On the message of the image shown (D303).
         kyubi("enter", accounts::Reply, VIEWER),
     ];

@@ -284,7 +284,7 @@ impl Workspace {
                     [alias(entry), &model.label],
                 );
                 if let Some(facts) = places.facts.last_mut() {
-                    let marks = entry_marks(model, entry);
+                    let marks = entry_marks(model, entry, self.direct_counts);
                     (facts.unread, facts.mentions) = (marks.unread, marks.mentions > 0);
                 }
             }
@@ -490,7 +490,11 @@ impl Workspace {
             return None;
         };
         let model = self.accounts.get(account)?;
-        Some(entry_marks(model, self.place_entry(to)?))
+        Some(entry_marks(
+            model,
+            self.place_entry(to)?,
+            self.direct_counts,
+        ))
     }
 
     /// What a place says it is, beside its name; nothing for a room.
@@ -516,9 +520,12 @@ impl Workspace {
                     .get(account)
                     .map_or("", |a| a.name(Reader::Tree));
                 match self.accounts.get(account).zip(self.place_entry(to)) {
-                    Some((model, e)) => {
-                        entry_label(name, entry_badge(model, e), membership_mark(e), label)
-                    }
+                    Some((model, e)) => entry_label(
+                        name,
+                        entry_badge(model, e, self.direct_counts),
+                        membership_mark(e),
+                        label,
+                    ),
                     None if matches!(to, Destination::Space(..)) => {
                         format!("{name}, space, as {label}")
                     }
@@ -636,7 +643,7 @@ impl Workspace {
             .children(invited.map(|mark| self.word_pill(mark)))
             .children(unread.map(|b| {
                 if b.count > 0 {
-                    self.unread_pill(b.count, b.mentions > 0, None)
+                    self.unread_pill(b.count, b.called, None)
                 } else {
                     self.unread_dot()
                 }

@@ -23,6 +23,7 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | Path | What it is |
 |---|---|
 | [docs/](README.md) | The design record. Start with [architecture.md](architecture.md): requirements, crate map, glossary, decision records |
+| [docs/models/](models/post-quantum-sessions/README.md) | Formal models for tools other than Verus, each with a script that runs it (ProVerif is no installed tool; D1420) |
 | [docs/design/](design/README.md) | Living visual specification edited in place (D98): brand marks (`brand/`), sketches of themes (`themes/`), token showcase (`index.html`), and interactive offline workspace mockups (`mockups/`) |
 | [open-questions.md](open-questions.md) | Every open question, numbered `Q1`, `Q2`, ..., with who can answer it |
 | [research/](research/) | The dated research records the design cites. They are frozen evidence and are not maintained |
@@ -43,6 +44,7 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
 | `scripts/make-small-mark.py` | Draws the nine-stroke mark (D129): `docs/design/brand/kyubi-icon-mono.svg`, its bundled copy `crates/kyubi-ui/assets/icons/kamon.svg`, and the small application icon `kyubi-icon-small.svg`; run it with `python3` when its parameters change, then render `kyubi-icon-small.png` (1024 px) and make the `.ico` again |
 | `scripts/build-network-tables.py` | Makes `crates/kyubi-matrix/assets/networks/`, the tables of countries and networks in which the privacy dashboard looks addresses up (D980): downloads the databases, checks them against their project's checksums, packs them and writes `sources.toml` with the day; run it with `uv run scripts/build-network-tables.py` before a release |
+| `scripts/build-dictionaries.py` | Packs the spelling dictionaries that ship with Kyubi into `crates/kyubi-spelling/assets/` from one commit of LibreOffice's collection (D1383), with their checksums and licences; run it with `uv run scripts/build-dictionaries.py` after changing that commit |
 | `scripts/make-icons.py` | Makes `crates/kyubi/resources/kyubi.ico`, the icon the `kyubi` binary's build script embeds, and the Linux menu's `packaging/linux/icons/`, from the small icon at 48 px and below and the detailed icon above (D129); run it with `uv run --no-project --with pillow python scripts/make-icons.py` when either changes |
 | `scripts/check-target.sh`, `scripts/check-seed.py` | Name the worktree's own target directory for `just check`, and seed a new one from the main checkout's registry-crate units; `scripts/check-target-test.sh` tests both (`just check-target-test`) |
 | `scripts/check-plan.py` | Chooses the cargo stages of `just check` and the files of `just lint`'s format check from the changes since the merge base with `origin/master` (D83); `scripts/check-plan-test.py` tests it (`just check-plan-test`) |
@@ -51,7 +53,8 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | `scripts/release_build.py`, `scripts/build_paths.py` | The one way to make a release binary, and the check that it holds no path of the machine that built it (D801); `build_paths.py --self-test` tests the check |
 | `scripts/windows_needs.py` | Refuses a Windows program that needs a DLL a clean Windows may lack: the debug builds every few hours (`ci-windows.yml`) and the release builds that are packed (D801) |
 | `scripts/package.py`, `scripts/third_party.py`, `packaging/` | Make the Windows installer and the Linux AppImage from the built programs, with the licences of others, and try them on clean machines (D800; `packaging/windows/try.ps1`, `packaging/linux/try.py`) |
-| `scripts/attention.py` | Lists what no landing waits for: failed runs on master with the landings since the last good one (D1177), issues workflows filed, security alerts (`just attention`) |
+| `scripts/attention.py` | Lists what no landing waits for: failed runs on master with the landings since the last good one (D1177), schedules that are silent, issues workflows filed, security alerts (`just attention`) |
+| `scripts/start_checks.py`, `.github/workflows/master-checks.yml` | Start the slow checks of master, one at a time, after landings and at night (D1179) |
 | `docs/upstream.toml`, `scripts/upstream.py` | What kyubi waits for in other projects, and the check of it (D760; `just upstream`); `scripts/upstream-test.py` tests it (`just upstream-test`) |
 | `scripts/github_setup.py`, `.github/repository.json` | The GitHub repository's settings, its Pages, environment and labels, and the security alerts that were dismissed, with why: compared, or set in a new repository (`just github-setup [--apply]`) |
 | `scripts/privacy_guard.py` | Keeps what names a person or their computer out of commits and pushes: `just privacy`, git's hooks and `just land` ask it (D1142) |

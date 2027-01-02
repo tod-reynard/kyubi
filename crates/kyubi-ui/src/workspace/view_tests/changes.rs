@@ -18,7 +18,8 @@ use kyubi_matrix::account::edits::{Done, Unsent};
 use kyubi_matrix::account::focused::{FocusEvent, FocusTarget};
 use kyubi_matrix::account::room_settings::RoomSettingValues;
 use kyubi_matrix::account::rows::{
-    RoomKey, RootSummary, RowKey, RowSource, RowThread, SendFailure, TimelineRow, UserKey,
+    RoomKey, RootSummary, RowContent, RowKey, RowSource, RowThread, SendFailure, Shield,
+    TimelineRow, UserKey,
 };
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
@@ -29,6 +30,7 @@ use super::super::page_turns::AskedBy;
 use super::super::people::tests::person;
 use super::super::rich_text_actions::ToggleDetails;
 use super::super::{PanelKind, Workspace};
+use super::row_notes::shielded;
 use super::source::{message, reset, shown, shown_by, status};
 use super::{Threaded, change, message_row};
 use crate::a11y::Pressables;
@@ -38,7 +40,7 @@ use crate::snapshot::{ModelSnap, RowSnap};
 const HOST: &str = "example.org";
 
 /// Row `key`, which `user` did, whose event is `json`.
-fn done(
+pub(super) fn done(
     key: u64,
     user: u64,
     event_type: &str,
@@ -136,12 +138,12 @@ pub(super) fn selected(
     })
 }
 
-fn draw(cx: &mut VisualTestContext) {
+pub(super) fn draw(cx: &mut VisualTestContext) {
     cx.update(|window, cx| window.draw(cx).clear(cx));
     cx.run_until_parked();
 }
 
-fn keys(cx: &mut VisualTestContext, keys: &str) {
+pub(super) fn keys(cx: &mut VisualTestContext, keys: &str) {
     cx.simulate_keystrokes(keys);
     cx.run_until_parked();
     draw(cx);
@@ -807,8 +809,8 @@ fn a_thread_panel_shows_deleted_messages(cx: &mut TestAppContext) {
 }
 
 /// B1773: what a change says starts where a message's text does, and its
-/// time ends where a message's does, in the usual look, further apart and
-/// on cards, in a room's panel.
+/// time and its shield (D1409) end where a message's do, in the usual look,
+/// further apart and on cards, in a room's panel.
 #[gpui::test]
 fn a_change_has_the_edges_of_a_message(cx: &mut TestAppContext) {
     use super::super::stage_tests::Config;
@@ -819,6 +821,7 @@ fn a_change_has_the_edges_of_a_message(cx: &mut TestAppContext) {
         r#""appearance.shape.spacing": 200"#,
         r#""appearance.shape.message_cards": true"#,
         r#""appearance.shape.message_cards": true, "appearance.shape.lines": 4"#,
+        r#""appearance.shape.message_cards": true, "appearance.shape.card_padding": 20"#,
     ] {
         let config = Config::new(&[]);
         config.write("settings.jsonc", &format!("{{ {look} }}"));
@@ -826,7 +829,14 @@ fn a_change_has_the_edges_of_a_message(cx: &mut TestAppContext) {
         cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
         let mut said = message_row(1, false);
         said.time = Some(1_766_000_000_000);
-        let (workspace, cx, panel) = shown(cx, vec![said, topic(2)]);
+        said.source = Some(shielded(Shield::Red("sent in clear")));
+        let mut named = topic(2);
+        named.source.clone_from(&said.source);
+        let RowContent::Change(what) = &mut named.content else {
+            panic!("a change");
+        };
+        Arc::make_mut(what).guarded = true;
+        let (workspace, cx, panel) = shown(cx, vec![said, named]);
         workspace.update_in(cx, Workspace::apply_appearance);
         draw(cx);
         let mut edges = |part: &str| {
@@ -841,10 +851,12 @@ fn a_change_has_the_edges_of_a_message(cx: &mut TestAppContext) {
             (message - change).abs() <= 1.,
             "{look}: {message}, {change}"
         );
-        let [message, change] = edges("time").map(|at| f32::from(at.right()));
-        assert!(
-            (message - change).abs() <= 1.,
-            "{look}: {message}, {change}"
-        );
+        for part in ["time", "shield"] {
+            let [message, change] = edges(part).map(|at| f32::from(at.right()));
+            assert!(
+                (message - change).abs() <= 1.,
+                "{look}: {part}, {message}, {change}"
+            );
+        }
     }
 }

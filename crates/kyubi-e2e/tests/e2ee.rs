@@ -365,6 +365,7 @@ impl Account {
             | AccountEvent::RoomFacts { .. }
             | AccountEvent::Notification(_)
             | AccountEvent::ReadUpTo { .. }
+            | AccountEvent::ReadThere(_)
             | AccountEvent::Deleted(_)
             | AccountEvent::Arrived(_)
             | AccountEvent::Activity(_)
@@ -384,6 +385,9 @@ impl Account {
             | AccountEvent::TextPreview { .. }
             | AccountEvent::FileFacts { .. }
             | AccountEvent::OlderPhotos(_)
+            | AccountEvent::Upload(_)
+            | AccountEvent::Waits(_)
+            | AccountEvent::KeysSaved { .. }
             | AccountEvent::ImagePacks { .. }
             | AccountEvent::BotCommands { .. }
             | AccountEvent::ReactionUses(_)
@@ -407,6 +411,7 @@ impl Account {
             | AccountEvent::PutOut(_)
             | AccountEvent::DeletedByOthers(_)
             | AccountEvent::PutOutNotifies(_)
+            | AccountEvent::Invited(_)
             | AccountEvent::RedactRights { .. }
             | AccountEvent::Held { .. }
             | AccountEvent::AheadNotNoted { .. }
@@ -3468,6 +3473,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
         .ask(|done| Command::SendReply {
             send_as: as_b_confirmed,
             room: at_b,
+            thread: None,
             row,
             target: Target {
                 acct: as_b,
@@ -3581,6 +3587,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
         .ask(|done| Command::SendReply {
             send_as: SendAs::new(as_b),
             room: at_b,
+            thread: None,
             row,
             target: Target {
                 acct: as_b,
@@ -3601,6 +3608,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
         .ask(|done| Command::SendReply {
             send_as: as_b_confirmed,
             room: at_b,
+            thread: None,
             row,
             target: Target {
                 acct: as_b,

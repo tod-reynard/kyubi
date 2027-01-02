@@ -14,7 +14,8 @@
 //! The view is a list of lines, one for each thing that can be set, in
 //! sections. `j` and `k` select a line, `h` and `l` choose the previous or
 //! next value, `enter` edits or toggles it, `x` takes an entry off the
-//! server list or keeps a server out, and `u` takes the line's change back.
+//! server list, keeps a server out or takes an address or the picture away,
+//! `p` chooses a picture, and `u` takes the line's change back.
 //! By mouse each value is a control of its own.
 //!
 //! A change waits, marked where it was made, until `manage::Save`
@@ -27,7 +28,7 @@
 //! Which server a list lets in is the core's answer
 //! (`Servers::lets_in`, `Servers::edited`), for the list as edited so far.
 //!
-//! Server names are identifiers: they are drawn, and are in no label,
+//! Server names and addresses are identifiers: they are drawn, and are in no label,
 //! snapshot, accessibility ID or log (D92).
 
 use std::cell::Cell;
@@ -40,6 +41,7 @@ use gpui::{
     Subscription, Window,
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState, TextareaState};
+use kyubi_core::addresses::Stands;
 use kyubi_core::layout::{AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelRole};
 use kyubi_core::membership::JoinRule;
 use kyubi_core::moderation::server_acl::EntryFault;
@@ -49,6 +51,7 @@ use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::moderation::{Failure, ModerationCommand, ModerationEvent, Stopper};
 use kyubi_matrix::account::read_only::HeldBack;
+use kyubi_matrix::account::room_addresses::{AddressFault, AddressRefusal, AddressesEdit, Edited};
 use kyubi_matrix::account::room_admin::{
     EditAnswer, EditKind, LevelChange, LevelName, Levels, Question, RoomAdmin, RoomChange,
     RoomEdit, Servers, ServersEdit, entry_of, fault_of,
@@ -57,6 +60,7 @@ use kyubi_matrix::account::rows::{RoomKey, may_hold_spoiler};
 
 use super::acting::{ROLES, counted};
 use super::create_join::ENCRYPTED_STATE;
+use super::manage_picture::{PictureChange, value as picture_value};
 use super::people::listed;
 use super::room_commands::SPOILER_TOO_LONG;
 use super::several::Side;
@@ -77,7 +81,7 @@ pub(super) const MANAGE_VIEW: &str = "manage";
 pub mod actions {
     #![expect(
         clippy::unsafe_derive_deserialize,
-        reason = "the unsafe is in the impls gpui's Action derive generates; the argument structs hold integers"
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument structs hold integers and a path"
     )]
 
     gpui::actions!(
@@ -114,8 +118,11 @@ pub mod actions {
             /// matches.
             LetIn,
             /// Take the selected entry off the server list, or put it back;
-            /// keep the selected server out, or let it in again.
+            /// keep the selected server out, or let it in again; take the
+            /// selected address or picture away.
             TakeOff,
+            /// Give the room the address typed.
+            AddAddress,
             /// Take the change of the selected line back.
             Revert,
             /// Save every change made here.
@@ -154,8 +161,22 @@ pub mod actions {
     pub struct Choose {
         /// The line's place, from 0.
         pub line: usize,
-        /// The value's place among the line's, from 0.
+        /// The value's place among the line's, from 0. Of an address, the
+        /// place after the last takes it away or keeps it again.
         pub value: usize,
+    }
+
+    /// Choose a picture for the room or space of the focused Manage view:
+    /// the platform's file dialog asks for it, or `path` names it (how
+    /// `kyubi-ctl` chooses one). It waits there until the changes are saved.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, Default, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[action(namespace = manage)]
+    pub struct SetPicture {
+        /// The file; none asks the platform's file dialog.
+        #[serde(default)]
+        pub path: Option<String>,
     }
 }
 
@@ -199,6 +220,9 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
         this.select_line(a.line, cx);
         this.choose_value(a.value, w, cx);
     }))
+    .on_action(cx.listener(|this, a: &actions::SetPicture, w, cx| {
+        this.set_picture(a.path.clone(), w, cx);
+    }))
     .on_action(cx.listener(|this, _: &actions::NextValue, w, cx| {
         this.step_value(Step::Next, w, cx);
     }))
@@ -222,6 +246,9 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
     }))
     .on_action(cx.listener(|this, _: &actions::TakeOff, _, cx| {
         this.take_off(cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::AddAddress, w, cx| {
+        this.add_address(w, cx);
     }))
     .on_action(cx.listener(|this, _: &actions::Revert, w, cx| {
         this.revert_line(w, cx);
@@ -266,6 +293,7 @@ pub(super) enum Half {
 pub(super) enum Section {
     Overview,
     Access,
+    Addresses,
     Permissions,
     Servers,
 }
@@ -275,6 +303,7 @@ impl Section {
         match self {
             Self::Overview => "Overview",
             Self::Access => "Access",
+            Self::Addresses => "Addresses",
             Self::Permissions => "Permissions",
             Self::Servers => "Servers",
         }
@@ -284,6 +313,7 @@ impl Section {
 /// One thing the view sets, a line of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Line {
+    Picture,
     Name,
     Topic,
     Encrypt,
@@ -292,6 +322,10 @@ pub(super) enum Line {
     Join,
     History,
     Listed,
+    /// The field for a new address.
+    NewAddress,
+    /// An address, also one that an edit takes away.
+    Address(String),
     Level(LevelName),
     /// The field for a new entry of the server access list.
     NewEntry,
@@ -308,8 +342,11 @@ pub(super) enum Line {
 impl Line {
     pub(super) const fn section(&self) -> Section {
         match self {
-            Self::Name | Self::Topic | Self::Encrypt | Self::EncryptState => Section::Overview,
+            Self::Picture | Self::Name | Self::Topic | Self::Encrypt | Self::EncryptState => {
+                Section::Overview
+            }
             Self::Join | Self::History | Self::Listed => Section::Access,
+            Self::NewAddress | Self::Address(_) => Section::Addresses,
             Self::Level(_) => Section::Permissions,
             Self::NewEntry | Self::Server(_) | Self::Entry(..) | Self::IpLiterals | Self::Rooms => {
                 Section::Servers
@@ -320,6 +357,7 @@ impl Line {
     /// What an edit of it is.
     pub(super) const fn kind(&self) -> EditKind {
         match self {
+            Self::Picture => EditKind::Picture,
             Self::Name => EditKind::Name,
             Self::Topic => EditKind::Topic,
             Self::Encrypt => EditKind::Encrypt,
@@ -327,6 +365,7 @@ impl Line {
             Self::Join => EditKind::Join,
             Self::History => EditKind::History,
             Self::Listed => EditKind::Listed,
+            Self::NewAddress | Self::Address(_) => EditKind::Addresses,
             Self::Level(_) => EditKind::Levels,
             Self::NewEntry | Self::Server(_) | Self::Entry(..) | Self::IpLiterals | Self::Rooms => {
                 EditKind::Servers
@@ -335,10 +374,11 @@ impl Line {
     }
 
     /// Its name in accessibility IDs and snapshots, which holds nothing
-    /// another person wrote: a server, an entry and a permission kyubi has
-    /// no words for go by their place `at`.
+    /// another person wrote: an address, a server, an entry and a permission
+    /// kyubi has no words for go by their place `at`.
     pub(super) fn id(&self, at: usize) -> String {
         match self {
+            Self::Picture => "picture".to_owned(),
             Self::Name => "name".to_owned(),
             Self::Topic => "topic".to_owned(),
             Self::Encrypt => "encrypt".to_owned(),
@@ -346,6 +386,8 @@ impl Line {
             Self::Join => "join".to_owned(),
             Self::History => "history".to_owned(),
             Self::Listed => "listed".to_owned(),
+            Self::NewAddress => "new_address".to_owned(),
+            Self::Address(_) => format!("address.{at}"),
             Self::Level(name) => match level_id(name) {
                 Some(id) => format!("level.{id}"),
                 None => format!("level.{at}"),
@@ -593,13 +635,14 @@ pub(super) struct Standing {
     was: bool,
 }
 
-/// How many entries of one half, and how many servers, are lines at once.
+/// How many addresses, entries of one half, and servers are lines at once.
 /// More are found by typing a part of the name.
 const SHOWN: usize = 60;
 
 /// The changes that wait to be saved, beside what the fields hold.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Draft {
+    pub(super) picture: Option<PictureChange>,
     pub(super) encrypt: bool,
     /// The name, the topic and the rest of the state, and the messages with
     /// them where they are not encrypted yet.
@@ -607,6 +650,7 @@ pub(super) struct Draft {
     pub(super) join: Option<JoinRule>,
     pub(super) history: Option<History>,
     pub(super) listed: Option<bool>,
+    pub(super) addresses: AddressesEdit,
     pub(super) levels: BTreeMap<LevelName, i64>,
     pub(super) servers: ServersEdit,
     /// Whether the rooms of the space get the server list's change too.
@@ -666,6 +710,16 @@ impl Saving {
             })
     }
 
+    /// The address the homeserver did not take.
+    fn refused_address(&self) -> Option<&String> {
+        self.changes.iter().find_map(|(_, answer)| match answer {
+            Some(EditAnswer::Address(
+                AddressRefusal::Taken(text) | AddressRefusal::Elsewhere(text),
+            )) => Some(text),
+            _ => None,
+        })
+    }
+
     /// Whether it asks before the state of a room is encrypted.
     pub(super) fn asks_for_state(&self) -> bool {
         self.changes.iter().any(|(change, answer)| {
@@ -694,10 +748,16 @@ pub(super) struct PanelState {
     /// The lines as they are drawn; made again when the room, the changes
     /// or the typed part of a server's name change.
     lines: Vec<Line>,
+    /// The addresses as edited, made again with the lines: a room can name
+    /// thousands.
+    addresses: HashMap<String, Edited>,
+    /// Whether they could not be read.
+    addresses_unread: bool,
     /// How the shown servers stand, by their place in the actor's list.
     standing: HashMap<usize, Standing>,
-    /// How many entries and servers are not among the lines.
-    pub(super) unlisted: usize,
+    /// How many addresses are not among the lines, and how many entries and
+    /// servers.
+    pub(super) unlisted: Unlisted,
     pub(super) selected: usize,
     /// Whether the selection went there as the start of its section, whose
     /// heading is then brought to the top.
@@ -705,6 +765,7 @@ pub(super) struct PanelState {
     pub(super) scroll: ScrollHandle,
     pub(super) name: Entity<InputState>,
     pub(super) topic: Entity<TextareaState>,
+    pub(super) address: Entity<InputState>,
     pub(super) entry: Entity<InputState>,
     pub(super) number: Entity<InputState>,
     /// The permission whose number is being typed.
@@ -719,6 +780,8 @@ pub(super) struct PanelState {
     /// Whether the keys go to the topic's field once the room was read.
     writes_topic: bool,
     pub(super) draft: Draft,
+    /// The picture the account is cleaning, by its number.
+    pub(super) cleaning: Option<u64>,
     /// What was saved and not heard back from the room yet: shown as it was
     /// saved, and no change any more.
     saved: Vec<EditKind>,
@@ -728,7 +791,7 @@ pub(super) struct PanelState {
     /// The panel's number, for what listens to the fields: another panel
     /// takes the state over when a preview is opened again (D960).
     panel: Rc<Cell<u64>>,
-    _changes: [Subscription; 3],
+    _changes: [Subscription; 4],
 }
 
 /// A followed room as last read; `None` until the actor said.
@@ -749,11 +812,53 @@ pub(super) struct ManageUi {
     aside: HashMap<(usize, RoomKey), PanelState>,
     /// Counts saves, and never starts again.
     runs: u64,
-    /// Saves whose answers are not all in, for the idle signal.
+    /// Saves whose answers are not all in and pictures being cleaned, for
+    /// the idle signal.
     pending: usize,
 }
 
+/// Who waits for a picture that was cleaned.
+pub(super) enum Wants<'a> {
+    /// This panel.
+    Panel(u64),
+    /// Changes set aside, for when their room is managed again.
+    Aside(&'a mut PanelState),
+    /// Nobody: another file was chosen since, or the changes are dropped.
+    Nobody,
+}
+
 impl PanelState {
+    /// Takes a cleaned picture among the changes set aside, or says why there
+    /// is none.
+    pub(super) fn take_picture(&mut self, picture: Result<PictureChange, String>) {
+        match picture {
+            Ok(picture) => {
+                self.draft.picture = Some(picture);
+                self.saved.retain(|saved| *saved != EditKind::Picture);
+            }
+            Err(why) => self.problems.push(why),
+        }
+    }
+
+    /// The address `text` as edited so far, if the room has it or is to.
+    pub(super) fn address(&self, text: &str) -> Option<&Edited> {
+        self.addresses.get(text)
+    }
+
+    /// Selects the line of the address `text`, which a problem is about.
+    fn show_address(&mut self, text: Option<&str>) {
+        let about = |line: &Line| matches!(line, Line::Address(of) if Some(of.as_str()) == text);
+        if let Some(line) = self.lines.iter().position(about) {
+            self.selected = line;
+            self.led = false;
+        }
+    }
+
+    /// Whether a save is asked about or under way.
+    pub(super) const fn is_saving(&self) -> bool {
+        self.saving.is_some()
+    }
+
     fn drop_check(&self) {
         if let Some(saving) = &self.saving {
             saving.drop_check();
@@ -773,9 +878,10 @@ impl PanelState {
         }
     }
 
-    /// Whether something was changed and not saved.
+    /// Whether something was changed and not saved, or is about to be.
     fn is_changed(&self, cx: &App) -> bool {
         self.draft != Draft::default()
+            || self.cleaning.is_some()
             || self.filled.as_ref().is_some_and(|(name, topic)| {
                 *self.name.read(cx).value() != *name || *self.topic.read(cx).value() != *topic
             })
@@ -825,6 +931,35 @@ impl ManageUi {
             state.drop_check();
             state.saving.take_if(|s| s.stage != Stage::Saving);
             self.aside.insert(state.at, state);
+        }
+    }
+
+    /// Panel `panel` has a picture cleaned for the room `at`: its number.
+    /// `None` where it shows another room by now.
+    pub(super) fn cleans_picture(&mut self, panel: u64, at: (usize, RoomKey)) -> Option<u64> {
+        let state = self.panels.get_mut(&panel).filter(|state| state.at == at)?;
+        self.runs += 1;
+        self.pending += 1;
+        state.cleaning = Some(self.runs);
+        state.problems.clear();
+        state.cleaning
+    }
+
+    /// Picture `asked` is cleaned, or could not be: who still wants it.
+    pub(super) fn picture_came(&mut self, asked: u64) -> Wants<'_> {
+        self.pending = self.pending.saturating_sub(1);
+        let wants = |state: &mut PanelState| state.cleaning.take_if(|now| *now == asked).is_some();
+        let mut panels = self.panels.iter_mut();
+        if let Some(panel) = panels.find_map(|(panel, state)| wants(state).then_some(*panel)) {
+            return Wants::Panel(panel);
+        }
+        match self
+            .aside
+            .values_mut()
+            .find_map(|state| wants(state).then_some(state))
+        {
+            Some(state) => Wants::Aside(state),
+            None => Wants::Nobody,
         }
     }
 
@@ -921,11 +1056,13 @@ const fn setting_name(kind: EditKind) -> &'static str {
     match kind {
         EditKind::Name => "The name",
         EditKind::Topic => "The topic",
+        EditKind::Picture => "The picture",
         EditKind::Encrypt => "Encryption",
         EditKind::EncryptState => "Encryption of the name and topic",
         EditKind::Join => "Who can join",
         EditKind::History => "Who can read earlier messages",
         EditKind::Listed => "The public list",
+        EditKind::Addresses => "The addresses",
         EditKind::Levels => "Permissions",
         EditKind::Servers => "The server list",
     }
@@ -965,6 +1102,8 @@ fn answer_text(kind: EditKind, answer: &EditAnswer, admin: &RoomAdmin) -> Option
         EditAnswer::SpoilerTooLong => {
             return Some(format!("{what} is not saved: {SPOILER_TOO_LONG}."));
         }
+        EditAnswer::Picture(why) => return Some(format!("{what} is not saved: {why}.")),
+        EditAnswer::Address(refusal) => return Some(address_text(refusal)),
         // Nothing was changed, and what is to be done stands in the room.
         EditAnswer::Failed(Failure::HeldBack(why)) if kind == EditKind::EncryptState => {
             return Some(format!(
@@ -975,6 +1114,41 @@ fn answer_text(kind: EditKind, answer: &EditAnswer, admin: &RoomAdmin) -> Option
         EditAnswer::Failed(failure) => failure,
     };
     Some(format!("{what} may not be saved: {why}."))
+}
+
+/// Why the addresses are not saved. The line of the address it is about is
+/// selected, since its name is for nobody who only listens (D92).
+fn address_text(refusal: &AddressRefusal) -> String {
+    match refusal {
+        AddressRefusal::Taken(_) => {
+            "The selected address is not saved: it leads to another room already, or your \
+             homeserver keeps it for something else."
+        }
+        AddressRefusal::Elsewhere(_) => {
+            "The selected address is not saved: it does not lead to this room. Somebody on its \
+             homeserver has to make it lead here first."
+        }
+        AddressRefusal::Event => {
+            "Your homeserver does not take the addresses: one of them may lead to this room no \
+             longer. Take that one away and save again."
+        }
+        AddressRefusal::Partly(failure) => {
+            return format!("The addresses are changed only in part: {failure}.");
+        }
+    }
+    .to_owned()
+}
+
+/// Why what was typed is no new address.
+const fn address_fault(fault: AddressFault) -> &'static str {
+    match fault {
+        AddressFault::Empty => "Type an address first.",
+        AddressFault::Form => {
+            "No room has an address like that. Write a name such as tea-house, or the whole \
+             address with its server."
+        }
+        AddressFault::There => "The room has this address already.",
+    }
 }
 
 /// What to do about somebody's identity before a room's state is encrypted
@@ -1188,6 +1362,9 @@ impl Workspace {
             if now.present.is_err() {
                 now.present = was.present;
             }
+            if now.addresses.is_err() {
+                now.addresses = was.addresses;
+            }
             // The same topic keeps what was made of it to draw it.
             if now.topic == was.topic {
                 now.topic = was.topic;
@@ -1247,6 +1424,7 @@ impl Workspace {
         let draft = &mut state.draft;
         for kind in state.saved.drain(..) {
             match kind {
+                EditKind::Picture => draft.picture = None,
                 EditKind::Encrypt => draft.encrypt = false,
                 EditKind::EncryptState => {
                     draft.encrypt = false;
@@ -1255,6 +1433,7 @@ impl Workspace {
                 EditKind::Join => draft.join = None,
                 EditKind::History => draft.history = None,
                 EditKind::Listed => draft.listed = None,
+                EditKind::Addresses => draft.addresses = AddressesEdit::default(),
                 EditKind::Levels => draft.levels.clear(),
                 EditKind::Servers => {
                     draft.servers = ServersEdit::default();
@@ -1321,13 +1500,28 @@ impl Workspace {
             .accounts
             .get(state.at.0)
             .is_some_and(|model| account_switch(ENCRYPTED_STATE, &model.acct.to_string(), cx));
-        let (lines, unlisted) = lines(admin, &state.draft, part, offered);
+        let address = state.address.read(cx).value().to_lowercase();
+        let address = address.trim().trim_start_matches('#');
+        let may_add = admin.refuses(state.at.1, EditKind::Addresses).is_none();
+        let edited = admin.addresses.as_ref().ok();
+        let edited = edited.map(|held| held.edited(&state.draft.addresses));
+        let shows = Shows {
+            part,
+            address,
+            edited: edited.as_deref(),
+            may_add,
+            offered,
+        };
+        let (lines, unlisted) = lines(admin, &state.draft, &shows);
         let on = state.lines.get(state.selected);
         state.selected = on
             .and_then(|on| lines.iter().position(|line| line == on))
             .unwrap_or(state.selected)
             .min(lines.len().saturating_sub(1));
         state.standing = standings(admin, &state.draft, &lines);
+        state.addresses_unread = edited.is_none();
+        let edited = edited.into_iter().flatten();
+        state.addresses = edited.map(|one| (one.text.clone(), one)).collect();
         state.lines = lines;
         state.unlisted = unlisted;
     }
@@ -1407,7 +1601,7 @@ impl Workspace {
         }
     }
 
-    fn select_line(&mut self, line: usize, cx: &mut Context<'_, Self>) {
+    pub(super) fn select_line(&mut self, line: usize, cx: &mut Context<'_, Self>) {
         let Some((panel, ..)) = self.managed() else {
             self.refuse("Refused: go to a room's Manage view first", cx);
             return;
@@ -1429,7 +1623,7 @@ impl Workspace {
 
     /// The selected line of the focused Manage view, if this account may
     /// edit it and no save is under way; the status line says otherwise.
-    fn editable_line(&mut self, cx: &mut Context<'_, Self>) -> Option<(u64, Line)> {
+    pub(super) fn editable_line(&mut self, cx: &mut Context<'_, Self>) -> Option<(u64, Line)> {
         let (panel, account, room) = self.managed()?;
         let state = self.manage.panels.get(&panel)?;
         let line = self.manage_lines(panel).get(state.selected)?.clone();
@@ -1450,7 +1644,7 @@ impl Workspace {
 
     /// Changes panel `panel`'s draft, which makes what was saved of that
     /// kind a change again.
-    fn change(
+    pub(super) fn change(
         &mut self,
         panel: u64,
         kind: EditKind,
@@ -1489,7 +1683,13 @@ impl Workspace {
             return;
         };
         match line {
-            Line::Join | Line::History | Line::Level(_) => self.set_value(panel, &line, value, cx),
+            Line::Address(_) if value >= self.manage_values(panel, &line).len() => {
+                self.take_off(cx);
+            }
+            Line::Join | Line::History | Line::Level(_) | Line::Address(_) => {
+                self.set_value(panel, &line, value, cx);
+            }
+            Line::Picture if value > 0 => self.take_picture_off(panel, cx),
             _ => self.edit_line(window, cx),
         }
     }
@@ -1551,6 +1751,15 @@ impl Workspace {
                     .map(|(text, level)| (text, level == now))
                     .collect()
             }
+            Line::Address(text) => {
+                let Some(now) = state.address(text) else {
+                    return Vec::new();
+                };
+                address_values(now)
+                    .iter()
+                    .map(|(text, stands)| ((*text).to_owned(), *stands == now.stands))
+                    .collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -1563,6 +1772,13 @@ impl Workspace {
             Line::Level(name) => {
                 if let Some((_, level)) = level_values(admin, draft, name).get(value) {
                     draft.levels.insert(name.clone(), *level);
+                }
+            }
+            Line::Address(text) => {
+                let now = address_now(admin, draft, text);
+                let values = now.as_ref().map(address_values);
+                if let Some((_, stands)) = values.and_then(|all| all.get(value).copied()) {
+                    draft.addresses.want(text, stands);
                 }
             }
             _ => {}
@@ -1580,8 +1796,17 @@ impl Workspace {
             return;
         };
         let handle = match &line {
+            Line::Picture => {
+                self.choose_picture(None, window, cx);
+                return;
+            }
             Line::Name => state.name.read(cx).focus_handle(cx),
             Line::Topic => state.topic.read(cx).focus_handle(cx),
+            Line::NewAddress if state.addresses_unread => {
+                self.refuse("Refused: the room's addresses could not be read", cx);
+                return;
+            }
+            Line::NewAddress => state.address.read(cx).focus_handle(cx),
             Line::NewEntry => state.entry.read(cx).focus_handle(cx),
             Line::Level(name) => {
                 state.numbering = Some(name.clone());
@@ -1598,7 +1823,7 @@ impl Workspace {
                 });
                 field.read(cx).focus_handle(cx)
             }
-            Line::Join | Line::History => {
+            Line::Join | Line::History | Line::Address(_) => {
                 self.step_value(Step::Next, window, cx);
                 return;
             }
@@ -1737,13 +1962,68 @@ impl Workspace {
         self.relist(panel, cx);
     }
 
+    /// `manage::AddAddress`: takes what the field for a new address holds
+    /// among the changes. What it is to be, the core says: the main one of a
+    /// room that has none, and otherwise one of its list.
+    fn add_address(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some((panel, account, room)) = self.managed() else {
+            return;
+        };
+        let lines = self.manage_lines(panel);
+        if let Some(line) = lines.iter().position(|line| *line == Line::NewAddress) {
+            self.select_line(line, cx);
+        }
+        if self.editable_line(cx).is_none() {
+            return;
+        }
+        let state = self.manage.panels.get(&panel);
+        let Some((state, admin)) = state.zip(self.admin_of(account, room)) else {
+            return;
+        };
+        let Ok(held) = &admin.addresses else {
+            self.refuse("Refused: the room's addresses could not be read", cx);
+            return;
+        };
+        let field = state.address.clone();
+        let edit = &state.draft.addresses;
+        let text = match held.typed(&field.read(cx).value(), edit) {
+            Ok(text) => text,
+            Err(fault) => {
+                self.manage_refusal(format!("Refused: {}", address_fault(fault)), cx);
+                return;
+            }
+        };
+        // One that was to go stays what it is.
+        let was = held.all.iter().find(|address| address.text == text);
+        let stands = was.is_none().then(|| held.when_added(edit));
+        self.change(panel, EditKind::Addresses, cx, |draft, _| match stands {
+            Some(stands) => draft.addresses.want(&text, stands),
+            None => draft.addresses.forget(&text),
+        });
+        field.update(cx, |field, cx| field.set_value("", window, cx));
+        self.relist(panel, cx);
+    }
+
     /// `manage::TakeOff`: takes the selected entry off the list; keeps the
-    /// selected server out, or takes off the entry that names it.
+    /// selected server out, or takes off the entry that names it; takes the
+    /// picture or the address away, or keeps the address again.
     fn take_off(&mut self, cx: &mut Context<'_, Self>) {
         let Some((panel, line)) = self.editable_line(cx) else {
             return;
         };
         match line {
+            Line::Picture => self.take_picture_off(panel, cx),
+            Line::Address(text) => {
+                self.change(panel, EditKind::Addresses, cx, |draft, admin| {
+                    let now = address_now(admin, draft, &text);
+                    let kept = now.filter(|now| now.stands != Stands::Gone);
+                    if kept.is_some_and(|now| now.was.is_some()) {
+                        draft.addresses.want(&text, Stands::Gone);
+                    } else {
+                        draft.addresses.forget(&text);
+                    }
+                });
+            }
             Line::Entry(half, text) => {
                 let off = self
                     .manage
@@ -1771,7 +2051,10 @@ impl Workspace {
                     });
                 }
             }
-            _ => self.refuse("Refused: the selected line is no server and no entry", cx),
+            _ => self.refuse(
+                "Refused: the selected line is no address, server, entry or picture",
+                cx,
+            ),
         }
     }
 
@@ -1809,6 +2092,7 @@ impl Workspace {
             _ => None,
         };
         self.change(panel, line.kind(), cx, |draft, admin| match &line {
+            Line::Picture => draft.picture = None,
             Line::Encrypt => {
                 draft.encrypt = false;
                 draft.encrypt_state &= admin.now.encrypted;
@@ -1817,6 +2101,7 @@ impl Workspace {
             Line::Join => draft.join = None,
             Line::History => draft.history = None,
             Line::Listed => draft.listed = None,
+            Line::Address(text) => draft.addresses.revert(text),
             Line::Level(name) => {
                 draft.levels.remove(name);
             }
@@ -1832,7 +2117,7 @@ impl Workspace {
                     entry(admin, draft, Half::Deny, name, there);
                 }
             }
-            Line::Name | Line::Topic | Line::NewEntry => {}
+            Line::Name | Line::Topic | Line::NewAddress | Line::NewEntry => {}
         });
     }
 
@@ -1854,6 +2139,8 @@ impl Workspace {
                 return (Item::Failed, Some("It has a question for you".to_owned()));
             }
             EditAnswer::Failed(failure) => failed_item(*failure),
+            EditAnswer::Address(AddressRefusal::Partly(Failure::Unclear)) => Item::Unclear,
+            EditAnswer::Address(AddressRefusal::Partly(_)) => Item::Failed,
             _ => Item::Refused,
         };
         let why = match self.manage.rooms.get(&place) {
@@ -1887,6 +2174,12 @@ impl Workspace {
         if topic != was_topic.trim() {
             edits.push(RoomEdit::Topic(topic));
         }
+        edits.extend(
+            draft
+                .picture
+                .as_ref()
+                .map(|change| RoomEdit::Picture(change.picture())),
+        );
         if draft.encrypt && !draft.encrypt_state {
             edits.push(RoomEdit::Encrypt);
         }
@@ -1897,6 +2190,10 @@ impl Workspace {
                 .map(|join| RoomEdit::Join(join, admin.let_in.clone())),
         );
         edits.extend(draft.history.map(RoomEdit::History));
+        if !draft.addresses.is_empty() {
+            edits.push(RoomEdit::Addresses(draft.addresses.clone()));
+        }
+        // After the addresses, by which the list names the room.
         edits.extend(draft.listed.map(RoomEdit::Listed));
         if !draft.levels.is_empty() {
             let levels = draft.levels.iter().map(|(name, level)| LevelChange {
@@ -1934,7 +2231,7 @@ impl Workspace {
     }
 
     /// How many things panel `panel` would change in its own room, each
-    /// permission and each entry counted.
+    /// address, permission and entry counted.
     pub(super) fn manage_count(&self, panel: u64, cx: &App) -> usize {
         let Some(state) = self.manage.panels.get(&panel) else {
             return 0;
@@ -1944,6 +2241,7 @@ impl Workspace {
             .filter(|change| change.room == state.at.1)
             .map(|change| match &change.edit {
                 RoomEdit::Levels(levels) => levels.len(),
+                RoomEdit::Addresses(edit) => edit.len(),
                 RoomEdit::Servers(edit) => {
                     edit.allow_add.len()
                         + edit.allow_remove.len()
@@ -1970,6 +2268,14 @@ impl Workspace {
             .is_some_and(|s| s.saving.is_some())
         {
             self.refuse("Refused: the changes are being saved", cx);
+            return;
+        }
+        if self
+            .manage
+            .panel(panel)
+            .is_some_and(|s| s.cleaning.is_some())
+        {
+            self.refuse("Refused: the picture is not ready yet", cx);
             return;
         }
         let changes = self.manage_changes(panel, cx);
@@ -2058,6 +2364,7 @@ impl Workspace {
             return;
         }
         state.draft = Draft::default();
+        state.cleaning = None;
         state.saved.clear();
         state.problems.clear();
         state.numbering = None;
@@ -2239,8 +2546,10 @@ impl Workspace {
             })
             .collect();
         if !problems.is_empty() {
+            let about = saving.refused_address().cloned();
             state.saving = None;
             state.problems = problems;
+            state.show_address(about.as_deref());
             return;
         }
         if saving.questions().next().is_some() {
@@ -2282,6 +2591,8 @@ impl Workspace {
             .filter(|(change, _)| own(change))
             .filter_map(|(change, answer)| answer_text(change.edit.kind(), answer.as_ref()?, admin))
             .collect();
+        let about = saving.refused_address().cloned();
+        state.show_address(about.as_deref());
         let (mut done, mut missed) = (0_usize, 0_usize);
         for (_, answer) in saving.changes.iter().filter(|(change, _)| !own(change)) {
             match answer {
@@ -2318,7 +2629,8 @@ impl Workspace {
             .filter(|line| admin.refuses(room, line.kind()).is_none())
             .filter(|_| state.saving.is_none());
         let takes = |line: &Line| match line {
-            Line::Entry(..) => true,
+            Line::Entry(..) | Line::Address(_) => true,
+            Line::Picture => admin.picture || state.draft.picture.is_some(),
             Line::Server(at) => self
                 .server_now(panel, *at)
                 .is_some_and(|(_, own, now)| !own && (now.by_name || !now.out)),
@@ -2328,6 +2640,7 @@ impl Workspace {
             save: state.saving.is_none() && self.manage_count(panel, cx) > 0,
             revert: line.is_some_and(|line| self.line_changed(panel, line, cx)),
             take_off: line.is_some_and(takes),
+            picture: state.saving.is_none() && admin.refuses(room, EditKind::Picture).is_none(),
             resend: admin.state_encrypted && state.saving.is_none(),
         }
     }
@@ -2406,9 +2719,22 @@ impl Workspace {
         let draft = &state.draft;
         let on = |on: bool| if on { "on" } else { "off" }.to_owned();
         match line {
+            Line::Picture => picture_value(draft.picture.as_ref(), admin.picture).to_owned(),
             Line::Name => format!("{} chars", state.name.read(cx).value().chars().count()),
             Line::Topic => format!("{} chars", state.topic.read(cx).value().chars().count()),
+            Line::NewAddress => {
+                format!("{} chars", state.address.read(cx).value().chars().count())
+            }
             Line::NewEntry => format!("{} chars", state.entry.read(cx).value().chars().count()),
+            Line::Address(text) => state
+                .address(text)
+                .map_or("gone", |now| match now.stands {
+                    Stands::Main => "main",
+                    Stands::Listed => "listed",
+                    Stands::Unlisted => "unlisted",
+                    Stands::Gone => "gone",
+                })
+                .to_owned(),
             Line::Encrypt => on(admin.now.encrypted || state.draft.encrypt),
             Line::EncryptState => on(admin.state_encrypted || state.draft.encrypt_state),
             Line::Listed => state
@@ -2454,6 +2780,7 @@ impl Workspace {
         }
         let draft = &state.draft;
         match line {
+            Line::Picture => draft.picture.is_some(),
             Line::Name => state
                 .filled
                 .as_ref()
@@ -2467,6 +2794,7 @@ impl Workspace {
             Line::Join => draft.join.is_some(),
             Line::History => draft.history.is_some(),
             Line::Listed => draft.listed.is_some(),
+            Line::Address(text) => state.address(text).is_some_and(Edited::is_changed),
             Line::Level(name) => draft.levels.contains_key(name),
             Line::IpLiterals => draft.servers.ip_literals.is_some(),
             Line::Entry(half, text) => {
@@ -2478,7 +2806,7 @@ impl Workspace {
                     }
             }
             Line::Server(at) => state.standing.get(at).is_some_and(|s| s.out != s.was),
-            Line::NewEntry | Line::Rooms => false,
+            Line::NewAddress | Line::NewEntry | Line::Rooms => false,
         }
     }
 
@@ -2496,8 +2824,11 @@ pub(super) struct Offers {
     pub(super) save: bool,
     /// The selected line was changed.
     pub(super) revert: bool,
-    /// The selected line is an entry or a server `TakeOff` works on.
+    /// The selected line is an address, an entry, a server or a picture
+    /// `TakeOff` works on.
     pub(super) take_off: bool,
+    /// The account may give the room a picture.
+    pub(super) picture: bool,
     /// The room has an encrypted name, topic and so on to send again.
     pub(super) resend: bool,
 }
@@ -2579,6 +2910,26 @@ fn standings(admin: &RoomAdmin, draft: &Draft, lines: &[Line]) -> HashMap<usize,
         .collect()
 }
 
+/// The address `text` as edited so far, if the room has it or is to.
+fn address_now(admin: &RoomAdmin, draft: &Draft, text: &str) -> Option<Edited> {
+    let held = admin.addresses.as_ref().ok()?;
+    let edited = held.edited(&draft.addresses).into_iter();
+    edited.into_iter().find(|address| address.text == text)
+}
+
+/// What an address can be, in words.
+fn address_values(address: &Edited) -> &'static [(&'static str, Stands)] {
+    const ALL: [(&str, Stands); 3] = [
+        ("Main", Stands::Main),
+        ("Listed", Stands::Listed),
+        ("Not listed", Stands::Unlisted),
+    ];
+    let (listed, unlisted) = (ALL.first_chunk::<2>(), ALL.as_slice());
+    listed
+        .filter(|_| !address.can_be_unlisted)
+        .map_or(unlisted, |two| two)
+}
+
 /// The level a permission has, as edited.
 pub(super) fn level_now(admin: &RoomAdmin, draft: &Draft, name: &LevelName) -> i64 {
     draft
@@ -2639,6 +2990,9 @@ fn histories(admin: &RoomAdmin) -> Vec<History> {
 
 /// Drops the changes that change nothing.
 fn settle(draft: &mut Draft, admin: &RoomAdmin) {
+    draft
+        .picture
+        .take_if(|change| *change == PictureChange::Off && !admin.picture);
     draft.encrypt &= !admin.now.encrypted;
     draft.encrypt_state &= !admin.state_encrypted;
     draft.join = draft.join.filter(|join| *join != admin.now.join);
@@ -2649,6 +3003,9 @@ fn settle(draft: &mut Draft, admin: &RoomAdmin) {
     draft
         .levels
         .retain(|name, level| admin.levels.of(name) != *level);
+    if let Ok(held) = &admin.addresses {
+        draft.addresses.settle(held);
+    }
     if admin.servers.is_err() {
         // Nothing says what the list holds, so nothing says what changes it.
         return;
@@ -2662,39 +3019,87 @@ fn settle(draft: &mut Draft, admin: &RoomAdmin) {
     edit.ip_literals = edit.ip_literals.filter(|ip| *ip != held.ip_literals);
 }
 
+/// What decides which lines there are, beside the room and its changes.
+struct Shows<'a> {
+    /// The part of a server's name typed so far.
+    part: &'a str,
+    /// The part of an address typed so far.
+    address: &'a str,
+    /// The addresses as edited, if they could be read.
+    edited: Option<&'a [Edited]>,
+    /// Whether the account may give the room an address.
+    may_add: bool,
+    /// Whether the account may turn encryption on for the name and the topic
+    /// too; where it is on it has its line in any case.
+    offered: bool,
+}
+
+/// How many things are not among the lines.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Unlisted {
+    pub(super) addresses: usize,
+    /// Entries of the server list, and servers.
+    pub(super) servers: usize,
+}
+
+/// Puts those of `of` whose name has `part` in it among `lines`, or all of a
+/// short list; how many more there are than are shown.
+fn show(lines: &mut Vec<Line>, mut of: Vec<(Line, &str)>, part: &str) -> usize {
+    if of.len() > SHOWN {
+        of.retain(|(_, name)| name.to_lowercase().contains(part));
+    }
+    let more = of.len().saturating_sub(SHOWN);
+    lines.extend(of.into_iter().take(SHOWN).map(|(line, _)| line));
+    more
+}
+
 /// The view's lines, in order, and how many entries and servers are left
 /// out. Of a list longer than [`SHOWN`], only those whose name has `part`
 /// in it are lines; a shorter one stays whole, so that nothing moves under
 /// the pointer as a name is typed.
-///
-/// `offered` is whether the account may turn encryption on for the name and
-/// the topic too; where it is on it has its line in any case.
-fn lines(admin: &RoomAdmin, draft: &Draft, part: &str, offered: bool) -> (Vec<Line>, usize) {
-    let mut lines = vec![Line::Name, Line::Topic];
+fn lines(admin: &RoomAdmin, draft: &Draft, shows: &Shows<'_>) -> (Vec<Line>, Unlisted) {
+    let mut lines = vec![Line::Picture, Line::Name, Line::Topic];
     if !admin.space {
         // A space has no messages to encrypt.
         lines.push(Line::Encrypt);
-        if offered || admin.state_encrypted {
+        if shows.offered || admin.state_encrypted {
             lines.push(Line::EncryptState);
         }
     }
     lines.extend([Line::Join, Line::History]);
     lines.extend(admin.listed.map(|_| Line::Listed));
+    let mut unlisted = Unlisted::default();
+    if let Some(edited) = shows.edited {
+        // The field also finds one of many.
+        if shows.may_add || edited.len() > SHOWN {
+            lines.push(Line::NewAddress);
+        }
+        // What was just added is on top, where it is seen, and then the main
+        // one.
+        let (new, mut old): (Vec<_>, Vec<_>) = edited.iter().partition(|one| one.was.is_none());
+        old.sort_by_key(|one| one.was != Some(Stands::Main));
+        if edited.len() > SHOWN {
+            // A change is never out of sight.
+            old.retain(|one| one.is_changed() || one.text.to_lowercase().contains(shows.address));
+            old.sort_by_key(|one| !one.is_changed());
+        }
+        let all = new.into_iter().rev().chain(old);
+        let all = all.map(|one| (Line::Address(one.text.clone()), one.text.as_str()));
+        unlisted.addresses = show(&mut lines, all.collect(), "");
+    } else {
+        // Its line says that they could not be read.
+        lines.push(Line::NewAddress);
+    }
     lines.extend(
         level_names(admin.space, &admin.levels)
             .into_iter()
             .map(Line::Level),
     );
     if admin.servers.is_err() {
-        return (lines, 0);
+        return (lines, unlisted);
     }
-    let mut unlisted = 0;
-    let mut show = |mut of: Vec<(Line, &str)>| {
-        if of.len() > SHOWN {
-            of.retain(|(_, name)| name.to_lowercase().contains(part));
-        }
-        unlisted += of.len().saturating_sub(SHOWN);
-        lines.extend(of.into_iter().take(SHOWN).map(|(line, _)| line));
+    let mut show = |of: Vec<(Line, &str)>| {
+        unlisted.servers += show(&mut lines, of, shows.part);
     };
     show(vec![(Line::NewEntry, "")]);
     let list = base(admin);
@@ -2726,13 +3131,12 @@ fn lines(admin: &RoomAdmin, draft: &Draft, part: &str, offered: bool) -> (Vec<Li
     (lines, unlisted)
 }
 
-/// Says to assistive technology what the four fields of panel `panel` are.
+/// Says to assistive technology what the fields of panel `panel` are: the
+/// one-line ones, and the topic's.
 fn describe_fields(
     panel: u64,
-    name: &Entity<InputState>,
+    [name, address, entry, number]: [&Entity<InputState>; 4],
     topic: &Entity<TextareaState>,
-    entry: &Entity<InputState>,
-    number: &Entity<InputState>,
     cx: &mut App,
 ) {
     let of = |role: Role, label: &'static str, part: &str| {
@@ -2744,6 +3148,7 @@ fn describe_fields(
     };
     for (field, label, part) in [
         (name, "Name", "name"),
+        (address, "New address", "new_address"),
         (entry, "Server or pattern", "new_entry"),
         (number, "Power level", "number"),
     ] {
@@ -2762,14 +3167,8 @@ impl PanelState {
     fn brought_to(mut self, panel: u64, cx: &mut App) -> Self {
         self.panel.set(panel);
         self.stale = true;
-        describe_fields(
-            panel,
-            &self.name,
-            &self.topic,
-            &self.entry,
-            &self.number,
-            cx,
-        );
+        let fields = [&self.name, &self.address, &self.entry, &self.number];
+        describe_fields(panel, fields, &self.topic, cx);
         self
     }
 }
@@ -2785,6 +3184,7 @@ fn new_panel(
         cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
     };
     let name = field("No name");
+    let address = field("tea-house");
     let entry = field("example.org or *.example.org");
     let number = field("50");
     let topic = cx.new(|cx| {
@@ -2792,7 +3192,8 @@ fn new_panel(
             .auto_grow(1, 6)
             .placeholder("What is it about?")
     });
-    describe_fields(panel, &name, &topic, &entry, &number, cx);
+    let fields = [&name, &address, &entry, &number];
+    describe_fields(panel, fields, &topic, cx);
     let shown_in = Rc::new(Cell::new(panel));
     let listener = Rc::clone(&shown_in);
     let changed = move |this: &mut Workspace, kind: EditKind, cx: &mut Context<'_, Workspace>| {
@@ -2826,25 +3227,30 @@ fn new_panel(
             changed(this, EditKind::Topic, cx);
         }
     });
-    // The part of a server's name typed so far narrows the lists.
-    let listener = Rc::clone(&shown_in);
-    let on_entry = cx.subscribe(&entry, move |this, _, event: &InputEvent, cx| {
-        if matches!(event, InputEvent::Change) {
-            this.relist(listener.get(), cx);
-            this.data_revision += 1;
-            cx.notify();
-        }
+    // The part of a name typed so far narrows a long list.
+    let [on_address, on_entry] = [&address, &entry].map(|field| {
+        let listener = Rc::clone(&shown_in);
+        cx.subscribe(field, move |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.relist(listener.get(), cx);
+                this.data_revision += 1;
+                cx.notify();
+            }
+        })
     });
     PanelState {
         at,
         lines: Vec::new(),
+        addresses: HashMap::new(),
+        addresses_unread: false,
         standing: HashMap::new(),
-        unlisted: 0,
+        unlisted: Unlisted::default(),
         selected: 0,
         led: false,
         scroll: ScrollHandle::new(),
         name,
         topic,
+        address,
         entry,
         number,
         numbering: None,
@@ -2853,10 +3259,11 @@ fn new_panel(
         topic_whole: true,
         writes_topic: false,
         draft: Draft::default(),
+        cleaning: None,
         saved: Vec::new(),
         saving: None,
         problems: Vec::new(),
         panel: shown_in,
-        _changes: [on_name, on_topic, on_entry],
+        _changes: [on_name, on_topic, on_address, on_entry],
     }
 }

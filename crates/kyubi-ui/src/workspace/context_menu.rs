@@ -20,10 +20,10 @@
 //! stops the action.
 
 use gpui::{
-    Action, AnyElement, App, AppContext as _, Context, FocusHandle, FontWeight, InteractiveElement,
-    IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, Role, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
-    div, point, prelude::FluentBuilder as _, px,
+    Action, AnyElement, AnyWindowHandle, App, AppContext as _, Context, FocusHandle, FontWeight,
+    InteractiveElement, IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    WeakEntity, Window, div, point, prelude::FluentBuilder as _, px,
 };
 use gpui_base::ElementExt as _;
 use kyubi_core::changes::Place;
@@ -52,6 +52,7 @@ use super::forward::actions::Forward;
 use super::inbox::Line;
 use super::members::MemberAct;
 use super::membership::actions as membership;
+use super::menu_window::Lift;
 use super::message_edit::actions as edits;
 use super::message_ticks::Taken;
 use super::message_ticks::actions as marks;
@@ -95,6 +96,7 @@ pub mod actions {
     use serde::Deserialize;
 
     use crate::actions::Side;
+    use crate::notify::actions::RowArg;
 
     /// What a menu is of. Each is named as the actions that select it name
     /// it, and by nothing of Matrix.
@@ -178,6 +180,9 @@ pub mod actions {
             /// Who asks to join the room, by their interned key.
             #[serde(default)]
             user: Option<u64>,
+            /// A line that is of no one room, other than that of the bans.
+            #[serde(default)]
+            row: Option<RowArg>,
         },
         /// A row of the background tasks: a task's, or one of its steps'.
         Task {
@@ -400,6 +405,21 @@ impl Items {
         }
     }
 
+    /// The words that a misspelled one may have been meant to be (D1386).
+    fn suggestions(&mut self, suggestions: &[String]) {
+        for (at, word) in suggestions.iter().enumerate() {
+            let place = at + 1;
+            let action = accounts::composer::UseSuggestion { place };
+            self.push("suggestion", word.clone(), Box::new(action), true);
+            if let Some(item) = self.all.last_mut() {
+                item.place = Some(place);
+            }
+        }
+        if suggestions.is_empty() {
+            self.says("no_suggestions", "No suggestions");
+        }
+    }
+
     /// An action that names its object itself.
     fn named(&mut self, id: &'static str, label: &'static str, action: impl Action) {
         self.push(id, label, Box::new(action), false);
@@ -472,7 +492,7 @@ struct QuickCell {
 
 /// The open context menu.
 pub(super) struct ContextMenu {
-    workspace: WeakEntity<Workspace>,
+    pub(super) workspace: WeakEntity<Workspace>,
     subject: Subject,
     /// The panel and the row's key where the menu is about its row alone,
     /// whatever else is ticked.
@@ -495,25 +515,74 @@ pub(super) struct ContextMenu {
     back: Option<FocusHandle>,
     /// How far a menu taller than the window is scrolled.
     scroll: ScrollHandle,
-    _blur: Subscription,
+    /// The window it is of.
+    pub(super) home: AnyWindowHandle,
+    /// Where it is drawn (D1225).
+    pub(super) lift: Lift,
+    /// How large a letter is in the window it is of.
+    pub(super) rem: Pixels,
+    /// The keys of its entries, as the window it is of has them.
+    keys: Vec<Option<SharedString>>,
+    _watching: Vec<Subscription>,
 }
 
 /// The row a menu of the inbox is of where it names no room and no message:
-/// the folded line of bans.
-fn inbox_row(room: Option<u64>, message: Option<u64>, user: Option<u64>) -> Select {
+/// the one that is named, or else the folded line of bans.
+fn inbox_row(
+    room: Option<u64>,
+    message: Option<u64>,
+    user: Option<u64>,
+    row: Option<RowArg>,
+) -> Select {
     Select {
         room,
         message,
-        row: (room.is_none() && message.is_none()).then_some(RowArg::Bans),
+        row: (room.is_none() && message.is_none()).then(|| row.unwrap_or(RowArg::Bans)),
         user,
     }
 }
 
 impl Workspace {
+    /// What the menu of a composer offers for spelling: for the misspelled
+    /// word it is of, and the way to the user's own words where there are
+    /// any. A language that is set and cannot be checked is named.
+    fn spelling_items(&self, items: &mut Items, panel: u64, cx: &App) {
+        let suggestions = self.suggestions_for_menu(panel);
+        if let Some(suggestions) = suggestions {
+            items.suggestions(suggestions);
+            items.line();
+            let add = accounts::composer::AddToDictionary;
+            items.on_chosen("add_to_dictionary", "Add to your dictionary", add);
+        }
+        if suggestions.is_some() || self.has_own_words() {
+            let list = accounts::composer::OpenDictionary;
+            items.on_chosen("dictionary", "Your dictionary\u{2026}", list);
+        }
+        for lacking in self.languages_lacking(panel, cx) {
+            items.says("no_dictionary", lacking);
+        }
+        items.line();
+    }
+
     /// `context_menu::Open`: opens the menu of `on`, or of what is selected,
     /// at `at`, or at its subject. What the menu is of is selected first, as
     /// a click on it selects it, where a menu's actions act on a selection.
     pub(super) fn open_menu(
+        &mut self,
+        open: &actions::Open,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.forget_spelling_wish();
+        if let Some(Subject::Composer { panel }) = &open.on {
+            self.open_composer_menu(*panel, open.clone(), window, cx);
+        } else {
+            self.show_menu(open, window, cx);
+        }
+    }
+
+    /// Opens the menu of `open` with what is known now.
+    pub(super) fn show_menu(
         &mut self,
         open: &actions::Open,
         window: &mut Window,
@@ -572,6 +641,11 @@ impl Workspace {
         );
         let workspace = cx.entity().downgrade();
         let tokens = self.tokens.clone();
+        let lift = if self.lifts_menus(cx) {
+            Lift::Wanted
+        } else {
+            Lift::Within
+        };
         let menu = cx.new(|cx| {
             let focus = cx.focus_handle();
             // A menu that lost the keys, to the palette or a dialog, is over.
@@ -584,6 +658,17 @@ impl Workspace {
                     }
                 });
             });
+            let mut watching = vec![blur];
+            if matches!(lift, Lift::Wanted) {
+                // It would lie over the other program, or over the place where
+                // the window was.
+                watching.push(cx.observe_window_activation(window, |this, window, cx| {
+                    if !window.is_window_active() && !this.is_pointed_outside(cx) {
+                        this.close(window, cx);
+                    }
+                }));
+                watching.push(cx.observe_window_bounds(window, ContextMenu::close));
+            }
             let menu = ContextMenu {
                 workspace,
                 subject,
@@ -602,7 +687,11 @@ impl Workspace {
                 back: window.focused(cx),
                 focus,
                 scroll: ScrollHandle::new(),
-                _blur: blur,
+                home: window.window_handle(),
+                lift,
+                rem: window.rem_size(),
+                keys: Vec::new(),
+                _watching: watching,
             };
             menu.show_selected();
             menu
@@ -698,14 +787,12 @@ impl Workspace {
                 .or_else(|| self.first_ticked(p))
                 .map_or(panel, |row| Subject::Row { panel: p, row }),
             PanelKind::Members(..) => member().unwrap_or(panel),
-            PanelKind::Thread(..) => {
-                self.threads
-                    .selected_row(p)
-                    .map_or(panel, |row| Subject::Row {
-                        panel: p,
-                        row: row.0,
-                    })
-            }
+            PanelKind::Thread(..) => self
+                .threads
+                .selected_row(p)
+                .map(|row| row.0)
+                .or_else(|| self.first_ticked(p))
+                .map_or(panel, |row| Subject::Row { panel: p, row }),
             _ => panel,
         }
     }
@@ -720,21 +807,26 @@ impl Workspace {
                 room: self.interned_context(at.0, at.1),
                 message: None,
                 user: None,
+                row: None,
             },
             Line::Request { at, user, .. } => Subject::Inbox {
                 room: self.interned_context(at.0, at.1),
                 message: None,
                 user: Some(user.0),
+                row: None,
             },
             Line::Note { event, .. } => Subject::Inbox {
                 room: None,
                 message: Some(event),
                 user: None,
+                row: None,
             },
-            Line::Bans { .. } => Subject::Inbox {
+            Line::Bans { .. } | Line::Unchecked { .. } => Subject::Inbox {
                 room: None,
                 message: None,
                 user: None,
+                row: matches!(self.inbox_line(), Some(Line::Unchecked { .. }))
+                    .then_some(RowArg::Unchecked),
             },
         })
     }
@@ -812,10 +904,11 @@ impl Workspace {
                 room,
                 message,
                 user,
+                row,
             } => {
                 self.focus_view(ViewKind::Notifications, window, cx);
                 if self.status.is_none() {
-                    self.select_inbox_row(&inbox_row(*room, *message, *user), cx);
+                    self.select_inbox_row(&inbox_row(*room, *message, *user, *row), cx);
                 }
             }
             Subject::Task { task, step } => {
@@ -1070,12 +1163,14 @@ impl Workspace {
                 room,
                 message,
                 user,
+                row,
             } => {
-                self.inbox_items(&mut items, &inbox_row(*room, *message, *user));
+                self.inbox_items(&mut items, &inbox_row(*room, *message, *user, *row));
                 match (room, message, user) {
                     (_, Some(_), _) => "Message",
                     (Some(_), None, Some(_)) => "Request to join",
                     (Some(_), None, None) => "Room",
+                    (None, None, _) if row.is_some() => "Rooms not checked",
                     (None, None, _) => "Bans",
                 }
             }
@@ -1084,6 +1179,7 @@ impl Workspace {
                 if step.is_some() { "Step" } else { "Task" }
             }
             Subject::Composer { panel } => {
+                self.spelling_items(&mut items, *panel, cx);
                 if let Some(at) = self.messages_in(*panel) {
                     self.reply_items(&mut items, at);
                 }
@@ -1329,38 +1425,11 @@ impl Workspace {
         }
         let has_emoji = !self.emoji_of(panel, (at.account, at.room), row).is_empty();
         let has_links = !self.links_of(panel, row).is_empty();
-        // A thread panel's rows take only these of the rest.
-        if at.thread.is_some() {
-            items.on_chosen("react", "React", accounts::PickReaction);
-            if !row.reactions.is_empty() {
-                items.on_chosen("reacted", "Who reacted", accounts::ShowReactions);
-            }
-            if has_emoji {
-                items.on_chosen("emoji", "Emoji in this message", accounts::ShowEmoji);
-            }
-            if has_links {
-                items.on_chosen("links", "Links in this message", accounts::ShowLinks);
-            }
-            if super::completion::may_mention(row) {
-                items.on_chosen("mention", "Mention the sender", accounts::MentionSender);
-            }
-            if edit {
-                items.on_chosen("edit", "Edit", edits::EditMessage);
-            }
-            if matches!(row.content, RowContent::Message { .. }) {
-                items.on_chosen("copy", "Copy text", accounts::CopyText);
-                items.on_chosen("copy_plain", "Copy as plain text", COPY_PLAIN);
-            }
-            if forward {
-                items.on_chosen("forward", "Forward", Forward);
-            }
-            if delete {
-                items.on_chosen("delete", "Delete", edits::DeleteMessage);
-            }
-            return;
-        }
         items.on_chosen("reply", "Reply", accounts::Reply);
-        items.module("thread", "Reply in thread", THREAD, window, cx);
+        // A thread has no thread of its own (D1436).
+        if at.thread.is_none() {
+            items.module("thread", "Reply in thread", THREAD, window, cx);
+        }
         items.on_chosen("react", "React", accounts::PickReaction);
         if super::completion::may_mention(row) {
             items.on_chosen("mention", "Mention the sender", accounts::MentionSender);
@@ -1469,7 +1538,7 @@ impl Workspace {
         if let Some(label) = run {
             items.on_chosen("fold", label, ToggleFold::default());
         }
-        let deleted = super::changes::deletion(row).is_some();
+        let deleted = super::changes::is_deletion(row);
         if let Some(failed) = Self::failed_of(row) {
             items.on_chosen("send_again", "Send again", unsent::SendAgain);
             items.on_chosen("give_up", failed, unsent::GiveUp);
@@ -1486,6 +1555,11 @@ impl Workspace {
                 "Show what changed"
             };
             items.on_chosen("details", label, ToggleDetails::default());
+        }
+        let found = self.message_row(Some(at.panel.raw()), Some(row.key.0));
+        let named = found.ok().and_then(|found| self.named_at(found, cx));
+        if named.is_some_and(|named| !named.is_empty()) {
+            items.on_chosen("links", "Named in this line", accounts::ShowLinks);
         }
         items.line();
         items.on_chosen(
@@ -1622,13 +1696,7 @@ impl Workspace {
     /// is chosen.
     fn sender_items(&self, items: &mut Items, panel: u64) {
         use super::members::actions as members;
-        let place = self
-            .panel_numbered(panel)
-            .and_then(|panel| match self.panel_kind(panel) {
-                PanelKind::Timeline(account, room) => Some((account, room)),
-                _ => None,
-            });
-        let Some((account, room)) = place else {
+        let Some(MessagesAt { account, room, .. }) = self.messages_in(panel) else {
             return;
         };
         let Some(rights) = self.rights_of(account, room) else {
@@ -1646,7 +1714,8 @@ impl Workspace {
     /// The entries of a row of the inbox.
     fn inbox_items(&self, items: &mut Items, row: &Select) {
         use crate::notify::actions::{
-            MarkRead, SplitArg, SplitSelected, ToggleBans, WriteSelected,
+            CheckRooms, MarkRead, MarkReadAlone, OpenAs, SplitArg, SplitSelected, ToggleBans,
+            WriteSelected,
         };
         let Some(line) = self
             .inbox_place(row)
@@ -1654,6 +1723,10 @@ impl Workspace {
         else {
             return;
         };
+        if matches!(line, Line::Unchecked { .. }) {
+            items.on_chosen("check", "Look through these rooms", CheckRooms);
+            return;
+        }
         let Some((account, room)) = line.place() else {
             let open = matches!(line, Line::Bans { open: true, .. });
             let label = if open {
@@ -1675,6 +1748,14 @@ impl Workspace {
         let split = |direction| SplitSelected { direction };
         items.on_chosen("open_right", "Open to the right", split(SplitArg::Right));
         items.on_chosen("open_below", "Open below", split(SplitArg::Down));
+        let others = self.others_of(line);
+        for (other, _) in &others {
+            if let Some(model) = self.accounts.get(*other) {
+                let number = u64::try_from(other + 1).ok();
+                let label = format!("Open as {}", model.label);
+                items.on_chosen("open_as", label, OpenAs { account: number });
+            }
+        }
         if self.inbox_marks(line) {
             items.line();
             let label = match line {
@@ -1682,6 +1763,10 @@ impl Workspace {
                 _ => "Mark the room read",
             };
             items.on_chosen("mark_read", label, MarkRead::default());
+            if self.reads_alone(line) {
+                let label = "Mark read for this account only";
+                items.on_chosen("mark_read_alone", label, MarkReadAlone::default());
+            }
         }
         items.line();
         if line.is_invitation() {
@@ -2343,11 +2428,13 @@ impl Workspace {
                 room,
                 message,
                 user,
+                row,
             } => {
                 let end = match (room, message, user) {
                     (_, Some(message), _) => format!(".message.{message}"),
                     (Some(room), None, Some(user)) => format!(".room.{room}.asks.{user}"),
                     (Some(room), None, None) => format!(".room.{room}"),
+                    (None, None, _) if row.is_some() => ".unchecked".to_owned(),
                     (None, None, _) => ".bans".to_owned(),
                 };
                 ("kyubi.panel.notifications.", end)
@@ -2608,13 +2695,13 @@ impl ContextMenu {
                     format!("kyubi.menu.{}", cell.id),
                     cx.listener(move |this, _, window, cx| {
                         this.select_quick(ix, cx);
-                        this.confirm(window, cx);
+                        this.at_home(window, cx, Self::confirm);
                     }),
                 )
                 .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
                     let _gone = menu.update(cx, |this, cx| {
                         this.select_quick(ix, cx);
-                        this.confirm(window, cx);
+                        this.at_home(window, cx, Self::confirm);
                     });
                 })
                 // Not where the menu opened under a resting pointer: `enter`
@@ -2647,15 +2734,9 @@ impl ContextMenu {
         )
     }
 
-    fn render_item(
-        &self,
-        ix: usize,
-        item: &Item,
-        window: &Window,
-        cx: &Context<'_, Self>,
-    ) -> AnyElement {
+    fn render_item(&self, ix: usize, item: &Item, cx: &Context<'_, Self>) -> AnyElement {
         let t = &self.tokens;
-        let Some(action) = &item.action else {
+        if item.action.is_none() {
             // Read with the entries around it; no key and no press selects it.
             return div()
                 .id(SharedString::from(format!("menu-item-{}", item.name())))
@@ -2672,13 +2753,9 @@ impl ContextMenu {
                 .truncate()
                 .child(crate::emoji::text(item.label.drawn.clone()))
                 .into_any_element();
-        };
+        }
         let selected = self.quick_at.is_none() && ix == self.selected;
-        // The binding in force where the focus was, as the palette has it.
-        let keys = self
-            .back
-            .as_ref()
-            .and_then(|back| a11y::shortcut(action.as_ref(), back, window, cx));
+        let keys = self.keys.get(ix).cloned().flatten();
         let menu = cx.entity().downgrade();
         let key = item.name();
         let drawn = item.tab.and_then(|tab| {
@@ -2704,14 +2781,14 @@ impl ContextMenu {
                 format!("kyubi.menu.item.{key}"),
                 cx.listener(move |this, _, window, cx| {
                     this.select(ix, cx);
-                    this.confirm(window, cx);
+                    this.at_home(window, cx, Self::confirm);
                 }),
             )
             // As the palette's entries have it, and for the same reason.
             .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
                 let _gone = menu.update(cx, |this, cx| {
                     this.select(ix, cx);
-                    this.confirm(window, cx);
+                    this.at_home(window, cx, Self::confirm);
                 });
             })
             // The pointer and the keys move one selection.
@@ -2754,8 +2831,15 @@ impl ContextMenu {
     }
 }
 
-impl Render for ContextMenu {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+impl ContextMenu {
+    /// The menu, in the window it is of or in its `own`, where that is the
+    /// focus there.
+    pub(super) fn sheet(
+        &self,
+        own: Option<&FocusHandle>,
+        window: &Window,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let t = &self.tokens;
         let mut rows = Vec::with_capacity(self.items.len());
         for (ix, item) in self.items.iter().enumerate() {
@@ -2763,7 +2847,7 @@ impl Render for ContextMenu {
                 let line = div().flex_none().h(px(1.)).mx(scaled(4.)).my(scaled(4.));
                 rows.push(line.bg(t.divider).into_any_element());
             }
-            rows.push(self.render_item(ix, item, window, cx));
+            rows.push(self.render_item(ix, item, cx));
         }
         // The quick reactions stand in one line, however many they are, and in
         // one element with the first entry: what brings that one into sight
@@ -2783,26 +2867,15 @@ impl Render for ContextMenu {
             .accessibility_id("kyubi.menu")
             .debug_selector(|| "context-menu".to_owned())
             .key_context(CONTEXT)
-            .track_focus(&self.focus)
+            .track_focus(own.unwrap_or(&self.focus))
             .relative()
             .child(crate::paint::overlay_mark())
             .occlude()
-            .min_w(scaled(WIDTH.0))
-            .when_some(widest, gpui::Styled::max_w)
-            .max_h(height)
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .flex()
             .flex_col()
             .p(scaled(5.))
-            .bg(t.overlay)
-            .border(OUTLINE)
-            .border_color(t.border)
-            .rounded(RADIUS_OVERLAY)
-            .floats()
-            // A press outside closes the menu and then acts where it fell,
-            // as it does for the palette (B70).
-            .on_mouse_down_out(cx.listener(|this, _, w, cx| this.close(w, cx)))
             .on_action(cx.listener(|this, _: &actions::SelectNext, _, cx| {
                 this.step(GridStep::Down, cx);
             }))
@@ -2815,12 +2888,52 @@ impl Render for ContextMenu {
             .on_action(cx.listener(|this, _: &actions::SelectRight, _, cx| {
                 this.step(GridStep::Right, cx);
             }))
-            .on_action(cx.listener(|this, _: &actions::Confirm, w, cx| this.confirm(w, cx)))
-            .on_action(cx.listener(|this, _: &actions::Close, w, cx| this.close(w, cx)))
+            .on_action(cx.listener(|this, _: &actions::Confirm, w, cx| {
+                this.at_home(w, cx, Self::confirm);
+            }))
+            .on_action(cx.listener(|this, _: &actions::Close, w, cx| {
+                this.at_home(w, cx, Self::close);
+            }))
             .children(rows)
             // Its entries act on the selected text.
             .keep_text_selection("keep-text");
+        // The system draws the edge of a menu in a window of its own.
+        if own.is_some() {
+            let (ground, _) = t.menu_sheet();
+            return menu.size_full().bg(ground).into_any_element();
+        }
+        menu.min_w(scaled(WIDTH.0))
+            .when_some(widest, gpui::Styled::max_w)
+            .max_h(height)
+            .bg(t.overlay)
+            .border(OUTLINE)
+            .border_color(t.border)
+            .rounded(RADIUS_OVERLAY)
+            .floats()
+            .children(self.tells_place(cx))
+            .when(self.is_lifted(), |menu| menu.opacity(0.))
+            // A press outside closes the menu and then acts where it fell,
+            // as it does for the palette (B70).
+            .on_mouse_down_out(cx.listener(|this, _, w, cx| this.close(w, cx)))
+            .into_any_element()
+    }
+}
+
+impl Render for ContextMenu {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        // The binding in force where the focus was, as the palette has it.
+        let keys = |item: &Item| {
+            let (action, back) = (item.action.as_ref()?, self.back.as_ref()?);
+            a11y::shortcut(action.as_ref(), back, window, cx)
+        };
+        self.keys = self.items.iter().map(keys).collect();
+        let sheet = self.sheet(None, window, cx);
         let corner = RADIUS_OVERLAY.to_pixels(window.rem_size());
-        pointed(self.at, px(MARGIN), corner, t, menu)
+        let menu = pointed(self.at, px(MARGIN), corner, &self.tokens, sheet);
+        if self.is_lifted() {
+            menu.without_tip()
+        } else {
+            menu
+        }
     }
 }

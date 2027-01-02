@@ -544,6 +544,7 @@ pub(super) fn change(
                 .iter()
                 .any(|kind| kind.event_type == event_type),
             what,
+            guarded: false,
         },
     ))
 }
@@ -1881,6 +1882,7 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
 
 /// Asking to join a room, and the requests of others
 /// (`view_tests/knocking.rs`, D740 to D742).
+mod invited;
 mod knocking;
 
 /// The members view's own tests (`view_tests/members.rs`).
@@ -1909,6 +1911,10 @@ mod identity;
 /// Changes of the room in a timeline (`view_tests/changes.rs`, D1030,
 /// D1031).
 mod changes;
+
+/// What those lines name: their colours, and what a press opens
+/// (`view_tests/change_lines.rs`, D1406 to D1408).
+mod change_lines;
 
 /// Somebody's changed identity, said over the composer
 /// (`view_tests/changed_identity.rs`, D870, D871).
@@ -2032,10 +2038,13 @@ mod fetching;
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
 mod tasks;
+mod uploads;
+mod watched;
 
 /// The 2D profile network map (`view_tests/network_map.rs`, D1070).
 mod network_map;
 mod network_map_controls;
+mod network_map_filter;
 mod network_members;
 /// The privacy dashboard (`view_tests/privacy.rs`, D590 to D593).
 mod privacy;
@@ -2184,6 +2193,10 @@ mod ticks;
 /// Selecting several messages and acting on them
 /// (`view_tests/several_messages.rs`, D1011).
 mod several_messages;
+
+/// Acting on a thread's messages as on a room's
+/// (`view_tests/thread_messages.rs`, D1436 to D1438).
+mod thread_messages;
 
 /// What leads into the composer and out of it in the `standard` preset
 /// (`into_composer.rs`).
@@ -3852,6 +3865,7 @@ impl AccountHandle for Reviewing {
                             moves: None,
                         })
                     }),
+                    svg: None,
                     mime_type: "image/jpeg",
                     original_quality: original_quality.unwrap_or(room.original_quality),
                     room,

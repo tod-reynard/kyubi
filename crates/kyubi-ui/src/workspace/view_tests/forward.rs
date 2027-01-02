@@ -34,6 +34,7 @@ use super::super::attachment_review::ReviewSnap;
 use super::super::context_menu_tests::{drawn, pick, right_click};
 use super::super::read_only::REFUSED;
 use super::super::send_as::PendingSend;
+use super::super::tasks::phase_name;
 use super::super::{PanelKind, Workspace};
 use super::rich::{draw, html_row, status};
 use super::{draft, feed, message_row, type_and_send, workspace_of};
@@ -393,6 +394,7 @@ pub(super) fn file(key: u64, name: &str, caption: Option<&str>, html: Option<&st
             length: None,
             captioned: caption.is_some(),
             text: kyubi_core::text_file::text_claim(name, ""),
+            drawing: None,
         });
     }
     row
@@ -735,6 +737,72 @@ fn a_file_opens_in_the_review_of_the_chosen_room(cx: &mut TestAppContext) {
     assert!(two.status().contains("under review"), "{}", two.status());
     assert_eq!(two.log(0, |a| a.files.len()), 0);
     assert_eq!(two.caption().as_deref(), Some("for you!"));
+}
+
+/// The fetch is a task of the account that fetches. It can be cancelled
+/// there, and then no review opens; a second file takes its place. What is
+/// over leaves the list, as a file that is saved does.
+#[gpui::test]
+fn a_fetched_file_is_among_the_tasks(cx: &mut TestAppContext) {
+    let mut two = two(cx, vec![file(5, "notes.txt", None, None)]);
+    let source = two.focused();
+    let again = |two: &mut Two<'_>| {
+        two.workspace.update_in(two.cx, |ws, window, cx| {
+            ws.activate_panel(source.raw(), window, cx);
+        });
+        two.list();
+        two.select(5);
+        two.forward("lake house");
+    };
+    let tasks = |two: &mut Two<'_>| {
+        two.workspace.read_with(two.cx, |ws, _| {
+            let tasks = ws.tasks.all();
+            tasks
+                .map(|(_, task)| {
+                    (
+                        task.account(),
+                        ws.task_title(task),
+                        phase_name(task.phase()),
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    let one = |phase: &'static str| (Some(0), "Fetch notes.txt to forward it".to_owned(), phase);
+    again(&mut two);
+    assert_eq!(tasks(&mut two), [one("running")]);
+
+    // A second one is fetched instead, and only that one opens.
+    again(&mut two);
+    assert_eq!(two.log(0, |a| a.files.len()), 2);
+    assert_eq!(tasks(&mut two), [one("running")]);
+    two.answer(0, Ok(received()));
+    assert_eq!(two.caption().as_deref(), Some(""));
+    assert_eq!(tasks(&mut two), []);
+    two.keys("escape");
+
+    again(&mut two);
+    let listed = two.workspace.read_with(two.cx, |ws, _| {
+        ws.tasks
+            .all()
+            .next_back()
+            .map(|(id, _)| id)
+            .expect("listed")
+    });
+    two.workspace
+        .update(two.cx, |ws, cx| ws.end_task(listed, cx));
+    two.settle();
+    assert!(two.status().contains("no longer"), "{}", two.status());
+    assert_eq!(tasks(&mut two), []);
+    let (.., done) = two.log(0, |a| a.files.pop()).expect("it was asked for");
+    assert!(done.send(Ok(received())).is_err(), "nobody waits for it");
+    two.settle();
+    assert_eq!(two.caption(), None);
+
+    again(&mut two);
+    two.answer(0, Err(NotFetched::Held));
+    assert!(two.status().contains("settings hold"), "{}", two.status());
+    assert_eq!(tasks(&mut two), []);
 }
 
 /// A file without a caption has an empty field, never its name; one whose
@@ -1136,6 +1204,39 @@ fn a_new_copy_can_be_made_instead(cx: &mut TestAppContext) {
         "{}",
         two.status()
     );
+}
+
+/// The file of a new copy is listed while it is fetched. A cancel there
+/// leaves its dialog open, and the end of the dialog ends it.
+#[gpui::test]
+fn a_file_for_a_new_copy_is_among_the_tasks(cx: &mut TestAppContext) {
+    let mut two = two(cx, vec![file(5, "notes.txt", None, None)]);
+    two.log(0, |a| a.weighs = true);
+    two.forward("lake");
+    let _item = two.may_go(0);
+    let listed = |two: &mut Two<'_>| {
+        two.workspace.read_with(two.cx, |ws, _| {
+            let tasks = ws.tasks.all().map(|(id, task)| (id, ws.task_title(task)));
+            tasks.collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(listed(&mut two), []);
+    two.keys("alt-m");
+    let now = listed(&mut two);
+    let (id, title) = now.first().expect("it is fetched");
+    assert_eq!(title, "Fetch notes.txt to forward a new copy");
+    let id = *id;
+    two.workspace.update(two.cx, |ws, cx| ws.end_task(id, cx));
+    two.settle();
+    assert_eq!(listed(&mut two), []);
+    assert_eq!(two.review().expect("open").stage, "same");
+
+    two.keys("alt-m");
+    assert_eq!(listed(&mut two).len(), 1);
+    two.keys("escape");
+    two.settle();
+    assert!(two.review().is_none());
+    assert_eq!(listed(&mut two), [], "gone with its dialog");
 }
 
 /// Nothing else that the dialog can do loses the file, which is not there yet

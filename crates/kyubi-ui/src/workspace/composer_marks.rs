@@ -10,21 +10,26 @@
 //! and takes no colours. A draft in a room whose `writing.composer.markdown` is not
 //! known to be on has only the links typed in it coloured (D269), which the
 //! message shows as links whether or not it is formatted.
+//!
+//! Misspelled words have a wave under them (D1386, `spelling.rs`): none in a
+//! mention, a link, code or a command.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
 use gpui::{
-    Context, Entity, EntityId, FontStyle, FontWeight, HighlightStyle, StrikethroughStyle,
-    UnderlineStyle, Window, px,
+    Context, Entity, EntityId, Focusable as _, FontStyle, FontWeight, HighlightStyle,
+    StrikethroughStyle, UnderlineStyle, Window, px,
 };
 use gpui_base::input::{TextDecoration, TextareaState};
+use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::markdown::{self, Mark, Named};
 use kyubi_matrix::typed_links::typed_links;
 
+use super::spelling::{Checks, all_words};
 use super::{PanelKind, Workspace, slash};
 use crate::theme::Tokens;
 
@@ -71,12 +76,58 @@ struct Drawn {
     markdown: bool,
     /// The theme's styles of [`MARKS`].
     styles: [HighlightStyle; MARKS.len()],
+    /// The theme's style of a misspelled word.
+    misspelled: HighlightStyle,
+}
+
+/// What the marks of a composer's misspelled words were last made from,
+/// beside the draft.
+#[derive(PartialEq)]
+struct Checked {
+    checks: Checks,
+    /// Where the caret stands while somebody writes.
+    caret: Option<usize>,
+    /// What was known of the words.
+    revision: u64,
+    /// The word that the open menu is of.
+    menu: Option<Range<usize>>,
+}
+
+/// What is known of a composer's draft.
+struct Marked {
+    drawn: Drawn,
+    /// Its marks; none for what is no message.
+    marks: Option<Vec<(Range<usize>, Mark)>>,
+    /// The stretches that hold no word to check.
+    closed: Option<Vec<Range<usize>>>,
+    /// The words outside of them.
+    words: BTreeSet<String>,
+    checked: Option<Checked>,
+}
+
+impl Marked {
+    fn new(drawn: Drawn) -> Self {
+        let marks = message_marks(&drawn.text, drawn.editing, drawn.markdown);
+        let closed = marks
+            .as_ref()
+            .map(|marks| closed_by(&drawn.text, drawn.editing, marks));
+        let words = closed
+            .as_ref()
+            .map_or_else(BTreeSet::new, |closed| all_words(&drawn.text.text, closed));
+        Self {
+            drawn,
+            marks,
+            closed,
+            words,
+            checked: None,
+        }
+    }
 }
 
 /// What each composer's colours were last made from, so that a frame that
 /// changed neither the draft nor the theme parses nothing.
 #[derive(Default)]
-pub(super) struct ComposerMarks(HashMap<EntityId, Drawn>);
+pub(super) struct ComposerMarks(HashMap<EntityId, Marked>);
 
 /// How a stretch of `mark` is drawn. What is typed stays readable: a
 /// spoiler has the background a revealed one has in a timeline.
@@ -105,13 +156,17 @@ fn mark_style(mark: Mark, t: &Tokens) -> HighlightStyle {
     style
 }
 
-/// The marks of `draft` as it stands in the composer: none for a slash
+/// The marks of `draft` as it stands in the composer; none for a slash
 /// command, and an escaped message's one byte further on, past the `/` that
 /// is not sent. An edit has no slash command. Without `markdown` only the
 /// links typed in it have one.
-fn draft_marks(draft: &DraftText, editing: bool, markdown: bool) -> Vec<(Range<usize>, Mark)> {
+fn message_marks(
+    draft: &DraftText,
+    editing: bool,
+    markdown: bool,
+) -> Option<Vec<(Range<usize>, Mark)>> {
     if draft.text.len() > MAX_COLOURED {
-        return Vec::new();
+        return None;
     }
     // An edit is sent as it stands, a `/` at its start too.
     let split = if editing {
@@ -119,9 +174,7 @@ fn draft_marks(draft: &DraftText, editing: bool, markdown: bool) -> Vec<(Range<u
     } else {
         slash::split(draft)
     };
-    let Ok(message) = split else {
-        return Vec::new();
-    };
+    let message = split.ok()?;
     let skipped = draft.text.len().saturating_sub(message.text.len());
     let mentions = message.mentions.iter().map(|m| m.range.clone());
     let mut marks = if markdown {
@@ -136,10 +189,12 @@ fn draft_marks(draft: &DraftText, editing: bool, markdown: bool) -> Vec<(Range<u
     };
     let links = link_marks(&message.text, &marks, mentions);
     marks.extend(links);
-    marks
-        .into_iter()
-        .map(|(range, mark)| (range.start + skipped..range.end + skipped, mark))
-        .collect()
+    let marks = marks.into_iter();
+    Some(
+        marks
+            .map(|(range, mark)| (range.start + skipped..range.end + skipped, mark))
+            .collect(),
+    )
 }
 
 /// The links typed as text in `text`, whose formatting is `marks`. The
@@ -182,53 +237,178 @@ fn link_marks(
         .collect()
 }
 
-impl Workspace {
-    /// Colours every timeline and thread composer whose draft, setting or
-    /// theme changed since the last frame, and forgets those that closed.
-    pub(super) fn colour_composers(&mut self, cx: &mut Context<'_, Self>) {
-        let composers: Vec<(Entity<TextareaState>, usize, RoomKey, LookupFor, bool)> = self
-            .layout
-            .panels()
-            .into_iter()
-            .filter_map(|panel| match self.panel_kind(panel) {
-                PanelKind::Timeline(account, room) => Some((
-                    self.composers.get(&panel.raw())?.clone(),
-                    account,
-                    room,
-                    LookupFor::Room,
-                    self.is_editing(panel.raw()),
-                )),
-                PanelKind::Thread(account, room, _) => Some((
-                    self.thread_composer(panel)?,
-                    account,
-                    room,
-                    LookupFor::Thread,
-                    self.is_editing(panel.raw()),
-                )),
-                _ => None,
-            })
-            .collect();
-        self.composer_marks
-            .0
-            .retain(|id, _| composers.iter().any(|(c, ..)| c.entity_id() == *id));
-        for (composer, account, room, target, editing) in composers {
-            let now = Drawn {
-                text: self.draft_in(&composer, account, cx),
-                editing,
-                markdown: self.features.composer_markdown(account, room, target),
-                styles: MARKS.map(|mark| mark_style(mark, &self.tokens)),
-            };
-            if self.composer_marks.0.get(&composer.entity_id()) == Some(&now) {
-                continue;
-            }
-            let decorations = draft_marks(&now.text, now.editing, now.markdown)
-                .into_iter()
-                .map(|(range, mark)| TextDecoration::new(range, mark_style(mark, &self.tokens)))
-                .collect();
-            composer.update(cx, |state, cx| state.set_decorations(decorations, cx));
-            self.composer_marks.0.insert(composer.entity_id(), now);
-        }
+/// The stretches of `draft` as it stands in the composer that hold no word to
+/// check: mentions and custom emoji, links, code and markup, and the `/` that
+/// an escaped message starts with. None for what is no message, a slash
+/// command, and for a draft too long to be one.
+pub(super) fn closed_to_words(
+    draft: &DraftText,
+    editing: bool,
+    markdown: bool,
+) -> Option<Vec<Range<usize>>> {
+    let marks = message_marks(draft, editing, markdown)?;
+    Some(closed_by(draft, editing, &marks))
+}
+
+/// As [`closed_to_words`], of a message whose marks are known.
+fn closed_by(
+    draft: &DraftText,
+    editing: bool,
+    marks: &[(Range<usize>, Mark)],
+) -> Vec<Range<usize>> {
+    let escape = (!editing && draft.text.starts_with('/')).then_some(0..1);
+    let mentions = draft.mentions.iter().map(|m| m.range.clone());
+    let marks = marks
+        .iter()
+        .filter(|(_, mark)| matches!(mark, Mark::Markup | Mark::Code | Mark::Link))
+        .map(|(range, _)| range.clone());
+    escape.into_iter().chain(mentions).chain(marks).collect()
+}
+
+/// How a misspelled word is drawn: with a wave under it, a shape that no
+/// formatting has.
+fn misspelled_style(t: &Tokens) -> HighlightStyle {
+    HighlightStyle {
+        underline: Some(UnderlineStyle {
+            thickness: px(1.),
+            color: Some(t.danger),
+            wavy: true,
+        }),
+        ..HighlightStyle::default()
     }
+}
+
+/// One composer of an open panel.
+pub(super) struct Composer {
+    pub(super) panel: PanelId,
+    pub(super) field: Entity<TextareaState>,
+    pub(super) account: usize,
+    room: RoomKey,
+    target: LookupFor,
+    /// Whether it holds an edit of a message.
+    pub(super) editing: bool,
+}
+
+impl Composer {
+    /// Where its settings are looked up.
+    pub(super) fn place(&self) -> (usize, RoomKey, LookupFor) {
+        (self.account, self.room, self.target)
+    }
+}
+
+impl Workspace {
+    /// The composer of `panel`, if it is a timeline or a thread with one.
+    pub(super) fn composer_shown(&self, panel: PanelId) -> Option<Composer> {
+        let (account, room, target, field) = match self.panel_kind(panel) {
+            PanelKind::Timeline(account, room) => (
+                account,
+                room,
+                LookupFor::Room,
+                self.composers.get(&panel.raw())?.clone(),
+            ),
+            PanelKind::Thread(account, room, _) => (
+                account,
+                room,
+                LookupFor::Thread,
+                self.thread_composer(panel)?,
+            ),
+            _ => return None,
+        };
+        Some(Composer {
+            panel,
+            field,
+            account,
+            room,
+            target,
+            editing: self.is_editing(panel.raw()),
+        })
+    }
+
+    /// Whether what `composer` holds is sent as Markdown.
+    pub(super) fn takes_markdown(&self, composer: &Composer) -> bool {
+        let (account, room, target) = composer.place();
+        self.features.composer_markdown(account, room, target)
+    }
+
+    /// Colours every timeline and thread composer whose draft, setting or
+    /// theme changed since the last frame, or of whose words more is known,
+    /// and forgets those that closed.
+    pub(super) fn colour_composers(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let panels = self.layout.panels().into_iter();
+        let composers: Vec<Composer> = panels.filter_map(|p| self.composer_shown(p)).collect();
+        self.forget_closed_spelling_menu();
+        let mut last = std::mem::take(&mut self.composer_marks.0);
+        let mut drafts = Vec::new();
+        for composer in composers {
+            let id = composer.field.entity_id();
+            let drawn = Drawn {
+                text: self.draft_in(&composer.field, composer.account, cx),
+                editing: composer.editing,
+                markdown: self.takes_markdown(&composer),
+                styles: MARKS.map(|mark| mark_style(mark, &self.tokens)),
+                misspelled: misspelled_style(&self.tokens),
+            };
+            let checks = self.spelling_checks(&composer, cx);
+            let mut state = last
+                .remove(&id)
+                .filter(|state| state.drawn == drawn)
+                .unwrap_or_else(|| Marked::new(drawn));
+            let checked = Checked {
+                caret: caret_in(&composer.field, window, cx),
+                revision: self.spelling.revision(),
+                menu: self.spelling.menu_range(composer.panel),
+                checks,
+            };
+            if state.checked.as_ref() != Some(&checked) {
+                let decorations = self.decorations(&state, &checked);
+                composer
+                    .field
+                    .update(cx, |field, cx| field.set_decorations(decorations, cx));
+                state.checked = Some(checked);
+            }
+            if let Some(checked) = &state.checked {
+                drafts.push((checked.checks.clone(), state.words.clone()));
+            }
+            self.composer_marks.0.insert(id, state);
+        }
+        self.look_up_words(&drafts, window, cx);
+    }
+
+    /// The marks of a draft, and its misspelled words.
+    fn decorations(&self, state: &Marked, checked: &Checked) -> Vec<TextDecoration> {
+        let t = &self.tokens;
+        let marks = state.marks.iter().flatten();
+        let marks =
+            marks.map(|(range, mark)| TextDecoration::new(range.clone(), mark_style(*mark, t)));
+        let text = &state.drawn.text.text;
+        let read = state.closed.as_ref().map(|closed| {
+            self.spelling
+                .read(text, closed, checked.caret, &checked.checks)
+        });
+        let misspelled = read.into_iter().flat_map(|read| read.marked);
+        let misspelled = misspelled.map(|range| TextDecoration::new(range, misspelled_style(t)));
+        // The word that the open menu is of.
+        let of_menu = checked.menu.iter().map(|range| {
+            let style = HighlightStyle {
+                background_color: Some(t.selection),
+                ..HighlightStyle::default()
+            };
+            TextDecoration::new(range.clone(), style)
+        });
+        marks.chain(misspelled).chain(of_menu).collect()
+    }
+}
+
+/// Where the caret of `field` stands while somebody writes there. A word it
+/// stands in is being typed.
+fn caret_in(
+    field: &Entity<TextareaState>,
+    window: &Window,
+    cx: &Context<'_, Workspace>,
+) -> Option<usize> {
+    let state = field.read(cx);
+    let writes = state.focus_handle(cx).is_focused(window) && state.selected_range().is_empty();
+    writes.then(|| state.cursor())
 }
 
 #[cfg(test)]
@@ -236,13 +416,14 @@ mod tests {
     use kyubi_matrix::account::mentions::DraftText;
     use kyubi_matrix::markdown::Mark;
 
-    use super::draft_marks;
+    use super::message_marks;
 
     /// The stretches of `text` drawn as links, with Markdown on and off.
     fn links(text: &str) -> [Vec<&str>; 2] {
         [true, false].map(|markdown| {
-            draft_marks(&DraftText::from(text.to_owned()), false, markdown)
+            message_marks(&DraftText::from(text.to_owned()), false, markdown)
                 .into_iter()
+                .flatten()
                 .filter(|(_, mark)| *mark == Mark::Link)
                 .map(|(range, _)| text.get(range).expect("whole characters"))
                 .collect()

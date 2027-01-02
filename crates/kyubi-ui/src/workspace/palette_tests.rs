@@ -46,6 +46,9 @@ use crate::settings::SettingsGlobal;
 /// preset binds where it acts; the others are what the offered actions
 /// beside them do.
 const UNLISTED: &[(&str, &[&str])] = &[
+    ("composer::UseSuggestion", &["composer::SuggestSpelling"]),
+    ("dictionary::Save", &[]),
+    ("dictionary::Close", &[]),
     ("profile::UnloadSelected", &["profile::Unload"]),
     ("profile::RenameSelected", &["profile::Rename"]),
     ("profile::DeleteSelected", &["profile::Delete"]),
@@ -155,14 +158,20 @@ const UNLISTED: &[(&str, &[&str])] = &[
         "network_map::ResetNumber",
         &["network_map::ResetLimits", "network_map::ResetForces"],
     ),
+    ("network_map::FoundNext", &[]),
+    ("network_map::FoundPrev", &[]),
+    ("network_map::TakeFound", &[]),
+    ("network_map::LeaveFind", &[]),
     ("network_map::StepNext", &[]),
     ("network_map::StepPrev", &[]),
+    ("network_map::StepTowards", &[]),
     ("network_map::StepSpaceNext", &[]),
     ("network_map::StepSpacePrev", &[]),
     ("network_map::ClearSelection", &[]),
     ("network_map::CancelChooseAccount", &[]),
     ("network_map::CycleLabels", &["network_map::SetLabels"]),
     ("network_map::NextSizeMode", &["network_map::SetSizeMode"]),
+    ("network_map::NextDirects", &["network_map::SetDirects"]),
     (
         "network_map::OpenSelectedAs",
         &["network_map::OpenSelected"],
@@ -373,6 +382,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("manage::Edit", &[]),
     ("manage::LeaveField", &[]),
     ("manage::SetNumber", &[]),
+    ("manage::AddAddress", &[]),
     ("manage::ShutOut", &[]),
     ("manage::LetIn", &[]),
     ("manage::Confirm", &[]),
@@ -470,6 +480,10 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("account_connection::NextConnection", &[]),
     ("account_connection::Submit", &[]),
     ("account_connection::Cancel", &[]),
+    ("vpn_exits::PickMullvad", &[]),
+    ("vpn_exits::PickIvpn", &[]),
+    ("vpn_exits::PickOwn", &[]),
+    ("vpn_exits::Close", &[]),
     ("account_devices::SelectNext", &[]),
     ("account_devices::SelectPrev", &[]),
     ("account_devices::Close", &[]),
@@ -583,6 +597,8 @@ const LEFT_OUT: &[(&str, &[KeymapPreset], &str)] = {
         ("media_viewer::HalfPageUp", STANDARD, "whole pages"),
         ("media_viewer::HalfPageDown", STANDARD, "whole pages"),
         ("composer::Leave", STANDARD, "up, and ctrl-up"),
+        ("network_map::StepNext", STANDARD, "the arrows, by place"),
+        ("network_map::StepPrev", STANDARD, "the arrows, by place"),
         ("composer::Cancel", OTHERS, "composer::Leave"),
         ("composer::Up", OTHERS, "composer::Leave, and k in Vim"),
         ("composer::Paste", OTHERS, "the field's paste, once in it"),
@@ -628,7 +644,7 @@ const CLOSED_BY_PALETTE: &str = "MediaViewer && !Input && !link_asking";
 /// `is_superset` never takes an alternative inside `context` apart, so a
 /// binding of three panels would look wider than a row of the same three.
 fn covers(when: &KeyBindingContextPredicate, context: &KeyBindingContextPredicate) -> bool {
-    use KeyBindingContextPredicate::{And, Or};
+    use KeyBindingContextPredicate::{And, Descendant, Or};
     if let Or(one, other) = context {
         return covers(when, one) && covers(when, other);
     }
@@ -636,7 +652,7 @@ fn covers(when: &KeyBindingContextPredicate, context: &KeyBindingContextPredicat
         return covers(one, context) && covers(other, context);
     }
     let by_part = match context {
-        And(one, other) => covers(when, one) || covers(when, other),
+        And(one, other) | Descendant(one, other) => covers(when, one) || covers(when, other),
         _ => false,
     };
     by_part || when.is_superset(context)
@@ -669,6 +685,58 @@ fn an_action_is_offered_wherever_a_key_runs_it() {
         }
     }
     problems.dedup();
+    assert_eq!(problems, Vec::<String>::new());
+}
+
+/// What the palette offers for a room's message and not for a thread's, and
+/// why.
+const ROOM_ONLY: [(&str, &str); 2] = [
+    ("timeline::ToggleFold", "a thread holds messages alone"),
+    (
+        "timeline::SelectThreadRoot",
+        "threads::SelectRoot, `g r` too",
+    ),
+];
+
+/// What acts on a room's message acts on a thread's (D1436): the palette
+/// offers it in both, and each preset that has a key for it in one has the
+/// same key in the other, but for [`ROOM_ONLY`]. It would have found B1840.
+#[test]
+fn what_acts_on_a_rooms_message_acts_on_a_threads() {
+    let eval = |when: &str, panel: &str| {
+        let stack = ["Workspace", panel].map(|c| gpui::KeyContext::parse(c).unwrap());
+        let when = KeyBindingContextPredicate::parse(when).unwrap();
+        when.eval(&stack)
+    };
+    let mut problems = Vec::new();
+    for row in ROWS
+        .iter()
+        .filter(|row| row.group == crate::palette::catalogue::MESSAGE)
+    {
+        if ROOM_ONLY.iter().any(|(name, _)| *name == row.name) {
+            continue;
+        }
+        for state in ["", " ticked", " confirming"] {
+            let [room, thread] = ["Timeline", "ThreadPanel"].map(|panel| format!("{panel}{state}"));
+            if eval(row.when, &room) != eval(row.when, &thread) {
+                problems.push(format!("{}: offered in one of {room}, {thread}", row.name));
+            }
+            for preset in PRESETS {
+                let keys = |panel: &str| -> BTreeSet<&'static str> {
+                    let bound = crate::keymap::defaults(preset).into_iter();
+                    let here = bound.filter(|d| d.action.name() == row.name);
+                    here.filter(|d| eval(d.context, panel))
+                        .map(|d| d.keystrokes)
+                        .collect()
+                };
+                let (in_room, in_thread) = (keys(&room), keys(&thread));
+                if in_room != in_thread {
+                    let name = row.name;
+                    problems.push(format!("{name} in {preset:?}: {in_room:?}, {in_thread:?}"));
+                }
+            }
+        }
+    }
     assert_eq!(problems, Vec::<String>::new());
 }
 
@@ -786,6 +854,7 @@ fn window_at(
         .collect();
     let (workspace, cx) = workspace_in(cx, handles, KeymapPreset::Kyubi);
     workspace.update(cx, |ws, cx| {
+        ws.spelling.system = b"en-US".to_vec();
         for account in &mut ws.accounts {
             fill(account);
             account.strip.push_back(SpaceTab {
@@ -1153,7 +1222,7 @@ fn what_can_be_gone_to_is_offered_by_name(cx: &mut TestAppContext) {
     assert_eq!(
         named("Show the"),
         [
-            "Show the inbox's notifications",
+            "Show the unread messages in the inbox",
             "Show the invitations in the inbox",
             "Show the space Garden",
             "Show the direct messages",

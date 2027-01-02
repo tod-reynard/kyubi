@@ -79,9 +79,10 @@ use kyubi_core::attachment::{FindingKind, NameMode, Unstrippable};
 use kyubi_core::layout::PanelId;
 use kyubi_core::navigator::Step;
 use kyubi_core::replied::ReplyBell;
+use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::attachments::{
-    Attachment, AttachmentSend, Done, PrepareError, Review, ReviewedFile,
+    Attachment, AttachmentSend, Done, PrepareError, Review, ReviewedFile, SvgGoes,
 };
 use kyubi_matrix::account::downloads::{FileKey, NotFetched, ReceivedFile};
 use kyubi_matrix::account::rows::RoomKey;
@@ -103,7 +104,7 @@ use super::send_as::PendingSend;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::timeline_view::click_all;
-use super::{PanelKind, Workspace, move_in};
+use super::{PanelKind, Workspace, move_in, tasks};
 use crate::a11y::{Pressable as _, field_border, ring_around};
 use crate::accounts::{AccountModel, Text};
 use crate::device_px::preview_size;
@@ -243,14 +244,24 @@ enum Stage {
     Same(Same),
 }
 
+/// A file that is fetched for a new copy of it. Whatever drops it, such as
+/// the end of its dialog, ends its background task too.
+pub(super) struct FetchingCopy {
+    _task: Task<()>,
+    /// Its background task.
+    listed: u64,
+}
+
 /// A received file under review, to be forwarded as it is.
 pub(super) struct Same {
     pub(super) review: SameReview,
     /// The file and the room it is shown in, for a new copy instead.
     pub(super) file: FileKey,
+    pub(super) name: Arc<str>,
+    pub(super) bytes: Option<u64>,
     pub(super) from: RoomKey,
     /// Fetches it for one; none until it is asked for.
-    pub(super) fetching: Option<Task<()>>,
+    pub(super) fetching: Option<FetchingCopy>,
 }
 
 /// One timeline or thread panel's attachment under review.
@@ -871,6 +882,11 @@ impl Workspace {
             return;
         }
         let (file, room, item) = (same.file, same.from, same.review.file.item());
+        let what = tasks::What::Save {
+            name: same.name.to_string(),
+            bytes: same.bytes,
+            to: tasks::FetchedTo::Copy,
+        };
         let (done, answer) = oneshot::channel();
         if handle
             .command(Command::FetchFile { file, room, done })
@@ -878,15 +894,58 @@ impl Workspace {
         {
             return self.say_attaching("Refused: the account is not connected", cx);
         }
-        same.fetching = Some(cx.spawn_in(window, async move |this, cx| {
+        let (ended, over) = oneshot::channel();
+        let task = cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
+            let _heard = ended.send(match &answer {
+                Ok(Ok(_file)) => Ok(()),
+                Ok(Err(why)) => Err(Some(why.to_string())),
+                Err(_stopped) => Err(None),
+            });
             let _closed = this.in_place(cx, |this, window, cx| {
                 this.fetched_to_copy(panel, item, answer, window, cx);
             });
-        }));
+        });
+        let acct = handle.acct();
+        let account = self.accounts.iter().position(|a| a.handle.acct() == acct);
+        let listed = self.begin_task(account, what, vec![tasks::About::Unnamed], None, cx);
+        cx.spawn(async move |this, cx| {
+            let (item, why) = match over.await {
+                Ok(Ok(())) => (Item::Done, None),
+                Ok(Err(why)) => (Item::Failed, why),
+                // Dropped with its dialog, or by the user's cancel.
+                Err(_dropped) => (Item::NotSent, None),
+            };
+            let _gone = this.update(cx, |this, cx| {
+                this.task_heard(listed, 0, item, why, cx);
+            });
+        })
+        .detach();
+        if let Some(Stage::Same(same)) = self
+            .review_dialogs
+            .dialogs
+            .get_mut(&panel)
+            .map(|draft| &mut draft.stage)
+        {
+            same.fetching = Some(FetchingCopy {
+                _task: task,
+                listed,
+            });
+        }
         self.keep_review_keys(panel, window, cx);
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Fetches the file of background task `listed` no more. Its dialog
+    /// offers it again as it is.
+    pub(super) fn give_up_copy(&mut self, listed: u64) {
+        for draft in self.review_dialogs.dialogs.values_mut() {
+            if let Stage::Same(same) = &mut draft.stage {
+                same.fetching.take_if(|copy| copy.listed == listed);
+            }
+        }
+        self.data_revision += 1;
     }
 
     /// Runs the processing step on the file fetched for a new copy, if
@@ -1692,6 +1751,7 @@ impl Workspace {
         let line = |id: &str, text: Text| {
             div()
                 .id(SharedString::from(format!("{base}.{id}")))
+                .debug_selector(|| format!("attachment-line-{id}"))
                 .role(Role::Paragraph)
                 .aria_label(text.label)
                 .accessibility_id(format!("{base}.{id}"))
@@ -1759,6 +1819,9 @@ impl Workspace {
                 lines.push(quiet("type", what_it_is(review)));
                 if let Some(note) = not_pictured(review) {
                     lines.push(quiet("picture_note", note.to_owned()));
+                }
+                for (id, note) in of_svg(review).into_iter().flatten() {
+                    lines.push(quiet(id, note.to_owned()));
                 }
                 for (at, finding) in review.findings.iter().enumerate() {
                     let found = found_line(review, finding.kind);
@@ -2038,6 +2101,31 @@ const fn not_pictured(review: &Review) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// What the dialog says of an SVG: what it is sent as, and whether its picture
+/// may leave something out (D1375). Each with the name of its line.
+const fn of_svg(review: &Review) -> [Option<(&'static str, &'static str)>; 2] {
+    let Some(svg) = review.svg else {
+        return [None, None];
+    };
+    let goes = match svg.goes {
+        SvgGoes::Picture => "A picture of your SVG is sent, which every app can show",
+        SvgGoes::Itself => {
+            "The SVG itself is sent, with a small picture for apps that can't show it. \
+             Whoever opens it may find parts that the picture hides"
+        }
+        SvgGoes::File => {
+            "This SVG could not be drawn, so it is sent as a file without a picture. \
+             Whoever opens it may find parts that are hidden"
+        }
+    };
+    let missing = if svg.missing_text {
+        Some(("svg_text", "Some text may be missing from the picture"))
+    } else {
+        None
+    };
+    [Some(("svg", goes)), missing]
 }
 
 /// What the dialog says was done and will happen on `Send`.

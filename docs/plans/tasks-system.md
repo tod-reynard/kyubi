@@ -101,9 +101,9 @@ the code says and not at how long something took:
 
 - **Every command of an account says how it waits.** `Command::pace` is
   a `match` without a catch-all: answered on this computer, awaited, for
-  what is on screen, a job, a step of one, or not in Tasks yet (D1364).
-  A new command does not compile before somebody has said which. A job's
-  command carries the `Stop` that only Tasks hands out.
+  what is on screen, a job, a step of one, or told of by the account
+  (D1369). A new command does not compile before somebody has said
+  which. A job's command carries the `Stop` that only Tasks hands out.
 - **Only the system makes a `Stopper`.** The inventory test fails for
   one that is made elsewhere, and lists the exceptions.
 
@@ -126,18 +126,26 @@ Each lands by itself.
        (2027-01-02: `workspace/tasks/job.rs`). What is only checked
        before a command, and a request or two that somebody waits for,
        take what steers them from `unlisted` and aren't listed.
-4. [ ] `Command::pace` and the check for who steers a job (the second:
-       2027-01-02, `only_tasks_steers_a_job`; the first is written and
-       lands by itself).
-5. [ ] What is not in Tasks yet: uploads with how far they are; the
-       removal of an account; the start of Tor; the key backup. Files
-       that are saved and a room's images get `run_job` and their own
-       line here, and so does a message to several rooms.
-6. [ ] The fetching of member lists and of old messages, once the work
-   on both has landed. The member lists of the network map are a job
-   already (2027-01-02, D1270: `workspace/network_map/members.rs`);
-   their place in the line is open.
-7. [ ] What is awaited and turns out to be slow.
+4. [x] `Command::pace` and the check for who steers a job (2027-01-02:
+       `account/pace.rs`, D1369; `only_tasks_steers_a_job`).
+5. [ ] What is not in Tasks yet. Uploads, with how far they are, and a
+       space that is left with its rooms are (2027-01-02:
+       `tasks/uploads.rs`, `leave_space_and`). So are the removal of an
+       account, the start of Tor, the setting up of recovery, the keys
+       that a recovery key fetches (D1368) and the check of older photos
+       (`tasks/watched.rs`, D1366), and a file that is fetched to be
+       forwarded. Files that are fetched have four places of their own
+       in each account, which are the second line of D1361
+       (`account/downloads.rs`). Left: a file that is saved, a room's
+       images and a message to several rooms get `run_job`, so that the
+       end of their code ends them.
+6. [x] The fetching of member lists and of old messages. The first is a
+       job (2027-01-02, D1270: `workspace/network_map/members.rs`), and
+       the second takes its turns in the line, behind the rest
+       (`Turns::behind`).
+7. [x] What is awaited and turns out to be slow: messages, a search
+       further back and a join (2027-01-02: `account/waits.rs`,
+       `tasks/waits.rs`, D1367).
 
 ## Not planned
 

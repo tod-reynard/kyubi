@@ -8,8 +8,8 @@ The licences ask that their text and copyright lines travel with a copy of
 the program. OUT gets, for the programs in PROGRAMS on that system:
 each crate linked in with its licence expression, the licence and notice
 files the crate ships, each text once, the C libraries in `kyubi-player`,
-and the fonts and icons that REUSE.toml says are not kyubi's own, with their
-licences from LICENSES/.
+and the fonts, icons, tables and dictionaries that REUSE.toml says are not
+kyubi's own, with their licences from LICENSES/.
 A crate that ships no licence file is listed with its expression, whose
 texts stand at the end.
 
@@ -49,6 +49,12 @@ libzstd (BSD-3-Clause), zlib (zlib) and mimalloc (MIT). Its sources, the
 change it makes to libfuse, and the script that fetches the sources of the
 libraries and links them are at that address, under the tag 20251108.
 """
+# Where the files of others lie that are compiled into the programs.
+BUNDLES = (
+    "crates/kyubi-ui/assets/",
+    "crates/kyubi-matrix/assets/",
+    "crates/kyubi-spelling/assets/",
+)
 # Debian and Ubuntu, where the packages are made, ship the text here.
 LGPL = Path("/usr/share/common-licenses/LGPL-2.1")
 NSIS = """\
@@ -172,7 +178,7 @@ def bundled() -> list[tuple[str, str, str]]:
     out = []
     for entry in reuse["annotations"]:
         paths = entry["path"] if isinstance(entry["path"], list) else [entry["path"]]
-        if not any(p.startswith("crates/kyubi-ui/assets/") for p in paths):
+        if not any(p.startswith(BUNDLES) for p in paths):
             continue
         owner = entry["SPDX-FileCopyrightText"]
         licence = entry["SPDX-License-Identifier"]
@@ -194,7 +200,7 @@ def write(system: str, out: Path) -> None:
         "their licences.",
         "",
         RULE,
-        "Fonts and icons",
+        "Fonts, icons, tables and dictionaries",
         RULE,
         "",
     ]

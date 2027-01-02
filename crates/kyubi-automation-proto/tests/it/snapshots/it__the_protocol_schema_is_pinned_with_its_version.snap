@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 95,
+  "protocol_version": 98,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1555,6 +1555,46 @@ expression: schema
                   "null"
                 ]
               },
+              "reply_to": {
+                "description": "`msg:<k>`: the message of the thread that the next one replies to\n(protocol 98).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "reply_bell": {
+                "description": "What the bell on the reply says, while one is shown: `notifies`\nor `silent` (protocol 98).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "report": {
+                "description": "The report dialog, while it is open (protocol 98).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReportSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "confirm": {
+                "description": "The confirmation before acting on a row decrypted with another\naccount's keys, while it waits (D46, protocol 98).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ConfirmSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "subscription": {
                 "description": "`unavailable`, `unknown`, `unsubscribed` or `subscribed`.",
                 "type": "string"
@@ -2812,6 +2852,23 @@ expression: schema
                 ],
                 "default": null
               },
+              "exits": {
+                "description": "The lists of VPN exits, while they are open (protocol 96).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ExitsSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "exit": {
+                "description": "Whether the selected account has a VPN exit of its own\n(protocol 96).",
+                "type": "boolean",
+                "default": false
+              },
               "reconnecting": {
                 "description": "Whether the selected account is being reconnected (protocol 63).",
                 "type": "boolean",
@@ -3000,7 +3057,7 @@ expression: schema
                 "const": "inbox"
               },
               "tab": {
-                "description": "The tab shown (D437): `notifications`, `invites` or `requests`\n(protocol 80).",
+                "description": "The tab shown (D437): `messages`, which was `notifications` before\nprotocol 92, `invites`, `requests` (protocol 80) or `removals`\n(protocol 92).",
                 "type": "string"
               },
               "filter": {
@@ -3012,7 +3069,7 @@ expression: schema
                 "type": "boolean"
               },
               "waiting": {
-                "description": "How many messages, invitations and requests to join wait,\nwhatever the tab and the filter.",
+                "description": "How many messages, invitations, requests to join and removals\nwait, whatever the tab and the filter.",
                 "type": "integer",
                 "format": "uint",
                 "minimum": 0
@@ -3025,6 +3082,13 @@ expression: schema
               },
               "requests": {
                 "description": "How many of them are requests to join a room (protocol 80).",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0,
+                "default": 0
+              },
+              "removals": {
+                "description": "How many of them are removals from a room, bans and messages that\nsomebody else deleted (protocol 92).",
                 "type": "integer",
                 "format": "uint",
                 "minimum": 0,
@@ -3232,6 +3296,54 @@ expression: schema
                 "format": "uint",
                 "minimum": 0
               },
+              "people_lines": {
+                "description": "Lines between two people.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "chosen": {
+                "description": "How many nodes the map is narrowed to, with their connections; 0\nwhen it shows everything.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "connections": {
+                "description": "How many connections from a chosen node are shown.",
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              },
+              "hidden": {
+                "description": "How many nodes the user hid.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "direct_chats": {
+                "description": "Direct chats as `lines`, as `rooms`, or `hidden`.",
+                "type": "string"
+              },
+              "talk_lines": {
+                "description": "Whether replies and mentions are lines between people.",
+                "type": "boolean"
+              },
+              "circles": {
+                "description": "Whether every node is a circle.",
+                "type": "boolean"
+              },
+              "type_colours": {
+                "description": "Whether a node's colour says what it is.",
+                "type": "boolean"
+              },
+              "pictures": {
+                "description": "Whether nodes show their pictures.",
+                "type": "boolean"
+              },
+              "space_rooms": {
+                "description": "Whether a space's size counts the members of its rooms.",
+                "type": "boolean"
+              },
               "account_filter": {
                 "description": "Filtered account (`acct:<n>`), or `None` for all accounts.",
                 "type": [
@@ -3324,6 +3436,16 @@ expression: schema
               "accounts",
               "canonical_edges",
               "listed_edges",
+              "people_lines",
+              "chosen",
+              "connections",
+              "hidden",
+              "direct_chats",
+              "talk_lines",
+              "circles",
+              "type_colours",
+              "pictures",
+              "space_rooms",
               "size_mode",
               "window",
               "labels",
@@ -6182,6 +6304,11 @@ expression: schema
               "type": "string"
             }
           },
+          "exit": {
+            "description": "Whether that address is a VPN exit picked from a list (protocol 96).",
+            "type": "boolean",
+            "default": false
+          },
           "signed_in": {
             "description": "`here` when an account here is the user typed, `unknown` when that\ncannot be told.",
             "type": [
@@ -6272,6 +6399,11 @@ expression: schema
             "items": {
               "type": "string"
             }
+          },
+          "exit": {
+            "description": "Whether that address is a VPN exit picked from a list (protocol 96).",
+            "type": "boolean",
+            "default": false
           },
           "problem": {
             "description": "Whether the last try changed nothing.",
@@ -6417,6 +6549,77 @@ expression: schema
           "stage",
           "erase",
           "warnings"
+        ]
+      },
+      "ExitsSnapshot": {
+        "description": "The account manager's lists of VPN exits. It tells how many each holds,\nand names none (protocol 96).",
+        "type": "object",
+        "properties": {
+          "lists": {
+            "description": "The lists that are kept; none until they were read.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/$defs/ExitListSnapshot"
+            }
+          },
+          "busy": {
+            "description": "`fetching` or `changing`, while something is done to them.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "problem": {
+            "description": "Why the last of that failed: `not_allowed`, `no_tunnel`,\n`no_answer`, `too_large`, `nothing_usable`, `unreadable`, `no_file`\nor `not_kept`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "may_fetch": {
+            "description": "Whether providers may be asked for their lists.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "may_fetch"
+        ]
+      },
+      "ExitListSnapshot": {
+        "description": "One list of VPN exits (protocol 96).",
+        "type": "object",
+        "properties": {
+          "list": {
+            "description": "`mullvad`, `ivpn` or `own`.",
+            "type": "string"
+          },
+          "exits": {
+            "description": "How many exits it has.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "up": {
+            "description": "How many of them are in service.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "countries": {
+            "description": "In how many countries they stand.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "list",
+          "exits",
+          "up",
+          "countries"
         ]
       },
       "CircuitSnapshot": {
@@ -6747,7 +6950,7 @@ expression: schema
             ]
           },
           "kind": {
-            "description": "`people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,\n`images` or `fetch`.",
+            "description": "`people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,\n`upload`, `images`, `removal`, `tor`, `recovery` or `fetch`.",
             "type": "string"
           },
           "state": {

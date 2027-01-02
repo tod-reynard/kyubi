@@ -43,6 +43,7 @@ use crate::workspace::ActingSnap;
 use crate::workspace::{room_commands_actions as rooms, tasks_actions};
 
 mod deleting;
+mod joined;
 mod own_member;
 mod share_ahead;
 mod share_history;
@@ -73,6 +74,9 @@ struct Asked {
     /// The lists it was told to act on, which a test answers; `None` where
     /// they are done at once.
     slow: Option<Vec<deleting::Acting>>,
+    /// Each search for who came into rooms, and what the next ones find;
+    /// one without an answer stays open.
+    joins: Vec<joined::Joining>,
     /// The rooms whose members were read for a pattern.
     read: Vec<RoomKey>,
     /// Each change of a room, and whether it was made or only asked about.
@@ -263,6 +267,9 @@ impl Asked {
                     Ok(OwnChanged::Done)
                 };
                 let _answered = done.send(came);
+            }
+            ModerationCommand::FindArrivals { search, stop, done } => {
+                self.joins.push(joined::Joining { search, stop, done });
             }
             ModerationCommand::FindMessages { search, stop, told } => {
                 self.searches

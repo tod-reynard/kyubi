@@ -14,8 +14,10 @@ use kyubi_core::layout::{
     Axis, Layout, NodeId, NodeView, Region, SidebarAnswer, SidebarEdit, Visibility,
 };
 use kyubi_core::replied::ReplyBell;
+use kyubi_core::vpn_exits::FetchLists;
 use kyubi_matrix::account::actor::Tab;
 use kyubi_matrix::account::rows::RowThread;
+use kyubi_matrix::storage::exits::ExitSource;
 use kyubi_settings::Setting as _;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::groups::AppearanceFrom;
@@ -136,6 +138,7 @@ impl Workspace {
                 .filter(|i| self.uses_tor(*i))
                 .map(|i| i + 1)
                 .collect(),
+            with_exit: self.accounts_with_exits(cx),
             pausable: (0..self.accounts.len())
                 .filter(|i| self.can_pause(*i))
                 .map(|i| i + 1)
@@ -361,6 +364,14 @@ impl Workspace {
             &["notifications::MarkRead"],
         );
         needs(
+            line.is_some_and(|line| self.inbox_marks(line) && self.reads_alone(line)),
+            &["notifications::MarkReadAlone"],
+        );
+        needs(
+            line.is_some_and(|line| !self.others_of(line).is_empty()),
+            &["notifications::OpenAs"],
+        );
+        needs(
             line.is_some_and(|line| self.inbox_has_more(line)),
             &["notifications::ShowMore"],
         );
@@ -368,6 +379,7 @@ impl Workspace {
             line.is_some_and(|line| self.inbox_has_older(line)),
             &["notifications::LookFurther"],
         );
+        needs(self.can_check_rooms(), &["notifications::CheckRooms"]);
         needs(self.lists_bans(), &["notifications::ToggleBans"]);
         let asks = self
             .asker_in_inbox()
@@ -440,6 +452,17 @@ impl Workspace {
             (0..self.accounts.len()).any(|i| self.reroutes.left_stopped(i)),
             &["account::ConnectAsBefore"],
         );
+        for (source, forget) in [
+            (ExitSource::Mullvad, "vpn_exits::ForgetMullvad"),
+            (ExitSource::Ivpn, "vpn_exits::ForgetIvpn"),
+            (ExitSource::Own, "vpn_exits::ForgetOwn"),
+        ] {
+            needs(self.exits.facts(source).is_some(), &[forget]);
+        }
+        needs(
+            self.may_fetch_exits(cx) == FetchLists::WhenAsked,
+            &["vpn_exits::FetchMullvad", "vpn_exits::FetchIvpn"],
+        );
         needs(
             self.relays_on_page(panel.raw(), cx).is_some(),
             &["account::ToggleCircuitAddresses"],
@@ -508,7 +531,8 @@ impl Workspace {
             ],
         );
         needs(
-            self.selected_row().is_some_and(|row| row.sender.is_some())
+            self.focused_message()
+                .is_some_and(|(_, row)| row.sender.is_some())
                 || self.offers_ticked(MessageAct::Remove)
                 || self.offers_ticked(MessageAct::Ban),
             &["timeline::RemoveSender", "timeline::BanSender"],
@@ -543,6 +567,7 @@ impl Workspace {
         needs(manage.save, &["manage::Save", "manage::Discard"]);
         needs(manage.revert, &["manage::Revert"]);
         needs(manage.take_off, &["manage::TakeOff"]);
+        needs(manage.picture, &["manage::SetPicture"]);
         needs(manage.resend, &["manage::ResendState"]);
         needs(
             self.room_in_focus().is_some(),
@@ -570,6 +595,7 @@ impl Workspace {
             &["search::NextDepth", "search::StartFetching"],
         );
         needs(self.info_has_address(panel), &["room_info::CopyAddress"]);
+        needs(self.info_goes_on(panel), &["room_info::GoTo"]);
         needs(
             self.person_in_focus(),
             &["person::Open", "person::OpenRight"],
@@ -635,7 +661,10 @@ impl Workspace {
         needs(self.pin_selected(), &["timeline::GoToPinned"]);
 
         needs(
-            self.find_link(&OpenLink::default()).is_ok(),
+            self.find_named(&OpenLink::default(), cx).map_or_else(
+                || self.find_link(&OpenLink::default()).is_ok(),
+                |named| named.is_ok(),
+            ),
             &["timeline::OpenLink"],
         );
         needs(self.links_open_unasked(), &["link::AskAgain"]);
@@ -656,8 +685,8 @@ impl Workspace {
             &["timeline::ToggleDrawing"],
         );
         needs(
-            self.selected_row()
-                .is_some_and(|row| matches!(row.thread, Some(RowThread::Reply { .. }))),
+            self.focused_message()
+                .is_some_and(|(_, row)| matches!(row.thread, Some(RowThread::Reply { .. }))),
             &["timeline::SelectThreadRoot"],
         );
         needs(
@@ -679,7 +708,7 @@ impl Workspace {
         );
         needs(self.has_editable(), &["composer::EditLast"]);
         needs(
-            self.selected_row().is_some(),
+            self.focused_message().is_some(),
             &["timeline::Mark", "timeline::MarkNext", "timeline::MarkPrev"],
         );
         needs(self.messages_ticked(panel.raw()), &["timeline::ClearMarks"]);

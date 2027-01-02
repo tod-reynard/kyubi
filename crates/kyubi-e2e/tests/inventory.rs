@@ -438,6 +438,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::Decoding,
     ),
     (
+        "crates/kyubi-decoder/tests/it/own_svg.rs",
+        "draw",
+        Class::Decoding,
+    ),
+    (
         "crates/kyubi-decoder/tests/it/theme.rs",
         "draw",
         Class::Decoding,
@@ -931,7 +936,7 @@ const STEERED: [(&str, usize, &str); 7] = [
 
 /// What the interface runs without a line in Tasks, and why: `unlisted` of
 /// `job.rs`, by which a feature could go past the list.
-const UNLISTED: [(&str, usize, &str); 4] = [
+const UNLISTED: [(&str, usize, &str); 5] = [
     (
         "crates/kyubi-ui/src/workspace/deleting.rs",
         1,
@@ -941,6 +946,11 @@ const UNLISTED: [(&str, usize, &str); 4] = [
         "crates/kyubi-ui/src/workspace/own_member.rs",
         1,
         "the user's own name or picture in one room",
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/people_commands.rs",
+        1,
+        "who joined lately, read for the question, which ends with the command",
     ),
     (
         "crates/kyubi-ui/src/workspace/resend_state.rs",

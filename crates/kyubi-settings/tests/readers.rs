@@ -16,16 +16,10 @@ use kyubi_settings::{Registry, areas};
 
 /// The settings that nothing reads yet, each with what builds it. One that
 /// gets its reader leaves this list.
-const UNREAD: &[(&str, &str)] = &[
-    (
-        "privacy.clipboard.mark_messages",
-        "not in the settings editor; TODO.md, read when message text is copied",
-    ),
-    (
-        "writing.spelling.languages",
-        "TODO.md, spell checking in the composer",
-    ),
-];
+const UNREAD: &[(&str, &str)] = &[(
+    "privacy.clipboard.mark_messages",
+    "not in the settings editor; TODO.md, read when message text is copied",
+)];
 
 /// What the program's source names.
 #[derive(Default)]
@@ -119,6 +113,23 @@ fn every_setting_is_read_by_something() {
         "left: the settings that nothing reads; right: the list in this file. \
          Read a new setting in the change that adds it"
     );
+}
+
+/// What the source test above cannot see, a description may say: a setting
+/// that is read and changes nothing has no row in the editor, which would
+/// promise an effect.
+#[test]
+fn what_is_not_applied_yet_is_not_in_the_editor() {
+    let registry = Registry::collect().expect("the registered groups should form a registry");
+    let shown: Vec<&str> = registry
+        .settings()
+        .filter(|meta| {
+            let words: Vec<&str> = meta.description.split_whitespace().collect();
+            words.join(" ").contains("Not applied yet") && !meta.unlisted
+        })
+        .map(|meta| meta.key)
+        .collect();
+    assert_eq!(shown, <[&str; 0]>::default());
 }
 
 #[test]

@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use kyubi_core::attachment::NameMode;
 use kyubi_core::layout::AcctRef;
 use kyubi_core::room_list::space_edit_permit;
-use kyubi_matrix::account::actor::{Command, SendError, StickerSend};
+use kyubi_matrix::account::actor::{Command, SendError, StickerSend, ToThread};
 use kyubi_matrix::account::attachments::AttachmentSend;
 use kyubi_matrix::account::bots::BotCommandSend;
 use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastSend};
@@ -23,6 +23,7 @@ use kyubi_matrix::account::edits::{Change, ChangeMessage, Place};
 use kyubi_matrix::account::image_packs::{PackImage, Stated};
 use kyubi_matrix::account::links::LinkCommand;
 use kyubi_matrix::account::members::MembersCommand;
+use kyubi_matrix::account::membership::{ChangeMembership, MembershipAsk};
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::message_acts::{MessagesAct, MessagesCommand};
 use kyubi_matrix::account::moderation::stopper;
@@ -224,7 +225,10 @@ fn sticker(
         send_as: SendAs::new(r.acct),
         room,
         target: Target { acct: r.acct, room },
-        thread,
+        thread: thread.map(|thread| ToThread {
+            thread,
+            confirmed: true,
+        }),
         answers: None,
         image: Box::new(PackImage {
             uri: "mxc://hs.test/nap".into(),
@@ -309,6 +313,24 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
             put!(r, gate, |done| Command::SendReply {
                 send_as,
                 room,
+                thread: None,
+                row,
+                target,
+                body: body(),
+                notify: true,
+                confirmed: true,
+                done
+            }),
+        ),
+        (
+            "reply to a thread's message",
+            put!(r, gate, |done| Command::SendReply {
+                send_as,
+                room,
+                thread: Some(ToThread {
+                    thread,
+                    confirmed: true,
+                }),
                 row,
                 target,
                 body: body(),
@@ -737,12 +759,16 @@ async fn joining_leaving_and_verifying_go_on() {
         let gate = r.gate(Some(values));
         let answers = [
             put!(r, gate, |done| Command::Join { room, done }),
-            put!(r, gate, |done| Command::LeaveSpace {
-                browser: 1,
-                rooms: vec![room],
-                reason: None,
-                done
-            }),
+            put!(r, gate, |done| Command::ChangeMembership(
+                ChangeMembership {
+                    room,
+                    ask: MembershipAsk::Leave,
+                    confirmed: true,
+                    reason: None,
+                    stop: None,
+                    done
+                }
+            )),
             put!(r, gate, |done| Command::RequestVerification {
                 user: OtherUser(user_id!("@bob:hs.test").to_owned()),
                 done

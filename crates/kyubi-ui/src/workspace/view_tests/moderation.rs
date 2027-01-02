@@ -6,15 +6,20 @@
 //! actor does: a dry run first, which sends nothing, and the act or the edit
 //! only once the user agreed to what was asked.
 
+mod addresses;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_core::addresses::Stands;
+use kyubi_core::attachment::Unstrippable;
 use kyubi_core::layout::OpenKind;
 use kyubi_core::membership::JoinRule;
 use kyubi_core::moderation::{self, Act, ActQuestion, History, Own, Refusal, RoomNow, Warning};
 use kyubi_core::room_tree::SpaceChildren;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
+use kyubi_matrix::account::attachments::PictureError;
 use kyubi_matrix::account::members::{
     Member, MembersCommand, MembersEvent, Membership, Power, Rest, Role,
 };
@@ -23,10 +28,12 @@ use kyubi_matrix::account::moderation::{
 };
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::resend_state::Resent;
+use kyubi_matrix::account::room_addresses::{AddressRefusal, Addresses};
 use kyubi_matrix::account::room_admin::{
     EditAnswer, LevelName, Levels, MemberServer, Question, RoomAdmin, RoomChange, RoomEdit,
     RoomEvent, Servers,
 };
+use kyubi_matrix::account::room_picture::NewPicture;
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::account::topic::Topic;
 use kyubi_matrix::reason::Reason;
@@ -44,6 +51,11 @@ use super::navigator::entry;
 use super::{workspace, workspace_of};
 use crate::snapshot::{ManageLineSnap, ModelSnap};
 use crate::workspace::ActingSnap;
+
+/// The address the fake account asks about before it is freed, and the one
+/// that leads to another room.
+const FREED: &str = "#old:home.example.org";
+const TAKEN: &str = "#taken:home.example.org";
 
 /// What the fake account heard.
 #[derive(Default)]
@@ -164,7 +176,11 @@ impl AccountHandle for Moderating {
                     ..Resent::default()
                 }));
             }
+            ModerationCommand::CleanPicture { bytes, done } => {
+                let _sent = done.send(a_cleaned_picture(self.acct, bytes));
+            }
             ModerationCommand::Own { .. }
+            | ModerationCommand::FindArrivals { .. }
             | ModerationCommand::FindMessages { .. }
             | ModerationCommand::DeleteMessages { .. }
             | ModerationCommand::Person { .. }
@@ -178,6 +194,21 @@ impl AccountHandle for Moderating {
     fn busy(&self) -> usize {
         0
     }
+}
+
+/// `bytes` as the account cleans them for a room's picture.
+fn a_cleaned_picture(acct: AcctId, bytes: Vec<u8>) -> Result<NewPicture, PictureError> {
+    let settings = kyubi_media::Settings {
+        strip: true,
+        original_quality: false,
+        unstrippable: Unstrippable::Refuse,
+        max_dimension: 1024,
+        jpeg_quality: 85,
+    };
+    let item = kyubi_media::Prepared::new(bytes, &settings).ok();
+    let item = item.filter(|item| item.dimensions().is_some());
+    let item = item.ok_or(PictureError::NotAPicture)?;
+    Ok(NewPicture::new(acct, item))
 }
 
 /// What the core says of an act on `pair`: everything but an invitation and
@@ -205,7 +236,8 @@ fn judged(act: Act, pair: &Pair) -> Answer {
 
 /// What the actor answers to `change`: a public room and a server shut out
 /// are asked about first, and so is encryption of the name, after which one
-/// setting is left. A topic does not come through.
+/// setting is left. A topic does not come through. Of the addresses one is
+/// taken by another room, and to free one is asked about.
 fn answer(change: &RoomChange, dry: bool) -> EditAnswer {
     let question = match &change.edit {
         RoomEdit::Join(JoinRule::Public, _) => Some(Question::Setting(Warning::AnyoneJoins)),
@@ -214,6 +246,15 @@ fn answer(change: &RoomChange, dry: bool) -> EditAnswer {
             room: change.room,
             names: vec!["spam.example.org".to_owned()],
         }),
+        RoomEdit::Addresses(edit) if edit.of(FREED) == Some(Stands::Gone) => {
+            Some(Question::Addresses {
+                room: change.room,
+                names: vec![FREED.to_owned()],
+            })
+        }
+        RoomEdit::Addresses(edit) if edit.of(TAKEN).is_some() => {
+            return EditAnswer::Address(AddressRefusal::Taken(TAKEN.to_owned()));
+        }
         _ => None,
     };
     match question {
@@ -464,6 +505,7 @@ fn act_on(
         choose: false,
         dry: false,
         delete: None,
+        joined: None,
         typed: None,
     };
     workspace.update_in(cx, |ws, window, cx| ws.act_on_people(wanted, window, cx));
@@ -726,6 +768,7 @@ pub(super) fn room(own: i64) -> RoomAdmin {
         space: false,
         name: Some("Garden".to_owned()),
         topic: Topic::plain("Plants"),
+        picture: false,
         sealed: None,
         state_encrypted: false,
         now: RoomNow {
@@ -735,6 +778,10 @@ pub(super) fn room(own: i64) -> RoomAdmin {
             listed: false,
         },
         listed: Some(false),
+        addresses: Ok(Addresses {
+            server: "home.example.org".to_owned(),
+            all: Vec::new(),
+        }),
         joins: vec![JoinRule::Invite, JoinRule::Knock, JoinRule::Public],
         let_in: Vec::new(),
         levels: Levels {
@@ -1353,6 +1400,86 @@ fn answer_held(heard: &Mutex<Heard>, cx: &mut VisualTestContext, answers: &[Edit
     cx.run_until_parked();
 }
 
+/// A picture that is ready only once its view has made way waits with the
+/// room's other changes, as does the reason where there is none. The view
+/// opened next can save either way.
+#[gpui::test]
+fn a_picture_comes_to_the_next_manage_view(cx: &mut TestAppContext) {
+    only_when_asked(cx);
+    let (workspace, _heard, cx) = open(cx);
+    cx.dispatch_action(crate::actions::OpenNavigator);
+    for good in [true, false] {
+        manage_again(&workspace, cx);
+        let asked = workspace.update(cx, |ws, _| {
+            let panel = ws.layout.focused_panel().raw();
+            let other = ws.manage.cleans_picture(panel, (0, RoomKey(2)));
+            assert_eq!(other, None, "the panel shows another room");
+            ws.manage.cleans_picture(panel, (0, RoomKey(1)))
+        });
+        press(cx, "secondary-s");
+        assert_eq!(
+            said(&workspace, cx),
+            "Refused: the picture is not ready yet"
+        );
+        look_elsewhere(&workspace, cx);
+        let file = if good { png() } else { Vec::new() };
+        let picture = a_cleaned_picture(AcctId::new_random(), file);
+        workspace.update(cx, |ws, cx| {
+            assert!(ws.manage.waits_in(0, RoomKey(1)));
+            let picture = picture.map_err(|why| why.to_string());
+            ws.picture_cleaned(asked.expect("the panel's room"), picture, cx);
+        });
+        manage_again(&workspace, cx);
+        let view = managed(&workspace, cx);
+        assert_eq!(view.changes, usize::from(good));
+        assert_eq!(view.problems, usize::from(!good));
+        press(cx, "secondary-s");
+        assert_ne!(
+            said(&workspace, cx),
+            "Refused: the picture is not ready yet"
+        );
+        cx.dispatch_action(crate::actions::Close);
+        cx.run_until_parked();
+    }
+}
+
+/// A file chosen while the changes are being saved is not taken: what comes
+/// of it would pass for saved.
+#[gpui::test]
+fn no_picture_is_taken_during_a_save(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = open(cx);
+    open_manage(&workspace, cx, 100);
+    let at = managed(&workspace, cx).at("encrypt");
+    select(cx, at);
+    press(cx, "enter");
+    press(cx, "p");
+    assert!(cx.did_prompt_for_paths(), "the dialog");
+    heard.lock().expect("nobody panicked").hold = true;
+    press(cx, "secondary-s");
+    cx.simulate_path_prompt_response(|_| Some(vec!["tea.png".into()]));
+    cx.run_until_parked();
+    assert_eq!(said(&workspace, cx), "Refused: the changes are being saved");
+    assert!(
+        workspace.update(cx, |ws, _| ws.manage.pending() == 1),
+        "the save alone"
+    );
+}
+
+/// What the status line says.
+fn said(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
+    let said = cx.update(|_, cx| workspace.read(cx).status.clone());
+    said.map_or_default(|line| line.text().to_string())
+}
+
+/// A small PNG.
+fn png() -> Vec<u8> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([30, 120, 60, 255]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .expect("a picture");
+    png.into_inner()
+}
+
 /// Another account in the same room gets nothing of the changes that wait,
 /// and an account that is removed takes its own with it.
 #[gpui::test]
@@ -1590,4 +1717,79 @@ fn a_name_with_a_line_break_is_no_change(cx: &mut TestAppContext) {
     let view = managed(&workspace, cx);
     assert_eq!(view.changes, 0);
     assert_eq!(view.line("name").value, "4 chars");
+}
+
+/// A picture is chosen from a file and waits with the other changes, drawn as
+/// it would be uploaded. Nothing goes to the room before it is saved, a closed
+/// dialog and a file that is no picture change nothing, and `x` takes the
+/// change back, or the picture the room has.
+#[gpui::test]
+fn a_picture_waits_to_be_saved(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = open(cx);
+    open_manage(&workspace, cx, 100);
+    let at = managed(&workspace, cx).at("picture");
+    assert_eq!(managed(&workspace, cx).line("picture").value, "none");
+    let file = std::env::temp_dir().join(format!("kyubi-room-{}", std::process::id()));
+    let choose = |cx: &mut VisualTestContext, bytes: Option<&[u8]>| {
+        assert!(cx.did_prompt_for_paths(), "the dialog");
+        if let Some(bytes) = bytes {
+            std::fs::write(&file, bytes).expect("a file");
+        }
+        cx.simulate_path_prompt_response(|_| bytes.map(|_| vec![file.clone()]));
+        cx.run_until_parked();
+    };
+    select(cx, at);
+    press(cx, "enter");
+    choose(cx, None);
+    press(cx, "p");
+    choose(cx, Some(b"no picture"));
+    let why = "No new picture: that file is not a JPEG, PNG, WebP or GIF picture";
+    assert_eq!(said(&workspace, cx), why);
+    assert_eq!(managed(&workspace, cx).changes, 0);
+
+    press(cx, "p");
+    choose(cx, Some(&png()));
+    let view = managed(&workspace, cx);
+    assert_eq!(view.line("picture").value, "new");
+    assert!(view.line("picture").changed && view.changes == 1);
+    assert!(hear(&heard, |h| h.checked.is_empty() && h.edited.is_empty()));
+    press(cx, "x");
+    assert_eq!(managed(&workspace, cx).changes, 0, "taken back");
+
+    let path = file.to_string_lossy().into_owned();
+    cx.dispatch_action(manage::SetPicture { path: Some(path) });
+    cx.run_until_parked();
+    assert!(!cx.did_prompt_for_paths());
+    press(cx, "secondary-s");
+    let edited = hear(&heard, |h| h.edited.clone());
+    assert!(
+        matches!(edited[0][0].edit, RoomEdit::Picture(Some(_))),
+        "{edited:?}"
+    );
+    let _gone = std::fs::remove_file(&file);
+
+    let mut with = room(100);
+    with.picture = true;
+    deliver(&workspace, cx, with);
+    let view = managed(&workspace, cx);
+    assert_eq!(view.line("picture").value, "set");
+    assert_eq!(view.changes, 0);
+    press(cx, "x");
+    assert_eq!(managed(&workspace, cx).line("picture").value, "none");
+    press(cx, "secondary-s");
+    let edited = hear(&heard, |h| h.edited.clone());
+    assert_eq!(edited[1][0].edit, RoomEdit::Picture(None));
+}
+
+/// Who may not change the picture is offered no button for it, and told who
+/// may.
+#[gpui::test]
+fn a_picture_needs_the_power_for_it(cx: &mut TestAppContext) {
+    let (workspace, _heard, cx) = open(cx);
+    open_manage(&workspace, cx, 0);
+    let at = managed(&workspace, cx).at("picture");
+    assert!(managed(&workspace, cx).line("picture").locked);
+    select(cx, at);
+    press(cx, "p");
+    assert!(!cx.did_prompt_for_paths());
 }
