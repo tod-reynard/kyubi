@@ -51,11 +51,12 @@ use matrix_sdk::ruma::events::ignored_user_list::{
     IgnoredUserListEvent, IgnoredUserListEventContent,
 };
 use matrix_sdk::ruma::events::room::encrypted::OriginalSyncRoomEncryptedEvent;
+use matrix_sdk::ruma::events::room::member::RoomMemberEventContent;
 use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncTimelineEvent, AnyTimelineEvent, SyncMessageLikeEvent,
 };
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId, uint};
+use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId, uint};
 use matrix_sdk::{Client, HttpError, Room, RoomState};
 use matrix_sdk_base::sync::RoomUpdates;
 use matrix_sdk_ui::room_list_service::State as ListState;
@@ -477,6 +478,9 @@ struct OfRoom {
     /// The line whose token `/context` has just given.
     fresh: Option<u64>,
     refused: bool,
+    /// The event that said how the account stands to the room when it was last
+    /// asked for. By another one it may have left and come back.
+    member: Option<OwnedEventId>,
 }
 
 /// A request to send.
@@ -578,6 +582,8 @@ struct Fetcher {
     /// Nothing is asked for before this moment of the clock ([`SPREAD`]).
     not_before_ms: u64,
     runs: HashMap<OwnedRoomId, OfRoom>,
+    /// The rooms that syncs brought something of since the last look.
+    moved: BTreeSet<OwnedRoomId>,
     /// How many messages without a key came of each room since the log said
     /// so.
     no_key: HashMap<OwnedRoomId, u64>,
@@ -786,6 +792,7 @@ impl Fetcher {
             began: tokio::time::Instant::now(),
             not_before_ms: 0,
             runs: HashMap::new(),
+            moved: BTreeSet::new(),
             no_key: HashMap::new(),
             tried: HashSet::new(),
             last: None,
@@ -915,11 +922,7 @@ impl Fetcher {
                 }
                 Ok(()) = self.direct.changed() => self.look_anew(),
                 Ok(()) = self.ignores.changed() => self.read_ignored().await,
-                update = self.updates.recv() => match update {
-                    Ok(update) => self.rooms_changed(&touched(&update)).await,
-                    // It is never closed while the client is held here.
-                    Err(_lagged) => self.look_anew(),
-                },
+                update = self.updates.recv() => self.synced(update.ok()).await,
                 Ok(()) = gaps.changed() => {}
                 Ok(()) = said.changed() => {}
                 Some(_state) = self.parts.sync.next() => {}
@@ -943,6 +946,40 @@ impl Fetcher {
     fn look_anew(&mut self) {
         self.inputs = None;
         self.stale = true;
+    }
+
+    /// Takes in what a sync brought; none where some were missed, since the
+    /// channel is never closed while the client is held here.
+    async fn synced(&mut self, update: Option<RoomUpdates>) {
+        if let Some(update) = update {
+            let rooms = touched(&update);
+            self.rooms_changed(&rooms).await;
+            self.moved.extend(rooms);
+        } else {
+            self.moved.extend(self.runs.keys().cloned());
+            self.look_anew();
+        }
+    }
+
+    /// Forgets what this run knows of the rooms that the account may have left
+    /// and joined again: the homeserver may give more of them now. Both can be
+    /// over before the task looks, and come in one answer that only says that
+    /// the account is there.
+    async fn joined_again(&mut self) {
+        for id in std::mem::take(&mut self.moved) {
+            let Some(run) = self.runs.get(&id) else {
+                continue;
+            };
+            if !run.refused && run.finished.is_empty() {
+                continue;
+            }
+            if let Some(room) = self.parts.client.get_room(&id)
+                && let Ok(member) = membership(&room).await
+                && member != run.member
+            {
+                self.runs.remove(&id);
+            }
+        }
     }
 
     /// Reads what a sync changed of `rooms`. Where that may change a setting,
@@ -976,10 +1013,7 @@ impl Fetcher {
             }
             Ok(()) = self.direct.changed() => self.look_anew(),
             Ok(()) = self.ignores.changed() => self.read_ignored().await,
-            update = self.updates.recv() => match update {
-                Ok(update) => self.rooms_changed(&touched(&update)).await,
-                Err(_lagged) => self.look_anew(),
-            },
+            update = self.updates.recv() => self.synced(update.ok()).await,
             Some(_state) = self.parts.sync.next() => {}
             Some(state) = self.parts.answers.next() => self.answers(&state),
             turn = self.stop.turn() => return turn.ok(),
@@ -1355,6 +1389,7 @@ impl Fetcher {
         };
         let now = self.clock.now_ms();
         let waited_ms = self.clock.passed_ms(self.began);
+        self.joined_again().await;
         let keepers = self.keepers(&missing, waited_ms).await;
         let gathering = self.parts.index.gathering();
         let mut waits = Vec::new();
@@ -1634,6 +1669,9 @@ impl Fetcher {
         let Ask { room, gap } = ask;
         let id = room.room_id().to_owned();
         let line = gap.at.line;
+        if let Ok(member) = membership(&room).await {
+            self.runs.entry(id.clone()).or_default().member = member;
+        }
         self.seed = random_seed().unwrap_or(self.seed);
         let began = tokio::time::Instant::now();
         let (what, came) = if let (None, Some(oldest)) = (&gap.token, &gap.oldest) {
@@ -1769,6 +1807,18 @@ impl Fetcher {
                 .map_or(1, |failed| failed.failures.saturating_add(1)),
         });
     }
+}
+
+/// The event that says how the account stands to `room`, from the store; none
+/// where no sync brought one.
+async fn membership(room: &Room) -> Result<Option<OwnedEventId>, matrix_sdk::Error> {
+    let own = room.own_user_id();
+    let event = room
+        .get_state_event_static_for_key::<RoomMemberEventContent, _>(own)
+        .await?;
+    Ok(event
+        .and_then(|event| event.deserialize().ok())
+        .and_then(|event| Some(event.as_sync()?.event_id().to_owned())))
 }
 
 /// What a request brought.

@@ -1395,7 +1395,8 @@ async fn a_cancel_holds_without_its_setting() {
     }
 }
 
-/// A room refused is asked for again once the account left it and came back.
+/// A room refused is asked for again once the account left it and came back,
+/// and not for anything else that comes of it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_room_joined_again_is_no_longer_refused() {
     let home = Home::new("everything").await;
@@ -1405,13 +1406,54 @@ async fn a_room_joined_again_is_no_longer_refused() {
     let mut run = home.start().await;
     run.until(HistoryStands::Fetches).await;
     run.until(HistoryStands::Done).await;
+    home.grows(TEA, 1);
+    home.sync(&[(TEA, 1, false)]);
+    run.found("tea", 6).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(home.asked().len(), 1);
     home.change(TEA, |room| room.refuses = None);
     home.membership(TEA, "leave");
-    tokio::time::sleep(Duration::from_millis(500)).await;
     home.membership(TEA, "join");
-    run.found("tea", 20).await;
+    run.found("tea", 21).await;
     run.stop().await;
+}
+
+/// The same where both are over before the task looks at its rooms again, since
+/// it waits for a page of another one, and where one answer to a sync holds
+/// both and says only that the account is there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_joined_again_during_a_request_is_no_longer_refused() {
+    for comes in [&["leave", "join"][..], &["join"]] {
+        let home = Home::new("everything").await;
+        home.room(TEA, 20);
+        home.change(TEA, |room| room.refuses = Some(403));
+        home.sync(&[(TEA, 5, true)]);
+        home.membership(TEA, "join");
+        let mut run = home.start().await;
+        run.until(HistoryStands::Fetches).await;
+        run.until(HistoryStands::Done).await;
+        home.room(JAM, 250);
+        home.change(JAM, |room| room.slow = true);
+        home.sync(&[(JAM, 5, true)]);
+        let page_of_jam = || {
+            let asked = home.asked();
+            asked
+                .iter()
+                .any(|a| matches!(a, Asked::Page(id, _) if id == JAM))
+        };
+        let began = tokio::time::Instant::now();
+        while !page_of_jam() {
+            assert!(began.elapsed() < STEP, "the other room is not asked for");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        home.change(TEA, |room| room.refuses = None);
+        for membership in comes {
+            home.membership(TEA, membership);
+        }
+        run.found("tea", 20).await;
+        run.found("jam", 250).await;
+        run.stop().await;
+    }
 }
 
 /// The setting of a room can depend on what the room is: one that becomes
