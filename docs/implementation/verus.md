@@ -151,7 +151,8 @@ to save effort
 An account's line (component 229) is `task_line`'s. What a change names
 (component 236) is `event_lines`'s. The post-quantum upgrade of a
 session (component 240) is `pq_session`'s, and what is said of it
-(component 241) `pq_claim`'s.
+(component 241) `pq_claim`'s. The rooms a space lists (component 248)
+are `space_list`'s.
 
 Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
 found (component 193) are `emoji_search`'s. Device trust (component 217)
@@ -422,6 +423,8 @@ From
   `task_line`).
 - **`EL-`** is the prefix of what a change names (component 236, module
   `event_lines`).
+- **`CH-`** is the prefix of the rooms a space lists (component 248,
+  module `space_list`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
   `reruns`).
 - **`ML-`** is the prefix of the network map's member lists (component
