@@ -12,11 +12,15 @@
 use std::collections::BTreeSet;
 use std::time::Instant;
 
+use kyubi_matrix::account::avatars::AvatarKey;
+
 use super::*;
 
 /// A made-up profile: how many of each, and how many memberships each account
 /// knows of.
 struct Scale {
+    /// Whether everybody and every room has a picture, each its own.
+    pictures: bool,
     accounts: usize,
     rooms: u64,
     spaces: u64,
@@ -29,6 +33,12 @@ struct Scale {
 /// A small generator of repeatable numbers (xorshift), as the map's shape must
 /// be the same before and after a change.
 struct Numbers(u64);
+
+impl Scale {
+    fn picture(&self, id: u64) -> Option<AvatarKey> {
+        self.pictures.then_some(AvatarKey(id))
+    }
+}
 
 /// Sets the map's limits to those of `scale`.
 fn limit_people(scale: &Scale, cx: &mut VisualTestContext) {
@@ -70,7 +80,7 @@ fn made_up(scale: &Scale, account: u64) -> NetworkMapSnapshot {
             shared_id: 10_000 + space,
             name: format!("Space {space}"),
             colour_seed: space * 131,
-            avatar: None,
+            avatar: scale.picture(10_000 + space),
             is_space: true,
             is_direct: false,
             encrypted: false,
@@ -109,7 +119,7 @@ fn made_up(scale: &Scale, account: u64) -> NetworkMapSnapshot {
             shared_id,
             name: format!("Room {room}"),
             colour_seed: room * 313,
-            avatar: None,
+            avatar: scale.picture(shared_id),
             is_space: false,
             is_direct: false,
             encrypted: room % 2 == 0,
@@ -133,7 +143,7 @@ fn made_up(scale: &Scale, account: u64) -> NetworkMapSnapshot {
             shared_id,
             name: format!("Person number {shared_id}").into(),
             colour_seed: shared_id * 977,
-            avatar: None,
+            avatar: scale.picture(shared_id),
         })
         .collect();
     NetworkMapSnapshot {
@@ -207,6 +217,16 @@ fn measure(cx: &mut TestAppContext, name: &str, scale: &Scale) {
     let (ws, cx) = workspace_of(cx, handles);
     cx.update(|_, cx| cx.set_reduce_motion(false));
     limit_people(scale, cx);
+    if scale.pictures {
+        ws.update(cx, |ws, _| {
+            for id in (10_000..10_000 + scale.spaces)
+                .chain(20_000..20_000 + scale.rooms)
+                .chain(1_000_000..1_000_000 + 600)
+            {
+                ws.avatar_loaded(0, AvatarKey(id), &pictures::painted(id));
+            }
+        });
+    }
     cx.run_until_parked();
     println!("== {name}: {given} memberships given");
     println!("   memory before opening       {} MB", memory("VmRSS:"));
@@ -266,6 +286,7 @@ fn a_profile_with_the_limits_as_they_come(cx: &mut TestAppContext) {
         cx,
         "default limits",
         &Scale {
+            pictures: false,
             accounts: 2,
             rooms: 350,
             spaces: 25,
@@ -284,6 +305,7 @@ fn a_profile_with_the_highest_limits(cx: &mut TestAppContext) {
         cx,
         "highest limits",
         &Scale {
+            pictures: false,
             accounts: 2,
             rooms: 350,
             spaces: 25,
@@ -291,6 +313,25 @@ fn a_profile_with_the_highest_limits(cx: &mut TestAppContext) {
             memberships: 150_000,
             per_room: 5_000,
             total: 20_000,
+        },
+    );
+}
+
+#[gpui::test]
+#[ignore = "a measurement, not a check"]
+fn a_profile_with_pictures(cx: &mut TestAppContext) {
+    measure(
+        cx,
+        "default limits, with pictures",
+        &Scale {
+            pictures: true,
+            accounts: 2,
+            rooms: 350,
+            spaces: 25,
+            people: 60_000,
+            memberships: 150_000,
+            per_room: 50,
+            total: 1_500,
         },
     );
 }

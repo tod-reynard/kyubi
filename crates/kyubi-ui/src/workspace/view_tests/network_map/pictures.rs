@@ -64,7 +64,7 @@ const PEOPLE: [&str; 56] = [
 ];
 
 /// A made-up picture: two colours of `seed` and a figure.
-fn painted(seed: u64) -> AvatarImage {
+pub(super) fn painted(seed: u64) -> AvatarImage {
     const SIDE: u32 = 96;
     let hue = |turn: u64| {
         let colour: gpui::Rgba = gpui::hsla(
