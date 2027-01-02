@@ -680,7 +680,7 @@ impl Workspace {
             )
         });
         if opened.is_some() {
-            self.ask_timeline(account, pending.by_room, cx);
+            self.ask_timeline_by(account, pending.by_room, AskedBy::Press, cx);
         }
     }
 

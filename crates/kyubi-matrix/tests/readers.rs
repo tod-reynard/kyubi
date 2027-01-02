@@ -225,6 +225,7 @@ impl Account {
             room,
             claims: TimelineClaims::none(),
         });
+        account.command(Command::FetchTimelines);
         account
     }
 

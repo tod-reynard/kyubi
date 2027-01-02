@@ -11627,6 +11627,7 @@ For each request for older rows:
 | a step after an answer (the next page, TL-19), or a selection made once an answer has come (a pin located, an inbox entry's message, an event a link, a search result, a room joined or the unread place led to) | `ask`, with the time of the answer and a fresh seed; then waits as told |
 | any of these, when its wait has ended | `due` with a new reading of the clock (after a wait of none, the ask's own reading); on no wait it sends; otherwise it waits as told, and only after that wait calls `ask` with a new reading of the clock and a fresh seed, for a new turn, and goes on from there (reading 13) |
 | the handler of a key press or a click itself, in one account's panel, with no answer awaited in between | `sent`, and sends at once; no seed is drawn |
+| rooms opened or closed by anything but such a handler's own opening (D333): one request for each account, whatever it opened and closed | `ask`, once the event at hand is done, with one reading of the clock for all, the focused panel's account first, then those with a room on screen; then waits as told |
 
 An account no seed can be drawn for is refused and `ask` is not called.
 A request whose watch is gone when its turn comes is dropped, without
