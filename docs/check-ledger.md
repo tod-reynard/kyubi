@@ -12302,6 +12302,53 @@ Backfilled on 2026-12-19 (issue 2).
   was proved again.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, clippy on the proof of the recently run commands, slip
+
+- **Check**: `cargo clippy -p kyubi-core`, in a cloud container, after
+  the module had verified.
+- **Change under test**: the bodies of `recent.rs` (component 100).
+- **What failed**: `semicolon_if_nothing_returned`, on a `proof` block
+  that stood last in an `if` of an exec function.
+- **Cause**: the prover ran clippy once, when the proof was done.
+- **Bug**: none.
+- **Follow-up**: the lemma is called before the push and not after it;
+  the module verified again.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2027-01-02, the pinned settings schemas with a delay of the key list, slip
+
+- **Check**: `kyubi-settings::it`
+  `schema::the_generated_schemas_are_pinned`, on a cloud thread's own
+  machine.
+- **Change under test**: `controls.keyboard.which_key_delay` (B686), put
+  into the new settings structure (D1190).
+- **What failed**: the three pinned schemas had the setting in another
+  place of the list.
+- **Cause**: they had been merged by hand.
+- **Bug**: none.
+- **Follow-up**: the program wrote them (`INSTA_UPDATE=always`); the
+  test passes.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2027-01-02, `keys_left_waiting_are_dropped` in a landing, wrong check
+
+- **Check**: `kyubi-automation`'s
+  `copy_tests::keys_left_waiting_are_dropped`, in the landing of several
+  features; another thread saw it on its own machine first.
+- **Change under test**: a list of pending keys with nothing in it is
+  not shown (B686).
+- **What failed**: "f8 waits". The test's longer binding, `f8 f7`, had
+  an action nothing handles, so its list was empty and only an empty
+  overlay had held the sequence. Without it GPUI runs the shorter
+  binding after its second, as it should.
+- **Cause**: the test counted on the empty overlay. It was not run
+  before the landing was asked for: `kyubi-automation` depends on
+  `kyubi-ui`, and only the crates the change touches had been tested.
+- **Bug**: none.
+- **Follow-up**: the test's longer action has a handler. Every crate of
+  the workspace was tested before the next request.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2027-01-02, the revised clean-up spec without Verus, slip
 
 - **Check**: clippy on `kyubi-core` (`cargo clippy --all-targets`), on
@@ -12547,6 +12594,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: both mended.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, a closure for a method, and an `expect` beside an `Option`, slip
+
+- **Check**: clippy in `just check`, in a cloud thread.
+- **Change under test**: the tooltip of a room's latest message (D1404).
+- **What failed**: `redundant_closure_for_method_calls` in
+  `navigator_view.rs`, and `unwrap_in_result` in the helper of the new
+  view test.
+- **Cause**: the first clippy run over the change, after its tests.
+- **Bug**: none; neither reached `master`.
+- **Follow-up**: both mended.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, the bar's field at the largest zoom on Windows, test defect
 
 - **Check**:
@@ -12562,6 +12621,26 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the window is as wide as it takes, and the field may be
   wider than its least.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, a part taken in the editor changes once it is saved, caught
+
+- **Check**: `library_tests::a_take_looks_the_same_once_it_is_saved`, in
+  the thread's own test run.
+- **Change under test**: a theme's `[from]` table and its saving
+  (D1210).
+- **What failed**: the shape taken from Floating Cards, which sets no
+  line width, lost the width that the chosen theme sets as soon as it
+  was saved. And a part taken from a theme that extends the chosen one
+  was drawn otherwise in a new theme.
+- **Cause**: `Library::taking` took Kyubi's own theme, which stands
+  behind every other, for a part of the theme taken from, so that it
+  seemed to set every value. The second is as it has to be: the editor
+  draws the chosen theme with the take in its own file, which a new
+  theme leaves alone.
+- **Bug**: none on `master`.
+- **Follow-up**: only themes that the one taken from names count, and
+  the test leaves out the two pairs that have to differ.
 - **Model**: Claude Opus 5.6.
 
 ### 2027-01-02, packages tried with a newer commit's trials, wrong check
@@ -12663,3 +12742,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: formatted. `just fmt-check` runs as the last step
   before a request.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `the_workspace_holds_under_a_random_walk`, wrong check
+
+- **Check**: the random walk of `kyubi-ui`, in a cloud thread's run of
+  the whole crate.
+- **Change under test**: the tooltip of a room's latest message (D1404),
+  which adds an action and a key and so gives the walk other steps.
+- **What failed**: "4 border(s) painted over a fill that overhangs their
+  element", two steps long: the network map, then
+  `network_map::PrevNumber`, which opens its controls.
+- **Cause**: GPUI draws a fill with round corners in strips. The check
+  took each strip for a fill of its own. The outline of the chosen one
+  of a row of choices lies inside the row's round track, but begins left
+  of the track's middle strip. `master` has held it since the map's
+  controls have number fields (D1293); no walk had gone there.
+- **Bug**: none; what is drawn is right.
+- **Follow-up**: the check judges a border by all the strips of a fill
+  together. `an_outline_inside_a_fill_drawn_in_strips_is_no_crossing`
+  and `the_controls_of_the_network_map_are_painted_in_order` hold it.
+  The walk passed with its own seed and with the seeds 2 to 9.
+- **Model**: Claude Opus 5.6.

@@ -3476,6 +3476,9 @@ mod copy_tests {
                 let outcome = clipboard::copy("probe", None, cx);
                 kept.borrow_mut().push(outcome);
             });
+            // The list of pending keys holds a sequence only for a longer
+            // binding that acts.
+            cx.on_action(|_: &Longer, _| {});
             cx.bind_keys([
                 KeyBinding::new("f9", CopyProbe, None),
                 KeyBinding::new("f8", CopyProbe, None),

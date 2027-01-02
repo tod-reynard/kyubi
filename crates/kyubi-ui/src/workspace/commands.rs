@@ -8,7 +8,7 @@
 //! showing the navigator that an account or a space is chosen in, and
 //! saving the theme mode the palette offers.
 
-use gpui::{App, BorrowAppContext as _, Context, Window};
+use gpui::{Action, App, BorrowAppContext as _, Context, Window};
 use kyubi_core::appearance::ZoomStep;
 use kyubi_core::layout::{
     Axis, Layout, NodeId, NodeView, Region, SidebarAnswer, SidebarEdit, Visibility,
@@ -59,6 +59,12 @@ const CONTRAST_KEY: &str = "appearance.colours.contrast";
 const DIRECTIONS: [Towards; 4] = [Towards::Left, Towards::Down, Towards::Up, Towards::Right];
 
 impl Workspace {
+    /// `action` was run from the palette, which lists it first from now on
+    /// (D334).
+    pub(crate) fn ran_from_palette(&mut self, action: &dyn Action) {
+        self.recent.ran(action);
+    }
+
     /// What the palette can name now, to open on `listing` with `query`
     /// already typed, if one is given.
     pub(super) fn palette_offer(&self, query: Option<&str>, listing: Listing, cx: &App) -> Offer {
@@ -115,6 +121,7 @@ impl Workspace {
             query: query.map(str::to_owned),
             tokens: self.tokens.clone(),
             listing,
+            recent: self.recent.clone(),
             profiles,
             layouts: self.session.layouts.names(),
             themes: self.other_themes(cx),
@@ -413,15 +420,12 @@ impl Workspace {
         );
         needs(self.privacy_account().is_some(), &["privacy::Check"]);
         needs(self.theme_can_fix(), &["theme_editor::Fix"]);
-        needs(self.theme_can_reset(cx), &["theme_editor::Reset"]);
+        needs(self.theme_can_reset(), &["theme_editor::Reset"]);
         needs(
-            self.theme_unsaved() > 0,
-            &[
-                "theme_editor::UndoAll",
-                "theme_editor::Save",
-                "theme_editor::SaveAsNew",
-            ],
+            self.theme_can_save(cx),
+            &["theme_editor::Save", "theme_editor::SaveAsNew"],
         );
+        needs(self.theme_unsaved() > 0, &["theme_editor::UndoAll"]);
         needs(self.theme_shown_own(cx), &["theme_editor::PutAside"]);
         needs(
             self.privacy_account()

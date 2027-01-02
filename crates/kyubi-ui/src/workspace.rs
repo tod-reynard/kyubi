@@ -61,7 +61,7 @@ use crate::heard::HeardNotes;
 use crate::module_rows;
 use crate::os_contrast::{self, SystemContrast};
 use crate::os_window;
-use crate::palette::{Listing, Palette};
+use crate::palette::{Listing, Palette, Recent};
 use crate::scroll::scrolled;
 use crate::sealed_files::SealedRead;
 use crate::settings::SettingsGlobal;
@@ -214,6 +214,7 @@ mod kept_tasks_tests;
 mod keys_mark;
 pub(crate) mod labels;
 mod landing;
+mod latest_tip;
 mod layout_list;
 #[cfg(test)]
 mod layout_swap_tests;
@@ -764,6 +765,8 @@ pub struct Workspace {
     /// How many edits have succeeded; snapshots report it.
     revision: u64,
     palette: Option<Entity<Palette>>,
+    /// The commands run from it lately, in memory only (D334).
+    recent: Recent,
     /// What had the focus when the palette opened, which has it again once
     /// the palette closes.
     palette_back: Option<FocusHandle>,
@@ -1243,6 +1246,7 @@ impl Workspace {
             status_bar: kyubi_settings::groups::StatusBar::default(),
             revision: 0,
             palette: None,
+            recent: Recent::default(),
             palette_back: None,
             menu: None,
             quiet: quiet::QuietUi::default(),
@@ -1637,7 +1641,7 @@ impl Workspace {
         faults.extend(self.behind.why_not().map(|why| {
             crate::theme::library::Fault(format!("The picture behind the window: {why}"))
         }));
-        faults.dedup();
+        let faults = crate::theme::library::each_once(faults);
         self.mode = look.mode;
         // Windows forgets the dark or light form when the system's changes.
         if tokens.made.is_through() || self.tokens.made.is_through() {
@@ -1649,6 +1653,7 @@ impl Workspace {
         self.tell_theme_faults(faults);
         self.which_key
             .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));
+        self.apply_which_key_delay(cx);
         if self.drawn_size != size || reshaped || resized {
             self.drawn_size = size;
             // The lists keep each row's height, and every height changed.
@@ -1665,6 +1670,25 @@ impl Workspace {
         }
         crate::theme::apply_to_components(&self.tokens, look.mode, size, window, cx);
         cx.notify();
+    }
+
+    /// Tells the overlay of the pending keys `controls.keyboard.which_key_delay` of
+    /// the window's profile, its default where it cannot be read.
+    fn apply_which_key_delay(&self, cx: &mut Context<'_, Self>) {
+        let delay = cx
+            .try_global::<SettingsGlobal>()
+            .and_then(|settings| {
+                settings
+                    .0
+                    .stack(&kyubi_settings::store::Context::Window {
+                        profile: self.window_profile(),
+                    })
+                    .and_then(|stack| stack.group::<kyubi_settings::groups::Keyboard>())
+                    .ok()
+            })
+            .unwrap_or_default()
+            .which_key_delay;
+        self.which_key.update(cx, |keys, _| keys.wait_for(delay));
     }
 
     /// The core's layout, for the automation endpoint and tests.
@@ -3958,8 +3982,13 @@ impl Workspace {
                 PanelKind::View(ViewKind::Navigator) if self.creating() => {
                     "Navigation NavigatorDialog"
                 }
-                PanelKind::View(ViewKind::Navigator) if self.entries_ticked() => {
-                    "Navigation Navigator ticked"
+                PanelKind::View(ViewKind::Navigator) => {
+                    match (self.entries_ticked(), self.latest_card_open()) {
+                        (false, false) => ViewKind::Navigator.key_context(),
+                        (true, false) => "Navigation Navigator ticked",
+                        (false, true) => "Navigation Navigator reactions_open",
+                        (true, true) => "Navigation Navigator ticked reactions_open",
+                    }
                 }
                 PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
                 PanelKind::View(ViewKind::ThemeEditor) => self.theme_key_context(),
@@ -5445,6 +5474,9 @@ impl Render for Workspace {
             )
             .on_action(cx.listener(|this, _: &nav_actions::Preview, w, cx| {
                 this.open_selected_room(OpenRoom::Peek, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::ShowLatest, _, cx| {
+                this.show_latest(cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::Expand, w, cx| {
                 this.expand_entry(w, cx);

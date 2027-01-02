@@ -17,7 +17,7 @@ use super::super::{PanelKind, Workspace};
 use super::navigator::{browsing, entry, hearing, latest, someone, tree};
 use crate::views::ViewKind;
 
-fn wrote(kind: LatestKind, body: &str) -> Latest {
+pub(super) fn wrote(kind: LatestKind, body: &str) -> Latest {
     Latest {
         kind,
         by: Some(someone("Hana")),
@@ -28,7 +28,7 @@ fn wrote(kind: LatestKind, body: &str) -> Latest {
 }
 
 /// Changes room `key` of account 0, as a sync does.
-fn change(
+pub(super) fn change(
     ws: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     key: u64,
@@ -47,7 +47,7 @@ fn change(
     cx.run_until_parked();
 }
 
-fn show(ws: &Entity<Workspace>, cx: &mut VisualTestContext, rows: RoomRows) {
+pub(super) fn show(ws: &Entity<Workspace>, cx: &mut VisualTestContext, rows: RoomRows) {
     ws.update(cx, |ws, cx| {
         if let Some(model) = ws.accounts.get_mut(0) {
             model.navigator.rows = rows;
@@ -58,7 +58,7 @@ fn show(ws: &Entity<Workspace>, cx: &mut VisualTestContext, rows: RoomRows) {
 }
 
 /// The part `part` of the first row of room `key`, as drawn.
-fn part(
+pub(super) fn part(
     ws: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     part: &str,
@@ -88,7 +88,7 @@ fn focused(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> PanelKind {
 }
 
 /// Gives the keys back to the navigator, with the row of `key` selected.
-fn select(ws: &Entity<Workspace>, cx: &mut VisualTestContext, key: u64) {
+pub(super) fn select(ws: &Entity<Workspace>, cx: &mut VisualTestContext, key: u64) {
     ws.update_in(cx, |ws, window, cx| {
         ws.open_view(ViewKind::Navigator, window, cx);
         let rows = ws.nav_rows();
