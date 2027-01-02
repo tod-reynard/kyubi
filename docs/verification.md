@@ -208,6 +208,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [225. The wish to choose a profile](#225-the-wish-to-choose-a-profile)
   - [227. What the picture of a Tor circuit says](#227-what-the-picture-of-a-tor-circuit-says)
   - [229. An account's line](#229-an-accounts-line)
+  - [234. VPN exits](#234-vpn-exits)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -402,6 +403,7 @@ attempt, successful or not, is recorded in
 | 225 | The wish to choose a profile | `kyubi-core::choose_profile` | CP-1 to CP-5 | What a second start hands over is a link from outside, the one word `profiles`, or nothing that Kyubi takes, and no bytes are both; what is written for either reads back as the same; a start with the wish activates no profile, whatever else it was told, and one without it does what PF-1 says; and a Kyubi that runs opens the profile switcher where it is closed, leaves an open one as it is, and waits while the passphrase is asked for ([D1340](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 227 | What the picture of a Tor circuit says | `kyubi-core::tor_circuit` | TR-1 to TR-10 | A circuit is drawn from this computer to the homeserver with each of its hops once and in order, an onion homeserver has a meeting relay and no exit, and a list of hops that no circuit has gives no picture; an account's page shows circuits only under kyubi's own Tor, while the account can be connected, and only from an answer about the very actor it has now that is at most ten seconds old, so that after "New Tor circuit" the old one is never shown as the new; the helper is asked only for a page that is watched and shows what it answers, three seconds after the last question or ten after one without an answer, so that a lost answer does not end the asking ([D1350](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-01 |
 | 229 | An account's line | `kyubi-core::task_line` | TQ-1 to TQ-10 | What the user waits for on screen is under way at once and is counted against nothing; of an account's commands and of what goes on behind no more than the line's width is under way together; a command goes before what goes on behind, and of one rank the one that stood first, so two commands take turns step by step; what goes on behind begins only once nothing awaited and no command has been in the line for half a second; the homeserver's pause holds for both, and never gets shorter; where there is room somebody is always next, at once or after exactly the time that is named, and nobody who left holds anybody up ([D1361](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
+| 234 | VPN exits | `kyubi-core::vpn_exits` | VX-1 to VX-10 | A list of exits holds only addresses inside its provider's VPN, and the user's own only private and loopback ones; an exit is drawn only from entries that are up and in an allowed country, never the one the account has nor one that another account has, and none exactly when nothing fits; one that no other account had comes first, then, where that is preferred, one in a country without another account's exit, and each of those alike can be drawn; an exit changes without a press exactly when its profile is activated and the setting says so; a list is fetched only after a press, by the proxy inside that VPN and under a permit for a third party by a proxy; and one that is too large or has no usable entry changes nothing ([D1390, D1391](architecture.md#decision-records)); specified 2027-01-02, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -772,6 +774,7 @@ existing one:
 | Whether a room is drawn with a person's outline or a room's, and with which picture | [14. Room list](#14-room-list), RL-25 and RL-26 | [D1380](architecture.md#decision-records) |
 | Where a change of the navigator's order goes, when `navigator::UseUsualOrder` is offered, and which order a space shows before and after the account's answers and reports | [113. A space's own room order](#113-a-spaces-own-room-order) | [D450](architecture.md#decision-records) |
 | Which spaces have a tab on the space rail and in which order, which orders a move changes, what is kept of them and what may be sent; and the order of the account rail | [162. How the rails are arranged](#162-how-the-rails-are-arranged) | [D940, D941](architecture.md#decision-records) |
+| Which addresses a list of VPN exits may hold, which exit an account gets, whether it changes without a press, whether and by which proxy a list is fetched, and whether what came is taken | [234. VPN exits](#234-vpn-exits) | [D1390, D1391](architecture.md#decision-records) |
 | What an account may do to a person in a room, why not, and whether it asks first; whether somebody who asked to join is still let in | [115. Moderation](#115-moderation), MO-1 to MO-10 and MO-24 | [D470](architecture.md#decision-records), [D473](architecture.md#decision-records), [D1080](architecture.md#decision-records) |
 | How far back a deletion of many messages reads a room, which events it deletes, in which order, and when it has read enough; whether one message of the list is deleted, asked about first or left | [176. Deleting many messages](#176-deleting-many-messages) | [D467, D468](architecture.md#decision-records) |
 | Whether the account's own name or picture in one room is written, as what, and which fields of its member event go along | [182. The account's own name and picture in one room](#182-the-accounts-own-name-and-picture-in-one-room) | [D469](architecture.md#decision-records) |
@@ -60047,6 +60050,173 @@ reads and its writes was not in the task as it was given, and is why
 request which `begin` refused is not sent; and that two accounts have
 two lines.
 
+### 234. VPN exits
+
+**Purpose.** Which server of a VPN an account leaves by, and where the
+lists of those servers come from
+([D1390, D1391](architecture.md#decision-records)). These are choices
+over plain data, so under D15 the core makes them:
+`kyubi-core::vpn_exits`.
+
+**Status.** Specified on 2027-01-02 with stub bodies, and changed the
+same day after its audit (D89; ledger entry "VPN exits, not verified").
+Not proved.
+
+*Sketch:*
+
+```rust
+pub struct Endpoint { pub addr: u32, pub port: u16 }
+pub struct Exit { pub at: Endpoint, pub country: Option<Country>, pub up: bool }
+pub struct Other { pub at: Endpoint, pub country: Option<Country>, pub now: bool }
+pub enum Rules { Read { only: Vec<Country>, never: Vec<Country>, different: bool }, Unread }
+impl Country { pub fn new(first: u8, second: u8) -> Option<Country>; }
+pub fn belongs(list: ExitList, at: Endpoint) -> bool;
+pub fn gateway(list: ExitList) -> Option<Endpoint>;
+pub fn draw(list: ExitList, entries: &[Exit], own: Option<Endpoint>, others: &[Other],
+    rules: &Rules, seed: u64) -> Option<usize>;
+pub fn still_free(at: Endpoint, others: &[Other]) -> bool;
+pub fn changes_itself(setting: ExitChange, from_list: bool, moment: Moment) -> bool;
+pub fn fetch_route(setting: FetchLists, pressed: bool, list: ExitList,
+    permit: &EgressPermit) -> Option<Endpoint>;
+pub fn take_list(bytes: u64, entries: u64, usable: u64) -> Intake;
+```
+
+**The callers** are written in the same feature: `kyubi-matrix` draws,
+writes the registry and fetches, and `kyubi-ui` asks for it. What the
+shell is to do:
+
+- **It gives every other account** of every profile, paused ones
+  included, with the exit it has and those it had, and the former exits
+  of accounts that were removed. An account whose proxy was typed is
+  among them where that is an IPv4 address. Where the registry could not
+  be read, it does not draw. The account itself is never among them.
+- **It asks `still_free` again** under the lock that it writes the
+  registry with, and writes the exit only then.
+- **It gives `Rules::Unread`** where a country is no two letters, and
+  never leaves that one out: an empty list would allow every country.
+- **It takes each seed** fresh from the operating system's random
+  source.
+- **It changes nothing where nothing is drawn.**
+- **It gives `fetch_route` the permit that the request goes out under,**
+  and then hands the same one to `kyubi_net::make_http_client`. Under
+  `network.tor.required` it gets none from the egress decision (EG-7),
+  so nothing is fetched. The permit is one for a running account's
+  stage: onboarding has none for a third party.
+- **At an activation** it asks `changes_itself` for every account of the
+  profile before any of them connects, and draws for one after the
+  other, each time with what the ones before it got.
+- **It reads the lists so:** Mullvad's country is the first two letters
+  of `location.code`; IVPN's list names no port, and the shell puts
+  1080; an exit of IVPN's is up when it `is_active` and not
+  `in_maintenance`. An entry without an IPv4 address is not usable.
+- **It reads at most one byte past `LIST_BYTES`,** and keeps a list only
+  where `take_list` says `Taken`, and of it only what `belongs` allows.
+
+**Properties.**
+
+- VX-1. Ranges. Mullvad's list may hold 10.124.0.0 to 10.124.255.255,
+  and IVPN's 10.1.0.0 to 10.1.255.255 but for 10.1.0.1, both on port
+  1080 alone. The user's own may hold 10.0.0.0/8, 172.16.0.0/12,
+  192.168.0.0/16, 100.64.0.0/10 and 127.0.0.0/8 on any port but 0.
+  Second statement: `lemma_vx1_in_octets`, for every address by its four
+  octets, where the specification has the ends of each range as numbers.
+
+- VX-2. Gateways. 10.64.0.1:1080 for Mullvad, 10.1.0.1:1080 for IVPN and
+  none for the user's own list. A provider's gateway is no exit of its
+  list. Second statement: `lemma_vx2_in_values`, and the last two
+  clauses of `gateway`.
+
+- VX-3. What fits. An entry may be drawn exactly when it belongs to the
+  list, the list says that it is up, its country is allowed, and neither
+  the account nor another one has it. A country is allowed when it is in
+  *only*, or *only* is empty, and not in *never*; a country that is not
+  known only when both are empty; and none where the rules could not be
+  read. Nothing is drawn exactly when nothing fits. Two letters are one
+  country in capitals and in small letters, since Mullvad's list has
+  `se` and IVPN's `SE`, and anything but two ASCII letters is none.
+  Second statements: `lemma_vx3_in_values`, an entry with each thing
+  that stands against it, the clauses of `draw` under VX-3, and the last
+  two of `Country::new`.
+
+- VX-4. Never shared. The exit drawn is not the one the account has, nor
+  one that another has, by address and port, wherever in the list and
+  however often it stands there; and `still_free` says exactly whether
+  another has it. Second statements: the clauses of `draw` under VX-4
+  and the last of `still_free`, by the entries themselves, and
+  `lemma_vx4_two_accounts`, for two draws that follow each other.
+
+- VX-5. Preferences. Among those that fit, the draw is from those that
+  no other account had before, if there are any; and among these, with
+  the preference on, from those in a country where no other account has
+  its exit now, if there are any. An unknown country counts as one where
+  another has. Second statements: `lemma_vx5_in_other_words`, without a
+  number, and `lemma_vx5_in_values`, with the entries taken away one
+  after the other.
+
+- VX-6. Chance. Of the *n* entries that are left, the draw takes the one
+  that the seed modulo *n* names, in the order of the list and from 0.
+  So each can be drawn, by as many seeds as any other but for one.
+  Second statements: `lemma_vx6_each_can_be_drawn`, which finds a seed
+  for each in every *n* that follow each other, and
+  `lemma_vx6_in_values`.
+
+- VX-7. By itself. An account gets another exit without a press exactly
+  when `network.vpn_exits.change` is `when-connecting`, the one it has
+  came from a list, and its profile is being activated. Whether the
+  account then connects, rests or is locked is no matter, and so is not
+  asked. Never while it is connected, and never where its proxy was
+  typed. Second statement: the clauses of `changes_itself` case by case.
+
+- VX-8. Fetching. A list is fetched exactly when
+  `network.vpn_exits.fetch_lists` is `when-asked`, the user pressed for
+  it, it is a provider's, and the egress decision gave a permit for a
+  third party over TCP by a proxy under the policy `proxy`; and then by
+  that provider's gateway. Second statement: the clauses of
+  `fetch_route` case by case, with the addresses as numbers.
+
+- VX-9. Totality. No function has a precondition or panics, whatever the
+  lengths. Second statement: the signatures.
+
+- VX-10. Size. A list that was fetched or loaded from a file is refused
+  exactly when it has more than 4 MiB (4,194,304 bytes) or more than
+  20,000 entries, usable or not; else it is without use exactly when it
+  has no usable entry; and else it is taken. Only a list that is taken
+  changes what is kept. Second statement: the last four clauses of
+  `take_list`, at the limits in values.
+
+**Readings chosen**, where D1390 and D1391 are silent:
+
+- Two exits are the same when address and port are. Two ports of
+  127.0.0.1 may be two programs with an exit each. That two endpoints
+  lead out by one address cannot be told.
+- Link-local addresses (169.254.0.0/16) are refused in the user's own
+  list.
+- A gateway of a provider may stand in the user's own list.
+- A country that is both in *only* and in *never* is not allowed.
+- That another account's country is not known speaks against no country.
+- That the account itself had an exit before speaks neither for nor
+  against it: an observer joins nothing new by it.
+- An entry that stands in the list twice counts twice, each with its own
+  country and its own word on whether it is up.
+- A setting that could not be read counts as the careful value: nothing
+  is drawn, changed or fetched.
+- An account that is moved into an active profile is not one whose
+  profile is activated, though the shell starts both alike.
+- A list that is too large is said to be that, also where nothing in it
+  is usable.
+
+**Not proved.**
+
+- What the shell is to do, as listed above.
+- That the exits lie inside the VPN and that nothing else answers there
+  ([Q1580](open-questions.md#settled-by-a-test-or-prototype)). Both
+  lists, read on 2027-01-02, hold no other address: all 557 of Mullvad's
+  are in its range and on port 1080, and all 89 of IVPN's in its range.
+- That the numbers given to `take_list` are those of the list, and that
+  the request goes by the proxy that `fetch_route` names.
+
+**Effort.** The ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -60357,6 +60527,7 @@ island lands.
 | What the picture of a Tor circuit says | `kyubi-ui` | Built 2027-01-01 in `tests/core/tor_circuit.rs` by the verus-prover, who had read the specification functions, so not yet the independent check of [D77](architecture.md#decision-records): that it be written or gone through by neither Verus role and by somebody who has not read them is an open item of [TODO.md](../TODO.md) ("The property test of the picture of a Tor circuit"). From D1350, D1351 and the prose of section 227: `stops` over every list of up to nine hops (29,524), built through a `match` with no wildcard, against a reader that takes the list apart from its two ends; `said` over every policy, every state, `unsettled`, and no answer or one about the same, an earlier and a later run with 0, 1 and the largest number of circuits, of age 0, 10,000, 10,001 and the largest, and `asks_now` over everything `said` can say, `watched`, `out`, and no question or one 0, 2,999, 3,000, 9,999, 10,000 and the largest number of milliseconds ago, against a table of D1350's sentences. Passes on the proved bodies; all three tests fail on the frozen stubs |
 | Device trust | `kyubi-matrix` | Built 2027-01-01, `tests/device_trust_props.rs`, by the author of D1300, who had read the specification: it failed on the stubs and passes on the proved bodies. From D1300's list and the prose of section 217, not from the specification functions ([D77](architecture.md#decision-records)), and exhaustive, with each list built through a `match` with no wildcard: `device_trust` over all 1,152 inputs (3 own identities, 3 owners', 2^5 flags, 4 trust states) against D1300's six conditions, each written as a test of its own, and the first that holds taken; `vouched_for` over the six answers; `this_device` over its 9 inputs against a table written by hand; and for this device with facts that agree, *verified* in one exactly when in the other |
 | An account's line (TQ-1 to TQ-10) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of an account's line"), by neither Verus role and by an agent that has not read `task_line`'s specification functions ([D77](architecture.md#decision-records)), from D1361 and the prose of section 229: random runs of stands, begins, leaves and pauses over lines of width 0 to 4, on a clock that moves on, against a reference that keeps a list of names for each rank and searches the time when a name may begin by asking for every millisecond; that no run has more under way than the width, that each `Wait` is the shortest that helps, and that after everybody left nothing holds a newcomer up but the pause and the half second; two commands of ten steps beside a fetch, whose order is written out; and both ends of the half second, of each limit of the pause and of the clock |
+| VPN exits | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of VPN exits"), by neither Verus role and by somebody who has not read `vpn_exits`' specification functions ([D77](architecture.md#decision-records)), from D1390, D1391 and the prose of VX-1 to VX-10: both ends of every range and the addresses beside them, with the ports 0, 1079, 1080 and 1081, for each list; random lists of up to eight entries over few endpoints, some twice, and few countries, one of them unknown, with up to six exits of other accounts and every kind of rule, against a model that takes entries away step by step, each asked for as many seeds as it has entries, and accounts that draw one after the other until nothing is left; `changes_itself` and `fetch_route` for every input, with every permit that `egress::route` gives, each list built through a `match` with no wildcard; `take_list` at both limits, one below and one above, with no usable entry and with one |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
