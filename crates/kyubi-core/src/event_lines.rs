@@ -58,7 +58,11 @@ pub fn coloured(setting: Colours, pointed: bool, chosen: bool) -> (coloured: boo
         chosen ==> (coloured <==> setting != Colours::Never),
         !pointed && !chosen ==> (coloured <==> setting == Colours::Always),
 {
-    false
+    match setting {
+        Colours::Always => true,
+        Colours::AtHand => pointed || chosen,
+        Colours::Never => false,
+    }
 }
 
 /// EL-1. The selection of the keys counts as the pointer does (D200), and a line that
@@ -182,7 +186,30 @@ pub fn link_deed(before: Option<SpaceLink>, after: SpaceLink) -> (deed: LinkDeed
             LinkDeed::Removed
         },
 {
-    LinkDeed::StillNone
+    match before {
+        Some(before) if before.linked => if !after.linked {
+            LinkDeed::Removed
+        } else if before.suggested != after.suggested {
+            if after.suggested {
+                LinkDeed::Suggested
+            } else {
+                LinkDeed::NotSuggested
+            }
+        } else if before.main != after.main {
+            if after.main {
+                LinkDeed::MadeMain
+            } else {
+                LinkDeed::NotMain
+            }
+        } else if before.order != after.order {
+            LinkDeed::Moved
+        } else {
+            LinkDeed::Changed
+        },
+        _ if after.linked => LinkDeed::Added,
+        Some(_) => LinkDeed::StillNone,
+        None => LinkDeed::Removed,
+    }
 }
 
 /// EL-2 to EL-4. A change that puts back what was before says the opposite: what was
@@ -321,7 +348,15 @@ pub fn opens(named: Named, standing: Standing) -> (opens: Opens)
         opens is Page <==> (named is Room || named is Space) && (standing is Invited
             || standing is Knocked),
 {
-    Opens::Info
+    match named {
+        Named::Person => Opens::Person,
+        Named::Message => Opens::Message,
+        Named::Room | Named::Space => match standing {
+            Standing::Joined => Opens::Info,
+            Standing::Invited | Standing::Knocked => Opens::Page,
+            Standing::Outside => Opens::Preview,
+        },
+    }
 }
 
 /// EL-6, EL-7. A room opens what a space does, and for a person and a message the

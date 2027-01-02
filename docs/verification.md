@@ -389,7 +389,7 @@ attempt, successful or not, is recorded in
 | 221 | Which servers a link names | `kyubi-core::link_servers` | VS-1 to VS-10 | A link names at most three servers that can let somebody in: those of the room's addresses first, then that of its most powerful member and those with the most; one of the user's own only where the room's address is on it, where the user allows it, or alone and after a question; and where it names another, nothing about the user's own changes it ([D1320](architecture.md#decision-records)) |
 | 225 | The wish to choose a profile | `kyubi-core::choose_profile` | CP-1 to CP-5 | What a second start hands over is a link from outside, the one word `profiles`, or nothing that Kyubi takes, and no bytes are both; what is written for either reads back as the same; a start with the wish activates no profile, whatever else it was told, and one without it does what PF-1 says; and a Kyubi that runs opens the profile switcher where it is closed, leaves an open one as it is, and waits while the passphrase is asked for ([D1340](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 229 | An account's line | `kyubi-core::task_line` | TQ-1 to TQ-10 | What the user waits for on screen is under way at once and is counted against nothing; of an account's commands and of what goes on behind no more than the line's width is under way together; a command goes before what goes on behind, and of one rank the one that stood first, so two commands take turns step by step; what goes on behind begins only once nothing awaited and no command has been in the line for half a second; the homeserver's pause holds for both, and never gets shorter; where there is room somebody is always next, at once or after exactly the time that is named, and nobody who left holds anybody up ([D1361](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
-| 236 | What a change names | `kyubi-core::event_lines` | EL-1 to EL-10 | The names in a change of the room have their colours always, never, or while the pointer or the selection is on the line; a link between a space and a room is told as added only where none is known to have stood, so one that is sent again with another `suggested` or `order` is told as recommended or moved; a server is asked about a room that is named exactly where the account is neither in it nor invited nor asking to join, and its information opens exactly where it is in it ([D1406 to D1408](architecture.md#decision-records)); specified 2027-01-02, not proved |
+| 236 | What a change names | `kyubi-core::event_lines` | EL-1 to EL-10 | The names in a change of the room have their colours always, never, or while the pointer or the selection is on the line; a link between a space and a room is told as added only where none is known to have stood, so one that is sent again with another `suggested` or `order` is told as recommended or moved; a server is asked about a room that is named exactly where the account is neither in it nor invited nor asking to join, and its information opens exactly where it is in it ([D1406 to D1408](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -58555,8 +58555,11 @@ something that did not happen, as today an `m.space.child` that is sent
 again with another `suggested` or `order` reads "put a room in the
 space", or it asks a homeserver about a room unasked.
 
-**Status.** Specified on 2027-01-02 (ledger entry "What a change names,
-not verified"). The bodies are stubs; not audited and not proved.
+**Status.** Specified, audited and proved on 2027-01-02 with no
+assumption (ledger entries "What a change names, not verified" and "What
+a change names, verified"). The audit (D89) found no wrong clause; three
+comments, D1407 and D1408 changed after it. The independent mutants have
+not run (D84), and the property test is not written.
 
 *Sketch (signatures as frozen; each has the clauses below too):*
 
@@ -58608,8 +58611,9 @@ v1.19, read 2027-01-02):
   of `link_deed` on `StillNone` and `Removed`; `lemma_el4_back_again`;
   `lemma_el4_in_values`.
 - EL-3. A link is told as added exactly where one stands now and none is
-  known to have stood before. So one that is sent again is never told as
-  added. Second statements: the clause on `Added`, and the two lemmas.
+  known to have stood before. So one that is sent again is not told as
+  added, unless the homeserver left out what it was. Second statements:
+  the clause on `Added`, and the two lemmas.
 - EL-4. A link that stood and stands. The first of these that differs is
   told, and which way: whether the space recommends the room, whether it
   is the room's main one, its place in the order. Where none differs, it
@@ -58663,14 +58667,15 @@ v1.19, read 2027-01-02):
 
 - That the shell reads the contents as assumed above, and tells how the
   account stands at the time of the press.
-- That names have no colours where identity colours are off for names
-  (D1407): the shell asks that setting beside `coloured`.
+- That a name has no colour where its element's own switch for identity
+  colours is off (D116, D1407): the shell asks that switch beside
+  `coloured`, as for every other name.
 - That nothing else asks a server: neither drawing a line nor pointing
   at it (D1406), nor what opens on the other answers; and that only the
   preview's button joins. What the preview asks is component
   [143](#143-previews-of-rooms-not-joined)'s.
-- What opens on a server, an address or an entry of a ban list. Those
-  are no `Named`.
+- That a server, an address, a pattern and a room on a ban list open
+  nothing (D1408). Those are no `Named`.
 
 **Effort.** The ledger entry gives it.
 

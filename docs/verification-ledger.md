@@ -90699,3 +90699,73 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: the three bodies, and what section 236 lists
   under "Not proved".
 - **Notes**: none.
+
+### 2027-01-02, What a change names, verified
+
+- **Component and properties**:
+  [236. What a change names](verification.md#236-what-a-change-names),
+  `kyubi-core::event_lines`: the bodies of the spec in the entry before
+  this one. Proved: EL-1 to EL-10. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, as the entry before this one
+  says. The bodies, `claude-opus-5-6`, at a reasoning-effort setting of
+  8, as the verus-prover, a subagent (Claude Code harness, in a cloud
+  container). No escalation to the specifier and no switch of model.
+
+- **Size**: 38 lines added to `event_lines.rs` and 3 removed
+  (`git diff --stat`), all in the three bodies: 38 exec lines, 0 proof
+  lines, ratio 0. No lemma, hint or specification function was added.
+
+- **Effort**: one session, on the cloud machine. The bodies went through
+  on the first run, and no run failed. The module alone
+  (`cargo verus focus`, 3 min 41 s of wall clock with the build of the
+  crate): 14 verified, 0 errors. The gate, `just verus kyubi-core` with
+  `--no-cheating`: 15,066 verified, 0 errors, in 12 min 46 s. The API
+  scan passed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry before this one.
+
+- **Mutants**: planned, not run by the prover (D84). The plan of the
+  entry before this one stands.
+
+- **Second check**: none yet. The row "What a change names" of
+  *Property tests in the shell* describes it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor, 2027-01-02 (D89), before the
+  proof: no wrong clause, two weak points and three doubts. The answers:
+  1. `coloured` has no input for the switches that each element has for
+     its identity colours. The shell asks them as for every other name,
+     and D1407 now says so.
+  2. The number for `order` is equal exactly for equal texts; the
+     comment said less, and was corrected.
+  3. A link that is not there, with nothing known of before, is told as
+     removed. Kept, since it is rare; reading 4 of the section stays
+     proposed.
+  4. That a link which is sent again is never told as added holds only
+     where the homeserver sent what was before. The comment was
+     corrected, and with this entry the section's EL-3.
+  5. Servers, addresses, patterns and rooms on a ban list open nothing,
+     and D1408 now says so.
+
+  No clause of the spec frozen in `8d27d9224` changed, and the prover
+  changed no specification function, `requires` or `ensures`. EL-8 is on
+  the high-stakes list; the owner has not read its clause.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 236 lists under "Not proved".
+
+- **Notes**: none.
