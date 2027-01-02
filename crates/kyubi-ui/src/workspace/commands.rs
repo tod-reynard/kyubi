@@ -566,6 +566,9 @@ impl Workspace {
             self.person_in_focus(),
             &["person::Open", "person::OpenRight"],
         );
+        let (room, person) = self.map_offers();
+        needs(room, &["network_map::ShowRoom"]);
+        needs(person, &["network_map::ShowPerson"]);
         needs(self.may_share_with_somebody(), &["share_history::Open"]);
         needs(
             self.has_offered_history(),

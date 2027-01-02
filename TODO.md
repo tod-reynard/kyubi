@@ -4286,6 +4286,19 @@ What M6 built is under Done. What is left of the rules in
       fail on the frozen spec's stub and pass on the proved body, and
       the last passes on the shell that keeps the time of arrival.
 
+- [ ] The property test of the numbers of the map's controls, component
+      215 (MC-1 to MC-4;
+      [verification.md §215](docs/verification.md#215-the-numbers-of-the-maps-controls),
+      [D1293](docs/architecture.md#decision-records)). By neither Verus
+      role (D77), from D1293 and the prose, against a model that lists
+      the marks. Done when it is in `kyubi-ui` and passes.
+
+- [ ] The theme editor's sliders use the shared slider. *Problem:* the
+      network map's numbers have a slider of their own
+      (`kyubi-ui::workspace::slider`, D1293), written so that others can
+      use it; the theme editor draws its own. *Done when* there is one
+      slider in `kyubi-ui`.
+
 - [ ] The property test of one run at a time, component 211
       ([verification.md §211](docs/verification.md#211-one-run-at-a-time)),
       by neither Verus role
