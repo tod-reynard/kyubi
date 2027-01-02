@@ -8132,6 +8132,50 @@ to thirteen of a hundred runs.
   [upstream.toml](upstream.toml) watches for a release. The change has
   not been offered upstream yet, which is the owner's to send.
 
+### D334. The palette lists what was run lately first (proposed)
+
+The design wanted the command palette to list recently run actions
+first, and that was never built (finding KT-4 of the
+[audit of the core's specifications](audits/2026-12-16-core-specs/KT.md)).
+With nothing typed the palette lists the table's order (D165), about 200
+entries, and the command somebody repeats stands where it always stood.
+
+- **The history** holds the commands run from the palette, the newest
+  first and each once. A command run by its key, from a menu or by a
+  click is not in it: what one has a key for one runs by the key, and
+  the palette's first lines are for what one looks up. A command is an
+  action with its arguments. One whose argument is a place among the
+  accounts, tabs or rooms of the moment is left out: once the places
+  change it would name another account, and stand first.
+- **Ten of them.** Twelve entries are in view (D165), so the recent ones
+  leave the beginning of the table in sight.
+- **Each profile's workspace has its own.** What was done in one profile
+  does not show in another (D134).
+- **In memory only.** A list of what somebody did is a trace. It is not
+  written to disk and not to the log, and it ends with the program.
+- **The order.** With nothing typed, the recent commands that the
+  palette offers now stand first, the latest ahead, and the others
+  follow in the table's order. With something typed, D550 decides as
+  before, and a recent command stands first only among those that fit
+  equally well: where D165 and D550 speak of the table's order, this one
+  takes its place. The order is made once, when the palette opens, so
+  nothing moves while somebody types.
+- **The core decides** (D15), in `kyubi_core::recent`
+  ([verification.md §100](verification.md#100-recently-run-commands)).
+  `command_order` is not changed: it breaks its ties by the index, and
+  the shell hands it the entries in the new order.
+
+Reason: the palette is where one goes for a command without a key. To
+run the same one again then takes opening the palette and `enter`.
+
+Not chosen: a history on disk, which would serve the first minutes after
+a start and leave a record of what was done; recent commands before
+those that fit better, which would put a command nobody typed before the
+one that was typed; and the commands run by a key, which would fill the
+ten lines with what needs no palette.
+
+Specified on 2026-12-23, not built.
+
 ### D350. A room, an account or a profile can be read-only (proposed)
 
 Built on 2026-12-22 as one of the ideas of that day's list; the owner
