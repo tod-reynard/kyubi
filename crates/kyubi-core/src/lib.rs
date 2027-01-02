@@ -126,7 +126,9 @@
 //! the wrong account: what an account may do where it is read-only, and when a
 //! paste asks first ([`wrong_account`]). For administrators and moderators:
 //! what an account may do to a person in a room or to the room itself, which
-//! steps ask first, and what a server access list lets in ([`moderation`]); and
+//! steps ask first, and what a server access list lets in ([`moderation`]);
+//! which events a list of what moderators did has, how far one step reads for
+//! it, and which deletions are one entry ([`moderation_log`]); and
 //! to which version a room can be upgraded, what is asked before that, and how
 //! the new room takes the old one's place ([`room_upgrade`]). For
 //! the profiles: which one launch activates, which are active, shown and
@@ -547,6 +549,8 @@ pub mod message_text;
 pub mod message_times;
 
 pub mod moderation;
+
+pub mod moderation_log;
 
 pub mod navigator;
 

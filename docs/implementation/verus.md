@@ -142,8 +142,9 @@ VPN exits (component 234) are `vpn_exits`'s.
 
 The settings of several rooms (component 175) are `several_rooms`'s.
 Cleaning up after a wave of spam (component 209) is `cleanup`'s,
-changing a room's addresses (component 210) is `addresses`'s, and
-upgrading a room (component 244) is `room_upgrade`'s.
+changing a room's addresses (component 210) is `addresses`'s, upgrading
+a room (component 244) is `room_upgrade`'s, and what moderators did
+(component 245) is `moderation_log`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
@@ -421,6 +422,8 @@ From
 - **`AD-`** is the prefix of changing a room's addresses (component
   210).
 - **`UP-`** is the prefix of upgrading a room (component 244).
+- **`WM-`** is the prefix of what moderators did (component 245, module
+  `moderation_log`).
 - **`CH-`** is the prefix of the rooms a space lists (component 248,
   module `space_list`).
 - **`TQ-`** is the prefix of an account's line (component 229, module
@@ -2311,6 +2314,10 @@ Component 244 (upgrading a room) is on it too: UP-1, which versions a
 room can get, UP-4, who can be given power that nobody can take away,
 UP-5 to UP-8, when the request goes out that cannot be undone, and
 UP-10, that no space loses a room on the way.
+
+Component 245 (what moderators did) is on it too: WM-5, how many pages
+one press reads, and WM-6, when the homeserver is asked whose message it
+was.
 
 ### Checking a spec by mutating it
 

@@ -96060,3 +96060,135 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what the two sections list under *Not proved*.
 
 - **Notes**: nothing in the app calls these functions.
+
+### 2027-01-02, What moderators did, not verified
+
+- **Component and properties**:
+  [245. What moderators did](verification.md#245-what-moderators-did),
+  WM-1 to WM-9, in the new module `kyubi-core::moderation_log`, for
+  [D1267](architecture.md#decision-records). Specified and not proved.
+  The six exec functions have stub bodies: the list has nothing, nothing
+  is shown or asked for, every step ends, and there is no entry.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model.
+
+- **Size**: `moderation_log.rs` has 1,172 lines: six exec functions, 19
+  specification functions, the view among them, and 23 lemmas.
+
+- **Effort**: one session. The spec was written against the `verus`
+  binary on the module alone, about 3 s a run, and then run in the crate
+  (`cargo verus focus -p kyubi-core -- --verify-only-module moderation_log`):
+  42 verified and 6 errors, which are the six stubs, each failing its
+  contract. On the way:
+  - One run stopped at a trigger on a constructor.
+  - All lemmas then passed, but those of WM-7 and WM-8 failed now and
+    then with another random seed or after a change elsewhere. The
+    clause "each entry begins where the one before it ends" named
+    `entries[i - 1]` under the trigger `entries[i]`, which leads on and
+    on. With two names, `i` and `j == i + 1`, and the steps of
+    `lemma_wm8_the_list_in_pieces` written out, they pass with each of
+    16 seeds.
+
+  That every literal clause of the six contracts follows from their
+  first ones was proved in a copy, and that the first one of `to_ask`
+  and of `entries` allows one answer. So no contract contradicts itself.
+  The whole crate's gate and clippy were not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: WM-1: `lemma_wm1_in_values`. WM-2:
+  `lemma_wm2_whose_it_is_taken_for`. WM-3: `lemma_wm3_in_values`. WM-1
+  to WM-3 also: the literal clauses of `group_of`. WM-4:
+  `lemma_wm4_nothing_is_missing`, `lemma_wm4_nothing_in_vain`, the
+  literal clauses of `shown` and `types_asked`. WM-5:
+  `lemma_wm5_a_step_ends`, `lemma_wm5_load_more_loads`,
+  `lemma_wm5_in_values`, the literal clauses of `after_page`. WM-6:
+  `lemma_wm6_where_it_matters`, `lemma_wm6_what_is_asked`, the literal
+  clauses of `to_ask`. WM-7: `lemma_wm7_an_entry_says_one_thing`,
+  `lemma_wm7_in_values`, `lemma_wm8_in_values`. WM-8:
+  `lemma_wm8_the_list_in_pieces`, `lemma_wm8_each_event_once`,
+  `lemma_wm8_the_numbers_add_up`,
+  `lemma_wm8_more_changes_only_the_last`, `lemma_wm8_deleted_so_many`.
+  WM-7 and WM-8 also: the literal clauses of `entries`. WM-9: the
+  signatures.
+
+- **Mutants**: planned for the independent pass. The specifier applied
+  each misreading to the specification functions, since there are no
+  bodies yet, one in each run, and each of the 45 made a lemma fail. One
+  of those that did is named:
+  1. WM-1, `spec_act`: an invitation belongs in the list; somebody's
+     leaving does; what can't be told doesn't; who was let in doesn't;
+     an invitation taken back doesn't. `spec_group`: what people do
+     about themselves does; whatever somebody else sets does.
+     `lemma_wm1_in_values`.
+  2. WM-2, `spec_of_another`: an unknown author never counts as somebody
+     else; or always; or where the deleter may not; a known other one
+     only where the deleter may; the deleter's own where they may.
+     `lemma_wm2_whose_it_is_taken_for`.
+  3. WM-3, `spec_group`: a part in a call belongs; no change of the
+     state does. `lemma_wm3_in_values`.
+  4. WM-4, `spec_shown`: "everything" leaves the room out; the room is
+     always shown. `spec_types`: deletions are asked for under
+     "messages" alone. `lemma_wm4_nothing_is_missing`. Members are asked
+     for always. `lemma_wm4_nothing_in_vain`.
+  5. WM-5, `spec_next`: six pages; 31 entries; only both limits
+     together; a stop is ignored; the first entry ends a step; no "Load
+     more" after a stop, or only after 30 entries, or always; the
+     homeserver is asked though it has no more. `lemma_wm5_in_values`.
+  6. WM-6, `spec_matters`: every unknown author; also a known one; where
+     the deleter may not. `lemma_wm6_where_it_matters`. `spec_to_ask`:
+     20 a page; 21; 19. `lemma_wm6_what_is_asked`.
+  7. WM-7, `spec_joins`: whoever deleted it; whoever wrote it; for
+     whatever reason; two unknown authors differ; an unknown one is like
+     any; no reason is like any; other events join.
+     `lemma_wm7_in_values`. `spec_entries`: nothing joins.
+     `lemma_wm8_deleted_so_many`.
+  8. WM-8, `spec_entries`: a deletion joins and the number stays; the
+     first one of an entry isn't counted; one that joins moves the
+     entry; one that joins is dropped. `lemma_wm8_the_list_in_pieces`.
+
+  Slips of the bodies, one for each property: `group_of` looks at the
+  deed before `own` and takes `Unclear` for `None`; it swaps `Deleter`
+  and `Other`; `Part` falls into the arm of `State`; `types_asked` swaps
+  deletions and state; `after_page` looks at `stopped` first and answers
+  `load_more: false`; `to_ask` gives the place among those that matter
+  and not in `deletions`, or adds up `asked` and the places without
+  regard to the largest number; `entries` compares a deletion with the
+  one that began the last entry but not whether that entry is the one
+  before it, and forgets the last entry after the loop.
+
+- **Second check**: missing: the row "What moderators did" in
+  verification.md's *Property tests in the shell*, an item in
+  [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1267 alone; there
+  is no shell code for it yet. Not audited yet (D89). On the high-stakes
+  list with WM-5 and WM-6; the owner has not read its top-level
+  statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the six bodies, the verus-prover's, and what the
+  shell supplies, listed in the section.
+
+- **Notes**: for the prover. `lemma_one_more` is the step of a loop over
+  `rows` with the invariant that the entries so far are those of
+  `rows.take(n)`, and `lemma_wm8_the_list_in_pieces` bounds `events`, so
+  that the addition can't overflow. `lemma_wm6_what_is_asked`,
+  `lemma_wm8_the_list_in_pieces` and `lemma_wm7_an_entry_says_one_thing`
+  give the literal clauses of `to_ask` and `entries` from their first
+  ones.
