@@ -7637,6 +7637,24 @@ Backfilled on 2026-12-19 (issue 2).
   request for each. It passed 64 times with 16 at once.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2027-01-02, `a_sound_plays_in_its_message`, wrong check
+
+- **Check**: view test of `kyubi-ui`, in a cloud thread's own container
+  while two other builds ran: once in the run of all, and in each of
+  three runs looked at beside clippy and another suite. Alone it passed
+  six times in six.
+- **Change under test**: rooms that wait for their account's turn
+  (D333), which the test doesn't reach.
+- **What failed**: the sound that a video paused was "waiting", where
+  "paused" was expected.
+- **Cause**: a player that stands for 300 ms says that it loads, and the
+  player's page read the system's clock for it. The test's sound stands
+  after a jump, and on a busy machine the steps that follow take longer.
+- **Bug**: none.
+- **Follow-up**: the page reads the executor's clock, which a test moves
+  by hand.
+- **Model**: not known for the test.
+
 ### 2026-12-25, `merged` of the room order runs out of its rlimit, wrong check
 
 - **Check**: Verus, the gate of `kyubi-core` with `--no-cheating`, in a
@@ -11750,6 +11768,23 @@ Backfilled on 2026-12-19 (issue 2).
   room waits for.
 - **Model**: Claude Opus 5.6 in T3 Code.
 
+### 2027-01-01, "Show in network map" in the menus and the palette, slip
+
+- **Check**: the view tests of `kyubi-ui`, run whole before the landing
+  (`context_menu_tests`, and eight parts of
+  `palette_tests::every_entry_does_something`).
+- **Change under test**: the ways from a room, a space and a person to
+  their node of the network map (D1293).
+- **What failed**: three tests list what a menu holds. The palette
+  offered the two new entries where they could only refuse: in a dock,
+  on a message without a sender, and before the account is connected.
+- **Cause**: the tests run while working were chosen by the names
+  "network_map", "keymap" and "palette" without the slow ones.
+- **Bug**: none, it never landed.
+- **Follow-up**: the entries are offered where they find something
+  (`map_offers`), by the rule the actions themselves go by.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, `the_settings_editor_follows_the_zoom` holds that a zoom key writes to the profile, wrong check
 
 - **Check**: a view test of `kyubi-ui`, on a cloud thread's machine.
@@ -11879,6 +11914,30 @@ Backfilled on 2026-12-19 (issue 2).
   opened the entry while the line was still drawn, and the change of the
   setting moved the selection.
 - **Bug**: B1510.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `readers::the_readers_stand_on_the_last_line`, slip
+
+- **Check**: the new view test, on its first run in a cloud container.
+- **Change under test**: the readers on a message's last line (D1400).
+- **What failed**: "the reactions": nothing was drawn under the name the
+  test looked for.
+- **Cause**: the test took a reaction's accessibility ID for its debug
+  selector, and a reaction had no selector.
+- **Bug**: none in Kyubi.
+- **Follow-up**: this entry's commit gives a reaction one.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on the readers' branch after a merge, slip
+
+- **Check**: clippy of the workspace, in a cloud container.
+- **Change under test**: D1400 with the newest `origin/master` merged
+  in, which went without a conflict in the code.
+- **What failed**: a new view test named the field `others` of a
+  reaction, which master had renamed to `people`.
+- **Cause**: two features, one field; text that merges need not compile.
+- **Bug**: none in Kyubi.
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 

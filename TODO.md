@@ -1212,6 +1212,16 @@ What M6 built is under Done. What is left of the rules in
       in the row. Done when it fails on the frozen spec's stub bodies
       and passes on the proved ones.
 
+- [ ] Every command of the window against D350 (component 102; D77). The
+      independent test of the wrong-account guards asks about every act
+      and every paste. Its third part, written on 2026-12-23, sends the
+      actor every `Command`, classed through a `match` with no wildcard,
+      with a room, a space, a thread or an account read-only, and looks
+      at what the SDK's mock homeserver gets. It found nothing. About
+      forty commands have come or changed since, so it has to be fitted
+      to those of today. Done when `read_only_requests` is in
+      `kyubi-matrix`'s tests.
+
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
@@ -4282,6 +4292,19 @@ What M6 built is under Done. What is left of the rules in
       specification functions; the row says which. Done when the first
       fail on the frozen spec's stub and pass on the proved body, and
       the last passes on the shell that keeps the time of arrival.
+
+- [ ] The property test of the numbers of the map's controls, component
+      215 (MC-1 to MC-4;
+      [verification.md §215](docs/verification.md#215-the-numbers-of-the-maps-controls),
+      [D1293](docs/architecture.md#decision-records)). By neither Verus
+      role (D77), from D1293 and the prose, against a model that lists
+      the marks. Done when it is in `kyubi-ui` and passes.
+
+- [ ] The theme editor's sliders use the shared slider. *Problem:* the
+      network map's numbers have a slider of their own
+      (`kyubi-ui::workspace::slider`, D1293), written so that others can
+      use it; the theme editor draws its own. *Done when* there is one
+      slider in `kyubi-ui`.
 
 - [ ] The property test of one run at a time, component 211
       ([verification.md §211](docs/verification.md#211-one-run-at-a-time)),
@@ -7564,15 +7587,6 @@ to a verified rule begins with the verus-specifier.
       homeserver, `pictures_on_buttons_are_in_the_row`. Whether a room's
       setting lets a preview load is asked in one place for all of them,
       and tested there (D190).
-
-- [x] Every command of the window against D350 (component 102; D77). The
-      third part of the independent test of the wrong-account guards
-      sends the actor every `Command`, classed through a `match` with no
-      wildcard, with a room, a space, a thread or an account read-only
-      or its setting unreadable, and looks at what a mock homeserver
-      gets. Fitted to the commands of 2027-01-01. Evidence:
-      `read_only_requests` in `kyubi-matrix`'s tests, fifteen tests,
-      passes; it found no fault.
 
 - [x] Second statements for the misreadings of bot commands that Verus
       accepted

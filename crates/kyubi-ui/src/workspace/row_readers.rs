@@ -3,9 +3,9 @@
 
 //! The people who have read up to a timeline row (D185,
 //! [ui-and-keyboard.md, Read receipts](../../../../docs/ui-and-keyboard.md#read-receipts)):
-//! their avatars in a column at the row's right edge, under its time. The
-//! column is as wide on every row, so a receipt that moves changes no row's
-//! height. Which rows' readers stand at a row, who is left out, the order
+//! their avatars in a column at the row's right edge, on the last line of
+//! what the message shows (D1400). The column is as wide on every row, so a
+//! receipt that moves changes no row's height. Which rows' readers stand at a row, who is left out, the order
 //! and how many are avatars are the core's (`kyubi_core::readers`).
 
 use std::rc::Rc;
@@ -130,8 +130,10 @@ pub(super) fn apart() -> Div {
 }
 
 impl Workspace {
-    /// The column under the time of row `key` of panel `p`, with the avatars
-    /// of `group`: the newest at the right edge, over the others. How far
+    /// The column at the right edge of row `key` of panel `p`, with the avatars
+    /// of `group`: the newest at the right edge, over the others. They stand
+    /// in the middle of the row's last line, which is `line` design pixels
+    /// high (D1400), so beside what ends the message. How far
     /// the message's `sending` is stands in the same place, since nobody has
     /// read what is not sent (D703); where an edit of a message that was read
     /// is being sent, before them. A panel without readers has no column,
@@ -143,6 +145,7 @@ impl Workspace {
         (account, room): (usize, RoomKey),
         group: Option<&Group<'_>>,
         sending: Vec<AnyElement>,
+        line: f32,
     ) -> Div {
         let column = div()
             .flex_none()
@@ -151,7 +154,12 @@ impl Workspace {
             .flex()
             .flex_row()
             .justify_end()
-            .items_start()
+            .self_end()
+            .items_center()
+            .h(scaled(line))
+            // It asks for no more height than an avatar has, so a row whose
+            // text is smaller is as high as the text.
+            .mt(scaled(FACE - line))
             .debug_selector(|| format!("row-{p}-{key}-readers-column"))
             .children(sending);
         let Some((group, said)) = group.and_then(|group| Some((group, group.said()?))) else {
