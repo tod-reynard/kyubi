@@ -266,7 +266,7 @@ attempt, successful or not, is recorded in
 | 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-17 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `messages.threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone; a thread panel's move to an unread thread that waits for the room's thread list is made at most once, only while its panel has focus, shows the thread it was asked from and holds no draft, only from a list whose first page has ended, and it waits no longer than that page (TH-14 to TH-17, specified and proved 2026-12-14) |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-15 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts; a list is asked for a page only while it has more and none is loading; a join goes through the list that holds the room; collapsing a subspace drops exactly what is shown under it; only a row of the browser's own list is removed from its space ([D11](architecture.md#decision-records)) |
 | 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-16 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key; a slash command is a key by its name and a default binding by its keystrokes and context ([D10](architecture.md#decision-records)); a key context or key group given twice, a declared context the core defines and a fragment's context that neither the core nor its module defines are each reported (RG-13 to RG-16, specified and proved 2026-12-15) |
-| 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-11 | Beside what the SDK shows, a timeline admits an event exactly when its type's first registration (an entry declaring it an item or an aggregation; an entry that only reads it registers nothing) is an item of an active module, or it is message-like and its type is neither on the protocol deny table nor first registered as an aggregation; an inactive module claims nothing; an open timeline is built again exactly when those two terms would answer differently for some event under the new gates ([D10](architecture.md#decision-records)) |
+| 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-12 | Beside what the SDK shows, a timeline admits an event exactly when its type's first registration (an entry declaring it an item or an aggregation; an entry that only reads it registers nothing) is an item of an active module, or it is message-like and its type is neither on the protocol deny table nor first registered as an aggregation; an inactive module claims nothing; an open timeline is built again exactly when those two terms would answer differently for some event under the new gates; a list the SDK replaced asks for its first screen again exactly when too few rows are left ([D10](architecture.md#decision-records)) |
 | 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-15 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `messages.timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)); a formatted representation shows a spoiler in the clear only by its panel's reveal, a source panel shows a source only where one is held, and a row takes the spoiler toggle exactly when the text the toggle reads of it holds a spoiler (RN-12 to RN-15, specified and proved 2026-12-15) |
 | 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-15 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)); no edit cuts a mention, a mention an edit does not take keeps its text, and `escape` closes the menu, cancels the edit and the reply and leaves the composer in that order, within four presses; `enter` accepts the selected completion and every other press of `enter` or `secondary-enter` sends (SL-12 and SL-13, specified and proved 2026-12-12) ([ui-and-keyboard.md](ui-and-keyboard.md#the-composer)); what is typed outside every field goes to the composer in view and to no other (SL-14 and SL-15, specified and proved 2026-12-26, [D1060](architecture.md#decision-records)) |
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
@@ -722,7 +722,7 @@ existing one:
 | Which threads are treated as subscribed, what a thread adds to its own and its room's badge, whether a thread reply notifies, which threads the thread list's filter shows, and whether the subscription toggle is offered | [27. Thread rules](#27-thread-rules) | [features-and-mscs.md](features-and-mscs.md#threads), MSC4306 |
 | Which account pages a space's hierarchy, and the `HierarchyPermit`; whether a child's preview is read from the account's own store or asked of its homeserver; whether a list of a space browser is asked for a page, which list a join goes through, what collapsing a subspace drops, whether a row is removed or expands, whether a move of the selection asks for a page, and what `Open` and `Join` do with the selected row | [28. Space hierarchy paging](#28-space-hierarchy-paging) | [features-and-mscs.md](features-and-mscs.md#spaces), [D11](architecture.md#decision-records) |
 | Which of the feature modules' registrations are kept when two name the same thing (module IDs, event types, actions, renderer keys, slash commands and default bindings), which are reported, and whether kyubi then starts; how a module's flag is read for the check of its declaration | [29. Registry duplicates](#29-registry-duplicates) | [features-and-mscs.md](features-and-mscs.md#the-featuremodule-trait), [D10](architecture.md#decision-records) |
-| Terms 2 and 3 of the timeline filter: the claim set of a timeline, the deny list, whether an event is admitted, and whether an open timeline is built again after a gate change | [30. Timeline filter](#30-timeline-filter) | [features-and-mscs.md](features-and-mscs.md#timeline-filter-composition), [D10](architecture.md#decision-records) |
+| Terms 2 and 3 of the timeline filter: the claim set of a timeline, the deny list, whether an event is admitted, whether an open timeline is built again after a gate change, and whether a replaced list asks for its first screen again | [30. Timeline filter](#30-timeline-filter) | [features-and-mscs.md](features-and-mscs.md#timeline-filter-composition), [D10](architecture.md#decision-records) |
 | Which renderer key a row is looked up by, whether the key's holder or the generic fallback draws it, and which row of the fallback's table applies | [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) | [features-and-mscs.md](features-and-mscs.md#renderer-registry), [D10](architecture.md#decision-records) |
 | Whether the composer's draft is a message, an escaped message or a slash command, and where the command's name and arguments are | [32. The composer's draft](#32-the-composers-draft) | [features-and-mscs.md](features-and-mscs.md#composer-slash-commands) |
 | What an edit of the draft does to its mentions and which edit is carried out on the text; what one press of `escape` in the composer does; whether `enter` accepts a completion or sends | [32. The composer's draft](#32-the-composers-draft), SL-6 to SL-13 | [ui-and-keyboard.md](ui-and-keyboard.md#the-composer) |
@@ -21752,6 +21752,10 @@ pub enum DiffKind { Append, Clear, PushFront, PushBack, PopFront, PopBack,
                     Insert, Set, Remove, Truncate, Reset }   // eyeball_im::VectorDiff's variants
 pub fn refills_first_screen(batch: &[DiffKind]) -> (refill: bool)
     ensures refill == exists|i| 0 <= i < batch@.len() && (batch@[i] is Clear || batch@[i] is Reset);
+pub fn asks_for_first_screen(batch: &[DiffKind], rows: usize, screen: usize, fetched: bool)
+    -> (ask: bool)
+    ensures ask <==> fetched && rows < screen
+        && exists|i| 0 <= i < batch@.len() && (batch@[i] is Clear || batch@[i] is Reset); // frozen, a stub
 
 pub fn rebuild_due(table: &[EventTypeEntry], before: &[bool], after: &[bool]) -> (due: bool)
     ensures due == exists|kind, name| spec_admits(table@, before@, kind, name)
@@ -21818,9 +21822,8 @@ and `org.matrix.call.sdp_stream_metadata_changed`; `m.call.notify` and
 - EF-8. A claim set answers as its table does. For the claim set of a
   table and a list of resolved gates, `admits` answers what EF-4 says of
   that table and those gates.
-- EF-9. Determinism and totality. The five functions have no
-  precondition, never panic, and their answers depend only on their
-  arguments.
+- EF-9. Determinism and totality. No function here has a precondition or
+  panics, and their answers depend only on their arguments.
 - EF-10. A refill follows a replaced list (added 2026-12-04).
   `refills_first_screen(batch)` answers `true` exactly when the batch of
   diffs, given by their kinds, holds a `Clear` or a `Reset`: the SDK
@@ -21839,6 +21842,14 @@ and `org.matrix.call.sdp_stream_metadata_changed`; `m.call.notify` and
   is never due between equal claim sets or equal gates. A message-like
   type the protocol table does not deny never makes one due: the
   fallback admits it while no module claims it.
+- EF-12. A list given again is not a list cut short (added 2026-12-25
+  for bug B687 of the [bug ledger](bug-ledger.md), specified and not yet
+  proved). `asks_for_first_screen(batch, rows, screen, fetched)` answers
+  `true` exactly when the account's turn to ask for the timeline's first
+  screen has come (`fetched`, D333), the batch replaces the list (EF-10)
+  and fewer than `screen` rows are left once the whole batch is applied.
+  EF-10 keeps saying whether the list was replaced, which the panels ask
+  too (TL-13); whether the account then asks for a page is EF-12's.
 
 Where this section and features-and-mscs.md say different things, they
 were reconciled on 2026-12-03 as follows. The design lists the event's
@@ -21891,6 +21902,50 @@ changed this for an old one. Readings, where the design is silent:
   whether a module may read a message-like type at all is finding G-7,
   not settled here.
 
+EF-12 is there because a clear or a reset has more than one cause, and
+not each leaves rows missing (matrix-sdk and matrix-sdk-ui 0.20.1,
+eyeball-im 0.9.1 and eyeball-im-util 0.11.0, read 2026-12-25). After a
+limited sync with a gap the event cache keeps its last chunk, and the
+timeline gives a clear and that chunk's rows. To a reader that fell more
+than 32 updates behind, eyeball-im gives one reset with the list as it
+stands then. That reset takes the place of every diff the reader missed,
+a cut among them, so a reset cannot simply be let off, and the count
+decides. Before EF-12 every replaced list asked for a page. Readings,
+where the design is silent:
+
+- `rows` is the length of the list the account keeps of its timeline,
+  after the last diff of the batch. It counts every row the SDK gives:
+  messages, state changes, date dividers, the read marker, the
+  timeline's start and messages still being sent. It does not count what
+  the filter keeps out, nor rows the SDK holds back at the front of a
+  live timeline (it shows twenty at most of a list just built, until
+  something pages). `screen` is a number of events, `FIRST_SCREEN`, as a
+  page is asked for. So 30 rows can stand for a few messages less than
+  30, and a list cut to so many is not filled. The panel's own watch
+  pages when the user nears the start
+  ([component 36](#36-timeline-list)), so nothing is out of reach. The
+  same holds of rows a panel draws nothing of, or folds into one line,
+  such as changes of membership: they count, so a list cut to thirty of
+  them is not filled by EF-12.
+- A list cut short that still holds a first screen asks for nothing,
+  though rows it had are gone from it. They come back by paging.
+- A short list asks again each time it is replaced, also where nothing
+  is missing: a room with little history, or one of whose events the
+  filter admits few. Where the SDK knows that the room's start is
+  reached it answers itself; elsewhere this costs one page, as before.
+- A list that grows short with no clear and no reset asks for nothing.
+- `fetched` is said from the moment the account begins to ask for the
+  timeline's first screen, not from when the answer is there, so a cut
+  that comes meanwhile is filled again. A timeline built again waits for
+  a turn of its own.
+- A list cut before that turn therefore stays short until the turn, a
+  few seconds with several accounts (D11): asking at once would tell two
+  homeservers of one action, which is what D333 is for.
+- Between `fetched` and the SDK's own answer to the first page there is
+  a moment in which a list given again still holds only the twenty rows
+  the SDK shows of a list just built. A reader that falls behind in that
+  moment asks for one page more than is needed.
+
 Second statements (D77): `lemma_ef1_a_read_entry_decides_nothing` states
 G-1's two tables, each in both orders, as literal cases for EF-1, EF-2,
 EF-3 and EF-11 (an aggregation never admitted; an item claimed exactly
@@ -21904,7 +21959,16 @@ changes neither its claim nor its denial.
 literal terms; `lemma_ef2_active_claims`, `lemma_ef3_deny_list` and
 `lemma_ef7_fallback_and_aggregations` state their rules over entries
 that are not `Hidden`, and EF-3's lemma states that an aggregation
-preceded only by `Hidden` entries of its type is denied.
+preceded only by `Hidden` entries of its type is denied. For EF-12, the
+second clause of `asks_for_first_screen` names the clear, the reset and
+the count themselves; `lemma_ef12_first_screens_in_values` gives cases
+with a first screen of 30 (a reset with 50 rows or 30 asks for nothing,
+one with 29 asks, a clear with two rows after it asks, a new message in
+a list of two does not, and neither does a cut before the turn); and
+`lemma_ef12_the_count_decides_for_a_replaced_list` says that a batch
+that asks replaced the list, that it asks with fewer rows too, that
+nothing asks before the turn, and that two batches that replaced the
+list get one answer for one count.
 
 **Not proved.** That the closure calls `default_event_filter` and ors it
 with `admits`; that `EventFacts` gives the event's kind and type as ruma
@@ -21918,15 +21982,21 @@ account actor gives each diff the `DiffKind` of its variant's name, and
 paginates back when `refills_first_screen` says so and only then (the
 mock-server test
 `a_limited_sync_resets_the_list_and_a_refill_restores_it` exercises it).
-For EF-11: that `kyubi-ui` asks `rebuild_due` with the gates the open
-timeline's filter was built with, and with the same table `claim_set`
-read, and sends `OpenTimeline` with the new claim set exactly when it
-says so; that nothing but the filter reads a timeline's claim set, on
-which "no answer changed, so nothing to rebuild" rests; and term 1,
-which the core cannot see: `default_event_filter` keeps every state
-event, so a state type's claim changes no item, and `rebuild_due` still
-says a rebuild is due for it. That errs towards one rebuild too many,
-never one too few.
+For EF-12, which is to take EF-10's place in the actor once proved: that
+the actor passes its list's length after the batch's last diff, not
+before it, and `FIRST_SCREEN`, and pages back when the answer is yes and
+only then; that the list has not changed again when the page is asked
+for; and that `fetched` is said when `FetchTimelines`
+([D333](architecture.md#decision-records)) reaches the timeline and not
+before. For EF-11: that `kyubi-ui` asks `rebuild_due` with the gates the
+open timeline's filter was built with, and with the same table
+`claim_set` read, and sends `OpenTimeline` with the new claim set
+exactly when it says so; that nothing but the filter reads a timeline's
+claim set, on which "no answer changed, so nothing to rebuild" rests;
+and term 1, which the core cannot see: `default_event_filter` keeps
+every state event, so a state type's claim changes no item, and
+`rebuild_due` still says a rebuild is due for it. That errs towards one
+rebuild too many, never one too few.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -60781,7 +60851,7 @@ island lands.
 | Thread rules | `kyubi-feature-threads` | Tables of subscription state, participation, mention, counts and `messages.threads.notify` written from features-and-mscs.md's prose; random thread sets against a naive sum; a module test that no thread reply notifies when the push rules say none. For TH-14 to TH-16 (the move that waits for the thread list; in `kyubi-ui`'s `tests/core/unread_wait.rs`, 2026-12-15, by neither Verus role, [D77](architecture.md#decision-records)), on what rests on no reading of [Q320](open-questions.md#for-the-user): every press and every look over every way the list stands, every list of up to three marks and every place of the panel's thread, with the thread shown worked out by a walk of the list, and 2,000 seeded runs of presses and changes with a look after each, counting the threads shown: a move is made at most once for each press, only in the focused panel showing the thread it was asked from with no draft, only from a held list whose first page has ended, and no move waits past that page; where everything allows it the move is made. They fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at each commit). Not built (Q320 was answered on 2026-12-22): a press while a move waits, a press between the first page's threads and its end, a list whose last page failed, the order of the drops and a draft before the page ends, a look with no list, and a move whose panel loses focus and gets it back ([TODO.md](../TODO.md), "Threads: the rest of the module", under `threads::NextUnread`) |
 | Space hierarchy paging | `kyubi-feature-spaces` | A module test that no page of a hierarchy is requested without a permit, and that a space two accounts have joined is paged through the panel's account alone, before and after "browse as". For SH-9 to SH-13 (2026-12-06, in `kyubi-matrix`'s `tests/room_list.rs`): every state of a list's paging; every sequence of up to four rows of three rooms in three lists against a search written apart; every way to nest five expansions made one after another, for every target, against a fixed point and against the chain of each expansion's parents; the three cases of a collapse, of a removal and of an expansion. For SH-14 and SH-15 (2026-12-07, the same file): every selection over every number of rows up to eight against a count of the rows after it, and the largest numbers; `Open` and `Join` for every membership and both kinds of row against a table written from the rule's sentence |
 | Registry duplicates | `kyubi-feature-api` | Random lists of keys against a naive first-seen map; the registry test of features-and-mscs.md's "Adding a module" over the linked modules; a renderer key held twice refused under both values of `debug_build`; a slash command and a default binding registered twice, refused in a debug build and dropped in a release build, and one keystroke in two contexts kept |
-| Timeline filter | `kyubi-matrix` (the deny table), `kyubi-feature-api` | The pin test: every message-like type of ruma's enum is classified, and every name of `protocol_deny_list` is one ruma knows; tables of events (claimed, declared by an inactive module, an aggregation, denied, unknown) against the classification in features-and-mscs.md; a timeline test that an unknown message-like event reaches the fallback and a denied one makes no item; for the rebuild rule, a module whose item the fallback admits anyway against one whose state type only its claim admits, under each change of the gates; and since 2026-12-23, by neither Verus role (D77), every table of up to three entries over two names, both kinds, every role and two modules, under every gate and every change of the gates, so also a type one module only reads and another registers (`a_type_a_module_only_reads_changes_nothing`) |
+| Timeline filter | `kyubi-matrix` (the deny table), `kyubi-feature-api` | The pin test: every message-like type of ruma's enum is classified, and every name of `protocol_deny_list` is one ruma knows; tables of events (claimed, declared by an inactive module, an aggregation, denied, unknown) against the classification in features-and-mscs.md; a timeline test that an unknown message-like event reaches the fallback and a denied one makes no item; for the rebuild rule, a module whose item the fallback admits anyway against one whose state type only its claim admits, under each change of the gates; and since 2026-12-23, by neither Verus role (D77), every table of up to three entries over two names, both kinds, every role and two modules, under every gate and every change of the gates, so also a type one module only reads and another registers (`a_type_a_module_only_reads_changes_nothing`); for EF-12, not written yet (`TODO.md`, "A list given again is not a list cut short") |
 | Renderer choice and fallback row | `kyubi-feature-api`, `kyubi-ui` | Every shape and holder against the matching order in features-and-mscs.md; every row of the fallback's table under each value of `messages.timeline.unsupported_events`, with mixed lists of representations |
 | Status words of a module's services (GT-15) | `kyubi-ui` | Built 2026-12-15 (M6 task 23A), by neither Verus role ([D77](architecture.md#decision-records)), the expected values written from features-and-mscs.md's Background services and ui-and-keyboard.md's Labs view: `features::tests`' `a_status_word_is_kept_while_its_services_run`, every account-level answer (none, each check that can fail and active, at each of the four tiers) for a module with a service and one without, as a `match` with no wildcard arm, the other module and the other account holding the opposite answer, and a module this build does not hold; `a_status_word_after_its_services_stopped_is_dropped`, a run in which words arrive before the account's facts, while the services run, after the flag stopped them, after they started again and after the server withdrew the feature; and `view_tests::features`' `the_features_view_drops_the_words_of_stopped_services`, the same read from the view's snapshot. Not tested, since `ServiceStatus` names no run: a word of an earlier run that arrives once the services run again, which counts. Independence is partial: the tests' author also wired the call and had read the function's contract, body and specification function first |
 | The actions a space browser installs (GT-16) | `kyubi-ui` | Not built: `browser_installs` is specified and frozen (2026-12-15) and proved the same day, and the space browser does not call it. Its test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Three choices M6 task 12A left in the shell", by neither Verus role ([D77](architecture.md#decision-records)): the four kinds of action under no resolution, an inactive one and an active one, as a `match` with no wildcard arm, against the two sentences of features-and-mscs.md and the two readings listed in [8. Gate evaluation](#8-gate-evaluation) |

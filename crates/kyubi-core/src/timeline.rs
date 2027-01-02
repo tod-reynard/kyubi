@@ -4,7 +4,7 @@
 //! fallback admit to a timeline, beside what the SDK shows anyway.
 //!
 //! Component 30 of [verification.md](../../../docs/verification.md),
-//! properties EF-1 to EF-11. kyubi gives matrix-sdk-ui a filter of three
+//! properties EF-1 to EF-12. kyubi gives matrix-sdk-ui a filter of three
 //! terms
 //! ([features-and-mscs.md](../../../docs/features-and-mscs.md#timeline-filter-composition)).
 //! The first is the SDK's own `default_event_filter`, a library call the
@@ -31,6 +31,11 @@
 //! G-1 of the 2026-12-16 audit). When the gates of an open timeline's
 //! context are resolved anew, [`rebuild_due`] says whether the timeline is
 //! built again: only when the two terms would answer differently (EF-11).
+//!
+//! Beside the filter, the module says what a batch of the list's diffs did:
+//! [`refills_first_screen`] whether it replaced the list (EF-10), and
+//! [`asks_for_first_screen`] whether the account then asks for a page, since
+//! too few rows are left (EF-12).
 //!
 //! Event types here are type strings, some of them from the wire. None is
 //! written to a log.
@@ -1479,6 +1484,115 @@ pub proof fn lemma_ef10_a_refill_follows_a_replaced_list(
         assert((batch + more)[i] == batch[i]);
         assert((more + batch)[more.len() + i] == batch[i]);
     }
+}
+
+/// EF-12. Whether a batch of diffs asks for the first screen: the timeline
+/// asked for one before, and the batch replaces the whole list (EF-10) and
+/// leaves fewer than `screen` rows in it.
+pub closed spec fn spec_asks_for_first_screen(
+    batch: Seq<DiffKind>,
+    rows: int,
+    screen: int,
+    fetched: bool,
+) -> bool {
+    fetched && spec_refills(batch) && rows < screen
+}
+
+/// Decides whether an open timeline asks for its first screen again after a
+/// batch of the SDK's diffs, given by their kinds in order. `rows` is how
+/// many rows the list holds once the whole batch is applied, of every kind
+/// of row, `screen` how many make a first screen, and `fetched` whether the
+/// account's turn to ask for this timeline's first screen has come (D333).
+///
+/// EF-12: exactly when that turn has come, the batch holds a clear or a reset
+/// and fewer than `screen` rows are left. Before its turn a timeline asks for
+/// nothing, since the turn asks for the first screen anyway. A list the SDK cut
+/// short after a gap is filled again. A list given again whole, as eyeball-im
+/// 0.9.1 gives it with one reset to a reader that fell behind, asks for nothing
+/// where it still holds a first screen. The kinds cannot tell the two apart,
+/// since the reset of a reader that fell behind can hide a cut, so the count
+/// decides for both.
+/// The function has no precondition and never panics.
+pub fn asks_for_first_screen(batch: &[DiffKind], rows: usize, screen: usize, fetched: bool) -> (ask:
+    bool)
+    ensures
+        ask == spec_asks_for_first_screen(batch@, rows as int, screen as int, fetched),
+        // EF-12 in literal terms: the turn has come, a clear or a reset, and
+        // too few rows.
+        ask <==> fetched && rows < screen && exists|i: int|
+            0 <= i < batch@.len() && ((#[trigger] batch@[i]) is Clear || batch@[i] is Reset),
+{
+    // The frozen spec's stub.
+    let _ = (batch, rows, screen, fetched);
+    false
+}
+
+/// EF-12 in values, with a first screen of 30 rows. A list given again with
+/// 50 rows, or with 30, asks for nothing, and one of 29 asks, by a reset as
+/// by a clear with what follows it. A cut that leaves two rows asks, and so
+/// does one that leaves none. A short list that no diff replaced asks for
+/// nothing: neither a new message in a room of two rows, nor the rows of the
+/// refill itself, nor rows taken away one by one. And a list replaced before
+/// the account's turn asks for nothing, however short it is.
+pub proof fn lemma_ef12_first_screens_in_values()
+    ensures
+        !spec_asks_for_first_screen(seq![DiffKind::Reset], 50, 30, true),
+        !spec_asks_for_first_screen(seq![DiffKind::Reset], 30, 30, true),
+        spec_asks_for_first_screen(seq![DiffKind::Reset], 29, 30, true),
+        !spec_asks_for_first_screen(seq![DiffKind::Clear, DiffKind::Append], 30, 30, true),
+        spec_asks_for_first_screen(seq![DiffKind::Clear, DiffKind::Append], 29, 30, true),
+        spec_asks_for_first_screen(
+            seq![DiffKind::Set, DiffKind::Clear, DiffKind::PushBack, DiffKind::PushBack],
+            2,
+            30,
+            true,
+        ),
+        spec_asks_for_first_screen(seq![DiffKind::Clear], 0, 30, true),
+        !spec_asks_for_first_screen(seq![DiffKind::PushBack], 2, 30, true),
+        !spec_asks_for_first_screen(seq![DiffKind::PushFront, DiffKind::PushFront], 4, 30, true),
+        !spec_asks_for_first_screen(seq![DiffKind::PopFront, DiffKind::Remove], 28, 30, true),
+        !spec_asks_for_first_screen(seq![DiffKind::Truncate], 0, 30, true),
+        !spec_asks_for_first_screen(Seq::empty(), 0, 30, true),
+        !spec_asks_for_first_screen(seq![DiffKind::Clear, DiffKind::Append], 20, 30, false),
+        !spec_asks_for_first_screen(seq![DiffKind::Clear], 0, 30, false),
+{
+    assert(spec_replaces_list(seq![DiffKind::Reset][0]));
+    assert(spec_replaces_list(seq![DiffKind::Clear][0]));
+    assert(spec_replaces_list(seq![DiffKind::Clear, DiffKind::Append][0]));
+    assert(spec_replaces_list(
+        seq![DiffKind::Set, DiffKind::Clear, DiffKind::PushBack, DiffKind::PushBack][1],
+    ));
+}
+
+/// EF-12. The count takes requests away and never adds one: what asks for a
+/// first screen replaced the list (EF-10). Where a batch asks, it asks with
+/// fewer rows left too, and where it does not for want of missing rows, it
+/// does not with more. Two batches that both replaced the list get one
+/// answer for one count, whichever diffs did it. Before the account's turn
+/// nothing asks.
+pub proof fn lemma_ef12_the_count_decides_for_a_replaced_list(
+    batch: Seq<DiffKind>,
+    other: Seq<DiffKind>,
+    rows: int,
+    fewer: int,
+    screen: int,
+    fetched: bool,
+)
+    ensures
+        spec_asks_for_first_screen(batch, rows, screen, fetched) ==> spec_refills(batch),
+        fetched && spec_refills(batch) && !spec_asks_for_first_screen(batch, rows, screen, fetched)
+            ==> rows >= screen,
+        fewer <= rows && spec_asks_for_first_screen(batch, rows, screen, fetched)
+            ==> spec_asks_for_first_screen(batch, fewer, screen, fetched),
+        spec_refills(batch) && spec_refills(other) ==> spec_asks_for_first_screen(
+            batch,
+            rows,
+            screen,
+            fetched,
+        ) == spec_asks_for_first_screen(other, rows, screen, fetched),
+        !spec_asks_for_first_screen(batch, screen, screen, fetched),
+        !spec_asks_for_first_screen(batch, rows, screen, false),
+{
 }
 
 /// EF-11. Whether terms 2 and 3 of the filter answer differently for some

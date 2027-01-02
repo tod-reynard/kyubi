@@ -1052,17 +1052,22 @@ What M6 built is under Done. What is left of the rules in
       Done when they fail on the frozen specs' stub bodies and pass on
       the proved ones.
 
-- [ ] A list given again is not a list cut short (B687, EF-10;
+- [ ] A list given again is not a list cut short (B687, EF-12;
       [verification.md §30](docs/verification.md#30-timeline-filter)).
       `refills_first_screen` answers yes for every reset, also for the
       one eyeball-im gives a reader that fell behind, which holds every
       row, and the account asks its homeserver for a page nobody needs.
       The rule needs how many rows are left: a list replaced by one that
       still fills the first screen asks for nothing, and one cut below
-      it is filled again, whichever diff said so. Done when EF-10 says
-      so, audited and proved, `Forward` passes the number, and
+      it is filled again, whichever diff said so. EF-12 says so since
+      2026-12-25, `asks_for_first_screen`, frozen with a stub body. Done
+      when it is audited and proved, `Forward` asks it with its list's
+      length after the batch and whether the account's turn has come,
       `opening_and_closing_ask_nothing_until_told_to_fetch` counts pages
-      with no allowance.
+      with no allowance, and a test for neither Verus role (D77),
+      written from the item's text without reading the specification
+      functions, tries every batch of up to three diffs with 0 to 31
+      rows.
 
 - [ ] The property test of the settings outline (OU-1 to OU-6, component
       195;
