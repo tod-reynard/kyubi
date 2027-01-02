@@ -89281,6 +89281,23 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2027-01-01, The profile network map (NM-8 and NM-9 for D1273, frozen spec)
+
+- **Component and properties**:
+  [183. The profile network map](verification.md#183-the-profile-network-map),
+  NM-8 and NM-9 specified again: people rank over the map by the sum of
+  their messages in all its rooms, one person can be kept
+  (`Filter::kept`), and spaces have a member score. Not proved in this
+  commit: the bodies are those of before, and the proofs fail for them.
+  The next commit holds the proof, the decision (D1273) and the section.
+- **Kind**: core (`kyubi-core`).
+- **Model**: `claude-opus-5-6` (Claude Code harness, a cloud machine, at
+  a reasoning-effort setting of 8), audited by `claude-fable-5-2` as the
+  verus-auditor.
+- **Known to be wrong**: two lemmas in values, of NM-3 and of NM-6 and
+  NM-7, still say that a space's member score is 0. The prover found
+  them, and the next commit corrects them.
+
 ### 2027-01-01, One run at a time, verified
 
 - **Component and properties**:

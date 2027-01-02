@@ -322,12 +322,11 @@ pub fn to_fetch(rooms: &[Room]) -> (places: Vec<usize>)
     {
         let room = rooms[at];
         assert(rooms@[at as int] == room);
-        let wanted = room.can && match (room.coverage, level) {
-            (Coverage::Partial, Coverage::Partial) | (Coverage::Outdated, Coverage::Outdated) => {
-                true
-            },
-            _ => false,
-        };
+        let wanted = room.can
+            && matches!(
+            (room.coverage, level),
+            (Coverage::Partial, Coverage::Partial) | (Coverage::Outdated, Coverage::Outdated)
+        );
         assert(wanted == spec_wanted(rooms@, at as int));
         if wanted {
             put_in(rooms, &mut places, at);
