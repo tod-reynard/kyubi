@@ -167,6 +167,7 @@ toml_edit = "0.25.22"
 yaml-edit = "0.3.6"
 
 # Attachments.
+base64 = "0.23.1"
 blurhash = "0.2.3"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 img-parts = "0.4.2"
@@ -177,6 +178,8 @@ moxcms = "0.8.1"
 nom-exif = "3.8.0"
 # The version gpui has, so the lockfile gains no crate (D931).
 resvg = { version = "0.49.0", default-features = false, features = ["raster-images", "text"] }
+# What usvg reads style sheets with, so that the same rules match (D1375).
+simplecss = "0.2.2"
 zip = { version = "9.9.0", default-features = false }
 
 # Keys, secrets and the keyring (D14).

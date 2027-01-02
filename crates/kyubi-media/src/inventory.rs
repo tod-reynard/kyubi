@@ -20,6 +20,8 @@
 //!   `lopdf`;
 //! - a ZIP archive: its entries' times, extra fields and comments, read by
 //!   `zip`;
+//! - an SVG the user sends: what cleaning it leaves out (the private `svg`
+//!   module, D1375);
 //! - plain text: nothing to find, since it has no container.
 //!
 //! The inventory lists each kind of thing found once, in the order first
@@ -50,6 +52,7 @@ use crate::audio_parts::{self, ogg};
 use crate::decode::ImageFormat;
 use crate::metadata::{self, Found};
 use crate::parts;
+use crate::svg;
 
 /// The inventory of `bytes`, sniffed as `mime`.
 #[must_use]
@@ -69,6 +72,7 @@ fn listed(mime: Option<MimeKey>, bytes: &[u8]) -> Inventory {
         }
         Some(MimeKey::Pdf) => pdf(bytes),
         Some(MimeKey::Zip) => archive(bytes),
+        Some(MimeKey::Svg) => svg(bytes),
         Some(MimeKey::Text) => Kinds::default().inventory(),
         // No parser: WebM, and every type without an entry (Q186).
         Some(MimeKey::Webm | MimeKey::Jpeg | MimeKey::Png | MimeKey::Gif | MimeKey::Webp)
@@ -105,6 +109,12 @@ const fn failed() -> Inventory {
         findings: Vec::new(),
         parse_ok: false,
     }
+}
+
+/// An SVG: what a strip would leave out. Cleaning is how it is read, so the
+/// two can't disagree.
+fn svg(bytes: &[u8]) -> Inventory {
+    svg::clean(bytes).map_or_else(failed, |cleaned| Kinds(cleaned.kinds).inventory())
 }
 
 /// A JPEG, PNG, WebP or GIF image: the parts a strip would leave out, and

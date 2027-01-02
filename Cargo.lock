@@ -5298,6 +5298,7 @@ dependencies = [
 name = "kyubi-media"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
  "blurhash",
  "image",
  "img-parts",
@@ -5308,6 +5309,8 @@ dependencies = [
  "moxcms",
  "nom-exif",
  "proptest",
+ "roxmltree 0.21.2",
+ "simplecss",
  "thiserror 2.0.21",
  "tracing",
  "vstd",

@@ -29,16 +29,22 @@
 //! [`process_with`] is given the pixels
 //! ([D856](../../../docs/architecture.md#decision-records)). The core is told
 //! whether there are any ([`ActionFacts::decoder`]).
+//!
+//! An SVG the user sends is drawn in the same process, from [`to_draw`], and
+//! sent as that picture, always a lossless WebP on white, or at original
+//! quality as a cleaned SVG ([D1375](../../../docs/architecture.md#decision-records)).
 
-use image::{DynamicImage, RgbaImage};
+use std::borrow::Cow;
+
+use image::{DynamicImage, Rgba, RgbaImage};
 use kyubi_core::attachment::{
-    Action, ActionFacts, Encoding, Inventory, MimeKey, Sniffed, Unstrippable, attachment_action,
-    clear_hidden, encoded_as, image_encoding, orientation_block, scaled_size,
+    Action, ActionFacts, Encoding, Inventory, MimeKey, Sniffed, Stem, Unstrippable,
+    attachment_action, clear_hidden, encoded_as, image_encoding, orientation_block, scaled_size,
 };
 
 use crate::MediaError;
 use crate::decode::{ImageFormat, OutputFormat, png_header, prepare, resized, write};
-use crate::{audio_parts, inventory, metadata, parts, sniff};
+use crate::{audio_parts, inventory, metadata, parts, sniff, svg};
 
 /// The resolved settings and facts the action takes beside the item.
 #[derive(Clone, Debug)]
@@ -68,10 +74,10 @@ pub struct Examined {
     pub inventory: Inventory,
 }
 
-/// Sniffs and parses `bytes`.
+/// Sniffs and parses `bytes`, which the user sends.
 #[must_use]
 pub fn examine(bytes: &[u8]) -> Examined {
-    let sniffed = sniff(bytes);
+    let sniffed = sniff::sniff_to_send(bytes);
     Examined {
         sniffed,
         animated: animated(sniffed.mime, bytes),
@@ -159,8 +165,31 @@ pub fn process(bytes: &[u8], settings: &Settings) -> Result<(Sniffed, Outcome), 
     process_with(bytes, settings, None)
 }
 
-/// [`process`] with the pixels of a file that [`is_decoded_apart`], upright
-/// and in sRGB. Without them the user is asked about it, as if nothing could
+/// The pixels of a file that the confined process decoded.
+#[derive(Clone)]
+pub struct Pixels {
+    /// The picture, upright and in sRGB.
+    pub image: RgbaImage,
+    /// Of an SVG, the longer side it gives itself.
+    pub own_side: Option<u32>,
+}
+
+/// What the confined process is to draw of `bytes`, where they are an SVG: the
+/// file that would be sent at original quality, so that no picture shows more
+/// than it. `None` for any other file, and for an SVG that can't be read.
+#[must_use]
+pub fn to_draw(bytes: &[u8], strip: bool) -> Option<Cow<'_, [u8]>> {
+    if sniff::sniff_to_send(bytes).mime != Some(MimeKey::Svg) {
+        return None;
+    }
+    if strip {
+        return svg::clean(bytes).map(|cleaned| Cow::Owned(cleaned.bytes));
+    }
+    Some(Cow::Borrowed(bytes))
+}
+
+/// [`process`] with the pixels of a file that [`is_decoded_apart`] or that
+/// [`to_draw`] gave, upright and in sRGB. Without them the user is asked about it, as if nothing could
 /// decode it. Those of any other file are not used.
 ///
 /// # Errors
@@ -169,14 +198,20 @@ pub fn process(bytes: &[u8], settings: &Settings) -> Result<(Sniffed, Outcome), 
 pub fn process_with(
     bytes: &[u8],
     settings: &Settings,
-    pixels: Option<RgbaImage>,
+    pixels: Option<Pixels>,
 ) -> Result<(Sniffed, Outcome), MediaError> {
     let Examined {
-        sniffed,
+        mut sniffed,
         animated,
         inventory,
     } = examine(bytes);
-    let decoded = pixels.filter(|_| is_decoded_apart(sniffed.mime));
+    let is_drawing = sniffed.mime == Some(MimeKey::Svg);
+    let decoded = pixels
+        .filter(|pixels| is_decoded_apart(sniffed.mime) || is_drawing && pixels.own_side.is_some());
+    if is_drawing && decoded.is_none() {
+        // What kyubi can't draw is no picture to the one who gets it either.
+        sniffed.stem = Stem::File;
+    }
     let facts = ActionFacts {
         mime: sniffed.mime,
         animated,
@@ -192,10 +227,11 @@ pub fn process_with(
         Action::Strip => strip(sniffed.mime, bytes)?,
         Action::ReEncode => {
             let image = match decoded {
-                Some(pixels) => DynamicImage::ImageRgba8(pixels),
+                Some(pixels) if is_drawing => on_white(pixels.image),
+                Some(pixels) => DynamicImage::ImageRgba8(pixels.image),
                 None => prepared(sniffed.mime, bytes)?,
             };
-            return re_encode(image, settings);
+            return re_encode(image, settings, is_drawing);
         }
     };
     Ok((sniffed, outcome))
@@ -203,12 +239,7 @@ pub fn process_with(
 
 fn strip(mime: Option<MimeKey>, bytes: &[u8]) -> Result<Outcome, MediaError> {
     if let Some(format) = ImageFormat::of(mime) {
-        let listing = parts::list(format, bytes).ok_or(MediaError::Parts)?;
-        let block = match format {
-            ImageFormat::Gif => None,
-            _ => orientation_block(metadata::file_orientation_value(bytes)),
-        };
-        let out = parts::strip(format, bytes, &listing, block).ok_or(MediaError::Parts)?;
+        let out = strip_image(format, bytes)?;
         let inventory = inventory::image(format, &out);
         return Ok(Outcome::Processed {
             bytes: out,
@@ -216,6 +247,20 @@ fn strip(mime: Option<MimeKey>, bytes: &[u8]) -> Result<Outcome, MediaError> {
         });
     }
     match mime {
+        Some(MimeKey::Svg) => {
+            let out = svg::clean(bytes).ok_or(MediaError::Parts)?.bytes;
+            // Cleaning a clean file changes nothing: what was written is
+            // read as it was meant.
+            let again = svg::clean(&out).ok_or(MediaError::Parts)?;
+            if again.bytes != out {
+                return Err(MediaError::Parts);
+            }
+            let inventory = inventory(mime, &out);
+            Ok(Outcome::Processed {
+                bytes: out,
+                inventory,
+            })
+        }
         Some(MimeKey::Ogg | MimeKey::Mp3 | MimeKey::M4a | MimeKey::Flac | MimeKey::Wav) => {
             let out = inventory::strip_audio(mime, bytes).ok_or(MediaError::Tags)?;
             let inventory = inventory::audio(mime, &out);
@@ -238,6 +283,16 @@ fn strip(mime: Option<MimeKey>, bytes: &[u8]) -> Result<Outcome, MediaError> {
     }
 }
 
+/// An image's file with only the parts the keep list of its format keeps.
+pub(crate) fn strip_image(format: ImageFormat, bytes: &[u8]) -> Result<Vec<u8>, MediaError> {
+    let listing = parts::list(format, bytes).ok_or(MediaError::Parts)?;
+    let block = match format {
+        ImageFormat::Gif => None,
+        _ => orientation_block(metadata::file_orientation_value(bytes)),
+    };
+    parts::strip(format, bytes, &listing, block).ok_or(MediaError::Parts)
+}
+
 /// Decodes, orients and converts an image of a format this crate decodes.
 #[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
 fn prepared(mime: Option<MimeKey>, bytes: &[u8]) -> Result<DynamicImage, MediaError> {
@@ -245,8 +300,27 @@ fn prepared(mime: Option<MimeKey>, bytes: &[u8]) -> Result<DynamicImage, MediaEr
     prepare(format, bytes)
 }
 
-/// Writes the image again as the core says.
-fn re_encode(image: DynamicImage, settings: &Settings) -> Result<(Sniffed, Outcome), MediaError> {
+/// `image` on white paper, as most drawings are made for it (D1375).
+pub(crate) fn on_white(mut image: RgbaImage) -> DynamicImage {
+    for pixel in image.pixels_mut() {
+        let Rgba([red, green, blue, alpha]) = *pixel;
+        let on = |colour: u8| {
+            let (colour, alpha) = (u16::from(colour), u16::from(alpha));
+            let mixed = (colour * alpha + 255 * (255 - alpha) + 127) / 255;
+            u8::try_from(mixed).unwrap_or(u8::MAX)
+        };
+        *pixel = Rgba([on(red), on(green), on(blue), 255]);
+    }
+    DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(image).into_rgb8())
+}
+
+/// Writes the image again as the core says, and a drawing without loss, since
+/// JPEG blurs lines and letters (D1375).
+fn re_encode(
+    image: DynamicImage,
+    settings: &Settings,
+    is_drawing: bool,
+) -> Result<(Sniffed, Outcome), MediaError> {
     let size = scaled_size(
         image.width(),
         image.height(),
@@ -263,7 +337,7 @@ fn re_encode(image: DynamicImage, settings: &Settings) -> Result<(Sniffed, Outco
     } else {
         (sized, false)
     };
-    let encoding = image_encoding(transparent);
+    let encoding = image_encoding(transparent, is_drawing);
     let (written, format) = match encoding {
         Encoding::Jpeg => (
             OutputFormat::Jpeg {
