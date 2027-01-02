@@ -36,15 +36,37 @@ impl Changed {
 }
 
 /// None of the directories can be watched: they are not there or not
-/// readable, or the system has no room for another watch. It holds no path, since a path can name the user.
+/// readable, or the system has no room for another watch. It says why by a
+/// word and holds no path, since a path can name the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("the system does not report changes of these files")]
-pub struct WatchError;
+pub struct WatchError(pub &'static str);
+
+/// The word for why the system does not watch something.
+fn word(error: &notify::Error) -> &'static str {
+    use notify::ErrorKind as Kind;
+    use std::io::ErrorKind as Io;
+    /// What Unix answers where too much is open. On Linux that is also the
+    /// limit on how many watchers a user has (`inotify_init(2)`).
+    const EMFILE: i32 = 24;
+    match &error.kind {
+        Kind::MaxFilesWatch => "too_many_watches",
+        Kind::PathNotFound => "file_not_found",
+        Kind::WatchStartFailed => "not_started",
+        Kind::Io(error) => match error.kind() {
+            Io::NotFound => "file_not_found",
+            Io::PermissionDenied => "permission_denied",
+            _ if cfg!(unix) && error.raw_os_error() == Some(EMFILE) => "too_many_open",
+            _ => "io",
+        },
+        _ => "other",
+    }
+}
 
 /// A watch, for as long as it is kept.
 pub struct Watcher {
     _systems: [Option<RecommendedWatcher>; 2],
-    whole: bool,
+    unwatched: Option<&'static str>,
 }
 
 impl std::fmt::Debug for Watcher {
@@ -57,7 +79,7 @@ impl Watcher {
     /// Watches what is directly in each of `directories`, and tells `heard`
     /// of every change, on a thread of the system's or of the library's.
     /// Reading a file is no change. One that cannot be watched leaves the
-    /// others watched ([`Watcher::whole`]).
+    /// others watched ([`Watcher::unwatched`]).
     ///
     /// # Errors
     ///
@@ -86,22 +108,30 @@ impl Watcher {
         };
         let (first, mut left) = system(directories, false, careful);
         let mut second = None;
-        if cfg!(windows) && !left.is_empty() {
-            (second, left) = system(&left, true, tell);
+        if cfg!(windows) && !left.directories.is_empty() {
+            (second, left) = system(&left.directories, true, tell);
         }
-        if left.len() == directories.len() {
-            return Err(WatchError);
+        if left.directories.len() == directories.len() {
+            return Err(WatchError(left.why.unwrap_or("nothing_to_watch")));
         }
         Ok(Self {
             _systems: [first, second],
-            whole: left.is_empty(),
+            unwatched: left.why,
         })
     }
 
-    /// Whether every directory asked for is watched.
-    pub const fn whole(&self) -> bool {
-        self.whole
+    /// Why a directory that was asked for is not watched, by a word: the
+    /// first of them, where there are several. `None` if all are.
+    pub const fn unwatched(&self) -> Option<&'static str> {
+        self.unwatched
     }
+}
+
+/// What a watch could not be put on.
+struct Left {
+    directories: Vec<PathBuf>,
+    /// Why the first of them is not watched; `None` if there is none.
+    why: Option<&'static str>,
 }
 
 /// A watch on `directories` that tells `tell`, and those of them that it
@@ -113,20 +143,63 @@ fn system(
     directories: &[PathBuf],
     follows: bool,
     tell: impl FnMut(notify::Result<Event>) + Send + 'static,
-) -> (Option<RecommendedWatcher>, Vec<PathBuf>) {
+) -> (Option<RecommendedWatcher>, Left) {
     // A look at a file must not be heard as a change of it, or each report
     // would cause the next.
     let config = Config::default()
         .with_event_kinds(EventKindMask::CORE)
         .with_windows_extended_information(!follows);
-    let Ok(mut system) = RecommendedWatcher::new(tell, config) else {
-        return (None, directories.to_vec());
+    let mut system = match RecommendedWatcher::new(tell, config) {
+        Ok(system) => system,
+        Err(error) => {
+            let left = Left {
+                directories: directories.to_vec(),
+                why: Some(word(&error)),
+            };
+            return (None, left);
+        }
     };
-    let mut fails = |directory: &&PathBuf| {
-        system
-            .watch(directory, RecursiveMode::NonRecursive)
-            .is_err()
+    let mut left = Left {
+        directories: Vec::new(),
+        why: None,
     };
-    let left = directories.iter().filter(&mut fails).cloned().collect();
+    for directory in directories {
+        if let Err(error) = system.watch(directory, RecursiveMode::NonRecursive) {
+            left.directories.push(directory.clone());
+            left.why.get_or_insert(word(&error));
+        }
+    }
     (Some(system), left)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use notify::{Error, ErrorKind};
+
+    use super::word;
+
+    #[test]
+    fn a_limit_and_a_refusal_have_words_of_their_own() {
+        let refused = io::Error::new(io::ErrorKind::PermissionDenied, "/some/path");
+        for (error, expected) in [
+            (Error::new(ErrorKind::MaxFilesWatch), "too_many_watches"),
+            (Error::io(refused), "permission_denied"),
+            (Error::path_not_found(), "file_not_found"),
+            (Error::io(io::ErrorKind::NotFound.into()), "file_not_found"),
+            (Error::io(io::Error::other("/some/path")), "io"),
+            (Error::generic("/some/path"), "other"),
+        ] {
+            assert_eq!(word(&error), expected);
+        }
+    }
+
+    /// What Linux answers once a user has as many watchers as it allows.
+    #[cfg(unix)]
+    #[test]
+    fn too_much_open_has_a_word_of_its_own() {
+        let error = Error::io(io::Error::from_raw_os_error(24));
+        assert_eq!(word(&error), "too_many_open");
+    }
 }

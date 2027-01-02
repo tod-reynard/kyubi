@@ -76,7 +76,7 @@ pub(super) fn said(r: &TimelineRow, reader: Reader) -> Option<(String, Option<St
 fn shared_words(shared: &SharedKey, who: &str, sender: &str) -> String {
     let key = format!("{who} shared the key to this message");
     match shared.says {
-        SharedWords::SaysFromYou => format!("{key}, which says it is from you"),
+        SharedWords::SaysFromYou => format!("{key}, which says it is from {sender}"),
         SharedWords::CannotTell if shared.by_sender => {
             format!("{key} later; Kyubi cannot tell which device wrote it")
         }
@@ -190,7 +190,7 @@ mod tests {
             false,
             SharedWords::SaysFromYou,
         );
-        assert!(tree(&own).0.ends_with("which says it is from you"));
+        assert!(tree(&own).0.ends_with("which says it is from Erin"));
         let itself = row(
             Shield::Grey(KEY_SHARED),
             dan(),

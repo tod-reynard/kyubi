@@ -22,6 +22,7 @@ use crate::snapshot::QuietDialogSnap;
 use crate::theme::{
     OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled, shape::Depth as _, spaced,
 };
+use crate::workspace::tick::{tick_box, whole};
 
 /// The dialog's key context.
 const CONTEXT: &str = "QuietDialog";
@@ -93,22 +94,6 @@ impl Choice {
         self.ticked = Some(ticked);
         self
     }
-}
-
-/// The box of a checkbox.
-fn tick_box(ticked: bool, t: &Tokens) -> gpui::Div {
-    div()
-        .size(scaled(14.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(scaled(3.))
-        .border_1()
-        .border_color(if ticked { t.accent } else { t.border })
-        .when(ticked, |d| {
-            d.bg(t.accent)
-                .child(icon(Icon::Check, 11.).text_color(t.on_accent))
-        })
 }
 
 /// The open dialog.
@@ -244,9 +229,9 @@ impl Dialog {
         let dialog = cx.entity().downgrade();
         // Where one is set now, each has the column of its mark.
         let mark = self.choices.iter().any(|c| c.current).then(|| {
-            let column = div().flex_none().w(scaled(14.));
+            let column = div().flex_none().w(scaled(15.));
             match choice.ticked {
-                Some(ticked) => column.child(tick_box(ticked, t)),
+                Some(ticked) => column.child(tick_box(t, whole(ticked), false)),
                 None => column.when(choice.current, |d| {
                     d.child(icon(Icon::Check, 13.).text_color(t.text))
                 }),

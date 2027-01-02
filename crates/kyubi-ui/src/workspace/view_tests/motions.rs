@@ -164,7 +164,7 @@ fn shown_of<'a>(
         asked,
     };
     shown.cx.update(|window, cx| {
-        cx.set_reduce_motion(less);
+        crate::os_window::pretend_less_motion(less, cx);
         window.activate_window();
         shown
             .workspace
@@ -444,7 +444,7 @@ fn unread_settings_play_nothing(cx: &mut TestAppContext) {
 /// A system that asks for less motion has nothing play until it is pressed.
 #[gpui::test]
 fn less_motion_waits_for_a_press(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.set_reduce_motion(true));
+    cx.update(|cx| crate::os_window::pretend_less_motion(true, cx));
     let mut shown = shown(cx, "always");
     shown.point(true);
     shown.wait(1000);
