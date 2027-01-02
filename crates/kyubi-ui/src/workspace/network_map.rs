@@ -1591,6 +1591,7 @@ impl Workspace {
             show_people: self.network_map.show_people,
             max_people_per_room: self.network_map.max_people_per_room,
             max_people_total: self.network_map.max_people_total,
+            kept: None,
         };
 
         let build_gen = self.network_map.build_generation;

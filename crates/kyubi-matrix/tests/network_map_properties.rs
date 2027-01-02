@@ -37,6 +37,7 @@ fn default_filter() -> Filter {
         show_people: true,
         max_people_per_room: 12,
         max_people_total: 400,
+        kept: None,
     }
 }
 
@@ -523,6 +524,7 @@ proptest! {
             show_people,
             max_people_per_room: max_per_room,
             max_people_total: max_total,
+            kept: None,
         };
         let graph = build_graph(&active, &rooms, &people, &filter);
 
@@ -878,6 +880,7 @@ fn d1071_cross_room_edges_and_shared_room_tiebreak() {
         show_people: true,
         max_people_per_room: 1,
         max_people_total: 10,
+        kept: None,
     };
     let graph = build_graph(&active, &rooms, &people, &filter);
     let p40 = graph
