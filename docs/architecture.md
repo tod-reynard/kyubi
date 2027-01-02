@@ -25952,6 +25952,38 @@ and over waiting.
 Until a room meets what the core will call protected, D720's rule
 stands: nothing suggests that messages have post-quantum protection.
 
+### D1421. Rooms can be left out of the key backup (accepted as a step of D1420; the choices are proposed)
+
+The server-side key backup encrypts every room key to one Curve25519
+key. Whoever breaks or steals that key reads everything the account ever
+backed up, so it is a larger hole than the sessions between devices
+([plan](plans/post-quantum-sessions.md#the-key-backup)).
+
+- **`security.encryption.backup_upload`** says whether a room's keys go
+  to the backup from this device. It can be set for an account, a space
+  or a room. The default stays `true`: without the backup a new device
+  can't read older messages, which people expect. Rooms with the
+  post-quantum switch will have `false` as their default (D1420).
+- **What can't be read holds the key back.** Nothing is uploaded before
+  the account's settings are there, and a room whose settings don't open
+  waits.
+- **The store decides, not the SDK.** Kyubi's own store around the SDK's
+  (D1415) hands out the keys to upload, and leaves those of such a room
+  out. A key that stays is never marked as backed up, so that it goes
+  when the setting is turned on again. The core picks the keys
+  ([c251](verification.md#251-which-room-keys-go-to-the-key-backup)).
+- **One change to the patched copy** of matrix-sdk-crypto: a batch that
+  failed to go out is made anew instead of being sent again as it was.
+  Otherwise a batch from before the setting was changed would still
+  leave.
+- **It is said what this doesn't do.** Keys that are in the backup stay
+  there, and another client of the account may upload the same keys.
+  Room info says both and never that the keys are nowhere else. Removing
+  the account warns where keys are on this device only. An upload that
+  is already under way when the setting changes isn't called back:
+  matrix-sdk tries it again for up to 15 minutes while the homeserver
+  answers with an error.
+
 ### D1432. An old message without a key is not tried, and the log says once how many there are (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-02 why their log held hundreds of thousands
