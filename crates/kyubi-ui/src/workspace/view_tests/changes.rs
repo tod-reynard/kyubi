@@ -805,3 +805,46 @@ fn a_thread_panel_shows_deleted_messages(cx: &mut TestAppContext) {
     };
     assert_eq!(texts(cx), [(2, Some(MODERATED.to_owned()))]);
 }
+
+/// B1773: what a change says starts where a message's text does, and its
+/// time ends where a message's does, in the usual look, further apart and
+/// on cards, in a room's panel.
+#[gpui::test]
+fn a_change_has_the_edges_of_a_message(cx: &mut TestAppContext) {
+    use super::super::stage_tests::Config;
+    use crate::settings::SettingsGlobal;
+
+    for look in [
+        "",
+        r#""appearance.shape.spacing": 200"#,
+        r#""appearance.shape.message_cards": true"#,
+        r#""appearance.shape.message_cards": true, "appearance.shape.lines": 4"#,
+    ] {
+        let config = Config::new(&[]);
+        config.write("settings.jsonc", &format!("{{ {look} }}"));
+        let settings = config.load();
+        cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
+        let mut said = message_row(1, false);
+        said.time = Some(1_766_000_000_000);
+        let (workspace, cx, panel) = shown(cx, vec![said, topic(2)]);
+        workspace.update_in(cx, Workspace::apply_appearance);
+        draw(cx);
+        let mut edges = |part: &str| {
+            [1, 2].map(|key| {
+                let selector = format!("row-{panel}-{key}-{part}");
+                cx.debug_bounds(selector.leak())
+                    .unwrap_or_else(|| panic!("{look}: row {key} has its {part}"))
+            })
+        };
+        let [message, change] = edges("words").map(|at| f32::from(at.left()));
+        assert!(
+            (message - change).abs() <= 1.,
+            "{look}: {message}, {change}"
+        );
+        let [message, change] = edges("time").map(|at| f32::from(at.right()));
+        assert!(
+            (message - change).abs() <= 1.,
+            "{look}: {message}, {change}"
+        );
+    }
+}

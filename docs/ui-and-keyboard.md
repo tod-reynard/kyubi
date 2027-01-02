@@ -7432,7 +7432,9 @@ it is drawn without its sender's avatar, name and user ID.
 - The row's shield stands under that of the message above it
   ([D703](architecture.md#decision-records)). Its time shows where the
   avatar would stand while the row is pointed at or selected, and the
-  row's height is the same either way.
+  row's height is the same either way. Where the font of code makes a
+  time wider than an avatar, the margin is as wide as the time on every
+  message (B1772).
 - Its buttons (D206) lie on the row itself while the pointer is used,
   over the end of its first line and as high as that line, so the
   pointer gets to them without crossing another message, whose own

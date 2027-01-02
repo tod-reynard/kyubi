@@ -1175,9 +1175,25 @@ fn the_composer_s_hint_never_splits_an_identifier(cx: &mut TestAppContext) {
     assert!(cut, "some width is narrower than the longest identifier");
 }
 
-/// A platform whose monospace face is wider than its other faces, as the
-/// app's own faces are; the one the tests get has one width for all.
-struct TwoWidths;
+/// A platform whose monospace face is as wide as `code` says and whose other
+/// faces are as `text` says, against the one the tests get, which has one
+/// width for all. The app's own monospace face is the wider one.
+struct TwoWidths {
+    text: f32,
+    code: f32,
+}
+
+impl TwoWidths {
+    fn of(&self, id: gpui::FontId) -> f32 {
+        if id == WIDE { self.code } else { self.text }
+    }
+}
+
+/// A monospace face as wide as the tests' usual one, and narrower others.
+const NARROW_TEXT: TwoWidths = TwoWidths {
+    text: 0.75,
+    code: 1.,
+};
 
 /// The number of the monospace face in [`TwoWidths`].
 const WIDE: gpui::FontId = gpui::FontId(1);
@@ -1207,7 +1223,9 @@ impl gpui::PlatformTextSystem for TwoWidths {
         gpui::NoopTextSystem.typographic_bounds(id, glyph)
     }
     fn advance(&self, id: gpui::FontId, glyph: gpui::GlyphId) -> anyhow::Result<gpui::Size<f32>> {
-        gpui::NoopTextSystem.advance(id, glyph)
+        let mut advance = gpui::NoopTextSystem.advance(id, glyph)?;
+        advance.width *= self.of(id);
+        Ok(advance)
     }
     fn glyph_for_char(&self, id: gpui::FontId, c: char) -> Option<gpui::GlyphId> {
         gpui::NoopTextSystem.glyph_for_char(id, c)
@@ -1225,13 +1243,11 @@ impl gpui::PlatformTextSystem for TwoWidths {
     ) -> anyhow::Result<(gpui::Size<gpui::DevicePixels>, Vec<u8>)> {
         gpui::NoopTextSystem.rasterize_glyph(params, bounds)
     }
-    /// A line with any monospace text in it is as wide as the tests'
-    /// usual platform makes it, any other three quarters of that.
+    /// A line with any monospace text in it is as wide as if all of it were.
     fn layout_line(&self, text: &str, size: Pixels, runs: &[gpui::FontRun]) -> gpui::LineLayout {
         let mut line = gpui::NoopTextSystem.layout_line(text, size, runs);
-        if runs.iter().all(|run| run.font_id != WIDE) {
-            line.width *= 0.75;
-        }
+        let code = runs.iter().any(|run| run.font_id == WIDE);
+        line.width *= if code { self.code } else { self.text };
         line
     }
     fn recommended_rendering_mode(
@@ -1251,7 +1267,7 @@ impl gpui::PlatformTextSystem for TwoWidths {
 #[gpui::test]
 fn a_cut_address_in_the_composer_s_hint_says_so(cx: &mut TestAppContext) {
     let mut cx =
-        TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, Arc::new(TwoWidths));
+        TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, Arc::new(NARROW_TEXT));
     let (workspace, cx, panel) = shown(&mut cx, vec![message_row(1, false)]);
     let own = "@averyverylonglocalpartindeed:example.net";
     let localpart = own.split_at(own.find(':').unwrap_or(own.len())).0;
@@ -1295,6 +1311,62 @@ fn a_cut_address_in_the_composer_s_hint_says_so(cx: &mut TestAppContext) {
         }
     }
     assert!(whole > 0 && cut > 0, "{whole} whole, {cut} cut");
+}
+
+/// B1772: a message without a head has its time between the message's left
+/// edge and its text in every code font, and every message's text starts at
+/// one place. A font at least as narrow as an avatar allows moves nothing.
+#[gpui::test]
+fn a_time_beside_a_message_keeps_its_place_in_a_wide_font(cx: &mut TestAppContext) {
+    use super::super::timeline_view::{AVATAR_GAP, SENDER_AVATAR};
+    for (code, moved) in [
+        (0.8, false),
+        (1., false),
+        (1.25, false),
+        (1.7, true),
+        (3., true),
+    ] {
+        let widths = TwoWidths { text: 1., code };
+        let mut cx =
+            TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, Arc::new(widths));
+        let rows = [1, 2, 3].map(|key| {
+            let mut row = sent_by(key, Some("Carol"), "@carol:example.org");
+            row.time = Some(1_766_000_000_000);
+            row.sender = Some(kyubi_matrix::account::rows::UserKey(1));
+            row
+        });
+        let (_workspace, cx, panel) = shown(&mut cx, rows.into());
+        for rem in [16., 20.] {
+            cx.update(|window, _| window.set_rem_size(px(rem)));
+            draw(cx);
+            let scale = rem / 16.;
+            let first = head_part(cx, panel, 1, "words").expect("the text").left();
+            let avatar = head_part(cx, panel, 1, "avatar").expect("an avatar");
+            let margin = f32::from(first - avatar.left()) / scale;
+            let usual = SENDER_AVATAR + AVATAR_GAP;
+            let case = format!("{code} at rem {rem}: {margin}, usually {usual}");
+            assert_eq!(margin > usual + SNAP, moved, "{case}");
+            assert!(margin >= usual - SNAP, "{case}");
+            for key in [2, 3] {
+                assert!(head_part(cx, panel, key, "avatar").is_none());
+                let frame = frame_of(cx, panel, key);
+                cx.simulate_mouse_move(frame.center(), None, Modifiers::default());
+                draw(cx);
+                let words = head_part(cx, panel, key, "words").expect("the text");
+                let time = head_part(cx, panel, key, "time-words").expect("the time");
+                assert!(
+                    f32::from(words.left() - first).abs() <= SNAP,
+                    "{case}: row {key}'s text starts at {words:?}"
+                );
+                assert!(
+                    time.left() >= avatar.left() - px(SNAP)
+                        && time.right() <= words.left() - px((AVATAR_GAP - SNAP) * scale),
+                    "{case}: row {key}'s time {time:?} before {words:?}"
+                );
+                assert!(time.size.height <= px(24. * scale), "{case}: one line");
+            }
+        }
+    }
 }
 
 /// D123: where identifiers stand in a drawn text, for the monospace face:

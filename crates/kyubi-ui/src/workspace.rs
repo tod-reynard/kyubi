@@ -694,6 +694,9 @@ pub struct Workspace {
     /// How far each text of a row's head is moved down to share one
     /// baseline, measured in `render` (D125).
     head_baseline: head_line::HeadBaseline,
+    /// How wide the margin with the avatars and the times is, measured
+    /// with it.
+    sender_margin: head_line::SenderMargin,
     /// The resolved theme mode (AP-1).
     mode: ThemeMode,
     tokens: Tokens,
@@ -1190,6 +1193,7 @@ impl Workspace {
             frames: 0,
             link_tips: link_tips::LinkTips::default(),
             head_baseline: head_line::HeadBaseline::default(),
+            sender_margin: head_line::SenderMargin::default(),
             mode: ThemeMode::Light,
             tokens: Tokens::for_look(ThemeMode::Light),
             identity_colours: kyubi_settings::groups::IdentityColours::default(),
@@ -4773,6 +4777,7 @@ impl Render for Workspace {
         rich_rows::forget_gone();
         self.previews.forget_gone();
         self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
+        self.sender_margin = head_line::SenderMargin::measure(cx.text_system());
         self.window_units = window_units(window);
         self.theme_editor.window = window.viewport_size();
         self.begin_pointing();

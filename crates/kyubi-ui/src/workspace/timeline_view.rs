@@ -83,6 +83,24 @@ use row_notes::{MARK_GAP, Note};
 /// How tall a message not drawn yet is taken to be, for the scroll bar.
 pub(super) const ROW_ABOUT: f32 = 44.;
 
+/// How far a row's frame stands from the right edge of its list, and from
+/// the left where no margin is kept for boxes, in design pixels.
+pub(super) const FRAME_APART: f32 = 10.;
+
+/// How far what a row shows stands from its frame's edges, in design pixels.
+pub(super) const FRAME_PAD: f32 = 10.;
+
+/// How far the frame of a row of `view` stands from the left of its list, in
+/// design pixels: a message's and a change's alike, so that their texts
+/// start at one place (bug B1773).
+pub(super) fn frame_from(view: &str) -> f32 {
+    if view == "timeline" {
+        MESSAGE_MARGIN
+    } else {
+        FRAME_APART
+    }
+}
+
 /// The height of a panel's header.
 pub(super) const HEADER: f32 = 41.;
 /// The least width a sender's display name gives way to, in design pixels
@@ -2067,10 +2085,11 @@ impl Workspace {
             let (_, _, size) = HeadText::Time.face();
             let time_box = div()
                 .flex_none()
-                .w(scaled(SENDER_AVATAR))
+                .w(scaled(self.sender_margin.width()))
                 .flex()
                 .flex_row()
                 .justify_end()
+                .whitespace_nowrap()
                 .font_family(fonts::code())
                 .text_color(t.text_muted)
                 .shows(Token::TextMuted)
@@ -2080,7 +2099,12 @@ impl Workspace {
                     d.invisible()
                         .group_hover(group.clone(), gpui::Styled::visible)
                 })
-                .children(time)
+                .children(time.map(|time| {
+                    div()
+                        .flex_none()
+                        .debug_selector(|| format!("row-{p}-{key}-time-words"))
+                        .child(time)
+                }))
                 .debug_selector(|| format!("row-{p}-{key}-time"));
             self.message_time(time_box, format!("{id}-{key}-time"), account, r)
                 .into_any_element()
@@ -2092,11 +2116,11 @@ impl Workspace {
             .as_deref()
             .map(|reply| self.render_quote(reply, (p, key), (account, room)));
         let over = scaled(if quote.is_some() { QUOTE_APART } else { 0. });
-        let beside = if quote.is_some() {
-            div().flex_none().mt(over).child(beside).into_any_element()
-        } else {
-            beside
-        };
+        let beside = div()
+            .flex_none()
+            .w(scaled(self.sender_margin.width()))
+            .mt(over)
+            .child(beside);
         // One edge at most: the selection's says where the keys act, so it
         // goes before a mention's. The message being edited has the edge
         // the bar above the composer has (D250).
@@ -2155,8 +2179,8 @@ impl Workspace {
             )
             .relative()
             .w_full()
-            .pl(scaled(if ticks { MESSAGE_MARGIN } else { 10. }))
-            .pr(scaled(10.))
+            .pl(scaled(frame_from(view)))
+            .pr(scaled(FRAME_APART))
             .children(tick)
             // The rows of one run stand closer together than two people's.
             .when(first, |d| d.pt(spaced(1.)))
@@ -2174,7 +2198,7 @@ impl Workspace {
                     .group(group)
                     .relative()
                     .w_full()
-                    .px(scaled(10.))
+                    .px(scaled(FRAME_PAD))
                     .pt(spaced(if first { ROW_PAD } else { RUN_PAD }))
                     .pb(spaced(if last { ROW_PAD } else { RUN_PAD }))
                     .flex()
@@ -2215,6 +2239,7 @@ impl Workspace {
                             .flex_col()
                             .gap(scaled(ROW_GAP))
                             .line_height(relative(BODY_LINE))
+                            .debug_selector(|| format!("row-{p}-{key}-words"))
                             .children(quote)
                             .children(head)
                             .map(|content| {
@@ -2716,6 +2741,9 @@ impl ButtonsAs {
     /// How high the buttons are.
     const HIGH: f32 = 22.;
 
+    /// How high they are where they name their keys.
+    const NAMED_HIGH: f32 = 29.;
+
     /// Where they start below the row's top: in the middle of the line they
     /// are on, under what the message `replies` to (D693), or right over the
     /// message's box.
@@ -2742,7 +2770,15 @@ impl ButtonsAs {
                     TEXT * BODY_LINE
                 };
                 let quote = scaled(if replies { QUOTE_APART } else { 0. });
-                over + spaced(pad) + quote + middle(line)
+                // Those that name their keys are higher than the gap under
+                // the quote leaves room for, and cover none of it.
+                let named = matches!(self, Self::OnHead { named: true });
+                let under = if replies && named {
+                    (Self::NAMED_HIGH - line) / 2. - ROW_GAP
+                } else {
+                    0.
+                };
+                over + spaced(pad) + quote + middle(line) + scaled(under)
             }
         }
     }

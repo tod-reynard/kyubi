@@ -432,7 +432,7 @@ impl Workspace {
     /// and says nothing that the row's words don't.
     fn quote_curve(&self, (p, row): (u64, u64), pointed: SharedString) -> Stateful<Div> {
         let t = &self.tokens;
-        let from = SENDER_AVATAR / 2. + AVATAR_GAP;
+        let from = self.sender_margin.width() - SENDER_AVATAR / 2. + AVATAR_GAP;
         div()
             .id(SharedString::from(format!("quote-{p}-{row}-curve")))
             .debug_selector(|| format!("quote-{p}-{row}-curve"))
