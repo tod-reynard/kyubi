@@ -96192,3 +96192,111 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_wm8_the_list_in_pieces` and `lemma_wm7_an_entry_says_one_thing`
   give the literal clauses of `to_ask` and `entries` from their first
   ones.
+
+### 2027-01-02, What moderators did after its audit, not verified
+
+- **Component and properties**:
+  [245. What moderators did](verification.md#245-what-moderators-did),
+  WM-1 to WM-9, in `kyubi-core::moderation_log`. The specification of
+  the entry before was audited, changed in WM-1 and WM-6 and frozen
+  again. Specified and not proved: the six bodies are the same stubs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry before.
+
+- **Model and effort**: the change, `claude-opus-5-6`, as the
+  verus-specifier, the same agent as before, at a reasoning-effort
+  setting of 8. The audit (D89) was another agent's. Its findings came
+  to the specifier through the session that builds the shell, without
+  the auditor's model.
+
+- **Size**: `moderation_log.rs` has 1,470 lines: six exec functions, 21
+  specification functions, the view among them, and 28 lemmas.
+
+- **Effort**: one session. Runs of the `verus` binary on the module,
+  about 3 s each. Two had lemmas in values that failed: the recursion
+  over a list had to be led along it, entry by entry. Then 50 verified
+  and 6 errors, the six stubs, with each of 16 random seeds, and the
+  same in the crate with `--verify-only-module moderation_log`. That the
+  literal clauses follow from the first ones was proved again in a copy.
+  The whole crate's gate and clippy were not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Findings of the audit**, and the answers:
+  - Deletions by a moderator who lost the power since were taken for
+    their own without a question. Changed (WM-6, `to_ask`): every
+    unknown author is asked about, those first whose deleter may delete
+    the messages of others now. Who stays unknown is judged as before.
+    D1267 says so now. For that order to hold over a step, the section
+    has the shell ask after the step's last page and not after each.
+  - Whether the homeserver says what was before was left to the shell.
+    Changed (WM-1): `Happened::Member` takes what CU-11 takes, and the
+    core decides. Component 209's `spec_before` was not used: it is
+    closed in `cleanup`, reads a whole `Change` and says whether
+    somebody was in the room, which is another question. The rule is
+    stated again as `spec_past`. As there, a `prev_content` that can't
+    be read is a case of its own, or the event would count as one with
+    nothing before it.
+  - A second invitation counted as `Unclear` and was listed. It is an
+    invitation now, by what the shell hands in, and the section says
+    what `Unclear` is for.
+  - The size of a page was no constant. `PAGE_EVENTS` is.
+  - The section did not say what `more` and `stopped` are where a
+    request failed, that the types of state events are a table that a
+    test pins, or which time is shown after an empty step. It does now.
+  - Two readings, one author or none that is known and that every
+    deletion counts as one of a message, are D1267's and are listed as
+    such.
+
+- **Second statements**: as before, and WM-1:
+  `lemma_wm1_what_was_before`, `lemma_wm1_knowing_more_takes_out`. WM-6:
+  `lemma_wm6_every_answer_counts` in place of
+  `lemma_wm6_where_it_matters`, `lemma_wm6_what_is_asked` stated anew,
+  `lemma_wm6_in_values`.
+
+- **Mutants**: planned for the independent pass. All misreadings were
+  run again on the specification functions as they are now, without the
+  six of WM-6, whose rule is gone, and with 19 new ones, 58 in all. Each
+  made a lemma fail. The new ones:
+  1. WM-1, `spec_past`: a `prev_content` that can't be read counts as
+     none, or as one that can; without one there was nothing, whatever
+     the homeserver is known for, or also where the event replaced
+     another, or never; one that can be read counts only if the
+     homeserver is known to say such things. `spec_group`: where nothing
+     is said, the deed counts as given, or nothing is listed; where
+     nothing was before, everything is. `lemma_wm1_what_was_before`.
+  2. WM-6, `spec_to_ask`: only those whose deleter may are asked about;
+     the others come first; the others only where there is none of the
+     first kind; 20 a call; 21; 19; none where not all can be.
+     `lemma_wm6_what_is_asked`. `spec_unknown`: also known authors; also
+     the deleter's own; the oldest first. `lemma_unknown`.
+
+  Slips of the bodies in place of the one of WM-6: one pass over
+  `deletions` that takes both kinds as they come; the limit is looked at
+  for each kind alone; `20 - asked` where `asked` is more. One more of
+  WM-1: `tells` is looked at before `prev`.
+
+- **Second check**: missing, as before; the row now has the facts about
+  the time before and the order of the questions.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited before this change, and the change itself
+  not. On the high-stakes list with WM-5 and WM-6; the owner has not
+  read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the six bodies, the verus-prover's, and what the
+  shell supplies, listed in the section.
+
+- **Notes**: for the prover. `lemma_one_more_unknown` is the step of a
+  loop over `deletions` that keeps one list for each kind, and
+  `lemma_wm6_what_is_asked` gives the literal clauses of `to_ask`. The
+  notes of the entry before hold for the rest.
