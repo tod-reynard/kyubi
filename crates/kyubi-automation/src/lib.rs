@@ -35,7 +35,7 @@ use kyubi_automation_proto::{
     Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
     FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, IdentitySnapshot,
     InCommonSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot,
-    LackingKeysSnapshot, LeavingSnapshot, LinkAskSnapshot, LinkBrowserSnapshot,
+    LONGEST_STALL_MS, LackingKeysSnapshot, LeavingSnapshot, LinkAskSnapshot, LinkBrowserSnapshot,
     LinkQuestionSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot,
     MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot,
     OfferedHistorySnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
@@ -493,8 +493,19 @@ fn sends_input(request: &Request) -> bool {
         | Request::Screenshot { .. }
         | Request::Shutdown
         | Request::Session
-        | Request::A11yDump { .. } => false,
+        | Request::A11yDump { .. }
+        | Request::Stall { .. } => false,
     }
+}
+
+/// Blocks the calling thread: the function a report of the freeze names.
+#[inline(never)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "blocking the main thread is what was asked for"
+)]
+fn stall_on_purpose(ms: u32) {
+    std::thread::sleep(Duration::from_millis(ms.min(LONGEST_STALL_MS).into()));
 }
 
 /// Withholds copies unless the core lets this session show its text in
@@ -888,6 +899,10 @@ async fn answer(
         }
         Request::Shutdown => {
             cx.update(|cx| cx.quit());
+            Response::Done
+        }
+        Request::Stall { ms } => {
+            stall_on_purpose(ms);
             Response::Done
         }
         Request::Session => cx.update(|cx| {
@@ -3475,6 +3490,9 @@ mod copy_tests {
                 let outcome = clipboard::copy("probe", None, cx);
                 kept.borrow_mut().push(outcome);
             });
+            // The list of pending keys holds a sequence only for a longer
+            // binding that acts.
+            cx.on_action(|_: &Longer, _| {});
             cx.bind_keys([
                 KeyBinding::new("f9", CopyProbe, None),
                 KeyBinding::new("f8", CopyProbe, None),

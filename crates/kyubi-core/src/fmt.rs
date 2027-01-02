@@ -5902,7 +5902,7 @@ debug_variants!(crate::room_tree::Presence {
 });
 
 // The navigator's orders and the line of a room's latest message (RO-1 to
-// RO-9). A room's name is content: its length is written, never its text.
+// RO-10). A room's name is content: its length is written, never its text.
 debug_variants!(crate::room_order::RoomOrder {
     Recent,
     Name,
@@ -5922,6 +5922,12 @@ debug_variants!(crate::room_order::LatestNames {
     Nobody,
     Before,
     Begins
+});
+
+debug_variants!(crate::room_order::LatestTips {
+    Always,
+    AsRows,
+    Never
 });
 
 // A space's own order (SO-1 to SO-8). A state names no space, and a user's
@@ -14112,6 +14118,7 @@ impl fmt::Debug for crate::network_map::Filter {
             .field("show_people", &self.show_people)
             .field("max_people_per_room", &self.max_people_per_room)
             .field("max_people_total", &self.max_people_total)
+            .field("kept", &self.kept)
             .finish()
     }
 }

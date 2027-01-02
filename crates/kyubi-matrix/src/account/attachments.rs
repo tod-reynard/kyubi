@@ -91,6 +91,7 @@ use super::pictures::Pictures;
 use super::previews::PreviewPixels;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
+use super::same_file::SameFile;
 use crate::storage::AcctId;
 use crate::storage::keys::random_seed;
 
@@ -229,6 +230,10 @@ pub enum PrepareError {
     /// The actor has stopped.
     #[error("the account is not connected")]
     Gone,
+    /// The file to make a new copy of does not have the hash its event gives
+    /// (D1372).
+    #[error("it is not the file that was sent. It was changed on a server or on the way")]
+    Altered,
 }
 
 /// Why the core issued no permit (`NotClean`).
@@ -279,6 +284,11 @@ impl Drawn {
     #[must_use]
     pub fn draw() -> Option<Self> {
         random_seed().ok().map(|bytes| Self(bytes.to_le_bytes()))
+    }
+
+    /// The bytes, for the core's answer to what a file is named by.
+    pub(super) const fn bytes(self) -> [u8; 8] {
+        self.0
     }
 }
 
@@ -337,7 +347,7 @@ impl Reviewed {
         naming(
             mode,
             NameSources {
-                drawn: drawn.map(|Drawn(bytes)| bytes),
+                drawn: drawn.map(Drawn::bytes),
                 hash: Some(self.0.hash),
                 original: &self.0.name,
             },
@@ -372,11 +382,43 @@ impl Reviewed {
     }
 }
 
+/// What the review of a file was of: a new copy to upload, or the file of a
+/// received message as it is (D1372). Neither is a permit.
+#[derive(Clone, Debug)]
+pub enum Item {
+    /// What the processing step made.
+    Made(Reviewed),
+    /// A received file, which is not fetched or uploaded.
+    Same(SameFile),
+}
+
+impl Item {
+    /// The handle a send names it by.
+    fn handle(&self) -> u64 {
+        match self {
+            Self::Made(item) => item.item().item(),
+            Self::Same(file) => file.item(),
+        }
+    }
+}
+
+impl From<Reviewed> for Item {
+    fn from(item: Reviewed) -> Self {
+        Self::Made(item)
+    }
+}
+
+impl From<SameFile> for Item {
+    fn from(file: SameFile) -> Self {
+        Self::Same(file)
+    }
+}
+
 /// A reviewed file as the user sends it to several rooms.
 #[derive(Clone, Debug)]
 pub struct ReviewedFile {
     /// The item.
-    pub item: Reviewed,
+    pub item: Item,
     /// The way the file is named. Each room's upload draws its own random
     /// bytes.
     pub name: NameMode,
@@ -389,7 +431,7 @@ struct Held {
     room: RoomKey,
     /// What the review panel showed a random name of.
     drawn: Option<Drawn>,
-    item: Reviewed,
+    item: Item,
 }
 
 /// The actor's prepared items, by handle. Shared with the processing
@@ -400,21 +442,38 @@ pub(super) struct Items(Arc<Mutex<HashMap<u64, Held>>>);
 
 impl Items {
     /// Keeps `item` for `room` under its handle.
-    fn keep(&self, room: RoomKey, drawn: Option<Drawn>, item: Reviewed) {
+    pub(super) fn keep(&self, room: RoomKey, drawn: Option<Drawn>, item: Item) {
         let mut items = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        items.insert(item.item().item(), Held { room, drawn, item });
+        items.insert(item.handle(), Held { room, drawn, item });
     }
 
-    /// The item with this handle, while it is kept.
+    /// The processed item with this handle, while it is kept.
     pub(super) fn reviewed(&self, item: u64) -> Option<Reviewed> {
         let items = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        items.get(&item).map(|held| held.item.clone())
+        match &items.get(&item)?.item {
+            Item::Made(item) => Some(item.clone()),
+            Item::Same(_) => None,
+        }
+    }
+
+    /// The received file `item` names, if it is one that is kept for a send
+    /// to `room` as it is, and what its review showed a random name of.
+    pub(super) fn same(&self, room: RoomKey, item: u64) -> Option<(SameFile, Option<Drawn>)> {
+        let items = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let held = items.get(&item).filter(|held| held.room == room)?;
+        match &held.item {
+            Item::Same(file) => Some((file.clone(), held.drawn)),
+            Item::Made(_) => None,
+        }
     }
 
     /// Forgets an item.
@@ -426,7 +485,7 @@ impl Items {
         items.remove(&item);
     }
 
-    /// The core's permit for the item `send` names in `room`, under
+    /// The core's permit for the processed item `send` names in `room`, under
     /// `policy`, and the item. The item is kept, so that the user can confirm,
     /// shorten the caption or try again: once it is queued, the caller
     /// discards it.
@@ -445,14 +504,17 @@ impl Items {
             .get(&send.item)
             .filter(|held| held.room == room)
             .ok_or(SendError::NoSuchAttachment)?;
-        let permit = held.item.permit(
+        let Item::Made(item) = &held.item else {
+            return Err(SendError::NoSuchAttachment);
+        };
+        let permit = item.permit(
             (acct, room),
             send.caption.as_deref(),
             (send.name, held.drawn),
             &send.confirmed,
             policy,
         )?;
-        Ok((permit, held.item.clone()))
+        Ok((permit, item.clone()))
     }
 }
 
@@ -691,7 +753,7 @@ pub(super) async fn prepare(
         drawn,
         reviewed: reviewed.clone(),
     };
-    items.keep(room, drawn, reviewed);
+    items.keep(room, drawn, reviewed.into());
     Ok(review)
 }
 

@@ -123,10 +123,14 @@ fn count_text(count: usize) -> String {
     }
 }
 
-/// A place as wide as a row's readers, with nothing drawn in it
-/// (`row_notes::marks_apart`).
-pub(super) fn apart() -> Div {
-    div().flex_none().w(scaled(COLUMN))
+/// `marks`, drawn nowhere (`row_notes::marks_apart`), at least as wide as a
+/// row's readers, or beside them where the row has both (`and_readers`).
+pub(super) fn beside(marks: Div, and_readers: bool) -> Div {
+    let readers = div().flex_none().w(scaled(COLUMN));
+    marks
+        .min_w(scaled(COLUMN))
+        .justify_end()
+        .when(and_readers, |d| d.child(readers))
 }
 
 impl Workspace {

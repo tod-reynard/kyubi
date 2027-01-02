@@ -243,6 +243,7 @@ fn once_a_press(action: &dyn Action) -> bool {
             viewer::ToggleMute::name_for_type(),
             review::Send::name_for_type(),
             review::SendToRooms::name_for_type(),
+            review::MakeCopy::name_for_type(),
             broadcast::Send::name_for_type(),
             broadcast::Confirm::name_for_type(),
             members::StartDm::name_for_type(),

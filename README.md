@@ -179,6 +179,14 @@ commands.
 
 ### Formal verification
 
+Kyubi's own decisions are verified with Verus.
+**Its cryptography is not.** That comes from the Matrix SDK, vodozemac,
+RustCrypto, rustls and AWS-LC, which are widely used and partly audited.
+The curve arithmetic behind key agreement and signing is proved correct
+with Lean by its authors, in source form. For messages, nothing is
+proved about timing or about the compiled program
+([what is proved, and what more would take](docs/research/2027-01-02-verified-and-post-quantum-crypto.md)).
+
 All pure decision logic lives in `kyubi-core` and `tor/kyubi-socks`,
 which depend on `vstd` alone and do no I/O:
 

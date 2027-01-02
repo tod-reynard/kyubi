@@ -100,6 +100,7 @@ How a sum is spelled (component 164) is `sums`'s. Long messages
 183) is `network_map`'s, and the numbers of its controls (component 215)
 are `map_controls`'s. The redacted source (component 188) is
 `source_copy`'s. One run at a time (component 211) is `reruns`'s. The
+network map's member lists (component 212) are `member_lists`'s. The
 message index (component 157) is `message_index`'s. Beyond the two
 crates, [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
@@ -315,6 +316,8 @@ From
   written to the session file.
 - **`TV-`** is the prefix of the theme lookup (component 156, module
   `theme_lookup`).
+- **`TX-`** is the prefix of the parts a theme takes from others
+  (component 199, module `theme_parts`).
 - **The move of the data folder** (component 149) is the module
   `data_move`, and its properties are `DM-`. A wrong answer deletes
   every account's encryption keys, so it is on the list of
@@ -351,6 +354,8 @@ From
   (component 227, the module `tor_circuit`).
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
+- **`HY-`** is the prefix of recently run commands (component 100, the
+  module `recent`).
 - **`KW-`** is the prefix of the operating system in a key binding's
   `when`, in `keys` (component 120).
 - **`SD-`** is the prefix of sealed settings (component 129).
@@ -404,6 +409,8 @@ From
   `task_line`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
   `reruns`).
+- **`ML-`** is the prefix of the network map's member lists (component
+  212, module `member_lists`).
 - **`OU-`** is the prefix of the settings outline (component 195, module
   `settings_outline`).
 - **`PM-`** is the prefix of what a paste puts in (component 223), and

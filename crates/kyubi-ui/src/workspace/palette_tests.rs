@@ -185,6 +185,14 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("context_menu::SelectRight", &[]),
     ("context_menu::Confirm", &[]),
     ("context_menu::Close", &[]),
+    ("freeze_reports::SelectNext", &[]),
+    ("freeze_reports::SelectPrev", &[]),
+    ("freeze_reports::PageDown", &[]),
+    ("freeze_reports::PageUp", &[]),
+    ("freeze_reports::Copy", &[]),
+    ("freeze_reports::Delete", &[]),
+    ("freeze_reports::Confirm", &[]),
+    ("freeze_reports::Close", &[]),
     ("quiet_dialog::SelectNext", &[]),
     ("quiet_dialog::SelectPrev", &[]),
     ("quiet_dialog::Confirm", &[]),
@@ -302,6 +310,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
             "timeline::ShowEmoji",
             "timeline::ShowLinks",
             "timeline::ShowReaders",
+            "navigator::ShowLatest",
         ],
     ),
     ("reactions::ScrollDown", &[]),
@@ -434,6 +443,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("attachment_review::NextName", &[]),
     ("attachment_review::ToggleOriginalQuality", &[]),
     ("attachment_review::ConfirmFindings", &[]),
+    ("attachment_review::MakeCopy", &[]),
     ("attachment_review::PlayPicture", &[]),
     ("attachment_review::ToggleReplyBell", &[]),
     ("attachment_review::NextControl", &[]),
@@ -1148,6 +1158,7 @@ fn what_can_be_gone_to_is_offered_by_name(cx: &mut TestAppContext) {
             "Show the invitations in the inbox",
             "Show the space Garden",
             "Show the direct messages",
+            "Show the reports of freezes and crashes",
         ]
     );
     assert_eq!(named("Go to group"), ["Go to group 1", "Go to group 2"]);
@@ -1388,6 +1399,146 @@ fn the_pending_keys_are_listed_when_the_delay_is_over(cx: &mut TestAppContext) {
     assert_eq!(after(5000, cx), Some(hints), "the sequence waits");
     cx.simulate_keystrokes("escape");
     assert_eq!(after(0, cx), None, "the sequence ended");
+}
+
+/// The list of pending keys waits as long as `controls.keyboard.which_key_delay`
+/// says, at 0 not at all (KT-10).
+#[gpui::test]
+fn the_pending_keys_wait_as_long_as_the_setting_says(cx: &mut TestAppContext) {
+    use std::time::Duration;
+
+    use kyubi_settings::groups::WhichKeyDelay;
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let set = |ms: u32, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            cx.update_global::<SettingsGlobal, _>(|settings, _| {
+                settings.0.write(&SettingsEdit {
+                    target: Target::Profile(kyubi_core::settings::DEFAULT_PROFILE.to_owned()),
+                    condition: None,
+                    key: "controls.keyboard.which_key_delay".to_owned(),
+                    op: EditOp::Set(ms.into()),
+                })
+            })
+            .expect("the delay is written");
+        });
+        workspace.update_in(cx, Workspace::apply_appearance);
+    };
+    let shown = |ms: u64, cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_millis(ms));
+        cx.run_until_parked();
+        cx.update(|_, cx| workspace.read(cx).which_key.read(cx).hints().is_some())
+    };
+    set(700, cx);
+    cx.simulate_keystrokes("g");
+    assert!(!shown(699, cx), "too early");
+    assert!(shown(1, cx));
+    cx.simulate_keystrokes("escape");
+    set(0, cx);
+    cx.simulate_keystrokes("g");
+    assert!(shown(0, cx), "at once");
+    let bounded = |ms: u32| WhichKeyDelay::try_from(ms).ok().map(WhichKeyDelay::get);
+    assert_eq!((bounded(900), bounded(901)), (Some(900), None));
+}
+
+/// Selects the entry `id` of the open palette and runs it.
+fn run(workspace: &Entity<Workspace>, id: &str, cx: &mut VisualTestContext) {
+    open_palette(workspace, cx);
+    let palette = cx.update(|_, cx| workspace.read(cx).palette.clone());
+    let palette = palette.expect("the palette is open");
+    assert!(
+        palette.update_in(cx, |p, window, cx| p.run_id(id, window, cx)),
+        "{id} is offered"
+    );
+    cx.run_until_parked();
+}
+
+/// The palette's entries before anything is typed; it is closed again.
+fn listed(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<String> {
+    let ids = open_palette(workspace, cx);
+    cx.dispatch_action(actions::palette::Close);
+    cx.run_until_parked();
+    ids
+}
+
+const DARK: &str = "kyubi.palette.item.appearance::SetMode.0";
+const LIGHT: &str = "kyubi.palette.item.appearance::SetMode.1";
+const DO_NOT_DISTURB: &str = "kyubi.palette.item.notifications::DoNotDisturb.1";
+
+/// What was run from the palette stands first in it, the latest ahead, each
+/// with its own arguments and once, and the others keep their order (D334).
+#[gpui::test]
+fn what_was_run_lately_is_listed_first(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let before = listed(&workspace, cx);
+    run(&workspace, DARK, cx);
+    run(&workspace, DO_NOT_DISTURB, cx);
+    run(&workspace, LIGHT, cx);
+    run(&workspace, DARK, cx);
+    let after = listed(&workspace, cx);
+    let first = [DARK, LIGHT, DO_NOT_DISTURB];
+    assert_eq!(after[..3], first);
+    // The commands said something, which can be dismissed since.
+    let others = |ids: &[String]| {
+        let others = ids
+            .iter()
+            .filter(|id| !first.contains(&id.as_str()) && !id.ends_with("::Dismiss"));
+        others.cloned().collect::<Vec<_>>()
+    };
+    assert_eq!(others(&after), others(&before));
+}
+
+/// With something typed what fits better stands first, and of the entries
+/// that fit equally well the one run lately (D334).
+#[gpui::test]
+fn a_recent_command_comes_first_only_among_equals(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let place = |query: &str, title: &str, cx: &mut VisualTestContext| {
+        let titles = titles(&workspace, query, cx);
+        let at = titles.iter().position(|t| t == title);
+        at.unwrap_or_else(|| panic!("{title:?} is found by {query:?}: {titles:?}"))
+    };
+    let (dark, light) = ("Use the dark theme", "Use the light theme");
+    assert!(place("theme", dark, cx) < place("theme", light, cx));
+    run(&workspace, LIGHT, cx);
+    assert!(place("theme", light, cx) < place("theme", dark, cx));
+    assert_eq!(place("dark theme", dark, cx), 0, "it fits better");
+}
+
+/// An entry that names an account or a tab by its place is not listed first:
+/// the place can be another one's by then. Nor is what a key runs (D334).
+#[gpui::test]
+fn a_place_or_a_key_is_not_remembered(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let before = listed(&workspace, cx);
+    let account = "kyubi.palette.item.notifications::Mute.1";
+    assert!(before.iter().any(|id| id == account), "{before:?}");
+    run(&workspace, account, cx);
+    cx.dispatch_action(actions::palette::Close);
+    cx.dispatch_action(actions::appearance::SetMode {
+        mode: actions::appearance::Mode::Dark,
+    });
+    cx.run_until_parked();
+    assert_eq!(listed(&workspace, cx)[0], before[0]);
+}
+
+/// Every entry whose action has a number for an argument says that it names
+/// something by its place, except those named here.
+#[gpui::test]
+fn entries_that_count_places_say_so(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window_at(From::Split, cx);
+    open_palette(&workspace, cx);
+    let (counted, mut unmarked) = cx.update(|_, cx| {
+        let palette = workspace.read(cx).palette.as_ref();
+        palette.expect("the palette is open").read(cx).counted(cx)
+    });
+    assert!(counted.contains(&"workspace::FocusGroup"), "{counted:?}");
+    assert!(counted.contains(&"tab_group::ActivateTab"), "{counted:?}");
+    // Minutes, and a layout by its name.
+    unmarked.dedup();
+    assert_eq!(
+        unmarked,
+        ["notifications::DoNotDisturb", "workspace::OpenLayout"]
+    );
 }
 
 /// `appearance.colours.contrast` follows the system unless it names a contrast

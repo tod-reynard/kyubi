@@ -126,6 +126,10 @@ pub(crate) fn reset(cli: &Cli, root: &Path, timeout: Duration) -> Result<Value, 
     let window = noted_str("window")
         .filter(|w| matches!(w.as_str(), "minimized" | "background" | "shown"))
         .unwrap_or_else(|| "minimized".to_owned());
+    let reports = noted
+        .as_ref()
+        .and_then(|v| v.get("reports").and_then(Value::as_bool))
+        .unwrap_or(false);
     let stopped = crate::discover(root).ok().map(|d| {
         if crate::request_within(&d, &Request::Shutdown, Duration::from_secs(10)).is_ok() {
             crate::wait_gone(root, d.pid, Duration::from_secs(10));
@@ -149,7 +153,10 @@ pub(crate) fn reset(cli: &Cli, root: &Path, timeout: Duration) -> Result<Value, 
         crate::instance_name(cli),
         &profile,
         timeout.as_secs().max(1),
-        &window,
+        crate::Started {
+            window: &window,
+            reports,
+        },
     )?;
     out["reset"] = true.into();
     out["stopped"] = stopped.into();
