@@ -57736,7 +57736,7 @@ pub struct SameFilePermit { /* private fields, no Clone */ }
 pub fn same_file_permit(facts: SameFileFacts) -> Option<SameFilePermit>;
 pub fn same_file_for_all(rooms: &[SameFileFacts]) -> bool;
 impl SameFilePermit {
-    pub fn is_for(self, acct: AcctId, room: u64, item: u64) -> bool;
+    pub fn permits(self, acct: AcctId, room: u64, item: u64) -> bool;
 }
 ```
 
@@ -57757,7 +57757,7 @@ account's actor. They are to:
   `same_file_permit` with fresh facts for each room right before its
   message is sent;
 - make and send such a message in one function alone, which takes the
-  permit by value and sends nothing when `is_for` says no.
+  permit by value and sends nothing when `permits` says no.
 
 **Properties.**
 
@@ -57770,7 +57770,7 @@ account's actor. They are to:
   that it alone is enough against a permit.
 - SF-2. What the permit is for. Its fields are private, it cannot be
   copied, and its type invariant says that the facts it was issued under
-  satisfy SF-1. `is_for` takes it by value and is true exactly for the
+  satisfy SF-1. `permits` takes it by value and is true exactly for the
   account, the room and the file it was issued for. Second statement:
   the literal clauses that the room is encrypted, that both rooms allow
   it and that the account which received the file is the one that sends.

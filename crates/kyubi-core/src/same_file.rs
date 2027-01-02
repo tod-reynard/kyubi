@@ -106,7 +106,7 @@ impl SameFilePermit {
     ///   issued for, and that room is encrypted and that file this account's.
     /// - SF-4: no precondition, no panic.
     #[must_use]
-    pub fn is_for(self, acct: AcctId, room: u64, item: u64) -> (right: bool)
+    pub fn permits(self, acct: AcctId, room: u64, item: u64) -> (right: bool)
         ensures
             right <==> self.facts().to == acct && self.facts().room == room && self.facts().item
                 == item,

@@ -782,6 +782,6 @@ fn a_permit_exists_exactly_where_nothing_speaks_against_it() {
         (1, 7, 8, false),
     ] {
         let permit = same_file_permit(all[0]).expect("nothing against it");
-        assert_eq!(permit.is_for(acct(to), room, item), right);
+        assert_eq!(permit.permits(acct(to), room, item), right);
     }
 }

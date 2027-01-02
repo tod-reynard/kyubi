@@ -450,7 +450,7 @@ pub(super) async fn send(
     caption: Option<&str>,
     named: (NameMode, Option<Drawn>),
 ) -> Result<SendHandle, SendError> {
-    if !permit.is_for(send.account(), send.room(), file.item()) {
+    if !permit.permits(send.account(), send.room(), file.item()) {
         return Err(SendError::PermitMismatch);
     }
     let message = file

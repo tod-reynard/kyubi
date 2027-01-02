@@ -11873,3 +11873,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: mended, two of them expected with a reason; the module
   was proved again.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on the permit for the same file, slip
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread.
+- **Change under test**: forwarding an encrypted file as it is (D1372).
+- **What failed**: one warning in `kyubi-core::same_file`
+  (`wrong_self_convention`): a function called `is_for` took the permit
+  by value.
+- **Cause**: the module had been through Verus and `verusfmt` only.
+- **Bug**: none.
+- **Follow-up**: it is called `permits` now.
+- **Model**: Claude Opus 5.6 in Claude Code.
