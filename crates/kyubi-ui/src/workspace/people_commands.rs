@@ -321,8 +321,7 @@ async fn newcomers(
         act,
         who,
     };
-    let make =
-        |done| Command::Moderation(ModerationCommand::FindArrivals { search, stop, done });
+    let make = |done| Command::Moderation(ModerationCommand::FindArrivals { search, stop, done });
     let arrived = ask(handle, make).await.flatten().ok_or(GONE)?;
     if !arrived.missed.is_empty() {
         return Err("who joined a room could not be read".to_owned());
@@ -508,7 +507,8 @@ impl Workspace {
         if let Some(Err(why)) = delete.map(cleaning::past) {
             return self.refuse(format!("Refused: /{name}: --delete {why}"), cx);
         }
-        let pattern = spread || joined.is_some() || whom.iter().any(|whom| matches!(whom, Whom::Pattern(_)));
+        let pattern =
+            spread || joined.is_some() || whom.iter().any(|whom| matches!(whom, Whom::Pattern(_)));
         let reason = given.text(REASON).unwrap_or(given.rest.text.as_str());
         let mut wanted = Wanted {
             account,

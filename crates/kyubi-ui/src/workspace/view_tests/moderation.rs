@@ -165,6 +165,7 @@ impl AccountHandle for Moderating {
                 }));
             }
             ModerationCommand::Own { .. }
+            | ModerationCommand::FindArrivals { .. }
             | ModerationCommand::FindMessages { .. }
             | ModerationCommand::DeleteMessages { .. }
             | ModerationCommand::Person { .. }

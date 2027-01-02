@@ -95,10 +95,14 @@ fn a_joined_that_is_not_clear_is_refused(cx: &mut TestAppContext) {
         ("/ban --joined soon", "--joined takes a time"),
         ("/ban", "name somebody"),
         ("/ban raid", "name somebody"),
-        ("/ban --joined 5m @carol", "Put such a reason behind --reason"),
+        (
+            "/ban --joined 5m @carol",
+            "Put such a reason behind --reason",
+        ),
     ] {
         w.delete(typed);
-        assert!(w.said().is_some_and(|said| said.contains(why)), "{typed}");
+        let said = w.said().unwrap_or_default();
+        assert!(said.contains(why), "{typed}: {said}");
         assert_eq!(w.text(), typed);
         w.clear();
     }
