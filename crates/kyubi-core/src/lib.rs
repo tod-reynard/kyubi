@@ -80,6 +80,9 @@
 //! For the block of a person: what the one button of all their devices does,
 //! for which change of their identity the warning offers it, and what settles
 //! that change then ([`person_block`]).
+//! For the post-quantum upgrade of a session with one device: its steps, through
+//! which session a key may go ([`pq_session`]), and what may be said of a
+//! message's protection ([`pq_claim`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
 //! identity reset: which call comes next, and that the old key backup is
@@ -563,6 +566,10 @@ pub mod pins;
 pub mod playing;
 
 pub mod poll;
+
+pub mod pq_claim;
+
+pub mod pq_session;
 
 pub mod privacy_audit;
 

@@ -1,0 +1,17 @@
+(* SPDX-FileCopyrightText: 2027 The Kyubi contributors *)
+(* SPDX-License-Identifier: GPL-3.0-or-later *)
+
+(* X25519 worth nothing from the start: everybody can compute every
+   result from the two public points, the offerer's first. *)
+
+free net: channel.
+
+type scalar.
+type point.
+
+const g: point.
+fun exp(point, scalar): point.
+fun dh(point, point): point.
+
+letfun dh_first(x: scalar, p: point) = dh(exp(g, x), p).
+letfun dh_second(x: scalar, p: point) = dh(p, exp(g, x)).

@@ -1,0 +1,25 @@
+(* SPDX-FileCopyrightText: 2027 The Kyubi contributors *)
+(* SPDX-License-Identifier: GPL-3.0-or-later *)
+
+(* X25519 without its algebra, for scenarios in which the curve breaks:
+   ProVerif doesn't finish those with the equation. A result belongs to two
+   public points, the offerer's first. Whoever knows a scalar can have the
+   results of its point, and somebody who can break the curve has them
+   all. *)
+
+free net: channel.
+
+type scalar.
+type point.
+
+const g: point.
+fun exp(point, scalar): point.
+fun dh(point, point): point [private].
+
+letfun dh_first(x: scalar, p: point) = dh(exp(g, x), p).
+letfun dh_second(x: scalar, p: point) = dh(p, exp(g, x)).
+
+let OwnScalars =
+  !(in(net, (x: scalar, p: point));
+    out(net, (dh(exp(g, x), p), dh(p, exp(g, x))))).
+let BreakCurve = !(in(net, (p: point, q: point)); out(net, dh(p, q))).
