@@ -12805,11 +12805,12 @@ another server, and homeservers do not see one address for all of them.
 - **It stays.** An account keeps its exit until the user presses "New
   exit", or changes the connection. With
   `network.vpn_exits.change = "when-connecting"` it also gets another
-  each time its profile is activated, before it connects; where there is
-  no other, it keeps the one it has. The default is `by-hand`: an
-  address that changes often stands out at the homeserver, and each
-  change is another chance to meet an address of one's own. No exit
-  changes while the account is connected, nor for each request.
+  each time its profile is activated, before any account of it connects,
+  whether the account connects then or rests; where there is no other,
+  it keeps the one it has. The default is `by-hand`: an address that
+  changes often stands out at the homeserver, and each change is another
+  chance to meet an address of one's own. No exit changes while the
+  account is connected, nor for each request.
 - **It fails closed.** The addresses are private ones, which lead
   nowhere without the VPN. An exit that does not answer leaves its
   account unconnected. Kyubi never goes to another exit, to the server
@@ -12851,12 +12852,13 @@ exit, since a proxy typed by hand does that already.
   to `10.124.255.255` for Mullvad, and `10.1.0.0` to `10.1.255.255` but
   for the gateway for IVPN. A list that was tampered with can so send no
   account to a host outside the VPN. An answer of more than 4 MiB or
-  20,000 entries is refused, and one without a usable entry changes
-  nothing.
+  20,000 entries, whether usable or not, is refused, and one without a
+  usable entry changes nothing (VX-10). The same holds for a file.
 - **The user's own list** has one exit a line: an address with its port,
   as `10.0.0.5:1080` or `socks5h://127.0.0.1:1080`, then a country code
   and a name if wanted. It takes private and loopback addresses only,
-  for VPNs of one's own and programs such as `wireproxy` or
+  with the shared range `100.64.0.0/10` that overlay networks use, for
+  VPNs of one's own and programs such as `wireproxy` or
   `nym-socks5-client` on this computer. A public proxy does not stop
   working with the VPN and would see the computer's address, so it is
   refused here with that reason; one can still be typed as an account's
