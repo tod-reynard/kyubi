@@ -78,7 +78,8 @@ pub closed spec fn spec_failed(over: Option<Over>) -> bool {
 
 /// BT-20 and BT-21. How a task is listed: what is fetched once it is slow, but a
 /// file below the size never; a command at once from as many steps on as was
-/// chosen, and one on several whatever was chosen once it failed.
+/// chosen, and one on several whatever was chosen once it failed, but not the
+/// marking of rooms read: what is left of that is still unread in the inbox.
 pub closed spec fn spec_shows(does: Does, over: Option<Over>, limits: Limits) -> Shows {
     if spec_only_fetches(does.kind) {
         match (does.kind, does.bytes) {
@@ -91,7 +92,7 @@ pub closed spec fn spec_shows(does: Does, over: Option<Over>, limits: Limits) ->
         } else {
             limits.at_once_from
         },
-    ) || (spec_failed(over) && does.steps >= 2) {
+    ) || (spec_failed(over) && !does.reads && does.steps >= 2) {
         Shows::AtOnce
     } else {
         Shows::OnceSlow
@@ -815,23 +816,22 @@ pub const LINGER_MS: u64 = 2_000;
 /// clutter throws no failure away (D1362).
 pub const KEPT_MISSED: usize = 50;
 
-/// What the user chose of what is listed (D1362): settings of a profile. Any
-/// numbers will do.
+/// What the user chose of what is listed (D1362): settings of a profile
+/// (`interface.tasks.*`). Any numbers will do.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// How long a task goes on before it is listed, where it is not at once, in
-    /// milliseconds (`tasks.list.after`).
+    /// milliseconds.
     pub after_ms: u64,
     /// From how many people, rooms, settings or messages on a command is listed
-    /// at once (`tasks.list.at_once_from`). 0 is taken for 1.
+    /// at once. 0 is taken for 1.
     pub at_once_from: usize,
-    /// From how many rooms on marking them read is (`tasks.list.marked_read_from`,
-    /// D1082). 0 is taken for 1.
+    /// From how many rooms on marking them read is (D1082). 0 is taken for 1.
     pub marked_read_from: usize,
-    /// From how many bytes on a file is listed at all (`tasks.list.files_from`).
+    /// From how many bytes on a file is listed at all.
     pub files_from: u64,
     /// How many ended tasks that are listed at once are kept, not counting those
-    /// that were cut off (`tasks.list.keep_ended`).
+    /// that were cut off.
     pub keep_ended: usize,
 }
 
@@ -1644,7 +1644,8 @@ pub fn can(kind: Kind) -> (can: Can)
 ///   rooms read from the number for that, and from one step at least; one on
 ///   fewer once it is slow.
 /// - BT-21: a command on two or more that ended with a part not done, or was cut
-///   off, is listed at once whatever was chosen.
+///   off, is listed at once whatever was chosen. Marking rooms read is not: what
+///   it left is still unread in the inbox.
 /// - BT-15: the function has no precondition and never panics, whatever the
 ///   limits.
 pub fn shows(does: Does, over: Option<Over>, limits: Limits) -> (shows: Shows)
@@ -1661,7 +1662,9 @@ pub fn shows(does: Does, over: Option<Over>, limits: Limits) -> (shows: Shows)
             &&& {
                 ||| !does.reads && does.steps >= limits.at_once_from
                 ||| does.reads && does.steps >= limits.marked_read_from
-                ||| does.steps != 1 && (over == Some(Over::Missed) || over == Some(Over::Cut))
+                ||| !does.reads && does.steps != 1 && (over == Some(Over::Missed) || over == Some(
+                    Over::Cut,
+                ))
             }
         },
 {
@@ -3210,7 +3213,7 @@ pub proof fn lemma_bt14_what_is_said_in_values(how: Over)
                 1_000_000,
                 how,
             )
-            // Two rooms marked read, one of which failed at once.
+            // A command on two where three were chosen, which failed at once.
             &&& spec_spoken(slow, Shows::AtOnce, limits, 1_000, Over::Missed)
         }),
 {
@@ -3297,6 +3300,23 @@ pub proof fn lemma_bt20_what_is_listed_at_once_in_values()
                 few,
                 None,
             ) is OnceSlow
+            // Rooms marked read that are fewer stay so, also when some were not or
+            // the task was cut off; a command on as many does not.
+            &&& spec_shows(
+                Does { kind: Kind::Rooms, reads: true, steps: 99, bytes: None },
+                Some(Over::Missed),
+                few,
+            ) is OnceSlow
+            &&& spec_shows(
+                Does { kind: Kind::Rooms, reads: true, steps: 2, bytes: None },
+                Some(Over::Cut),
+                few,
+            ) is OnceSlow
+            &&& spec_shows(
+                Does { kind: Kind::Rooms, reads: false, steps: 2, bytes: None },
+                Some(Over::Cut),
+                few,
+            ) is AtOnce
             // Images have no size that anybody asks for.
             &&& spec_shows(
                 Does { kind: Kind::Images, reads: false, steps: 3, bytes: Some(1) },
@@ -3313,13 +3333,9 @@ pub proof fn lemma_bt20_what_is_listed_at_once_in_values()
 {
 }
 
-/// BT-20. By the defaults a task is listed as it was before there were any
-/// settings (D680, D1082), but for marking a few rooms read that failed (BT-21).
+/// BT-20 and BT-21. By the defaults a task is listed as it was before there were
+/// any settings (D680, D1082), however it ended: no exception.
 pub proof fn lemma_bt20_the_defaults_list_as_before(does: Does, over: Option<Over>)
-    requires
-        !(does.reads && 2 <= does.steps < 20 && (over == Some(Over::Missed) || over == Some(
-            Over::Cut,
-        ))),
     ensures
         spec_shows(does, over, spec_defaults()) == if does.kind is Save || does.kind is Images
             || does.kind is Fetch || does.steps < 2 || (does.reads && does.steps < 20) {
@@ -3341,8 +3357,8 @@ pub proof fn lemma_bt20_an_end_only_brings_a_failure_up(does: Does, over: Over, 
             let after = spec_shows(does, Some(over), limits);
             &&& before is AtOnce ==> after is AtOnce
             &&& before is Never <==> after is Never
-            &&& before != after ==> before is OnceSlow && does.steps >= 2 && (over is Missed
-                || over is Cut)
+            &&& before != after ==> before is OnceSlow && does.steps >= 2 && !does.reads && (
+            over is Missed || over is Cut)
         }),
 {
 }
@@ -3382,7 +3398,7 @@ pub proof fn lemma_bt20_a_small_file_is_never_heard_of(
 }
 
 /// BT-21. No limit hides a failure: a command on two or more that ended with a
-/// part not done, or was cut off, is on the list at any time, its end is said,
+/// part not done, or was cut off, and that does not mark rooms read, is on the list at any time, its end is said,
 /// the button counts it until the view was on screen, and it is not forgotten
 /// while it is one of fifty tasks or fewer; one that was cut off never is.
 pub proof fn lemma_bt21_no_limit_hides_a_failure(
@@ -3395,6 +3411,7 @@ pub proof fn lemma_bt21_no_limit_hides_a_failure(
 )
     requires
         does.steps >= 2,
+        !does.reads,
         does.kind != Kind::Save && does.kind != Kind::Images && does.kind != Kind::Fetch,
         how == Over::Missed || how == Over::Cut,
         0 <= at < entries.len(),
@@ -3424,10 +3441,12 @@ pub proof fn lemma_bt21_no_limit_hides_a_failure(
 }
 
 /// BT-21 and BT-17. What the session file holds of a task that was cut off is on
-/// the list after a restart, whatever was chosen.
+/// the list after a restart, whatever was chosen. Of rooms that are marked read it
+/// holds nothing (D1082), which is the shell's.
 pub proof fn lemma_bt21_what_was_kept_is_listed(does: Does, limits: Limits)
     requires
         spec_kept(does.kind, does.steps as nat, Phase::Over(Over::Cut)),
+        !does.reads,
     ensures
         spec_shows(does, Some(Over::Cut), limits) is AtOnce,
 {

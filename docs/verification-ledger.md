@@ -89543,7 +89543,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   started. The names, the types and the rules were given by that
   session. No proof role yet.
 
-- **Size**: `tasks.rs` 888 lines more and 437 fewer, by
+- **Size**: `tasks.rs` 907 lines more and 437 fewer, by
   `git diff --numstat`: three types of plain data, `shows` in place of
   `quiet`, five specification functions, `spec_defaults` for the lemmas,
   and eight public lemmas, of which seven carry BT-20 and BT-21 and one
@@ -89558,12 +89558,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `verus` binary on a file of its own: 125 verified and 5 errors, the
   stubs, in 14 s, on the first run that compiled. The whole crate with
   `--no-cheating`: 14,928 verified and the same 5 errors, in 16 min 15 s
-  with the build. On a copy outside the tree, with throw-away bodies and
-  one more lemma: 133 and 0, also with three other seeds of the solver.
-  The dearest function takes 4.8 million of the 30 million units of the
-  solver, and the new lemmas less than one each. verusfmt and the API
-  scan pass. clippy warns of the stubs alone: 17 arguments that none
-  reads, and two private functions.
+  with the build. The second freeze, after the audit, gives the same
+  numbers, in 14 min 49 s. On a copy outside the tree, with throw-away
+  bodies and one more lemma: 133 and 0, also with three other seeds of
+  the solver. The dearest function takes 4.8 million of the 30 million
+  units of the solver, and the new lemmas less than one each. verusfmt
+  and the API scan pass. clippy warns of the stubs alone: 17 arguments
+  that none reads, and two private functions.
 
 - **Exec bugs a failed proof exposed**: none.
 
@@ -89596,8 +89597,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - BT-21: (97) an act on one that failed is listed at once; (98) a
     cancelled command has failed; (99) a failure goes by the limits like
     all else; (100) one that was cut off has not failed; (101) a failed
-    marking of rooms goes by its number; (102) a file that failed is
-    listed at once.
+    marking of a few rooms read is listed at once, or only one that was
+    cut off; (102) a file that failed is listed at once.
   - BT-9: (103) two seconds count from the end, or not at all; (104) a
     task that is never listed is once it is slow; (105) the time has to
     be past and not reached.
@@ -89620,13 +89621,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     comes; (124) `shows` swaps the two numbers; (125) `turn` names a
     moment for what is never listed; (126) `spoken` does not ask whether
     an end was entered; (127) `outlived` takes the larger number for the
-    smaller.
+    smaller; (128) `shows` does not ask whether rooms are marked read.
 
   The specifier ran all of them on a copy outside the tree, with the
-  throw-away bodies. Verus refused each. Each misreading was refused by
-  a literal clause or a helper of its function and by a public lemma
-  too, but (110), which was applied to the specification function alone
-  and broke the private lemmas that
+  throw-away bodies. (101), which was the other way round in the first
+  freeze, and (128), with (97) to (100) again, were run on the second,
+  with a body of `shows` alone. Verus refused each. Each misreading was
+  refused by a literal clause or a helper of its function and by a
+  public lemma too, but (110), which was applied to the specification
+  function alone and broke the private lemmas that
   `lemma_bt12_so_many_are_kept_in_values` rests on. (96) was refused by
   one clause alone at first, and is in
   `lemma_bt20_what_is_listed_at_once_in_values` since. Each slip was
@@ -89651,13 +89654,34 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   Readings 29 to 35 of the section are new, and 2, 11, 12, 15, 16, 20,
   21 and 26 reworded. Two choices were added to D1362, as proposed: a
   failure's place among the fifty, and that a file below the size is
-  never heard of. To look at: a failed marking of two to nineteen rooms
-  stays on the list now, where D1082 had it go at its end, which D1362
-  wants (BT-21); and where the user raises a limit, what has ended well
-  may go at once and for good (34). Not audited yet (D89). The component
-  is on the high-stakes list for BT-1, BT-4, BT-5, BT-7, BT-8, BT-17 and
-  BT-18, none of whose contracts changed; the owner has not read the
-  top-level statements.
+  never heard of. To look at: where the user raises a limit, what has
+  ended well may go at once and for good (34).
+
+  The freeze `1de12f20` was audited before its proof (D89) by the
+  verus-auditor, `claude-opus-5-6`, on 2027-01-02. The specifier had its
+  findings and what was decided on each from the session that writes the
+  shell, and not its report. No rule was wrong.
+  - Doubt: BT-21 listed a failed marking of a few rooms read, where
+    D1082 has it go at its end. Accepted, against what the session had
+    asked for: what was not marked is still unread in the inbox, so
+    nothing is hidden. `shows`, BT-20, BT-21, their lemmas and D1362
+    leave it out now, and the defaults list as before without an
+    exception.
+  - Doubt: two bullets of D1362 were written with the freeze. They are
+    the designer's, and marked as proposed.
+  - Weak: `Entry::shows` is taken on trust. The shell has one function
+    that makes an entry, and it computes it each time.
+  - Weak: `kept` does not know whether rooms are marked read, as before.
+    That these are not kept is decided in `workspace/tasks/kept.rs`.
+  - Weak: the core does not say what the defaults are. A test in the
+    shell pins them.
+
+  What the three weak ones say of the shell is that session's word: the
+  new shell code was not in the tree yet.
+
+  This second freeze is not audited. The component is on the high-stakes
+  list for BT-1, BT-4, BT-5, BT-7, BT-8, BT-17 and BT-18, none of whose
+  contracts changed; the owner has not read the top-level statements.
 
 - **Upgrade breakage**: none yet.
 
