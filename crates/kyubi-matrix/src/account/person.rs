@@ -74,11 +74,12 @@ use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::avatars::Face;
 use super::device_blocks::{BlockOf, BlockSaid, Blocks, DeviceRef, trust};
 use super::downloads::{FileKey, SentFile};
-use super::encrypted_state::{room_avatar, room_name};
+use super::encrypted_state::room_name;
+use super::faces;
 use super::identities::Identities;
 use super::members::{self, Membership, Power, Role};
 use super::previews::{PreviewFiles, PreviewKey};
-use super::rows::{self, Keys, RoomKey, UserKey};
+use super::rows::{Keys, RoomKey, UserKey};
 use super::spaces::SpaceRef;
 use crate::account::SendTo;
 use crate::fault;
@@ -1413,14 +1414,11 @@ async fn seen_rooms(
         } else {
             None
         };
-        let avatar = room_avatar(keys, room).or_else(|| {
-            rows::others_avatar(room.direct_targets_length(), room.clone_info().heroes())
-        });
         listed.push(SeenRoom {
             handle: SpaceRef::to(room.room_id()),
             room: keys.room(room.room_id()),
             name: room_name(keys, room).unwrap_or_default(),
-            face: keys.room_face(room.room_id(), avatar.as_deref()),
+            face: faces::room_face(keys, room).await,
             space: room.is_space(),
             rule: super::membership::rule(room.join_rule().as_ref()),
             person,
