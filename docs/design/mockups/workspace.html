@@ -8038,9 +8038,9 @@ function renderSearchSetupScene() {
       </div>
       <div class="view-scroll" style="padding:10px 14px 12px;">
         <p style="font-size:12px;color:var(--text-muted);margin:0 0 6px;">Old messages are fetched from your homeservers, encrypted on this computer, and searched here. What you type never leaves it.</p>
-        ${row('How far back to fetch', 'Off keeps nothing of a room. "Only what arrives" asks the servers for nothing more.', 'search.history · profile, account or room', pick(depths, 'Everything'))}
-        ${row('Delete from the search after', 'Counts from when a message was sent. The message stays in the room.', 'search.delete_after · profile, account or room', pick(['Never', '90 days', '1 year', '5 years'], 'Never'))}
-        ${row('Space on disk', 'For all accounts of this profile. When it is full, the oldest messages leave first.', 'search.max_disk · profile', pick(['256 MB', '512 MB', '1 GB', '5 GB', 'No limit'], '1 GB'))}
+        ${row('How far back to fetch', 'Off keeps nothing of a room. "Only what arrives" asks the servers for nothing more.', 'messages.search.history · profile, account or room', pick(depths, 'Everything'))}
+        ${row('Delete from the search after', 'Counts from when a message was sent. The message stays in the room.', 'messages.search.delete_after · profile, account or room', pick(['Never', '90 days', '1 year', '5 years'], 'Never'))}
+        ${row('Space on disk', 'For all accounts of this profile. When it is full, the oldest messages leave first.', 'messages.search.max_disk · profile', pick(['256 MB', '512 MB', '1 GB', '5 GB', 'No limit'], '1 GB'))}
         ${row('Find messages by meaning', 'Downloads a language model of about 120 MB once and runs it on this computer.', 'search.meaning · profile, account or room', `<button class="toggle ${state.searchMeaning ? 'on' : ''}" data-act="search-toggle-meaning" aria-label="Find messages by meaning"></button>`)}
         ${row('Used now', '<div class="pbar" style="margin:5px 0 4px;max-width:330px;"><div class="pbar-fill" style="width:9%;"></div></div>86 MB of 1 GB, 412,380 messages in 75 rooms', '', '<button class="btn btn-sm">Delete…</button>')}
       </div>
@@ -13997,7 +13997,7 @@ function renderLinkSettings() {
       <div class="view-scroll">
         <div class="lk-set">
           <div class="sec-block">
-            <div class="sec-head"><h3>Open links</h3><span class="lk-key">links.open_with</span></div>
+            <div class="sec-head"><h3>Open links</h3><span class="lk-key">general.links.open_with</span></div>
             <p class="lk-help">Which browser a link in a message opens in. An account or a room can have its own.</p>
             <select class="pb-select" aria-label="Open links">
               <option>Ask, with the last one marked</option>
@@ -14007,7 +14007,7 @@ function renderLinkSettings() {
             </select>
           </div>
           <div class="sec-block">
-            <div class="sec-head"><h3>Browsers to offer</h3><span class="lk-key">links.browsers</span></div>
+            <div class="sec-head"><h3>Browsers to offer</h3><span class="lk-key">general.links.browsers</span></div>
             <p class="lk-help">The browsers found on this computer, in the order the panel shows them.</p>
             <div class="lk-set-list">
               ${LK_BROWSERS.map((b, i, all) => `
@@ -14027,7 +14027,7 @@ function renderLinkSettings() {
             <button class="btn">${IC.refresh} Look for browsers again</button>
           </div>
           <div class="sec-block">
-            <div class="sec-head"><h3>Open without asking outside Tor or a proxy</h3><span class="lk-key">links.leave_unasked</span></div>
+            <div class="sec-head"><h3>Open without asking outside Tor or a proxy</h3><span class="lk-key">general.links.leave_unasked</span></div>
             <p class="lk-help">In an account over Tor or a proxy, most browsers show the site your real address. A browser chosen for the whole profile still asks there. “Don't ask again” under the warning sets this for that account or room.</p>
             <select class="pb-select" aria-label="Open without asking outside Tor or a proxy">
               <option>Never</option>

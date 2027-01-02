@@ -56,7 +56,8 @@
 //! clusters are drawn as emoji, and in which face ([`emoji`]), and which of
 //! them a short code finds, also a mistyped one ([`emoji_search`]). For the
 //! settings editor: which settings it lists under a query, and which scope a
-//! setting is set in ([`settings_search`]). For a copy of a message's text:
+//! setting is set in ([`settings_search`]), and how its sections stand under
+//! their areas, which fold ([`settings_outline`]). For a copy of a message's text:
 //! which parts of the stretch are copied as text, and which stand for a
 //! masked spoiler ([`copied`]).
 //! For Vim keys: what a key means in the composer's modes, what a command
@@ -566,6 +567,8 @@ pub mod see_through;
 pub mod send;
 
 pub mod send_queue;
+
+pub mod settings_outline;
 
 pub mod settings_search;
 

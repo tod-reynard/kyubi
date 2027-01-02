@@ -26,7 +26,7 @@ use crate::settings_editor::{Edit, Select, Set, SetTarget, Tab, TargetArg};
 use crate::snapshot::{ModelSnap, SettingRowSnap};
 
 /// A setting an account may hold.
-const TYPING: &str = "privacy.typing.send";
+const TYPING: &str = "privacy.activity.typing_notices";
 
 /// Signs in an account of `profile` whose user ID is `user`, and gives the
 /// name its settings are kept under.
@@ -271,7 +271,7 @@ fn a_theme_is_chosen_from_a_list(cx: &mut TestAppContext) {
     ws.update_in(cx, |ws, window, cx| {
         assert!(ws.open_shared_settings(window, cx));
     });
-    for key in ["appearance.theme", "appearance.from.dark_colours"] {
+    for key in ["appearance.colours.theme", "appearance.from.dark_colours"] {
         run(
             cx,
             Select {
@@ -323,7 +323,7 @@ fn an_account_is_named_where_there_are_several(cx: &mut TestAppContext) {
 fn a_typed_value_stays_with_its_tab(cx: &mut TestAppContext) {
     let config = Config::new(&[]);
     let (ws, accounts, cx) = two(cx, &config);
-    let key = "accounts.marker_tag";
+    let key = "accounts.names.tag";
     run(cx, to_account(Some(1)));
     run(
         cx,
@@ -359,17 +359,17 @@ const TYPED: [&str; 7] = ["x", "e", "a", "enter", "j", "enter", "delete"];
 fn a_tab_goes_with_its_account(cx: &mut TestAppContext) {
     let config = Config::new(&[]);
     let (ws, accounts, cx) = two(cx, &config);
-    for key in ["accounts.marker_tag", TYPING] {
+    for key in ["accounts.names.tag", TYPING] {
         run(cx, set(key, if key == TYPING { "true" } else { "P" }));
     }
     let profile = config.read("profiles/default/settings.jsonc");
-    assert!(profile.contains(TYPING) && profile.contains("marker_tag"));
+    assert!(profile.contains(TYPING) && profile.contains("accounts.names.tag"));
 
     run(cx, to_account(Some(1)));
     let select = |key: &str| Select {
         key: key.to_owned(),
     };
-    run(cx, select("accounts.marker_tag"));
+    run(cx, select("accounts.names.tag"));
     press(cx, "enter");
     assert!(shown(&ws, cx).editing);
     cx.simulate_input("W");
@@ -537,7 +537,11 @@ fn many_tabs_leave_room_for_the_settings(cx: &mut TestAppContext) {
         let now = tab(cx, &format!("account.{n}"));
         assert!(now.top() >= px(0.) && now.bottom() < window.height / 2.);
         assert!(now.right() <= window.width, "{now:?}");
-        let rows = drawn(cx, "kyubi.panel.settings.", ".setting.profile.label");
+        let rows = drawn(
+            cx,
+            "kyubi.panel.settings.",
+            ".setting.general.profile.label",
+        );
         assert!(now.bottom() < rows.y, "{now:?} is over the settings");
     }
 }

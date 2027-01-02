@@ -7,7 +7,7 @@
 //! changes it makes, and fail when a copy of a newer version leaves one out.
 //! The last of them blocks a person, with the devices they add later (D1301).
 //! Where a key could go out, that is under every value of
-//! `encryption.send_to`. Alice blocks Bob's tablet;
+//! `security.encryption.send_to`. Alice blocks Bob's tablet;
 //! his phone, which stays, is the control. Every identifier is synthetic.
 
 use std::path::PathBuf;

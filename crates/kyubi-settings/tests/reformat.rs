@@ -64,16 +64,16 @@ const JSONC: &str = r#"{
 
   "$schema": "./schemas/application.schema.json",
   // Bigger on the laptop.
-  "appearance.zoom": 110, // percent
-  "composer": {
+  "appearance.size.zoom": 110, // percent
+  "writing.composer": {
     /* Send with
      * two keys. */
     "send_key": "ctrl-enter"
   },
-  "log.filter": "warn,kyubi=info # not a comment",
+  "advanced.logs.filter": "warn,kyubi=info # not a comment",
   "[os=windows]": {
     // Its screen is small.
-    "appearance.zoom": 125
+    "appearance.size.zoom": 125
   }
   // The end.
 }
@@ -84,19 +84,19 @@ const TOML: &str = r#"#:schema ./schemas/application.schema.json
 # My settings, kept with my other files.
 # Second line.
 
-[appearance]
+[appearance.size]
 # Bigger on the laptop.
 zoom = 110 # percent
 
-[composer]
+[writing.composer]
 # Send with
 # two keys.
 send_key = "ctrl-enter"
 
-[log]
+[advanced.logs]
 filter = "warn,kyubi=info # not a comment"
 
-["[os=windows]".appearance]
+["[os=windows]".appearance.size]
 # Its screen is small.
 zoom = 125
 
@@ -109,14 +109,14 @@ const YAML: &str = r#"# yaml-language-server: $schema=./schemas/application.sche
 # Second line.
 
 # Bigger on the laptop.
-appearance.zoom: 110 # percent
+appearance.size.zoom: 110 # percent
 # Send with
 # two keys.
-composer.send_key: "ctrl-enter"
-log.filter: "warn,kyubi=info # not a comment"
+writing.composer.send_key: "ctrl-enter"
+advanced.logs.filter: "warn,kyubi=info # not a comment"
 "[os=windows]":
   # Its screen is small.
-  appearance.zoom: 125
+  appearance.size.zoom: 125
 # The end.
 "#;
 
@@ -178,9 +178,9 @@ fn a_converted_file_can_be_edited() {
             .reformat(&FileId::Application, to)
             .expect("it is converted");
         for (key, value) in [
-            ("composer.markdown", json!(false)),
-            ("composer.send_key", json!("enter")),
-            ("network.require_tor", json!(true)),
+            ("writing.composer.markdown", json!(false)),
+            ("writing.composer.send_key", json!("enter")),
+            ("network.tor.required", json!(true)),
         ] {
             settings
                 .write(&Edit {
@@ -212,7 +212,7 @@ fn what_would_lose_something_is_refused_and_changes_nothing() {
     // A value that does not fit is in the file, and nowhere after it.
     std::fs::write(
         dir.join("settings.jsonc"),
-        "{ \"appearance.zoom\": \"big\" }",
+        "{ \"appearance.size.zoom\": \"big\" }",
     )
     .expect("written");
     let mut settings = load(&dir);
@@ -360,13 +360,13 @@ proptest! {
         let filter = json!(filter);
         let text = match FORMATS[from] {
             FileFormat::Toml => format!(
-                "# {a}\nlog.filter = {filter} # {b}\n\n# {c}\n[\"[os=linux]\".appearance]\nzoom = {zoom}\n# {d}\n"
+                "# {a}\nadvanced.logs.filter = {filter} # {b}\n\n# {c}\n[\"[os=linux]\".appearance.size]\nzoom = {zoom}\n# {d}\n"
             ),
             FileFormat::Yaml => format!(
-                "# {a}\nlog.filter: {filter} # {b}\n\n# {c}\n\"[os=linux]\":\n  appearance.zoom: {zoom}\n# {d}\n"
+                "# {a}\nadvanced.logs.filter: {filter} # {b}\n\n# {c}\n\"[os=linux]\":\n  appearance.size.zoom: {zoom}\n# {d}\n"
             ),
             FileFormat::Jsonc => format!(
-                "{{\n// {a}\n\"log.filter\": {filter}, // {b}\n\n/* {c} */ \"[os=linux]\": {{\n \"appearance.zoom\": {zoom}\n}}\n// {d}\n}}\n"
+                "{{\n// {a}\n\"advanced.logs.filter\": {filter}, // {b}\n\n/* {c} */ \"[os=linux]\": {{\n \"appearance.size.zoom\": {zoom}\n}}\n// {d}\n}}\n"
             ),
         };
         let dir = directory(&format!("random-{from}-{to}"));

@@ -334,7 +334,7 @@ async fn a_reset_is_said_until_it_is_dismissed() {
 }
 
 /// Somebody verified: what is encrypted is held back under every value of
-/// `encryption.send_to`, what is not goes on, and a room that is not
+/// `security.encryption.send_to`, what is not goes on, and a room that is not
 /// encrypted says and holds back nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_verified_persons_change_holds_the_room_back() {

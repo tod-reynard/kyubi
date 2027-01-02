@@ -13,7 +13,7 @@
 //! up to there. So each thread with a later reply gets a receipt of its own,
 //! and so does each one the UI names, since the SDK counts a thread as read
 //! by its own receipts alone. All are public or private as
-//! `privacy.receipts.send` resolves for the room, and for its threads
+//! `privacy.activity.read_receipts` resolves for the room, and for its threads
 //! where the receipt is a thread's (SA-9), and never public in a read-only
 //! room (WA-2), as an automatic receipt is (`super::receipts`). Where the
 //! setting is `none`, nothing is sent and each is kept on this computer

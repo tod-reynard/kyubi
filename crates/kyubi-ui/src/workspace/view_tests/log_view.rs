@@ -630,7 +630,7 @@ impl FilterReload for Reloads {
 }
 
 /// A settings store in a directory of its own, with a machine policy
-/// pinning `log.filter` to `policy` when given, and a filter reloader;
+/// pinning `advanced.logs.filter` to `policy` when given, and a filter reloader;
 /// both installed.
 fn session_store(cx: &mut TestAppContext, name: &str, policy: Option<&str>) -> Rc<Reloads> {
     let dir = std::env::temp_dir().join(format!("kyubi-{name}-{}", std::process::id()));
@@ -640,7 +640,7 @@ fn session_store(cx: &mut TestAppContext, name: &str, policy: Option<&str>) -> R
     if let Some(policy) = policy {
         std::fs::write(
             dir.join("machine").join("policy.toml"),
-            format!("\"log.filter\" = \"{policy}\"\n"),
+            format!("\"advanced.logs.filter\" = \"{policy}\"\n"),
         )
         .expect("the policy file");
     }
@@ -669,17 +669,17 @@ fn session_store(cx: &mut TestAppContext, name: &str, policy: Option<&str>) -> R
     reloads
 }
 
-/// The session's `log.filter`, if one is set.
+/// The session's `advanced.logs.filter`, if one is set.
 fn session(cx: &mut VisualTestContext) -> Option<serde_json::Value> {
     cx.update(|_, cx| {
         cx.global::<SettingsGlobal>()
             .0
-            .session_toggle("log.filter")
+            .session_toggle("advanced.logs.filter")
             .cloned()
     })
 }
 
-/// A machine policy keeps its `log.filter` in force over the session's,
+/// A machine policy keeps its `advanced.logs.filter` in force over the session's,
 /// and the running filter is reloaded with the policy's; a reload that
 /// fails takes the session value back, so the setting never claims a
 /// filter that is not running.
@@ -712,7 +712,7 @@ fn a_policy_keeps_its_filter_and_a_failed_reload_writes_nothing(cx: &mut TestApp
     assert!(!model(&workspace, cx).1.session_filter);
 }
 
-/// `log::ApplySessionFilter` writes `log.filter` at session scope and
+/// `log::ApplySessionFilter` writes `advanced.logs.filter` at session scope and
 /// reloads the running filter with it; directives that do not parse are
 /// refused before anything is written; `log::ResetSessionFilter` clears it
 /// and reloads what the run started with (Q361, D108).

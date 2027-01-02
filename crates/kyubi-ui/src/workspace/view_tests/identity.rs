@@ -558,7 +558,7 @@ fn a_link_has_the_colour_of_what_it_names(cx: &mut TestAppContext) {
 
 /// With the centre split, the focused group's frame is the colour of the
 /// room its active panel shows, by default; the accent or the text as
-/// `appearance.focus_mark` says; the accent where the panel shows no
+/// `interface.panels.focus_mark` says; the accent where the panel shows no
 /// room; and nothing for a group not focused (D117). Each is mixed into
 /// the theme's ordinary border (D141).
 #[gpui::test]

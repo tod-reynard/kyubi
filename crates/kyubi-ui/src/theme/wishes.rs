@@ -35,7 +35,7 @@ impl Wanted {
     /// and the system's text size together.
     pub(crate) fn drawn_size(&self, cx: &App) -> u32 {
         system_looks::drawn_size(
-            self.appearance.zoom.get(),
+            self.size.zoom.get(),
             os_window::now(cx).text_size,
             self.accessibility.follow_text_scale,
         )

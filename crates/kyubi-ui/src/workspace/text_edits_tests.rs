@@ -33,7 +33,7 @@ use crate::stage::Stage;
 use crate::text_editor::{OpenError, Opened, StandIn};
 use crate::{actions, sealed_files, text_edit};
 
-const TYPING: &str = "privacy.typing.send";
+const TYPING: &str = "privacy.activity.typing_notices";
 
 type Files = Rc<RefCell<Vec<PathBuf>>>;
 
@@ -151,7 +151,7 @@ fn each_save_applies_until_the_user_is_done(cx: &mut TestAppContext) {
 
     w.save(
         &file,
-        "{\n  // mine\n  \"privacy.typing.send\": false /* so */\n}\n",
+        "{\n  // mine\n  \"privacy.activity.typing_notices\": false /* so */\n}\n",
     );
     assert_eq!(w.here().as_deref(), Some("false"));
     assert!(
@@ -188,7 +188,7 @@ fn a_mistake_changes_nothing(cx: &mut TestAppContext) {
     let mut w = window(cx);
     press(w.cx, "o");
     let file = w.files.borrow().last().cloned().expect("a file");
-    w.save(&file, "{\n  \"privacy.typing.send\": 7\n}\n");
+    w.save(&file, "{\n  \"privacy.activity.typing_notices\": 7\n}\n");
     let (refused, said, notes) = w.bar().expect("the bar");
     assert!(refused && said.contains("mistakes"), "{said}");
     assert!(notes[0].starts_with("Line 2: "), "{notes:?}");
@@ -198,11 +198,11 @@ fn a_mistake_changes_nothing(cx: &mut TestAppContext) {
     settle(w.cx);
     assert!(file.exists(), "nothing typed is lost unasked");
     // And the wish is not kept for later: the next save goes on.
-    w.save(&file, "{ \"privacy.typing.send\": false }");
+    w.save(&file, "{ \"privacy.activity.typing_notices\": false }");
     assert_eq!(w.here().as_deref(), Some("false"));
     assert!(file.exists());
 
-    w.save(&file, "{ \"privacy.typing.send\": ");
+    w.save(&file, "{ \"privacy.activity.typing_notices\": ");
     assert!(w.bar().expect("the bar").0);
     press(w.cx, "shift-d");
     settle(w.cx);
@@ -221,12 +221,16 @@ fn a_mistake_changes_nothing(cx: &mut TestAppContext) {
 fn a_save_under_way_is_waited_for(cx: &mut TestAppContext) {
     let mut w = window(cx);
     let file = w.open();
-    w.save(&file, "{ \"privacy.typing.send\": false }");
+    w.save(&file, "{ \"privacy.activity.typing_notices\": false }");
     std::fs::write(&file, "").expect("cut short");
     w.cx.update(|_, cx| text_edit::look_everywhere(cx));
     w.cx.executor().advance_clock(Duration::from_millis(60));
     w.cx.run_until_parked();
-    std::fs::write(&file, "{ /* 2 */ \"privacy.typing.send\": false }").expect("whole");
+    std::fs::write(
+        &file,
+        "{ /* 2 */ \"privacy.activity.typing_notices\": false }",
+    )
+    .expect("whole");
     settle(w.cx);
     assert_eq!(w.here().as_deref(), Some("false"));
     assert!(w.stored().contains("/* 2 */"));
@@ -246,7 +250,9 @@ fn the_app_and_the_file_follow_each_other(cx: &mut TestAppContext) {
     set(&mut w, "false");
     settle(w.cx);
     let text = std::fs::read_to_string(&file).expect("the file");
-    assert!(text.contains("// mine") && text.contains("\"privacy.typing.send\": false"));
+    assert!(
+        text.contains("// mine") && text.contains("\"privacy.activity.typing_notices\": false")
+    );
     assert!(w.bar().expect("the bar").1.contains("written to the file"));
 
     std::fs::write(&file, "{ /* first */ }").expect("saved");
@@ -274,7 +280,7 @@ fn the_app_and_the_file_follow_each_other(cx: &mut TestAppContext) {
 fn every_way_out_deletes_the_file(cx: &mut TestAppContext) {
     let mut w = window(cx);
     let file = w.open();
-    std::fs::write(&file, "{ \"privacy.typing.send\": false }").expect("saved");
+    std::fs::write(&file, "{ \"privacy.activity.typing_notices\": false }").expect("saved");
     run(w.cx, actions::Close);
     settle(w.cx);
     assert!(!file.exists());
@@ -284,7 +290,7 @@ fn every_way_out_deletes_the_file(cx: &mut TestAppContext) {
     run(w.cx, to_account(Some(1)));
     assert_eq!(w.here().as_deref(), Some("false"));
     let file = w.open();
-    std::fs::write(&file, "{ \"privacy.typing.send\": ").expect("saved");
+    std::fs::write(&file, "{ \"privacy.activity.typing_notices\": ").expect("saved");
     // Another tab of the same editor keeps the text open.
     let (scope, account) = (TargetArg::Application, None);
     run(w.cx, SetTarget { scope, account });
@@ -363,7 +369,7 @@ fn a_text_asked_for_while_it_ends_goes_on(cx: &mut TestAppContext) {
     assert_eq!(w.open(), file);
     settle(w.cx);
     assert!(file.exists());
-    w.save(&file, "{ \"privacy.typing.send\": false }");
+    w.save(&file, "{ \"privacy.activity.typing_notices\": false }");
     assert_eq!(w.here().as_deref(), Some("false"));
 }
 
@@ -378,7 +384,7 @@ fn an_emptied_cache_is_no_end(cx: &mut TestAppContext) {
     assert_ne!(file.parent(), first.parent());
     kyubi_settings::edit_dir::clean(&cache).expect("cleaned");
     assert!(file.exists(), "its lock keeps it");
-    w.save(&file, "{ \"privacy.typing.send\": false }");
+    w.save(&file, "{ \"privacy.activity.typing_notices\": false }");
     assert_eq!(w.here().as_deref(), Some("false"));
 }
 
@@ -407,7 +413,10 @@ fn a_change_from_the_terminal_is_noticed(cx: &mut TestAppContext) {
             .expect("opened");
     });
     let file = w.open();
-    let theirs = SealedText::new(FileFormat::Jsonc, "{ \"privacy.typing.send\": false }");
+    let theirs = SealedText::new(
+        FileFormat::Jsonc,
+        "{ \"privacy.activity.typing_notices\": false }",
+    );
     vault.put(&w.acct, Held::Text(theirs));
     assert_eq!(w.here(), None);
     let seen = w.ws.read_with(w.cx, |ws, _| ws.sealed_seen);
@@ -420,11 +429,14 @@ fn a_change_from_the_terminal_is_noticed(cx: &mut TestAppContext) {
         (seen.accounts + 1, seen.rooms + 1)
     );
     let text = std::fs::read_to_string(&file).expect("the file");
-    assert!(text.contains("\"privacy.typing.send\": false"), "{text}");
+    assert!(
+        text.contains("\"privacy.activity.typing_notices\": false"),
+        "{text}"
+    );
     assert!(w.cx.update(|_, cx| cx.try_global::<FilesRead>().is_none()));
 
     // A save that comes before the app has noticed says what it replaced.
-    let text = "{ \"encryption.backup_download\": \"once-and-per-message\" }";
+    let text = "{ \"security.encryption.backup_download\": \"once-and-per-message\" }";
     vault.put(
         &w.acct,
         Held::Text(SealedText::new(FileFormat::Jsonc, text)),
@@ -445,7 +457,7 @@ fn a_change_from_the_terminal_is_noticed(cx: &mut TestAppContext) {
         !told.wrong
             && told
                 .text
-                .contains("encryption.backup_download takes effect")
+                .contains("security.encryption.backup_download takes effect")
     );
     let now = w.ws.read_with(w.cx, |ws, _| ws.sealed_seen);
 
@@ -462,11 +474,11 @@ fn what_waits_for_the_next_start_is_said(cx: &mut TestAppContext) {
     let file = w.open();
     w.save(
         &file,
-        "{ \"encryption.backup_download\": \"once-and-per-message\" }",
+        "{ \"security.encryption.backup_download\": \"once-and-per-message\" }",
     );
     let (refused, said, notes) = w.bar().expect("the bar");
     assert!(!refused, "{said} {notes:?}");
-    let wait = "encryption.backup_download takes effect at the account's next start";
+    let wait = "security.encryption.backup_download takes effect at the account's next start";
     assert_eq!(notes, [wait]);
 }
 

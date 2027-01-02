@@ -351,7 +351,7 @@ pub enum PollError {
     #[error("the event could not be queued")]
     Queue,
     /// The send-as check gave no permit for the send
-    /// ([`super::send_as`]): it was refused, or `composer.confirm_send`
+    /// ([`super::send_as`]): it was refused, or `writing.composer.confirm_send`
     /// asks the user first ([`SendError::ConfirmSend`]).
     #[error(transparent)]
     SendAs(SendError),

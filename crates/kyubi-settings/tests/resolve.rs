@@ -7,12 +7,12 @@
 //! ([configuration.md, The resolution fold](../../../docs/configuration.md#the-resolution-fold)).
 //!
 //! Two of the examples use settings the registry does not have yet
-//! (`privacy.url_previews.client_fetch`, `calls.enabled`). This binary registers them with the metadata
+//! (`privacy.url_previews.client_fetch`, `privacy.third_parties.calls`). This binary registers them with the metadata
 //! configuration.md gives them, so they exist only here. Worked example 6
 //! needs a set with `nonempty_scopes`; its first such key,
 //! `key_share.share_with`, was withdrawn by D46, so the binary registers
 //! `grants.share_with` with the same metadata. Worked example 4 uses the
-//! registered `key_pool.enabled`. No `tighten-only` allow-list is
+//! registered `security.key_pool.enabled`. No `tighten-only` allow-list is
 //! registered (2026-12-19), so the binary registers `allow.members` for
 //! the inspection of a meet that leaves a value neither layer holds.
 //!
@@ -61,11 +61,11 @@ pub(crate) struct Grants {
 
 /// The setting that turns calls on (worked example 5).
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "calls", order = 4)]
-pub(crate) struct Calls {
+#[setting(group = "privacy.third_parties", order = 4)]
+pub(crate) struct ThirdParties {
     /// Calls.
     #[setting(merge = "tighten-only", safe = false, tags = ["privacy", "third-party"], restricted)]
-    pub enabled: bool,
+    pub calls: bool,
 }
 
 /// An allow-list that a narrower scope may only shrink: the meet is the
@@ -283,7 +283,7 @@ fn example_1_a_narrower_scope_cannot_loosen_a_tighten_only_setting() {
     assert_eq!(value_at(&settings, &in_account("acct-b"), key), json!(true));
 }
 
-/// `encryption.receive_from`, a registered tighten-only setting of account
+/// `security.encryption.receive_from`, a registered tighten-only setting of account
 /// scope (accounts-and-crypto.md, MSC4153): an account's own `cross-signed`
 /// holds in its context while the window keeps the default (`any-device`,
 /// D135), and under an
@@ -293,17 +293,17 @@ fn example_1_a_narrower_scope_cannot_loosen_a_tighten_only_setting() {
 /// winner; the account's clamp is SR-3's reading (Q368).
 #[test]
 fn receive_from_resolves_per_account_and_only_tightens() {
-    let key = "encryption.receive_from";
+    let key = "security.encryption.receive_from";
     let dir = config("receive-from");
     write(
         &dir,
         "accounts/acct-strict/settings.toml",
-        "[encryption]\nreceive_from = \"cross-signed\"\n",
+        "[security.encryption]\nreceive_from = \"cross-signed\"\n",
     );
     write(
         &dir,
         "accounts/acct-loose/settings.toml",
-        "[encryption]\nreceive_from = \"any-device\"\n",
+        "[security.encryption]\nreceive_from = \"any-device\"\n",
     );
     let mut settings = load(&dir);
     account(
@@ -333,12 +333,12 @@ fn receive_from_resolves_per_account_and_only_tightens() {
     write(
         &dir,
         "settings.jsonc",
-        r#"{ "encryption.receive_from": "cross-signed" }"#,
+        r#"{ "security.encryption.receive_from": "cross-signed" }"#,
     );
     write(
         &dir,
         "accounts/acct-loose/settings.toml",
-        "[encryption]\nreceive_from = \"any-device\"\n",
+        "[security.encryption]\nreceive_from = \"any-device\"\n",
     );
     let mut settings = load(&dir);
     account(
@@ -362,7 +362,7 @@ fn receive_from_resolves_per_account_and_only_tightens() {
     );
 }
 
-/// `encryption.receive_from` (ordered `cross-signed` ⊑
+/// `security.encryption.receive_from` (ordered `cross-signed` ⊑
 /// `cross-signed-or-legacy` ⊑ `any-device`) at the application, the
 /// profile `p` and the account, each case its own configuration directory.
 fn receive_from_case(
@@ -375,21 +375,25 @@ fn receive_from_case(
     write(
         &dir,
         "settings.jsonc",
-        &format!(r#"{{ "encryption.receive_from": "{application}" }}"#),
+        &format!(r#"{{ "security.encryption.receive_from": "{application}" }}"#),
     );
     write(
         &dir,
         "profiles/p/settings.yaml",
-        &format!("encryption:\n  receive_from: {profile}\n"),
+        &format!("security.encryption:\n  receive_from: {profile}\n"),
     );
     write(
         &dir,
         "accounts/acct-a/settings.toml",
-        &format!("[encryption]\nreceive_from = \"{account_value}\"\n"),
+        &format!("[security.encryption]\nreceive_from = \"{account_value}\"\n"),
     );
     let mut settings = load(&dir);
     account(&mut settings, "acct-a", "p", NetworkPolicy::Direct);
-    inspect(&settings, &in_account("acct-a"), "encryption.receive_from")
+    inspect(
+        &settings,
+        &in_account("acct-a"),
+        "security.encryption.receive_from",
+    )
 }
 
 /// A tighten-only setting in three orders of its values. The value in each
@@ -542,7 +546,7 @@ fn example_2_an_unpinned_space_cannot_loosen_a_room() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "spaces:\n  \"{S}\":\n    privacy.typing.send: true\nrooms:\n  \"{Y}\":\n    settings_parent: \"{S}\"\n"
+            "spaces:\n  \"{S}\":\n    privacy.activity.typing_notices: true\nrooms:\n  \"{Y}\":\n    settings_parent: \"{S}\"\n"
         ),
     );
     let mut settings = load(&dir);
@@ -556,7 +560,7 @@ fn example_2_an_unpinned_space_cannot_loosen_a_room() {
             graph: &g,
         },
     };
-    let key = "privacy.typing.send";
+    let key = "privacy.activity.typing_notices";
     let x = inspect(&settings, &at(X), key);
     assert_eq!(x.value, json!(false));
     assert_eq!(roles(&x), [(Origin::Space(S.to_owned()), CLAMPED)]);
@@ -571,7 +575,7 @@ fn example_2_an_unpinned_space_cannot_loosen_a_room() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "spaces:\n  \"{S}\":\n    privacy.typing.send: true\nrooms:\n  \"{Y}\":\n    settings_parent: \"{S}\"\n    privacy.typing.send: false\n"
+            "spaces:\n  \"{S}\":\n    privacy.activity.typing_notices: true\nrooms:\n  \"{Y}\":\n    settings_parent: \"{S}\"\n    privacy.activity.typing_notices: false\n"
         ),
     );
     let mut settings = load(&dir);
@@ -599,7 +603,7 @@ fn example_2_room_xs_own_table_overrides_the_unpinned_space() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "spaces:\n  \"{S}\":\n    privacy.typing.send: true\nrooms:\n  \"{X}\":\n    privacy.typing.send: false\n"
+            "spaces:\n  \"{S}\":\n    privacy.activity.typing_notices: true\nrooms:\n  \"{X}\":\n    privacy.activity.typing_notices: false\n"
         ),
     );
     let mut settings = load(&dir);
@@ -613,7 +617,7 @@ fn example_2_room_xs_own_table_overrides_the_unpinned_space() {
             graph: &g,
         },
     };
-    let x = inspect(&settings, &cx, "privacy.typing.send");
+    let x = inspect(&settings, &cx, "privacy.activity.typing_notices");
     assert_eq!(x.value, json!(false));
     assert_eq!(
         roles(&x),
@@ -751,17 +755,21 @@ fn example_3_in_a_public_direct_chat() {
 #[test]
 fn example_4_machine_policy_pins_the_value() {
     let dir = config("example-4");
-    write(&dir, "settings.toml", "[key_pool]\nenabled = true\n");
+    write(
+        &dir,
+        "settings.toml",
+        "[security.key_pool]\nenabled = true\n",
+    );
     write(
         &dir,
         "machine/policy.toml",
-        "\"key_pool.enabled\" = false\n",
+        "\"security.key_pool.enabled\" = false\n",
     );
     let settings = load(&dir);
     let r = settings
         .stack(&Context::Window { profile: "default" })
         .expect("stack")
-        .get("key_pool.enabled")
+        .get("security.key_pool.enabled")
         .expect("resolves");
     assert_eq!(r.value, json!(false));
     assert!(r.locked, "the setting is managed");
@@ -772,12 +780,16 @@ fn example_4_machine_policy_pins_the_value() {
 #[test]
 fn example_5_derived_policy_keeps_calls_off_over_tor() {
     let dir = config("example-5");
-    write(&dir, "settings.yaml", "calls:\n  enabled: true\n");
+    write(
+        &dir,
+        "settings.yaml",
+        "privacy.third_parties:\n  calls: true\n",
+    );
     let mut settings = load(&dir);
     account(&mut settings, "acct-a", "default", NetworkPolicy::Tor);
     account(&mut settings, "acct-b", "default", NetworkPolicy::Direct);
     let a = settings.stack(&in_account("acct-a")).expect("stack");
-    let calls = a.inspect("calls.enabled").expect("inspects");
+    let calls = a.inspect("privacy.third_parties.calls").expect("inspects");
     assert_eq!(calls.value, json!(false));
     assert!(calls.locked);
     assert_eq!(
@@ -785,21 +797,29 @@ fn example_5_derived_policy_keeps_calls_off_over_tor() {
         Some(Origin::Derived)
     );
     assert_eq!(
-        value_at(&settings, &in_account("acct-b"), "calls.enabled"),
+        value_at(
+            &settings,
+            &in_account("acct-b"),
+            "privacy.third_parties.calls"
+        ),
         json!(true)
     );
 }
 
 /// D48: a proxied account never gets calls either. The derived policy
-/// value pins `calls.enabled` off for a `proxy` account as for a Tor one.
+/// value pins `privacy.third_parties.calls` off for a `proxy` account as for a Tor one.
 #[test]
 fn derived_policy_keeps_calls_off_behind_a_proxy() {
     let dir = config("calls-proxy");
-    write(&dir, "settings.yaml", "calls:\n  enabled: true\n");
+    write(
+        &dir,
+        "settings.yaml",
+        "privacy.third_parties:\n  calls: true\n",
+    );
     let mut settings = load(&dir);
     account(&mut settings, "acct-p", "default", NetworkPolicy::Proxy);
     let p = settings.stack(&in_account("acct-p")).expect("stack");
-    let calls = p.inspect("calls.enabled").expect("inspects");
+    let calls = p.inspect("privacy.third_parties.calls").expect("inspects");
     assert_eq!(calls.value, json!(false));
     assert!(calls.locked);
     assert_eq!(
@@ -851,28 +871,35 @@ fn the_command_line_beats_files_and_loses_to_policy() {
     write(
         &dir,
         "settings.jsonc",
-        r#"{ "composer.send_key": "enter", "log.filter": "info" }"#,
+        r#"{ "writing.composer.send_key": "enter", "advanced.logs.filter": "info" }"#,
     );
-    write(&dir, "policy.jsonc", r#"{ "log.filter": "warn" }"#);
+    write(
+        &dir,
+        "policy.jsonc",
+        r#"{ "advanced.logs.filter": "warn" }"#,
+    );
     let mut settings = load(&dir);
     settings
-        .set_command_line("composer.send_key", json!("ctrl-enter"))
+        .set_command_line("writing.composer.send_key", json!("ctrl-enter"))
         .expect("allowed");
     settings
-        .set_command_line("log.filter", json!("debug"))
+        .set_command_line("advanced.logs.filter", json!("debug"))
         .expect("allowed");
     let window = Context::Window { profile: "default" };
     assert_eq!(
-        value_at(&settings, &window, "composer.send_key"),
+        value_at(&settings, &window, "writing.composer.send_key"),
         json!("ctrl-enter")
     );
-    assert_eq!(value_at(&settings, &window, "log.filter"), json!("warn"));
+    assert_eq!(
+        value_at(&settings, &window, "advanced.logs.filter"),
+        json!("warn")
+    );
     assert!(matches!(
         settings.set_command_line("privacy.url_previews.client_fetch", json!(true)),
         Err(SettingsError::NotPermitted(Refusal::Restricted))
     ));
     assert!(matches!(
-        settings.set_command_line("composer.send_key", json!(3)),
+        settings.set_command_line("writing.composer.send_key", json!(3)),
         Err(SettingsError::Value(_))
     ));
 }
@@ -885,7 +912,7 @@ fn a_profile_inherits_through_extends() {
     write(
         &dir,
         "profiles/base/settings.toml",
-        "[composer]\nsend_key = \"ctrl-enter\"\n",
+        "[writing.composer]\nsend_key = \"ctrl-enter\"\n",
     );
     write(
         &dir,
@@ -898,7 +925,7 @@ fn a_profile_inherits_through_extends() {
     let i = settings
         .stack(&in_account("acct-a"))
         .expect("stack")
-        .inspect("composer.send_key")
+        .inspect("writing.composer.send_key")
         .expect("inspects");
     assert_eq!(i.value, json!("ctrl-enter"));
     assert_eq!(i.layers[0].origin, Origin::Profile("base".to_owned()));
@@ -915,17 +942,25 @@ fn a_profile_inherits_through_extends() {
 #[test]
 fn a_profile_extends_the_default_profile_without_its_file() {
     let dir = config("extends-default");
-    write(&dir, "settings.toml", "[composer]\nsend_key = \"enter\"\n");
+    write(
+        &dir,
+        "settings.toml",
+        "[writing.composer]\nsend_key = \"enter\"\n",
+    );
     write(
         &dir,
         "profiles/work/settings.jsonc",
-        r#"{ "extends": "default", "composer.send_key": "ctrl-enter" }"#,
+        r#"{ "extends": "default", "writing.composer.send_key": "ctrl-enter" }"#,
     );
     let mut settings = load(&dir);
     account(&mut settings, "acct-a", "work", NetworkPolicy::Direct);
     assert_eq!(settings.profile_chain("work"), ["default", "work"]);
     assert_eq!(settings.profile_chain("default"), ["default"]);
-    let i = inspect(&settings, &in_account("acct-a"), "composer.send_key");
+    let i = inspect(
+        &settings,
+        &in_account("acct-a"),
+        "writing.composer.send_key",
+    );
     assert_eq!(i.value, json!("ctrl-enter"));
     assert_eq!(
         roles(&i),
@@ -948,7 +983,7 @@ fn the_default_profile_never_takes_a_base() {
     write(
         &dir,
         "profiles/base/settings.toml",
-        "[composer]\nsend_key = \"ctrl-enter\"\n",
+        "[writing.composer]\nsend_key = \"ctrl-enter\"\n",
     );
     write(
         &dir,
@@ -967,7 +1002,7 @@ fn the_default_profile_never_takes_a_base() {
     assert_eq!(settings.profile_chain("work"), ["default", "work"]);
     assert_eq!(settings.profile_chain("base"), ["base"]);
     for acct in ["acct-d", "acct-w"] {
-        let i = inspect(&settings, &in_account(acct), "composer.send_key");
+        let i = inspect(&settings, &in_account(acct), "writing.composer.send_key");
         assert!(i.layers.is_empty(), "the base's value does not apply");
         assert_eq!(i.value, i.default);
     }
@@ -982,17 +1017,17 @@ fn each_profile_account_and_room_reads_its_own_value() {
     write(
         &dir,
         "settings.jsonc",
-        r#"{ "appearance.mode": "light", "appearance.emoji": "twemoji", "privacy.attachments.jpeg_quality": 60 }"#,
+        r#"{ "appearance.colours.mode": "light", "appearance.icons.emoji": "twemoji", "writing.images.jpeg_quality": 60 }"#,
     );
     write(
         &dir,
         "profiles/work/settings.jsonc",
-        r#"{ "appearance.mode": "dark", "network.require_tor": true, "privacy.attachments.jpeg_quality": 70 }"#,
+        r#"{ "appearance.colours.mode": "dark", "network.tor.required": true, "writing.images.jpeg_quality": 70 }"#,
     );
     write(
         &dir,
         "accounts/acct-w/settings.jsonc",
-        r#"{ "network.direct.ipv4_only": true, "rooms": { "!x:example.org": { "privacy.attachments.jpeg_quality": 80 } } }"#,
+        r#"{ "network.connections.ipv4_only": true, "rooms": { "!x:example.org": { "writing.images.jpeg_quality": 80 } } }"#,
     );
     let mut settings = load(&dir);
     account(&mut settings, "acct-d", "default", NetworkPolicy::Direct);
@@ -1012,15 +1047,16 @@ fn each_profile_account_and_room_reads_its_own_value() {
         (&work, "dark", true, 70),
         (&in_account("acct-w"), "dark", true, 70),
     ] {
-        assert_eq!(value(cx, "appearance.mode"), json!(mode));
-        assert_eq!(value(cx, "appearance.emoji"), json!("twemoji"), "shared");
-        assert_eq!(value(cx, "network.require_tor"), json!(tor));
+        assert_eq!(value(cx, "appearance.colours.mode"), json!(mode));
         assert_eq!(
-            value(cx, "privacy.attachments.jpeg_quality"),
-            json!(quality)
+            value(cx, "appearance.icons.emoji"),
+            json!("twemoji"),
+            "shared"
         );
+        assert_eq!(value(cx, "network.tor.required"), json!(tor));
+        assert_eq!(value(cx, "writing.images.jpeg_quality"), json!(quality));
     }
-    let ipv4 = "network.direct.ipv4_only";
+    let ipv4 = "network.connections.ipv4_only";
     assert_eq!(value(&in_account("acct-w"), ipv4), json!(true));
     assert_eq!(value(&work, ipv4), json!(false), "the account's alone");
     let graph = SpaceGraph { rooms: Vec::new() };
@@ -1033,18 +1069,15 @@ fn each_profile_account_and_room_reads_its_own_value() {
                 graph: &graph,
             },
         };
-        assert_eq!(
-            value(&cx, "privacy.attachments.jpeg_quality"),
-            json!(quality)
-        );
+        assert_eq!(value(&cx, "writing.images.jpeg_quality"), json!(quality));
     }
 }
 
-/// Tails detected: the derived policy value pins `network.require_tor`.
+/// Tails detected: the derived policy value pins `network.tor.required`.
 #[test]
 fn tails_requires_tor() {
     let dir = config("tails");
-    write(&dir, "settings.toml", "[network]\nrequire_tor = false\n");
+    write(&dir, "settings.toml", "[network.tor]\nrequired = false\n");
     let env = EnvFindings {
         tails_version_file: true,
         ..plain_env()
@@ -1053,7 +1086,7 @@ fn tails_requires_tor() {
     let r = settings
         .stack(&Context::Window { profile: "default" })
         .expect("stack")
-        .get("network.require_tor")
+        .get("network.tor.required")
         .expect("resolves");
     assert_eq!(r.value, json!(true));
     assert!(r.locked);
@@ -1068,7 +1101,7 @@ fn scope_diagnostics_come_from_the_cores_answer() {
     write(
         &dir,
         "accounts/acct-a/settings.jsonc",
-        r#"{ "log.filter": "debug", "[dm]": { "accounts.marker_tag": "W" }, "[nope]": { "composer.send_key": "enter" } }"#,
+        r#"{ "advanced.logs.filter": "debug", "[dm]": { "accounts.names.tag": "W" }, "[nope]": { "writing.composer.send_key": "enter" } }"#,
     );
     write(&dir, "settings.jsonc", "{");
     write(&dir, "policy.jsonc", "{}");
@@ -1100,8 +1133,8 @@ fn scope_diagnostics_come_from_the_cores_answer() {
 #[test]
 fn a_switch_that_is_gone_leaves_the_file_readable() {
     let flat = r#"{ "appearance.identity_colours.tab_avatar": false,
-        "appearance.identity_colours.avatars": false, "appearance.mode": "dark" }"#;
-    let nested = "[appearance]\nmode = \"dark\"\n\
+        "appearance.identity_colours.avatars": false, "appearance.colours.mode": "dark" }"#;
+    let nested = "[appearance.colours]\nmode = \"dark\"\n\
         [appearance.identity_colours]\ntimeline_avatars = false\navatars = false\n";
     for (dir, name, text) in [
         ("gone-flat", "settings.jsonc", flat),
@@ -1116,10 +1149,10 @@ fn a_switch_that_is_gone_leaves_the_file_readable() {
         let cx = Context::Window { profile: "default" };
         let stack = settings.stack(&cx).expect("stack");
         for (key, want) in [
-            ("appearance.mode", json!("dark")),
+            ("appearance.colours.mode", json!("dark")),
             ("appearance.identity_colours.avatars", json!(false)),
             ("appearance.identity_colours.tab_name", json!(true)),
-            ("network.require_tor", json!(false)),
+            ("network.tor.required", json!(false)),
         ] {
             assert_eq!(stack.get(key).expect(key).value, want, "{name}: {key}");
         }
@@ -1151,32 +1184,35 @@ fn session_toggles_follow_the_session_flag() {
     let dir = config("session");
     let mut settings = load(&dir);
     settings
-        .set_session("notifications.enabled", json!(false))
+        .set_session("notifications.messages.enabled", json!(false))
         .expect("allowed");
     let window = Context::Window { profile: "default" };
     let i = settings
         .stack(&window)
         .expect("stack")
-        .inspect("notifications.enabled")
+        .inspect("notifications.messages.enabled")
         .expect("inspects");
     assert_eq!(i.value, json!(false));
     assert_eq!(i.layers[0].origin, Origin::Session);
     assert!(matches!(
-        settings.set_session("composer.send_key", json!("enter")),
+        settings.set_session("writing.composer.send_key", json!("enter")),
         Err(SettingsError::NotPermitted(Refusal::SessionFlag))
     ));
     assert!(matches!(
-        settings.set_command_line("accounts.marker_tag", json!("WORK")),
+        settings.set_command_line("accounts.names.tag", json!("WORK")),
         Err(SettingsError::Invalid)
     ));
     assert_eq!(
-        settings.session_toggle("notifications.enabled"),
+        settings.session_toggle("notifications.messages.enabled"),
         Some(&json!(false))
     );
-    settings.clear_session("notifications.enabled");
-    assert_eq!(settings.session_toggle("notifications.enabled"), None);
+    settings.clear_session("notifications.messages.enabled");
     assert_eq!(
-        value_at(&settings, &window, "notifications.enabled"),
+        settings.session_toggle("notifications.messages.enabled"),
+        None
+    );
+    assert_eq!(
+        value_at(&settings, &window, "notifications.messages.enabled"),
         json!(true)
     );
 }
@@ -1189,7 +1225,7 @@ fn a_space_context_reads_its_own_table() {
     write(
         &dir,
         "accounts/acct-a/settings.yaml",
-        &format!("spaces:\n  \"{S}\":\n    privacy.typing.send: true\n"),
+        &format!("spaces:\n  \"{S}\":\n    privacy.activity.typing_notices: true\n"),
     );
     let mut settings = load(&dir);
     account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
@@ -1205,7 +1241,7 @@ fn a_space_context_reads_its_own_table() {
     let i = settings
         .stack(&cx)
         .expect("stack")
-        .inspect("privacy.typing.send")
+        .inspect("privacy.activity.typing_notices")
         .expect("inspects");
     assert_eq!(i.value, json!(true));
     assert_eq!(i.layers[0].origin, Origin::Space(S.to_owned()));
@@ -1222,7 +1258,7 @@ fn a_space_opened_as_a_room_takes_its_rooms_pin() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "rooms:\n  \"{S}\":\n    settings_parent: \"{top}\"\nspaces:\n  \"{top}\":\n    privacy.typing.send: true\n"
+            "rooms:\n  \"{S}\":\n    settings_parent: \"{top}\"\nspaces:\n  \"{top}\":\n    privacy.activity.typing_notices: true\n"
         ),
     );
     let mut settings = load(&dir);
@@ -1237,7 +1273,10 @@ fn a_space_opened_as_a_room_takes_its_rooms_pin() {
             graph: &g,
         },
     };
-    assert_eq!(value_at(&settings, &cx, "privacy.typing.send"), json!(true));
+    assert_eq!(
+        value_at(&settings, &cx, "privacy.activity.typing_notices"),
+        json!(true)
+    );
 }
 
 /// `room_values` answers a room lookup as the account actor asks it (D54):
@@ -1249,12 +1288,15 @@ fn room_values_take_the_rooms_own_table() {
     write(
         &dir,
         "accounts/acct-a/settings.yaml",
-        &format!("rooms:\n  \"{Y}\":\n    privacy.typing.send: true\n"),
+        &format!("rooms:\n  \"{Y}\":\n    privacy.activity.typing_notices: true\n"),
     );
     let mut settings = load(&dir);
     account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
     let g = graph();
-    let keys = ["privacy.typing.send".to_owned(), "no.such.key".to_owned()];
+    let keys = [
+        "privacy.activity.typing_notices".to_owned(),
+        "no.such.key".to_owned(),
+    ];
     let value = settings.room_values("acct-a", Y, facts(false, JoinRule::Invite), &g, &keys);
     assert_eq!(
         value,
@@ -1283,15 +1325,15 @@ fn space_values_take_the_spaces_own_table() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "rooms:\n  \"{S}\":\n    composer.markdown: false\nspaces:\n  \"{S}\":\n    composer.read_only: true\n"
+            "rooms:\n  \"{S}\":\n    writing.composer.markdown: false\nspaces:\n  \"{S}\":\n    writing.composer.read_only: true\n"
         ),
     );
     let mut settings = load(&dir);
     account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
     let g = graph();
     let keys = [
-        "composer.read_only".to_owned(),
-        "composer.markdown".to_owned(),
+        "writing.composer.read_only".to_owned(),
+        "writing.composer.markdown".to_owned(),
     ];
     let facts = || facts(false, JoinRule::Invite);
     assert_eq!(
@@ -1322,9 +1364,9 @@ fn a_thread_block_decides_for_threads_alone() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "privacy.typing.send: true\n\
-             \"[thread]\":\n  privacy.typing.send: false\n\
-             rooms:\n  \"{Y}\":\n    \"[thread]\":\n      composer.markdown: false\n"
+            "privacy.activity.typing_notices: true\n\
+             \"[thread]\":\n  privacy.activity.typing_notices: false\n\
+             rooms:\n  \"{Y}\":\n    \"[thread]\":\n      writing.composer.markdown: false\n"
         ),
     );
     let mut settings = load(&dir);
@@ -1334,8 +1376,8 @@ fn a_thread_block_decides_for_threads_alone() {
         .expect("no sealed file");
     let g = graph();
     let keys = [
-        "privacy.typing.send".to_owned(),
-        "composer.markdown".to_owned(),
+        "privacy.activity.typing_notices".to_owned(),
+        "writing.composer.markdown".to_owned(),
     ];
     let at = |room, thread| {
         let facts = Facts {
@@ -1357,17 +1399,17 @@ fn a_thread_block_decides_for_threads_alone() {
 /// file stay as they were.
 #[test]
 fn a_forgotten_account_resolves_nothing_and_leaves_the_others() {
-    let key = "encryption.receive_from";
+    let key = "security.encryption.receive_from";
     let dir = config("forget");
     write(
         &dir,
         "accounts/acct-gone/settings.toml",
-        "[encryption]\nreceive_from = \"cross-signed\"\n",
+        "[security.encryption]\nreceive_from = \"cross-signed\"\n",
     );
     write(
         &dir,
         "accounts/acct-kept/settings.toml",
-        "[encryption]\nreceive_from = \"cross-signed\"\n",
+        "[security.encryption]\nreceive_from = \"cross-signed\"\n",
     );
     let mut settings = load(&dir);
     account(&mut settings, "acct-gone", "default", NetworkPolicy::Direct);
@@ -1409,7 +1451,7 @@ fn a_forgotten_account_resolves_nothing_and_leaves_the_others() {
 fn a_file_with_the_removed_mute_is_still_read() {
     let dir = config("removed-mute");
     let file = "accounts/acct-a/settings.toml";
-    let text = "[notifications]\nmuted = true\ncontent = \"sender\"\n";
+    let text = "[notifications]\nmuted = true\n[notifications.details]\ncontent = \"sender\"\n";
     write(&dir, file, text);
     let mut settings = load(&dir);
     account(&mut settings, "acct-a", "work", NetworkPolicy::Direct);
@@ -1421,6 +1463,6 @@ fn a_file_with_the_removed_mute_is_still_read() {
     let place = Place::Account;
     let account = "acct-a";
     let stack = settings.stack(&Context::Account { account, place });
-    let content = stack.expect("stack").get("notifications.content");
+    let content = stack.expect("stack").get("notifications.details.content");
     assert_eq!(content.expect("resolves").value, json!("sender"));
 }

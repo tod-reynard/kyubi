@@ -345,7 +345,7 @@ pub(super) fn no_saves(workspaces: &[&Entity<Workspace>], cx: &mut VisualTestCon
 #[gpui::test]
 fn with_no_profile_connected_the_window_lists_them(cx: &mut TestAppContext) {
     let config = Config::new(&[
-        ("work", r#"{ "profile.label": "Day job" }"#),
+        ("work", r#"{ "general.profile.label": "Day job" }"#),
         ("home", "{}"),
     ]);
     let (stage, cx) = staged(cx, &config, None);
@@ -643,7 +643,7 @@ fn the_profile_behind_leaves_the_window_alone(cx: &mut TestAppContext) {
 /// the profile shown that make sense now.
 #[gpui::test]
 fn the_palette_switches_profiles(cx: &mut TestAppContext) {
-    let config = Config::new(&[("work", r#"{ "profile.label": "Day job" }"#)]);
+    let config = Config::new(&[("work", r#"{ "general.profile.label": "Day job" }"#)]);
     let (stage, cx) = staged(cx, &config, None);
     let (default, _) = connected(&stage, cx, "default", &[]);
     cx.simulate_keystrokes("secondary-shift-p");
@@ -900,7 +900,7 @@ fn a_moving_account_keeps_its_settings_and_leaves_nothing(cx: &mut TestAppContex
     let acct = actor.acct().to_string();
     config.write(
         &format!("accounts/{acct}/settings.jsonc"),
-        r#"{ "network.direct.ipv4_only": true }"#,
+        r#"{ "network.connections.ipv4_only": true }"#,
     );
     let (stage, cx) = staged(cx, &config, None);
     let (ws, _) = connected(&stage, cx, "default", &[&actor]);
@@ -914,7 +914,7 @@ fn a_moving_account_keeps_its_settings_and_leaves_nothing(cx: &mut TestAppContex
                 })
                 .expect("the account is known");
             let direct = stack
-                .group::<kyubi_settings::groups::NetworkDirect>()
+                .group::<kyubi_settings::groups::Network>()
                 .expect("the setting resolves");
             direct.ipv4_only
         })
@@ -953,7 +953,7 @@ fn a_moving_account_keeps_its_settings_and_leaves_nothing(cx: &mut TestAppContex
     no_saves(&[&ws], cx);
 }
 
-/// `network.require_tor` turned on in a profile's file stops that profile's
+/// `network.tor.required` turned on in a profile's file stops that profile's
 /// accounts at once, though another profile has the window, and no account
 /// of the other. The profile shown says nothing of it (D322).
 #[gpui::test]
@@ -967,7 +967,7 @@ fn requiring_tor_in_a_profile_behind_stops_its_accounts_alone(cx: &mut TestAppCo
     let turn = |on: bool, cx: &mut VisualTestContext| {
         config.write(
             "profiles/work/settings.jsonc",
-            &format!(r#"{{ "network.require_tor": {on} }}"#),
+            &format!(r#"{{ "network.tor.required": {on} }}"#),
         );
         let mut settings = config.load();
         for (actor, profile) in [(&behind, "work"), (&shown, "default")] {
@@ -1019,8 +1019,8 @@ fn requiring_tor_in_a_saved_file_stops_its_accounts_alone(cx: &mut TestAppContex
         cx.update(|_, cx| crate::live_files::look_again(cx));
         (behind.stops(), shown.stops())
     };
-    assert_eq!(saved(r#"{ "network.require_tor": "#, cx), (0, 0));
-    let on = r#"{ "network.require_tor": true, "log.filter": 5 }"#;
+    assert_eq!(saved(r#"{ "network.tor.required": "#, cx), (0, 0));
+    let on = r#"{ "network.tor.required": true, "advanced.logs.filter": 5 }"#;
     assert_eq!(saved(on, cx), (1, 0));
     cx.run_until_parked();
     let said = status(&work, cx);
@@ -1028,7 +1028,10 @@ fn requiring_tor_in_a_saved_file_stops_its_accounts_alone(cx: &mut TestAppContex
         said.starts_with(super::require_tor::TOR_DISCONNECTED),
         "{said}"
     );
-    assert!(said.contains("has a mistake in log.filter"), "{said}");
+    assert!(
+        said.contains("has a mistake in advanced.logs.filter"),
+        "{said}"
+    );
 }
 
 /// The layouts of the profile an account leaves keep its panels until it has
@@ -1138,7 +1141,7 @@ fn a_quick_second_switch_keeps_the_window_hidden(cx: &mut TestAppContext) {
         assert!(stage.hides(), "no frame has been drawn since");
     });
     // A settings file saved meanwhile lets nothing go.
-    let open = r#"{ "privacy.screen_capture.exclude": false, "log.filter": "debug" }"#;
+    let open = r#"{ "privacy.screen_capture.exclude": false, "advanced.logs.filter": "debug" }"#;
     config.write("profiles/home/settings.jsonc", open);
     cx.update(|_, cx| crate::live_files::look_again(cx));
     cx.run_until_parked();

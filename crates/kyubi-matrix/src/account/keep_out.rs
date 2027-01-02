@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What `broadcast.keep_out` comes to in an account's rooms, once the spaces
+//! What `writing.several_rooms.keep_out` comes to in an account's rooms, once the spaces
 //! that hold them are counted
 //! ([D237](../../../docs/architecture.md#decision-records);
 //! [verification.md §49](../../../docs/verification.md#49-sending-to-several-rooms),

@@ -199,8 +199,8 @@ async fn a_room_that_asks_for_the_account_is_asked_once() {
                 continue;
             };
             let value = |key: &String| match key.as_str() {
-                "composer.confirm_send" => Some(json!("always")),
-                "composer.read_only" => Some(json!(false)),
+                "writing.composer.confirm_send" => Some(json!("always")),
+                "writing.composer.read_only" => Some(json!(false)),
                 _ => None,
             };
             let answer = lookup.keys.iter().map(value).collect();
@@ -241,8 +241,8 @@ async fn a_room_made_read_only_meanwhile_gets_nothing() {
                 continue;
             };
             let value = |key: &String| match key.as_str() {
-                "composer.confirm_send" => Some(json!("never")),
-                "composer.read_only" => Some(json!(now.load(Ordering::SeqCst))),
+                "writing.composer.confirm_send" => Some(json!("never")),
+                "writing.composer.read_only" => Some(json!(now.load(Ordering::SeqCst))),
                 _ => None,
             };
             let answer = lookup.keys.iter().map(value).collect();

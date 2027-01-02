@@ -300,8 +300,8 @@ Following the architecture proven by Zed and T3 Code (checked
     abuse monitoring or model improvement unless opted out in vendor
     account settings). Kyubi marks every subscription preset with a
     visible **`External CLI · Bypasses Kyubi Tor · Not ZDR`** badge and
-    refuses to bind it to `network.require_tor` profiles unless the user
-    explicitly acknowledges the bypass.
+    refuses to bind it to `network.tor.required` profiles unless the
+    user explicitly acknowledges the bypass.
 
 ### What ZDR actually covers (mandatory UI disclosure)
 
@@ -652,7 +652,7 @@ Account, Space (pinned only) or Room scope:
 | **Matrix · Local Classifiers** | `local_classify_text`, `local_classify_image`, `local_keyword_match` | `Allow` | `Allow` (local-only) | Runs in-process / `kyubi-ai-host`; zero bytes sent to cloud |
 | **Matrix · Write & Moderate** | `draft_reply`, `send_message`, `react`, `redact_events`, `kick_users`, `ban_users`, `invite_users`, `set_topic`, `set_power_levels`, `leave_rooms` | `Ask` (`draft_reply`: `Allow`) | `Ask` (`draft_reply`: `Allow`) | Every wire write shows an immutable, never-cut confirmation card; respects D46/D56 key-pool warnings and D11 timing |
 | **Kyubi · UI & Workspace** | `open_room`, `split_panel`, `focus_panel`, `toggle_dock`, `filter_navigator`, `open_thread`, `open_settings_section` | `Allow` | `Allow` | Curated safe subset of D25 actions; never touches login, logout, account removal or key export |
-| **Kyubi · Settings** | `get_setting`, `propose_setting_edit` | `Ask` (reads: `Allow`) | `Ask` (reads: `Allow`) | Safety-ordered security/privacy settings (`network.require_tor`, `ai.*`, `privacy.*`) are **Deny** for autonomous edits and always show a diff card |
+| **Kyubi · Settings** | `get_setting`, `propose_setting_edit` | `Ask` (reads: `Allow`) | `Ask` (reads: `Allow`) | Safety-ordered security/privacy settings (`network.tor.required`, `ai.*`, `privacy.*`) are **Deny** for autonomous edits and always show a diff card |
 | **Scripts (Monty)** | `run_script(sealed=false)`, `run_script(sealed=true)` | `Ask` (inspect code) | `Ask` (inspect code) | Always shows source, declared capabilities and limits; user can opt into auto-running read-only sealed scripts |
 | **Web & External MCP** | `exa_search`, `exa_fetch`, `mcp:<server>:<tool>` | `Ask` | `Ask` (`Deny` when tainted without override) | Forced confirmation when room content is in session context |
 
@@ -864,10 +864,10 @@ Phase 1:
    3–5) be hidden behind an explicit opt-in toggle in Settings until
    enabled, or listed alongside Local and TEE with clear Privacy Tier
    badges?
-2. **External ACP/CLI under `network.require_tor`**: should launching an
-   external CLI/ACP harness (`claude`, `codex`) be hard-refused inside a
-   `network.require_tor = true` profile (fail closed, matching D6), or
-   allowed behind an explicit per-launch bypass acknowledgement?
+2. **External ACP/CLI under `network.tor.required`**: should launching
+   an external CLI/ACP harness (`claude`, `codex`) be hard-refused
+   inside a `network.tor.required = true` profile (fail closed, matching
+   D6), or allowed behind an explicit per-launch bypass acknowledgement?
 3. **`tinfoil-rs` and `Python-2.0.1` supply chain (D842)**: wait for
    `tinfoil-verifier` to publish on crates.io (or vendor/pin via a
    D-record)? Confirm adding `Python-2.0.1` to `deny.toml` for `monty`

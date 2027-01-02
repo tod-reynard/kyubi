@@ -860,7 +860,7 @@ pub(in crate::account) struct Wanted {
     pub paused: bool,
     /// When the user last cancelled it; 0 for never.
     pub cancelled_ms: u64,
-    /// What the account's own `search.history` was then, until it is another:
+    /// What the account's own `messages.search.history` was then, until it is another:
     /// nothing is fetched before that.
     pub resting: Option<String>,
 }

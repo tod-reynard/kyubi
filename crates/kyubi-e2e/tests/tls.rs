@@ -488,7 +488,7 @@ async fn proxy_client_hello_matches_the_golden_fingerprint() {
     );
 }
 
-/// D720: with `network.key_exchange` at `classical`, the `ClientHello` is the
+/// D720: with `network.connections.key_exchange` at `classical`, the `ClientHello` is the
 /// default's without the hybrid group and its long key share.
 #[tokio::test]
 async fn classical_client_hello_matches_the_golden_fingerprint() {

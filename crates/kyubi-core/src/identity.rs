@@ -1542,7 +1542,7 @@ pub fn identity_colour(seed: u64, palette: &Palette) -> (place: Option<usize>)
     Some(at)
 }
 
-/// `appearance.focus_mark`: what marks the focused tab group (D117, D493,
+/// `interface.panels.focus_mark`: what marks the focused tab group (D117, D493,
 /// D414).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FocusMark {
@@ -1578,7 +1578,7 @@ pub enum Frame {
 /// Decides how a tab group is marked (D117, D493, D414): `in_centre` says
 /// whether it is in the centre, `centre_groups` how many tab groups the
 /// centre has, `focused` whether it is the focused one, `mark` the setting
-/// `appearance.focus_mark`, and `room` the seed of the room its active tab
+/// `interface.panels.focus_mark`, and `room` the seed of the room its active tab
 /// shows, none when the tab shows no room. The theme has no say: each
 /// setting means the same in a high-contrast one.
 ///

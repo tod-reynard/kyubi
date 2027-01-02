@@ -428,7 +428,7 @@ pub proof fn lemma_cp2_no_two_are_written_alike(one: BroughtModel, other: Brough
 }
 
 /// CP-3. With the wish a start does what one without a flag does where
-/// `application.start_profile` is `ask` (D1340), for a profile `q` shown last and for
+/// `general.start.profile` is `ask` (D1340), for a profile `q` shown last and for
 /// a first start; and it makes no difference what else it was told.
 pub proof fn lemma_cp3_as_the_setting_ask_does(
     flag: Wanted,

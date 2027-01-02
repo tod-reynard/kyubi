@@ -236,8 +236,8 @@ fn a_refusal_is_drawn_as_a_sentence() {
             "/topic: it has no text",
         ),
         (
-            StatusLine::from("Refused: log.filter was not set"),
-            "log.filter was not set",
+            StatusLine::from("Refused: advanced.logs.filter was not set"),
+            "advanced.logs.filter was not set",
         ),
         (StatusLine::from("Refused"), "Refused"),
         (

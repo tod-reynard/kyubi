@@ -207,7 +207,7 @@ marked like a secret on the clipboard (Windows history and cloud sync
 formats; the macOS and Linux markers), whatever
 `privacy.clipboard.mark_messages` says; an outline-only copy is not
 marked. Saving to a file is not offered: a plain file would undo D74's
-encryption at rest, and `privacy.logs.to_file` already writes encrypted
+encryption at rest, and `advanced.logs.to_file` already writes encrypted
 files.
 
 ### Actions and keys (D25)
@@ -229,10 +229,10 @@ files.
 | `log::HideValues` | `shift-r` | hides every revealed field |
 | `log::CopySelected` | `y` (`secondary-c` in the standard preset) | JSONL as above |
 | `log::CopyShown` | `shift-y` | every record the filter keeps |
-| `log::EditSessionFilter` | `shift-l` | opens a field holding `log.filter` as it resolves |
+| `log::EditSessionFilter` | `shift-l` | opens a field holding `advanced.logs.filter` as it resolves |
 | `log::ApplySessionFilter { directives }` | `enter` in that field | session scope, then the running filter is reloaded (Q361) |
 | `log::CancelSessionFilter` | `escape` in that field | |
-| `log::ResetSessionFilter` | `shift-x` | clears the session's `log.filter` and reloads what the run started with |
+| `log::ResetSessionFilter` | `shift-x` | clears the session's `advanced.logs.filter` and reloads what the run started with |
 
 Each has a palette entry and works through `kyubi-ctl do`. The view's
 snapshot lists the shown records' `seq`, level, name and field names,
@@ -242,11 +242,11 @@ the tail. Structural controls carry roles and `accessibility_id`s under
 
 ## What it does not do
 
-- Change the saved log level. The ring holds what `log.filter` (D34)
-  lets through; the query filters within that. The view may set
-  `log.filter` for the running session (Q361, D108): a session-scope
-  write that reloads the subscriber's filter and is gone on restart,
-  never a write to a settings file.
+- Change the saved log level. The ring holds what `advanced.logs.filter`
+  (D34) lets through; the query filters within that. The view may set
+  `advanced.logs.filter` for the running session (Q361, D108): a
+  session-scope write that reloads the subscriber's filter and is gone
+  on restart, never a write to a settings file.
 - Read log files. `kyubi logs` reads encrypted files after the key
   storage's gate (D74); a viewer of files would need that gate inside
   the window. Not planned until asked.
@@ -262,9 +262,9 @@ above ([D108](../architecture.md#decision-records)).
 - **Q359.** Bottom dock or centre by default?
 - **Q360.** Does a copy carry the revealed values, and is a copy with
   values always marked sensitive on the clipboard?
-- **Q361.** Should the viewer change `log.filter` for the running
-  session (a `session`-scope write and a reloaded filter), so a user can
-  catch `debug` records without a restart?
+- **Q361.** Should the viewer change `advanced.logs.filter` for the
+  running session (a `session`-scope write and a reloaded filter), so a
+  user can catch `debug` records without a restart?
 
 ## Work
 

@@ -127,7 +127,11 @@ fn a_rooms_settings_are_not_written_here() {
     let dir = config("room");
     let mut settings = load(&dir, FileFormat::Jsonc);
     assert!(matches!(
-        settings.write(&set(room(), "composer.send_key", json!("ctrl-enter"))),
+        settings.write(&set(
+            room(),
+            "writing.composer.send_key",
+            json!("ctrl-enter")
+        )),
         Err(WriteError::Sealed)
     ));
     assert!(!dir.join("accounts").exists());
@@ -140,28 +144,31 @@ fn set_in_a_condition_block_of_a_yaml_file() {
     write_file(
         &dir,
         "profiles/default/settings.yaml",
-        "# defaults\nlog.filter: info\n",
+        "# defaults\nadvanced.logs.filter: info\n",
     );
     let mut settings = load(&dir, FileFormat::Jsonc);
     let edit = Edit {
         condition: Some(vec!["dm".to_owned()]),
         ..set(
             Target::Profile("default".to_owned()),
-            "notifications.enabled",
+            "notifications.messages.enabled",
             json!(false),
         )
     };
     settings.write(&edit).expect("writes");
     assert_eq!(
-        in_room(&settings, "notifications.enabled", true),
+        in_room(&settings, "notifications.messages.enabled", true),
         json!(false)
     );
     assert_eq!(
-        in_room(&settings, "notifications.enabled", false),
+        in_room(&settings, "notifications.messages.enabled", false),
         json!(true)
     );
     let text = read_file(&dir, "profiles/default/settings.yaml");
-    assert!(text.starts_with("# defaults\nlog.filter: info\n"), "{text}");
+    assert!(
+        text.starts_with("# defaults\nadvanced.logs.filter: info\n"),
+        "{text}"
+    );
 }
 
 /// A scope without a file gets one in the format for new files, with its
@@ -171,7 +178,11 @@ fn a_missing_file_is_created_with_its_schema_reference() {
     let dir = config("create");
     let mut settings = load(&dir, FileFormat::Toml);
     settings
-        .write(&set(Target::Application, "appearance.mode", json!("dark")))
+        .write(&set(
+            Target::Application,
+            "appearance.colours.mode",
+            json!("dark"),
+        ))
         .expect("writes");
     let text = read_file(&dir, "settings.toml");
     assert!(
@@ -181,7 +192,7 @@ fn a_missing_file_is_created_with_its_schema_reference() {
     let value = settings
         .stack(&Context::Window { profile: "default" })
         .expect("stack")
-        .get("appearance.mode")
+        .get("appearance.colours.mode")
         .expect("resolves")
         .value;
     assert_eq!(value, json!("dark"));
@@ -193,10 +204,10 @@ fn a_missing_file_is_created_with_its_schema_reference() {
 fn refused_edits_leave_the_file_alone() {
     let dir = config("refused");
     write_file(&dir, "accounts/acct-a/settings.jsonc", "{\n  // mine\n}\n");
-    write_file(&dir, "settings.jsonc", "{ \"log.filter\": ");
+    write_file(&dir, "settings.jsonc", "{ \"advanced.logs.filter\": ");
     let mut settings = load(&dir, FileFormat::Jsonc);
     assert!(matches!(
-        settings.write(&set(room(), "log.filter", json!("debug"))),
+        settings.write(&set(room(), "advanced.logs.filter", json!("debug"))),
         Err(WriteError::NotPermitted(Refusal::MaxScope))
     ));
     assert!(matches!(
@@ -208,25 +219,32 @@ fn refused_edits_leave_the_file_alone() {
         Err(WriteError::NotPermitted(Refusal::NonEmptyScope))
     ));
     assert!(matches!(
-        settings.write(&set(room(), "composer.send_key", json!(3))),
+        settings.write(&set(room(), "writing.composer.send_key", json!(3))),
         Err(WriteError::Value(_))
     ));
     assert!(matches!(
         settings.write(&Edit {
             condition: Some(vec!["sunny".to_owned()]),
-            ..set(room(), "composer.send_key", json!("enter"))
+            ..set(room(), "writing.composer.send_key", json!("enter"))
         }),
         Err(WriteError::UnknownCondition)
     ));
     assert!(matches!(
-        settings.write(&set(Target::Application, "log.filter", json!("debug"))),
+        settings.write(&set(
+            Target::Application,
+            "advanced.logs.filter",
+            json!("debug")
+        )),
         Err(WriteError::Edit(EditError::Syntax))
     ));
     let account = settings
         .file(&FileId::Account("acct-a".to_owned()))
         .expect("known");
     assert_eq!(account.text, "{\n  // mine\n}\n");
-    assert_eq!(read_file(&dir, "settings.jsonc"), "{ \"log.filter\": ");
+    assert_eq!(
+        read_file(&dir, "settings.jsonc"),
+        "{ \"advanced.logs.filter\": "
+    );
 }
 
 /// New files in JSONC and YAML, the other two formats.
@@ -249,7 +267,7 @@ fn new_files_in_jsonc_and_yaml() {
         settings
             .write(&set(
                 Target::Profile("work".to_owned()),
-                "composer.send_key",
+                "writing.composer.send_key",
                 json!("ctrl-enter"),
             ))
             .expect("writes");
@@ -259,7 +277,7 @@ fn new_files_in_jsonc_and_yaml() {
         let value = settings
             .stack(&Context::Window { profile: "work" })
             .expect("stack")
-            .get("composer.send_key")
+            .get("writing.composer.send_key")
             .expect("resolves")
             .value;
         assert_eq!(value, json!("ctrl-enter"), "{format:?}");
@@ -283,14 +301,18 @@ fn bad_targets_and_out_of_bounds_values_are_refused() {
         },
     ] {
         assert!(matches!(
-            settings.write(&set(target, "composer.send_key", json!("enter"))),
+            settings.write(&set(target, "writing.composer.send_key", json!("enter"))),
             Err(WriteError::InvalidTarget)
         ));
     }
     assert!(matches!(
         settings.write(&Edit {
             condition: Some(vec!["dm".to_owned()]),
-            ..set(Target::UserPolicy, "composer.send_key", json!("enter"))
+            ..set(
+                Target::UserPolicy,
+                "writing.composer.send_key",
+                json!("enter")
+            )
         }),
         Err(WriteError::InvalidTarget)
     ));
@@ -298,7 +320,7 @@ fn bad_targets_and_out_of_bounds_values_are_refused() {
     assert!(matches!(
         settings.write(&set(
             Target::Account("acct-a".to_owned()),
-            "accounts.marker_tag",
+            "accounts.names.tag",
             json!("WORK")
         )),
         Err(WriteError::Invalid)
@@ -316,17 +338,21 @@ fn a_reset_of_an_unset_key_writes_nothing() {
     let dir = config("noop");
     let mut settings = load(&dir, FileFormat::Jsonc);
     settings
-        .write(&reset(Target::Application, "composer.send_key"))
+        .write(&reset(Target::Application, "writing.composer.send_key"))
         .expect("nothing to do");
     assert!(std::fs::read_dir(&dir).expect("lists").next().is_none());
-    write_file(&dir, "settings.jsonc", "{ \"log.filter\": \"info\" }");
+    write_file(
+        &dir,
+        "settings.jsonc",
+        "{ \"advanced.logs.filter\": \"info\" }",
+    );
     settings.reload().expect("reloads");
     settings
-        .write(&reset(Target::Application, "composer.send_key"))
+        .write(&reset(Target::Application, "writing.composer.send_key"))
         .expect("nothing to do");
     assert_eq!(
         read_file(&dir, "settings.jsonc"),
-        "{ \"log.filter\": \"info\" }"
+        "{ \"advanced.logs.filter\": \"info\" }"
     );
 }
 
@@ -338,19 +364,19 @@ fn the_old_settings_of_vims_keys_become_the_preset() {
     let vim = [
         (
             "settings.jsonc",
-            "{\n  // Mine.\n  \"keymap.preset\": \"standard\",\n  \"keymap.modal\": \"vim\",\n  \"log.filter\": \"warn\"\n}\n",
+            "{\n  // Mine.\n  \"controls.keyboard.preset\": \"standard\",\n  \"keymap.modal\": \"vim\",\n  \"advanced.logs.filter\": \"warn\"\n}\n",
         ),
         (
             "settings.jsonc",
-            "{ \"keymap\": { \"modal\": \"vim\", \"modal_scope\": \"composer_only\" }, \"log.filter\": \"warn\" } // Mine.\n",
+            "{ \"keymap\": { \"modal\": \"vim\", \"modal_scope\": \"composer_only\" }, \"advanced.logs.filter\": \"warn\" } // Mine.\n",
         ),
         (
             "settings.toml",
-            "# Mine.\n[log]\nfilter = \"warn\"\n\n[keymap]\nmodal = \"vim\"\nmodal_scope = \"everywhere\"\n",
+            "# Mine.\n[advanced.logs]\nfilter = \"warn\"\n\n[keymap]\nmodal = \"vim\"\nmodal_scope = \"everywhere\"\n",
         ),
         (
             "settings.yaml",
-            "# Mine.\nlog:\n  filter: warn\nkeymap:\n  preset: kyubi\n  modal: vim\n",
+            "# Mine.\nadvanced.logs:\n  filter: warn\ncontrols.keyboard.preset: kyubi\nkeymap:\n  modal: vim\n",
         ),
     ];
     let value = |settings: &Settings, key: &str| {
@@ -368,14 +394,18 @@ fn the_old_settings_of_vims_keys_become_the_preset() {
             after.contains("Mine.") && !after.contains("modal"),
             "{after}"
         );
-        assert_eq!(value(&settings, "keymap.preset"), json!("vim"));
-        assert_eq!(value(&settings, "log.filter"), json!("warn"));
+        assert_eq!(value(&settings, "controls.keyboard.preset"), json!("vim"));
+        assert_eq!(value(&settings, "advanced.logs.filter"), json!("warn"));
         // The next start finds nothing to do, and another choice holds.
-        let edit = set(Target::Application, "keymap.preset", json!("kyubi"));
+        let edit = set(
+            Target::Application,
+            "controls.keyboard.preset",
+            json!("kyubi"),
+        );
         settings.write(&edit).expect("chosen");
         let mut again = load(&config, FileFormat::Jsonc);
         assert!(!again.fold_old_keys().expect("nothing"), "{file}");
-        assert_eq!(value(&again, "keymap.preset"), json!("kyubi"));
+        assert_eq!(value(&again, "controls.keyboard.preset"), json!("kyubi"));
         let file = again.file(&FileId::Application).expect("the file");
         assert!(file.diagnostics.is_empty(), "{:?}", file.diagnostics);
     }
@@ -386,13 +416,13 @@ fn the_old_settings_of_vims_keys_become_the_preset() {
 #[test]
 fn the_old_settings_go_where_vims_keys_were_off() {
     let config_of = config("old-none");
-    let text = "[keymap]\npreset = \"standard\"\nmodal = \"none\"\nmodal_scope = \"everywhere\"\n";
+    let text = "[controls.keyboard]\npreset = \"standard\"\n\n[keymap]\nmodal = \"none\"\nmodal_scope = \"everywhere\"\n";
     write_file(&config_of, "settings.toml", text);
     let mut settings = load(&config_of, FileFormat::Jsonc);
     assert!(!settings.fold_old_keys().expect("folded"));
     assert_eq!(
         read_file(&config_of, "settings.toml"),
-        "[keymap]\npreset = \"standard\"\n"
+        "[controls.keyboard]\npreset = \"standard\"\n\n"
     );
 
     let broken = config("old-broken");
@@ -415,9 +445,10 @@ fn the_old_settings_go_where_vims_keys_were_off() {
     );
 }
 
-/// A file may go on using a setting's old name (D414): it is in force, an
-/// edit changes the line where it stands, and a reset takes it away, so that
-/// the old value never comes back from under the new name.
+/// A file may go on using a setting's former key: it is in force, with a
+/// warning that names the new one. An edit changes the line where it stands,
+/// and a reset takes it away, so that the old value never comes back from
+/// under the new name.
 #[test]
 fn a_file_with_a_settings_old_name_keeps_working() {
     let files = [
@@ -427,7 +458,7 @@ fn a_file_with_a_settings_old_name_keeps_working() {
         ),
         (
             "settings.jsonc",
-            "{\n  \"appearance.focus_border\": \"dim\"\n}\n",
+            "{\n  \"appearance.focus_mark\": \"dim\" // a former key\n}\n",
         ),
         ("settings.toml", "[appearance]\nfocus_border = \"dim\"\n"),
         ("settings.yaml", "appearance:\n  focus_border: dim\n"),
@@ -440,24 +471,25 @@ fn a_file_with_a_settings_old_name_keeps_working() {
             settings
                 .stack(&Context::Window { profile: "default" })
                 .expect("stack")
-                .get("appearance.focus_mark")
+                .get("interface.panels.focus_mark")
                 .expect("resolves")
                 .value
         };
         assert_eq!(mark(&settings), json!("dim"), "{text}");
-        let problems = settings.files().map(|f| f.read.diagnostics.len());
-        assert_eq!(problems.sum::<usize>(), 0, "{text}");
+        let read = settings.file(&FileId::Application).expect("read");
+        let codes: Vec<&str> = read.diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes, ["renamed"], "{text}");
         settings
             .write(&set(
                 Target::Application,
-                "appearance.focus_mark",
+                "interface.panels.focus_mark",
                 json!("off"),
             ))
             .expect("it is set");
         assert_eq!(mark(&settings), json!("off"), "{text}");
         assert!(!read_file(&config, file).contains("dim"), "{text}");
         settings
-            .write(&reset(Target::Application, "appearance.focus_mark"))
+            .write(&reset(Target::Application, "interface.panels.focus_mark"))
             .expect("it is reset");
         assert_eq!(mark(&settings), json!("room"), "{text}");
         assert!(!read_file(&config, file).contains("focus_"), "{text}");
