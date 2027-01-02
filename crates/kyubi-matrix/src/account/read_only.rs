@@ -257,6 +257,7 @@ fn asks(command: &Command) -> Asks<'_> {
             | LinkCommand::Permalink { .. }
             | LinkCommand::Locate { .. }
             | LinkCommand::Replied { .. }
+            | LinkCommand::Answered { .. }
             | LinkCommand::Look { .. }
             | LinkCommand::Person { .. },
         )
@@ -275,6 +276,8 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::RenameDevice(_)
         | Command::RemoveDeviceName(_)
         | Command::Exposure(_)
+        // Asks kyubi's own Tor on this computer, and nobody else.
+        | Command::TorCircuits { .. }
         | Command::Devices(_)
         | Command::Deed(_)
         | Command::SignOut { .. }

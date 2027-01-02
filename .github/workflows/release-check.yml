@@ -10,10 +10,11 @@
 # in an automation build (the positive control).
 #
 # A release build takes long (thin LTO, one codegen unit), so this is not a
-# job of ci.yml: it runs on a version tag, when started by hand, and on every
-# push to master or pull request that touches what decides the release feature
-# set; not before a landing, which it would hold back by 44 minutes (D93)
-# (the manifests, the lockfile, the automation crates, the check itself).
+# job of ci.yml: it runs on a version tag, when started by hand, on a pull
+# request that touches what decides the release feature set (the manifests, the
+# lockfile, the automation crates, the check itself), and every four hours on
+# master where that changed since the last good run (D1177); not before a
+# landing, which it would hold back by 44 minutes (D93).
 # macOS joins on a tag and by hand only: GitHub's macOS runners turned every
 # per-push job away for capacity on 2026-12-02 (ci-macos.yml). Actions are
 # pinned by commit SHA; each comment names the tag the SHA was read from.
@@ -22,21 +23,12 @@
 name: release-check
 
 on:
+  schedule:
+    - cron: "37 3-23/4 * * *"
   push:
-    branches: [main, master]
     tags: ["v*"]
-    paths:
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "crates/*/Cargo.toml"
-      - "crates/kyubi-automation/**"
-      - "crates/kyubi-automation-proto/**"
-      - "scripts/release-check.py"
-      - "scripts/release_build.py"
-      - "scripts/build_paths.py"
-      - "e2e/harness/automation-build.sh"
-      - ".github/workflows/release-check.yml"
   pull_request:
+    # `plan` below names the same.
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
@@ -55,7 +47,8 @@ permissions:
 
 concurrency:
   group: release-check-${{ github.ref }}
-  cancel-in-progress: true
+  # A scheduled run ends before the next one starts.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 env:
   CARGO_BUILD_WARNINGS: deny
@@ -63,7 +56,28 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  # Whether master changed since the last good run, and by which landings.
+  plan:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ github.event_name != 'schedule' || steps.since.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history back to that run, without old files.
+          fetch-depth: 0
+          filter: blob:none
+      - id: since
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/attention.py --since-good release-check.yml -- ':(glob)Cargo.toml' ':(glob)Cargo.lock' ':(glob)crates/*/Cargo.toml' ':(glob)crates/kyubi-automation/**' ':(glob)crates/kyubi-automation-proto/**' ':(glob)scripts/release-check.py' ':(glob)scripts/release_build.py' ':(glob)scripts/build_paths.py' ':(glob)e2e/harness/automation-build.sh' ':(glob).github/workflows/release-check.yml'
+
   release-check:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:

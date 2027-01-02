@@ -31,6 +31,7 @@ gpui-component facts were read in the `gpui-component` 0.11.0 and
 
 - [Requirements covered](#requirements-covered)
 - [For newcomers and power users alike](#for-newcomers-and-power-users-alike)
+  - [Names of own accounts](#names-of-own-accounts)
 - [What kyubi-core decides](#what-kyubi-core-decides)
 - [The workspace model](#the-workspace-model)
 - [The layout tree](#the-layout-tree)
@@ -118,6 +119,9 @@ What a change to the interface is asked, before it is done:
   What only a power user wants does not show until it is used.
 - **In words:** does it say what it does without kyubi's own terms? The
   [glossary](architecture.md#glossary) is for the documents.
+- **People:** is an account of the user's named as anybody else is?
+  [Names of own accounts](#names-of-own-accounts) says where "you" is
+  right.
 
 | What someone with a mouse expects | State on 2026-12-23 |
 |---|---|
@@ -150,6 +154,26 @@ What a change to the interface is asked, before it is done:
 
 [TODO.md](../TODO.md) has the items, done: "One place that a click opens
 into" and "What the mouse cannot do yet", under *Workspace*.
+
+### Names of own accounts
+
+Wherever people are listed or named, an account of the user's is there
+by its display name, with its avatar, its colour and its place in the
+order, as others in the room see it
+([D1230](architecture.md#decision-records)). It is never "You", "Me" or
+"Kai (you)". With several accounts in one window "You" doesn't say
+which.
+
+| Instead of | Write |
+|---|---|
+| "You, Mika and Ren reacted" | "Kai, Mika and Ren reacted" |
+| "You: see you there" under a room's name | "Kai: see you there" |
+| "Mika deleted your message" in the room's timeline | "Mika deleted this message", under the sender's name |
+
+A text that speaks to the user says "you", since it names nobody: "You
+can't send messages here", "Mika invited you", "Take back your vote".
+`just own-name-check`, part of `just lint`, finds the usual forms of the
+first kind in the code and the mockups.
 
 ## What kyubi-core decides
 
@@ -685,7 +709,7 @@ cannot do yet"):
 | Where | Shown | Hints |
 |---|---|---|
 | The centre with nothing open | the **start panel**: "No room open", or "Welcome to Kyubi" with no account, where to click, and buttons to find a room in the [quick switcher](#quick-switcher), create or join one, and open the settings, the accounts and all commands; with no account the first adds one, and none needs a room (D205) | the key of each button's action, beside it |
-| A shown dock with no panels (shown with `space d shift-h/l/j`; a dock that empties is hidden) | "Empty dock"; it cannot take focus, so `space d h` and `ctrl-w d` on it say "Left dock is empty" in the status line | `space m l` or `space m j` moves the focused panel there |
+| A dock with no panels | nothing of it is drawn, but its button stays in the window bar: a press opens the view that belongs there ([D1211](architecture.md#decision-records)), the inbox below and the theme editor at the right; the left dock's is faint and says that the dock is empty, as `space d h/l/j` do | `space m l` or `space m j` moves the focused panel there |
 | The navigator with no account | its empty account strip with the `+`, the space rail, the filter field, and "No accounts yet" with an "Add an account" button | the `+` and the button open the account manager's form (`account_manager::Add`) |
 | The account manager with no account | the form for a new account; once it is closed, "No accounts" and an "Add an account" button | `a` opens the form again |
 | A list whose filter matches nothing | "Nothing matches" and the active filters | `escape` clears the text filter, `space l c` clears links |
@@ -1696,6 +1720,15 @@ a profile in the background has an unread mention. Clicking the chip, or
 **profile switcher** under it; the same again, `escape` or a press
 elsewhere closes it.
 
+The menu of Kyubi's icon in the taskbar has the entry "Choose a profile"
+([D1340, D1341](architecture.md#decision-records)). It opens Kyubi at
+the switcher with no profile connected, where a plain start would
+connect the one shown last. While Kyubi runs, it brings the window to
+the front with the switcher open. Windows shows the entry in the icon's
+jump list, and a Linux desktop in the icon's menu in its dock and
+launcher, both also while Kyubi does not run. On macOS the Dock shows it
+only while Kyubi runs. The entry names no profile.
+
 The switcher lists every profile with its colour, its label, how many
 accounts it has and what it is doing: shown, running in the background
 (with its unread count, which only an active profile has), disconnecting
@@ -1710,6 +1743,7 @@ when the choice would show one address to the servers of two profiles
 | Action | Key | What it does |
 |---|---|---|
 | `profile::OpenSwitcher` | `secondary-shift-s`, `space w p`; click the chip | opens the switcher |
+| `profile::Choose` | none; "Choose a profile" in the menu of the taskbar's icon, and the palette | brings the window to the front with the switcher open; one that is open stays so |
 | `profile::Switch {name, disconnect}` | `enter` or click in the switcher | shows the profile, activating it if needed; `disconnect` names the profiles the user agreed to disconnect for it |
 | `profile::Next` / `profile::Previous` | `secondary-shift-pagedown` / `secondary-shift-pageup`, `space w ]` / `space w [` | shows the next or previous active profile; never activates one |
 | `profile::Unload {name}` | `ctrl-d` in the switcher; the cross on the row, and "Disconnect" in the chip's right-click menu | disconnects the profile and closes its stores; asks first while something is still being sent. For a profile that waits: it is not connected any more |
@@ -2013,6 +2047,24 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
     place in the list stay. An account that the change left stopped says
     so and offers "Connect as before" (`account::ConnectAsBefore`);
     Kyubi never goes back by itself.
+  - *The Tor circuit* (`account::TorCircuit {account}` opens the page
+    from anywhere; [D1350](architecture.md#decision-records)).
+    *Built, 2027-01-01.* Under the connection of an account over Kyubi's
+    own Tor stands the way its open connections take, from this computer
+    over each relay to the homeserver, each stop
+    `.connection.circuit.<n>.stop.<m>`. A relay has its country, and its
+    IP address and network as dots; a press on any of them, or `i`
+    (`account::ToggleCircuitAddresses`), shows or hides them for the
+    whole page, and they are hidden again when the window loses the
+    focus or the page is left. [`privacy.tor_circuit`](configuration.md)
+    says what is drawn without a press. The user's own bridge never has
+    an address here. Of an onion homeserver's own relays the page says
+    that nobody here can see them. Where there is no circuit to draw, it
+    says why, and for the Tor the user runs that Kyubi cannot show it.
+    It is asked again every three seconds while the window is in front,
+    and never over the network. The snapshot has what the stops are and
+    whether addresses are drawn; neither it nor the accessibility tree
+    has an address or a network.
   - *New Tor circuit* (`t`, `account::NewTorCircuit`), for an account
     over Tor alone.
   - *Pause* and *Connect* (`p`, `account::Pause`; `shift-p`,
@@ -2036,11 +2088,12 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   - *Devices* (`d`, `account::Devices {account, device}`). The list
     takes the page's place, and the panel's context says `devices`. Each
     row (`.devices.device.<n>`) has the device's name, whether it is
-    this one, whether it is verified, and when it was last seen. The
-    address the homeserver saw is hidden until "Show addresses" (`i`),
-    and neither the snapshot nor the accessibility tree has it. `device`
-    is the number the account gives a device while it runs, not a place
-    in the list.
+    this one, who vouches for it
+    ([D1300](architecture.md#decision-records)), and when it was last
+    seen. The address the homeserver saw is hidden until "Show
+    addresses" (`i`), and neither the snapshot nor the accessibility
+    tree has it. `device` is the number the account gives a device while
+    it runs, not a place in the list.
   - *Signing devices out*: one, or all but this one, after a question
     (`.deed`) that says what the devices lose, and with the account's
     password where the homeserver wants it. For an account that was
@@ -2058,11 +2111,11 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 
 - **The account's menu** is one menu, for a right click on the account
   in the rail and for a click on it in the status bar: browse its rooms,
-  "Pause" or, while it rests, "Connect", "New Tor circuit" for an
-  account over Tor, its connection, its devices, verification, mute,
-  then "Edit account", "Move to another profile" where there are
-  profiles, and "Remove from Kyubi…", which asks first. Deactivating is
-  not in it (D540).
+  "Pause" or, while it rests, "Connect", "Show the Tor circuit" and "New
+  Tor circuit" for an account over Tor, its connection, its devices,
+  verification, mute, then "Edit account", "Move to another profile"
+  where there are profiles, and "Remove from Kyubi…", which asks first.
+  Deactivating is not in it (D540).
 
 - **Settings that name kyubi to the homeserver.** Turning on a setting
   whose data sits in kyubi's own namespace, such as
@@ -2393,11 +2446,13 @@ right dock beside what it changes. "Edit the theme" in the palette and
 beside the theme in the settings, the new-tab panel and, with Vim keys,
 `space o shift-t` open it.
 
-- **The head** has every theme with four of its colours, "Light", "Dark"
-  and "High contrast", and "Point at a colour". Choosing there is saved
-  at once.
-- **Four tabs** hold the values: Colours, Shape, Text and Icons. The
-  first line of each says which theme the part comes from.
+- **The head** is one line: the theme in use with four of its colours,
+  and buttons for light, dark, high contrast and "Point at a colour",
+  whose tooltips name them. A press on the theme, or `t`, opens the list
+  of all themes, each with its colours, where one is found by typing.
+  Choosing there is saved at once.
+- **Five tabs** hold the values: Colours, Shape, Text, Icons and Window.
+  The first line of each says which theme the part comes from.
 - **A colour** opens into three sliders, for lightness, colourfulness
   and hue, and a field for its text. Below stands its lowest contrast
   and the one it needs. "Fix it" makes it readable with the least change
@@ -2405,11 +2460,16 @@ beside the theme in the settings, the new-tab panel and, with Vim keys,
 - **Every change is drawn at once** and is in no file. The foot counts
   the changes and says where saving puts them: in a copy of the user's
   own for a theme that comes with Kyubi. "Undo all" drops them.
+- **Nothing moves when a value changes.** The button at a value's end
+  that takes its change back has its place there before it is drawn, and
+  the foot's buttons are faint while there is nothing to save, never
+  gone. A slider that moved under the pointer would take another value
+  (B1571).
 - **Point at a colour** frames what the pointer is on and names its
   colour. A click selects that colour and does nothing else. `escape` or
   the button ends it.
-- **"Put your copy aside"** goes back to the theme that comes with Kyubi
-  and keeps the files in `themes/.aside`.
+- **"Put aside"** goes back to the theme that comes with Kyubi and keeps
+  the files in `themes/.aside`.
 
 *Built (2026-12-26)* in `workspace/theme_editor.rs`,
 `theme_editor_view.rs` and `pointing.rs`; what is written is
@@ -2430,7 +2490,8 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
   save of several of a room's settings, and a message to several rooms.
   So is marking twenty rooms read or more (D1082). After five seconds:
   an act on one person or room, marking fewer rooms read, a file that is
-  fetched to be saved, and a room's images that load.
+  fetched to be saved, a room's images that load, and the
+  [fetching of old messages](#fetching-old-messages).
 - **The head** says how many tasks go on, and has "Pause all" (or "Go on
   with all") and "Clear finished".
 - **A task** is one line: what it does, how it stands, a bar with how
@@ -2465,6 +2526,37 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
   panel, sends the one under way to the background.
 - **A screen reader** hears once that a listed task ended, and nothing
   of its progress. An image or a file that came says nothing.
+
+#### Fetching old messages
+
+An account that fetches old messages for the search
+([D683, D685, D893](architecture.md#decision-records)) has one task for
+all of them, whose steps are the rooms. Built 2026-12-26 in
+`workspace/tasks/fetching.rs`.
+
+- **A room's line** says "Fetched back to 2025-03-14". One that is
+  finished says "Done", "The homeserver gives no more" or "The
+  homeserver refuses it". Rooms that need something fetched later are
+  added at the end. Of one room alone the task's own line has its name
+  and says how far back it is.
+- **What holds it up** is on the task's line: "Waits for the
+  connection", or "The space for old messages is used up".
+- **A pause** holds at once, and over a restart, also where Kyubi quits
+  before the request on its way has its answer. Going on waits up to
+  thirty seconds, drawn at random, before the first request, since "Go
+  on with all" may reach several accounts.
+- **A cancel** takes the task off the list, keeps what was fetched, and
+  sets `search.history` of the account to `arriving`. The status line
+  says so, or that the setting could not be written, as where a policy
+  or the command line holds it. The cancel holds then too, over
+  restarts, until that setting is changed.
+- **A room that is finished and has more to fetch again**, as after a
+  sync that left messages out, comes in the next task, which begins when
+  this one is over.
+- **It is gone from the list** once every room is finished or the
+  account has stopped. Nothing is said of either.
+- **From another view** `Workspace::fetching_task` names the listed task
+  of an account, and `tasks::Open` with `tasks::Select` leads to it.
 
 In `BackgroundTasks && !Input`:
 
@@ -2969,11 +3061,12 @@ rooms are a tree.
   much the room notifies. They stand in one column, and where a row has
   several, that icon stands first and what is unread last (D451). The
   number counts the messages that notify at the room's level (D1145):
-  all of them at "All messages", mentions and keywords otherwise. It has
-  the mentions' colour while one of them is a mention. Otherwise it has
-  the colour of the dot that would stand there, or always the mentions'
-  with `appearance.unread_counts` at `mention` (D1146). A room with
-  nothing but other unread messages has a dot, in the room's colour
+  all of them at "All messages", mentions and keywords otherwise, and
+  replies in threads with them (D1240). It has the mentions' colour
+  while one of them is a mention. Otherwise it has the colour of the dot
+  that would stand there, or always the mentions' with
+  `appearance.unread_counts` at `mention` (D1146). A room with nothing
+  but other unread messages has a dot, in the room's colour
   (`room_list_unread`), unless its level is "Mentions and keywords, no
   unread dot". A room at "Mute" has neither.
 - **The icon for how much a room notifies** (D507, built 2026-12-26)
@@ -2991,7 +3084,12 @@ rooms are a tree.
   number of all the rooms in them, through every subspace, each room
   counted once, or a dot where there is no number and one of the rooms
   has a dot (D501, built 2026-12-23). What is unread in the space itself
-  counts too, and an unfolded subspace shows that alone (D454, NL-8).
+  counts too, and an unfolded subspace shows that alone (D454, NL-8). A
+  room that is muted for a while is left out (D1240).
+- **An account on the rail** has the number of what notifies in all its
+  rooms at the top right of its picture, or there a dot where only other
+  messages are unread (D1241). Its tooltip says the same. The dot of an
+  open tab is at the other corner.
 - **Folds** are the user's, per account, and last until kyubi quits.
 - **Who wrote a room's latest message** stands before it, in a direct
   room too. The name takes at most two fifths of the line, and a list
@@ -3006,13 +3104,14 @@ rooms are a tree.
   selects it. Focus does not move. Of several rows of the room it
   selects the one nearest to the selection.
 - **Always show the open room** (`navigator.follow_open_room`, off by
-  default; D453, built 2026-12-25) does the same by itself, once, when
-  the focus goes to a panel of another room. It keeps the tree it shows
-  where that has the room, waits while there is text in the filter or
-  the form that creates or joins is open, and scrolls after the room
-  when new messages move its row. A right click on the button that shows
-  the open room turns it on and off, and the button looks pressed while
-  it is on.
+  default; D453, built 2026-12-25; D1321, built 2027-01-01) does the
+  same by itself whenever the focus comes to a panel of a room, also
+  from the navigator. Who browses in the navigator is left alone until
+  then. It keeps the tree it shows where that has the room, waits while
+  there is text in the filter or the form that creates or joins is open,
+  and scrolls after the room when new messages move its row. The button
+  with the crosshair turns it on and off and looks pressed while it is
+  on. A right click on it also shows the open room once.
 - **The selection stays on its room** when the list changes, and goes to
   the row that takes its place when the room leaves the list (D824,
   built 2026-12-25).
@@ -3555,6 +3654,7 @@ the account's page, 2026-12-23.
 | `alt-enter` / `escape` at that question | take the name away (`device_rename::ConfirmRemoval`) / go back to the name field (`device_rename::Cancel`) | |
 | `enter` / `ctrl-enter` / `escape` in the name field | rename, or with an empty field ask whether to take the name away (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
 | `c` / `t` / `d` | the selected account's connection (`account::Connection`) / new Tor circuit (`account::NewTorCircuit`) / devices (`account::Devices`) | yes |
+| `i` | show or hide the IP addresses and networks of the relays in the selected account's Tor circuit (`account::ToggleCircuitAddresses`) | yes |
 | `p` / `shift-p` | pause the selected account (`account::Pause`) / connect it again (`account::Resume`) | yes |
 | `alt-c` / `enter` / `escape` while `connecting` | the next connection (`account_connection::NextConnection`; `UseConnection {connection}` takes one by name) / reconnect that way (`Submit`) / close the form (`Cancel`) | |
 | `j` / `down`, `k` / `up` while `devices` | next / previous device (`account_devices::SelectNext`, `SelectPrev`; `Select {place}` takes one by its place) | yes |
@@ -3725,6 +3825,7 @@ The theme editor ([The theme editor](#the-theme-editor), D889).
 | `s` / `shift-s`, `shift-down` / `shift-up` | the next or previous slider of the colour (`theme_editor::NextSlider`, `PrevSlider`) |
 | `]` / `[`, `pagedown` / `pageup` | the next or previous tab (`theme_editor::NextTab`, `PrevTab`; `theme_editor::ShowTab {tab}`) |
 | `enter`, `e` | type the value, or choose it from its list; in the field or list, `enter` takes it and `escape` doesn't (`theme_editor::Edit`, `Apply`, `Cancel`; `theme_editor::Set {row, value}`) |
+| `t` | open the list of themes, where `enter` takes one (`theme_editor::ChooseTheme`) |
 | `f` | make the colour readable (`theme_editor::Fix`) |
 | `x`, `delete` | take back the change of the value (`theme_editor::Reset`) |
 | `u` | take back every change that is not saved (`theme_editor::UndoAll`) |
@@ -3929,9 +4030,14 @@ sent. *Built (2026-12-13):* `shift-y` (`timeline::CopyPermalink`, in
 `Timeline && !Input`) copies the selected row's `matrix.to` permalink,
 which the panel's account writes through the core's `of_event` and
 `format_matrix_to` (ID-13, ID-14) from the room ID, the event ID and the
-SDK's `Room::route` servers, read from the store alone, each identifier
-read first by the core's parser. The status line says "Permalink copied"
-only when the clipboard took it
+servers that the core chooses (VS-1 to VS-10,
+[D1320](architecture.md#decision-records), since 2027-01-01), each
+identifier read first by the core's parser. Those are servers of the
+room's addresses and of its other members, never the homeserver of one
+of the user's accounts where another will do. Where only that one is
+left, a question in the panel says so before anything is copied
+(`links.own_server`). The status line says "Permalink copied" only when
+the clipboard took it
 ([privacy-and-security.md](privacy-and-security.md#clipboard)), and
 never shows the link. `link::OpenUri` (an argument, no binding;
 `kyubi-ctl do`) opens a `matrix:` URI given as text in the focused
@@ -3986,19 +4092,24 @@ a `Status` under its row (`kyubi.panel.timeline.<p>.row.<k>.badge`,
 since D138 a key icon, since D703 at the row's right edge), and the
 reply target a `Status` above the composer
 (`kyubi.panel.timeline.<p>.reply`); `escape` in the composer cancels a
-pending reply before it leaves. *Built (2026-12-26):* at the end of that
-line stand a bell (`.reply.bell`, a toggle button), which says whether
-the reply notifies the person it answers, and a cross that ends the
-reply and leaves the text (`.reply.cancel`, `composer::CancelReply`). A
-click or `alt-i` turns the bell (`composer::ToggleReplyBell`), as do the
-composer's menu and the palette; struck through and faint it is off. It
-belongs to that reply and starts as `composer.notify_on_reply` says for
-the room. There is none on an answer to one's own message, in a thread,
-or while the message is still looked for
-([D695](architecture.md#decision-records)). The snapshot's `reply_bell`
-is `notifies`, `silent` or nothing (protocol 85). *Built (2026-12-05):*
-a message, reply or reaction the account's actor answers with "confirm
-first" (`composer.confirm_send`,
+pending reply before it leaves. *Built (2027-01-01):* it has two lines,
+whom the reply goes to and the message on one line, with its formatting,
+as a quote shows it. A click on them (`.reply.message`, a link) or
+`alt-o` goes to the message (`composer::GoToReplied`), as do the
+composer's menu and the palette
+([D1251](architecture.md#decision-records)). *Built (2026-12-26):* at
+the end of that line stand a bell (`.reply.bell`, a toggle button),
+which says whether the reply notifies the person it answers, and a cross
+that ends the reply and leaves the text (`.reply.cancel`,
+`composer::CancelReply`). A click or `alt-i` turns the bell
+(`composer::ToggleReplyBell`), as do the composer's menu and the
+palette; struck through and faint it is off. It belongs to that reply
+and starts as `composer.notify_on_reply` says for the room. There is
+none on an answer to one's own message, in a thread, or while the
+message is still looked for ([D695](architecture.md#decision-records)).
+The snapshot's `reply_bell` is `notifies`, `silent` or nothing (protocol
+85). *Built (2026-12-05):* a message, reply or reaction the account's
+actor answers with "confirm first" (`composer.confirm_send`,
 [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account))
 waits in the panel, which adds `send_confirming` to its context and
 takes focus from the composer; the `AlertDialog`
@@ -4256,6 +4367,7 @@ answered by a test on 2026-12-14;
 | `secondary-shift-enter` | `Composer` | send the draft to several rooms (`broadcast::Open`; broadcast module): opens the [picker](#sending-to-several-rooms) |
 | `secondary-u` | `Composer` | attach a file through the platform's file dialog (`composer::Attach`), then review it before it is sent |
 | `secondary-l` | `Composer` | open the dialog that drafts a poll, or close it and keep the draft (`composer::TogglePoll`, D1050); in a room, where polls are offered |
+| `alt-o` (`ctrl-alt-o` on macOS) | `Composer` | go to the message that the reply answers (`composer::GoToReplied`, [D1251](architecture.md#decision-records)) |
 | `alt-i` (`ctrl-alt-i` on macOS) | `Composer` | have the reply notify the person it answers, or not (`composer::ToggleReplyBell`, [D695](architecture.md#decision-records)) |
 | `secondary-shift-a` | `Composer` | send as (`composer::SwitchAccount`): replace this panel, in place, with the same room seen through the next local account that has joined it, or focus that account's panel if one is open ([accounts-and-crypto.md](accounts-and-crypto.md#choosing-send-as)); the layout edit is `replace_context` |
 | `ctrl-w` | `Input` | delete the word before the caret (`input::DeleteToPreviousWordStart`), as in vim's insert mode; in every text input, not only the composer |
@@ -4384,7 +4496,9 @@ active, the core's badge; under a thread reply shown inline (the module
 off) a `Link` with the same ID, labelled "in thread", runs
 `timeline::SelectThreadRoot`, bound to `g r` in `Timeline && !Input`,
 which selects the thread's root when it is loaded. The row's label ends
-with the same text.
+with the same text. Since 2027-01-01 the latest reply is one line with
+its formatting, here and in the thread list, as a quote shows a message
+([D1250](architecture.md#decision-records)).
 
 *Built (2026-12-16):* the member sidebar. `timeline::ToggleMembers` (`m`
 in `Timeline && !Input`, and a button in the timeline's header) shows
@@ -4838,11 +4952,12 @@ It shows, as the panel's account sees them: the banner; the picture and
 the name of their profile; the pronouns; the user ID, with a button that
 copies it; the status; the biography, as plain text; whether this
 account has verified them; what time it is for them; each of their
-devices, with whether it can read what this account sends and why not;
-and the profile fields kyubi does not know, folded. Where the profile
-has several accounts it names the one that trust and actions go through.
-A line names the room it was opened from only where the person is not in
-it.
+devices, with who vouches for it
+([D1300](architecture.md#decision-records)) and whether it can read what
+this account sends and why not; and the profile fields kyubi does not
+know, folded. Where the profile has several accounts it names the one
+that trust and actions go through. A line names the room it was opened
+from only where the person is not in it.
 
 Since 2026-12-23 it lists the **rooms you share** and, in a group of
 their own, the **spaces**, those of every account of the profile (D442),
@@ -6092,18 +6207,24 @@ built.
 **Decided** ([D1040, D1041](architecture.md#decision-records)), built on
 2026-12-26 (`kyubi-ui` `workspace/wheel.rs`, `workspace/slide.rs`).
 
-- **The wheel.** A notch scrolls as far as before, over 150 ms, in
-  everything that scrolls. Notches add up, and turning back answers at
-  once. A key, a mouse button and leaving the panel end it. What a
-  touchpad and a wheel of high resolution send is smooth already and
-  passes as it comes.
+- **The wheel.** A line is 100/3 pixels at a zoom of 100 %, so that
+  three are 100, as in a browser, in every view
+  ([D1310](architecture.md#decision-records), 2027-01-01). It grows with
+  the zoom and the rest of what makes text larger, and
+  `mouse.wheel_speed` changes it. How many lines a notch is, or that it
+  is a screen, is the system's. A notch takes 150 ms, in everything that
+  scrolls. The network map and the image viewer count notches and get
+  them whole. Notches add up, and turning back answers at once. A key, a
+  mouse button and leaving the panel end it. Buttons that lie over the
+  messages do not stop it. What a touchpad and a wheel of high
+  resolution send is smooth already and passes as it comes.
 - **Jumps.** The keys and buttons that lead to a message of a room, a
   thread or an event panel slide there: the last screenful of the way at
   most. A key that repeats does not wait for the slide. Where messages
   on the way were never drawn, their heights are not known and the list
   jumps as before.
-- **Off** with `appearance.smooth_scrolling`, and by itself while the
-  system asks for less motion.
+- **Off** with `appearance.smooth_scrolling`, and by itself while
+  [less motion is asked for](#what-the-system-asks-for).
 
 ## Quiet
 
@@ -7209,6 +7330,12 @@ homeserver did not send the content before, a sentence says so and the
 content as it is now is listed. The whole event is one step further, in
 "View source" (`g s`).
 
+**In a room with encrypted state** (D1090) a change that came encrypted
+has the same line and the same differences
+([D1098](architecture.md#decision-records), since 2027-01-01). Without
+its key the line says "Mei changed the name; it is encrypted, and can’t
+be read here", until the key comes.
+
 **With the mouse** the line's right-click menu has "Show each change" or
 "Fold into one line", "Show what changed", "Copy link", "View source",
 "Show who did it" and, for somebody else's, "Report". **With the keys**
@@ -7239,8 +7366,7 @@ and shows none of it.
 
 | Who deleted it | The line |
 |---|---|
-| somebody else, one's own message | "Kenji deleted your message: “off topic”", with the reason in full if one was given |
-| somebody else, another's message | "Kenji deleted this message" |
+| somebody else | "Kenji deleted this message: “off topic”", with the reason in full if one was given; one's own message has the same words (D1230) |
 | its writer | "Message deleted" |
 | the homeserver does not say | "Message deleted" |
 | nobody: the deletion failed | "Message not deleted" |
@@ -7365,10 +7491,12 @@ The rule, and that no message stands under another person's name, are
 ### Read receipts
 
 In a room's timeline and in a thread panel, the avatars of the people
-who have read up to a message stand at its right edge, under its time
-([D185](architecture.md#decision-records)).
+who have read up to a message stand at its right edge, level with its
+last line: of its text, or of the reactions or the thread's line after
+it ([D185, D1400](architecture.md#decision-records)).
 
-- The column they stand in is as wide on every row, so a receipt that
+- The column they stand in is as wide on every row and free on every
+  line of it, so the text wraps before the avatars, and a receipt that
   moves changes no row's height.
 - Each person stands once, at the last drawn message they have read. The
   account itself is never among them, nor a message's sender at that
@@ -7462,7 +7590,8 @@ have both, and the card of a message's emoji (`g e`) too (built
 - The names come from the account's stored member list, as those of the
   readers do, and a name that changes is drawn at once.
 - A reaction's label is its key, its count and the display names, such
-  as "👍 3: you, Mika and Ren". The card is
+  as "👍 3: Mika, Kai and Ren", the account itself by its name like
+  anybody else ([D1230](architecture.md#decision-records)). The card is
   `kyubi.panel.timeline.<p>.reacted`, in a thread panel
   `kyubi.panel.thread.<p>.reacted`, a `Group`, with a `List` of the same
   labels, or of the readers' names while it shows those (D704).
@@ -7470,7 +7599,7 @@ have both, and the card of a message's emoji (`g e`) too (built
   and the rows keep their keys.
 
 *Built (2026-12-22):* `workspace/who_reacted.rs`, over the reactions'
-`others`, which `kyubi-matrix`'s `account/readers.rs` fills.
+`people`, which `kyubi-matrix`'s `account/readers.rs` fills.
 
 ### Emoji, large
 
@@ -8076,9 +8205,11 @@ handling, and stable accessibility IDs.
   Over a reply's head stands the message it answers, its sender in their
   colour and its text, on one small faint line, with a thin curve from
   the replier's avatar up to it
-  ([D693](architecture.md#decision-records), built 2026-12-25). The text
-  keeps what of its formatting fits on a line: custom emoji as pictures,
-  bold, italic and struck-through text, code and mentions
+  ([D693](architecture.md#decision-records), built 2026-12-25). The line
+  stands in a box, so that it is not taken for the sender's line below
+  it (D1252, built 2027-01-01). The text keeps what of its formatting
+  fits on a line: custom emoji as pictures, bold, italic and
+  struck-through text, code and mentions
   ([D696](architecture.md#decision-records), built 2026-12-26). A
   spoiler in it is covered and stays so, whatever is revealed in the
   message; what the message quotes itself or folds away is left out, and
@@ -8808,10 +8939,14 @@ window under a light native title bar.
   draws the minimize, maximize and close buttons in it itself
   (`workspace/window_buttons.rs`), so that they follow the interface
   zoom; macOS draws its own, at one size.
-- On Linux, kyubi requests client-side decorations
-  (`WindowDecorations::Client`) and falls back to server-side
-  decorations, which follow the desktop theme, where the compositor does
-  not support them.
+- On Linux, every window of kyubi's asks for client-side decorations
+  (`WindowDecorations::Client`, built 2027-01-01, B1581; GPUI asks for
+  the system's where a window says nothing). Kyubi then draws the bar,
+  its buttons, the shadow and the edges that resize the window. GPUI
+  keeps the system's frame on an X11 desktop without a compositor, or
+  whose window manager doesn't know `_GTK_FRAME_EXTENTS`: there the
+  system's title bar stays above kyubi's bar, which has no window
+  buttons then.
 
 ### Interface zoom
 
@@ -8820,24 +8955,67 @@ window under a light native title bar.
 is 16 logical pixels times it, and text, icons, avatars, spacing, rows,
 docks, the frame and the window's own buttons in it are measured in that
 text size, so they grow and shrink together. One-pixel lines stay one
-pixel. The display's own scale factor applies on top.
+pixel. The display's own scale factor applies on top, and so does the
+[system's text size](#what-the-system-asks-for).
 
 - `secondary-+` (or `secondary-=`) goes to the next larger of 50, 60,
   70, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300, `secondary--`
-  to the next smaller, and `secondary-0` to 100. The status line names
-  the new zoom, or says that it is the largest or smallest already.
+  to the next smaller. The status line names the new zoom, or says that
+  it is the largest or smallest already.
 - Scrolling with `secondary` held does the same, a step for each notch
   of the wheel, wherever the pointer is, over an open image too
   (*built 2026-12-23*, [D862](architecture.md#decision-records)).
   `mouse.wheel_zoom` turns that off.
-- A press is written to the window's profile, so it lasts, and holds
-  over a zoom in the application's settings. While a policy or a command
-  line flag holds the zoom, a press changes and writes nothing, and the
-  status line says what holds it.
+- A press changes the zoom where it is set (*built 2027-01-01*,
+  [D1311](architecture.md#decision-records)): in the application's
+  settings, so that every profile follows, or in the profile that has
+  its own, which the status line then says. `secondary-0` takes a
+  profile's own zoom away, so that it follows again, and where none has
+  one it makes the application's 100. A profile gets its own in the
+  settings. While a policy, a command line flag or the session holds the
+  zoom, a press changes and writes nothing, and the status line says
+  what holds it.
 - Pictures are resized for the exact device pixels they cover at each
   zoom, window size and display scale (D143), so they stay smooth.
 - The timeline keeps its place: its rows are measured again at the new
   size.
+
+### What the system asks for
+
+*Built 2027-01-01* ([D1220](architecture.md#decision-records)). A
+system's settings have wishes that hold for every program. Kyubi follows
+each of them, and `appearance.accessibility` can refuse or force each
+([configuration.md](configuration.md#initial-registry-outline)). An open
+window changes at once on Linux, and on Windows and macOS when it comes
+forward again, which it does after a visit to the settings.
+
+| Wish | Windows | macOS | GNOME, KDE and others |
+|---|---|---|---|
+| Less motion | Animation effects | Reduce motion | the portal's `reduced-motion`, GNOME's `enable-animations`, KDE's `AnimationDurationFactor` |
+| Less transparency | Transparency effects | Reduce transparency | no such setting |
+| Text size | Text size, 100 to 225 percent | none for every program | GNOME's `text-scaling-factor`; KDE scales the display |
+| Scroll bars | Always show scrollbars | Show scroll bars | as GPUI reads it |
+| More than colour | none for every program | Differentiate without colour | GNOME's `show-status-shapes` |
+| Contrast | Contrast themes | Increase contrast | the portal's `contrast`; see [High contrast](#high-contrast) |
+
+- **Less motion**: the wheel and jumps don't glide, the network map
+  stands still, and animated pictures wait for a press.
+- **Less transparency**: a theme's effect, see-through menus and grain
+  give way. An effect or an opacity of the user's own still counts, but
+  not against `reduce_transparency = on`, which leaves nothing that
+  shows through and no picture.
+- **Text size** multiplies the [zoom](#interface-zoom), so everything
+  grows and not the text alone. The zoom keys still change the zoom.
+- **`system` as a font** (`appearance.fonts.interface`, `.code`) is the
+  one the desktop uses itself: what GNOME's or KDE's settings name, or
+  Segoe UI and Cascadia Mono on Windows, San Francisco and SF Mono or
+  Menlo on macOS. Where none is installed, Kyubi's own is drawn.
+
+**Messages can have a font of their own**, `appearance.fonts.messages`,
+which also draws the field they are written in. It is the interface's
+until one is named. What stands on a line with a name, as the quote
+above a reply and the previews in lists do, keeps the interface's font
+([D1212](architecture.md#decision-records)).
 
 ### Theme files and tokens
 
@@ -8860,7 +9038,7 @@ bundled theme is used in its place. The file has:
 | `[light]`, `[dark]`, `[light_high_contrast]`, `[dark_high_contrast]` | The tokens below for each scheme, and `identity`, 1 to 24 colours for people, rooms and spaces |
 | `[identity]` | How the identity colours grow into more: `grow`, `lightness_band`, `chroma_band`, `gap`, in OKLab |
 | `[shape]` | `corners`, `panel_corners`, `round_people`, `spacing`, `gaps`, `message_cards`, `message_gaps`, `lines`, `focus_line`, `shadows`, `panel_shadows`, `raised`, `focus_mark`, as the settings `appearance.shape.*` and `appearance.focus_mark` have them |
-| `[fonts]` | `interface` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system |
+| `[fonts]` | `interface`, `messages` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system; `messages` is `interface`, the interface's own, where it is left out |
 | `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
 | `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `overlays_opacity`, `keep_readable`, `in_high_contrast`, `system_accent`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
 | `icons/<name>.svg`, beside the file | Icons in the place of Kyubi's own, by the names of the files in `crates/kyubi-ui/assets/icons` |
@@ -9187,8 +9365,9 @@ name's initials stand in its place, on the person's, room's or space's
 D106).
 
 - **Where it comes from.** The view knows an avatar by an interned key.
-  Drawing one that is not here asks the actor of the account that shows
-  it, once; the actor asks the core's `media_loads` whether it may load
+  Each frame tells the actor of the account that shows them which ones
+  it draws and has no image of, where that changed since the frame
+  before; the actor asks the core's `media_loads` whether each may load
   ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)),
   fetches a thumbnail through the account's own client from the
   authenticated endpoints alone, a few at a time, and answers with a PNG
@@ -9200,12 +9379,21 @@ D106).
   time drawn for each, so two accounts that show one room do not ask for
   its avatars together or in one order
   ([D11](architecture.md#decision-records), proposed).
+- **What is on the screen comes first** (since 2027-01-01,
+  [D1155](architecture.md#decision-records)). What the last frame named
+  goes before what an earlier one did, so after a quick scroll the faces
+  in view don't wait for those that passed by. At most 256 wait for each
+  account. Those drawn longest ago are put off beyond that, and are
+  asked for again when they are drawn.
 - **Just before a request goes out** the core is asked again: a setting
   or the membership may have changed while it waited. Requests that wait
   or run end when the account stops, before its data is deleted.
 - **What did not come** is asked for again when a setting changes or the
-  account itself syncs again, and not before. An image that came stays
-  for the run, also when a setting would hold it back by then.
+  account itself syncs again, and not before. An image that came stays,
+  also when a setting would hold it back by then. A window keeps 1,024
+  of them (D1155): beyond that the one drawn longest ago goes, never one
+  that is on the screen. It comes back from the account's own store when
+  it is drawn, if the account runs and may still load it.
 - **Limits.** A thumbnail over 8 MiB is neither kept nor decoded, and
   decoding stops at 4096 pixels a side and 64 MiB. The SDK reads an
   answer's whole body into memory before kyubi can measure it, for media
@@ -9760,11 +9948,15 @@ returns. The decision is built and verified (2026-12-05):
 and the time, which answers what to say and when to ask again
 ([verification.md §34](verification.md#34-announcements), AN-1 to AN-8).
 The element is built (2026-12-05, `kyubi-ui`'s
-`workspace/announcer.rs`): a `Status` node with `accessibility_id`
-`kyubi.announcer` beside the status bar, so that it is there while the
-bar is hidden, where it takes no room and draws nothing (D420), stepped
-on each new message from someone else in a loaded timeline, on every
-focus move and at the wake time the core names.
+`workspace/announcer.rs`): two `Status` nodes beside the status bar, so
+that they are there while the bar is hidden, where they take no room and
+draw nothing (D420). `kyubi.announcer` is polite and says messages;
+`kyubi.announcer.failures` is assertive and says failures. They are two
+since 2026-12-23, because a message heard in the same frame as a failure
+took its place in the one there was before a screen reader was told of
+it (B680). They are stepped on each new message from someone else in a
+loaded timeline, on every focus move and at the wake time the core
+names.
 
 ## Testing
 

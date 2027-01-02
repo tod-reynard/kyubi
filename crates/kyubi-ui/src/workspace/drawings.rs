@@ -46,7 +46,7 @@ use super::previews::Place;
 use crate::a11y::Pressable as _;
 use crate::device_px::preview_size;
 use crate::picture::{Cut, pictured_later};
-use crate::theme::{RADIUS_CONTROL, Tokens, scaled, to_rgb};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, Tokens, scaled, to_rgb};
 
 /// The tile of a drawing that is waited for, in design pixels. Its size is not
 /// known yet, and it is mostly there in less than a tenth of a second.
@@ -226,7 +226,7 @@ impl Workspace {
             .justify_center()
             .overflow_hidden()
             .rounded_b(RADIUS_CONTROL)
-            .border_t_1()
+            .border_t(OUTLINE)
             .border_color(t.border)
             .bg(t.surface_raised)
             .text_size(scaled(12.))
@@ -450,7 +450,7 @@ impl Workspace {
             return frame
                 .aria_label("Drawing, loading")
                 .accessibility_id(id)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.divider)
                 .bg(t.code_background)
                 .into_any_element();

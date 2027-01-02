@@ -45,7 +45,7 @@ fn room(
     super::rich_rows::forget_prepared();
     cx.update(|cx| {
         gpui_component::init(cx);
-        cx.set_reduce_motion(true);
+        crate::os_window::pretend_less_motion(true, cx);
         crate::keymap::bind_preset(cx, KeymapPreset::Kyubi);
     });
     let mut made = None;
@@ -211,7 +211,7 @@ fn a_drag_selects_a_messages_text(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(selected_row(&ws, p, cx), Some(RowKey(7)));
     assert_ne!(clipboard(cx), "alpha", "the whole of the other message");
-    cx.simulate_keystrokes("i ctrl-c");
+    cx.simulate_keystrokes("i secondary-c");
     settle(cx);
     assert_eq!(clipboard(cx), "alpha", "from the composer");
     clicks(cx, from, 1);
@@ -245,7 +245,7 @@ fn selected_text_is_copied_as_its_panels_account(cx: &mut TestAppContext) {
     });
     settle(cx);
     assert_eq!(selected_text(cx), selected, "the selection stays");
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     settle(cx);
     assert_eq!(clipboard(cx), selected);
     let (own, asked) = ws.update(cx, |ws, cx| {
@@ -314,14 +314,14 @@ fn a_table_is_a_grid_and_is_copied_by_rows(cx: &mut TestAppContext) {
     let from = point(bed.left() + px(0.5), bed.center().y);
     let to = |r: Bounds<Pixels>| point(r.right() - px(1.), r.center().y);
     drag(cx, from, to(hana));
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     settle(cx);
     assert_eq!(
         clipboard(cx),
         "Bed \u{2502} Who\nRunner beans \u{2502} Hana"
     );
     drag(cx, from, to(beans));
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     settle(cx);
     assert_eq!(clipboard(cx), "Bed \u{2502} Who\nRunner beans");
 }
@@ -458,15 +458,15 @@ fn the_keys_select_a_part_of_a_message(cx: &mut TestAppContext) {
     assert_eq!(selected_row(&ws, p, cx), Some(RowKey(6)));
 }
 
-/// Message `key` with reactions: a thumb by the account, Mika and one
-/// person more than the store named, and a word by Ren.
+/// Message `key` with reactions: a thumb by Mika, by the account as Kai and
+/// by one person more than the store named, and a word by Ren.
 fn reacted_row(key: u64) -> TimelineRow {
     let mut row = message_row(key, false);
-    let one = |key: &str, count, own, person| Reaction {
+    let one = |key: &str, count, own, people| Reaction {
         key: key.to_owned(),
         count,
         own,
-        others: vec![person],
+        people,
         image: None,
     };
     row.reactions = vec![
@@ -474,13 +474,16 @@ fn reacted_row(key: u64) -> TimelineRow {
             "\u{1f44d}",
             3,
             true,
-            person(1, Some("Mika"), "@mika:example.org"),
+            vec![
+                person(1, Some("Mika"), "@mika:example.org"),
+                person(3, Some("Kai"), "@kai:example.org"),
+            ],
         ),
         one(
             "well said",
             1,
             false,
-            person(2, Some("Ren"), "@ren:example.org"),
+            vec![person(2, Some("Ren"), "@ren:example.org")],
         ),
     ];
     row
@@ -511,7 +514,7 @@ fn rest_at(cx: &mut VisualTestContext, at: Point<Pixels>) {
 }
 
 /// D267: pointing at a reaction shows its emoji large, and by name who sent
-/// it; on the selected message it shows the key that does what a click does
+/// it, the account like anybody else (D1230); on the selected message it shows the key that does what a click does
 /// too.
 #[gpui::test]
 fn a_reactions_tooltip_names_who_reacted(cx: &mut TestAppContext) {
@@ -519,7 +522,7 @@ fn a_reactions_tooltip_names_who_reacted(cx: &mut TestAppContext) {
     assert!(found(cx, "reaction-tip").is_none(), "no tooltip yet");
     rest_on(cx, ".row.1.reaction.1");
     let drawn = crate::emoji::drawn::take();
-    let who = ["You", "Mika", "@mika", ":example.org", "and 1 more"];
+    let who = ["Mika", "@mika", ":example.org", "Kai", "@kai", "and 1 more"];
     for said in who.into_iter().chain(["thumbs up", ":+1: :thumbsup:"]) {
         assert!(drawn.contains(said), "{said:?} is not among {drawn:?}");
     }
@@ -566,7 +569,7 @@ fn the_keys_show_who_reacted(cx: &mut TestAppContext) {
     assert!(found(cx, &card).is_some(), "the card opens");
     assert!(found(cx, &entry(1)).is_some() && found(cx, &entry(2)).is_none());
     let drawn = crate::emoji::drawn::take();
-    let who = "You, Mika @mika:example.org, and 1 more";
+    let who = "Mika @mika:example.org, Kai @kai:example.org, and 1 more";
     for said in [who, "thumbs up", ":+1: :thumbsup:"] {
         assert!(drawn.contains(said), "{said:?} is not among {drawn:?}");
     }
@@ -909,7 +912,7 @@ fn a_drag_selects_of_a_text_file(cx: &mut TestAppContext) {
     let to = point(third.right() - px(100.), third.center().y);
     drag(cx, from, to);
     assert!(!clipboard(cx).contains("word"));
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     settle(cx);
     let copied = clipboard(cx);
     assert!(copied.contains("b\r\nword word "), "{copied:?}");

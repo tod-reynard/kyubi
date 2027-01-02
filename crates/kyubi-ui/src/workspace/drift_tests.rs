@@ -116,16 +116,15 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["network_map::StepNext", "network_map::StepPrev"],
     ),
     (
-        "network_map::AdjustForce",
-        "what a press on a force stepper in the Display & Forces popover does; \
-         the popover also opens from the keyboard and ResetForces resets them",
-        &["network_map::ToggleControls", "network_map::ResetForces"],
+        "network_map::SetNumber",
+        "what a press on a slider of the map's controls does; the keyboard \
+         moves the same slider, and types the number",
+        &["network_map::StepNumber", "network_map::EditNumber"],
     ),
     (
-        "network_map::SetPeopleCaps",
-        "what a press on a people-cap stepper in the Display & Forces popover \
-         does; the same caps are editable in settings_editor",
-        &["network_map::ToggleControls"],
+        "network_map::SelectNumber",
+        "absolute select",
+        &["network_map::NextNumber", "network_map::PrevNumber"],
     ),
     (
         "settings_editor::Select",
@@ -424,6 +423,12 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         "takes the link as its argument, as another program gives it to \
          Kyubi (D711); the question it brings up has keys of its own",
         &["link_question::GoTo"],
+    ),
+    (
+        "profile::Choose",
+        "what the menu of the taskbar's icon asks for from outside (D1340); \
+         it brings the window to the front, where a key already is",
+        &["profile::OpenSwitcher"],
     ),
     (
         "workspace::ResizeDock",

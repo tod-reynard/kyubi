@@ -642,13 +642,13 @@ fn a_sender_line_draws_the_user_id_after_the_name_in_monospace(cx: &mut TestAppC
         code: "Example Mono".to_owned().try_into().expect("a font's name"),
         ..Default::default()
     };
-    cx.update(|cx| crate::theme::fonts::set(&wanted, &[None, None], cx));
+    cx.update(|cx| crate::theme::fonts::set(&wanted, &[None, None, None], cx));
     let example = || Some("Example Mono".into());
     assert_eq!(faces(), [None, example(), example()]);
     cx.update(|cx| {
         crate::theme::fonts::set(
             &kyubi_settings::groups::AppearanceFonts::default(),
-            &[None, None],
+            &[None, None, None],
             cx,
         )
     });
@@ -1386,7 +1386,7 @@ fn every_written_text_of_a_room_is_drawn_with_the_chosen_emoji(cx: &mut TestAppC
         key: FLAG.to_owned(),
         count: 1,
         own: false,
-        others: Vec::new(),
+        people: Vec::new(),
         image: None,
     }];
     let (workspace, cx, _panel) = shown(cx, vec![row]);

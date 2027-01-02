@@ -450,6 +450,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     } else {
         "alt-i"
     };
+    let answered = if matches!(os, OperatingSystem::Mac) {
+        "ctrl-alt-o"
+    } else {
+        "alt-o"
+    };
     let mut rows = Vec::new();
     rows.extend([
         all("secondary-shift-p", actions::palette::Open, "Workspace"),
@@ -627,6 +632,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         standard("secondary-f", search::InRoom, "Workspace"),
         standard("secondary-f", search::InRoom, "Composer > Input"),
         standard("secondary-shift-f", search::InAccount, "Workspace"),
+        standard("secondary-shift-f", search::InAccount, "Composer > Input"),
         standard(
             "secondary-n",
             crate::workspace::create_join::actions::OpenCreateJoin,
@@ -809,6 +815,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("secondary-e", accounts::composer::PickEmoji, "Composer"),
         all("secondary-l", accounts::composer::TogglePoll, "Composer"),
         all(bell, accounts::composer::ToggleReplyBell, "Composer"),
+        all(answered, accounts::composer::GoToReplied, "Composer"),
         // The composer's completion menu (D410).
         all("up", accounts::composer::PrevCompletion, COMPLETING),
         all("down", accounts::composer::NextCompletion, COMPLETING),
@@ -2120,6 +2127,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-f", manager::ForgetAccount, AM),
             bare("c", account::Connection::default(), AM),
             bare("t", account::NewTorCircuit::default(), AM),
+            bare("i", account::ToggleCircuitAddresses, AM),
             bare("p", account::Pause::default(), AM),
             bare("shift-p", account::Resume::default(), AM),
             bare("d", account::Devices::default(), AM),
@@ -2417,6 +2425,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("e", theme::Edit, ROWS),
             bare("x", theme::Reset, ROWS),
             all("delete", theme::Reset, ROWS),
+            bare("t", theme::ChooseTheme, ROWS),
             bare("f", theme::Fix, ROWS),
             bare("u", theme::UndoAll, ROWS),
             bare("p", theme::PointAt, ROWS),
@@ -2435,12 +2444,17 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // The 2D profile network map (D1070).
     {
         use crate::workspace::network_map_actions as network_map;
-        const IN: &str = "NetworkMap && !Input";
+        const IN: &str = "NetworkMap && !numbers && !Input";
         const IN_PLAIN: &str = "NetworkMap && !choosing && !Input";
+        const NODES: &str = "NetworkMap && !choosing && !numbers && !Input";
+        const NUMBERS: &str = "NetworkMap && numbers && !Input";
+        const TYPED: &str = "MapNumber > Input";
         const CHOOSING: &str = "NetworkMap && choosing && !Input";
         rows.extend([
             all("secondary-shift-g", network_map::Open, "Workspace"),
             vim("space o g", network_map::Open, WS),
+            vim("space g r", network_map::ShowRoom::default(), WS),
+            vim("space g p", network_map::ShowPerson, WS),
             all("down", network_map::StepNext, IN),
             bare("j", network_map::StepNext, IN),
             bare("n", network_map::StepNext, IN),
@@ -2451,7 +2465,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("]", network_map::StepSpaceNext, IN),
             all("pageup", network_map::StepSpacePrev, IN),
             bare("[", network_map::StepSpacePrev, IN),
-            all("enter", network_map::OpenSelected, IN_PLAIN),
+            all("enter", network_map::OpenSelected, NODES),
             bare("f", network_map::TogglePin, IN_PLAIN),
             bare("h", network_map::ToggleHierarchy, IN_PLAIN),
             bare("u", network_map::ToggleHulls, IN_PLAIN),
@@ -2470,9 +2484,43 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare(",", network_map::ToggleControls, IN_PLAIN),
             bare("i", network_map::ToggleInspector, IN_PLAIN),
             bare("?", network_map::ToggleLegend, IN_PLAIN),
-            all("escape", network_map::ClearSelection, IN_PLAIN),
+            all("escape", network_map::ClearSelection, NODES),
             all("escape", network_map::CancelChooseAccount, CHOOSING),
+            bare("c", network_map::NextNumber, IN_PLAIN),
+            bare("shift-c", network_map::PrevNumber, IN_PLAIN),
+            all("down", network_map::NextNumber, NUMBERS),
+            bare("j", network_map::NextNumber, NUMBERS),
+            all("up", network_map::PrevNumber, NUMBERS),
+            bare("k", network_map::PrevNumber, NUMBERS),
+            all("enter", network_map::EditNumber::default(), NUMBERS),
+            bare("e", network_map::EditNumber::default(), NUMBERS),
+            all("delete", network_map::ResetNumber, NUMBERS),
+            bare("x", network_map::ResetNumber, NUMBERS),
+            all("escape", network_map::LeaveNumbers, NUMBERS),
+            all("enter", network_map::ApplyNumber, TYPED),
+            all("escape", network_map::CancelNumber, TYPED),
         ]);
+        for (key, by) in [
+            ("left", -1),
+            ("right", 1),
+            ("shift-left", -5),
+            ("shift-right", 5),
+        ] {
+            let step = network_map::StepNumber { number: None, by };
+            rows.push(all(key, step, NUMBERS));
+        }
+        {
+            use network_map::DirectionArg::{Down, Left, Right, Up};
+            let ways = [
+                ("shift-left", Left),
+                ("shift-right", Right),
+                ("shift-up", Up),
+                ("shift-down", Down),
+            ];
+            for (key, direction) in ways {
+                rows.push(all(key, network_map::Pan { direction }, IN));
+            }
+        }
         for (key, account) in DIGITS.into_iter().zip(1..) {
             rows.push(bare(key, network_map::OpenSelectedAs { account }, CHOOSING));
         }
@@ -2923,6 +2971,13 @@ fn app_rows() -> Vec<Row> {
             "secondary-shift-f",
             crate::workspace::search_actions::InAccount,
             WS,
+        ),
+        // Over the input's own replacing on macOS, which a composer does not
+        // have either.
+        kyubi(
+            "secondary-shift-f",
+            crate::workspace::search_actions::InAccount,
+            "Composer > Input",
         ),
         kyubi(
             "alt-shift-f",

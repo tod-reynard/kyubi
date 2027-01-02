@@ -29,10 +29,10 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActedOnSnapshot, ActingSnapshot, ActionInfo, AddAccountSnapshot,
     AttachmentReviewSnapshot, BlockAskSnapshot, BlockFailedSnapshot, BroadcastFlowSnapshot,
     BroadcastRowSnapshot, BroadcastRunSnapshot, BroadcastShareSnapshot, BroadcastSnapshot,
-    ChatAskSnapshot, CommandSnapshot, CommonRoomSnapshot, CompletionSnapshot, ConfirmSnapshot,
-    ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot, DeletedSnapshot,
-    DeletingSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery,
-    EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
+    ChatAskSnapshot, CircuitSnapshot, CommandSnapshot, CommonRoomSnapshot, CompletionSnapshot,
+    ConfirmSnapshot, ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot,
+    DeletedSnapshot, DeletingSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot,
+    Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
     FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, IdentitySnapshot,
     InCommonSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot,
     LackingKeysSnapshot, LeavingSnapshot, LinkAskSnapshot, LinkBrowserSnapshot,
@@ -1649,6 +1649,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     label: shown(&r.label, clear),
                     tag: r.tag.as_deref().map(|tag| shown(tag, clear)),
                     selected: r.selected,
+                    count: r.count,
+                    unread: r.unread,
                 })
                 .collect(),
             tabs: tabs
@@ -2415,6 +2417,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     .map(|device| PersonDeviceSnapshot {
                         reference: format!("device:{}", device.device),
                         name: text(&device.name),
+                        trust: device.trust.to_owned(),
                         reads: device.reads.to_owned(),
                         this: device.this,
                         button: device.button.map(str::to_owned),
@@ -2606,6 +2609,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                         device: device.device,
                         this: device.this,
                         verified: device.verified,
+                        trust: device.trust.map(str::to_owned),
                         selected: device.selected,
                     })
                     .collect(),
@@ -2624,6 +2628,15 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             }),
             reconnecting: manager.reconnecting,
             left_stopped: manager.left_stopped,
+            circuit: manager.circuit.as_ref().map(|c| CircuitSnapshot {
+                says: c.says.to_owned(),
+                circuits: c
+                    .circuits
+                    .iter()
+                    .map(|stops| stops.iter().map(|stop| (*stop).to_owned()).collect())
+                    .collect(),
+                addresses: c.addresses,
+            }),
         },
         ModelSnap::Features { rows } => PanelModel::Features {
             rows: rows
@@ -3876,6 +3889,7 @@ mod reveal {
             devices: vec![kyubi_ui::snapshot::PersonDeviceSnap {
                 device: 1,
                 name: some("Kitchen tablet"),
+                trust: "signed",
                 reads: "reads",
                 this: false,
                 button: Some("block"),

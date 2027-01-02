@@ -4,7 +4,7 @@
 //! uploaded.
 //!
 //! Component 17 of [verification.md](../../../../docs/verification.md),
-//! properties AT-9 and AT-10. Every upload goes through one processing step
+//! properties AT-9, AT-10 and AT-31. Every upload goes through one processing step
 //! ([privacy-and-security.md](../../../../docs/privacy-and-security.md#metadata-in-content)):
 //! an image is re-encoded, or stripped by allow-list where re-encoding would
 //! lose what the user asked to keep; audio and video are cleaned; and what
@@ -16,10 +16,12 @@
 //! The action is the plan. Whether the item may then be uploaded is
 //! [`super::attachment_permit`]'s answer over the independent re-parse of
 //! what the plan produced (AT-6). For an item the plan leaves as it is the
-//! two agree (AT-10).
+//! two agree (AT-10). A video is never left as it is without a question: one
+//! in which nothing was found is refused, since none of kyubi's parsers sees
+//! everything a video can hold (AT-31, AT-30).
 use super::{Inventory, MimeKey, Unstrippable};
 #[cfg(verus_only)]
-use super::{InventoryModel, spec_all_confirmed, spec_clean_or_confirmed};
+use super::{InventoryModel, Sniffed, spec_all_confirmed, spec_permitted, spec_video_type};
 use vstd::prelude::*;
 
 verus! {
@@ -99,18 +101,24 @@ pub closed spec fn spec_processing(facts: ActionFacts, parse_ok: bool) -> Option
     }
 }
 
-/// AT-9, AT-10. What becomes of an item the processing step leaves as it
-/// is, from what its parse found: refused when the parse failed; sent as it
-/// is when the parse found nothing; and otherwise asked about, or refused
-/// under `privacy.attachments.unstrippable = refuse`.
+/// AT-9, AT-10, AT-31. What becomes of an item the processing step leaves
+/// as it is, from its sniffed type and what its parse found: refused when
+/// the parse failed; when the parse found nothing, sent as it is, but
+/// refused when it is a video (AT-31); and otherwise asked about, or
+/// refused under `privacy.attachments.unstrippable = refuse`.
 pub closed spec fn spec_unprocessed(
+    mime: Option<MimeKey>,
     inventory: InventoryModel,
     unstrippable: Unstrippable,
 ) -> Action {
     if !inventory.parse_ok {
         Action::Refuse
     } else if inventory.findings.len() == 0 {
-        Action::AsIs
+        if spec_video_type(mime) {
+            Action::Refuse
+        } else {
+            Action::AsIs
+        }
     } else if unstrippable is Ask {
         Action::Ask
     } else {
@@ -123,7 +131,7 @@ pub closed spec fn spec_unprocessed(
 pub closed spec fn spec_action(facts: ActionFacts, inventory: InventoryModel) -> Action {
     match spec_processing(facts, inventory.parse_ok) {
         Some(action) => action,
-        None => spec_unprocessed(inventory, facts.unstrippable),
+        None => spec_unprocessed(facts.mime, inventory, facts.unstrippable),
     }
 }
 
@@ -229,6 +237,10 @@ fn class_of(mime: Option<MimeKey>) -> (class: Class)
 ///   `AsIs` when the parse found nothing, and otherwise `Ask`, or `Refuse`
 ///   under `privacy.attachments.unstrippable = refuse`: the answers
 ///   [`super::attachment_permit`] gives for the same inventory.
+/// - AT-31 (since the owner's answer to Q161): a video (MP4, `WebM`,
+///   `QuickTime`) is never `AsIs` and never re-encoded: it is stripped
+///   by the keep lists, asked about, or refused. One left as it is whose
+///   parse found nothing is `Refuse`, as the permit refuses it (AT-30).
 /// - AT-8: no precondition, no panic.
 pub fn attachment_action(facts: ActionFacts, inventory: &Inventory) -> (action: Action)
     ensures
@@ -241,11 +253,22 @@ pub fn attachment_action(facts: ActionFacts, inventory: &Inventory) -> (action: 
         ) is Some,
         !facts.strip ==> !(action is ReEncode || action is Strip),
         // AT-10. An item left as it is, by what its parse found.
-        action is AsIs ==> inventory@.parse_ok && inventory@.findings.len() == 0,
+        action is AsIs ==> inventory@.parse_ok && inventory@.findings.len() == 0 && !(facts.mime
+            == Some(MimeKey::Mp4) || facts.mime == Some(MimeKey::Webm) || facts.mime == Some(
+            MimeKey::QuickTime,
+        )),
         action is Ask ==> inventory@.parse_ok && inventory@.findings.len() > 0
             && facts.unstrippable is Ask,
         action is Refuse ==> !inventory@.parse_ok || (inventory@.findings.len() > 0
-            && facts.unstrippable is Refuse),
+            && facts.unstrippable is Refuse) || (inventory@.findings.len() == 0 && (facts.mime
+            == Some(MimeKey::Mp4) || facts.mime == Some(MimeKey::Webm) || facts.mime == Some(
+            MimeKey::QuickTime,
+        ))),
+        // AT-31. A video is stripped, asked about or refused: never sent
+        // as it is without a question, and never re-encoded.
+        facts.mime == Some(MimeKey::Mp4) || facts.mime == Some(MimeKey::Webm) || facts.mime == Some(
+            MimeKey::QuickTime,
+        ) ==> action is Strip || action is Ask || action is Refuse,
 {
     let parse_ok = inventory.parse_ok;
     let processing = if facts.strip {
@@ -288,7 +311,10 @@ pub fn attachment_action(facts: ActionFacts, inventory: &Inventory) -> (action: 
         None => if !parse_ok {
             Action::Refuse
         } else if inventory.findings.is_empty() {
-            Action::AsIs
+            match facts.mime {
+                Some(MimeKey::Mp4 | MimeKey::Webm | MimeKey::QuickTime) => Action::Refuse,
+                _ => Action::AsIs,
+            }
         } else {
             match facts.unstrippable {
                 Unstrippable::Ask => Action::Ask,
@@ -422,37 +448,50 @@ pub proof fn lemma_at9_the_action_of_each_type(facts: ActionFacts, inventory: In
 {
 }
 
-/// AT-10. The action of an item left as it is agrees with the permit. The
-/// item is uploaded with the inventory its parse gave, so what
-/// [`super::attachment_permit`] will answer is known when the action is
-/// decided: `Refuse` means no permit whatever the user confirms; `AsIs`
-/// means a permit without any confirmation; and `Ask` means a permit
-/// exactly when every finding is confirmed.
+/// AT-10, as it stands since AT-30 and AT-31. The action of an item left
+/// as it is agrees with the permit. The item is uploaded with the
+/// inventory its parse gave, so what [`super::attachment_permit`] will
+/// answer is known when the action is decided: `Refuse` means no permit
+/// whatever the user confirms; `AsIs` means a permit without any
+/// confirmation; and `Ask` means a permit exactly when every finding is
+/// confirmed. `sniffed` is the type the permit is asked with: the same
+/// sniffed type as the action's, and a stem of `Video` only for a video
+/// type, as `kyubi-media`'s sniff gives it.
 pub proof fn lemma_at10_an_unprocessed_item_gets_the_permits_answer(
     facts: ActionFacts,
+    sniffed: Sniffed,
     inventory: InventoryModel,
     confirmed: Seq<u64>,
 )
     requires
         spec_processing(facts, inventory.parse_ok) is None,
+        sniffed.mime == facts.mime,
+        sniffed.stem is Video ==> spec_video_type(facts.mime),
     ensures
-        spec_action(facts, inventory) is Refuse ==> !spec_clean_or_confirmed(
+        spec_action(facts, inventory) is Refuse ==> !spec_permitted(
+            sniffed,
             inventory,
             confirmed,
             facts.unstrippable,
         ),
-        spec_action(facts, inventory) is AsIs ==> spec_clean_or_confirmed(
+        spec_action(facts, inventory) is AsIs ==> spec_permitted(
+            sniffed,
             inventory,
             confirmed,
             facts.unstrippable,
-        ) && spec_clean_or_confirmed(inventory, Seq::<u64>::empty(), facts.unstrippable),
-        spec_action(facts, inventory) is Ask ==> (spec_clean_or_confirmed(
+        ) && spec_permitted(sniffed, inventory, Seq::<u64>::empty(), facts.unstrippable),
+        spec_action(facts, inventory) is Ask ==> (spec_permitted(
+            sniffed,
             inventory,
             confirmed,
             facts.unstrippable,
         ) <==> spec_all_confirmed(inventory.findings, confirmed)),
-        spec_action(facts, inventory) is Ask ==> inventory.findings.len() > 0
-            && !spec_clean_or_confirmed(inventory, Seq::<u64>::empty(), facts.unstrippable),
+        spec_action(facts, inventory) is Ask ==> inventory.findings.len() > 0 && !spec_permitted(
+            sniffed,
+            inventory,
+            Seq::<u64>::empty(),
+            facts.unstrippable,
+        ),
         spec_action(facts, inventory) is AsIs || spec_action(facts, inventory) is Ask
             || spec_action(facts, inventory) is Refuse,
 {
@@ -460,6 +499,50 @@ pub proof fn lemma_at10_an_unprocessed_item_gets_the_permits_answer(
         // The first finding is confirmed by no empty list.
         assert(!super::spec_confirmed(Seq::<u64>::empty(), inventory.findings[0].id));
     }
+}
+
+/// AT-31. A video is never sent as it is without a question, and never
+/// re-encoded. Whatever the settings, the action of an MP4, a `WebM` or a
+/// `QuickTime` item is `Strip`, `Ask` or `Refuse`; it is `Ask` only when
+/// its parse found something; and one the step leaves as it is whose
+/// parse found nothing is refused. Every other type is decided as before:
+/// such an item is `AsIs` exactly when the step leaves it and its parse
+/// found nothing. In values: a clean `WebM` clip is refused, and so are a
+/// clean MP4 and a clean `QuickTime` video while
+/// `privacy.attachments.strip` is off; with it on an MP4 whose parts were
+/// read is stripped; a clean PDF is sent as it is.
+pub proof fn lemma_at31_a_video_is_never_sent_as_it_is(
+    facts: ActionFacts,
+    inventory: InventoryModel,
+)
+    ensures
+        spec_video_type(facts.mime) <==> facts.mime == Some(MimeKey::Mp4) || facts.mime == Some(
+            MimeKey::Webm,
+        ) || facts.mime == Some(MimeKey::QuickTime),
+        spec_video_type(facts.mime) ==> spec_action(facts, inventory) is Strip || spec_action(
+            facts,
+            inventory,
+        ) is Ask || spec_action(facts, inventory) is Refuse,
+        spec_video_type(facts.mime) && spec_action(facts, inventory) is Ask ==> inventory.parse_ok
+            && inventory.findings.len() > 0 && facts.unstrippable is Ask,
+        spec_video_type(facts.mime) && spec_processing(facts, inventory.parse_ok) is None
+            && inventory.findings.len() == 0 ==> spec_action(facts, inventory) is Refuse,
+        !spec_video_type(facts.mime) ==> (spec_action(facts, inventory) is AsIs
+            <==> spec_processing(facts, inventory.parse_ok) is None && inventory.parse_ok
+            && inventory.findings.len() == 0),
+        facts.mime == Some(MimeKey::Webm) && inventory.parse_ok && inventory.findings.len() == 0
+            ==> spec_action(facts, inventory) is Refuse,
+        facts.mime == Some(MimeKey::Mp4) && !facts.strip && inventory.parse_ok
+            && inventory.findings.len() == 0 ==> spec_action(facts, inventory) is Refuse,
+        facts.mime == Some(MimeKey::QuickTime) && !facts.strip && inventory.parse_ok
+            && inventory.findings.len() == 0 ==> spec_action(facts, inventory) is Refuse,
+        facts.mime == Some(MimeKey::Mp4) && facts.strip && inventory.parse_ok ==> spec_action(
+            facts,
+            inventory,
+        ) is Strip,
+        facts.mime == Some(MimeKey::Pdf) && inventory.parse_ok && inventory.findings.len() == 0
+            ==> spec_action(facts, inventory) is AsIs,
+{
 }
 
 } // verus!

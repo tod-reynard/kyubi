@@ -61,7 +61,7 @@ use matrix_sdk_base::sync::RoomUpdates;
 use matrix_sdk_ui::room_list_service::State as ListState;
 use matrix_sdk_ui::sync_service::State;
 use serde_json::Value;
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
@@ -100,6 +100,10 @@ const LONGEST_SLEEP: Duration = Duration::from_secs(300);
 /// How long the task waits before it looks again whether there is space.
 const SPACE_AGAIN: u64 = 60_000;
 
+/// How long after a read of the rooms of which the store failed to give
+/// something the next one is.
+const READ_AGAIN: u64 = 60_000;
+
 /// How long after a look at what is to be deleted the next one is.
 const LOOK_AGAIN: u64 = 3_600_000;
 
@@ -115,10 +119,20 @@ const SPREAD: u32 = 30;
 /// looked at once more.
 const STOOD_IN_LINE: Duration = Duration::from_millis(100);
 
+/// How long it stands in line at once before it looks whether something else
+/// is due, which the time alone may have made so.
+const STANDS_AT_MOST: Duration = Duration::from_mins(1);
+
+/// How long the end of the task waits for a pause or a cancel to be kept.
+const LAST_COMMANDS: Duration = Duration::from_secs(2);
+
 /// When the user loaded messages of the account's rooms: fetching old ones
-/// gives way to that.
+/// gives way to that, and so does all else that goes on behind (D1361).
 #[derive(Clone, Debug, Default)]
-pub struct Loads(Arc<Mutex<Loading>>);
+pub struct Loads {
+    loading: Arc<Mutex<Loading>>,
+    turns: Turns,
+}
 
 #[derive(Debug, Default)]
 struct Loading {
@@ -127,11 +141,22 @@ struct Loading {
 }
 
 impl Loads {
+    /// Those of the account whose turns `turns` are.
+    pub(super) fn at(turns: &Turns) -> Self {
+        Self {
+            loading: Arc::default(),
+            turns: turns.clone(),
+        }
+    }
+
     /// Loading begins, until what this returns is dropped.
     #[must_use]
     pub fn begin(&self) -> Load {
         self.with(|loading| loading.now += 1);
-        Load(self.clone())
+        Load {
+            loads: self.clone(),
+            _awaited: self.turns.awaited(),
+        }
     }
 
     fn user(&self) -> User {
@@ -143,7 +168,7 @@ impl Loads {
     }
 
     fn with<T>(&self, work: impl FnOnce(&mut Loading) -> T) -> T {
-        work(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
+        work(&mut self.loading.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
 
@@ -190,11 +215,14 @@ impl Clock {
 
 /// The user loads messages for as long as this lives.
 #[derive(Debug)]
-pub struct Load(Loads);
+pub struct Load {
+    loads: Loads,
+    _awaited: steer::Awaited,
+}
 
 impl Drop for Load {
     fn drop(&mut self) {
-        self.0.with(|loading| {
+        self.loads.with(|loading| {
             loading.now = loading.now.saturating_sub(1);
             loading.ended_ms = Some(now_ms());
         });
@@ -332,8 +360,12 @@ pub struct HistoryNow {
     /// Where the whole stands.
     pub stands: HistoryStands,
     /// The rooms whose own standing changed. A room that never had anything
-    /// to fetch in this run is not among them.
+    /// to fetch in this run is not among them. After a cancel it is told of
+    /// every room anew.
     pub rooms: Vec<(RoomKey, RoomHistory)>,
+    /// How many times this run has been told [`HistoryCommand::Cancel`]: what
+    /// was said before the last one that was sent is out of date.
+    pub cancels: u32,
 }
 
 /// What the fetching works with.
@@ -354,12 +386,20 @@ pub(super) struct Parts {
     pub times: Option<u32>,
 }
 
-/// The task that fetches, as the actor holds it.
+/// What reaches the task that fetches.
 #[derive(Debug)]
-pub(super) struct History {
+struct Controls {
     commands: mpsc::UnboundedSender<HistoryCommand>,
     settings: watch::Sender<()>,
     wakes: watch::Sender<()>,
+    /// Dropped to end the task.
+    ends: Option<oneshot::Sender<()>>,
+}
+
+/// The task that fetches, as the actor holds it.
+#[derive(Debug)]
+pub(super) struct History {
+    controls: Controls,
     task: JoinHandle<()>,
     /// [`follow_list`].
     list: Option<JoinHandle<()>>,
@@ -369,26 +409,6 @@ impl History {
     /// Starts it. Without a route to the settings nothing is ever chosen, and
     /// nothing fetched.
     pub(super) fn start(parts: Parts) -> Self {
-        let (commands, commanded) = mpsc::unbounded_channel();
-        let (settings, changed) = watch::channel(());
-        let (wakes, woken) = watch::channel(());
-        let (stopper, stop) = stopper();
-        let stop = stop.at(&parts.turns);
-        let updates = parts.client.subscribe_to_all_room_updates();
-        let (told, direct) = watch::channel(());
-        let handler = parts.client.add_event_handler(move |_: DirectEvent| {
-            told.send_replace(());
-            std::future::ready(())
-        });
-        let handler = parts.client.event_handler_drop_guard(handler);
-        let (told, ignores) = watch::channel(());
-        let ignoring = parts
-            .client
-            .add_event_handler(move |_: IgnoredUserListEvent| {
-                told.send_replace(());
-                std::future::ready(())
-            });
-        let ignoring = parts.client.event_handler_drop_guard(ignoring);
         let list = parts.indexes.as_ref().map(|indexes| {
             let (client, index) = (parts.client.clone(), parts.index.clone());
             let board = indexes.board().clone();
@@ -400,75 +420,37 @@ impl History {
                 board,
             ))
         });
-        let fetcher = Fetcher {
-            clock: Clock::new(parts.times),
-            parts,
-            commanded,
-            changed,
-            woken,
-            woke: false,
-            _stopper: stopper,
-            stop,
-            stale: true,
-            updates,
-            direct,
-            _handler: handler,
-            ignores,
-            _ignoring: ignoring,
-            inputs: None,
-            asked: None,
-            depths: HashMap::new(),
-            unknown: BTreeSet::new(),
-            account: None,
-            own: None,
-            days: HashMap::new(),
-            account_days: None,
-            limit: None,
-            space: None,
-            look_at_ms: 0,
-            // What an earlier run has not finished.
-            letting: Letting::Goes(Next::Delete),
-            answered: None,
-            trimmed: false,
-            wanted: Wanted::default(),
-            ignored: None,
-            left: None,
-            began: tokio::time::Instant::now(),
-            not_before_ms: 0,
-            runs: HashMap::new(),
-            last: None,
-            seed: 0,
-            put_off: 0,
-            told: (HistoryStands::Unknown, BTreeMap::new()),
-        };
+        let (fetcher, controls) = Fetcher::new(parts);
         Self {
-            commands,
-            settings,
-            wakes,
+            controls,
             task: tokio::spawn(fetcher.run().in_current_span()),
             list,
         }
     }
 
     pub(super) fn command(&self, command: HistoryCommand) {
-        let _ended = self.commands.send(command);
+        let _ended = self.controls.commands.send(command);
     }
 
     /// A setting changed: the two that count here are read again.
     pub(super) fn settings_changed(&self) {
-        self.settings.send_replace(());
+        self.controls.settings.send_replace(());
     }
 
     /// The computer slept, or its network changed.
     pub(super) fn wake(&self) {
-        self.wakes.send_replace(());
+        self.controls.wakes.send_replace(());
     }
 
     /// Ends the task. An answer under way is dropped, and asked for again at
-    /// the next start.
+    /// the next start. What the user asked for before this holds then.
     pub(super) async fn stop(&mut self) {
-        self.task.abort();
-        let _ended = (&mut self.task).await;
+        drop(self.controls.ends.take());
+        let ended = tokio::time::timeout(LAST_COMMANDS, &mut self.task).await;
+        if ended.is_err() {
+            self.task.abort();
+            let _ended = (&mut self.task).await;
+        }
         if let Some(list) = self.list.take() {
             list.abort();
             let _ended = list.await;
@@ -511,6 +493,14 @@ struct Fetcher {
     commanded: mpsc::UnboundedReceiver<HistoryCommand>,
     changed: watch::Receiver<()>,
     woken: watch::Receiver<()>,
+    /// Taken by [`Self::run`].
+    ended: Option<oneshot::Receiver<()>>,
+    /// The command being carried out.
+    doing: Option<HistoryCommand>,
+    /// How many cancels this run was told of.
+    cancels: u32,
+    /// Whether the view is told of every room again.
+    anew: bool,
     /// Never used: the task hears of a pause itself. It is held because the
     /// work of one whose controls are gone could not be paused.
     _stopper: Stopper,
@@ -530,8 +520,18 @@ struct Fetcher {
     inputs: Option<ManyInputs>,
     /// Those the settings were read for.
     asked: Option<ManyInputs>,
+    /// When the store last failed to give something that the settings of a
+    /// room may depend on; none where it gave all.
+    unread: Option<tokio::time::Instant>,
+    /// What was known before of the rooms of which nothing is since then. The
+    /// other accounts are told that for a minute: they would begin to fetch
+    /// what this one may go on with at the next read.
+    stood: HashMap<OwnedRoomId, (Option<Depth>, Kept)>,
     /// How far back each room is fetched; `None` for never chosen.
     depths: HashMap<OwnedRoomId, Option<Depth>>,
+    /// The rooms of them whose setting is not known, since something that it
+    /// may depend on could not be read.
+    unsure: BTreeSet<OwnedRoomId>,
     /// The rooms whose setting was asked for because they are new, and did
     /// not come: they are asked about again at the next look, not at once.
     unknown: BTreeSet<OwnedRoomId>,
@@ -708,7 +708,120 @@ impl Kept {
 }
 
 impl Fetcher {
+    /// The task, not started yet, and what reaches it.
+    fn new(parts: Parts) -> (Self, Controls) {
+        let (commands, commanded) = mpsc::unbounded_channel();
+        let (settings, changed) = watch::channel(());
+        let (wakes, woken) = watch::channel(());
+        let (ends, ended) = oneshot::channel();
+        let (stopper, stop) = stopper();
+        let stop = stop.at(&parts.turns);
+        let updates = parts.client.subscribe_to_all_room_updates();
+        let (told, direct) = watch::channel(());
+        let handler = parts.client.add_event_handler(move |_: DirectEvent| {
+            told.send_replace(());
+            std::future::ready(())
+        });
+        let handler = parts.client.event_handler_drop_guard(handler);
+        let (told, ignores) = watch::channel(());
+        let ignoring = parts
+            .client
+            .add_event_handler(move |_: IgnoredUserListEvent| {
+                told.send_replace(());
+                std::future::ready(())
+            });
+        let ignoring = parts.client.event_handler_drop_guard(ignoring);
+        let fetcher = Self {
+            clock: Clock::new(parts.times),
+            parts,
+            commanded,
+            changed,
+            woken,
+            ended: Some(ended),
+            doing: None,
+            cancels: 0,
+            anew: false,
+            woke: false,
+            _stopper: stopper,
+            stop,
+            stale: true,
+            updates,
+            direct,
+            _handler: handler,
+            ignores,
+            _ignoring: ignoring,
+            inputs: None,
+            asked: None,
+            unread: None,
+            stood: HashMap::new(),
+            depths: HashMap::new(),
+            unsure: BTreeSet::new(),
+            unknown: BTreeSet::new(),
+            account: None,
+            own: None,
+            days: HashMap::new(),
+            account_days: None,
+            limit: None,
+            space: None,
+            look_at_ms: 0,
+            // What an earlier run has not finished.
+            letting: Letting::Goes(Next::Delete),
+            answered: None,
+            trimmed: false,
+            wanted: Wanted::default(),
+            ignored: None,
+            left: None,
+            began: tokio::time::Instant::now(),
+            not_before_ms: 0,
+            runs: HashMap::new(),
+            last: None,
+            seed: 0,
+            put_off: 0,
+            told: (HistoryStands::Unknown, BTreeMap::new()),
+        };
+        let controls = Controls {
+            commands,
+            settings,
+            wakes,
+            ends: Some(ends),
+        };
+        (fetcher, controls)
+    }
+
+    /// Fetches until it is told to end.
     async fn run(mut self) {
+        let Some(ended) = self.ended.take() else {
+            return;
+        };
+        tokio::select! {
+            biased;
+            _ended = ended => {}
+            () = self.work() => {}
+        }
+        self.keep_last_commands().await;
+    }
+
+    /// Has the next start go by what the user asked for while a request was on
+    /// its way, which nothing else looked at any more.
+    async fn keep_last_commands(&mut self) {
+        let mut commands: Vec<HistoryCommand> = self.doing.take().into_iter().collect();
+        while let Ok(command) = self.commanded.try_recv() {
+            commands.push(command);
+        }
+        if commands.is_empty() {
+            return;
+        }
+        // It may have ended before it read that.
+        if let Ok(wanted) = self.parts.index.wanted().await {
+            self.wanted = wanted;
+        }
+        for command in commands {
+            self.wanted = self.wanted_after(command);
+        }
+        self.want(self.wanted.clone()).await;
+    }
+
+    async fn work(&mut self) {
         let state = self.parts.answers.get();
         self.answers(&state);
         // Before anything is fetched: a pause holds over a restart.
@@ -724,6 +837,9 @@ impl Fetcher {
         loop {
             gaps.mark_unchanged();
             said.mark_unchanged();
+            if self.unread_for() == Some(0) {
+                self.look_anew();
+            }
             if self.stale {
                 self.read_settings().await;
             }
@@ -753,6 +869,10 @@ impl Fetcher {
                 Step::Wait(ms) => self.clock.sleep(ms).min(LONGEST_SLEEP),
                 Step::Rest => LONGEST_SLEEP,
             };
+            let sleep = match self.unread_for() {
+                Some(ms) => sleep.min(self.clock.sleep(ms)),
+                None => sleep,
+            };
             tokio::select! {
                 command = self.commanded.recv() => match command {
                     Some(command) => self.command(command).await,
@@ -780,6 +900,16 @@ impl Fetcher {
         }
     }
 
+    /// How long it is until the rooms are read again because the store failed
+    /// to give something of them.
+    fn unread_for(&self) -> Option<u64> {
+        if self.stale {
+            return None;
+        }
+        let passed_ms = self.clock.passed_ms(self.unread?);
+        Some(READ_AGAIN.saturating_sub(passed_ms))
+    }
+
     /// Reads the rooms again, and the settings for them.
     fn look_anew(&mut self) {
         self.inputs = None;
@@ -798,23 +928,58 @@ impl Fetcher {
     }
 
     /// Waits for the account's turn, unless something comes first that may
-    /// change what is asked for. A pause that the homeserver wants is waited
-    /// for here too; also whether there was one.
+    /// change what is asked for: that can take as long as a whole command
+    /// (D1361), and what needs no turn, such as deleting what is too old, is
+    /// not to wait for it. A pause that the homeserver wants is waited for
+    /// here too; also whether there was one.
     async fn turn(&mut self) -> Option<(steer::Turn, bool)> {
-        let command = tokio::select! {
+        tokio::select! {
             biased;
-            command = self.commanded.recv() => command?,
-            Ok(()) = self.changed.changed() => {
-                self.stale = true;
-                return None;
+            command = self.commanded.recv() => {
+                let command = command?;
+                self.command(command).await;
             }
+            Ok(()) = self.changed.changed() => self.stale = true,
+            Ok(()) = self.woken.changed() => {
+                self.woke = true;
+                let state = self.parts.answers.get();
+                self.answers(&state);
+            }
+            Ok(()) = self.direct.changed() => self.look_anew(),
+            Ok(()) = self.ignores.changed() => self.read_ignored().await,
+            update = self.updates.recv() => match update {
+                Ok(update) => self.rooms_changed(&touched(&update)).await,
+                Err(_lagged) => self.look_anew(),
+            },
+            Some(_state) = self.parts.sync.next() => {}
+            Some(state) = self.parts.answers.next() => self.answers(&state),
             turn = self.stop.turn() => return turn.ok(),
-        };
-        self.command(command).await;
+            () = tokio::time::sleep(STANDS_AT_MOST) => {}
+        }
         None
     }
 
     async fn command(&mut self, command: HistoryCommand) {
+        self.doing = Some(command);
+        if command == HistoryCommand::Cancel {
+            if self.own.is_none() {
+                self.read_settings().await;
+            }
+            self.stale = true;
+            self.cancels = self.cancels.saturating_add(1);
+            self.anew = true;
+        }
+        let wanted = self.wanted_after(command);
+        if command == HistoryCommand::GoOn && wanted != self.wanted {
+            // The user may have had all accounts go on at once.
+            self.spread();
+        }
+        self.want(wanted).await;
+        self.doing = None;
+    }
+
+    /// What is wanted once the user has asked for `command`.
+    fn wanted_after(&self, command: HistoryCommand) -> Wanted {
         let mut wanted = self.wanted.clone();
         match command {
             HistoryCommand::Pause => wanted.paused = true,
@@ -825,10 +990,6 @@ impl Fetcher {
                 }
             }
             HistoryCommand::Cancel => {
-                if self.own.is_none() {
-                    self.read_settings().await;
-                }
-                self.stale = true;
                 wanted = Wanted {
                     paused: false,
                     cancelled_ms: now_ms(),
@@ -836,7 +997,7 @@ impl Fetcher {
                 };
             }
         }
-        self.want(wanted).await;
+        wanted
     }
 
     async fn want(&mut self, wanted: Wanted) {
@@ -871,16 +1032,30 @@ impl Fetcher {
         };
         // What it still holds of rooms that the account is no longer in goes
         // by their own settings too.
-        let held = self.parts.index.held().await.unwrap_or_default();
+        let held = self.parts.index.held().await;
+        let mut unread = held.is_err() || !inputs.whole();
+        let held = held.unwrap_or_default();
         let left = held
             .iter()
             .filter(|room| !inputs.rooms().any(|(joined, _)| joined == *room))
             .filter_map(|room| self.parts.client.get_room(room))
             .collect();
         let left = ManyInputs::read_of(&self.parts.client, left).await;
+        unread |= !left.whole();
         let Some(left_for) = lookups.ask_rooms(&account, &left, DELETE_AFTER).await else {
             return;
         };
+        // A space that the store did not name may be the one whose setting
+        // keeps a room's messages, or has none of it fetched: a room that may
+        // be in it has no answer, until the store gives all.
+        let client = &self.parts.client;
+        let (rooms, kept_for, left_for) = tokio::join!(
+            lookups.sure(client, (&account, HISTORY), inputs, rooms),
+            lookups.sure(client, (&account, DELETE_AFTER), inputs, kept_for),
+            lookups.sure(client, (&account, DELETE_AFTER), &left, left_for),
+        );
+        let first_time = unread && self.unread.is_none();
+        self.unread = unread.then(tokio::time::Instant::now);
         self.stale = false;
         let own_value = own.first().and_then(Option::as_ref);
         let limit = own.get(1).and_then(Option::as_ref).and_then(Value::as_u64);
@@ -889,6 +1064,7 @@ impl Fetcher {
         self.account = own_value.and_then(depth);
         self.limit = limit.map(|limit| limit.saturating_mul(1_000_000));
         self.account_days = own.get(2).and_then(Option::as_ref).map(Kept::read);
+        let days = std::mem::take(&mut self.days);
         self.days = inputs
             .rooms()
             .zip(kept_for)
@@ -897,6 +1073,7 @@ impl Fetcher {
             .collect();
         self.look_at_ms = 0;
         let mut wishes = Vec::new();
+        self.unsure.clear();
         for ((room, _direct), read) in inputs.rooms().zip(rooms) {
             let depth = read.as_ref().and_then(|read| depth(&read.value));
             // Of a room without an answer nothing is fetched or deleted.
@@ -908,7 +1085,19 @@ impl Fetcher {
                 });
             }
             self.depths.insert(room.to_owned(), depth);
+            if read.is_none() {
+                self.unsure.insert(room.to_owned());
+            }
         }
+        self.stood = self
+            .unsure
+            .iter()
+            .filter(|_| first_time)
+            .filter_map(|room| {
+                let depth = before.1.get(room).copied()?;
+                Some((room.clone(), (depth, *days.get(room)?)))
+            })
+            .collect();
         self.asked = Some(inputs.clone());
         // A room the account is no longer in has no setting of its own that
         // could be asked for.
@@ -1118,6 +1307,10 @@ impl Fetcher {
 
     /// The setting of a room, after what the user cancelled.
     fn depth_of(&self, room: &OwnedRoomId) -> Option<Depth> {
+        // Not one that was never chosen, of which a cancel leaves what arrives.
+        if self.unsure.contains(room) {
+            return None;
+        }
         let depth = self.depths.get(room).copied().flatten();
         after_cancel(depth, self.account, self.wanted.cancelled_ms > 0)
     }
@@ -1225,6 +1418,11 @@ impl Fetcher {
             }
             other => other,
         };
+        // Of what was given up nothing is to be fetched, though the setting
+        // may still want it.
+        if self.wanted.resting.is_some() {
+            rooms.clear();
+        }
         self.tell(stands, rooms);
         step
     }
@@ -1252,10 +1450,15 @@ impl Fetcher {
             let Some(room) = self.parts.client.get_room(&of_room.room) else {
                 continue;
             };
-            let kept = self.days.get(&of_room.room).copied();
-            let Some(kept) = kept.filter(|_| room.state() == RoomState::Joined) else {
-                continue;
+            let of_days = self.days.get(&of_room.room).copied();
+            let (known, kept) = match (of_days, self.stood.get(&of_room.room)) {
+                (Some(kept), _) => (self.depth_of(&of_room.room), kept),
+                (None, Some((depth, kept))) => (*depth, *kept),
+                (None, None) => continue,
             };
+            if room.state() != RoomState::Joined {
+                continue;
+            }
             let (encrypted, open) = stands(&room);
             if room.history_visibility().is_some() && !open && !of_room.closed {
                 // Not on record, it holds for as long as the state says so.
@@ -1265,7 +1468,7 @@ impl Fetcher {
             // still says.
             let depth = match self.wanted.resting {
                 Some(_) => Some(Depth::Arriving),
-                None => self.depth_of(&of_room.room),
+                None => known,
             };
             let run = self.runs.get(&of_room.room);
             let gaps: Vec<GapAt> = of_room.gaps.iter().map(|gap| gap.at).collect();
@@ -1371,11 +1574,12 @@ impl Fetcher {
         changed.extend(
             rooms
                 .into_iter()
-                .filter(|(room, now)| before.get(room) != Some(now)),
+                .filter(|(room, now)| self.anew || before.get(room) != Some(now)),
         );
-        if *told == stands && changed.is_empty() {
+        if *told == stands && changed.is_empty() && !self.anew {
             return;
         }
+        self.anew = false;
         if *told != stands {
             tracing::info!(
                 name: log_events::HISTORY_STANDS,
@@ -1387,6 +1591,7 @@ impl Fetcher {
         let _view_gone = self.parts.events.send(AccountEvent::History(HistoryNow {
             stands,
             rooms: changed,
+            cancels: self.cancels,
         }));
     }
 

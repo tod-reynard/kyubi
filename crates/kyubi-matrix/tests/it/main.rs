@@ -51,6 +51,8 @@ mod device_block;
 mod device_name;
 #[path = "../device_rename.rs"]
 mod device_rename;
+#[path = "../device_trust_props.rs"]
+mod device_trust_props;
 #[path = "../downloads.rs"]
 mod downloads;
 #[path = "../drawing_rules.rs"]
@@ -185,6 +187,8 @@ mod quotes;
 mod rail;
 #[path = "../read_only.rs"]
 mod read_only;
+#[path = "../read_only_acts.rs"]
+mod read_only_acts;
 #[path = "../readers.rs"]
 mod readers;
 #[path = "../receipt_goes_rules.rs"]
@@ -211,6 +215,8 @@ mod room_list_whole;
 mod room_settings;
 #[path = "../saved_find.rs"]
 mod saved_find;
+#[path = "../sealed_changes.rs"]
+mod sealed_changes;
 #[path = "../search.rs"]
 mod search;
 #[path = "../send.rs"]

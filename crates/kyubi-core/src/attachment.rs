@@ -4,7 +4,7 @@
 //! user wrote.
 //!
 //! Component 17 of [verification.md](../../../docs/verification.md),
-//! properties AT-1 to AT-29, AT-32 to AT-46 and AT-68. What kyubi sends carries metadata too: a local
+//! properties AT-1 to AT-46 and AT-68. What kyubi sends carries metadata too: a local
 //! file name, fallback text in the UI's language, a time that shows the
 //! timezone (D16,
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#metadata-in-content)).
@@ -19,7 +19,8 @@
 //! item from (AT-45), and none where that is missing (AT-46), and [`body_and_filename`] places the name in the event
 //! (AT-4). [`attachment_permit`] issues the capability the upload path
 //! takes, only for an item whose independent re-parse found nothing or
-//! whose findings the user confirmed one by one (AT-6, AT-7).
+//! whose findings the user confirmed one by one (AT-6, AT-7), and for a
+//! video only when there was something to confirm (AT-30).
 //!
 //! [`generated_text`] is the one table of generated text (AT-5): every
 //! string kyubi writes for other people to read is a constant of it, with
@@ -38,7 +39,7 @@
 //! The submodules hold the decisions of the processing step, which
 //! `kyubi-media` asks before an item reaches the permit. `action` says what
 //! is done with an item: re-encode it, strip it, leave it as it is, ask, or
-//! refuse ([`attachment_action`], AT-9 and AT-10). `keep` holds the keep
+//! refuse ([`attachment_action`], AT-9, AT-10 and AT-31). `keep` holds the keep
 //! lists for the parts of a JPEG, PNG, WebP and GIF file and the flags of a
 //! WebP file ([`jpeg_verdict`], [`png_verdict`], [`webp_verdict`],
 //! [`gif_verdict`], [`kept_places`], [`webp_flags`]; AT-11 to AT-15).
@@ -335,6 +336,35 @@ pub closed spec fn spec_clean_or_confirmed(
     )))
 }
 
+/// AT-30. Whether a sniffed type is a video's: `video/mp4`, `video/webm`
+/// or `video/quicktime`, the three video types of the allow-list.
+pub open spec fn spec_video_type(mime: Option<MimeKey>) -> bool {
+    mime == Some(MimeKey::Mp4) || mime == Some(MimeKey::Webm) || mime == Some(MimeKey::QuickTime)
+}
+
+/// AT-30. Whether an item is a video: it is sent as one, or its sniffed
+/// type is a video's. Either is enough, so that no pair of a stem and a
+/// type passes a video as something else.
+pub open spec fn spec_video(sniffed: Sniffed) -> bool {
+    sniffed.stem is Video || spec_video_type(sniffed.mime)
+}
+
+/// AT-30. Whether an item may be uploaded, its type read: AT-6's rule,
+/// and for a video an inventory that holds at least one finding. None of
+/// kyubi's parsers sees everything a video can hold, so a video in which
+/// nothing was found is not known to be clean, and with nothing listed
+/// there is nothing the user could confirm. So a video is uploaded only
+/// under `Ask`, and only after the user confirmed something.
+pub closed spec fn spec_permitted(
+    sniffed: Sniffed,
+    inventory: InventoryModel,
+    confirmed: Seq<u64>,
+    policy: Unstrippable,
+) -> bool {
+    spec_clean_or_confirmed(inventory, confirmed, policy) && (spec_video(sniffed)
+        ==> inventory.findings.len() > 0)
+}
+
 /// What the independent re-parse of a processed item found, as a spec
 /// value.
 pub ghost struct InventoryModel {
@@ -389,11 +419,12 @@ pub ghost struct PermitModel {
 }
 
 /// AT-7. What a permit says, given the facts it was issued under: the
-/// inventory was clean or confirmed (AT-6), the permit names the upload's
-/// account, destination and item, and its name, `body` and `filename` are
-/// the ones the rules give for that upload (AT-1 to AT-4).
+/// inventory was clean or confirmed (AT-6) and, for a video, held a
+/// finding (AT-30); the permit names the upload's account, destination and
+/// item, and its name, `body` and `filename` are the ones the rules give
+/// for that upload (AT-1 to AT-4).
 pub closed spec fn spec_permit_ok(permit: PermitModel, issued: IssueFacts) -> bool {
-    &&& spec_clean_or_confirmed(issued.inventory, issued.confirmed, issued.policy)
+    &&& spec_permitted(issued.upload.sniffed, issued.inventory, issued.confirmed, issued.policy)
     &&& permit.acct == issued.upload.acct
     &&& permit.dest == issued.upload.dest
     &&& permit.item == issued.upload.item
@@ -401,16 +432,20 @@ pub closed spec fn spec_permit_ok(permit: PermitModel, issued: IssueFacts) -> bo
     &&& (permit.body, permit.filename) == spec_body_filename(issued.upload.caption, permit.name)
 }
 
-/// AT-6. Why an item gets no permit, for an inventory, a list of confirmed
-/// findings and a policy.
+/// AT-6, AT-30. Why an item gets no permit, for a sniffed type, an
+/// inventory, a list of confirmed findings and a policy. A video whose
+/// inventory lists nothing is refused as an item kyubi could not read:
+/// what it holds is not known, and no confirmation admits it.
 pub closed spec fn spec_refusal(
+    sniffed: Sniffed,
     inventory: InventoryModel,
     confirmed: Seq<u64>,
     policy: Unstrippable,
     reason: NotClean,
 ) -> bool {
     match reason {
-        NotClean::ParseFailed => !inventory.parse_ok,
+        NotClean::ParseFailed => !inventory.parse_ok || (spec_video(sniffed)
+            && inventory.findings.len() == 0),
         NotClean::Refused => inventory.parse_ok && inventory.findings.len() > 0 && policy is Refuse,
         NotClean::Unconfirmed { finding } => inventory.parse_ok && policy is Ask && exists|i: int|
             0 <= i < inventory.findings.len() && (#[trigger] inventory.findings[i]).id == finding
@@ -779,7 +814,9 @@ impl View for Upload<'_> {
 /// Why an item gets no permit.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum NotClean {
-    /// The independent re-parse failed.
+    /// What the item holds is not known: the independent re-parse failed,
+    /// or (AT-30) the item is a video and the inventory lists nothing. No
+    /// confirmation admits it.
     ParseFailed,
     /// The inventory holds a finding and the policy is to refuse.
     Refused,
@@ -1256,6 +1293,15 @@ fn is_confirmed(confirmed: &[u64], id: u64) -> (found: bool)
     false
 }
 
+/// AT-30. Whether an item is a video: sent as one, or of a video's type.
+fn is_video(sniffed: Sniffed) -> (video: bool)
+    ensures
+        video == spec_video(sniffed),
+{
+    let typed = matches!(sniffed.mime, Some(MimeKey::Mp4 | MimeKey::Webm | MimeKey::QuickTime));
+    matches!(sniffed.stem, Stem::Video) || typed
+}
+
 /// Decides whether a processed item may be uploaded, and under which name.
 ///
 /// - AT-6: the answer is a permit exactly when the independent re-parse
@@ -1263,6 +1309,13 @@ fn is_confirmed(confirmed: &[u64], id: u64) -> (found: bool)
 ///   finding is among `confirmed`, the findings the user confirmed for this
 ///   item. A failed re-parse gets none, whatever was confirmed, and a
 ///   finding of kind `Unknown` counts like any other. A refusal says why.
+/// - AT-30 (D80, D840): a video gets a permit only when, besides, its
+///   inventory holds at least one finding. So a video is uploaded only
+///   under `Ask` and only after the user confirmed something, and a video
+///   whose inventory lists nothing gets none, whatever `policy` and
+///   `confirmed` are. An item is a video when its stem is `Video` or its
+///   sniffed type is MP4, `WebM` or `QuickTime`. Every other item is judged
+///   by AT-6 alone.
 /// - AT-7: the permit names the upload's account, destination and item, and
 ///   the name, `body` and `filename` this function computed itself by AT-1
 ///   to AT-4 and AT-42 from the sniffed type, the caption and the way the
@@ -1271,7 +1324,8 @@ fn is_confirmed(confirmed: &[u64], id: u64) -> (found: bool)
 ///
 /// # Errors
 ///
-/// [`NotClean::ParseFailed`] when the re-parse failed, [`NotClean::Refused`]
+/// [`NotClean::ParseFailed`] when the re-parse failed, or when the item is
+/// a video and the inventory lists nothing; [`NotClean::Refused`]
 /// when it found something and `policy` is `Refuse`, and
 /// [`NotClean::Unconfirmed`] with the first finding the user has not
 /// confirmed when `policy` is `Ask`.
@@ -1284,8 +1338,46 @@ pub fn attachment_permit(
     ensures
 // AT-6. Clean, or confirmed under `Ask`.
 
-        answer is Ok <==> spec_clean_or_confirmed(inventory@, confirmed@, policy),
-        answer matches Err(reason) ==> spec_refusal(inventory@, confirmed@, policy, reason),
+        answer is Ok <==> spec_permitted(upload@.sniffed, inventory@, confirmed@, policy),
+        answer matches Err(reason) ==> spec_refusal(
+            upload@.sniffed,
+            inventory@,
+            confirmed@,
+            policy,
+            reason,
+        ),
+        // AT-30 a second time, over the arguments themselves. A video that
+        // gets a permit was asked about, held something to confirm, and the
+        // user confirmed all of it, so at least one thing.
+        (upload.sniffed.stem is Video || upload.sniffed.mime == Some(MimeKey::Mp4)
+            || upload.sniffed.mime == Some(MimeKey::Webm) || upload.sniffed.mime == Some(
+            MimeKey::QuickTime,
+        )) && answer is Ok ==> {
+            &&& policy is Ask
+            &&& inventory.parse_ok
+            &&& inventory.findings@.len() > 0
+            &&& confirmed@.len() > 0
+            &&& forall|i: int|
+                0 <= i < inventory.findings@.len() ==> exists|k: int|
+                    0 <= k < confirmed@.len() && #[trigger] confirmed@[k] == (
+                    #[trigger] inventory.findings@[i]).id
+        },
+        // A video whose inventory lists nothing gets no permit, whatever the
+        // policy and whatever was confirmed.
+        (upload.sniffed.stem is Video || upload.sniffed.mime == Some(MimeKey::Mp4)
+            || upload.sniffed.mime == Some(MimeKey::Webm) || upload.sniffed.mime == Some(
+            MimeKey::QuickTime,
+        )) && inventory.findings@.len() == 0 ==> answer matches Err(NotClean::ParseFailed),
+        answer matches Err(NotClean::ParseFailed) <==> !inventory.parse_ok || ((
+        upload.sniffed.stem is Video || upload.sniffed.mime == Some(MimeKey::Mp4)
+            || upload.sniffed.mime == Some(MimeKey::Webm) || upload.sniffed.mime == Some(
+            MimeKey::QuickTime,
+        )) && inventory.findings@.len() == 0),
+        // Every other item is judged as before (AT-6).
+        !(upload.sniffed.stem is Video || upload.sniffed.mime == Some(MimeKey::Mp4)
+            || upload.sniffed.mime == Some(MimeKey::Webm) || upload.sniffed.mime == Some(
+            MimeKey::QuickTime,
+        )) ==> (answer is Ok <==> spec_clean_or_confirmed(inventory@, confirmed@, policy)),
         // AT-7. The permit names what was asked for, under the rules' names.
         answer matches Ok(permit) ==> {
             &&& permit.issued_under() == (IssueFacts {
@@ -1309,6 +1401,9 @@ pub fn attachment_permit(
         return Err(NotClean::ParseFailed);
     }
     let count = inventory.findings.len();
+    if count == 0 && is_video(upload.sniffed) {
+        return Err(NotClean::ParseFailed);
+    }
     if count > 0 {
         match policy {
             Unstrippable::Refuse => {
@@ -1337,6 +1432,12 @@ pub fn attachment_permit(
                     at += 1;
                 }
             },
+        }
+    }
+    proof {
+        // Under `Ask`, the first finding is confirmed, so something is.
+        if count > 0 {
+            assert(spec_confirmed(confirmed@, inventory.findings@[0].id));
         }
     }
     let (body, filename) = body_and_filename(upload.caption, upload.naming, upload.sniffed);
@@ -2165,24 +2266,177 @@ pub proof fn lemma_at6_clean_or_confirmed(
 {
 }
 
-/// AT-6. A refusal's reason is true of the item, and an item with a reason
-/// to refuse it may not be uploaded.
+/// AT-6, as it stands since AT-30. A refusal's reason is true of the
+/// item, and an item with a reason to refuse it may not be uploaded.
+/// `ParseFailed` is the reason of a failed re-parse and of a video whose
+/// inventory lists nothing; for an item that is no video it is the failed
+/// re-parse alone, as before.
 pub proof fn lemma_at6_a_refused_item_is_not_clean(
+    sniffed: Sniffed,
     inventory: InventoryModel,
     confirmed: Seq<u64>,
     policy: Unstrippable,
     reason: NotClean,
 )
     ensures
-        spec_refusal(inventory, confirmed, policy, reason) ==> !spec_clean_or_confirmed(
+        spec_refusal(sniffed, inventory, confirmed, policy, reason) ==> !spec_permitted(
+            sniffed,
             inventory,
             confirmed,
             policy,
         ),
-        spec_refusal(inventory, confirmed, policy, NotClean::ParseFailed) <==> !inventory.parse_ok,
-        spec_refusal(inventory, confirmed, policy, NotClean::Refused) <==> inventory.parse_ok
-            && inventory.findings.len() > 0 && policy is Refuse,
+        spec_refusal(sniffed, inventory, confirmed, policy, NotClean::ParseFailed)
+            <==> !inventory.parse_ok || ((sniffed.stem is Video || sniffed.mime == Some(
+            MimeKey::Mp4,
+        ) || sniffed.mime == Some(MimeKey::Webm) || sniffed.mime == Some(MimeKey::QuickTime))
+            && inventory.findings.len() == 0),
+        spec_refusal(sniffed, inventory, confirmed, policy, NotClean::Refused)
+            <==> inventory.parse_ok && inventory.findings.len() > 0 && policy is Refuse,
+        // An item that may not be uploaded has a reason.
+        !spec_permitted(sniffed, inventory, confirmed, policy) ==> exists|why: NotClean| #[trigger]
+            spec_refusal(sniffed, inventory, confirmed, policy, why),
 {
+    if !spec_permitted(sniffed, inventory, confirmed, policy) {
+        if !inventory.parse_ok || (spec_video(sniffed) && inventory.findings.len() == 0) {
+            assert(spec_refusal(sniffed, inventory, confirmed, policy, NotClean::ParseFailed));
+        } else if policy is Refuse {
+            assert(spec_refusal(sniffed, inventory, confirmed, policy, NotClean::Refused));
+        } else {
+            let i = lemma_first_unconfirmed(
+                inventory.findings,
+                confirmed,
+                inventory.findings.len() as int,
+            );
+            let finding = inventory.findings[i].id;
+            assert(spec_refusal(
+                sniffed,
+                inventory,
+                confirmed,
+                policy,
+                NotClean::Unconfirmed { finding },
+            ));
+        }
+    }
+}
+
+/// The first of the first `n` findings that is not confirmed, when one of
+/// them is not.
+proof fn lemma_first_unconfirmed(findings: Seq<Finding>, confirmed: Seq<u64>, n: int) -> (i: int)
+    requires
+        0 <= n <= findings.len(),
+        exists|i: int| 0 <= i < n && !spec_confirmed(confirmed, (#[trigger] findings[i]).id),
+    ensures
+        0 <= i < n,
+        !spec_confirmed(confirmed, findings[i].id),
+        forall|j: int| 0 <= j < i ==> spec_confirmed(confirmed, (#[trigger] findings[j]).id),
+    decreases n,
+{
+    if exists|i: int| 0 <= i < n - 1 && !spec_confirmed(confirmed, (#[trigger] findings[i]).id) {
+        lemma_first_unconfirmed(findings, confirmed, n - 1)
+    } else {
+        n - 1
+    }
+}
+
+/// AT-30. No video without a confirmation. Which items are videos is a
+/// list. A permitted item is clean or confirmed (AT-6 still holds of it),
+/// and an item that is no video is permitted exactly when AT-6 says so. A
+/// permitted video was asked about, held a finding, and the user confirmed
+/// every one, so at least one. No video is permitted with nothing
+/// confirmed, none under `Refuse`, and none whose inventory lists nothing.
+pub proof fn lemma_at30_no_video_without_a_confirmation(
+    sniffed: Sniffed,
+    inventory: InventoryModel,
+    confirmed: Seq<u64>,
+    policy: Unstrippable,
+)
+    ensures
+        spec_video(sniffed) <==> sniffed.stem is Video || sniffed.mime == Some(MimeKey::Mp4)
+            || sniffed.mime == Some(MimeKey::Webm) || sniffed.mime == Some(MimeKey::QuickTime),
+        spec_permitted(sniffed, inventory, confirmed, policy) ==> spec_clean_or_confirmed(
+            inventory,
+            confirmed,
+            policy,
+        ),
+        !spec_video(sniffed) ==> (spec_permitted(sniffed, inventory, confirmed, policy)
+            <==> spec_clean_or_confirmed(inventory, confirmed, policy)),
+        spec_video(sniffed) && spec_permitted(sniffed, inventory, confirmed, policy) ==> {
+            &&& policy is Ask
+            &&& inventory.parse_ok
+            &&& inventory.findings.len() > 0
+            &&& confirmed.len() > 0
+            &&& spec_all_confirmed(inventory.findings, confirmed)
+        },
+        spec_video(sniffed) ==> !spec_permitted(sniffed, inventory, Seq::<u64>::empty(), policy),
+        spec_video(sniffed) && policy is Refuse ==> !spec_permitted(
+            sniffed,
+            inventory,
+            confirmed,
+            policy,
+        ),
+        spec_video(sniffed) && inventory.findings.len() == 0 ==> !spec_permitted(
+            sniffed,
+            inventory,
+            confirmed,
+            policy,
+        ) && spec_refusal(sniffed, inventory, confirmed, policy, NotClean::ParseFailed),
+{
+    if inventory.findings.len() > 0 {
+        // No empty list confirms the first finding, and a list that
+        // confirms it is not empty.
+        assert(!spec_confirmed(Seq::<u64>::empty(), inventory.findings[0].id));
+        if spec_all_confirmed(inventory.findings, confirmed) {
+            assert(spec_confirmed(confirmed, inventory.findings[0].id));
+        }
+    }
+}
+
+/// AT-30 in values. An MP4 video whose parse found nothing gets no permit,
+/// under either policy and whatever is confirmed, and its reason is
+/// `ParseFailed`; so do a `WebM` and a `QuickTime` video, an item sent as a
+/// video whose type has no entry, and a `WebM` file sent as a file. The
+/// same video with one finding, of kind `Unknown`, is permitted exactly
+/// under `Ask` with that finding confirmed. A photo in which nothing was
+/// found is permitted under either policy with nothing confirmed, as
+/// before.
+pub proof fn lemma_at30_videos_in_values()
+    ensures
+        ({
+            let mp4 = Sniffed { stem: Stem::Video, mime: Some(MimeKey::Mp4) };
+            let webm = Sniffed { stem: Stem::Video, mime: Some(MimeKey::Webm) };
+            let mov = Sniffed { stem: Stem::Video, mime: Some(MimeKey::QuickTime) };
+            let odd = Sniffed { stem: Stem::Video, mime: None };
+            let filed = Sniffed { stem: Stem::File, mime: Some(MimeKey::Webm) };
+            let jpeg = Sniffed { stem: Stem::Image, mime: Some(MimeKey::Jpeg) };
+            let clean = InventoryModel { findings: Seq::<Finding>::empty(), parse_ok: true };
+            let one = InventoryModel {
+                findings: seq![Finding { id: 7, kind: FindingKind::Unknown }],
+                parse_ok: true,
+            };
+            let none = Seq::<u64>::empty();
+            &&& !spec_permitted(mp4, clean, none, Unstrippable::Ask)
+            &&& !spec_permitted(mp4, clean, seq![7u64], Unstrippable::Ask)
+            &&& !spec_permitted(mp4, clean, none, Unstrippable::Refuse)
+            &&& spec_refusal(mp4, clean, seq![7u64], Unstrippable::Ask, NotClean::ParseFailed)
+            &&& !spec_permitted(webm, clean, none, Unstrippable::Ask)
+            &&& !spec_permitted(mov, clean, none, Unstrippable::Ask)
+            &&& !spec_permitted(odd, clean, none, Unstrippable::Ask)
+            &&& !spec_permitted(filed, clean, none, Unstrippable::Ask)
+            &&& spec_permitted(mp4, one, seq![7u64], Unstrippable::Ask)
+            &&& !spec_permitted(mp4, one, none, Unstrippable::Ask)
+            &&& !spec_permitted(mp4, one, seq![8u64], Unstrippable::Ask)
+            &&& !spec_permitted(mp4, one, seq![7u64], Unstrippable::Refuse)
+            &&& spec_permitted(jpeg, clean, none, Unstrippable::Ask)
+            &&& spec_permitted(jpeg, clean, none, Unstrippable::Refuse)
+            &&& !spec_refusal(jpeg, clean, none, Unstrippable::Ask, NotClean::ParseFailed)
+        }),
+{
+    let findings = seq![Finding { id: 7, kind: FindingKind::Unknown }];
+    // The list [7] confirms the one finding; the empty list does not.
+    assert(seq![7u64][0] == 7u64);
+    assert(spec_confirmed(seq![7u64], findings[0].id));
+    assert(spec_all_confirmed(findings, seq![7u64]));
+    assert(!spec_confirmed(Seq::<u64>::empty(), findings[0].id));
 }
 
 /// AT-5. The texts without a place for the user's own: each is its

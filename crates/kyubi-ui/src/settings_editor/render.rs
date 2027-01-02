@@ -1563,6 +1563,7 @@ impl Drawing {
             fits: fits.iter().filter_map(|i| choices.get(*i)).collect(),
             at,
             field: sought.is_some().then_some(("SettingsFind", &self.input)),
+            mark: None,
             pick: &|choice| {
                 Box::new(Set {
                     key: row.key.to_owned(),

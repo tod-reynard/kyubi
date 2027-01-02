@@ -36,6 +36,7 @@ use kyubi_core::settings::{
 };
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
 use matrix_sdk::ruma::events::room::join_rules::JoinRule as SdkJoinRule;
+use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
 use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::ruma::events::space::parent::SpaceParentEventContent;
 use matrix_sdk::ruma::events::{StateEventType, SyncStateEvent};
@@ -230,6 +231,14 @@ pub struct RoomsOwn {
     pub own: bool,
     /// A policy sets it.
     pub locked: bool,
+}
+
+impl RoomsOwn {
+    /// Whether the room itself, or a policy, sets the value, so that no space
+    /// is asked.
+    pub(crate) const fn stands(&self) -> bool {
+        self.own || self.locked
+    }
 }
 
 impl std::fmt::Debug for RoomsOwn {
@@ -804,6 +813,28 @@ impl RoomSettingsLookups {
         answer.await.ok()
     }
 
+    /// Those `answers` of [`Self::ask_rooms`] about `inputs` and `key` that hold
+    /// although the store failed to give some list: all of them where no space
+    /// sets anything, and else what [`ManyInputs::sure`] leaves.
+    pub(crate) async fn sure(
+        &self,
+        client: &Client,
+        (account, key): (&str, &str),
+        inputs: &ManyInputs,
+        answers: Vec<Option<RoomsOwn>>,
+    ) -> Vec<Option<RoomsOwn>> {
+        if inputs.whole() {
+            return answers;
+        }
+        let spaces = read_space_inputs(client).await;
+        let says = self.ask_spaces(account, &spaces, key).await;
+        let silent = |says: Vec<SpaceSetting>| says.iter().all(|s| *s == SpaceSetting::default());
+        if says.is_some_and(silent) {
+            return answers;
+        }
+        inputs.sure(answers)
+    }
+
     /// Gives the store an account's room settings, and waits until it has
     /// taken them. The answer is a text to seal in their place, if there is
     /// one; `None` when nothing serves the route any more.
@@ -896,7 +927,9 @@ struct Node {
     /// tree shows it all the same.
     bare_children: Vec<String>,
     bare_parents: Vec<String>,
-    /// Whether the store gave both lists; one it could not give is empty.
+    /// Whether the store gave both lists, and the levels that say what they
+    /// count for. A list it could not give is empty, and levels it could not
+    /// give are the default ones.
     whole: bool,
 }
 
@@ -963,11 +996,22 @@ impl ManyInputs {
         }
     }
 
-    /// Makes the first room's lists ones that the store could not give.
+    /// Makes the lists of `id`, a room or a space, ones that the store could
+    /// not give.
     #[cfg(test)]
-    pub(crate) fn lose_lists(&mut self) {
-        if let Some((_, node)) = self.rooms.values_mut().next() {
-            node.whole = false;
+    pub(crate) fn lose_lists(&mut self, id: &RoomId) {
+        let rooms = self.rooms.iter_mut().map(|(room, (_, node))| (room, node));
+        let spaces = self
+            .spaces
+            .0
+            .iter_mut()
+            .map(|(space, node)| (&*space, node));
+        for (_, node) in rooms.chain(spaces).filter(|(of, _)| *of == id) {
+            *node = Node {
+                id: std::mem::take(&mut node.id),
+                joined_space: node.joined_space,
+                ..Node::default()
+            };
         }
     }
 
@@ -1068,9 +1112,25 @@ impl ManyInputs {
 
     /// Whether the store gave every list of children and parents.
     pub(crate) fn whole(&self) -> bool {
-        let spaces = self.spaces.0.iter().map(|(_, node)| node);
-        let rooms = self.rooms.values().map(|(_, node)| node);
-        spaces.chain(rooms).all(|node| node.whole)
+        self.spaces_whole() && self.rooms.values().all(|(_, node)| node.whole)
+    }
+
+    fn spaces_whole(&self) -> bool {
+        self.spaces.0.iter().all(|(_, node)| node.whole)
+    }
+
+    /// The `answers` to a question about these rooms without those that were
+    /// worked out from a list the store could not give: the room's own, or
+    /// that of any space, which may hold the room. What the room sets itself
+    /// depends on no list.
+    pub(crate) fn sure(&self, answers: Vec<Option<RoomsOwn>>) -> Vec<Option<RoomsOwn>> {
+        let spaces = self.spaces_whole();
+        let rooms = self.rooms.values().map(|(_, node)| spaces && node.whole);
+        answers
+            .into_iter()
+            .zip(rooms)
+            .map(|(answer, whole)| answer.filter(|answer| whole || answer.stands()))
+            .collect()
     }
 
     /// How many rooms there are.
@@ -1302,36 +1362,50 @@ pub(super) async fn parent_events(room: &Room) -> Option<Vec<(String, bool, Opti
 /// A user's power level in a room, with a room creator's unlimited power
 /// (room version 12, MSC4289) as `i64::MAX`.
 pub(super) async fn level_in(room: &Room, user: &UserId) -> i64 {
+    level_read(room, user).await.0
+}
+
+/// [`level_in`], and whether the store gave what it depends on.
+async fn level_read(room: &Room, user: &UserId) -> (i64, bool) {
     let rules = room.clone_info().room_version_rules_or_default();
     if rules.authorization.explicitly_privilege_room_creators
         && room
             .creators()
             .is_some_and(|creators| creators.iter().any(|c| c == user))
     {
-        return i64::MAX;
+        return (i64::MAX, true);
     }
-    let levels = room.power_levels_or_default().await;
-    i64::from(
-        levels
-            .users
-            .get(user)
-            .copied()
-            .unwrap_or(levels.users_default),
-    )
+    let (levels, read) = levels(room).await;
+    let level = levels.users.get(user).copied();
+    (i64::from(level.unwrap_or(levels.users_default)), read)
+}
+
+/// Whether the store gave the levels, or could say that there are none that
+/// can be used.
+const fn given(found: &Result<RoomPowerLevels, matrix_sdk_base::Error>) -> bool {
+    !matches!(found, Err(matrix_sdk_base::Error::StateStore(_)))
+}
+
+/// A room's power levels, the default ones where it has none that can be
+/// used, and whether the store gave what there is.
+async fn levels(room: &Room) -> (RoomPowerLevels, bool) {
+    let found = room.power_levels().await;
+    let read = given(&found);
+    match found {
+        Ok(levels) => (levels, read),
+        Err(_) => (room.power_levels_or_default().await, read),
+    }
 }
 
 /// One room's or space's facts. A parent's sender level is read in the
 /// parent, which the account must have joined to see it; otherwise it is
 /// the lowest level, which proves nothing.
 async fn node(client: &Client, room: &Room) -> Node {
-    let child_level = i64::from(
-        room.power_levels_or_default()
-            .await
-            .for_state(StateEventType::SpaceChild),
-    );
+    let (own, own_read) = levels(room).await;
+    let child_level = i64::from(own.for_state(StateEventType::SpaceChild));
     let mut parents = Vec::new();
     let (named, children) = (parent_events(room).await, children(room).await);
-    let whole = named.is_some() && children.is_some();
+    let mut whole = own_read && named.is_some() && children.is_some();
     let (children, bare): (Vec<_>, Vec<_>) = children
         .unwrap_or_default()
         .into_iter()
@@ -1348,7 +1422,11 @@ async fn node(client: &Client, room: &Room) -> Node {
             .and_then(|id| client.get_room(&id))
             .filter(|p| p.state() == RoomState::Joined);
         let sender_level = match joined {
-            Some(p) => level_in(&p, &sender).await,
+            Some(p) => {
+                let (level, read) = level_read(&p, &sender).await;
+                whole &= read;
+                level
+            }
             None => i64::MIN,
         };
         parents.push((parent, canonical, sender_level));
@@ -1362,5 +1440,20 @@ async fn node(client: &Client, room: &Room) -> Node {
         bare_children: ids(bare),
         bare_parents,
         whole,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk_base::{Error, StoreError};
+
+    use super::given;
+
+    /// A room without levels has the default ones; a store that fails says
+    /// nothing of them.
+    #[test]
+    fn levels_that_the_store_failed_to_give_are_not_read() {
+        assert!(given(&Err(Error::InsufficientData)));
+        assert!(!given(&Err(Error::StateStore(StoreError::StoreLocked))));
     }
 }

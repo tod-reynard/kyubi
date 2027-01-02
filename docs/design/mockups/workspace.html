@@ -2212,18 +2212,39 @@ html[data-style="irc"] .msg-body { display: inline; }
 .ty { color: var(--link); }
 .cm { color: var(--text-muted); }
 
+/* D693, D1252: over the head, in a box, with a curve from the top of the
+   replier's avatar. */
 .reply-quote {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 3px 8px;
-  margin: 2px 0 5px;
-  border-left: 2px solid var(--border);
-  background: var(--code-bg);
-  border-radius: 0 3px 3px 0;
+  align-items: center;
+  gap: 5px;
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 7px;
+  margin-bottom: 2px;
+  border: 1px solid var(--divider);
+  border-radius: var(--r-control);
+  background: var(--surface-raised);
   font-size: 11.8px;
   color: var(--text-muted);
 }
+.reply-quote:hover { color: var(--text); border-color: var(--border); }
+.reply-quote::before {
+  content: "";
+  position: absolute;
+  left: -31px;
+  top: 9px;
+  width: 26px;
+  height: 12px;
+  border-left: 1.5px solid var(--text-muted);
+  border-top: 1.5px solid var(--text-muted);
+  border-top-left-radius: 6px;
+  opacity: .7;
+}
+.msg-row.reply .msg-avatar { margin-top: 22px; }
+html[data-style="irc"] .reply-quote::before { display: none; }
 
 .thread-chip {
   display: inline-flex;
@@ -7580,16 +7601,16 @@ function renderMessagesHtml(msgs, t) {
     };
     const replyUc = m.replyTo && m.replyTo.mxid && hcOn('timelineNames') ? userColorFor(m.replyTo.mxid) : null;
     return `
-      <div class="msg-row ${m.own ? 'own' : ''} ${m.selected ? 'selected' : ''} ${m.mention ? 'mention' : ''}">
+      <div class="msg-row ${m.own ? 'own' : ''} ${m.selected ? 'selected' : ''} ${m.mention ? 'mention' : ''} ${m.replyTo ? 'reply' : ''}">
         <span class="msg-avatar" style="background:${uc.avBg};color:${uc.avInk};">${picSvg || esc(m.init)}</span>
         <div class="msg-content">
+          ${m.replyTo ? `<div class="reply-quote"><strong${replyUc ? ` style="color:${replyUc.color};"` : ''}>${esc(m.replyTo.who)}</strong><span class="truncate">${esc(m.replyTo.text)}</span></div>` : ''}
           <div class="msg-head">
             <span class="msg-sender" style="color:${uc.color};">${esc(m.sender)}</span>
             ${m.mxid ? mxidHtml(m.mxid) : ''}
             ${m.root ? '<span class="st-tag st-info">thread root</span>' : ''}
             <span class="msg-marks">${rowNotesHtml(m)}<span class="msg-time">${esc(m.time)}</span></span>
           </div>
-          ${m.replyTo ? `<div class="reply-quote"><strong${replyUc ? ` style="color:${replyUc.color};"` : ''}>${esc(m.replyTo.who)}</strong><span class="truncate">${esc(m.replyTo.text)}</span></div>` : ''}
           <div class="msg-body">${colourMentions(m.text)}</div>
           ${m.code ? `<pre class="code-block">${m.code}</pre>` : ''}
           ${m.video ? videoCardHtml(m.video) : ''}
@@ -13286,7 +13307,7 @@ function drawNetFrame(dt) {
       const fs = n.kind === 'space' ? 11.5 : (n.kind === 'account' ? 11 : (n.kind === 'room' ? 11 : 10));
       const fw = (n.kind === 'space' || n.kind === 'account' || n.id === state.netSelected) ? 650 : 500;
       ctx.font = `${fw} ${fs}px "Source Sans 3", system-ui, sans-serif`;
-      const text = n.kind === 'account' ? `${n.name} (you)` : n.name;
+      const text = n.name;
       const tw = ctx.measureText(text).width;
       const box = { x0: sx - tw * 0.5 - 4, y0: sy + rPx + 3, x1: sx + tw * 0.5 + 4, y1: sy + rPx + 3 + fs + 3 };
 

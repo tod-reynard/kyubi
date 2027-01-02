@@ -90,7 +90,7 @@ fn write(cx: &mut VisualTestContext, text: &str) {
 /// Opens the dialog and writes a question and `answers` in it with the
 /// keys alone.
 fn draft(cx: &mut VisualTestContext, answers: &[&str]) {
-    press(cx, "ctrl-l");
+    press(cx, "secondary-l");
     write(cx, "Lunch?");
     for answer in answers {
         press(cx, "enter");
@@ -205,7 +205,7 @@ fn a_poll_is_written_with_the_keys_alone(cx: &mut TestAppContext) {
         snap(&workspace, panel, cx).map(|s| s.max_selections),
         Some(3)
     );
-    press(cx, "alt-- alt-d ctrl-enter");
+    press(cx, "alt-- alt-d secondary-enter");
     assert_eq!(
         sent(&created),
         [(texts(&["Pizza!", "Cakes", "Soup"]), true, 2)]
@@ -213,7 +213,7 @@ fn a_poll_is_written_with_the_keys_alone(cx: &mut TestAppContext) {
     assert_eq!(snap(&workspace, panel, cx), None, "the dialog closed");
     assert!(in_composer(&workspace, panel, cx));
     // The next poll starts from nothing.
-    press(cx, "ctrl-l");
+    press(cx, "secondary-l");
     assert_eq!(
         snap(&workspace, panel, cx).map(|s| s.question_chars),
         Some(0)
@@ -286,11 +286,11 @@ fn closing_keeps_the_draft_and_discard_does_not(cx: &mut TestAppContext) {
         cx.update(|_, cx| workspace.read(cx).poll_dialogs.dialogs.len())
     };
     draft(cx, &["Pizza"]);
-    for close in ["escape", "ctrl-l"] {
+    for close in ["escape", "secondary-l"] {
         press(cx, close);
         assert_eq!(snap(&workspace, panel, cx), None, "{close}");
         assert!(in_composer(&workspace, panel, cx), "{close}");
-        press(cx, "ctrl-l");
+        press(cx, "secondary-l");
         assert_eq!(snap(&workspace, panel, cx).map(|s| s.answers), Some(1));
     }
     for close in [".poll.close", ".timeline.2.poll"] {
@@ -305,7 +305,7 @@ fn closing_keeps_the_draft_and_discard_does_not(cx: &mut TestAppContext) {
     assert_eq!(kept(&workspace, cx), 1);
     click(cx, ".poll.discard");
     assert_eq!(kept(&workspace, cx), 0);
-    press(cx, "ctrl-l");
+    press(cx, "secondary-l");
     assert_eq!(
         snap(&workspace, panel, cx).map(|s| s.question_chars),
         Some(0)
@@ -349,20 +349,20 @@ fn a_draft_waits_for_its_rooms_next_panel(cx: &mut TestAppContext) {
     let next = reopen(cx);
     assert_ne!(next, panel);
     assert_eq!(snap(&workspace, next, cx), None, "it is not in the way");
-    press(cx, "ctrl-l");
+    press(cx, "secondary-l");
     assert!(!waits(&workspace, cx));
     write(cx, "!");
     press(cx, "enter");
     write(cx, "Cake");
     assert!(drawn(cx, &format!(".{next}.poll.answer_3")));
-    press(cx, "ctrl-enter");
+    press(cx, "secondary-enter");
     assert_eq!(
         sent(&created),
         [(texts(&["Pizza", "Soup!", "Cake"]), true, 1)]
     );
 
     // A blank one leaves nothing, and an account takes its own along.
-    press(cx, "ctrl-l");
+    press(cx, "secondary-l");
     run(cx, panel::Close { panel: next });
     assert!(!waits(&workspace, cx));
     let last = reopen(cx);
@@ -382,12 +382,12 @@ fn a_draft_stays_with_its_room_when_the_preview_moves_on(cx: &mut TestAppContext
     offer(&workspace, cx);
     click_room(cx, 0);
     let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
-    press(cx, "ctrl-l");
+    press(cx, "secondary-l");
     // Choosing keeps no preview, writing does.
     press(cx, "alt-m");
     click_room(cx, 1);
     assert_eq!(open(&workspace, cx), [(2, true)], "the one preview");
-    press(cx, "ctrl-l");
+    press(cx, "secondary-l");
     let several = |cx: &mut VisualTestContext, panel| {
         cx.update(|_, cx| {
             let dialogs = &workspace.read(cx).poll_dialogs.dialogs;
@@ -399,7 +399,7 @@ fn a_draft_stays_with_its_room_when_the_preview_moves_on(cx: &mut TestAppContext
     let other = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
     assert_eq!(several(cx, other), Some(false), "a new one");
     click_room(cx, 0);
-    press(cx, "ctrl-l");
+    press(cx, "secondary-l");
     let back = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
     assert_eq!(several(cx, back), Some(true), "panel {panel}, then {back}");
 }
@@ -418,7 +418,7 @@ fn the_keys_follow_an_answer_taken_out(cx: &mut TestAppContext) {
     press(cx, "up up backspace backspace");
     write(cx, "h?");
     assert_eq!(snap(&workspace, panel, cx).map(|s| s.answers), Some(2));
-    press(cx, "ctrl-enter");
+    press(cx, "secondary-enter");
     assert_eq!(sent(&created), [(texts(&["Pizza", "Soups!"]), false, 1)]);
 }
 
@@ -440,7 +440,7 @@ fn an_answer_is_dragged_to_another_place(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(past, MouseButton::Left, none);
     cx.run_until_parked();
     write(cx, "s");
-    press(cx, "ctrl-enter");
+    press(cx, "secondary-enter");
     assert_eq!(
         sent(&created),
         [(texts(&["Cakes", "Pizza", "Soup"]), false, 1)]
@@ -476,7 +476,7 @@ fn a_poll_takes_twenty_answers(cx: &mut TestAppContext) {
     });
     assert_eq!(fields, 20);
     assert_eq!(snap(&workspace, panel, cx).map(|s| s.answers), Some(20));
-    press(cx, "ctrl-enter");
+    press(cx, "secondary-enter");
     let sent = sent(&created);
     assert_eq!(sent[0].0.len(), 20);
     assert_eq!(sent[0].0[19], "BC");

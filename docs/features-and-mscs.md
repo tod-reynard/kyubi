@@ -951,15 +951,20 @@ module sends each room resolution, and its drop, to the account's actor,
 whose notification task asks the core's `thread_rules_apply` with it
 (NT-13).
 
-The hooks run on the main thread. `on_ready` fires after session
-restore, the first gate resolution and the first sync response.
-`on_removed` fires after logout or removal. A module deletes its own
-files under `accounts/<acct-id>/` there
-([On-disk layout](architecture.md#on-disk-layout)). Async work goes
-through `AccountHandle` commands or a background service. A hook never
-blocks. The `AccountHandle` trait is the UI's only view of an account
-([Runtimes and threads](architecture.md#runtimes-and-threads)), so the
-hooks run against the same fake in view tests. Status: **proposed**.
+The hooks run on the main thread. `on_ready` fires once, when the
+session is restored, the gate has resolved for the first time and the
+account's sync is running (GT-12). The sync's first answer may still be
+on its way then, and until it is here a module sees the rooms that were
+stored. (Until 2026-12-23 this text promised the first answer, which
+matrix-sdk-ui's sync service does not report: it calls itself running as
+soon as its tasks are started.) `on_removed` fires after logout or
+removal. A module deletes its own files under `accounts/<acct-id>/`
+there ([On-disk layout](architecture.md#on-disk-layout)). Async work
+goes through `AccountHandle` commands or a background service. A hook
+never blocks. The `AccountHandle` trait is the UI's only view of an
+account ([Runtimes and threads](architecture.md#runtimes-and-threads)),
+so the hooks run against the same fake in view tests. Status:
+**proposed**.
 
 ### Background services
 
@@ -2103,14 +2108,16 @@ is true when `threads.subscriptions` is on. The SDK still checks
 **Main timeline.** The room timeline uses
 `TimelineFocus::Live { hide_threaded_events: true }`. Thread replies
 leave the main timeline. Each root item shows its `thread_summary`:
-reply count, latest reply sender and snippet, and an unread dot. Where
-the server does not support threads, the focus is
-`hide_threaded_events: false` and thread replies appear inline, with a
-"in thread" link to the root; the root's reply count is text there and
-no button. A room opened before the account knows whether the module is
-active is built again once it does (B612). matrix-sdk 0.20.1 stores an
-event without its summary and makes none for a thread it reads back, so
-a root without one shows the replies the store holds (B611).
+reply count, latest reply sender and snippet, and an unread dot. The
+snippet is one line, made as a quote's is
+([D1250](architecture.md#decision-records)). Where the server does not
+support threads, the focus is `hide_threaded_events: false` and thread
+replies appear inline, with a "in thread" link to the root; the root's
+reply count is text there and no button. A room opened before the
+account knows whether the module is active is built again once it does
+(B612). matrix-sdk 0.20.1 stores an event without its summary and makes
+none for a thread it reads back, so a root without one shows the replies
+the store holds (B611).
 
 **Thread panel.** A thread opens as a panel of view *thread*. The view
 is hosted in `kyubi-ui`, because it is a timeline plus a composer, and
@@ -2814,12 +2821,12 @@ with what each one reveals and how each network policy routes it.
 | 3773 | Thread notifications | v1.4 | `unread_thread_notifications` / flag `org.matrix.msc3773` | event cache per-thread `num_unread_*` | `threads` | first release | |
 | 4306 | Thread subscriptions | In review | none / endpoint `…/unstable/io.element.msc4306/…/subscription`, flag `org.matrix.msc4306`, push rules `.io.element.msc4306.rule.(un)subscribed_thread` | `Room::subscribe_thread`, `unsubscribe_thread`, `fetch_thread_subscription`, `Client::enabled_thread_subscriptions` | `threads` | first release | Unstable tier only; off on Synapse by default |
 | 4308 | Thread subscriptions in SSS | In review | none / `…/unstable/io.element.msc4308/thread_subscriptions` | `RoomListService` adds the extension; `Client::fetch_thread_subscriptions` | `threads` | first release | ruma `unstable-msc4308` |
-| 4362 | Encrypted state events | Open draft | none / state `m.room.encrypted` with the key `<type>:<state key>`, `io.element.msc4362.encrypt_state_events` in `m.room.encryption` | `Room::decrypt_event`; for sending, matrix-sdk's feature `experimental-encrypted-state-events` | core | first release | Reading built 2026-12-26, always on (D1090, D1091): a room's encrypted name, topic and other state count over the plain ones. Sending built the same day (D1092, D1095): in such a room names, topics and pinned messages leave encrypted. Turning it on, for a new room or in Manage, with `labs.encrypted_state` (D1093), and sending it again for new members (D1094), the same day. What is left: [plans/encrypted-state.md](plans/encrypted-state.md) |
+| 4362 | Encrypted state events | Open draft | none / state `m.room.encrypted` with the key `<type>:<state key>`, `io.element.msc4362.encrypt_state_events` in `m.room.encryption` | `Room::decrypt_event`; for sending, matrix-sdk's feature `experimental-encrypted-state-events` | core | first release | Reading built 2026-12-26, always on (D1090, D1091): a room's encrypted name, topic and other state count over the plain ones. Sending built the same day (D1092, D1095): in such a room names, topics and pinned messages leave encrypted. Turning it on, for a new room or in Manage, with `labs.encrypted_state` (D1093), and sending it again for new members (D1094), the same day. What an encrypted change changed is said in the timeline since 2027-01-01 (D1098). What is left: [plans/encrypted-state.md](plans/encrypted-state.md) |
 | 1772 | Spaces | v1.2 | `m.space.child`, `m.space.parent` / none | `SpaceService` | `spaces` | first release | [Spaces](#spaces); module and space browser built 2026-12-03 |
 | 2946 | Space hierarchy | v1.2 | `GET /v1/rooms/{id}/hierarchy` / none | `SpaceRoomList::paginate` | `spaces` | first release | Pages only through the panel's account, under the core's `HierarchyPermit` (built 2026-12-03) |
 | 4186 | Simplified sliding sync | FCP done, spec PR missing | none / `…/unstable/org.matrix.simplified_msc3575/sync`, flags `org.matrix.simplified_msc3575`, `org.matrix.simplified_msc3575.stable` | `SyncService`, `RoomListService`, `VersionBuilder::Discover` | core | core | Required ([D13](architecture.md#decision-records), [Q7](open-questions.md#settled-by-a-test-or-prototype)); not a module |
 | 3861 (+2964–2967, 3824, 4191, 4312) | OAuth 2.0 API | v1.15; 4312 v1.17; 3824, 4191 v1.18 | `/v1/auth_metadata`, UIA `m.oauth` / none | `Client::oauth()`: `register_client`, `login`, `finish_login`, `refresh_access_token`, `logout` | core | core | No device name of kyubi's own ([D23](architecture.md#decision-records)): clear the name the authorization server derived where the server allows ([Q12](open-questions.md#settled-by-a-test-or-prototype)). Client metadata is the minimum the server accepts, never a `logo_uri`; [accounts-and-crypto.md](accounts-and-crypto.md) |
-| 4341 | OAuth device authorization grant | v1.18 | grant `urn:ietf:params:oauth:grant-type:device_code` / none | none public: `request_device_authorization` is private and used only by QR login ([oauth/mod.rs L1122](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/authentication/oauth/mod.rs#L1122)) | core | later | Lets a user finish login in a browser elsewhere, such as Tor Browser. Needs a public SDK API ([Q64](open-questions.md#waiting-on-upstream)) |
+| 4341 | OAuth device authorization grant | v1.18 | grant `urn:ietf:params:oauth:grant-type:device_code` / none | `OAuth::login_with_device_code`, since 0.21.0 ([oauth/mod.rs L1357](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.21.0/crates/matrix-sdk/src/authentication/oauth/mod.rs#L1357)) | core | later | Lets a user finish login in a browser elsewhere, such as Tor Browser. Not built yet ([Q64](open-questions.md#waiting-on-upstream)) |
 | 4108 (+4388) | QR login and E2EE setup | 4108 proposed FCP; 4388 accepted 2026-11-18, spec PR in review | `/v1/rendezvous` / `…/unstable/io.element.msc4388/rendezvous`, QR prefix `IO_ELEMENT_MSC4388`; 2024 variant `org.matrix.msc4108` | `oauth().login_with_qr_code`, `grant_login_with_qr_code`, `msc_4388_rendezvous_server_supported` (feature `unstable-msc4388`) | core | later | OAuth only. Rendezvous uses the account's HTTP client, so it obeys the network policy |
 | 3916 | Authenticated media | v1.11 | `/_matrix/client/v1/media/*` / flags `org.matrix.msc3916`, `org.matrix.msc3916.stable` | automatic: `Media::get_media_content` picks the v1 path from the server's versions | core | core | |
 | 2676 | Edits | v1.4 | `m.replace` / none | `Timeline::edit`, `edit_revisions` | core | core | Custom-type edits: see [Limits](#limits-of-the-module-path) |

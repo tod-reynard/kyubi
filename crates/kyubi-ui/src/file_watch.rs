@@ -29,9 +29,9 @@ pub struct FileWatch {
 }
 
 impl FileWatch {
-    /// Whether every directory asked for is watched.
-    const fn whole(&self) -> bool {
-        self.watcher.whole()
+    /// Why a directory that was asked for is not watched, by a word.
+    const fn unwatched(&self) -> Option<&'static str> {
+        self.watcher.unwatched()
     }
 }
 
@@ -43,7 +43,7 @@ pub fn watch_if_possible(
     changed: impl FnMut(&Changed, &mut App) + 'static,
 ) -> (Option<FileWatch>, bool) {
     let watch = watch(directories, cx, changed).ok();
-    let whole = watch.as_ref().is_some_and(FileWatch::whole);
+    let whole = watch.as_ref().is_some_and(|w| w.unwatched().is_none());
     (watch, whole)
 }
 
@@ -93,11 +93,14 @@ pub fn watch_or_say(
     cx: &App,
     changed: impl FnMut(&Changed, &mut App) + 'static,
 ) -> (Option<FileWatch>, bool) {
-    let watch = watch(directories, cx, changed).ok();
-    let some = watch.is_some();
-    let whole = watch.as_ref().is_some_and(FileWatch::whole);
-    if !whole {
-        tracing::warn!(name: log_events::CONFIG_FILES_NOT_WATCHED, of, some);
+    let watch = watch(directories, cx, changed);
+    let unwatched = match &watch {
+        Ok(watch) => watch.unwatched(),
+        Err(error) => Some(error.0),
+    };
+    if let Some(why) = unwatched {
+        let some = watch.is_ok();
+        tracing::warn!(name: log_events::CONFIG_FILES_NOT_WATCHED, of, some, why);
     }
-    (watch, whole)
+    (watch.ok(), unwatched.is_none())
 }

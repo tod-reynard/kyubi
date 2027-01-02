@@ -182,11 +182,7 @@ pub(super) fn line(row: &TimelineRow, change: &Change) -> Said {
         What::Message { by, reason } => {
             match by {
                 Deleter::Other(by) => {
-                    said.name(by).say(if row.own {
-                        " deleted your message"
-                    } else {
-                        " deleted this message"
-                    });
+                    said.name(by).say(" deleted this message");
                 }
                 Deleter::Author | Deleter::Unsaid | Deleter::Awaited => {
                     said.say("Message deleted");
@@ -201,6 +197,11 @@ pub(super) fn line(row: &TimelineRow, change: &Change) -> Said {
             actor(&mut said);
             said.say(&did(&change.event_type))
                 .say("; what it said was deleted");
+        }
+        What::Locked => {
+            actor(&mut said);
+            said.say(&did(&change.event_type))
+                .say("; it is encrypted, and can\u{2019}t be read here");
         }
         What::Pins(_) | What::Servers(_) | What::Other => {
             actor(&mut said);
@@ -909,6 +910,11 @@ mod tests {
                 "Ann changed the topic; what it said was deleted",
             ),
             (
+                "m.room.name",
+                What::Locked,
+                "Ann changed the name; it is encrypted, and can\u{2019}t be read here",
+            ),
+            (
                 "m.room.pinned_events",
                 What::Pins(Some((2, 1))),
                 "Ann pinned 2 messages and unpinned a message",
@@ -955,7 +961,7 @@ mod tests {
                 ben(),
                 true,
                 Some("off topic"),
-                "Ben deleted your message: \u{201c}off topic\u{201d}",
+                "Ben deleted this message: \u{201c}off topic\u{201d}",
                 "Ben deleted a message of Ann: \u{201c}off topic\u{201d}",
             ),
             (

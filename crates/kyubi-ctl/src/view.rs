@@ -1162,6 +1162,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             for (at, device) in devices.iter().enumerate() {
                 let mut item = Node::new("listitem", format!("device {}", at + 1))
                     .with_ref(device.reference.clone())
+                    .attr("trust", device.trust.clone())
                     .attr("reads", device.reads.clone())
                     .flag("this", device.this)
                     .attr_opt("button", device.button.clone())
@@ -1314,11 +1315,24 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             deed,
             reconnecting,
             left_stopped,
+            circuit,
         } => {
             let panel = panel
                 .attr_opt("selected", selected.clone())
                 .flag("reconnecting", *reconnecting)
                 .flag("left_stopped", *left_stopped);
+            let panel = match circuit {
+                None => panel,
+                Some(circuit) => {
+                    let mut list = Node::new("list", "tor circuits")
+                        .attr("says", circuit.says.clone())
+                        .flag("addresses", circuit.addresses);
+                    for stops in &circuit.circuits {
+                        list = list.child(Node::new("listitem", stops.join(" ")));
+                    }
+                    panel.child(list)
+                }
+            };
             let panel = match connection {
                 None => panel,
                 Some(form) => panel.child(
@@ -1344,6 +1358,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                             Node::new("row", format!("device {}", device.device))
                                 .flag("this", device.this)
                                 .flag("verified", device.verified == Some(true))
+                                .attr_opt("trust", device.trust.clone())
                                 .flag("selected", device.selected),
                         );
                     }

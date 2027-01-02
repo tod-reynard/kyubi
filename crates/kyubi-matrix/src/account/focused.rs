@@ -44,6 +44,7 @@ use super::actor::{AccountEvent, BusyGuard, PAGE, PageAnswer};
 use super::everyone::MentionMarks;
 use super::history::Loads;
 use super::rows::{self, Keys, RoomKey, RowKey, TimelineRow};
+use super::sealed_changes::{NewKeys, SealedChanges};
 use super::threads::ThreadKey;
 use crate::fault::{self, Cause};
 use crate::key_pool::{self, Seat};
@@ -239,6 +240,7 @@ impl Focused {
             seat: self.seat.clone(),
             sdk_room,
             mention_marks: MentionMarks::default(),
+            sealed_changes: SealedChanges::new(self.keys.clone()),
             events: self.events.clone(),
         };
         let task = tokio::spawn(forward.run(items, stream).in_current_span());
@@ -332,6 +334,8 @@ struct Forward {
     sdk_room: Room,
     /// Which rows are to everyone in the room (D506).
     mention_marks: MentionMarks,
+    /// What the encrypted changes of the room say (D1098).
+    sealed_changes: SealedChanges,
     events: mpsc::UnboundedSender<AccountEvent>,
 }
 
@@ -344,6 +348,7 @@ impl Forward {
             .as_ref()
             .and_then(|seat| seat.entry(item.as_event()?.event_id()?));
         let mut row = rows::row(&self.keys, self.room, self.generation, item, pool);
+        self.sealed_changes.attach(item, &mut row);
         self.mention_marks.attach(item, &mut row);
         row
     }
@@ -420,8 +425,13 @@ impl Forward {
         let mut reports = self.seat.as_ref().map(Seat::reports);
         // And a change to a message that a row answers (D690).
         let mut quotes = Some(self.keys.quotes().changes());
+        // And the keys, before any encrypted change is opened.
+        let mut new_keys = NewKeys::of(&self.keys);
         let mut mirror = items;
         self.mention_marks
+            .learn(&self.sdk_room, mirror.iter())
+            .await;
+        self.sealed_changes
             .learn(&self.sdk_room, mirror.iter())
             .await;
         let mut shown: Vector<TimelineRow> = mirror.iter().map(|i| self.convert(i)).collect();
@@ -441,8 +451,10 @@ impl Forward {
             tokio::select! {
                 diffs = stream.next() => {
                     let Some(diffs) = diffs else { break };
-                    let items = diffs.iter().flat_map(|diff| super::actor::diff_values(diff));
-                    self.mention_marks.learn(&self.sdk_room, items).await;
+                    let items =
+                        || diffs.iter().flat_map(|diff| super::actor::diff_values(diff));
+                    self.mention_marks.learn(&self.sdk_room, items()).await;
+                    self.sealed_changes.learn(&self.sdk_room, items()).await;
                     let mut out = Vec::with_capacity(diffs.len());
                     for diff in diffs {
                         for item in super::actor::diff_values(&diff) {
@@ -469,6 +481,13 @@ impl Forward {
                         }
                     }
                     if !self.resend(&mirror, &mut shown) {
+                        break;
+                    }
+                }
+                () = new_keys.came(&self.room_id) => {
+                    if self.sealed_changes.learn_again(&self.sdk_room, mirror.iter()).await
+                        && !self.resend(&mirror, &mut shown)
+                    {
                         break;
                     }
                 }

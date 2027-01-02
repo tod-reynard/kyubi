@@ -322,6 +322,26 @@ pub closed spec fn spec_overlays(
     }
 }
 
+/// TW-1 and TW-16, for the crate: where the system wants no transparency,
+/// only a choice of the user's own gets round it.
+pub(crate) proof fn lemma_tw1_and_tw16_off_is_solid(
+    wanted: Wanted,
+    menus: Overlays,
+    high_contrast: bool,
+    can: Can,
+)
+    ensures
+        spec_drawn(
+            Wanted { own: false, ..wanted },
+            high_contrast,
+            false,
+            Transparency::Off,
+            can,
+        ) is Solid,
+        spec_overlays(Overlays { own: false, ..menus }, high_contrast, Transparency::Off) == 100,
+{
+}
+
 /// TW-9. Whether a channel behind a ground can have a value: any value from
 /// the least to the greatest, and any at all where those two are crossed.
 pub open spec fn spec_channel_behind(darkest: u8, lightest: u8, value: u8) -> bool {

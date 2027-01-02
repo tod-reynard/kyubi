@@ -32,9 +32,11 @@
 //! finding for the rest, so the user is asked. And a type kyubi has no
 //! parser for (`WebM`, every type without an allow-list entry) is reported
 //! as an item whose parse failed: AT-6 then refuses it under either value of
-//! `privacy.attachments.unstrippable`, as Q141's reading has it. Whether
-//! such an item should instead carry one `Unknown` finding the user can
-//! confirm is [Q186](../../../docs/open-questions.md#for-the-user).
+//! `privacy.attachments.unstrippable`, as Q141's answer has it for a
+//! failed parse. The owner wants such an item to carry one `Unknown` finding
+//! instead, which can be confirmed
+//! ([Q186](../../../docs/open-questions.md#for-the-user)); that is not
+//! built yet.
 //!
 //! An EXIF block that is exactly one of the eight kyubi writes (AT-17) is
 //! left out wherever it is read, as the core's `orientation_of_block`

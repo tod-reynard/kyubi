@@ -127,19 +127,24 @@ fn processed(facts: ActionFacts, parse_ok: bool) -> Option<Action> {
 /// the answer the permit gives for the same inventory.
 #[test]
 fn at9_at10_the_action_follows_the_type_the_settings_and_the_parse() {
-    let upload = Upload {
-        acct: AcctId::new(7),
-        dest: UploadDest::Room(3),
-        item: 11,
-        sniffed: Sniffed {
-            stem: Stem::File,
-            mime: None,
-        },
-        caption: None,
-        naming: Naming::Neutral,
-    };
     let mut cases = 0_u32;
     for mime in MIMES {
+        // The permit is asked with the type the action was asked with.
+        let video = matches!(
+            mime,
+            Some(MimeKey::Mp4 | MimeKey::Webm | MimeKey::QuickTime)
+        );
+        let upload = Upload {
+            acct: AcctId::new(7),
+            dest: UploadDest::Room(3),
+            item: 11,
+            sniffed: Sniffed {
+                stem: if video { Stem::Video } else { Stem::File },
+                mime,
+            },
+            caption: None,
+            naming: Naming::Neutral,
+        };
         for animated in [false, true] {
             for strip in [false, true] {
                 for original_quality in [false, true] {
@@ -169,6 +174,7 @@ fn at9_at10_the_action_follows_the_type_the_settings_and_the_parse() {
                                 let confirmed =
                                     attachment_permit(&upload, &inventory, &all, unstrippable)
                                         .is_ok();
+                                assert!(!(video && unasked), "{facts:?}");
                                 let expected = match (unasked, confirmed) {
                                     (true, _) => Action::AsIs,
                                     (false, true) => Action::Ask,
