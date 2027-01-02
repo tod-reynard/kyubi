@@ -17,6 +17,9 @@
 //! `workspace/forward.rs`'s.
 
 pub(crate) mod catalogue;
+mod recent;
+
+pub(crate) use recent::Recent;
 
 use std::ops::Range;
 
@@ -86,6 +89,8 @@ struct Entry {
     group: &'static str,
     /// More words that find it, which are not shown.
     words: &'static str,
+    /// Whether it can be listed first once it was run (D334).
+    repeats: bool,
 }
 
 impl Entry {
@@ -102,6 +107,7 @@ impl Entry {
             title,
             group,
             words,
+            repeats: true,
         }
     }
 
@@ -220,6 +226,8 @@ pub struct Offer {
     pub query: Option<String>,
     /// What it lists.
     pub listing: Listing,
+    /// The commands run from it lately.
+    pub(crate) recent: Recent,
     /// The profiles the window does not show, by name and by what they are
     /// called.
     pub profiles: Vec<(String, String)>,
@@ -322,6 +330,7 @@ impl Offer {
             profiles: Vec::new(),
             tokens: Tokens::for_look(kyubi_core::appearance::ThemeMode::Light),
             listing: Listing::Actions,
+            recent: Recent::default(),
             query: None,
             layouts: Vec::new(),
             themes: vec![("kyubi".to_owned(), "Kyubi".to_owned())],
@@ -419,8 +428,9 @@ fn commands(offer: &Offer, window: &Window, cx: &App) -> Vec<Entry> {
                     fill(offer)
                         .into_iter()
                         .enumerate()
-                        .map(|(j, (action, title))| {
-                            Entry::new(action, Some(j), title, "", row.group)
+                        .map(|(j, filled)| Entry {
+                            repeats: !filled.by_place,
+                            ..Entry::new(filled.action, Some(j), filled.title, "", row.group)
                         }),
                 );
             }
@@ -524,7 +534,11 @@ impl Palette {
             state
         });
         let entries = match listing {
-            Listing::Actions => commands(&offer, window, cx),
+            // Before anything is made of the entries, and once: nothing
+            // moves while somebody types.
+            Listing::Actions => offer.recent.first(commands(&offer, window, cx), |entry| {
+                entry.repeats.then_some(&*entry.action)
+            }),
             Listing::Places | Listing::Forward => Vec::new(),
         };
         let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
@@ -561,6 +575,25 @@ impl Palette {
     #[cfg(test)]
     pub(crate) fn names(&self) -> Vec<&'static str> {
         self.entries.iter().map(|e| e.action.name()).collect()
+    }
+
+    /// The names of the entries' actions that have a number among their
+    /// arguments, those that count a place and those that say they do not.
+    #[cfg(test)]
+    pub(crate) fn counted(&self, cx: &App) -> (Vec<&'static str>, Vec<&'static str>) {
+        let mut generator = schemars::SchemaGenerator::default();
+        let numbered = self.entries.iter().filter(|entry| {
+            let name = entry.action.name();
+            let schema = cx.action_schema_by_name(name, &mut generator);
+            let plain = cx.build_action(name, None);
+            schema
+                .flatten()
+                .is_some_and(|schema| format!("{schema:?}").contains("integer"))
+                && !plain.is_ok_and(|plain| plain.partial_eq(&*entry.action))
+        });
+        let (unmarked, counted): (Vec<_>, Vec<_>) = numbered.partition(|entry| entry.repeats);
+        let names = |entries: Vec<&Entry>| entries.iter().map(|e| e.action.name()).collect();
+        (names(counted), names(unmarked))
     }
 
     /// Selects the listed entry whose accessibility ID is `id` and runs it,
@@ -773,12 +806,17 @@ impl Palette {
             .order
             .get(self.selected)
             .and_then(|i| self.entries.get(*i))
-            .map(|e| e.action.boxed_clone());
-        let Some(action) = chosen else {
+            .map(|e| (e.action.boxed_clone(), e.repeats));
+        let Some((action, repeats)) = chosen else {
             return self.close(window, cx);
         };
         if let Some(workspace) = self.workspace.upgrade() {
-            workspace.update(cx, |w, cx| w.close_palette(window, cx));
+            workspace.update(cx, |w, cx| {
+                if repeats {
+                    w.ran_from_palette(&*action);
+                }
+                w.close_palette(window, cx);
+            });
         }
         window.dispatch_action(action, cx);
     }

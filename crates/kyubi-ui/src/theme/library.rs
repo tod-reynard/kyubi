@@ -3,8 +3,8 @@
 
 //! The themes there are: those bundled in the program and the user's own
 //! under `<config>/themes/` (D880). It hands their names to the core, which
-//! says which theme gives each value (`kyubi_core::theme_lookup`, D881),
-//! and gives the colours of one look ([`Colours`]).
+//! says which theme gives each value (`kyubi_core::theme_lookup`, D881, and
+//! `kyubi_core::theme_parts`, D1210), and gives the colours of one look ([`Colours`]).
 //!
 //! One library serves the process and lives on the main thread, like the
 //! other parts of the look that are one per process (Q424).
@@ -18,16 +18,15 @@ use kyubi_core::appearance::ThemeMode;
 use kyubi_core::rich_text::Rgb;
 use kyubi_core::system_looks::{Desktop, tables_for};
 use kyubi_core::theme::{Need, Token as Checked, contrast_findings};
-use kyubi_core::theme_lookup::{
-    ChainFault, PartOrder, ThemeChain, ThemeEntry, merge_layers, part_order,
-};
+use kyubi_core::theme_lookup::{ChainFault, ThemeChain, ThemeEntry, merge_layers, theme_chain};
+use kyubi_core::theme_parts::{Givers, TakeFault, TakeStop, part_givers};
 use kyubi_settings::groups::{Appearance, AppearanceCustom, AppearanceFrom};
 use kyubi_settings::read::{Diagnostic, Severity};
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::shape::Choice;
 use kyubi_settings::theme::{
-    self, Colour, Given, Part, Platform, ReadTheme, Scheme, SchemeKind, Theme, ThemeFont,
-    ThemeIcon, ThemeIcons, Token,
+    self, Change, Colour, Given, Part, Platform, ReadTheme, Scheme, SchemeKind, Taken, Theme,
+    ThemeFont, ThemeIcon, ThemeIcons, Token,
 };
 use serde_json::Value;
 
@@ -138,12 +137,23 @@ pub struct Colours {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fault(pub String);
 
-/// What the settings say about the colours.
+/// The faults in their order, each said once.
+pub fn each_once(faults: impl IntoIterator<Item = Fault>) -> Vec<Fault> {
+    let mut once = Vec::new();
+    for fault in faults {
+        if !once.contains(&fault) {
+            once.push(fault);
+        }
+    }
+    once
+}
+
+/// What the settings say about the themes.
 pub struct Wish<'a> {
     /// The chosen theme.
     pub theme: &'a str,
-    /// The themes the light and the dark colours are taken from.
-    pub from: [Option<&'a str>; 2],
+    /// The themes the user takes parts from.
+    pub from: Option<&'a AppearanceFrom>,
     /// The user's own colours.
     pub custom: Option<&'a AppearanceCustom>,
     /// What the theme editor changed, over all of them (D889).
@@ -162,7 +172,7 @@ impl<'a> Wish<'a> {
     ) -> Self {
         Self {
             theme: appearance.theme.as_str(),
-            from: [from.light_colours.theme(), from.dark_colours.theme()],
+            from: Some(from),
             custom: Some(custom),
             draft: None,
             system: None,
@@ -199,12 +209,28 @@ impl<'a> Wish<'a> {
     pub const fn only(id: &'a str) -> Self {
         Self {
             theme: id,
-            from: [None; 2],
+            from: None,
             custom: None,
             draft: None,
             system: None,
         }
     }
+}
+
+/// What of a theme a part is asked for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Of {
+    /// The values its file gives.
+    Values,
+    /// The files it brings, which no change in the theme editor drops.
+    Files,
+}
+
+/// The themes that give a part, the first of them first, and what is wrong
+/// with the way to them.
+struct Order<'a> {
+    themes: Vec<&'a Kept>,
+    faults: Vec<Fault>,
 }
 
 /// The user's own colours of a scheme.
@@ -373,18 +399,59 @@ impl Library {
         self.themes.iter().find(|t| t.is_kyubis())
     }
 
+    /// What each theme says about where `taken` comes from (TX-1).
+    fn says(&self, taken: Taken) -> Vec<Option<&str>> {
+        let themes = self.themes.iter();
+        themes
+            .map(|kept| kept.theme.from.get(&taken).map(String::as_str))
+            .collect()
+    }
+
+    /// The themes that give a part, as `wish` has it. Kyubi's own has every
+    /// value, if only as the setting's default, so none after it counts.
+    ///
+    /// What the theme editor takes from another theme is drawn as it will be
+    /// once it is saved: the chosen theme says it, and has none of the values
+    /// left that the other one sets ([`Library::taking`]).
+    fn order(&self, wish: &Wish<'_>, taken: Taken, of: Of) -> Order<'_> {
+        let mut says = self.says(taken);
+        let drafted = wish.draft.and_then(|draft| draft.take(taken));
+        let chosen = self.themes.iter().position(|kept| kept.id == wish.theme);
+        if let (Some(id), Some(says)) = (drafted, chosen.and_then(|at| says.get_mut(at))) {
+            *says = Some(id);
+        }
+        let from = match drafted {
+            Some(id) => Some(id).filter(|id| of == Of::Values && !id.is_empty()),
+            None => wish.from.and_then(|from| from.theme(taken)),
+        };
+        let givers = part_givers(&self.entries, &says, from, wish.theme, KYUBI);
+        let users = from.zip(givers.from.as_ref());
+        let users = users.map_or_else(Vec::new, |(id, givers)| self.faults(taken, id, givers));
+        let chosens = self.faults(taken, wish.theme, &givers.chosen);
+        Order {
+            themes: self.up_to_kyubis(&givers.places),
+            faults: each_once(users.into_iter().chain(chosens)),
+        }
+    }
+
+    /// The themes at `places`, up to Kyubi's own.
+    fn up_to_kyubis(&self, places: &[usize]) -> Vec<&Kept> {
+        let mut themes: Vec<&Kept> = places
+            .iter()
+            .filter_map(|at| self.themes.get(*at))
+            .collect();
+        if let Some(at) = themes.iter().position(|kept| kept.is_kyubis()) {
+            themes.truncate(at + 1);
+        }
+        themes
+    }
+
     /// The colours of `look` as `wish` has them, and what is wrong with the
     /// themes it names.
     pub fn colours(&self, wish: &Wish<'_>, look: Look) -> (Colours, Vec<Fault>) {
         let kind = scheme_of(look);
-        let from = match look.mode {
-            ThemeMode::Light => wish.from[0],
-            ThemeMode::Dark => wish.from[1],
-        };
-        let order = part_order(&self.entries, from, wish.theme, KYUBI);
+        let Order { themes, faults } = self.order(wish, Taken::of_scheme(kind), Of::Values);
         let custom = wish.custom.map(|c| custom_scheme(c, kind));
-        let themes = order.places.iter().filter_map(|at| self.themes.get(*at));
-        let themes: Vec<&Kept> = themes.collect();
         let draft = wish.draft.and_then(|draft| draft.scheme(kind));
         let asked = wish.system.map(|system| (system, look));
         let mut drawn = self.drawn(&themes, [draft, custom], kind, look.mode, asked);
@@ -395,7 +462,7 @@ impl Library {
             };
             drawn.0 = system_colours::settled(&drawn.0, &drawn.1, look, plain);
         }
-        (drawn.0, self.faults(wish.theme, from, &order))
+        (drawn.0, faults)
     }
 
     /// The colours of `themes` under `own`, the user's, and where each token's
@@ -453,27 +520,16 @@ impl Library {
     }
 
     /// The settings the themes give (D886), by their keys, each part from
-    /// the theme it is taken from, and what is wrong with the themes named.
-    pub fn settings(
-        &self,
-        theme: &str,
-        from: &AppearanceFrom,
-    ) -> (BTreeMap<&'static str, Value>, Vec<Fault>) {
+    /// the themes that `wish` takes it from, and what is wrong with those.
+    pub fn settings(&self, wish: &Wish<'_>) -> (BTreeMap<&'static str, Value>, Vec<Fault>) {
         let mut settings = BTreeMap::new();
         let mut faults = Vec::new();
         for part in Part::ALL {
-            let from = match part {
-                Part::Shape => from.shape.theme(),
-                Part::Fonts => from.fonts.theme(),
-                Part::Icons => from.icons.theme(),
-                Part::Window => from.window.theme(),
-            };
-            let order = part_order(&self.entries, from, theme, KYUBI);
+            let order = self.order(wish, Taken::Of(part), Of::Values);
             let given: Vec<&Given> = Given::of(part).collect();
             let rows: Vec<Vec<Option<&Value>>> = order
-                .places
+                .themes
                 .iter()
-                .filter_map(|at| self.themes.get(*at))
                 .flat_map(|kept| kept.settings(&self.here))
                 .map(|settings| given.iter().map(|given| settings.get(given.key)).collect())
                 .collect();
@@ -485,9 +541,9 @@ impl Library {
                     .zip(values)
                     .filter_map(|(given, value)| Some((given.key, value?.clone()))),
             );
-            faults.extend(self.faults(theme, from, &order));
+            faults.extend(order.faults);
         }
-        (settings, faults)
+        (settings, each_once(faults))
     }
 
     /// Every font that a theme brings: the theme's name, and the font's.
@@ -501,23 +557,23 @@ impl Library {
     /// The font called `name` that a theme brings, with that theme's name:
     /// the first of those that the fonts are taken from which has it
     /// (D1006).
-    pub fn font(&self, theme: &str, from: Option<&str>, name: &str) -> Option<(String, ThemeFont)> {
-        let order = part_order(&self.entries, from, theme, KYUBI);
-        let themes = order.places.iter().filter_map(|at| self.themes.get(*at));
-        themes
-            .flat_map(|kept| kept.fonts.iter().map(move |font| (kept, font)))
+    pub fn font(&self, wish: &Wish<'_>, name: &str) -> Option<(String, ThemeFont)> {
+        let themes = self.order(wish, Taken::Of(Part::Fonts), Of::Files).themes;
+        let mut fonts = themes
+            .iter()
+            .flat_map(|kept| kept.fonts.iter().map(move |font| (kept, font)));
+        fonts
             .find(|(_, font)| font.name == name)
             .map(|(kept, font)| (kept.name.clone(), font.clone()))
     }
 
     /// The icons the themes bring, in the place of the bundled ones.
-    pub fn icons(&self, theme: &str, from: &AppearanceFrom) -> Vec<(Icon, &ThemeIcon)> {
-        let order = part_order(&self.entries, from.icons.theme(), theme, KYUBI);
+    pub fn icons(&self, wish: &Wish<'_>) -> Vec<(Icon, &ThemeIcon)> {
+        let order = self.order(wish, Taken::Of(Part::Icons), Of::Files);
         let icons: Vec<Icon> = Icon::themed().map(|(_, icon)| icon).collect();
         let rows: Vec<Vec<Option<&ThemeIcon>>> = order
-            .places
+            .themes
             .iter()
-            .filter_map(|at| self.themes.get(*at))
             .map(|kept| {
                 let of = |icon: &Icon| kept.icons.iter().find(|(theirs, _)| theirs == icon);
                 icons.iter().map(|i| of(i).map(|(_, svg)| svg)).collect()
@@ -563,15 +619,91 @@ impl Library {
         }
     }
 
-    /// What is wrong with the chains of an order, in words for the user.
-    fn faults(&self, chosen: &str, from: Option<&str>, order: &PartOrder) -> Vec<Fault> {
-        let chosen = self.fault(chosen, &order.chosen);
-        let from = from
-            .zip(order.from.as_ref())
-            .and_then(|(id, chain)| self.fault(id, chain));
-        let mut faults: Vec<Fault> = from.into_iter().chain(chosen).collect();
-        faults.dedup();
-        faults
+    /// What is wrong with the way from the theme `id` to what gives it a
+    /// part, in words for the user: its own chain, those of the themes it
+    /// takes the part from, and where that ends.
+    fn faults(&self, taken: Taken, id: &str, givers: &Givers<'_>) -> Vec<Fault> {
+        let takes = givers.takes.iter().filter_map(|take| {
+            let id = take
+                .chain
+                .places
+                .first()
+                .and_then(|at| self.themes.get(*at));
+            self.fault(&id?.id, &take.chain)
+        });
+        let stop = givers.stop.as_ref().and_then(|stop| self.stop(taken, stop));
+        let chain = self.fault(id, &givers.chain);
+        chain.into_iter().chain(takes).chain(stop).collect()
+    }
+
+    /// Why a take was not followed.
+    fn stop(&self, taken: Taken, stop: &TakeStop<'_>) -> Option<Fault> {
+        let name = &self.themes.get(stop.by)?.name;
+        let (part, id) = (taken.words(), stop.id);
+        Some(Fault(match stop.fault {
+            TakeFault::Missing => {
+                format!("The theme {name} takes {part} from {id}, and there is no such theme")
+            }
+            TakeFault::Circle => {
+                format!("The theme {name} takes {part} from {id}, which leads back to it")
+            }
+            TakeFault::TooMany => format!(
+                "The theme {name} is the ninth in a row to take {part} from another, so {id} is \
+                 left out"
+            ),
+        }))
+    }
+
+    /// The theme that the chosen `theme`, or what it extends, says `taken`
+    /// comes from. Empty where that is nobody.
+    pub fn said(&self, theme: &str, taken: Taken) -> String {
+        let chain = theme_chain(&self.entries, theme).places;
+        let says = self.says(taken);
+        let said = chain.iter().find_map(|at| says.get(*at).copied().flatten());
+        said.unwrap_or_default().to_owned()
+    }
+
+    /// What saving `takes`, each a part with the theme it is taken from or
+    /// nothing for nobody, changes in the file of `theme`, or in that of a
+    /// `new` one that extends it. A theme of the user's own loses the values
+    /// that the other one sets too, since they would hide what was just
+    /// taken, but not those that `draft` changes (D1210).
+    pub fn taking(
+        &self,
+        theme: &str,
+        new: bool,
+        takes: &[(Taken, String)],
+        draft: &Draft,
+    ) -> Vec<Change> {
+        let chain = theme_chain(&self.entries, theme).places;
+        let own = self.named(theme).filter(|kept| kept.own && !new);
+        let below = chain.get(usize::from(own.is_some())..).unwrap_or_default();
+        let mut changes = Vec::new();
+        for (taken, id) in takes {
+            let says = self.says(*taken);
+            let is_said = below
+                .iter()
+                .any(|at| says.get(*at).is_some_and(Option::is_some));
+            // Nobody has to be said only where another theme says somebody.
+            let id = Some(id.clone()).filter(|id| !id.is_empty() || is_said);
+            if let (Some(own), Some(id)) = (own, id.as_deref().filter(|id| !id.is_empty())) {
+                let givers = part_givers(&self.entries, &says, None, id, KYUBI);
+                // Without Kyubi's own where it only stands behind all others:
+                // what `theme` sets and extends comes before it there.
+                let takes = givers.chosen.takes.iter().map(|take| &take.chain);
+                let named: Vec<_> = takes.chain([&givers.chosen.chain]).collect();
+                let mut places = givers.places;
+                places.retain(|at| named.iter().any(|chain| chain.places.contains(at)));
+                let givers: Vec<&Kept> = self
+                    .up_to_kyubis(&places)
+                    .into_iter()
+                    .take_while(|kept| !std::ptr::eq(*kept, own))
+                    .collect();
+                changes.extend(own.hides(*taken, &givers, draft, &self.here));
+            }
+            changes.push(Change::From(*taken, id));
+        }
+        changes
     }
 
     fn fault(&self, id: &str, chain: &ThemeChain) -> Option<Fault> {
@@ -724,6 +856,52 @@ impl Kept {
     ) -> impl Iterator<Item = &'a BTreeMap<&'static str, Value>> {
         let own = self.overlays(here).map(|own| &own.settings);
         own.chain([&self.theme.settings])
+    }
+
+    /// The values of `taken` that it sets and one of `givers` sets too, each
+    /// as the change that takes it out, but for those that `draft` changes.
+    /// The tables `here` of both count as the rest does.
+    fn hides(
+        &self,
+        taken: Taken,
+        givers: &[&Self],
+        draft: &Draft,
+        here: &[Platform],
+    ) -> Vec<Change> {
+        // Kyubi's own theme has a value for everything.
+        let all = givers.iter().any(|kept| kept.is_kyubis());
+        if let Taken::Of(part) = taken {
+            let sets = |kept: &Self, key: &str| {
+                let mut settings = kept.settings(here);
+                settings.any(|settings| settings.contains_key(key))
+            };
+            let given = Given::of(part).map(|given| given.key).filter(|key| {
+                let theirs = all || givers.iter().any(|kept| sets(kept, key));
+                sets(self, key) && theirs && draft.setting(key).is_none()
+            });
+            return given.map(|key| Change::Setting(key, None)).collect();
+        }
+        let kinds = SchemeKind::ALL.into_iter();
+        let kinds = kinds.filter(|kind| Taken::of_scheme(*kind) == taken);
+        kinds
+            .flat_map(|kind| {
+                let own: Vec<&Scheme> = self.schemes(kind, here).collect();
+                let theirs = |sets: &dyn Fn(&Scheme) -> bool| {
+                    all || givers.iter().any(|kept| kept.schemes(kind, here).any(sets))
+                };
+                let named = |scheme: &Scheme| scheme.identity.is_some();
+                let names = own.iter().any(|scheme| named(scheme)) && theirs(&named);
+                let colours = Token::ALL.iter().copied().filter(|token| {
+                    own.iter().any(|scheme| scheme.sets(*token))
+                        && theirs(&|scheme| scheme.sets(*token))
+                        && draft.colour(kind, *token).is_none()
+                });
+                let colours = colours.map(|token| Change::Colour(kind, token, None));
+                let colours: Vec<Change> = colours.collect();
+                let names = names.then_some(Change::NoIdentity(kind));
+                colours.into_iter().chain(names)
+            })
+            .collect()
     }
 
     /// Whether it is Kyubi's own theme, and not one of the user's that is

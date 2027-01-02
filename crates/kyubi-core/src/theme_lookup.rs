@@ -571,7 +571,7 @@ fn add_one(places: &mut Vec<usize>, place: usize)
 
 /// Adds what is new of `more` to `places` (TV-4). `before` is what
 /// `places` was made from.
-fn add_new(places: &mut Vec<usize>, more: &[usize], Ghost(before): Ghost<Seq<usize>>)
+pub(crate) fn add_new(places: &mut Vec<usize>, more: &[usize], Ghost(before): Ghost<Seq<usize>>)
     requires
         old(places)@ == spec_first_times(before),
     ensures
@@ -593,6 +593,31 @@ fn add_new(places: &mut Vec<usize>, more: &[usize], Ghost(before): Ghost<Seq<usi
         at += 1;
     }
     assert(more@.take(at as int) =~= more@);
+}
+
+/// Adds Kyubi's own theme to `places` where it is new (TV-4, TX-4). `before`
+/// is what `places` was made from.
+pub(crate) fn add_kyubis(
+    places: &mut Vec<usize>,
+    themes: &[ThemeEntry],
+    kyubi: &str,
+    Ghost(before): Ghost<Seq<usize>>,
+)
+    requires
+        old(places)@ == spec_first_times(before),
+    ensures
+        final(places)@ == spec_first_times(before + spec_kyubi(themes@, kyubi@)),
+{
+    let last = first_of(themes, kyubi, false);
+    if let Some(place) = last {
+        proof {
+            lemma_first_times_push(before, place);
+            assert(before + spec_kyubi(themes@, kyubi@) =~= before.push(place));
+        }
+        add_one(places, place);
+    } else {
+        assert(before + spec_kyubi(themes@, kyubi@) =~= before);
+    }
 }
 
 /// A channel mixed with a pole (TV-6).
@@ -1209,7 +1234,7 @@ proof fn lemma_chain_stops(
 }
 
 /// TV-4. One more place is added where it is new.
-proof fn lemma_first_times_push(places: Seq<usize>, place: usize)
+pub(crate) proof fn lemma_first_times_push(places: Seq<usize>, place: usize)
     ensures
         spec_first_times(places.push(place)) == if spec_first_times(places).contains(place) {
             spec_first_times(places)
@@ -1221,7 +1246,7 @@ proof fn lemma_first_times_push(places: Seq<usize>, place: usize)
 }
 
 /// TV-4. The places kept are those of the list, and none twice.
-proof fn lemma_first_times_keep_all(places: Seq<usize>)
+pub(crate) proof fn lemma_first_times_keep_all(places: Seq<usize>)
     ensures
         spec_first_times(places).no_duplicates(),
         forall|place: usize| #[trigger]
@@ -1325,6 +1350,77 @@ proof fn lemma_order(
     assert forall|k: int| 0 <= k < whole.len() implies #[trigger] whole[k] < themes.len() && (
     themes[whole[k] as int].own ==> first.contains(whole[k]) || chosen.contains(whole[k])) by {
         assert(whole.contains(whole[k]));
+    }
+}
+
+/// TV-1 and TV-2. What other components need of a chain: its places are of
+/// the list, none comes twice, and it has none exactly when no theme has the
+/// id.
+pub(crate) proof fn lemma_places_of_a_chain(
+    themes: Seq<ThemeEntry>,
+    id: Seq<char>,
+    chain: Seq<usize>,
+    fault: Option<ChainFault>,
+)
+    requires
+        spec_is_chain(themes, id, chain, fault),
+    ensures
+        chain.no_duplicates(),
+        forall|k: int| 0 <= k < chain.len() ==> #[trigger] chain[k] < themes.len(),
+        chain.len() == 0 <==> !spec_has(themes, id, true) && !spec_has(themes, id, false),
+{
+}
+
+/// TV-2. What the specification has of a chain is its places and its fault.
+pub(crate) proof fn lemma_of_chain(chain: ThemeChain)
+    ensures
+        spec_of_chain(chain) == (chain.places@, chain.fault),
+{
+}
+
+/// TV-1 and TV-2. The chain of an id that no theme has is empty.
+pub(crate) proof fn lemma_no_chain(themes: Seq<ThemeEntry>, id: Seq<char>)
+    requires
+        !spec_has(themes, id, true),
+        !spec_has(themes, id, false),
+    ensures
+        spec_chain(themes, id).0.len() == 0,
+{
+    lemma_not_first(themes, id, true, 0);
+    lemma_not_first(themes, id, false, 0);
+}
+
+/// TV-1. The search finds nothing where no theme has the id.
+proof fn lemma_not_first(themes: Seq<ThemeEntry>, id: Seq<char>, own: bool, at: int)
+    requires
+        0 <= at,
+        !spec_has(themes, id, own),
+    ensures
+        spec_first_of(themes, id, own, at) is None,
+    decreases themes.len() - at,
+{
+    if at < themes.len() {
+        lemma_not_first(themes, id, own, at + 1);
+    }
+}
+
+/// TV-4. Kyubi's own theme as a list has just the one that is Kyubi's own,
+/// and one whenever a bundled theme has the id.
+pub(crate) proof fn lemma_kyubis(themes: Seq<ThemeEntry>, kyubi: Seq<char>)
+    requires
+        themes.len() <= usize::MAX,
+    ensures
+        forall|place: usize| #[trigger]
+            spec_kyubi(themes, kyubi).contains(place) <==> spec_is_kyubis(themes, kyubi, place),
+        forall|place: usize| #[trigger]
+            spec_is_kyubis(themes, kyubi, place) ==> place < themes.len(),
+        spec_has(themes, kyubi, false) ==> spec_kyubi(themes, kyubi).len() > 0,
+{
+    lemma_first_of(themes, kyubi, false, 0);
+    let own = spec_kyubi(themes, kyubi);
+    assert forall|place: usize| #[trigger]
+        spec_is_kyubis(themes, kyubi, place) implies own.contains(place) by {
+        assert(own[0] == place);
     }
 }
 
