@@ -1319,7 +1319,7 @@ impl Workspace {
         let mut done = draft.changes();
         let taking = library.taking(source, name.is_some(), &takes, draft);
         let changes: Vec<Change> = taking.into_iter().chain(done.iter().cloned()).collect();
-        if let Err(why) = save_theme(&config, &id, new, &changes) {
+        if let Err(why) = save_theme(&config, &id, new, &changes, library.here()) {
             self.status = Some(StatusLine::failed(format!(
                 "The theme was not saved: {why}"
             )));

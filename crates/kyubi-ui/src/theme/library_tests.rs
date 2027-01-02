@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use gpui::AssetSource as _;
 use kyubi_core::appearance::ThemeMode;
 use kyubi_core::rich_text::Rgb;
+use kyubi_core::system_looks::Desktop;
 use kyubi_core::theme::{Need, meets};
 use kyubi_settings::Setting as _;
 use kyubi_settings::groups::{AppearanceCustom, AppearanceFrom, PartFrom};
@@ -18,8 +19,10 @@ use kyubi_settings::theme::{Colour, NewTheme, Part, SchemeKind, Taken, Token, sa
 
 use super::draft::Draft;
 use super::library::{KYUBI, Library, Wish, bundled};
+use super::system_colours::made;
 use super::{Look, Mark, Tokens, drawn, to_rgb};
 use crate::assets::{Assets, Icon};
+use crate::os_window::pretend_desktop;
 
 const LIGHT: Look = Look {
     mode: ThemeMode::Light,
@@ -130,7 +133,13 @@ fn the_bundled_themes_are_whole() {
                 continue;
             }
             let scheme = scheme.expect("the scheme is there");
-            assert_eq!(scheme.colours.len(), Token::ALL.len(), "{}", theme.id);
+            // Whole also on a system that has no colours of its own.
+            let plain = |token: &Token| match scheme.recipes.get(token) {
+                Some(recipe) => made(recipe, None).is_some(),
+                None => scheme.colours.contains_key(token),
+            };
+            assert!(Token::ALL.iter().all(plain), "{}", theme.id);
+            assert!(theme.id != KYUBI || scheme.recipes.is_empty());
             assert_eq!(scheme.identity.as_ref().map(|i| i.len() >= 7), Some(true));
         }
     }
@@ -182,12 +191,59 @@ fn a_value_comes_from_the_first_that_has_it() {
         from: Some(&from),
         custom: Some(&custom),
         draft: None,
+        system: None,
     };
     assert_eq!(dark(&mixed, Token::Hover), 0x04_0404);
     assert_eq!(dark(&mixed, Token::Link), 0x03_0303);
     assert_eq!(dark(&mixed, Token::Accent), 0x01_0101);
     // The dark colours of another theme leave the light ones alone.
     assert_eq!(colour(&library, &mixed, LIGHT, Token::Link), 0x02_0203);
+}
+
+/// On each system its own table of a theme goes before the rest of it, and
+/// that before the theme it extends, which can be another one there (D1221).
+#[test]
+fn a_theme_has_values_of_its_own_for_a_system() {
+    let config = Config::with(
+        "systems",
+        &[
+            (
+                "one",
+                "name = \"One\"\nextends = \"two\"\n\
+                 [dark]\naccent = \"#010101\"\nlink = \"#010101\"\n[shape]\ncorners = 1\n\
+                 [platform.linux]\nextends = \"three\"\n\
+                 [platform.linux.dark]\nlink = \"#050505\"\nhover = \"#050505\"\n\
+                 [platform.linux.shape]\ncorners = 5\n\
+                 [platform.gnome.dark]\nhover = \"#060606\"\n\
+                 [platform.macos]\nextends = \"three\"\n",
+            ),
+            ("two", "name = \"Two\"\n[dark]\nborder = \"#020202\"\n"),
+            (
+                "three",
+                "name = \"Three\"\n[dark]\nborder = \"#030303\"\nlink = \"#030303\"\n\
+                 [platform.gnome.dark]\nborder = \"#070707\"\n",
+            ),
+        ],
+    );
+    let corners = "appearance.shape.corners";
+    for (desktop, colours, round) in [
+        (Desktop::Windows, [0x01_0101, 0x01_0101, 0x02_0202], 1),
+        (Desktop::MacOs, [0x01_0101, 0x01_0101, 0x03_0303], 1),
+        (Desktop::Linux, [0x01_0101, 0x05_0505, 0x03_0303], 5),
+        (Desktop::Gnome, [0x01_0101, 0x05_0505, 0x07_0707], 5),
+    ] {
+        pretend_desktop(desktop);
+        let library = Library::read(&config.0, None);
+        let one = Wish::only("one");
+        let found = [Token::Accent, Token::Link, Token::Border]
+            .map(|token| colour(&library, &one, DARK, token));
+        assert_eq!(found, colours);
+        let (settings, _) = library.settings(&Wish::only("one"));
+        assert_eq!(settings[corners], serde_json::json!(round));
+        let hover = colour(&library, &one, DARK, Token::Hover);
+        assert_eq!(hover == 0x06_0606, desktop == Desktop::Gnome);
+        assert_eq!(hover == 0x05_0505, desktop == Desktop::Linux);
+    }
 }
 
 /// A high-contrast scheme that no theme gives is made from the ordinary one
@@ -629,14 +685,20 @@ fn a_part_taken_from_kyubis_own_is_kyubis() {
 /// own file, in a copy of a built-in one and in a new theme (D1210).
 #[test]
 fn a_take_looks_the_same_once_it_is_saved() {
+    pretend_desktop(Desktop::Linux);
     let themes = [
         (
             "mine",
-            "name = \"Mine\"\nextends = \"nord\"\n[dark]\naccent = \"#010101\"\nlink = \"#010101\"\nidentity = [\"#010101\"]\n[shape]\ncorners = 30\nlines = 3\n[from]\ndark_colours = \"dracula\"\n",
+            "name = \"Mine\"\nextends = \"nord\"\n[dark]\naccent = \"#010101\"\nlink = \"#010101\"\nidentity = [\"#010101\"]\n[shape]\ncorners = 30\nlines = 3\n[from]\ndark_colours = \"dracula\"\n\
+             [platform.linux.dark]\nlink = \"#040404\"\nhover = \"#040404\"\n[platform.linux.shape]\nlines = 4\ncorners = 3\n",
         ),
         (
             "child",
             "name = \"Child\"\nextends = \"mine\"\n[dark]\nlink = \"#020202\"\n[shape]\nlines = 5\n",
+        ),
+        (
+            "system",
+            "name = \"System\"\n[platform.linux.dark]\nhover = \"#050505\"\n[platform.linux.shape]\nlines = 2\n",
         ),
         (
             "back",
@@ -656,6 +718,7 @@ fn a_take_looks_the_same_once_it_is_saved() {
             KYUBI,
             "floating-cards",
             "gruvbox",
+            "system",
             "mine",
             "child",
             "back",
@@ -688,7 +751,7 @@ fn a_take_looks_the_same_once_it_is_saved() {
                 format: FileFormat::Toml,
             };
             let id = if name.is_some() { "new" } else { chosen };
-            save_theme(&config.0, id, new, &changes).expect("saved");
+            save_theme(&config.0, id, new, &changes, library.here()).expect("saved");
             let library = Library::read(&config.0, None);
             let (mut settings, mut colours) = looks(&library, &Wish::only(id));
             let what = format!("{other} in {chosen} as {id}");

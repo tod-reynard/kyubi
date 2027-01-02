@@ -103,6 +103,35 @@ pub(crate) fn settings(
     route
 }
 
+/// A settings route of a room whose media loads, and whose limits are `first`
+/// when they are first asked for and `then` after that: what loads by itself
+/// and what loads at all, in megabytes.
+fn limited(first: [u32; 2], then: [u32; 2]) -> RoomSettingsLookups {
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    tokio::spawn(async move {
+        let mut now = first;
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
+            let answer: Vec<Option<Value>> = lookup
+                .keys
+                .iter()
+                .map(|key| match key.as_str() {
+                    "privacy.media.autoload" => Some(json!("joined")),
+                    "privacy.media.autoload_other_servers" => Some(json!(true)),
+                    "messages.media_limits.auto_mb" => Some(json!(now[0])),
+                    "messages.media_limits.largest_mb" => Some(json!(now[1])),
+                    _ => None,
+                })
+                .collect();
+            let _answered = lookup.reply.send(answer);
+            now = then;
+        }
+    });
+    route
+}
+
 /// A homeserver, a client of it that is in the room, and one account's
 /// preview loads.
 struct Account {
@@ -563,6 +592,40 @@ async fn a_large_encrypted_image_waits_for_a_click_or_is_never_fetched() {
     assert_eq!(account.load(&files, false).await, PreviewAnswer::Held);
     assert_eq!(account.asked().await, Vec::<String>::new());
     assert!(is_pixel(&account.load(&files, true).await));
+}
+
+/// The limits are the room's own, for what an event says of a file and for
+/// what the file proves to be (D1202).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_limits_of_the_room_count() {
+    let mut account = Account::with(limited([1, 2], [1, 2])).await;
+    let mut files = bare(account.encrypted("photo", PIXEL).await);
+    files.bytes = Some(2 * MIB + 1);
+    assert_eq!(account.load(&files, true).await, PreviewAnswer::TooLarge);
+    files.bytes = Some(MIB + 1);
+    assert_eq!(account.load(&files, false).await, PreviewAnswer::Held);
+    assert_eq!(account.asked().await, Vec::<String>::new());
+    assert!(is_pixel(&account.load(&files, true).await));
+
+    let hidden = bare(account.encrypted("hidden", &padded(MIB + 1)).await);
+    assert_eq!(account.load(&hidden, false).await, PreviewAnswer::Held);
+    let huge = bare(account.encrypted("huge", &padded(2 * MIB + 1)).await);
+    assert_eq!(account.load(&huge, true).await, PreviewAnswer::TooLarge);
+
+    let mut account = Account::with(limited([16, 64], [16, 64])).await;
+    let mut files = bare(account.encrypted("photo", PIXEL).await);
+    files.bytes = Some(9 * MIB);
+    assert!(is_pixel(&account.load(&files, false).await));
+}
+
+/// A preview that waited for its turn goes by the limits as they are then.
+#[tokio::test(flavor = "multi_thread")]
+async fn limits_lowered_while_a_preview_waits_count() {
+    let mut account = Account::with(limited([8, 64], [1, 64])).await;
+    let mut files = bare(account.encrypted("photo", PIXEL).await);
+    files.bytes = Some(2 * MIB);
+    assert_eq!(account.load(&files, false).await, PreviewAnswer::Held);
+    assert_eq!(account.asked().await, Vec::<String>::new());
 }
 
 /// A thumbnail over 8 MiB waits for a click, which fetches it and never the

@@ -26,8 +26,9 @@ use kyubi_settings::store::{ContextStack, Role};
 use kyubi_settings::theme::{Colour, Taken, ThemeFont, Token};
 
 use crate::assets::{Icon, icon};
+use crate::os_contrast;
+use crate::os_window::{self, SystemWindow};
 use crate::settings::SettingsGlobal;
-use crate::{os_contrast, os_window};
 
 pub(crate) mod behind;
 pub(crate) mod brought;
@@ -37,16 +38,19 @@ pub mod library;
 pub mod live;
 pub mod shape;
 mod stronger;
+pub mod system_colours;
 pub mod verdict;
 pub(crate) mod window;
 mod wishes;
 
 use draft::Draft;
+use kyubi_core::system_looks::gives_accent;
 use library::{Colours, Fault, KYUBI, Wish};
 pub(crate) use shape::{
     BarGround, Corner, FOCUS, FRAME, InCorner, MARK, OUTLINE, PILL, RADIUS_ACCOUNT, RADIUS_CONTROL,
     RADIUS_OVERLAY, RADIUS_PANEL, RADIUS_SMALL, field_frame, line_colour, row_height, spaced,
 };
+use system_colours::{Asking, of_setting};
 pub(crate) use window::Place;
 use window::{Made, Making};
 
@@ -292,7 +296,8 @@ impl Wanted {
         let library = cx
             .try_global::<SettingsGlobal>()
             .map_or_else(library::library, |s| library::of_config(s.0.config_dir()));
-        let wish = self.wish();
+        let system = os_window::now(cx);
+        let wish = self.wish_on(&system);
         let (colours, faults) = library.colours(&wish, look);
         let growing = match self.identity_colours.expand_palette {
             true if moving => Growing::Later,
@@ -300,13 +305,16 @@ impl Wanted {
         };
         let kind = library::scheme_of(look);
         let own_accent = wish.sets(kind, Token::Accent);
-        let system = os_window::now(cx);
         let tokens = Tokens::of(&colours, look, growing).made_as(&Making {
             wanted: &self.window,
             effect: self.transparency(system.transparency, self.own_effect),
             menus: self.transparency(system.transparency, self.own_overlays),
-            own_accent,
-            system,
+            accent: gives_accent(
+                of_setting(self.appearance.system),
+                self.asking(&system).drawn_for(look),
+                own_accent,
+            ),
+            system: &system,
             picture,
         });
         (look, tokens, faults)
@@ -317,8 +325,26 @@ impl Wanted {
         let library = cx
             .try_global::<SettingsGlobal>()
             .map_or_else(library::library, |s| library::of_config(s.0.config_dir()));
-        let wish = self.wish();
-        library.colours(&wish, look).0.of(token).into()
+        let system = os_window::now(cx);
+        library
+            .colours(&self.wish_on(&system), look)
+            .0
+            .of(token)
+            .into()
+    }
+
+    /// What they say about the colours, on a system that says `system`.
+    fn wish_on<'a>(&'a self, system: &'a SystemWindow) -> Wish<'a> {
+        self.wish().with_system(self.asking(system))
+    }
+
+    const fn asking<'a>(&self, os: &'a SystemWindow) -> Asking<'a> {
+        Asking {
+            os,
+            setting: self.appearance.system,
+            accent_there_too: self.window.in_high_contrast,
+            contrast_theme: self.accessibility.contrast_theme_colours,
+        }
     }
 
     /// What they say about the themes.
@@ -344,7 +370,7 @@ impl Wanted {
 }
 
 /// `appearance.window.effect`.
-const EFFECT: &str = "appearance.window.effect";
+pub(crate) const EFFECT: &str = "appearance.window.effect";
 /// `appearance.window.overlays_opacity`.
 const OVERLAYS: &str = "appearance.window.overlays_opacity";
 

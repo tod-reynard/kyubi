@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{BorrowAppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::account_state::AccountState;
 use kyubi_core::device_trust::DeviceTrust;
 use kyubi_core::person::{DeviceReads, Trust};
@@ -26,6 +26,9 @@ use kyubi_matrix::account::person::{
 };
 use kyubi_matrix::account::rows::{RoomKey, SpaceTab};
 
+use kyubi_settings::edit::EditOp;
+use kyubi_settings::write::{Edit, Target};
+
 use super::super::person::actions as person;
 use super::super::{PanelKind, Workspace};
 use super::device_blocks::facts;
@@ -33,6 +36,7 @@ use super::person::{
     HANA, Heard, details, focused, in_room_of, knowing, model, said, seen, settle, status, tell,
     text,
 };
+use crate::settings::SettingsGlobal;
 use crate::snapshot::{ModelSnap, PersonRoomSnap};
 
 /// Longer than two of the longest gaps between two accounts (D332).
@@ -76,6 +80,31 @@ pub(super) fn knows(rooms: Vec<SeenRoom>) -> Seen {
 
 /// The view of the first of `count` accounts on Hana, opened by key.
 pub(super) fn viewed(
+    cx: &mut TestAppContext,
+    count: usize,
+) -> (Entity<Workspace>, Vec<Heard>, &mut VisualTestContext) {
+    asking("always", cx);
+    viewed_as_set(cx, count)
+}
+
+/// Sets when the other accounts ask about a person (D1204).
+fn asking(when: &str, cx: &mut TestAppContext) {
+    let (settings, _) = crate::keymap::live::tests::store(&format!("others-ask-{when}"));
+    let edit = Edit {
+        target: Target::Application,
+        condition: None,
+        key: "privacy.people.other_accounts".to_owned(),
+        op: EditOp::Set(when.into()),
+    };
+    cx.update(|cx| {
+        cx.set_global(SettingsGlobal(settings));
+        let written = cx.update_global::<SettingsGlobal, _>(|g, _| g.0.write(&edit));
+        written.expect("written");
+    });
+}
+
+/// The same as the settings are.
+fn viewed_as_set(
     cx: &mut TestAppContext,
     count: usize,
 ) -> (Entity<Workspace>, Vec<Heard>, &mut VisualTestContext) {
@@ -334,6 +363,12 @@ fn a_restored_view_and_a_new_account_ask_nothing(cx: &mut TestAppContext) {
     wait(cx, LONG);
     assert_eq!(said(&heard[0]), ["open 5 restored"]);
     assert_eq!(said(&heard[1]), ["look"]);
+    looked(&workspace, cx, 1, knows(vec![seen("yarn", 42, "Yarn")]));
+    let (_, _, note) = lists(&workspace, cx);
+    assert!(
+        note.is_some_and(|note| note.contains("Refresh asks")),
+        "the view says so"
+    );
 
     let late = Heard::default();
     workspace.update(cx, |ws, cx| {
@@ -346,9 +381,42 @@ fn a_restored_view_and_a_new_account_ask_nothing(cx: &mut TestAppContext) {
     assert_eq!(said(&late), ["look"]);
     assert_eq!(
         badges(&lists(&workspace, cx).0),
-        [("Tea", 1, &[1, 3][..])],
+        [("Tea", 1, &[1, 3][..]), ("Yarn", 2, &[2][..])],
         "what it knows is shown"
     );
+}
+
+/// "Load the profile", in a view that came back with a saved window, asks
+/// through the view's own account alone, as opening it does (D1204). A refresh
+/// after that has the others ask.
+#[gpui::test]
+fn loading_a_restored_profile_has_no_other_account_ask(cx: &mut TestAppContext) {
+    let (workspace, heard, _, cx) = in_room_of(cx, 2);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_person((None, Some(HANA.user.0)), false, window, cx);
+        ws.person.opened.clear();
+    });
+    settle(cx);
+    let unread = PersonDetails {
+        profile_asked: Asked::No,
+        ..in_rooms(vec![seen("tea", 1, "Tea")])
+    };
+    tell(&workspace, cx, unread);
+    wait(cx, LONG);
+    said(&heard[0]);
+    assert_eq!(said(&heard[1]), ["look"]);
+
+    cx.simulate_keystrokes("r");
+    settle(cx);
+    wait(cx, LONG);
+    assert_eq!(said(&heard[0]), ["ask 5 opened"]);
+    assert_eq!(said(&heard[1]), Vec::<String>::new());
+
+    tell(&workspace, cx, in_rooms(vec![seen("tea", 1, "Tea")]));
+    cx.simulate_keystrokes("r");
+    settle(cx);
+    wait(cx, LONG);
+    assert_eq!(said(&heard[1]).len(), 1, "a refresh is one");
 }
 
 /// An account that is offline takes a turn that asks nothing, what it knows
@@ -577,6 +645,74 @@ fn names_are_asked_for_when_the_devices_have_come(cx: &mut TestAppContext) {
     tell(&workspace, cx, read(Asked::Answered));
     wait(cx, LONG);
     assert_eq!(said(&heard[1]), ["turn keys online rooms names"]);
+}
+
+/// By default, and with "never", the other accounts ask nothing when the view
+/// opens and when its devices are asked for, and the view says so. A refresh
+/// has them ask by default, and not with "never" (D1204).
+#[gpui::test]
+fn the_others_ask_only_as_is_set(cx: &mut TestAppContext) {
+    for when in [None, Some("on-refresh"), Some("never")] {
+        let mut cx = cx.clone();
+        if let Some(when) = when {
+            asking(when, &mut cx);
+        }
+        let asks = when != Some("never");
+        let (workspace, heard, cx) = viewed_as_set(&mut cx, 2);
+        let met = || nameless(vec![seen("tea", 1, "Tea")]);
+        tell(&workspace, cx, met());
+        looked(&workspace, cx, 1, knows(vec![seen("yarn", 42, "Yarn")]));
+        cx.simulate_keystrokes("d");
+        settle(cx);
+        tell(&workspace, cx, met());
+        wait(cx, LONG);
+        assert_eq!(said(&heard[1]), ["look"], "{when:?}");
+        let (rooms, _, note) = lists(&workspace, cx);
+        assert_eq!(rooms.len(), 2, "what this computer knows is there");
+        let note = note.expect("it says so");
+        assert!(note.contains("this computer knows of"), "{note}");
+        assert_eq!(note.contains("Refresh asks"), asks, "{note}");
+
+        cx.simulate_keystrokes("r");
+        settle(cx);
+        wait(cx, LONG);
+        let turn = "turn refreshed online rooms names".to_owned();
+        let turns: Vec<String> = asks.then_some(turn).into_iter().collect();
+        assert_eq!(said(&heard[1]), turns, "{when:?}");
+        let (_, _, note) = lists(&workspace, cx);
+        let still = note.is_some_and(|note| note.contains("this computer knows of"));
+        assert_eq!(still, !asks, "{when:?}");
+    }
+}
+
+/// An account whose turn is still to come when the user sets "never" asks
+/// nothing any more, and the view says what the setting says now (D1204).
+#[gpui::test]
+fn never_counts_for_turns_that_wait(cx: &mut TestAppContext) {
+    asking("on-refresh", cx);
+    let (workspace, heard, cx) = viewed_as_set(cx, 2);
+    tell(&workspace, cx, in_rooms(vec![seen("tea", 1, "Tea")]));
+    looked(&workspace, cx, 1, knows(vec![seen("yarn", 42, "Yarn")]));
+    wait(cx, LONG);
+    assert_eq!(said(&heard[1]), ["look"]);
+    let (_, _, note) = lists(&workspace, cx);
+    assert!(note.is_some_and(|note| note.contains("Refresh asks")));
+
+    cx.simulate_keystrokes("r");
+    cx.run_until_parked();
+    assert_eq!(said(&heard[1]), Vec::<String>::new(), "its turn is later");
+    let edit = Edit {
+        target: Target::Application,
+        condition: None,
+        key: "privacy.people.other_accounts".to_owned(),
+        op: EditOp::Set("never".into()),
+    };
+    cx.update(|_, cx| {
+        let written = cx.update_global::<SettingsGlobal, _>(|g, _| g.0.write(&edit));
+        written.expect("written");
+    });
+    wait(cx, LONG);
+    assert_eq!(said(&heard[1]), Vec::<String>::new());
 }
 
 /// Somebody the view's account has not met, as a link may name them: the

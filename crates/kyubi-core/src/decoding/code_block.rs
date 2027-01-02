@@ -35,10 +35,15 @@ use vstd::arithmetic::div_mod::{
     lemma_mod_bound,
 };
 
-use super::drawing::{MOST_DRAWING_BYTES, is_drawing};
+use super::drawing::opens_as_a_drawing;
 #[cfg(verus_only)]
-use super::drawing::{lemma_ds6_files_in_values, spec_is_drawing, spec_opens_at};
-use crate::egress::{PreviewFetch, PreviewFile};
+use super::drawing::{
+    lemma_ds6_files_in_values, lemma_ds14_as_it_is_or_packed, spec_opens_as_a_drawing,
+    spec_opens_at,
+};
+use crate::media_limits::MediaLimits;
+#[cfg(verus_only)]
+use crate::media_limits::{lemma_bl4_the_defaults_in_values, spec_default_limits};
 #[cfg(verus_only)]
 use crate::text_file::spec_folded;
 use crate::text_file::{characters, folded};
@@ -165,12 +170,17 @@ pub struct DrawingPlace {
 }
 
 /// DS-8. Whether a code block is drawn: its language is `svg`, its text is
-/// small enough and begins as DS-6 has a file begin that a message's own image
-/// is, and fewer than eight blocks before it are drawn.
-pub closed spec fn spec_draws_block(language: Seq<char>, text: Seq<u8>, before: u32) -> bool {
+/// small enough and begins as DS-6 has a drawing begin that is not packed, and
+/// fewer than eight blocks before it are drawn.
+pub closed spec fn spec_draws_block(
+    language: Seq<char>,
+    text: Seq<u8>,
+    before: u32,
+    limits: MediaLimits,
+) -> bool {
     &&& spec_folded(language) == "svg"@
-    &&& text.len() <= MOST_DRAWING_BYTES
-    &&& spec_is_drawing(PreviewFetch::Fetch(PreviewFile::Image), text)
+    &&& text.len() <= limits.spec_svg_bytes()
+    &&& spec_opens_as_a_drawing(text)
     &&& before < MOST_DRAWN_BLOCKS
 }
 
@@ -575,26 +585,26 @@ pub closed spec fn spec_closing_line(line: Seq<char>, ticks: int) -> bool {
 /// a yes here, whether they are masked or not.
 ///
 /// - DS-8: exactly when the language is `svg` in any ASCII case and nothing
-///   else, the text has at most [`super::drawing::MOST_DRAWING_BYTES`] bytes and
-///   begins as a file that is drawn ([`super::drawing::is_drawing`]), and
-///   `before` is under [`MOST_DRAWN_BLOCKS`].
+///   else, the text has at most [`MediaLimits::svg_bytes`] bytes and begins as a
+///   file that is drawn as it is ([`super::drawing::is_drawing`]): a text is never
+///   a packed one. And `before` is under [`MOST_DRAWN_BLOCKS`].
 /// - DS-5: no precondition, never panics.
-pub fn draws_block(language: &str, text: &[u8], before: u32) -> (r: bool)
+pub fn draws_block(language: &str, text: &[u8], before: u32, limits: &MediaLimits) -> (r: bool)
     ensures
-        r == spec_draws_block(language@, text@, before),
+        r == spec_draws_block(language@, text@, before, *limits),
         // DS-8. In literal terms, and the text by places.
         r <==> {
             &&& language@.len() == 3
             &&& language@[0] == 's' || language@[0] == 'S'
             &&& language@[1] == 'v' || language@[1] == 'V'
             &&& language@[2] == 'g' || language@[2] == 'G'
-            &&& text@.len() <= 1_048_576
+            &&& text@.len() <= limits.spec_svg_bytes()
             &&& exists|at: int| #[trigger] spec_opens_at(text@, at)
             &&& before < 8
         },
 {
-    before < MOST_DRAWN_BLOCKS && text.len() as u64 <= MOST_DRAWING_BYTES && names_svg(language)
-        && is_drawing(PreviewFetch::Fetch(PreviewFile::Image), text)
+    before < MOST_DRAWN_BLOCKS && text.len() as u64 <= limits.svg_bytes() && names_svg(language)
+        && opens_as_a_drawing(text)
 }
 
 /// Whether a language is `svg` in any ASCII case, and nothing else (DS-8).
@@ -1268,8 +1278,10 @@ fn fence_end(text: &[char], from: usize, ticks: usize) -> (end: usize)
 pub proof fn lemma_ds8_blocks_in_values()
     ensures
         ({
+            let limits = spec_default_limits();
             let text = seq![0x3Cu8, 0x73, 0x76, 0x67];
-            let drawn = |language: &str, before: u32| spec_draws_block(language@, text, before);
+            let drawn = |language: &str, before: u32|
+                spec_draws_block(language@, text, before, limits);
             &&& MOST_DRAWN_BLOCKS == 8
             &&& drawn("svg", 0)
             &&& drawn("SVG", 0)
@@ -1282,11 +1294,17 @@ pub proof fn lemma_ds8_blocks_in_values()
             &&& !drawn("svg ", 0)
             &&& !drawn("image/svg+xml", 0)
             &&& !drawn("\u{17f}vg", 0)
-            &&& !spec_draws_block("svg"@, seq![], 0)
-            &&& !spec_draws_block("svg"@, seq![0x73u8, 0x76, 0x67, 0x3C], 0)
+            &&& !spec_draws_block("svg"@, seq![], 0, limits)
+            &&& !spec_draws_block("svg"@, seq![0x73u8, 0x76, 0x67, 0x3C], 0, limits)
+            &&& !spec_draws_block("svg"@, seq![0x1Fu8, 0x8B, 0x08], 0, limits)
         }),
 {
+    lemma_bl4_the_defaults_in_values();
     lemma_ds6_files_in_values();
+    lemma_ds14_as_it_is_or_packed(seq![0x3Cu8, 0x73, 0x76, 0x67]);
+    lemma_ds14_as_it_is_or_packed(seq![]);
+    lemma_ds14_as_it_is_or_packed(seq![0x73u8, 0x76, 0x67, 0x3C]);
+    lemma_ds14_as_it_is_or_packed(seq![0x1Fu8, 0x8B, 0x08]);
     reveal_strlit("svg");
     reveal_strlit("SVG");
     reveal_strlit("Svg");

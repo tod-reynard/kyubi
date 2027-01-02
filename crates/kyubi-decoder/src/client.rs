@@ -6,8 +6,8 @@
 //!
 //! Every file gets a process of its own, which ends with its answer, so
 //! nothing a file leaves behind is there for the next one. Starting one
-//! takes a moment, so while pictures are being shown a few wait ready,
-//! confined and judged; a [`Decoder`] nobody asks for a while has none.
+//! takes a moment, so a few wait ready, confined and judged, for as long as
+//! the [`Tuning`] says.
 //!
 //! A question blocks until its answer, so callers ask from a thread that may
 //! wait. What may happen is `kyubi_core::decoding`'s to say. A process and
@@ -24,13 +24,12 @@ use std::time::{Duration, Instant};
 
 #[cfg(feature = "in-process")]
 use image::RgbaImage;
-#[cfg(feature = "in-process")]
-use kyubi_core::decoding::drawing::MOST_DRAWING_BYTES;
 use kyubi_core::decoding::drawing::request_drawing;
 use kyubi_core::decoding::{
     DecodePermit, MOST_IN_HAND, NextStep, Request, Starts, Unanswered, Unfit, after_unanswered,
     request, request_again, started, wait_ms,
 };
+use kyubi_core::media_limits::MediaLimits;
 
 use crate::drawing::Drawing;
 use crate::process::Process;
@@ -38,8 +37,28 @@ use crate::theme::Palette;
 use crate::wire::{Head, Kind, Question, Wanted, read_file, read_pixels};
 use crate::{Decoded, FILM, FILM_MEMORY, MEMORY, log_events};
 
-/// How long processes wait ready after the last question.
-const READY_FOR: Duration = Duration::from_secs(20);
+/// How many processes work and how many wait ready, which the user may set
+/// (D1201).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tuning {
+    /// As many files are decoded at once, of all kinds and over all accounts.
+    /// 0 counts as 1.
+    pub at_once: u32,
+    /// As many processes of each program wait for a file.
+    pub ready: u32,
+    /// How long they wait after the last question; for ever without it.
+    pub ready_for: Option<Duration>,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Self {
+            at_once: MOST_IN_HAND,
+            ready: MOST_IN_HAND,
+            ready_for: None,
+        }
+    }
+}
 
 /// Why there is no picture, or no font.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -178,6 +197,47 @@ impl Decoder {
         }
     }
 
+    /// Works as `tuning` says from now on, and has processes ready for the
+    /// first picture before anyone asks for it. Those for HEIC and AVIF, which
+    /// many people never get, are kept only once there was one.
+    pub fn tune(&self, tuning: Tuning) {
+        if let Way::Processes { own, stills } = &self.way {
+            own.hands.tune(tuning);
+            own.keep_ready(&mut lock(&own.state));
+            if let Some(stills) = stills {
+                let mut state = lock(&stills.state);
+                if state.keeper.is_some() {
+                    stills.keep_ready(&mut state);
+                }
+            }
+        }
+    }
+
+    /// As many files are decoded at once, at least one.
+    #[must_use]
+    pub fn at_once(&self) -> u32 {
+        match &self.way {
+            Way::Processes { own, .. } => lock(&own.hands.places).tuning.at_once,
+            Way::Absent => MOST_IN_HAND,
+            #[cfg(feature = "in-process")]
+            Way::InProcess(_) | Way::OtherVersion => MOST_IN_HAND,
+        }
+    }
+
+    /// How many processes wait for a file at the moment.
+    #[must_use]
+    pub fn waiting(&self) -> usize {
+        match &self.way {
+            Way::Processes { own, stills } => {
+                let programs = std::iter::once(own).chain(stills);
+                programs.map(|shared| lock(&shared.state).ready.len()).sum()
+            }
+            Way::Absent => 0,
+            #[cfg(feature = "in-process")]
+            Way::InProcess(_) | Way::OtherVersion => 0,
+        }
+    }
+
     /// Whether it decodes HEIC and AVIF pictures.
     #[must_use]
     pub const fn has_stills(&self) -> bool {
@@ -260,7 +320,7 @@ impl Decoder {
     /// The SVG in `bytes`, drawn with `side` pixels on its longer side (D931),
     /// and in the colours of `palette` where it asks for the reader's (D933).
     /// Blocks until it is there. A file that ends its process, or takes
-    /// longer than the core gives it, is not tried again.
+    /// longer than `limits` give it, is not tried again.
     ///
     /// # Errors
     ///
@@ -269,13 +329,14 @@ impl Decoder {
         &self,
         side: u32,
         palette: Palette,
+        limits: &MediaLimits,
         bytes: &[u8],
     ) -> Result<Drawing, NotDecoded> {
         match &self.way {
             Way::Absent => Err(NotDecoded::Unavailable),
-            Way::Processes { own, .. } => own.drawing(side, palette, bytes),
+            Way::Processes { own, .. } => own.drawing(side, palette, limits, bytes),
             #[cfg(feature = "in-process")]
-            Way::InProcess(_) => drawing_here(side, &palette, bytes),
+            Way::InProcess(_) => drawing_here(side, &palette, limits, bytes),
             #[cfg(feature = "in-process")]
             Way::OtherVersion => Err(NotDecoded::Unavailable),
         }
@@ -376,8 +437,13 @@ fn picture_here(
     clippy::disallowed_methods,
     reason = "only tests that are not about the decoding process ask for it"
 )]
-fn drawing_here(side: u32, palette: &Palette, bytes: &[u8]) -> Result<Drawing, NotDecoded> {
-    if bytes.len() as u64 > MOST_DRAWING_BYTES {
+fn drawing_here(
+    side: u32,
+    palette: &Palette,
+    limits: &MediaLimits,
+    bytes: &[u8],
+) -> Result<Drawing, NotDecoded> {
+    if bytes.len() as u64 > limits.svg_bytes() {
         return Err(NotDecoded::Refused);
     }
     crate::draw(side, palette, bytes).ok_or(NotDecoded::Refused)
@@ -403,7 +469,8 @@ struct State {
     starts: Starts,
     /// Processes that wait for a file.
     ready: Vec<Fit>,
-    /// The thread that keeps them ready, while there is one.
+    /// The thread that keeps them ready, while there is one. It is woken
+    /// only under the lock of this.
     keeper: Option<mpsc::Sender<()>>,
     /// Whether the last process that reported was of another version.
     other_version: bool,
@@ -412,20 +479,35 @@ struct State {
 /// The files that are handed over, to all programs of a [`Decoder`].
 #[derive(Default)]
 struct Hands {
-    /// How many there are at the moment.
-    in_hand: Mutex<u32>,
+    places: Mutex<Places>,
+    /// There is one file less, or a place more.
     one_less: Condvar,
+}
+
+#[derive(Default)]
+struct Places {
+    /// How many files there are at the moment.
+    in_hand: u32,
+    tuning: Tuning,
 }
 
 impl Hands {
     /// Waits until fewer files are handed over than may be at once.
     fn hand(&self) -> Hand<'_> {
-        let mut in_hand = self
+        let mut places = self
             .one_less
-            .wait_while(lock(&self.in_hand), |in_hand| *in_hand >= MOST_IN_HAND)
+            .wait_while(lock(&self.places), |places| {
+                places.in_hand >= places.tuning.at_once
+            })
             .unwrap_or_else(PoisonError::into_inner);
-        *in_hand += 1;
+        places.in_hand += 1;
         Hand(self)
+    }
+
+    fn tune(&self, tuning: Tuning) {
+        let at_once = tuning.at_once.max(1);
+        lock(&self.places).tuning = Tuning { at_once, ..tuning };
+        self.one_less.notify_all();
     }
 }
 
@@ -434,9 +516,9 @@ pub(crate) struct Hand<'a>(&'a Hands);
 
 impl Drop for Hand<'_> {
     fn drop(&mut self) {
-        let mut in_hand = lock(&self.0.in_hand);
-        *in_hand = in_hand.saturating_sub(1);
-        drop(in_hand);
+        let mut places = lock(&self.0.places);
+        places.in_hand = places.in_hand.saturating_sub(1);
+        drop(places);
         self.0.one_less.notify_one();
     }
 }
@@ -477,9 +559,12 @@ impl Shared {
     ) -> Result<T, NotDecoded> {
         let _hand = self.hand();
         let len = bytes.len() as u64;
-        let bound = wanted.bound().ok_or(NotDecoded::Refused)?;
+        let (bound, usual) = wanted
+            .bound()
+            .zip(wanted.limit())
+            .ok_or(NotDecoded::Refused)?;
         let question = Question { wanted, bytes: len };
-        let limit = self.program.limit.unwrap_or_else(|| wanted.limit());
+        let limit = self.program.limit.unwrap_or(usual);
         let mut again = None;
         loop {
             let Fit { permit, process } = self.fit()?;
@@ -502,6 +587,7 @@ impl Shared {
         self: &Arc<Self>,
         side: u32,
         palette: Palette,
+        limits: &MediaLimits,
         bytes: &[u8],
     ) -> Result<Drawing, NotDecoded> {
         let _hand = self.hand();
@@ -511,7 +597,7 @@ impl Shared {
             bytes: len,
         };
         let Fit { permit, process } = self.fit()?;
-        let request = request_drawing(permit, side, len).ok_or(NotDecoded::Refused)?;
+        let request = request_drawing(permit, side, len, limits).ok_or(NotDecoded::Refused)?;
         let own = Duration::from_millis(request.limit_ms());
         let limit = self.program.limit.unwrap_or(own);
         let read = |output: &mut PipeReader, head| match head {
@@ -537,15 +623,15 @@ impl Shared {
     fn fit(self: &Arc<Self>) -> Result<Fit, NotDecoded> {
         let ready = {
             let mut state = lock(&self.state);
-            let ready = state.ready.pop();
+            // One that ended while it waited has not had the file, and may
+            // have waited for days.
+            let ready = std::iter::from_fn(|| state.ready.pop()).find(|fit| fit.process.runs());
             self.keep_ready(&mut state);
             ready
         };
-        match ready {
-            // One that ended while it waited has not had the file.
-            Some(fit) if fit.process.runs() => Ok(fit),
-            _ => self.start(Work::Picture).ok_or(NotDecoded::Unavailable),
-        }
+        ready
+            .or_else(|| self.start(Work::Picture))
+            .ok_or(NotDecoded::Unavailable)
     }
 
     /// Starts a process and has it judged, if it is time for one.
@@ -590,8 +676,32 @@ impl Shared {
         None
     }
 
-    /// Tells the thread that keeps processes ready that one was taken, and
-    /// starts it if there is none.
+    fn tuning(&self) -> Tuning {
+        lock(&self.hands.places).tuning
+    }
+
+    /// Starts as many processes as are to wait for a file, or ends those that
+    /// are too many.
+    fn make_ready(&self) {
+        loop {
+            let wanted = self.tuning().ready as usize;
+            let mut state = lock(&self.state);
+            if state.ready.len() >= wanted {
+                let too_many = state.ready.split_off(wanted);
+                drop(state);
+                drop(too_many);
+                return;
+            }
+            drop(state);
+            let Some(fit) = self.start(Work::Picture) else {
+                return;
+            };
+            lock(&self.state).ready.push(fit);
+        }
+    }
+
+    /// Tells the thread that keeps processes ready that one was taken, or
+    /// that there may be more or fewer, and starts it if there is none.
     fn keep_ready(self: &Arc<Self>, state: &mut State) {
         if state.keeper.as_ref().is_some_and(|k| k.send(()).is_ok()) {
             return;
@@ -645,25 +755,29 @@ fn hand_over<T>(
     Ok(Err(why))
 }
 
-/// Keeps processes ready until nobody has asked for a while.
-fn keep_ready(shared: &Weak<Shared>, taken: &mpsc::Receiver<()>) {
-    while taken.recv_timeout(READY_FOR).is_ok() {
-        while let Some(shared) = shared.upgrade() {
-            if lock(&shared.state).ready.len() >= MOST_IN_HAND as usize {
-                break;
+/// Keeps processes ready until nobody has asked for as long as the tuning
+/// says, or the [`Decoder`] is gone.
+fn keep_ready(shared: &Weak<Shared>, woken: &mpsc::Receiver<()>) {
+    // Whoever started the thread has woken it already.
+    while let Some(ready_for) = shared.upgrade().map(|shared| shared.tuning().ready_for) {
+        let late = match ready_for {
+            Some(limit) => woken.recv_timeout(limit).is_err(),
+            None => woken.recv().is_err(),
+        };
+        let Some(shared) = shared.upgrade() else {
+            return;
+        };
+        if late {
+            let mut state = lock(&shared.state);
+            if woken.try_recv().is_err() {
+                state.keeper = None;
+                let idle = std::mem::take(&mut state.ready);
+                drop(state);
+                drop(idle);
+                return;
             }
-            let Some(fit) = shared.start(Work::Picture) else {
-                break;
-            };
-            lock(&shared.state).ready.push(fit);
         }
-    }
-    if let Some(shared) = shared.upgrade() {
-        let mut state = lock(&shared.state);
-        state.keeper = None;
-        let idle = std::mem::take(&mut state.ready);
-        drop(state);
-        drop(idle);
+        shared.make_ready();
     }
 }
 

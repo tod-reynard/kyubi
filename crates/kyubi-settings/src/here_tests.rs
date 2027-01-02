@@ -265,7 +265,7 @@ mod windows {
                 extends: None,
                 format: FileFormat::Toml,
             };
-            let saved = save_theme(&config, "mine", new, &[]);
+            let saved = save_theme(&config, "mine", new, &[], &[]);
             assert!(matches!(saved, Err(SaveError::Away(_))), "{at}");
             assert_eq!(names_in_themes(&config), ["mine"], "{at}");
             assert!(began.elapsed() < SOON, "{at}");
