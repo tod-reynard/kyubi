@@ -5615,9 +5615,10 @@ opened. It does not list every action: `kyubi-ctl actions` does.
   takes arguments, counted from 0. No title of an account or space
   enters it.
 
-Not built: recently run actions first ([TODO.md](../TODO.md), KT-4),
-unavailable actions greyed with the reason, and editing an action's
-binding from its entry.
+Not built: recently run commands first
+([D334](architecture.md#decision-records), proposed;
+[TODO.md](../TODO.md), KT-4), unavailable actions greyed with the
+reason, and editing an action's binding from its entry.
 
 ### Quick switcher
 
