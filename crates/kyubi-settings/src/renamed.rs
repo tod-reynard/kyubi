@@ -121,6 +121,7 @@ pub const RENAMED: &[(&str, &str)] = &[
     ("links.system.matrix", "general.outside_links.matrix"),
     ("log.filter", "advanced.logs.filter"),
     ("mouse.fast_scroll", "controls.mouse.fast_scroll"),
+    ("mouse.wheel_speed", "controls.mouse.wheel_speed"),
     ("mouse.wheel_zoom", "controls.mouse.wheel_zoom"),
     ("navigator.account_rail", "interface.navigator.account_rail"),
     (
@@ -170,6 +171,10 @@ pub const RENAMED: &[(&str, &str)] = &[
     (
         "notifications.badge_profiles",
         "notifications.taskbar.badge_profiles",
+    ),
+    (
+        "notifications.badge_unread",
+        "notifications.taskbar.badge_unread",
     ),
     ("notifications.content", "notifications.details.content"),
     (

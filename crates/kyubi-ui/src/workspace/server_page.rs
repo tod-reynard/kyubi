@@ -239,10 +239,10 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let address = address.clone();
+        let (address, from) = (address.clone(), self.origin(account));
         self.status = Some(StatusLine::copied(
             "Link",
-            crate::clipboard::copy(&address, None, cx),
+            crate::clipboard::copy(&address, from.as_ref(), cx),
         ));
         cx.notify();
     }

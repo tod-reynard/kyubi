@@ -177,15 +177,23 @@ fn badges_that_are_off_never_come(cx: &mut TestAppContext) {
 }
 
 /// The rooms need `shift` too: dim beside the tabs' digits until it is held,
-/// then bright and alone.
+/// then bright and alone. On macOS `ctrl-alt` is theirs without it (D860).
 #[gpui::test]
 fn shift_brightens_the_rooms_and_takes_the_tabs_away(cx: &mut TestAppContext) {
     let (_dir, ws, cx) = window(cx, "shift", AT_ONCE);
     let rooms = panel_keys();
     hold(cx, rooms);
     let shown = badges(&ws, cx);
-    for room in ["⇧1", "⇧2", "⇧3"] {
+    let dim = if rooms.control {
+        ["1", "2", "3"]
+    } else {
+        ["⇧1", "⇧2", "⇧3"]
+    };
+    for room in dim {
         assert_eq!(shown.iter().filter(|b| *b == room).count(), 1, "{shown:?}");
+    }
+    if rooms.control {
+        return;
     }
     hold(
         cx,

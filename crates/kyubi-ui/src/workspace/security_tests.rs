@@ -38,7 +38,7 @@ fn window<'a>(
     cx.update(|cx| {
         cx.set_global(KeysGlobal {
             store,
-            restart: Rc::new(move |again| {
+            restart: Rc::new(move |again, _| {
                 note.borrow_mut().push(again);
                 Err(std::io::Error::other("no process"))
             }),

@@ -863,7 +863,7 @@ fn the_first_link_waits_for_the_browsers(cx: &mut TestAppContext) {
         t.ask();
         assert!(t.asked().is_none(), "nothing is known yet");
         if !stays {
-            t.keys("ctrl-shift-p");
+            t.keys("secondary-shift-p");
         }
         found.send(()).expect("a look waits");
         t.settle();

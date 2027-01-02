@@ -74,7 +74,8 @@ use kyubi_core::key_pool::RowKind;
 use kyubi_core::layout::{AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::timeline::refills_first_screen;
 use kyubi_core::timeline_list::{
-    ListCall, ListRow, PageOutcome, PageSeen, PageWatch, Screen, list_call, selection_place,
+    ListCall, ListRow, PageOutcome, PageSeen, PageWatch, Screen, list_call, selection_after,
+    selection_place,
 };
 use kyubi_matrix::account::actor::{Command, PageAnswer, diff_kind, page_reply};
 use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
@@ -277,6 +278,25 @@ impl FocusedPanel {
         self.selected.or(self.at)
     }
 
+    /// Has the core say where the selection stands after the rows changed
+    /// from those with the keys `before` (`selection_after`, TL-8 to
+    /// TL-10), as a timeline panel does after a batch. `chosen` is the row
+    /// that was selected; one that was not among them is kept, since the
+    /// focused event may be named before its row comes.
+    fn settle(&mut self, before: &[u64], chosen: Option<RowKey>) {
+        let Some(chosen) = chosen.filter(|key| before.contains(&key.0)) else {
+            return;
+        };
+        let rows = self.list_rows();
+        let to = selection_after(before, &rows, Some(chosen.0))
+            .and_then(|to| rows.get(to.place))
+            .map(|row| RowKey(row.key));
+        // The focused event stays selected without being stored as such.
+        if to != self.chosen() {
+            self.selected = to;
+        }
+    }
+
     /// The rows as the core's moves read them, oldest first.
     fn list_rows(&self) -> Vec<ListRow> {
         self.rows
@@ -414,6 +434,8 @@ impl FocusedUi {
                     && panel.account == index
                     && !panel.unfit
                 {
+                    let before: Vec<u64> = panel.rows.iter().map(|r| r.key.0).collect();
+                    let chosen = panel.chosen();
                     let held = panel.first_shown();
                     let mut len = panel.rows.len();
                     let mut kinds = Vec::with_capacity(diffs.len());
@@ -439,6 +461,7 @@ impl FocusedUi {
                     if !panel.unfit {
                         panel.at = target;
                     }
+                    panel.settle(&before, chosen);
                     panel.keep_first(held);
                 }
             }

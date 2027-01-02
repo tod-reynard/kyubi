@@ -342,7 +342,7 @@ fn a_lock_takes_the_last_save(cx: &mut TestAppContext) {
     let locks = w.cx.update(|window, cx| {
         cx.set_global(KeysGlobal {
             store: SecretStore::Passphrase,
-            restart: Rc::new(move |why| {
+            restart: Rc::new(move |why, _| {
                 restart.set(Some(why));
                 Ok(())
             }),

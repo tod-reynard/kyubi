@@ -7,8 +7,9 @@
 //! `kyubi --open-link <link>` gives the link to the Kyubi that runs, or
 //! starts one, to which it writes the link: a process's arguments can be read
 //! by other users of the computer for as long as it runs, so the one that has
-//! the link there ends at once ([`pass_on`]). Either way the window asks
-//! before it opens anything (`kyubi_ui::take_links`). What a start's arguments ask for, what text is
+//! the link there ends at once ([`pass_on`]). The wish for the list of profiles
+//! (`kyubi --choose-profile`, D1340) goes to the Kyubi that runs the same way. Either way the window asks
+//! before it opens anything (`kyubi_ui::take_brought`). What a start's arguments ask for, what text is
 //! such a link and who takes part are the core's
 //! (`kyubi_core::outside_link`); so is what is written in the system's lists
 //! of what opens what (`kyubi_core::link_registration`), which [`follow`]
@@ -20,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use kyubi_core::choose_profile::{Brought, brought};
 use kyubi_core::dirs::RootSource;
 use kyubi_core::link_command::LinkSystem;
 use kyubi_core::link_registration::Registrar;
@@ -62,7 +64,7 @@ const AFTER_ANOTHER: Duration = Duration::from_secs(1);
 /// the link.
 pub(crate) const GIVEN: &str = "--open-given-link";
 
-/// How many links may wait for the window's next turn. One more is not taken,
+/// How many of them may wait for the window's next turn. One more is not taken,
 /// and the start that brought it tries again.
 const WAITING: usize = 8;
 
@@ -111,14 +113,14 @@ pub(crate) fn asked(args: &[OsString], input: impl Read) -> Result<Asked, String
     }
 }
 
-/// Gives `link` to the Kyubi that has one of the data directories `data`, and
-/// says whether one took it. One that takes another link just then takes this
-/// one a moment later, so it is asked again for as long as `within`.
-pub(crate) fn give(data: &[PathBuf], link: &OutsideLink, within: Duration) -> bool {
+/// Gives `what` to the Kyubi that has one of the data directories `data`, and
+/// says whether one took it. One that takes something else just then takes this
+/// a moment later, so it is asked again for as long as `within`.
+pub(crate) fn give(data: &[PathBuf], what: &Brought, within: Duration) -> bool {
     let places: Vec<MeetingPlace> = data.iter().map(|data| place(data)).collect();
     let begun = Instant::now();
     loop {
-        let bytes = link.text().as_bytes();
+        let bytes = what.bytes();
         if places.iter().any(|place| hand_over(place, bytes).is_ok()) {
             return true;
         }
@@ -136,50 +138,55 @@ pub(crate) fn give(data: &[PathBuf], link: &OutsideLink, within: Duration) -> bo
 /// # Errors
 ///
 /// When no Kyubi could be started.
-pub(crate) fn pass_on(data: &[PathBuf], link: &OutsideLink) -> Result<(), String> {
-    if give(data, link, Duration::ZERO) {
+pub(crate) fn pass_on(data: &[PathBuf], link: OutsideLink) -> Result<(), String> {
+    let link = Brought::Link(link);
+    if give(data, &link, Duration::ZERO) {
         return Ok(());
     }
     running()
-        .and_then(|program| start_with(Command::new(program).arg(GIVEN), link))
+        .and_then(|program| start_with(Command::new(program).arg(GIVEN), &link))
         .map_err(|e| format!("Kyubi could not be started: {e}"))
 }
 
 /// Starts `next` and writes `link` to it.
-fn start_with(next: &mut Command, link: &OutsideLink) -> io::Result<()> {
+fn start_with(next: &mut Command, link: &Brought) -> io::Result<()> {
     let mut next = next.stdin(Stdio::piped()).spawn()?;
     // The person clicked the link, so its window may come to the front.
     kyubi_platform::let_come_forward(next.id());
     match next.stdin.take() {
-        Some(mut input) => input.write_all(link.text().as_bytes()),
+        Some(mut input) => input.write_all(link.bytes()),
         None => Ok(()),
     }
 }
 
 /// Where the Kyubi of the data directory `data` is met, by whatever path it
-/// is named.
+/// is named. macOS has no runtime directory, and takes no socket's path of
+/// more than 103 bytes, which a data directory may pass; the user's own
+/// temporary directory there never does.
 fn place(data: &Path) -> MeetingPlace {
     let whole = std::fs::canonicalize(data).unwrap_or_else(|_not_there| data.to_path_buf());
     let hash = blake3::hash(whole.as_os_str().as_encoded_bytes()).to_hex();
     let runtime =
         directories::BaseDirs::new().and_then(|base| base.runtime_dir().map(Path::to_path_buf));
+    let last = cfg!(target_os = "macos").then(std::env::temp_dir);
     MeetingPlace {
-        folders: runtime.into_iter().chain([data.to_path_buf()]).collect(),
+        folders: runtime
+            .into_iter()
+            .chain([data.to_path_buf()])
+            .chain(last)
+            .collect(),
         name: hash.chars().take(32).collect(),
     }
 }
 
-/// Makes this process the one Kyubi of `data`, or gives `link` to the one
-/// that is, and answers nothing then. A Kyubi that is ending takes no link
+/// Makes this process the one Kyubi of `data`, or gives `what` to the one
+/// that is, and answers nothing then. A Kyubi that is ending takes nothing
 /// any more, and one that has just begun not yet: both are waited for.
 ///
 /// # Errors
 ///
 /// When neither came to be, or the data directory cannot be told free.
-pub(crate) fn hold_or_give(
-    data: &Path,
-    link: &OutsideLink,
-) -> Result<Option<SoleInstance>, String> {
+pub(crate) fn hold_or_give(data: &Path, what: &Brought) -> Result<Option<SoleInstance>, String> {
     let place = place(data);
     let begun = Instant::now();
     // Whether another Kyubi had the directory, and since when it is free.
@@ -199,26 +206,32 @@ pub(crate) fn hold_or_give(
             }
             Err(e @ InstanceError::Io(_)) => return Err(super::not_held(&e)),
         }
-        if hand_over(&place, link.text().as_bytes()).is_ok() {
+        if hand_over(&place, what.bytes()).is_ok() {
             return Ok(None);
         }
         if begun.elapsed() >= PATIENCE {
-            return Err(
-                "Kyubi is running, but it did not take the link. Copy the link into a \
-                        message to yourself and open it from there."
-                    .to_owned(),
-            );
+            return Err(match what {
+                Brought::Link(_) => {
+                    "Kyubi is running, but it did not take the link. Copy the link into a \
+                     message to yourself and open it from there."
+                }
+                Brought::Profiles => {
+                    "Kyubi is running, but it did not answer. Open its window and choose the \
+                     profile there."
+                }
+            }
+            .to_owned());
         }
         std::thread::park_timeout(AGAIN);
     }
 }
 
-/// What the window is given of the links from outside.
+/// What the window is given from outside.
 pub(crate) struct Incoming {
-    /// The link this Kyubi was started with.
-    pub(crate) first: Option<OutsideLink>,
-    /// Those that later starts give.
-    pub(crate) more: mpsc::Receiver<OutsideLink>,
+    /// What this Kyubi was started with.
+    pub(crate) first: Option<Brought>,
+    /// What later starts give.
+    pub(crate) more: mpsc::Receiver<Brought>,
 }
 
 /// The way in for later starts, open until it is dropped: after the accounts
@@ -235,15 +248,15 @@ impl WayIn {
         source: RootSource,
         automation: bool,
         data: &Path,
-        first: Option<OutsideLink>,
+        first: Option<Brought>,
     ) -> (Self, Incoming) {
         let (given, more) = mpsc::channel(WAITING);
         let taking = takes_part(source, automation).then(|| {
             // More than a link may have is refused there, and never cut.
             take_handed(&place(data), MOST_BYTES, move |bytes| {
                 // Where the window has closed for good, the start that gave
-                // it keeps the link and becomes the next Kyubi.
-                from_outside(bytes).is_some_and(|link| given.try_send(link).is_ok())
+                // it keeps it and becomes the next Kyubi.
+                brought(bytes).is_some_and(|what| given.try_send(what).is_ok())
             })
         });
         (Self { taking }, Incoming { first, more })
@@ -263,6 +276,10 @@ impl WayIn {
 
 /// What the settings ask for, and who would register.
 #[derive(Clone, Copy)]
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "freebsd", windows)),
+    expect(dead_code, reason = "no pass reads the settings on macOS yet (D712)")
+)]
 struct Wants {
     /// `general.outside_links.matrix`.
     matrix: bool,
@@ -502,7 +519,7 @@ mod tests {
         next.args(["--exact", "links::tests::a_started_process"])
             .env(STARTED, &file)
             .stdout(Stdio::null());
-        let link = from_outside(LINK.as_bytes()).expect("a link");
+        let link = brought(LINK.as_bytes()).expect("a link");
         start_with(&mut next, &link).expect("started");
         let begun = Instant::now();
         let read = loop {
@@ -561,7 +578,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("kyubi-links-given-{}", std::process::id()));
         let _clean = std::fs::remove_dir_all(&data);
         kyubi_platform::make_private_dir(&data).expect("a folder");
-        let link = from_outside(LINK.as_bytes()).expect("a link");
+        let link = brought(LINK.as_bytes()).expect("a link");
 
         let first = hold_or_give(&data, &link)
             .expect("nobody has it")
@@ -570,16 +587,22 @@ mod tests {
             WayIn::open(RootSource::PlatformDefaults, false, &data, Some(link));
         assert!(matches!(way.taking, Some(Ok(_))));
         assert!(incoming.first.is_some());
-        let link = from_outside(LINK.as_bytes()).expect("a link");
+        let link = brought(LINK.as_bytes()).expect("a link");
         assert!(hold_or_give(&data, &link).expect("it is given").is_none());
         let came = incoming.more.try_recv().expect("it came");
-        assert_eq!(came.text(), LINK);
+        assert_eq!(came.bytes(), LINK.as_bytes());
 
         // One that could not move its folder is met at the second place (D792).
         let nobody = data.join("nobody");
         assert!(!give(std::slice::from_ref(&nobody), &link, AGAIN));
         assert!(give(&[nobody, data.clone()], &link, NOT_BUSY));
-        assert_eq!(incoming.more.try_recv().expect("it came").text(), LINK);
+        let came = incoming.more.try_recv().expect("it came");
+        assert_eq!(came.bytes(), LINK.as_bytes());
+
+        // The wish for the list of profiles comes the same way (D1340).
+        let wish = Brought::Profiles;
+        assert!(hold_or_give(&data, &wish).expect("it is given").is_none());
+        assert!(matches!(incoming.more.try_recv(), Ok(Brought::Profiles)));
 
         // The window is gone, and the process a little later.
         drop(incoming);

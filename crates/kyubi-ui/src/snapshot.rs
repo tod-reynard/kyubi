@@ -1265,6 +1265,11 @@ pub struct RailSnap {
     pub tag: Option<String>,
     /// Whether it is the browsed account.
     pub selected: bool,
+    /// The number on its avatar: its unread messages that notify.
+    pub count: u64,
+    /// Whether anything in its rooms is unread: a dot where there is no number
+    /// (D1241).
+    pub unread: bool,
 }
 
 /// One space tab of the navigator.
@@ -1585,6 +1590,8 @@ pub struct PersonDeviceSnap {
     pub device: u64,
     /// The name its owner gave it.
     pub name: Option<String>,
+    /// Who vouches for it, by the answer's name (D1300).
+    pub trust: &'static str,
     /// Whether it can read what the account sends, by the reason's name.
     pub reads: &'static str,
     /// Whether it is the device kyubi runs as.

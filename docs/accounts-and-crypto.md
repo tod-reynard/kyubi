@@ -808,7 +808,8 @@ edits it. The core's part is component 121
   answer with what the crypto store says of each device, and gives the
   window numbers, not device IDs. Renaming is `Client::rename_device`,
   taking a name away the steps of [D545][dr], signing out
-  `Client::delete_devices`.
+  `Client::delete_devices`. When an identity changes, who vouches for
+  each device (D1300) is read again from the crypto store alone.
 - **Deactivating** is `Account::deactivate`, on the account's own
   client, with no identity server named.
 - **The server's challenge.** `delete_devices` and `deactivate` may
@@ -1072,14 +1073,13 @@ core returns.
   own do-not-disturb, both set at account scope.
 - **Totals.** The window's title and the badge on the taskbar's icon
   show how many unread messages notify, over every profile whose
-  accounts run or, with `notifications.taskbar.badge_profiles` at
-  `shown`, the one the window shows
-  ([D830](architecture.md#decision-records)). A room that several
-  accounts of a profile are in counts once. The profile switcher shows
-  each profile's mentions, those of muted rooms and accounts left out; a
-  room with a louder level of its own counts in a muted account too
-  (D504). Opening the account manager breaks the total down by account
-  (not built).
+  accounts run or, with `notifications.taskbar.badge_profiles` at `shown`, the
+  one the window shows ([D830](architecture.md#decision-records)). A
+  room that several accounts of a profile are in counts once. The
+  profile switcher shows the same total for each profile, muted rooms
+  and accounts left out; a room with a louder level of its own counts in
+  a muted account too (D504, D1240). Opening the account manager breaks
+  the total down by account (not built).
 - **The icon** shows the total as a number or a dot, or nothing
   (`notifications.taskbar.badge`), and flashes when a notification is
   shown while no window of kyubi is active
@@ -1479,13 +1479,16 @@ this device cannot read stay unreadable for good once the old backup is
 gone, the user's other devices have to be verified again, and everyone
 who verified the user sees that their identity changed.
 
-**The order.** matrix-sdk's `Recovery::reset_identity()` deletes the key
-backup on the server and switches secret storage off *before* it asks
-the server to take the new keys (0.20.1, `encryption/recovery/mod.rs`
-L435–462 *[source]*). A user who then cancels, mistypes the password or
-loses the connection has lost the backup and still has the old identity.
-Kyubi does not call it. It makes the same calls in another order, so
-that nothing is deleted until the server holds the new identity:
+**The order.** Nothing is deleted until the server holds the new
+identity. Up to 0.20, matrix-sdk's `Recovery::reset_identity()` deleted
+the key backup and switched secret storage off *before* it asked the
+server to take the new keys, so a user who then cancelled, mistyped the
+password or lost the connection had lost the backup and still had the
+old identity. 0.21.0 has Kyubi's order (`encryption/recovery/mod.rs`
+L440–482 *[source]*). Kyubi still does not call it, since it makes all
+its calls in one go: here the core decides each, a run can be stopped
+while the server waits for the user, and a step that failed is tried
+again by itself. The steps:
 
 1. `Encryption::reset_cross_signing()` makes new keys and offers them to
    the server. The keys are written to the store only once the server
@@ -1936,16 +1939,19 @@ nothing is done and the notice says what is true now.
 - *Verify again* (broken, lapsed): the ordinary verification, after a
   step before it. matrix-sdk sends each step of a verification into the
   direct room like any message, and refuses to encrypt it for exactly
-  these people under the default `security.encryption.send_to`
-  *[source]* ([Q1160](open-questions.md#for-the-user)). So kyubi first
-  writes down, in the account's encrypted store, that the person's
-  verification is *owed*, and then takes it back in the SDK. An owed
-  verification counts as "verified before", and as "new key" where the
-  person was broken, so the notice and the holding back stay as they
-  were until the verification is through or the user goes on without,
-  over a restart too. The same is done before the account accepts a
-  verification that such a person asks for. Once the person is verified
-  nothing is owed any more, and the standing is "nothing to say".
+  these people under the default `security.encryption.send_to` *[source]*
+  ([Q1160](open-questions.md#for-the-user)). So kyubi first writes down,
+  in the account's encrypted store, that the person's verification is
+  *owed*, and then takes it back in the SDK. An owed verification counts
+  as "verified before", and as "new key" where the person was broken, so
+  the notice and the holding back stay as they were until the
+  verification is through or the user goes on without, over a restart
+  too. Whatever else asks whether the person's identity changed has to
+  ask `Identities::owes` beside the SDK: the person panel, an
+  invitation, the sharing of older messages (D1300). The same is done
+  before the account accepts a verification that such a person asks for.
+  Once the person is verified nothing is owed any more, and the standing
+  is "nothing to say".
 
 The SDK leaves the old key remembered where somebody is verified without
 anything being taken back first, as when the user verified them on
@@ -2880,9 +2886,10 @@ It is refused when the room is not encrypted, its history is closed to
 new members (`joined` or `invited`), the person is not in the room or is
 an account Kyubi holds, the account or the person has no cross-signing
 identity, none of the person's devices is cross-signed, the person's
-identity changed after they were verified, or there is no key to share.
-The accounts Kyubi holds are those of every profile, also of one that
-was not opened since Kyubi started: their user IDs are read from their
+identity changed after they were verified (also while their new
+verification is only owed, D873), or there is no key to share. The
+accounts Kyubi holds are those of every profile, also of one that was
+not opened since Kyubi started: their user IDs are read from their
 stored sessions, and nothing of them starts. While one of them can't be
 read, because the keyring is locked, nothing goes to anybody and nothing
 is taken, since the person may be that account. Nothing goes to somebody

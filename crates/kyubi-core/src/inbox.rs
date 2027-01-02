@@ -88,6 +88,8 @@ pub mod other_bans;
 
 pub mod removal;
 
+pub mod number;
+
 mod scan;
 
 mod sorting;

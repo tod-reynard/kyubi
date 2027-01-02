@@ -323,7 +323,7 @@ impl<'a> Window<'a> {
     /// Empties the composer.
     fn clear(&mut self) {
         self.write();
-        self.keys("ctrl-a backspace");
+        self.keys("secondary-a backspace");
         assert_eq!(self.text(), "");
     }
 
@@ -538,7 +538,7 @@ fn the_line_and_the_menu_follow_the_parameters(cx: &mut TestAppContext) {
     w.typed("many red fox");
     let wrong = "--max-days is a whole number";
     assert_eq!(w.hint()[3], wrong);
-    w.keys("ctrl-a backspace");
+    w.keys("secondary-a backspace");
     w.typed("/paint-it --max-days 3 r");
     assert_eq!(w.menu(), ["red, Red, as a fox", "sea green"]);
     let color = "color: the color of it";

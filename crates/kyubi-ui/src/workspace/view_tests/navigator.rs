@@ -104,6 +104,7 @@ pub(super) fn entry(key: u64, name: &str, space: bool) -> RoomEntry {
         direct: false,
         highlights: 0,
         everyone: 0,
+        silent: 0,
         space,
         encrypted: true,
         topic: None,

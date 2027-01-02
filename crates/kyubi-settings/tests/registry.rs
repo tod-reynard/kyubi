@@ -98,6 +98,7 @@ fn inventory_collects_every_first_setting() {
         "notifications.quiet.whole_days",
         "notifications.taskbar.badge",
         "notifications.taskbar.badge_profiles",
+        "notifications.taskbar.badge_unread",
         "notifications.taskbar.flash",
     ] {
         assert!(keys.contains(&key), "{key} is not registered");
@@ -231,6 +232,7 @@ fn defaults_are_the_documented_ones() {
         ("notifications.quiet.whole_days", json!([])),
         ("notifications.taskbar.badge", json!("number")),
         ("notifications.taskbar.badge_profiles", json!("active")),
+        ("notifications.taskbar.badge_unread", json!(false)),
         ("notifications.taskbar.flash", json!("brief")),
     ];
     for (key, value) in expect {
@@ -259,6 +261,7 @@ fn documented_scopes_and_merge_kinds() {
         "network.tor.detect_environment",
         "notifications.taskbar.badge",
         "notifications.taskbar.badge_profiles",
+        "notifications.taskbar.badge_unread",
         "notifications.taskbar.flash",
         "privacy.timing.startup_delay_max_secs",
         "privacy.timing.apart",

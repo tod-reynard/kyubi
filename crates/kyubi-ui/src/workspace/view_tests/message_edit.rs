@@ -972,7 +972,7 @@ fn edited_preview(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
     cx.simulate_input("half a thought");
     cx.simulate_keystrokes("escape");
     select(workspace, cx, 1);
-    cx.simulate_keystrokes("e ctrl-a");
+    cx.simulate_keystrokes("e secondary-a");
     cx.simulate_input("better");
     cx.run_until_parked();
 }
@@ -1620,7 +1620,7 @@ fn an_edit_waits_in_its_thread(cx: &mut TestAppContext) {
     let at = drawn(cx, "kyubi.panel.thread.", ".row.2");
     right_click(cx, at);
     pick(cx, "edit");
-    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("better");
     cx.run_until_parked();
     assert_eq!(state(&workspace, cx, thread).0, Some(2));

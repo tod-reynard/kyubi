@@ -225,7 +225,7 @@ fn says(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
 }
 
 fn badge(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> u64 {
-    cx.update(|_, cx| workspace.read(cx).badge())
+    cx.update(|_, cx| workspace.read(cx).unread_total())
 }
 
 /// The key of the setting selected in the focused settings editor.
@@ -470,13 +470,14 @@ fn a_mute_ends_by_itself(cx: &mut TestAppContext) {
     cx.executor().advance_clock(Duration::from_mins(59));
     assert_eq!((badge(&workspace, cx), marked(cx)), (0, (1, true)));
     cx.executor().advance_clock(Duration::from_secs(61));
-    assert_eq!((badge(&workspace, cx), marked(cx)), (3, (0, false)));
-    assert_eq!(unread(cx), 3);
+    // The three mentions, and the message that came while it was muted.
+    assert_eq!((badge(&workspace, cx), marked(cx)), (4, (0, false)));
+    assert_eq!(unread(cx), 4);
     assert_eq!(arrives(&workspace, 2, NO_HOURS, cx), 1);
 
     // An ended mute stays ended when the clock is set back an hour.
     cx.update(|_, cx| cx.global_mut::<TestClock>().wall -= 60 * 60 * 1000);
-    assert_eq!((badge(&workspace, cx), marked(cx)), (3, (0, false)));
+    assert_eq!((badge(&workspace, cx), marked(cx)), (5, (0, false)));
     assert_eq!(arrives(&workspace, 3, NO_HOURS, cx), 2);
 }
 

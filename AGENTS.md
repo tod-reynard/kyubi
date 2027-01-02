@@ -272,12 +272,13 @@ local builds: no `cargo build`, `check`, `clippy` or `nextest`, no
 Verus, no `just check`, `ci`, `clippy`, `test`, `verify` or `e2e`. What
 builds nothing runs here: `just fmt`, `just lint`, the scripts.
 
-**A Claude cloud thread has its own machine** (`CLAUDE_CODE_REMOTE` is
-`true`, [D1147](docs/architecture.md#decision-records)). First run
-`bash scripts/cloud.sh`, for the tools and the privacy guard. Then
-compile and test there, not on CI, one crate at a time
-([how](docs/testing-and-automation.md#cloud-threads)). Push after each
-step: an idle machine may be deleted.
+**A Claude cloud thread has its own machine**
+(`CLAUDE_CODE_REMOTE=true`,
+[D1147](docs/architecture.md#decision-records)). First run
+`bash scripts/cloud.sh`, for tools and the privacy guard. Then compile,
+`just check` and test there, one crate at a time
+([how](docs/testing-and-automation.md#cloud-threads)): CI skips your
+pushes. Push each step: idle machines go.
 
 **Before every commit**, run `just fmt`, then `just lint`. That is the
 whole local gate.

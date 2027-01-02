@@ -1166,6 +1166,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             for (at, device) in devices.iter().enumerate() {
                 let mut item = Node::new("listitem", format!("device {}", at + 1))
                     .with_ref(device.reference.clone())
+                    .attr("trust", device.trust.clone())
                     .attr("reads", device.reads.clone())
                     .flag("this", device.this)
                     .attr_opt("button", device.button.clone())
@@ -1348,6 +1349,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                             Node::new("row", format!("device {}", device.device))
                                 .flag("this", device.this)
                                 .flag("verified", device.verified == Some(true))
+                                .attr_opt("trust", device.trust.clone())
                                 .flag("selected", device.selected),
                         );
                     }

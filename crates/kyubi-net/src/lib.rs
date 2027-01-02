@@ -8,13 +8,14 @@
 //! [`make_http_client`] takes the core's [`EgressPermit`] by value and reads
 //! the route from [`EgressPermit::facts`], never from another argument, so no
 //! client exists that the core did not allow. Its recipe mirrors the client
-//! matrix-sdk 0.20.0 builds for itself (`HttpSettings::make_client` in
-//! `src/http_client/native.rs`): the same User-Agent, TLS 1.2 at least and
-//! reqwest's defaults otherwise, so a homeserver sees a plain
-//! matrix-rust-sdk client (D23), but for the key exchange its TLS
-//! handshakes offer first ([`KeyExchange`], D720). Kyubi adds what D20 and the privacy design
-//! require: exactly one `.no_proxy()` for a direct route, so reqwest never
-//! reads a proxy from the environment or the OS, no `Referer`, and a
+//! matrix-sdk 0.21.0 builds for itself (`HttpSettings::make_client` in
+//! `src/http_client/native.rs`): the same User-Agent, TLS 1.2 at least, the
+//! pings of a quiet HTTP/2 connection at the same times ([`pings`], D1170)
+//! and reqwest's defaults otherwise, so a homeserver sees a plain
+//! matrix-rust-sdk client (D23), but for the key exchange its TLS handshakes
+//! offer first ([`KeyExchange`], D720). Kyubi adds what D20 and the privacy
+//! design require: exactly one `.no_proxy()` for a direct route, so reqwest
+//! never reads a proxy from the environment or the OS, no `Referer`, and a
 //! redirect policy that asks the core on every hop (EG-16 to EG-20).
 //!
 //! A Tor permit is carried out through the SOCKS server and slot
@@ -51,6 +52,7 @@ mod gate;
 pub mod leak_harness;
 pub mod log_events;
 mod loopback;
+pub mod pings;
 mod redirect;
 mod socks;
 mod tls;
@@ -69,7 +71,7 @@ pub use redirect::HopRefused;
 pub use socks::{RandomError, SocksCredentials, SocksEndpoint, SocksSlots, TorAccess};
 pub use tls::KeyExchange;
 
-/// The User-Agent matrix-sdk 0.20.0 sends when it builds its own HTTP
+/// The User-Agent matrix-sdk 0.21.0 sends when it builds its own HTTP
 /// client: the literal in `HttpSettings::make_client`
 /// (`src/http_client/native.rs`). `ClientBuilder::http_client(..)` bypasses
 /// the SDK's default and reqwest sends none of its own, so kyubi sets it
@@ -274,9 +276,11 @@ pub enum ClientError {
 /// Every client sends [`SDK_DEFAULT_USER_AGENT`], requires TLS 1.2 or later
 /// (as matrix-sdk's own client does), sends no `Referer`, and uses rustls,
 /// the only TLS backend the workspace enables, with the key exchange order
-/// of [`ClientInputs::key_exchange`] (D720). No client-wide timeout is
-/// set: matrix-sdk applies each request's `RequestConfig::timeout` to a
-/// custom client itself (Q41).
+/// of [`ClientInputs::key_exchange`] (D720). On HTTP/2 it pings a quiet
+/// connection when matrix-sdk's own client does, and waits longer for the
+/// answer ([`pings`], D1170). No client-wide timeout is set: matrix-sdk
+/// applies each request's `RequestConfig::timeout` to a custom client itself
+/// (Q41).
 ///
 /// # Errors
 ///
@@ -318,6 +322,7 @@ pub fn make_http_client(
         .tls_backend_preconfigured(tls::config(inputs.key_exchange, verifier)?)
         .referer(false)
         .redirect(redirect);
+    let builder = pings::with_pings(builder, route);
     let builder = match route {
         Route::Direct => builder.no_proxy(),
         Route::UserProxy => {
@@ -363,6 +368,20 @@ pub fn make_http_client(
         route,
         verifier,
     })
+}
+
+/// What the tests of the pings start from: a client that speaks HTTP/2
+/// without TLS, which no client of an account does. It stands here so that
+/// this file alone names the constructor.
+#[cfg(test)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test's client, for a server of the test on this machine"
+)]
+fn cleartext_http2() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .no_proxy()
+        .http2_prior_knowledge()
 }
 
 #[cfg(test)]

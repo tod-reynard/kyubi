@@ -3,8 +3,8 @@
 
 //! View tests of the interface zoom and of the keys in button tooltips
 //! (D170): the keys of every preset change the zoom, from the composer too;
-//! a press is kept in the profile's settings file and holds over the
-//! application's value; a zoom something else holds is refused and nothing
+//! a press is kept where the zoom is set (D1311), in the application's
+//! settings file where no profile sets one; a zoom something else holds is refused and nothing
 //! is written; what the window draws grows with it; and a button's tooltip
 //! has the key in force where the button acts.
 
@@ -114,8 +114,8 @@ fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> 
         .unwrap_or_else(|| panic!("{selector} is drawn"))
 }
 
-/// A press writes the zoom to the profile the window is in, and a switch
-/// of profile brings that profile's own zoom (D145).
+/// A press changes the zoom of a profile that has its own, and a switch of
+/// profile brings that of the other (D145, D1311).
 #[gpui::test]
 fn each_profile_keeps_its_own_zoom(cx: &mut TestAppContext) {
     let config = Config::new(&[("work", "{ \"appearance.size.zoom\": 150 }")]);
@@ -141,6 +141,72 @@ fn each_profile_keeps_its_own_zoom(cx: &mut TestAppContext) {
     assert_eq!(zoom(&ws, cx), 100, "the default profile's again");
 }
 
+/// Where no profile sets a zoom, a press in one changes it in all. A
+/// profile with its own keeps that until a reset takes it away, and follows
+/// the others then (D1311).
+#[gpui::test]
+fn the_zoom_is_every_profiles_until_one_has_its_own(cx: &mut TestAppContext) {
+    let own = "{ \"appearance.size.zoom\": 150 }";
+    let config = Config::new(&[("plain", "{}"), ("work", own)]);
+    let (stage, cx) = staged(cx, &config, None);
+    let ws = show(&stage, cx, "default");
+    cx.simulate_keystrokes("secondary-= secondary-=");
+    assert_eq!((zoom(&ws, cx), said(&ws, cx)), (125, "Zoom: 125 %".into()));
+    assert!(
+        config
+            .read("settings.jsonc")
+            .contains("\"appearance.size.zoom\": 125")
+    );
+    let ws = show(&stage, cx, "plain");
+    assert_eq!(zoom(&ws, cx), 125, "one that sets none");
+
+    let ws = show(&stage, cx, "work");
+    assert_eq!(zoom(&ws, cx), 150, "one that has its own");
+    cx.simulate_keystrokes("secondary--");
+    assert_eq!(
+        (zoom(&ws, cx), said(&ws, cx)),
+        (125, "Zoom: 125 %, this profile's own".into())
+    );
+    cx.simulate_keystrokes("secondary--");
+    cx.simulate_keystrokes("secondary-0");
+    assert_eq!(
+        (zoom(&ws, cx), said(&ws, cx)),
+        (125, "Zoom: 125 %".into()),
+        "its own is gone"
+    );
+    assert!(!config.read("profiles/work/settings.jsonc").contains("zoom"));
+    cx.simulate_keystrokes("secondary-0");
+    assert_eq!((zoom(&ws, cx), said(&ws, cx)), (100, "Zoom: 100 %".into()));
+    let ws = show(&stage, cx, "plain");
+    assert_eq!(zoom(&ws, cx), 100, "in all of them");
+}
+
+/// A zoom that a profile has from the one it extends is changed and taken
+/// away there.
+#[gpui::test]
+fn the_zoom_of_an_extended_profile_is_changed_there(cx: &mut TestAppContext) {
+    let config = Config::new(&[
+        ("work", "{ \"appearance.size.zoom\": 150 }"),
+        ("side", "{ \"extends\": \"work\" }"),
+    ]);
+    let (stage, cx) = staged(cx, &config, None);
+    let ws = show(&stage, cx, "side");
+    cx.simulate_keystrokes("secondary-=");
+    assert_eq!(
+        said(&ws, cx),
+        "Zoom: 175 %, from a profile this one extends"
+    );
+    let written = config.read("profiles/work/settings.jsonc");
+    assert!(
+        written.contains("\"appearance.size.zoom\": 175"),
+        "{written}"
+    );
+    assert!(!config.read("profiles/side/settings.jsonc").contains("zoom"));
+    cx.simulate_keystrokes("secondary-0");
+    assert_eq!((zoom(&ws, cx), said(&ws, cx)), (100, "Zoom: 100 %".into()));
+    assert!(!config.read("profiles/work/settings.jsonc").contains("zoom"));
+}
+
 /// The icons are drawn in the thickness of the profile the window shows, and
 /// in a new one as soon as it is written (D600).
 #[gpui::test]
@@ -164,7 +230,7 @@ fn the_icons_take_their_thickness_from_the_profile(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_keys_of_every_preset_zoom_and_the_profile_keeps_it(cx: &mut TestAppContext) {
+fn the_keys_of_every_preset_zoom_and_the_application_keeps_it(cx: &mut TestAppContext) {
     for (i, preset) in PRESETS.into_iter().enumerate() {
         let dir = config(&format!("keys-{i}"), "{ \"appearance.size.zoom\": 90 }");
         let (ws, cx) = workspace(cx, preset, load(&dir));
@@ -181,13 +247,14 @@ fn the_keys_of_every_preset_zoom_and_the_profile_keeps_it(cx: &mut TestAppContex
             assert_eq!(said(&ws, cx), format!("Zoom: {now} %"));
         }
         assert_eq!(text_size(cx), px(17.6));
+        let written = std::fs::read_to_string(dir.join("settings.jsonc"));
+        let written = written.expect("the application's file");
         assert!(
-            profile_file(&dir).contains("\"appearance.size.zoom\": 110"),
-            "{}",
-            profile_file(&dir)
+            written.contains("\"appearance.size.zoom\": 110"),
+            "{written}"
         );
-        // Reading the files afresh gives the zoom back, over the
-        // application's.
+        assert_eq!(profile_file(&dir), "", "no profile has its own");
+        // Reading the files afresh gives the zoom back.
         let again = load(&dir);
         cx.update(|_, cx| cx.set_global(SettingsGlobal(again)));
         ws.update_in(cx, Workspace::apply_appearance);
@@ -592,6 +659,14 @@ fn the_settings_editor_follows_the_zoom(cx: &mut TestAppContext) {
     use crate::a11y::Pressables;
 
     let dir = config("editor", "{}");
+    // The editor opens on the profile's values, so the zoom is its own.
+    let own = dir.join("profiles/default");
+    std::fs::create_dir_all(&own).expect("the profile's directory");
+    std::fs::write(
+        own.join("settings.jsonc"),
+        "{ \"appearance.size.zoom\": 100 }",
+    )
+    .expect("the profile's file");
     let (ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
     ws.update(cx, |ws, _| ws.accounts.clear());
     cx.simulate_resize(gpui::size(px(1600.), px(2400.)));

@@ -243,6 +243,28 @@ fn wheel(cx: &mut VisualTestContext, by: f32) {
     cx.run_until_parked();
 }
 
+/// A page that is no list of messages scrolls as far by a notch as a room
+/// does (D1310).
+#[gpui::test]
+fn a_notch_scrolls_the_settings_as_far_as_a_room(cx: &mut TestAppContext) {
+    let (_workspace, dir, cx) = editor(cx, KeymapPreset::Standard);
+    let row = |cx: &mut VisualTestContext| {
+        drawn(cx, ".setting.controls.mouse.fast_scroll").expect("the row is drawn")
+    };
+    click(cx, ".section.mouse");
+    let before = row(cx);
+    let position = over_the_rows(cx);
+    cx.simulate_event(ScrollEvent {
+        position,
+        delta: ScrollDelta::Lines(point(0., 3.)),
+        ..ScrollEvent::default()
+    });
+    cx.run_until_parked();
+    let way = row(cx).top() - before.top();
+    assert!((way - px(100.)).abs() < px(1.), "{way}");
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
 /// A place over the settings, right of the list of sections.
 fn over_the_rows(cx: &mut VisualTestContext) -> Point<Pixels> {
     let window = cx.update(|window, _| window.viewport_size());

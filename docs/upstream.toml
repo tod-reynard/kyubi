@@ -197,7 +197,7 @@ for = "public calls in matrix-rust-sdk to share a room's history without invitin
 holds_up = "nothing works without it, but Kyubi imports through a second OlmMachine on the account's key store, and sends behind an experimental feature (D1103)"
 then = "use the SDK's own calls, and drop the second machine and the feature"
 report = "not sent"
-check = [{ crate = "matrix-sdk", after = "0.20.1", file = "src/room/mod.rs", has = 'pub async fn share_\w*history' }]
+check = [{ crate = "matrix-sdk", after = "0.21.0", file = "src/room/mod.rs", has = 'pub async fn share_\w*history' }]
 
 [matrix-sdk-members-timeout]
 for = "matrix-sdk letting a caller say how long a room's members may take, or not giving up while they still arrive"
@@ -205,7 +205,7 @@ holds_up = "kyubi asks for the members of a room with more than 10,000 itself, a
 then = "let the SDK ask again, drop the request and the answer held in account/members.rs, and supersede D972"
 report = "not sent"
 check = [
-  { crate = "matrix-sdk", after = "0.20.1", file = "src/room/mod.rs", within = '(?s)async fn request_members.*?\n    \}', lacks = 'Duration::from_secs\(60\)' },
+  { crate = "matrix-sdk", after = "0.21.0", file = "src/room/mod.rs", within = '(?s)async fn request_members.*?\n    \}', lacks = 'Duration::from_secs\(60\)' },
 ]
 
 [matrix-spec-next]
@@ -286,7 +286,7 @@ for = "matrix-sdk downloading a large key backup in parts"
 holds_up = "the one download of a large backup may fail, and nothing says so (Q122)"
 then = "bump matrix-sdk, measure a large backup and answer Q122"
 check = [
-  { crate = "matrix-sdk", after = "0.20.1", file = "src/encryption/backups/mod.rs", lacks = "doesn't work for any sizeable account" },
+  { crate = "matrix-sdk", after = "0.21.0", file = "src/encryption/backups/mod.rs", lacks = "doesn't work for any sizeable account" },
 ]
 
 [sdk-backup-locks]
@@ -310,15 +310,7 @@ holds_up = "kyubi patches in a matrix-sdk-crypto of its own (D444)"
 then = "compare the release with the five changes crates/matrix-sdk-crypto/README.md names, and take out the copy, or those of them it has"
 report = "not sent"
 check = [
-  { crate = "matrix-sdk-crypto", after = "0.20.1", file = "src/session_manager/group_sessions/share_strategy.rs", within = '(?s)fn withheld_code_for_device_with_owner_for_identity_based_strategy.*?\n\}', has = "is_blacklisted" },
-]
-
-[sdk-device-code]
-for = "matrix-sdk logging in with a code that is typed on another device"
-holds_up = "no login through a browser elsewhere, such as Tor Browser (Q64)"
-then = "bump matrix-sdk to 0.21 as docs/plans/matrix-sdk-0.21.md says, answer Q64 and build the login"
-check = [
-  { crate = "matrix-sdk", after = "0.20.1", file = "src/authentication/oauth/mod.rs", has = "pub (?:async )?fn login_with_device_code" },
+  { crate = "matrix-sdk-crypto", after = "0.21.0", file = "src/session_manager/group_sessions/share_strategy.rs", within = '(?s)fn withheld_code_for_device_with_owner_for_identity_based_strategy.*?\n\}', has = "is_blacklisted" },
 ]
 
 [sdk-encrypted-state]
@@ -326,7 +318,7 @@ for = "matrix-sdk encrypting room state without reading it by itself too"
 holds_up = "kyubi patches in a matrix-sdk-base of its own (D1095)"
 then = "read `experimental-encrypted-state-events` in the release; if the reading is apart from the sending, remove crates/matrix-sdk-base and its patch, or else unpack the release there and set `after` to it"
 report = "not sent"
-check = [{ crate = "matrix-sdk-base", after = "0.20.1" }]
+check = [{ crate = "matrix-sdk-base", after = "0.21.0" }]
 
 [sdk-event-focused-lookup]
 for = "matrix-sdk telling whether a key is held from a later index only, or finding events of an event-focused view"
@@ -347,7 +339,7 @@ for = "matrix-sdk keeping a bundle of shared history until it knows who sent it 
 holds_up = "an account that trusts only verified devices gets no history on an invite from someone new (Q123)"
 then = "bump matrix-sdk, and let the test invite without a shared room"
 check = [
-  { crate = "matrix-sdk-crypto", after = "0.20.1", file = "src/olm/account.rs", within = '(?s)fn is_from_verified_device_or_allowed_type.*?\n    \}', has = "room_key_bundle" },
+  { crate = "matrix-sdk-crypto", after = "0.21.0", file = "src/olm/account.rs", within = '(?s)fn is_from_verified_device_or_allowed_type.*?\n    \}', has = "room_key_bundle" },
 ]
 
 [sdk-late-verification]
@@ -385,7 +377,7 @@ holds_up = "kyubi patches in a libsqlite3-sys of its own (D630)"
 then = "see whether the patch can go, with SQLite3MultipleCiphers from a released crate"
 report = "not sent"
 check = [
-  { crate = "matrix-sdk-sqlite", after = "0.20.1", file = "src/lib.rs", has = 'pub fn \w*(?:on_connect|page_key|cipher)\w*' },
+  { crate = "matrix-sdk-sqlite", after = "0.21.0", file = "src/lib.rs", has = 'pub fn \w*(?:on_connect|page_key|cipher)\w*' },
 ]
 
 [sdk-stable-polls]
@@ -393,7 +385,7 @@ for = "matrix-sdk-ui reading polls with stable names"
 holds_up = "kyubi sends polls with unstable names, and counts the stable ones itself (Q63)"
 then = "bump matrix-sdk, drop kyubi's own counting and answer Q63"
 check = [
-  { crate = "matrix-sdk-ui", after = "0.20.1", file = "src/timeline/event_handler.rs", has = "MessageLikeEventContent::PollStart" },
+  { crate = "matrix-sdk-ui", after = "0.21.0", file = "src/timeline/event_handler.rs", has = "MessageLikeEventContent::PollStart" },
 ]
 
 [sdk-sync-stop]

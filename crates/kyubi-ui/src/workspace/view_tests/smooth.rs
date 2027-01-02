@@ -241,12 +241,12 @@ fn what_is_smooth_already_passes(cx: &mut TestAppContext) {
     assert!(!room.frame(16));
 }
 
-#[gpui::test]
-fn the_setting_turns_it_off(cx: &mut TestAppContext) {
-    let dir = std::env::temp_dir().join(format!("kyubi-smooth-{}", std::process::id()));
+/// Settings of the application's file with `text` in it, in a directory of
+/// this test's own, `name`.
+fn settings(name: &str, text: &str) -> Settings {
+    let dir = std::env::temp_dir().join(format!("kyubi-smooth-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("the config directory");
-    let file = "{ \"controls.mouse.smooth_scrolling\": false }";
-    std::fs::write(dir.join("settings.jsonc"), file).expect("the user file");
+    std::fs::write(dir.join("settings.jsonc"), text).expect("the user file");
     let settings = Settings::load(Options {
         config: dir.clone(),
         machine_policy: Some(dir.join("machine")),
@@ -260,10 +260,26 @@ fn the_setting_turns_it_off(cx: &mut TestAppContext) {
     })
     .expect("the settings load")
     .with_memory_accounts();
+    let _clean = std::fs::remove_dir_all(&dir);
+    settings
+}
+
+impl Room<'_> {
+    fn set(&mut self, name: &str, text: &str) {
+        let settings = settings(name, text);
+        self.cx
+            .update(|_, cx| cx.set_global(crate::settings::SettingsGlobal(settings)));
+        self.workspace
+            .update_in(self.cx, Workspace::apply_appearance);
+        self.draw();
+    }
+}
+
+#[gpui::test]
+fn the_setting_turns_it_off(cx: &mut TestAppContext) {
     let mut room = room(cx);
     let way = jumped(&mut room);
-    room.cx
-        .update(|_, cx| cx.set_global(crate::settings::SettingsGlobal(settings)));
+    room.set("off", "{ \"controls.mouse.smooth_scrolling\": false }");
     let before = room.below();
     room.notch(3.);
     assert!(near(room.below() - before, way), "at once");
@@ -272,7 +288,75 @@ fn the_setting_turns_it_off(cx: &mut TestAppContext) {
     room.keys("escape shift-g");
     assert!(near(room.below(), 0.));
     assert!(!room.frame(16));
-    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// Three lines of the wheel are 100 pixels, as in a browser, and as many
+/// more as the zoom and `controls.mouse.wheel_speed` say (D1310).
+#[gpui::test]
+fn a_notch_goes_as_far_as_in_a_browser(cx: &mut TestAppContext) {
+    let mut room = room(cx);
+    let way = jumped(&mut room);
+    assert!(near(way, 100.), "{way}");
+    for (which, (text, far)) in [
+        ("{ \"appearance.size.zoom\": 150 }", 150.),
+        ("{ \"controls.mouse.wheel_speed\": 50 }", 50.),
+        (
+            "{ \"appearance.size.zoom\": 200, \"controls.mouse.wheel_speed\": 150 }",
+            300.,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        room.set(&format!("far-{which}"), text);
+        let way = jumped(&mut room);
+        assert!(near(way, far), "{text}: {way}");
+        // The parts of a glide together are as long.
+        let start = room.below();
+        room.notch(3.);
+        room.until_still();
+        let way = room.below() - start;
+        assert!(near(way, far), "{text}, gliding: {way}");
+    }
+}
+
+/// Windows says "one screen at a time" with the largest number there is in
+/// place of a number of lines (B1190).
+#[gpui::test]
+fn one_screen_at_a_time_is_most_of_the_panel(cx: &mut TestAppContext) {
+    // As GPUI multiplies it.
+    #[expect(clippy::cast_precision_loss, reason = "GPUI does the same")]
+    let screen = u32::MAX as f32;
+    let mut room = room(cx);
+    for zoom in [100, 200] {
+        room.set(
+            &format!("screen-{zoom}"),
+            &format!("{{ \"appearance.size.zoom\": {zoom} }}"),
+        );
+        let panel = room.workspace.read_with(room.cx, |ws, _| {
+            let panel = ws.layout.focused_panel();
+            ws.hints.panel_bounds(panel).expect("the panel is drawn")
+        });
+        let page = f32::from(panel.size.height) * 0.75;
+        // Where all rows on the way were drawn, so that heights are true.
+        room.less_motion(true);
+        room.far_up(3);
+        for (less, turn) in [(true, 1.), (false, 1.), (true, 0.5)] {
+            room.less_motion(less);
+            let before = room.below();
+            room.notch(-screen * turn);
+            room.until_still();
+            let way = before - room.below();
+            assert!(
+                (way - page * turn).abs() < 2.,
+                "{zoom} {less}: {way} {page}"
+            );
+            assert!(way <= room.view(), "no row is skipped");
+            room.notch(screen * turn);
+            room.until_still();
+            assert!(near(room.below(), before), "and back");
+        }
+    }
 }
 
 /// A key, a press and a pointer that leaves the panel end a glide where it
@@ -460,4 +544,74 @@ fn the_wheel_ends_a_slide(cx: &mut TestAppContext) {
     room.notch(3.);
     room.until_still();
     assert!(near(room.below(), way), "{} {way}", room.below());
+}
+
+/// Wherever the pointer is over the messages, the wheel scrolls them: on a
+/// message's buttons, on what lies over the messages and at the edge that
+/// resizes the panel too (B1672).
+///
+/// Not a `gpui::test`, which CI repeats under 50 seeds: it draws some
+/// hundreds of frames, and no order of tasks changes what it sees.
+#[test]
+fn nothing_over_the_messages_holds_the_wheel() {
+    let mut app = TestAppContext::single();
+    let mut room = room(&mut app);
+    room.less_motion(true);
+    room.far_up(2);
+    let panel = room.panel;
+    let view = room.list().viewport_bounds();
+    let none = Modifiers::default();
+    let scrolls = |room: &mut Room<'_>, at: Point<Pixels>, what: &str| {
+        room.cx.simulate_mouse_move(at, None::<MouseButton>, none);
+        room.draw();
+        for lines in [-3., 3.] {
+            let before = room.below();
+            room.cx.simulate_event(ScrollEvent {
+                position: at,
+                delta: ScrollDelta::Lines(point(0., lines)),
+                ..ScrollEvent::default()
+            });
+            room.draw();
+            let way = room.below() - before;
+            assert!(near(way.abs(), 100.), "{what} at {at:?}: {way}");
+        }
+    };
+    for across in 0..=6_u8 {
+        for down in 0..=6_u8 {
+            let part = |whole: Pixels, n: u8| whole * (0.002 + 0.166 * f32::from(n));
+            let at =
+                view.origin + point(part(view.size.width, across), part(view.size.height, down));
+            scrolls(&mut room, at, "the grid");
+        }
+    }
+    // The buttons of each message that is pointed at.
+    let mut on_buttons = 0;
+    for down in 1..10_u8 {
+        let at = view.origin
+            + point(
+                view.size.width * 0.5,
+                view.size.height * (0.1 * f32::from(down)),
+            );
+        room.cx.simulate_mouse_move(at, None::<MouseButton>, none);
+        room.draw();
+        for row in 1001..=1200 {
+            let name: &'static str = format!("row-buttons-{panel}-{row}").leak();
+            let Some(buttons) = room.cx.debug_bounds(name) else {
+                continue;
+            };
+            if view.contains(&buttons.center()) {
+                on_buttons += 1;
+                scrolls(&mut room, buttons.center(), name);
+            }
+        }
+    }
+    assert!(on_buttons >= 5, "{on_buttons}");
+    // What lies over the messages while they are scrolled up.
+    let over = room.cx.update(|window, cx| {
+        crate::a11y::Pressables::drawn(window, cx)
+            .into_iter()
+            .find(|drawn| drawn.id.ends_with(".newest"))
+            .map(|drawn| drawn.bounds.center())
+    });
+    scrolls(&mut room, over.expect("the button to the newest"), "newest");
 }

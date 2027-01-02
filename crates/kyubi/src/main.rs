@@ -37,6 +37,7 @@ mod data_move;
 mod edit_text;
 mod features;
 mod folders;
+mod icon_menu;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod launcher;
 mod links;
@@ -61,6 +62,7 @@ use std::str::FromStr as _;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kyubi_core::choose_profile::Brought;
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_core::outside_link::takes_part;
@@ -144,6 +146,8 @@ struct Args {
     /// `--profile <name>`: the profile to show instead of the one
     /// `general.start.profile` names (D134).
     profile: Option<String>,
+    /// `--choose-profile`: show the list of profiles and connect none (D1340).
+    choose: bool,
     /// `--window shown|background|minimized`, accepted only with `--automation`.
     window: Option<kyubi_ui::WindowPresence>,
     /// `--start-again <why>`, which only a kyubi that starts the next one
@@ -168,13 +172,13 @@ enum Run {
     },
 }
 
-const USAGE: &str = "kyubi takes --data-root <dir>, --profile <name>, --automation, \
+const USAGE: &str = "kyubi takes --data-root <dir>, --profile <name> or --choose-profile, --automation, \
      --set <key>=<value>, --log-filter <directives>, --window <presence>; or --open-link <link>; or \
      logs [<file>]; or config check|path|defaults|schema|get|edit";
 
 /// Parses the command line: `logs [<file>] [--show FIELD]...`, `config ...`,
-/// or the app's `--data-root <dir>`, `--profile <name>`, `--automation`,
-/// `--set <key>=<value>`, `--log-filter <directives>` and
+/// or the app's `--data-root <dir>`, `--profile <name>` or
+/// `--choose-profile`, `--automation`, `--set <key>=<value>`, `--log-filter <directives>` and
 /// `--window <presence>`.
 fn parse_args(argv: impl IntoIterator<Item = OsString>) -> Result<Run, String> {
     let mut it = argv.into_iter().peekable();
@@ -190,11 +194,12 @@ fn parse_args(argv: impl IntoIterator<Item = OsString>) -> Result<Run, String> {
                 let dir = it.next().ok_or("--data-root needs a directory")?;
                 args.data_root = Some(PathBuf::from(dir));
             }
-            Some("--profile") => {
+            Some(start_again::PROFILE) => {
                 let name = it.next().ok_or("--profile needs a profile's name")?;
                 let name = name.to_str().ok_or("--profile takes UTF-8 text")?;
                 args.profile = Some(name.to_owned());
             }
+            Some(start_again::CHOOSE_PROFILE) => args.choose = true,
             Some("--set") => {
                 let pair = it.next().ok_or("--set needs <key>=<value>")?;
                 let pair = pair.to_str().ok_or("--set takes UTF-8 text")?;
@@ -229,13 +234,17 @@ fn parse_args(argv: impl IntoIterator<Item = OsString>) -> Result<Run, String> {
                 if !args.automation
                     && args.sets.is_empty()
                     && args.window.is_none()
-                    && args.profile.is_none() =>
+                    && args.profile.is_none()
+                    && !args.choose =>
             {
                 let (data_root, command) = config::parse(&mut it, args.data_root)?;
                 return Ok(Run::Config { data_root, command });
             }
             _ => return Err(format!("unknown argument; {USAGE}")),
         }
+    }
+    if args.choose && args.profile.is_some() {
+        return Err("--choose-profile and --profile contradict each other".to_owned());
     }
     Ok(Run::App(args))
 }
@@ -1078,30 +1087,40 @@ fn main() -> ExitCode {
     }
     // Where a kyubi that runs may have its data.
     let places = data_places(&dirs);
-    let link = match link {
+    let hands_over = takes_part(source, args.automation);
+    let brought = match link {
         // Only a development build has a variable that names another root.
-        Some(_) if !takes_part(source, args.automation) => {
+        Some(_) if !hands_over => {
             return refuse("a link is opened only by a Kyubi on its usual folders");
         }
         Some(links::Asked::Pass(link)) => {
-            return match links::pass_on(&places, &link) {
+            return match links::pass_on(&places, link) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(reason) => refuse(&reason),
             };
         }
-        Some(links::Asked::Open(link)) => Some(link),
-        Some(links::Asked::Nothing) | None => None,
+        Some(links::Asked::Open(link)) => Some(Brought::Link(link)),
+        Some(links::Asked::Nothing) | None => args.choose.then_some(Brought::Profiles),
     };
+    // At once, where a kyubi runs that can take it. Otherwise this start goes
+    // on, and is the one (D1340).
+    if hands_over
+        && let Some(wish @ Brought::Profiles) = &brought
+        && links::give(&places, wish, Duration::ZERO)
+    {
+        return ExitCode::SUCCESS;
+    }
     // Before anything may look into the data directory or make it: where it
     // is, is not known before (D792).
     #[cfg(windows)]
     let (dirs, settled) = match settle_data(dirs) {
         Ok(settled) => settled,
-        // A kyubi that runs on the folder that is to move has the link.
+        // A kyubi that runs on the folder that is to move has it.
         Err(_running)
-            if link
-                .as_ref()
-                .is_some_and(|l| links::give(&places, l, links::NOT_BUSY)) =>
+            if hands_over
+                && brought
+                    .as_ref()
+                    .is_some_and(|b| links::give(&places, b, links::NOT_BUSY)) =>
         {
             return ExitCode::SUCCESS;
         }
@@ -1109,17 +1128,17 @@ fn main() -> ExitCode {
     };
     // From here on this is the one kyubi of the data directory, until it
     // ends: nothing below may read or write there beside another (D790).
-    let held = match &link {
-        Some(link) => links::hold_or_give(&dirs.data, link),
-        None => hold(&dirs.data).map(Some),
+    let held = match &brought {
+        Some(what) if hands_over => links::hold_or_give(&dirs.data, what),
+        _ => hold(&dirs.data).map(Some),
     };
     let instance = match held {
         Ok(Some(instance)) => instance,
-        // The kyubi that runs has the link.
+        // The kyubi that runs has it.
         Ok(None) => return ExitCode::SUCCESS,
         Err(reason) => return refuse(&reason),
     };
-    let (way_in, incoming) = links::WayIn::open(source, args.automation, &dirs.data, link);
+    let (way_in, incoming) = links::WayIn::open(source, args.automation, &dirs.data, brought);
     // Before anything in them is read (D633). A harness root holds test
     // accounts, and is left as it is.
     let findings = if harness.is_some() {
@@ -1356,6 +1375,7 @@ fn main() -> ExitCode {
         }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         launcher::install(cx);
+        icon_menu::install(source, args.automation, cx);
         cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));
         if let Some(user) = directories::UserDirs::new() {
             let folder = user.download_dir().unwrap_or_else(|| user.home_dir());
@@ -1365,9 +1385,9 @@ fn main() -> ExitCode {
             cx.set_global(plays);
         }
         cx.set_global(kyubi_ui::logs::FilterReloadGlobal(Rc::clone(&reloader) as _));
-        // Before the passphrase window, behind which a link waits.
-        if let Some(links) = incoming.take() {
-            kyubi_ui::take_links(links.first, links.more, cx);
+        // Before the passphrase window, behind which they wait.
+        if let Some(brought) = incoming.take() {
+            kyubi_ui::take_brought(brought.first, brought.more, cx);
         }
         match ready.take() {
             Some(Ready::Opened(opened)) => opened.show(&left_in_app, None, cx),
@@ -1797,7 +1817,7 @@ fn unlock(
                 }
                 Unlocked::Keyring(keyring) => keyring,
                 Unlocked::StartedOver => {
-                    if let Err(e) = start_again::start(Again::StartedOver) {
+                    if let Err(e) = start_again::start(Again::StartedOver, false) {
                         let _reported = refuse(&format!("could not start again: {e}"));
                         left_later.failed.set(true);
                     }
@@ -2005,6 +2025,32 @@ mod tests {
         let _refused = parse(&["--set", "=x"]).unwrap_err();
         let _refused = parse(&["--set", "novalue"]).unwrap_err();
         let _refused = parse(&["--set"]).unwrap_err();
+    }
+
+    /// D1340: the list of profiles is a start of its own, which no profile's
+    /// name goes with.
+    #[test]
+    fn a_start_at_the_list_of_profiles() {
+        let chooses = |words: &[&str]| match parse(words) {
+            Ok(Run::App(args)) => Some(args.choose),
+            Ok(_) | Err(_) => None,
+        };
+        assert_eq!(chooses(&[]), Some(false));
+        assert_eq!(chooses(&["--choose-profile"]), Some(true));
+        assert_eq!(
+            chooses(&["--data-root", "x", "--choose-profile"]),
+            Some(true)
+        );
+        assert_eq!(chooses(&["--choose-profile", "--profile", "work"]), None);
+        assert_eq!(chooses(&["--profile", "work", "--choose-profile"]), None);
+        assert_eq!(chooses(&["--choose-profile", "config", "path"]), None);
+        let beside_a_link = [
+            "--open-link",
+            "matrix:r/tea:example.org",
+            "--choose-profile",
+        ];
+        let args: Vec<OsString> = beside_a_link.iter().map(OsString::from).collect();
+        assert!(links::asked(&args, std::io::empty()).is_err());
     }
 
     /// A `--set` reaches the store's command-line layer and wins over the

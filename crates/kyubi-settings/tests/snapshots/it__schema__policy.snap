@@ -1735,6 +1735,18 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "controls.mouse.wheel_speed": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 1000,
+      "title": "Wheel speed",
+      "description": "How far the wheel scrolls, in percent, from 10 to 1000. At 100 it\ngoes as far as in a browser. The number of lines is the system's. A\ntouchpad has its own way.",
+      "markdownDescription": "How far the wheel scrolls, in percent, from 10 to 1000. At 100 it\ngoes as far as in a browser. The number of lines is the system's. A\ntouchpad has its own way.",
+      "default": 100,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "controls.mouse.wheel_zoom": {
       "type": "boolean",
       "title": "Zoom with the wheel",
@@ -1964,8 +1976,8 @@ expression: s
     "interface.navigator.follow_open_room": {
       "type": "boolean",
       "title": "Always show the open room",
-      "description": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
-      "markdownDescription": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+      "description": "The list goes to the room you are in: it shows a space that has it,\nselects it and scrolls to it. You can still look at other spaces, and\nthe list comes back when you go back to the room. The button with\nthe crosshair over the list changes this too.",
+      "markdownDescription": "The list goes to the room you are in: it shows a space that has it,\nselects it and scrolls to it. You can still look at other spaces, and\nthe list comes back when you go back to the room. The button with\nthe crosshair over the list changes this too.",
       "default": false,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -3155,6 +3167,16 @@ expression: s
       "title": "Profiles the badge counts",
       "markdownDescription": "Which profiles the badge and the window's title count: every\nconnected one (`active`), or only the one the window shows\n(`shown`).",
       "default": "active",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.taskbar.badge_unread": {
+      "type": "boolean",
+      "title": "Dot for other unread messages",
+      "description": "Show a small dot on Kyubi's icon while messages are unread that do not\nnotify and nothing that does is. A Linux desktop that shows only\nnumbers shows nothing for it.",
+      "markdownDescription": "Show a small dot on Kyubi's icon while messages are unread that do not\nnotify and nothing that does is. A Linux desktop that shows only\nnumbers shows nothing for it.",
+      "default": false,
       "x-kyubi-max-scope": "application",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -7714,6 +7736,18 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "mouse.wheel_speed": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 1000,
+          "title": "Wheel speed",
+          "description": "How far the wheel scrolls, in percent, from 10 to 1000. At 100 it\ngoes as far as in a browser. The number of lines is the system's. A\ntouchpad has its own way.",
+          "markdownDescription": "How far the wheel scrolls, in percent, from 10 to 1000. At 100 it\ngoes as far as in a browser. The number of lines is the system's. A\ntouchpad has its own way.",
+          "default": 100,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "mouse.wheel_zoom": {
           "type": "boolean",
           "title": "Zoom with the wheel",
@@ -7808,6 +7842,18 @@ expression: s
               "description": "The mouse wheel and jumps to a message glide instead of being there\nat once. Off by itself while the system asks for less motion.",
               "markdownDescription": "The mouse wheel and jumps to a message glide instead of being there\nat once. Off by itself while the system asks for less motion.",
               "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "wheel_speed": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 1000,
+              "title": "Wheel speed",
+              "description": "How far the wheel scrolls, in percent, from 10 to 1000. At 100 it\ngoes as far as in a browser. The number of lines is the system's. A\ntouchpad has its own way.",
+              "markdownDescription": "How far the wheel scrolls, in percent, from 10 to 1000. At 100 it\ngoes as far as in a browser. The number of lines is the system's. A\ntouchpad has its own way.",
+              "default": 100,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -8272,8 +8318,8 @@ expression: s
         "navigator.follow_open_room": {
           "type": "boolean",
           "title": "Always show the open room",
-          "description": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
-          "markdownDescription": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+          "description": "The list goes to the room you are in: it shows a space that has it,\nselects it and scrolls to it. You can still look at other spaces, and\nthe list comes back when you go back to the room. The button with\nthe crosshair over the list changes this too.",
+          "markdownDescription": "The list goes to the room you are in: it shows a space that has it,\nselects it and scrolls to it. You can still look at other spaces, and\nthe list comes back when you go back to the room. The button with\nthe crosshair over the list changes this too.",
           "default": false,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -8712,8 +8758,8 @@ expression: s
             "follow_open_room": {
               "type": "boolean",
               "title": "Always show the open room",
-              "description": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
-              "markdownDescription": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+              "description": "The list goes to the room you are in: it shows a space that has it,\nselects it and scrolls to it. You can still look at other spaces, and\nthe list comes back when you go back to the room. The button with\nthe crosshair over the list changes this too.",
+              "markdownDescription": "The list goes to the room you are in: it shows a space that has it,\nselects it and scrolls to it. You can still look at other spaces, and\nthe list comes back when you go back to the room. The button with\nthe crosshair over the list changes this too.",
               "default": false,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -10373,6 +10419,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "taskbar.badge_unread": {
+          "type": "boolean",
+          "title": "Dot for other unread messages",
+          "description": "Show a small dot on Kyubi's icon while messages are unread that do not\nnotify and nothing that does is. A Linux desktop that shows only\nnumbers shows nothing for it.",
+          "markdownDescription": "Show a small dot on Kyubi's icon while messages are unread that do not\nnotify and nothing that does is. A Linux desktop that shows only\nnumbers shows nothing for it.",
+          "default": false,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "taskbar.flash": {
           "description": "Flash Kyubi's icon when a notification is shown while you are in\nanother program: a few times, or until you open Kyubi. Linux desktops\nmark the icon in their own way, the same for both.",
           "type": "string",
@@ -10809,6 +10865,16 @@ expression: s
               "title": "Profiles the badge counts",
               "markdownDescription": "Which profiles the badge and the window's title count: every\nconnected one (`active`), or only the one the window shows\n(`shown`).",
               "default": "active",
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "badge_unread": {
+              "type": "boolean",
+              "title": "Dot for other unread messages",
+              "description": "Show a small dot on Kyubi's icon while messages are unread that do not\nnotify and nothing that does is. A Linux desktop that shows only\nnumbers shows nothing for it.",
+              "markdownDescription": "Show a small dot on Kyubi's icon while messages are unread that do not\nnotify and nothing that does is. A Linux desktop that shows only\nnumbers shows nothing for it.",
+              "default": false,
               "x-kyubi-max-scope": "application",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
