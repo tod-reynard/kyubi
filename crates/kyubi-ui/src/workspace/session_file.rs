@@ -1301,7 +1301,7 @@ pub(crate) fn parse_profile(
 }
 
 /// Which profile the window showed last, as the file says it: what a start
-/// with `application.start_profile = "last"` activates (D241).
+/// with `general.start.profile = "last"` activates (D241).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum LastShown {
     /// The file says nothing of it: no build that records it has written

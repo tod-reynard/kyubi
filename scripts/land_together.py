@@ -31,6 +31,7 @@ import contextlib
 import datetime as dt
 import os
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -59,6 +60,8 @@ HURRY_SECONDS = 60
 # What `put_on` answered, by its two commits, which decide it. Merging a dozen
 # requests takes minutes.
 SETTLED: dict[tuple[str, str], str | Exception] = {}
+# Whether the privacy guard lets a request out, by its commit.
+LET_OUT: dict[str, bool] = {}
 # The line in a landing's message, with what it repairs, that puts it ahead of
 # the others that wait: for a repair of what stops everybody's runs (D336).
 UNBLOCKS = "Unblocks-Landings:"
@@ -303,7 +306,12 @@ def build(base: str, own: Request, waiting: list[Request], failed: list[frozense
         if end is not None and time.monotonic() > end and (tip, asked.sha) not in SETTLED:
             continue
         try:
-            tip = merges(base, tip, asked)
+            after = merges(base, tip, asked)
+            if not may_go(asked, tip, after):
+                say(f"{asked.ref.removeprefix('refs/heads/')} holds what the privacy guard refuses and is left out. "
+                    "Whose it is: merge origin/master, take it out and land again")
+                continue
+            tip = after
         except land.Conflict:
             say(f"{asked.ref.removeprefix('refs/heads/')} conflicts with this batch and waits for the next")
             continue
@@ -312,6 +320,15 @@ def build(base: str, own: Request, waiting: list[Request], failed: list[frozense
         batch.append(asked)
         room = min(room, most(asked))
     return tip, batch
+
+
+def may_go(asked: Request, before: str, after: str) -> bool:
+    """Whether the guard lets a request's commits out. One from a clone with an
+    older guard would have this clone's hook refuse the whole batch."""
+    if asked.sha not in LET_OUT:
+        done = subprocess.run([sys.executable, "-B", str(land.GUARD), "commits", after, before], cwd=land.ROOT, capture_output=True)
+        LET_OUT[asked.sha] = done.returncode == 0
+    return LET_OUT[asked.sha]
 
 
 def riders(tip: str) -> frozenset:

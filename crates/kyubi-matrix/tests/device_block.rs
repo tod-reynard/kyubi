@@ -6,7 +6,7 @@
 //! kyubi's copy of matrix-sdk-crypto (`crates/matrix-sdk-crypto`) to the five
 //! changes it makes, and fail when a copy of a newer version leaves one out.
 //! Where a key could go out, that is under every value of
-//! `encryption.send_to`. Alice blocks Bob's tablet;
+//! `security.encryption.send_to`. Alice blocks Bob's tablet;
 //! his phone, which stays, is the control. Every identifier is synthetic.
 
 use std::path::PathBuf;

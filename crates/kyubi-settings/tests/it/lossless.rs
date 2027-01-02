@@ -245,19 +245,21 @@ pub(crate) fn remove_cuts(
 /// One generated setting value for a key of the test pool.
 pub(crate) fn value_for(key: &str) -> BoxedStrategy<Value> {
     match key {
-        "appearance.mode" => prop_oneof![
+        "appearance.colours.mode" => prop_oneof![
             Just(json!("system")),
             Just(json!("light")),
             Just(json!("dark"))
         ]
         .boxed(),
-        "composer.send_key" => prop_oneof![Just(json!("enter")), Just(json!("ctrl-enter"))].boxed(),
-        "composer.spellcheck.languages" => {
+        "writing.composer.send_key" => {
+            prop_oneof![Just(json!("enter")), Just(json!("ctrl-enter"))].boxed()
+        }
+        "writing.spelling.languages" => {
             proptest::sample::subsequence(vec!["en-GB", "de", "fr", "ja"], 0..=3)
                 .prop_map(|v| json!(v))
                 .boxed()
         }
-        "timeline.event_visibility" => proptest::collection::btree_map(
+        "messages.timeline.event_visibility" => proptest::collection::btree_map(
             prop_oneof![
                 Just("m.room.member"),
                 Just("m.reaction"),
@@ -271,7 +273,7 @@ pub(crate) fn value_for(key: &str) -> BoxedStrategy<Value> {
         "privacy.attachments.unstrippable" => {
             prop_oneof![Just(json!("refuse")), Just(json!("ask"))].boxed()
         }
-        "accounts.marker_tag" => prop_oneof![
+        "accounts.names.tag" => prop_oneof![
             Just(json!("")),
             Just(json!("W")),
             Just(json!("狐")),
@@ -279,7 +281,9 @@ pub(crate) fn value_for(key: &str) -> BoxedStrategy<Value> {
             Just(json!("x\\y"))
         ]
         .boxed(),
-        "log.filter" => prop_oneof![Just(json!("info")), Just(json!("warn,kyubi=debug"))].boxed(),
+        "advanced.logs.filter" => {
+            prop_oneof![Just(json!("info")), Just(json!("warn,kyubi=debug"))].boxed()
+        }
         _ => any::<bool>().prop_map(Value::Bool).boxed(),
     }
 }
@@ -287,22 +291,22 @@ pub(crate) fn value_for(key: &str) -> BoxedStrategy<Value> {
 /// The keys the generators use: every merge kind, one to three levels deep,
 /// two pairs sharing a first segment.
 pub(crate) const KEYS: [&str; 10] = [
-    "appearance.mode",
-    "composer.send_key",
-    "composer.spellcheck.languages",
-    "timeline.show_membership_events",
-    "timeline.event_visibility",
-    "privacy.typing.send",
+    "appearance.colours.mode",
+    "writing.composer.send_key",
+    "writing.spelling.languages",
+    "messages.timeline.show_membership_events",
+    "messages.timeline.event_visibility",
+    "privacy.activity.typing_notices",
     "privacy.attachments.unstrippable",
-    "accounts.marker_tag",
-    "log.filter",
-    "notifications.enabled",
+    "accounts.names.tag",
+    "advanced.logs.filter",
+    "notifications.messages.enabled",
 ];
 
 /// How one entry's key is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum KeyStyle {
-    /// `"privacy.typing.send"`.
+    /// `"privacy.activity.typing_notices"`.
     Flat,
     /// Nested objects or tables.
     Nested,

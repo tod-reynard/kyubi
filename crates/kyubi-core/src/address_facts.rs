@@ -919,7 +919,7 @@ pub fn kind(
 
 /// AF-7. Decides whether it is a finding that a homeserver saw an account from
 /// a network of this kind, and why (D982). `over_tor` says whether the account
-/// goes over Tor now, and `expects_vpn` is `privacy.expect_vpn` as it resolves
+/// goes over Tor now, and `expects_vpn` is `network.connections.expect_vpn` as it resolves
 /// for the account.
 ///
 /// The user's home network always is, whatever the route. One that is no known

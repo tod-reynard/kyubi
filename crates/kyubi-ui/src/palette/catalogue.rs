@@ -2410,6 +2410,18 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         SETTINGS,
         IN_SETTINGS,
+        "settings_editor::FoldArea",
+        "Fold or unfold the area of this section in the list of sections",
+    ),
+    one(
+        SETTINGS,
+        IN_SETTINGS,
+        "settings_editor::FoldAreas",
+        "Fold every area in the list of sections, or unfold them all",
+    ),
+    one(
+        SETTINGS,
+        IN_SETTINGS,
         "settings_editor::NextTarget",
         "Edit the next, narrower scope",
     ),

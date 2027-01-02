@@ -114,7 +114,7 @@ struct Attention {
 /// The state of spell checking in a workspace.
 pub(super) struct Spelling {
     /// The system's language, where no setting names one.
-    system: Vec<u8>,
+    pub(super) system: Vec<u8>,
     /// The dictionaries there are; none before they were looked for.
     shelf: Option<Arc<Shelf>>,
     /// Whether to look for them again, since the settings changed.

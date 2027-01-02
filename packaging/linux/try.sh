@@ -121,7 +121,7 @@ as_user() {
     data=$HOME/.local/share/kyubi
     mkdir -p "$data"
     mkdir -p "$HOME/.config/kyubi"
-    echo '{ "appearance.mode": "dark" }' >"$HOME/.config/kyubi/settings.jsonc"
+    echo '{ "appearance.colours.mode": "dark" }' >"$HOME/.config/kyubi/settings.jsonc"
     echo mine >"$data/of-the-user"
     (cd "$HOME" && find .config/kyubi .local/share/kyubi -type f -exec sha256sum {} + | sort) >kept
     echo "try: the user's files: $(cut -c67- kept | tr '\n' ' ')"

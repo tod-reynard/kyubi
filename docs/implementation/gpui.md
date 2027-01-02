@@ -296,8 +296,9 @@ the tree's integer geometry. It never hit-tests pixels. Zed's
 `PaneGroup::find_pane_in_direction` hit-tests pixels, so it is no model,
 even though D21 would allow adapting it. A move across the centre never
 stops in a dock. At the centre's edge it may step into the dock on that
-side (the core's `edge_step`, off when `keyboard.focus_enters_docks` is
-false). The handler adds no fallback when the core finds no target
+side (the core's `edge_step`, off when
+`controls.keyboard.focus_enters_docks` is false). The handler adds no
+fallback when the core finds no target
 ([Directional focus](../ui-and-keyboard.md#directional-focus)).
 
 **"Dock" means two things.** In gpui-base, a dock is its `PaneTree` and
@@ -407,7 +408,8 @@ keymap is built for the system `cx.platform_info().os` names
 
 The overlay design is in
 [Which-key overlay](../ui-and-keyboard.md#which-key-overlay). The show
-delay is the setting `keyboard.which_key_delay`, proposed default 300 ms
+delay is the setting `controls.keyboard.which_key_delay`, proposed
+default 300 ms
 ([configuration.md](../configuration.md#initial-registry-outline)). It
 is unrelated to GPUI's fixed timeout. The grouping is adapted from Zed's
 `which_key` under [D24](../architecture.md#decision-records) (accepted),
@@ -759,7 +761,7 @@ its bindings in the
 
 ## Emoji faces
 
-Emoji are drawn in the face `appearance.emoji` names
+Emoji are drawn in the face `appearance.icons.emoji` names
 ([D133, D640, D641](../architecture.md#decision-records)), in two ways:
 
 - **Text of kyubi's own elements** goes through `crate::emoji::text` or
@@ -788,7 +790,7 @@ what the platform was asked for needs a text that no other field shows.
 ## Appearance and themes
 
 The mode is decided by `kyubi-core::appearance` over two enums: the
-setting `appearance.mode` (`system`, `light`, `dark`) and the OS
+setting `appearance.colours.mode` (`system`, `light`, `dark`) and the OS
 appearance ([Following the OS](../ui-and-keyboard.md#following-the-os);
 [verification.md](../verification.md#12-appearance-resolution), AP-1).
 The `Workspace` entity of every window subscribes with
@@ -796,7 +798,7 @@ The `Workspace` entity of every window subscribes with
 `on_os_appearance(os, window, cx)` with `window.appearance()`, which
 converts to the core's enum, asks the core and applies the answer with
 `Theme::change`. Never call `Theme::sync_system_appearance`: it chooses
-the mode without `appearance.mode`.
+the mode without `appearance.colours.mode`.
 
 Sizes go through `crate::theme::scaled(px)`, which gives them in text
 units, so they follow the interface zoom

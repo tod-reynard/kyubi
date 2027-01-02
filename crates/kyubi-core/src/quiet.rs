@@ -394,15 +394,15 @@ pub enum Weekday {
 /// with Monday.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct QuietHours {
-    /// `notifications.quiet_hours`.
+    /// `notifications.quiet.hours`.
     pub on: bool,
-    /// `notifications.quiet_from`, in minutes of the day.
+    /// `notifications.quiet.from`, in minutes of the day.
     pub from: u16,
-    /// `notifications.quiet_to`, in minutes of the day.
+    /// `notifications.quiet.to`, in minutes of the day.
     pub to: u16,
-    /// `notifications.quiet_days`: the days a span begins on, Monday first.
+    /// `notifications.quiet.days`: the days a span begins on, Monday first.
     pub days: [bool; 7],
-    /// `notifications.quiet_whole_days`: the days quiet from midnight to
+    /// `notifications.quiet.whole_days`: the days quiet from midnight to
     /// midnight, Monday first.
     pub whole_days: [bool; 7],
 }

@@ -1574,7 +1574,7 @@ pub fn counted(uses: &[Use], key: u64) -> (r: Vec<Use>)
 }
 
 /// What becomes of the account's counts when a reaction is sent, or when the
-/// setting is looked at (D516). `account` is `timeline.most_used_reactions` for
+/// setting is looked at (D516). `account` is `messages.reactions.most_used` for
 /// the account as a whole and `room` the same for the room the reaction is sent
 /// in; where no room is in question both are the account's.
 ///

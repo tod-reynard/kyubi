@@ -99,7 +99,7 @@ impl SentAs {
 /// How a draft's text is read.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub enum ReadAs {
-    /// As the room's `composer.markdown` says (D180).
+    /// As the room's `writing.composer.markdown` says (D180).
     #[default]
     Setting,
     /// As Markdown, whatever the setting says.

@@ -138,7 +138,7 @@ $kept = @{}
 foreach ($file in 'kyubi\config\settings.jsonc', 'kyubi\data\of-the-user') {
     $path = Join-Path $env:APPDATA $file
     New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null
-    '{ "appearance.mode": "dark" }' | Set-Content $path
+    '{ "appearance.colours.mode": "dark" }' | Set-Content $path
 }
 if (-not $NoWindow) {
     Start-Kyubi 'the version before' | Out-Null

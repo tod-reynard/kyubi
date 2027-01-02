@@ -199,7 +199,7 @@ impl Workspace {
             .flex_1()
             .w_full()
         });
-        // The confirmation `composer.confirm_send` asks for, naming the
+        // The confirmation `writing.composer.confirm_send` asks for, naming the
         // account the reply goes out as, or the one for a reply to a pooled
         // root, which names the account whose keys decrypted it (D46).
         let asked = |reader| {

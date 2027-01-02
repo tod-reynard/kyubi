@@ -82,17 +82,18 @@ checks (D25), are in
 - `just md-check` runs `rumdl check .` and enforces the 22,000-byte cap
   on [AGENTS.md](../AGENTS.md).
 - `just lint` (D83) runs what builds nothing: `md-check`,
-  `skills-check`, `agents-check`, `reuse`, `upstream-lint`,
-  `own-name-check` (`scripts/own-name-check.py`, D1230), `locks-check`
-  (the `Cargo.lock` of each of the four workspaces, which asks the index
-  and downloads no crate), `fmt-check-changed` (the format check
-  narrowed to the Rust files changed since the merge base with
-  `origin/master`: `cargo fmt --check` on each changed crate formatted
-  as Rust, verusfmt on each changed file of `kyubi-core` and
-  `kyubi-socks`; the whole `fmt-check` when a formatter setting, the
-  toolchain, a workspace manifest or the justfile changed) and
-  `api-check` (`scripts/verus-api-check.py`, D75). Use it while
-  iterating.
+  `skills-check`, `agents-check`, `reuse`, `setting-keys-check` (no
+  former key of a setting is used, D1191; `just setting-keys` renames
+  them), `upstream-lint`, `own-name-check` (`scripts/own-name-check.py`,
+  D1230), `locks-check` (the `Cargo.lock` of each of the four
+  workspaces, which asks the index and downloads no crate),
+  `fmt-check-changed` (the format check narrowed to the Rust files
+  changed since the merge base with `origin/master`: `cargo fmt --check`
+  on each changed crate formatted as Rust, verusfmt on each changed file
+  of `kyubi-core` and `kyubi-socks`; the whole `fmt-check` when a
+  formatter setting, the toolchain, a workspace manifest or the justfile
+  changed) and `api-check` (`scripts/verus-api-check.py`, D75). Use it
+  while iterating.
 - `just check` (D83; on CI since D93) runs `just lint`, then only the
   cargo stages that the branch's changes can affect, as
   `scripts/check-plan.py` chooses them against the merge base of `HEAD`
@@ -193,7 +194,9 @@ checks (D25), are in
   tracked and staged file, and has git's hooks refuse it from then on,
   in all worktrees of the clone (D1142). Put further words that nobody
   may read into `.git/privacy/words`, one a line. `just privacy-test`
-  tries to get one past it.
+  tries to get one past it. `just gh` asks it about what GitHub would
+  publish (D1402). Commits have to be made in UTC, with `TZ=UTC`, unless
+  `git config kyubi.anyTimeZone true` is set.
 - `just github-setup` says where the GitHub repository's settings differ
   from `.github/repository.json`, and `--apply` sets them. Change a
   setting in the file, and then with this.

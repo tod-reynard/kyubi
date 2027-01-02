@@ -89459,6 +89459,50 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   build with six repeated patterns, 64,000 characters took at most 0.5
   ms and 640,000 at most 4 ms.
 
+### 2027-01-01, App links with the settings' new names, verified
+
+- **Component and properties**: the links that open Kyubi (`app_link`),
+  its worked examples only. No contract changed: the setting in two
+  examples is called `appearance.colours.theme` now (D1191). The rest of
+  `kyubi-core` changed in comments and in the names of settings it hands
+  to the shell.
+
+- **Kind**: core.
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, its `vstd`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, in Claude Code, for both the
+  examples and their proofs.
+
+- **Size**: 8 more code points in `spec_key_codes`; no exec line.
+
+- **Effort**: one run of all of `kyubi-core`, without errors at the
+  first try, 16 min 24 s on 4 cores.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: unchanged.
+
+- **Mutants**: none planned, as no contract changed.
+
+- **Second check**: unchanged
+  (`crates/kyubi-matrix/tests/app_links.rs`).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. A `seq!` of 24 elements was split
+  in two before the run, as the module does elsewhere.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none, as no contract changed.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing new.
+
+- **Notes**: none.
+
 ### 2027-01-01, What the picture of a Tor circuit says, verified
 
 - **Component and properties**:
@@ -90299,6 +90343,163 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   asks again when the answer changes.
 
 - **Notes**: none.
+
+### 2027-01-01, The settings outline, not verified
+
+- **Component and properties**:
+  [195. The settings outline](verification.md#195-the-settings-outline),
+  a new component, OU-1 to OU-7, for
+  [D1192](architecture.md#decision-records), in a new module,
+  `kyubi-core::settings_outline`. Specified, audited and frozen again;
+  not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, a cloud machine, at a reasoning-effort setting
+  of 8). No switch of model.
+- **Size**: 393 lines in `settings_outline.rs` by `wc`, documentation
+  included: eight specification functions and one for the examples,
+  three lemmas with empty bodies, three exec functions with stubs.
+- **Effort**: one session. The module, alone in a file, was well formed
+  on its first run. In the crate, focused on the module
+  (`cargo verus focus -p kyubi-core -- --verify-only-module settings_outline`):
+  5 verified and 5 errors, all of them expected: the three stubs, and
+  two of the lemmas. `lemma_ou5_twice_is_never` passes as it stands. The
+  process was killed for lack of memory right after it had printed that,
+  at 5.9 GB and five minutes, beside two other builds; alone in a file
+  the module takes two seconds. Revised after the audit, it was checked
+  alone in a file only: again 5 verified and the same 5 errors.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: named under each property in verification.md.
+- **Mutants**: planned for the independent pass (D84). Misreadings, in
+  the specification function and the body together:
+  - OU-1: (1) a heading for each run of sections of an area: the clause
+    that no area has two; (2) a heading for an alone section too, and
+    (3) an alone section counted as the first of its area: the clause on
+    which headings there are; (4) no heading for a folded area: the
+    same; (5) the heading behind its first section: the clause on what
+    stands before a heading; (6) all headings first: the clause on what
+    stands after one.
+  - OU-2: (7) a search leaves folded areas folded, and (8) a heading
+    says folded while a search shows its sections: the clause on the
+    headings; (9) an alone section folds: the clause on the sections.
+  - OU-4: (10) the mark always on the heading, and (11) none where the
+    section is not in the list: the last two clauses.
+  - OU-5: (12) a press folds and never unfolds, and (13) a press unfolds
+    every other area: the literal clauses.
+  - OU-6: (14) each area turned over by itself: the clauses for the
+    first two cases; (15) all unfolded where one is folded: the clause
+    for an open one; (16) areas that are not listed fold or unfold too,
+    and (17) an area with only an alone section counts: the clause on
+    any other area.
+  - OU-5 and OU-6, added by the audit: (24) a toggle during a search
+    changes the folds: the last literal clause on a search in each.
+  - Slips, in the body alone: (18) OU-1, the heading pushed after its
+    section; (19) OU-2, `!searching`; (20) OU-3, `at` counted in the
+    entries and not in the sections; (21) OU-4, `marked` a place in
+    `sections`; (22) OU-5, only the first of two equal folds removed;
+    (23) OU-6, an area with two sections pushed twice.
+- **Second check**: none yet: TODO.md, "The property test of the
+  settings outline".
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none, and none is needed.
+- **Spec review**: by the specifier, against D1192, D661 and the brief.
+  A model in Python of OU-1 to OU-4, not kept, over every list of up to
+  four sections of three areas, with every set of folds, searching or
+  not (24,880 cases): the literal clauses hold of the specification's
+  list and mark, refuse each of mutants 1 to 11, and, up to three
+  sections, hold of no other order of the entries. OU-5 and OU-6 were
+  only read. Then `claude-fable-5-2`, as the verus-auditor (D89), the
+  same day, on commit `0894c573`, with three findings:
+  1. Sections of an area that are not adjacent can stand under another
+     area's heading. The contract stays, since the editor sorts them by
+     area and section; section 195 says so now, and that a test of the
+     shell is to hold the order.
+  2. The toggles were not told of a search, so keeping the folds during
+     one was left to the shell. Both take `searching` now and change no
+     fold while it is true, with a clause each and mutant 24.
+  3. `ListedSection::alone` read as if it meant an area with a single
+     section. Reworded: an area without any.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 195 lists under *Not proved*.
+- **Notes**: none.
+
+### 2027-01-02, The settings outline, verified
+
+- **Component and properties**:
+  [195. The settings outline](verification.md#195-the-settings-outline),
+  OU-1 to OU-7, all proved, in `kyubi-core::settings_outline`, against
+  the specification frozen in commit `f020c84c` (the entry "The settings
+  outline, not verified"). No contract or specification function of it
+  changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as that
+  entry says. The bodies and proofs, `claude-opus-5-6`, as the
+  verus-prover, a subagent of the session that writes the shell (Claude
+  Code harness, a cloud machine, at a reasoning-effort setting of 8). No
+  escalation to the specifier and no switch of model.
+
+- **Size**: 726 lines in `settings_outline.rs` by `wc`, documentation
+  included, 333 more than frozen. By a script that leaves out blank
+  lines and comments: 145 exec lines and 419 of contracts,
+  specification, invariants and proof, 2.9 to one. Added: six private
+  exec helpers, two lemmas and one specification function.
+
+- **Effort**: one session. Each run was of the module alone in a file,
+  about two seconds. Failed runs:
+  1. Not compiled: a helper named `has` after a `!` reads as Verus's
+     operator `!has`. It is named `lists`.
+  2. 22 verified, 4 errors: `lemma_entries` did not carry what the
+     shorter list has over to the longer; `all_toggled` lacked the
+     witness that an area is open; two of the specifier's lemmas had no
+     proof yet (unfolding, and an induction).
+  3. 24 verified, 2 errors: a trigger in `lemma_entries`, and an
+     assertion on a literal sequence that was not needed.
+  4. After it had passed (26 verified), and passed trimmed (25), Clippy
+     asked for slices in the private helpers and for no proof block at
+     the end of `push`. `push` written anew lacked one equality: 24
+     verified, 1 error.
+
+  The final version: 25 verified, 0 errors with `--no-cheating`, and the
+  same with three other seeds of the solver. Clippy on `kyubi-core`,
+  `verusfmt` and the API scan pass. The run inside the crate
+  (`just verus kyubi-core`), with what had landed by then: 15,051
+  verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named under each property in verification.md.
+
+- **Mutants**: planned in the entry above, not run by the prover (D84).
+
+- **Second check**: none yet: TODO.md, "The property test of the
+  settings outline".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: see the entry above. Nothing in the proof spoke
+  against the specification.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 195 lists under *Not proved*.
+
+- **Notes**: the three public functions take `&Vec`, as frozen, where
+  Clippy asks for slices, so each has an `#[expect(clippy::ptr_arg)]`.
+  Hints were removed one by one and kept where the proof failed without
+  them.
 
 ### 2027-01-01, Which servers a link names, verified
 

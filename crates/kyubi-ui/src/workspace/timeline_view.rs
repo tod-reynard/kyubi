@@ -1240,7 +1240,7 @@ impl Workspace {
     }
 
     /// The questions a timeline panel asks before acting on a pooled row
-    /// before a deletion, and before a send (`composer.confirm_send`).
+    /// before a deletion, and before a send (`writing.composer.confirm_send`).
     fn render_confirms(&self, p: u64, model: &AccountModel) -> Vec<AnyElement> {
         let changed = self.render_identity(p).into_iter();
         let mut asked: Vec<AnyElement> = changed
@@ -1462,7 +1462,9 @@ impl Workspace {
                                         "Send",
                                         vec![
                                             Box::new(accounts::FocusComposer),
-                                            Box::new(composer::Send::default()),
+                                            Box::new(composer::Send {
+                                                secondary: self.enter_breaks(p, cx),
+                                            }),
                                         ],
                                     )),
                             ),

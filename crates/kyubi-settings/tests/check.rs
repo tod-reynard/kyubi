@@ -48,7 +48,11 @@ fn load(config: &Path) -> Settings {
 #[test]
 fn a_clean_configuration_reports_nothing() {
     let dir = config("clean");
-    write(&dir, "settings.toml", "[appearance]\nmode = \"dark\"\n");
+    write(
+        &dir,
+        "settings.toml",
+        "[appearance.colours]\nmode = \"dark\"\n",
+    );
     let r = report(&load(&dir), None);
     assert!(r.files.is_empty());
     assert!(!r.has_errors());
@@ -62,7 +66,7 @@ fn diagnostics_print_as_text_and_json_with_relative_paths() {
     write(
         &dir,
         "profiles/home/settings.jsonc",
-        "{\n  \"log.filter\": \"debug\"\n}\n",
+        "{\n  \"advanced.logs.filter\": \"debug\"\n}\n",
     );
     write(&dir, "profiles/work/settings.toml", "[composer\n");
     let r = report(&load(&dir), None);
@@ -83,7 +87,10 @@ fn diagnostics_print_as_text_and_json_with_relative_paths() {
         .find(|f| f["file"] == json!("profiles/home/settings.jsonc"))
         .expect("the profile file is reported");
     assert_eq!(account["diagnostics"][0]["code"], json!("max-scope"));
-    assert_eq!(account["diagnostics"][0]["key"], json!("log.filter"));
+    assert_eq!(
+        account["diagnostics"][0]["key"],
+        json!("advanced.logs.filter")
+    );
     assert_eq!(account["diagnostics"][0]["line"], json!(2));
 }
 

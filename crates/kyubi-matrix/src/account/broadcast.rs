@@ -82,7 +82,7 @@ pub enum BroadcastCommand {
         done: oneshot::Sender<Vec<BroadcastRoom>>,
     },
     /// Which of `places` do not ask before a send from this account now
-    /// (`composer.confirm_send`), as the send-as check itself answers for a
+    /// (`writing.composer.confirm_send`), as the send-as check itself answers for a
     /// send without a confirmation. Nothing is sent.
     Quiet {
         /// The rooms asked about, each for itself or for a thread of it,
@@ -167,17 +167,17 @@ pub enum BroadcastError {
 }
 
 /// The setting that keeps a room out of messages to several rooms (D237).
-pub const KEEP_OUT: &str = "broadcast.keep_out";
+pub const KEEP_OUT: &str = "writing.several_rooms.keep_out";
 
 /// Why the account sends none of a broadcast to a room. The messages name no
 /// identifier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum KeptOut {
     /// The setting is on.
-    #[error("the room takes no message to several rooms (broadcast.keep_out)")]
+    #[error("the room takes no message to several rooms (writing.several_rooms.keep_out)")]
     Set,
     /// The setting could not be read; nothing was sent.
-    #[error("broadcast.keep_out could not be read")]
+    #[error("writing.several_rooms.keep_out could not be read")]
     Unread,
 }
 
@@ -226,11 +226,11 @@ pub struct BroadcastRoom {
     pub may_send_encrypted: bool,
     /// Whether the account may notify the whole room (`@room`).
     pub may_notify: bool,
-    /// Whether the account sends nothing there now: `composer.read_only` is
+    /// Whether the account sends nothing there now: `writing.composer.read_only` is
     /// on for the room, or cannot be read (D350). [`rooms`] leaves it off;
     /// the account's gate fills it in. A thread may have its own value.
     pub read_only: bool,
-    /// What reading `broadcast.keep_out` for the room gave (D237), filled in
+    /// What reading `writing.several_rooms.keep_out` for the room gave (D237), filled in
     /// with [`Self::read_only`]. What it means, and for which accounts, is
     /// the core's to say. A thread follows its room.
     pub keep_out: PrivacyRead,

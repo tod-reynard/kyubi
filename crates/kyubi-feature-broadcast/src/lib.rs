@@ -75,7 +75,7 @@ static GATE: Gate = Gate {
 /// Send one message to several rooms: choose them in a list, or name the
 /// panels that are open. Without a text it is the composer's draft. A
 /// broadcast through more than one account asks first, unless
-/// `broadcast.confirm_accounts` allows it.
+/// `writing.several_rooms.confirm_accounts` allows it.
 #[derive(Clone, PartialEq, Eq, Default, Deserialize, JsonSchema, Action)]
 #[expect(
     clippy::unsafe_derive_deserialize,

@@ -281,7 +281,7 @@ impl Visit for Collect<'_> {
     }
 }
 
-/// The reload handle of the ring layer's filter, the `log.filter`
+/// The reload handle of the ring layer's filter, the `advanced.logs.filter`
 /// directives.
 pub(crate) type FilterHandle = tracing_subscriber::reload::Handle<
     tracing_subscriber::filter::Targets,
@@ -431,7 +431,7 @@ where
     }
 }
 
-/// The ring layer's filter: `inner`, the `log.filter` directives, except
+/// The ring layer's filter: `inner`, the `advanced.logs.filter` directives, except
 /// that an account span is always enabled. A per-layer filter fixes a
 /// span's enablement when the span opens, so without this an account span
 /// opened under a stricter filter would leave every record in it without
@@ -515,7 +515,7 @@ where
 }
 
 /// The running filter of the ring's layer, behind its reload handle: the
-/// log view sets `log.filter` for the session through it (Q361, D108). A
+/// log view sets `advanced.logs.filter` for the session through it (Q361, D108). A
 /// filter removes records; none turns the redactor off (D34).
 pub(crate) struct Reloader {
     handle: FilterHandle,
