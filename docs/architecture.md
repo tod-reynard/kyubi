@@ -23390,3 +23390,60 @@ and archives of public events may keep it.
   up everybody's.
 - **What it can't do**: stop a program that talks to GitHub by itself,
   or a push from a clone that has no hooks and a name of another shape.
+
+### D1414. Kyubi keeps its own record of the account's master key and judges trust a second time (proposed)
+
+Proposed on 2027-01-02, after the owner asked how far Kyubi's encryption
+could be made safer. Nothing is built.
+[plans/trust-check.md](plans/trust-check.md) has the reasons, the places
+and the cost.
+
+- **The core decides again**, from keys and signatures, whether an
+  identity counts as verified and whether a device or the key backup may
+  be given keys. matrix-sdk-crypto's own flag is never the evidence.
+- **Both must say yes.** Kyubi's yes alone trusts nothing.
+- **The root is a record of Kyubi's own**, in the account's encrypted
+  store: which master key is the account's, written only on evidence for
+  that very key. The evidence is the private key on this device, emoji
+  compared with an own device, or the code of a device that trusts it.
+- **Kyubi checks the signatures itself**, with `aws-lc-rs` and not with
+  the library the SDK uses, over the bytes it then reads.
+
+Reason: the four flaws fixed in matrix-sdk-crypto 0.20.1 (2026-12-17)
+were wrong conclusions from sound signatures. Kyubi's specifications
+take those conclusions as given.
+
+### D1415. The second check sits in the store, with at most two hooks in the patched copy (proposed)
+
+Proposed on 2027-01-02 with D1414.
+
+- **A store of Kyubi's own around the SDK's** answers what the SDK reads
+  of the own identity and of devices, and hands out no room keys for a
+  backup it can't vouch for. That changes nothing in the copy.
+- **Hook 1**: `DeviceData::encrypt` asks the store before anything is
+  encrypted to a device.
+- **Hook 2**: a finished verification asks the store before it marks or
+  signs, with the keys whose codes were checked. Whether it comes is
+  Q1606.
+- **No decision moves into the copy** besides hook 2's.
+
+Reason: each change to the copy is carried through every release, and a
+late security update costs more than most checks bring.
+
+### D1416. Where the two answers differ, nothing is trusted or sent, and it is said (proposed)
+
+Proposed on 2027-01-02 with D1414.
+
+- **Only the thing asked about is held back**: a device, an identity, a
+  backup.
+- **The user is told** where D870 and D872 tell of a changed identity,
+  with what settles it: a verification or the recovery key. The notice
+  has no "trust it anyway".
+- **`security.encryption.second_check`** is `enforce` by default.
+  `report` logs the disagreement and lets the SDK's answer stand, for
+  when the fault is Kyubi's.
+- **The log has the reason** and no identifier (D22).
+
+Reason: a wrong refusal of the own identity stops every encrypted
+message under the default `send_to`, so there has to be a way on that
+doesn't need a new version of Kyubi.
