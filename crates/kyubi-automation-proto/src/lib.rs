@@ -1316,7 +1316,9 @@ pub enum PanelModel {
         selected: usize,
         /// How many changes wait to be saved.
         changes: usize,
-        /// How far a save is: `checking`, `asked` or `saving`.
+        /// How far a save is: `checking`, `asked` or `saving`. Or how far an
+        /// upgrade of the room is: `upgrade_looking`, `upgrade_asked` or
+        /// `upgrade_running`.
         saving: Option<String>,
         /// What the question before a save warns of, each by its name.
         questions: Vec<String>,

@@ -842,6 +842,7 @@ pub(super) fn details() -> RoomDetails {
         own: Some((Role::Moderator, Power::Level(50))),
         version: Some("12".to_owned()),
         sealed: None,
+        linked: Linked::default(),
     }
 }
 

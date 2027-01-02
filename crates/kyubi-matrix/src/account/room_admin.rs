@@ -303,6 +303,9 @@ pub enum EditKind {
     Levels,
     /// The server access list.
     Servers,
+    /// The version. No edit changes it: another room takes this one's place
+    /// (`room_upgrade.rs`).
+    Upgrade,
 }
 
 impl EditKind {
@@ -321,6 +324,7 @@ impl EditKind {
             Self::Listed => "listed",
             Self::Levels => "levels",
             Self::Servers => "servers",
+            Self::Upgrade => "upgrade",
         }
     }
 
@@ -338,6 +342,7 @@ impl EditKind {
             Self::Listed | Self::Addresses => StateEventType::RoomCanonicalAlias,
             Self::Levels => StateEventType::RoomPowerLevels,
             Self::Servers => StateEventType::RoomServerAcl,
+            Self::Upgrade => StateEventType::RoomTombstone,
         }
     }
 }

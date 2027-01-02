@@ -36,6 +36,7 @@ use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::encrypted_state::StateMarks;
 use kyubi_matrix::account::members::{Power, Role as MemberRole};
 use kyubi_matrix::account::room_info::{History, RoomDetails, RoomInfoCommand, RoomInfoEvent};
+use kyubi_matrix::account::room_upgrade::Linked;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::spaces::JoinRule;
 
@@ -96,6 +97,14 @@ pub(super) struct RoomInfoUi {
 }
 
 impl RoomInfoUi {
+    /// Where the room leads, once it was read (D1266).
+    pub(super) fn linked(&self, account: usize, room: RoomKey) -> Option<&Linked> {
+        match self.rooms.get(&(account, room))? {
+            Followed::Read(details) => Some(&details.linked),
+            Followed::Asked | Followed::Unknown => None,
+        }
+    }
+
     /// What a context key names, if it is a room info view's.
     pub(super) fn kind(&self, context: u64) -> Option<PanelKind> {
         self.contexts
@@ -496,6 +505,24 @@ impl Workspace {
                     "Show in network map",
                     Box::new(super::network_map::actions::ShowRoom::default()),
                 )
+            }))
+            .children(details.linked.new_room.as_ref().map(|_| {
+                self.info_button(
+                    (ROOM_INFO_VIEW, p),
+                    "new_room",
+                    Icon::Forward,
+                    "Go to the new room",
+                    Box::new(super::upgrade::ways::GoToNewRoom),
+                )
+            }))
+            .children(details.linked.old_room.as_ref().map(|_| {
+                self.info_button(
+                    (ROOM_INFO_VIEW, p),
+                    "old_room",
+                    Icon::Back,
+                    "Go to the older room",
+                    Box::new(super::upgrade::ways::GoToOldRoom),
+                )
             }));
         let encrypted = match details.encrypted {
             Some(true) => "End-to-end encrypted",
@@ -527,7 +554,17 @@ impl Workspace {
                 "Your role",
                 details.own.map(|(role, power)| role_text(role, power)),
             ),
-            ("version", "Room version", details.version.clone()),
+            (
+                "version",
+                "Room version",
+                details.version.clone().map(|version| {
+                    if details.linked.replaced {
+                        format!("{version}, replaced by another room")
+                    } else {
+                        version
+                    }
+                }),
+            ),
         ];
         let body = div()
             .id(SharedString::from(format!("room-info-{p}-body")))

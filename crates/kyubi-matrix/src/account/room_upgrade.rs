@@ -78,10 +78,8 @@ pub struct VersionLine {
     pub recommended: Option<String>,
     /// What can be done.
     pub line: Line,
-    /// Whether the room is replaced.
-    pub replaced: bool,
-    /// The room that replaced it, where the account is in that.
-    pub new_room: Option<RoomKey>,
+    /// Where the room leads.
+    pub linked: Linked,
 }
 
 /// A version that the room can be upgraded to.
@@ -142,25 +140,37 @@ pub struct Look {
     pub leaders: Vec<Somebody>,
     /// The spaces the room is in.
     pub places: Vec<Place>,
-    known: Known,
+    /// What the core is asked about.
+    pub known: Known,
 }
 
-/// What [`Facts`] borrows, and the rest of it.
+/// What the core decides from: [`Facts`] borrows it.
 #[derive(Debug, PartialEq, Eq)]
-struct Known {
-    me: UserKey,
-    own: Own,
-    needed: i64,
-    replaced: bool,
-    version: Option<String>,
-    unlimited: bool,
+pub struct Known {
+    /// The account.
+    pub me: UserKey,
+    /// What it may do in the room.
+    pub own: Own,
+    /// The level an upgrade takes.
+    pub needed: i64,
+    /// Whether the room is replaced already.
+    pub replaced: bool,
+    /// The room's version, where ruma has its rules.
+    pub version: Option<String>,
+    /// Whether its creators have unlimited power.
+    pub unlimited: bool,
     /// What the homeserver has, or `None` where it did not say.
-    available: Option<Vec<Version>>,
-    default: String,
-    people: Vec<Other>,
-    others: u64,
-    join: kyubi_core::membership::JoinRule,
-    encrypted: bool,
+    pub available: Option<Vec<Version>>,
+    /// The version it recommends, or nothing.
+    pub default: String,
+    /// The others in the room, and its creators who left.
+    pub people: Vec<Other>,
+    /// How many others are in the room.
+    pub others: u64,
+    /// Who may join it.
+    pub join: kyubi_core::membership::JoinRule,
+    /// Whether its messages are encrypted, or may be.
+    pub encrypted: bool,
 }
 
 impl Known {
@@ -452,9 +462,8 @@ pub(super) async fn version_line(
     standing: &Standing,
 ) -> VersionLine {
     let known = known(client, keys, room, standing).await;
-    let new_room = new_room(client, room).map(|next| keys.room(next.room_id()));
     VersionLine {
-        line: known.line(new_room.is_some()),
+        line: known.line(new_room(client, room).is_some()),
         recommended: known
             .available
             .as_ref()
@@ -462,8 +471,7 @@ pub(super) async fn version_line(
             .filter(|default| !default.is_empty()),
         // One that ruma has no rules for is shown as it is.
         version: room.version().map(|version| version.to_string()),
-        replaced: known.replaced,
-        new_room,
+        linked: linked(keys, room).await,
     }
 }
 

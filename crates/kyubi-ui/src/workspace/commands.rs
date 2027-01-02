@@ -568,6 +568,10 @@ impl Workspace {
         needs(manage.take_off, &["manage::TakeOff"]);
         needs(manage.picture, &["manage::SetPicture"]);
         needs(manage.resend, &["manage::ResendState"]);
+        needs(manage.upgrade, &["manage::Upgrade"]);
+        let (newer, older) = self.leads_on();
+        needs(newer, &["timeline::GoToNewRoom"]);
+        needs(older, &["timeline::GoToOldRoom"]);
         needs(
             self.room_in_focus().is_some(),
             &["search::InRoom", "room_info::Open"],

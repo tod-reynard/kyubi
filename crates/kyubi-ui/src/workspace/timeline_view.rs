@@ -571,6 +571,7 @@ impl Workspace {
             .children(self.render_readers(panel, cx))
             .child(self.render_typing(p, account, room))
             .children(self.render_emoji_picker(p, false))
+            .children(self.render_replaced_bar(panel, account, room))
             .children(if self.is_out_of(panel) {
                 self.render_put_out("timeline", panel)
             } else if self.reads_only(panel) {

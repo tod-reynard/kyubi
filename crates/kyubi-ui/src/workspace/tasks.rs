@@ -277,6 +277,9 @@ pub(super) enum What {
     Look,
     /// It saves settings of this room, and of the rooms of its space.
     Settings(RoomKey),
+    /// It upgrades this room, or brings the others along into the one that
+    /// replaced it (D1266).
+    Upgrade { room: RoomKey, bring: bool },
     /// It acts on ticked messages of this room.
     OnMessages {
         room: RoomKey,
@@ -330,6 +333,7 @@ impl What {
             | Self::Read
             | Self::Look
             | Self::Members
+            | Self::Upgrade { .. }
             | Self::LookFor(_) => Kind::Rooms,
             Self::Messages { .. } | Self::OnMessages { .. } => Kind::Messages,
             Self::Settings(_) | Self::Several(_) => Kind::Settings,
@@ -776,6 +780,13 @@ impl TasksUi {
     pub(super) fn paused(&self) -> usize {
         let paused = |task: &&Task| matches!(task.phase(), Phase::Holding | Phase::Held);
         self.list.iter().filter(paused).count()
+    }
+
+    /// How many steps of task `id` have their answer, and how many it has.
+    pub(super) fn tally_of(&self, id: u64) -> Option<(usize, usize)> {
+        let task = self.task(id)?;
+        let left = task.tally().waiting + task.tally().out;
+        Some((task.steps.len().saturating_sub(left), task.steps.len()))
     }
 
     /// Whether rooms are being marked read, be it paused.
@@ -1604,6 +1615,7 @@ impl Workspace {
             | What::Look
             | What::Members
             | What::Settings(_)
+            | What::Upgrade { .. }
             | What::Several(_)
             | What::Images(_)
             | What::Waits(_)
@@ -1790,6 +1802,14 @@ impl Workspace {
                 if !held {
                     self.notice = Some("What was not saved is gone: change it again".into());
                 }
+            }
+            What::Upgrade { room, .. } => {
+                // What is left of it is read anew, and asked about.
+                let (Some(account), room) = (task.account, *room) else {
+                    return;
+                };
+                self.open_manage(account, room, window, cx);
+                self.ask_upgrade(window, cx);
             }
             What::OnMessages { room, act, pooled } => {
                 let left = left
@@ -2050,6 +2070,14 @@ impl Workspace {
                 counted(steps, "setting", "settings"),
                 self.task_room_name(task.account, *room)
             ),
+            What::Upgrade { room, bring } => {
+                let room = self.task_room_name(task.account, *room);
+                if *bring {
+                    format!("Bring the others along from {room}")
+                } else {
+                    format!("Upgrade {room}")
+                }
+            }
             What::OnMessages { room, act, .. } => format!(
                 "{} in {}",
                 act.title(steps),
