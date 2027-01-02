@@ -489,6 +489,19 @@ debug_variants!(crate::appearance::RowMark {
     Outline
 });
 debug_variants!(crate::appearance::ZoomStep { In, Out, Reset });
+
+// Where a zoom is saved (ZW-1 to ZW-6): a percentage.
+impl fmt::Debug for crate::appearance::ZoomWrite {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::InProfile(zoom) => f.debug_tuple("InProfile").field(zoom).finish(),
+            Self::InApplication(zoom) => f.debug_tuple("InApplication").field(zoom).finish(),
+            Self::TakeAway => f.write_str("TakeAway"),
+        }
+    }
+}
+
 debug_variants!(crate::dirs::BuildKind {
     Development,
     Release

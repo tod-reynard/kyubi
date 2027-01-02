@@ -89718,3 +89718,120 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: a second element of `decreases` may not be a `bool`: Verus
   calls it an internal error.
+
+### 2027-01-01, How far the wheel scrolls, and where a zoom is saved, not verified
+
+- **Component and properties**:
+  [219. How far the wheel scrolls](verification.md#219-how-far-the-wheel-scrolls),
+  a new component, WD-1 to WD-7, in a new module, `kyubi-core::wheel`
+  (`in_lines`, `in_pixels` and five constants), for
+  [D1310](architecture.md#decision-records); and
+  [220. Where a zoom is saved](verification.md#220-where-a-zoom-is-saved),
+  a new component, ZW-1 to ZW-6, in `kyubi-core::appearance`
+  (`zoom_write`, `ZoomWrite`), for D1311. Specified and frozen with stub
+  bodies; not audited; not proved. Components 74 and 179 are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D1310 and D1311
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: 219: nine specification functions, seven lemmas with empty
+  bodies and two exec functions, both stubs. 220: four specification
+  functions, two lemmas with empty bodies, an enum and one exec
+  function, a stub.
+
+- **Effort**: one session, with Verus in its own container. The two
+  modules alone, in the crate: well formed, 29 verified and 10 errors,
+  all postconditions: the three stubs, and seven of the nine lemmas,
+  whose proofs are the prover's. `lemma_wd3_lines_in_values` and
+  `lemma_zw_writes_in_values` verify with empty bodies. One run before
+  it refused products of two literals as arguments of type `int`. Clippy
+  passes. Whether every clause can be proved was not tried. Component
+  220 was frozen twice: see *Spec review*.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: those that sections 219 and 220 name with each
+  property.
+
+- **Mutants** (planned; a misreading goes into the body and the
+  specification function together):
+  - WD-1. Misreadings: pages begin at 100 lines, the most that Windows'
+    dialog allows; every turn is multiplied by the speed here as well.
+    Slip: only a turn down is looked at, so a page up is lines.
+  - WD-2. Misreadings: a page is the whole view; a page grows with the
+    zoom, for the view is given without it; any turn from a million
+    lines on is one whole page. Slips: the division by the zoom left
+    out; the product of `said` and `view` in an `i128`, which a long
+    turn in a high view overflows.
+  - WD-3. Misreadings: a line is 20 pixels, or 100; the zoom and the
+    speed are added up; rounding to the nearest unit. Slip: a division
+    by 100 first, which loses the third of a pixel.
+  - WD-4. Misreading: rounding down for both signs, so that up is longer
+    than down. Slip: `across` taken for `down`.
+  - WD-5. Misreading: rounding away from zero, so that the parts are
+    more than the whole. Slip: at least one unit for a part that is not
+    0.
+  - WD-6. Misreadings: a zoom of 0 counts as 1; a view below 0 turns a
+    page round. Slip: a cast that wraps in place of the longest way.
+  - WD-7. Slip: a `SPEED_MAX` of 100.
+  - ZW-1. Misreadings: a zoom that is a level already stays; a step
+    between two levels goes to the nearer one. Slip: `In` from 110 to
+    120.
+  - ZW-2. Misreadings: always the application's file; always the
+    profile's. Slip: `own` turned round for `Out`.
+  - ZW-3. Misreadings: a reset at 100 writes nothing though a profile
+    sets the zoom; an end writes its value again.
+  - ZW-4. Misreadings: a reset writes 100 into the profile; it takes the
+    profile's zoom away only where that is not 100. Slip: a zoom is
+    taken away where no profile sets one.
+  - ZW-6. Misreading: a reset without a profile's zoom writes nothing,
+    for there is nothing to take away.
+
+  None was run. The independent pass (D84) is still to come.
+
+- **Second check**: missing, for both: open items of `TODO.md` ("The
+  property test of how far the wheel scrolls" and "The property test of
+  where a zoom is saved"), for neither Verus role (D77).
+
+- **Human help**: none with the specification. The owner's words are
+  behind D1310 and D1311.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1310, D1311, D170,
+  GPUI's source and the two callers as they are. A transcription of both
+  contracts in Python, run once and not kept, found no counterexample:
+  400,000 random inputs for each clause and lemma of `wheel`, over the
+  whole range of each type, and no neighbour of the right answer that
+  the literal clauses of `in_pixels` also admit; and for `zoom_write`,
+  over every step, 21 zooms in force and both values of `own`, exactly
+  one answer that the clauses admit without the specification function,
+  and it is that function's; and ZW-6 held in 50,000 random chains. The
+  literal clauses of `in_lines` alone do not fix a page's length; the
+  lemmas of WD-2 do. Not yet audited (D89). Not on the high-stakes list:
+  both decide how something looks. Not reviewed by a person.
+  **Changed the same day, before the audit**: in the first freeze
+  `zoom_write` also took the zoom beneath the profile's, and a reset
+  took the profile's away only where that left 100. Of two profiles with
+  a zoom of their own, the second would then never have followed the
+  application's again once that was no longer 100, which D1311 promised.
+  D1311 was changed: a reset always takes the profile's away. `beneath`
+  went, ZW-1 to ZW-4 were changed for it, and ZW-6 is new, for D1311's
+  "it always ends there".
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and proofs, the verus-prover's; and
+  what sections 219 and 220 list under *Not proved*.
+
+- **Notes**: the product in a page needs a `u128`: for the longest turn
+  and the highest view it is over what an `i128` holds.

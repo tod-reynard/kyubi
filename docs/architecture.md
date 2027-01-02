@@ -5523,11 +5523,12 @@ for button tooltips to show the keyboard shortcut. D119 had kept
   typed into the settings that is no level joins them at the first step;
   at an end the zoom stays at 300 or 50. The core decides the next zoom
   (`appearance::zoom_after`).
-- **Kept in the window's profile** (*proposed*): the setting's max scope
-  is `profile`, and an action writes the profile's settings file, so
-  that a profile can hold its own zoom and a press always takes effect
-  over the application's value. A policy or `--set` that holds the
-  setting still wins, and the status line says so.
+- **Kept in the window's profile**
+  (*superseded by D1311 on 2027-01-01*): the setting's max scope is
+  `profile`, and an action writes the profile's settings file, so that a
+  profile can hold its own zoom and a press always takes effect over the
+  application's value. A policy or `--set` that holds the setting still
+  wins, and the status line says so.
 - **Images follow.** D143 draws each raster image one image pixel to one
   device pixel, from the bounds it is painted at; those bounds now
   follow the zoom, so every zoom gets its own resize of the decoded
@@ -5537,9 +5538,10 @@ for button tooltips to show the keyboard shortcut. D119 had kept
   panel, or the focused panel for a button of the window. A button whose
   action no key reaches shows its words alone, and one with its word
   drawn on it has a tooltip only when it has a key.
-- **A reset is to 100 %** (*proposed*), not to the application's value
-  where that differs: the audit of the zoom's specification asked, and
-  this is what the owner's `ctrl-0` does in most programs.
+- **A reset is to 100 %** (*superseded by D1311*), not to the
+  application's value where that differs: the audit of the zoom's
+  specification asked, and this is what the owner's `ctrl-0` does in
+  most programs.
 
 **Zoom, the word.** A zoomed *tab group* (`tab_group::ToggleZoom`) fills
 the window; this record's zoom is the *interface zoom*, and the glossary
@@ -20313,6 +20315,91 @@ Reason: two places that show one message on a line differ only by
 mistake. The quote's rules had been thought through, and the thread's
 line had none.
 
+### D1310. A line of the wheel is the same way in every view (accepted; the choices listed as proposed are proposed)
+
+The owner said on 2027-01-01 that scrolling with the wheel feels wrong,
+and guessed that the system's number of lines or its acceleration is not
+used. Read that day in the source of GPUI 0.3.0 and of Chromium:
+
+- **The number of lines is used.** GPUI asks Windows for it
+  (`SPI_GETWHEELSCROLLLINES`) and hears when it changes. Windows has no
+  acceleration for a wheel that a program could ask for; macOS has one,
+  and it is in the numbers that GPUI passes on.
+- **The height of a line was the fault.** GPUI gives lines, and each
+  element makes pixels of them with a height of its own: 20 in a list of
+  messages at any interface zoom, and the height of a line of text in
+  everything else, which follows the zoom. Three lines were 60 pixels in
+  a room and more beside it. Chromium, and with it every Electron
+  application, takes 100/3 pixels for a line on Windows, so that a notch
+  is 100 pixels there
+  ([source](https://chromium.googlesource.com/chromium/src/+/74fc83e4d20d1855d0269abd20bf7efddb3d5c6b/ui/events/blink/web_input_event_builders_win.cc)).
+  A room scrolled three fifths as far as the same notch in a browser.
+
+So:
+
+- **A line is 100/3 pixels** at an interface zoom of 100 %, in every
+  view and on every system. Where the wheel is heard first (D862, D1041)
+  the lines become pixels, so that no element measures them itself.
+- **It follows the interface zoom** (**proposed**), so that three lines
+  stay about as much text at 200 % as at 100 %. A browser does not do
+  this.
+- **`mouse.wheel_speed`** (**proposed**) makes it longer or shorter, in
+  percent from 10 to 1000, 100 by default, per profile. A touchpad gives
+  pixels and keeps its own way.
+- **"One screen at a time"** in Windows is given as the largest number
+  there is in place of a number of lines. A notch then scrolls three
+  quarters of the panel under the pointer, or of the window where no
+  panel is (**proposed**): a list is lower than its panel, and a page
+  that skips a row is worse than one that is short. Neither the zoom nor
+  `mouse.wheel_speed` changes it. This was B1190.
+- **What counts notches gets them whole.** The network map and the image
+  viewer zoom by a step for each event, so nothing glides over them. The
+  parts of a glide each zoomed the map by a step (B1670).
+
+The glide of D1040 stays as it is, and its notches go as far as this
+says. The core turns what the system says into lines and lines into
+pixels (`kyubi_core::wheel`, component 219 of
+[verification.md](verification.md)).
+
+Reason: the distance a notch goes is learned in other programs, and a
+view that scrolls shorter than they do feels stuck. One place that knows
+the height of a line is what D1041 has already.
+
+### D1311. The zoom keys change the zoom where it is set (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-01 that the keys and the wheel set the zoom
+of the whole application, or perhaps at the narrowest level that sets
+one already, and the application's where none does. This takes the
+second, and supersedes *Kept in the window's profile* and
+*A reset is to 100 %* of D170.
+
+- **Where no profile sets a zoom, the application's file takes it**, and
+  every profile follows.
+- **Where the window's profile sets its own, that one changes**, and
+  nothing else. So does a zoom that the profile has from one it extends:
+  it is changed there.
+- **Resetting lets a profile follow again** (**proposed**). Where a
+  profile sets the zoom, a reset takes that zoom away, and the profile
+  has the one it would have without it: that of a profile it extends, or
+  the application's. Where no profile sets one, a reset makes the
+  application's 100 %. So the key may take two presses to reach 100 %,
+  and it always ends there. Until now each press of a zoom key wrote a
+  zoom to the profile, so those who used the keys have one in each, and
+  one reset in each ends that, whatever the application's zoom is by
+  then.
+- **The status line says which it was**: "Zoom: 125 %" for the
+  application's, "Zoom: 125 %, this profile's own", and "Zoom: 125 %,
+  from a profile this one extends".
+- A profile gets a zoom of its own in the settings, at its level
+  (**proposed**): no key does it.
+
+Which file is written, and what, is the core's
+(`kyubi_core::appearance::zoom_write`, component 220).
+
+Reason: a zoom answers how well the screen can be read, which is the
+same in every profile. Changing only the application's would do nothing
+in a profile that has its own.
+
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
 2026-12-25, for the third part of the privacy dashboard
@@ -21398,12 +21485,12 @@ The owner asked for smooth scrolling on 2026-12-26 and said yes to this:
 the mouse wheel glides, jumps to a message do too, one setting turns
 both off, and so does a system that asks for less motion.
 
-- **The wheel.** A notch scrolls as far as before, over 150 ms in place
-  of at once, fastest at its start (**proposed**). Notches during a
-  glide add to what is left, so that a wheel turned fast goes as far as
-  its notches say. Turning back drops what is left and answers at once.
-  It works in everything that scrolls, and with `alt` for the faster
-  scroll (D862).
+- **The wheel.** A notch scrolls as far as before (how far is D1310's
+  since 2027-01-01), over 150 ms in place of at once, fastest at its
+  start (**proposed**). Notches during a glide add to what is left, so
+  that a wheel turned fast goes as far as its notches say. Turning back
+  drops what is left and answers at once. It works in everything that
+  scrolls, and with `alt` for the faster scroll (D862).
 - **What is smooth already stays as it is.** A touchpad tells pixels,
   and Windows gives it a glide of its own. A wheel of high resolution,
   and a touchpad on X11, send many turns shorter than a line. Neither is
