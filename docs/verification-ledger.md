@@ -89604,3 +89604,104 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `spec_for`. Prove the three parts of the last apart: together they ran
   out of resources in the trial. The lemmas in values went through by
   `compute`, as before.
+
+### 2027-01-02, Newcomers by what the events say, verified
+
+- **Component and properties**:
+  [209. Cleaning up after a wave of spam](verification.md#209-cleaning-up-after-a-wave-of-spam),
+  in `kyubi-core::cleanup`, frozen in the entry
+  [before this one](#2027-01-02-newcomers-by-what-the-events-say-partly-verified).
+  Attempted and proved: what that entry left open, which is CU-4 to
+  CU-13 for `read`, `over`, `newcomers` and `offers_to_delete`, and the
+  lemmas `lemma_cu11_a_wave_in_values`,
+  `lemma_cu11_knowing_more_takes_the_unclear`,
+  `lemma_cu12_names_only_narrow`, `lemma_cu7_who_is_spared_in_values`
+  and `lemma_cu8_without_a_span_in_values`. Not proved: none. With
+  `follow` and its CU-1 to CU-3, which are as they were, CU-1 to CU-13
+  are proved. No clause, no specification function and no statement of a
+  lemma changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as in the
+  entry before. The proof, `claude-opus-5-6`, as the verus-prover,
+  another subagent of the session that plans D1261 and D1262 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model, and no spec went back to the specifier.
+
+- **Size**: `cleanup.rs` 2,721 lines, 479 more than as frozen; only the
+  two placeholder results of stubs went. New are five private exec
+  functions (`was_before`, `is_spared`, `tells`, `seen`,
+  `allowed_somewhere`), seven private lemmas and one private
+  specification function. Not counted by exec and proof.
+
+- **Effort**: one session. Verus ran on the cloud machine (D1147), on
+  the module by itself, about 3 minutes a run, nearly all of it for
+  compiling the crate. Everything was written before the first run.
+
+  The runs that failed, all for want of a hint:
+
+  - 73 verified, 2 errors: `newcomers` did not know that as many events
+    are judged as were read (a call of `lemma_seen`), and
+    `lemma_cu12_names_only_narrow` had a quantifier whose trigger asked
+    for an event of both readings at once; it has one trigger for each
+    now.
+  - 74 verified, 1 error: `newcomers` again. Its literal clauses had
+    been proved of `spec_taken` and `spec_left_open` before the body,
+    and were not carried over to the lists that it returns. They are
+    asserted of the lists themselves now, after the body.
+
+  In the third run `newcomers` verified too. That run had every other
+  candidate hint taken out, and the five functions that missed one
+  failed (70 verified, 5 errors, one of them in `read`); three more runs
+  with 3, 1 and 3 errors found what they need, and the run with it was
+  the first without an error: 74 verified, 0 errors. Ten hints and one
+  lemma are gone.
+
+  Final: the gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating --num-threads 2`:
+  14,815 verified, 0 errors, in 14 minutes 23 s beside a long test run.
+  `scripts/verus-api-check.py`: 0 findings. Clippy on the crate, all
+  targets and features: no warning.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as the component's section lists them, all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan of the
+  entry before stands as it is, (1) to (47), for the independent
+  mutation pass.
+
+- **Second check**: missing; the `TODO.md` item "The property test of
+  cleaning up after a wave of spam".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new. `read` takes the reading out
+  of its place by `core::mem::swap` with a fresh one, as before.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the entry before. The prover found no gap
+  in the clauses. The revised text was not audited again, and the owner
+  has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 209 lists under *Not proved*, and
+  the shell's calls of `Arrivals` and `offers_to_delete`, which are not
+  written yet.
+
+- **Notes**: `newcomers` goes through the events once for the evidence
+  of CU-11 and once to judge them, and hands what it makes of them to
+  `newcomers_by`, whose two walks look people up in ordered maps: time
+  in n log n, not in the square. `lemma_listed` says who is in which
+  list by the events themselves for any reading, and both relational
+  lemmas (CU-11 and CU-12) are two calls of it and a comparison of the
+  clauses. Each lemma in values is one `assert(..) by (compute)` over
+  the whole statement; the copies for each line that the older ones have
+  are not needed.

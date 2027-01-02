@@ -1103,6 +1103,228 @@ impl View for Arrivals {
     }
 }
 
+/// CU-11. Whether the person was in the room before an event.
+fn was_before(tells: bool, change: Change) -> (was_in: Option<bool>)
+    ensures
+        was_in == spec_before(tells, change),
+{
+    match change.before {
+        Before::In => Some(true),
+        Before::NotIn => Some(false),
+        Before::Unreadable => None,
+        Before::Absent => if tells && !change.replaces {
+            Some(false)
+        } else {
+            None
+        },
+    }
+}
+
+/// CU-7. Whether the person is never taken for a newcomer.
+fn is_spared(everybody: i64, change: Change) -> (spared: bool)
+    ensures
+        spared == spec_spared(everybody, change),
+{
+    change.own || match change.power {
+        Power::Creator => true,
+        Power::Level(level) => level > everybody,
+    }
+}
+
+/// CU-11. Whether the homeserver says what an event replaced, by the first `n`
+/// events themselves.
+proof fn lemma_tells(reading: ArrivalsModel, n: int)
+    requires
+        0 <= n <= reading.events.len(),
+    ensures
+        spec_tells(reading, n) <==> reading.names_replaced || exists|i: int|
+            0 <= i < n && (#[trigger] reading.events[i]).replaces,
+    decreases n,
+{
+    if n > 0 {
+        lemma_tells(reading, n - 1);
+    }
+}
+
+/// CU-7, CU-11 and CU-12. What each of the first `n` events is taken for.
+proof fn lemma_seen(reading: ArrivalsModel, n: int)
+    requires
+        0 <= n <= reading.events.len(),
+    ensures
+        ({
+            let seen = spec_seen(reading, n);
+            let tells = spec_tells(reading, reading.events.len() as int);
+            &&& seen.len() == n
+            &&& forall|i: int|
+                0 <= i < n ==> {
+                    let change = reading.events[i];
+                    #[trigger] seen[i] == Seen {
+                        user: change.user,
+                        at_ms: change.at_ms,
+                        in_now: change.in_now,
+                        was_in: spec_before(tells, change),
+                        kept_out: spec_spared(reading.everybody, change) || !change.named,
+                    }
+                }
+        }),
+    decreases n,
+{
+    if n > 0 {
+        lemma_seen(reading, n - 1);
+    }
+}
+
+/// Whether an event in the span has somebody in the room, with this said of
+/// before.
+spec fn spec_says(since_ms: u64, change: Seen, was_in: Option<bool>) -> bool {
+    change.in_now && change.was_in == was_in && since_ms <= change.at_ms
+}
+
+/// CU-4, CU-6 and CU-11. An event is somebody's coming in, or may be, by the
+/// events themselves where it is by what they are taken for.
+proof fn lemma_judged(reading: ArrivalsModel, since_ms: u64, i: int)
+    requires
+        reading.range.since == Some(since_ms),
+        0 <= i < reading.events.len(),
+    ensures
+        ({
+            let seen = spec_seen(reading, reading.events.len() as int);
+            &&& seen.len() == reading.events.len()
+            &&& seen[i].user == reading.events[i].user
+            &&& spec_came(reading, i) <==> spec_says(since_ms, seen[i], Some(false))
+            &&& spec_may_have_come(reading, i) <==> spec_says(since_ms, seen[i], None)
+        }),
+{
+    let n = reading.events.len() as int;
+    lemma_seen(reading, n);
+    lemma_tells(reading, n);
+}
+
+/// CU-5, CU-7 and CU-12. An act is for a person by the events themselves where it
+/// is by what they are taken for.
+proof fn lemma_is_for(act: Act, reading: ArrivalsModel, user: u64)
+    ensures
+        spec_is_for(act, reading, user) <==> spec_for(
+            act,
+            spec_seen(reading, reading.events.len() as int),
+            user,
+        ),
+{
+    let events = reading.events;
+    let seen = spec_seen(reading, events.len() as int);
+    lemma_seen(reading, events.len() as int);
+    assert forall|i: int| 0 <= i < events.len() implies (#[trigger] events[i]).user == seen[i].user
+        && events[i].in_now == seen[i].in_now && (seen[i].kept_out <==> !{
+        &&& events[i].named
+        &&& !events[i].own
+        &&& events[i].power matches Power::Level(level) && level <= reading.everybody
+    }) by {}
+    if exists|i: int|
+        0 <= i < seen.len() && (#[trigger] seen[i]).user == user && seen[i].in_now && forall|
+            newer: int,
+        |
+            0 <= newer < i ==> (#[trigger] seen[newer]).user != user {
+        let i = choose|i: int|
+            0 <= i < seen.len() && (#[trigger] seen[i]).user == user && seen[i].in_now && forall|
+                newer: int,
+            |
+                0 <= newer < i ==> (#[trigger] seen[newer]).user != user;
+        assert(spec_newest_of(events, i, user));
+    }
+}
+
+/// CU-4 to CU-7, CU-11 and CU-12. Who is taken and who is unclear, by the events
+/// themselves.
+proof fn lemma_listed(act: Act, reading: ArrivalsModel, user: u64)
+    ensures
+        ({
+            let came = exists|i: int| #[trigger]
+                spec_came(reading, i) && reading.events[i].user == user;
+            let open = exists|i: int| #[trigger]
+                spec_may_have_come(reading, i) && reading.events[i].user == user;
+            &&& spec_taken(act, reading).contains(user) <==> spec_is_for(act, reading, user) && came
+            &&& spec_left_open(act, reading).contains(user) <==> spec_is_for(act, reading, user)
+                && open && !came
+        }),
+{
+    if let Some(since_ms) = reading.range.since {
+        let n = reading.events.len() as int;
+        let seen = spec_seen(reading, n);
+        lemma_seen(reading, n);
+        lemma_entered(act, since_ms, seen, n);
+        lemma_unclear(act, since_ms, seen, n);
+        lemma_has(act, since_ms, seen, user);
+        lemma_is_for(act, reading, user);
+        assert forall|i: int| 0 <= i < n implies {
+            &&& (#[trigger] seen[i]).user == reading.events[i].user
+            &&& spec_came(reading, i) <==> spec_says(since_ms, seen[i], Some(false))
+            &&& spec_may_have_come(reading, i) <==> spec_says(since_ms, seen[i], None)
+        } by {
+            lemma_judged(reading, since_ms, i);
+        }
+        assert forall|i: int| #[trigger] spec_came(reading, i) implies spec_says(
+            since_ms,
+            seen[i],
+            Some(false),
+        ) by {}
+        assert forall|i: int| #[trigger] spec_may_have_come(reading, i) implies spec_says(
+            since_ms,
+            seen[i],
+            None,
+        ) by {}
+    }
+}
+
+/// CU-9. Who stands before another among those who came in came later, by the
+/// events themselves.
+proof fn lemma_came_later(reading: ArrivalsModel, since_ms: u64, one: u64, other: u64)
+    requires
+        reading.range.since == Some(since_ms),
+        spec_sooner(
+            since_ms,
+            spec_seen(reading, reading.events.len() as int),
+            Some(false),
+            one,
+            other,
+        ),
+    ensures
+        spec_came_later(reading, one, other),
+{
+    let seen = spec_seen(reading, reading.events.len() as int);
+    assert forall|at: int| #[trigger]
+        spec_came(reading, at) && reading.events[at].user == other implies exists|newer: int|
+        newer < at && #[trigger] spec_came(reading, newer) && reading.events[newer].user == one by {
+        lemma_judged(reading, since_ms, at);
+        let newer = choose|sooner: int|
+            0 <= sooner < at && (#[trigger] seen[sooner]).user == one && seen[sooner].in_now
+                && seen[sooner].was_in == Some(false) && since_ms <= seen[sooner].at_ms;
+        lemma_judged(reading, since_ms, newer);
+    }
+}
+
+/// CU-9. The same among those who are unclear.
+proof fn lemma_open_later(reading: ArrivalsModel, since_ms: u64, one: u64, other: u64)
+    requires
+        reading.range.since == Some(since_ms),
+        spec_sooner(since_ms, spec_seen(reading, reading.events.len() as int), None, one, other),
+    ensures
+        spec_open_later(reading, one, other),
+{
+    let seen = spec_seen(reading, reading.events.len() as int);
+    assert forall|at: int| #[trigger]
+        spec_may_have_come(reading, at) && reading.events[at].user == other implies exists|
+        newer: int,
+    |
+        newer < at && #[trigger] spec_may_have_come(reading, newer) && reading.events[newer].user
+            == one by {
+        lemma_judged(reading, since_ms, at);
+        let newer = choose|sooner: int|
+            0 <= sooner < at && (#[trigger] seen[sooner]).user == one && seen[sooner].in_now
+                && seen[sooner].was_in == None::<bool> && since_ms <= seen[sooner].at_ms;
+        lemma_judged(reading, since_ms, newer);
+    }
+}
+
 impl Arrivals {
     /// CU-8. The count is that of the events, and nothing was read behind the
     /// end.
@@ -1156,6 +1378,29 @@ impl Arrivals {
                 ArrivalsModel { events: old(self)@.events.push(change), ..old(self)@ }
             },
     {
+        proof {
+            use_type_invariant(&*self);
+        }
+        match self.range.since() {
+            Some(since_ms) if self.old < OLD_IN_A_ROW => {
+                let old = if change.at_ms < since_ms {
+                    self.old + 1
+                } else {
+                    0
+                };
+                let range = self.range;
+                let everybody = self.everybody;
+                let names_replaced = self.names_replaced;
+                let mut read = Arrivals::begin(range, everybody, names_replaced);
+                core::mem::swap(self, &mut read);
+                let mut events = read.events;
+                let ghost before = events@;
+                events.push(change);
+                assert(events@.drop_last() =~= before);
+                *self = Arrivals { range, everybody, names_replaced, events, old };
+            },
+            _ => {},
+        }
     }
 
     /// Whether enough was read.
@@ -1179,7 +1424,62 @@ impl Arrivals {
                 None => true,
             },
     {
-        false
+        proof {
+            use_type_invariant(self);
+            if let Some(since_ms) = self.range@.since {
+                lemma_read_enough(since_ms, self.events@);
+            }
+        }
+        self.range.since().is_none() || self.old >= OLD_IN_A_ROW
+    }
+
+    /// CU-11. Whether the homeserver is known to say what an event replaced.
+    fn tells(&self) -> (tells: bool)
+        ensures
+            tells == spec_tells(self@, self@.events.len() as int),
+    {
+        let mut tells = self.names_replaced;
+        let mut i: usize = 0;
+        while i < self.events.len()
+            invariant
+                i <= self.events.len(),
+                tells == spec_tells(self@, i as int),
+            decreases self.events.len() - i,
+        {
+            tells = tells || self.events[i].replaces;
+            i += 1;
+        }
+        tells
+    }
+
+    /// CU-7, CU-11 and CU-12. What the events are taken for.
+    fn seen(&self) -> (seen: Vec<Seen>)
+        ensures
+            seen@ == spec_seen(self@, self@.events.len() as int),
+    {
+        let tells = self.tells();
+        let mut seen: Vec<Seen> = Vec::new();
+        let mut i: usize = 0;
+        while i < self.events.len()
+            invariant
+                i <= self.events.len(),
+                tells == spec_tells(self@, self@.events.len() as int),
+                seen@ == spec_seen(self@, i as int),
+            decreases self.events.len() - i,
+        {
+            let change = self.events[i];
+            seen.push(
+                Seen {
+                    user: change.user,
+                    at_ms: change.at_ms,
+                    in_now: change.in_now,
+                    was_in: was_before(tells, change),
+                    kept_out: is_spared(self.everybody, change) || !change.named,
+                },
+            );
+            i += 1;
+        }
+        seen
     }
 
     /// Says whom an act takes of those who came in, by what was read. The shell
@@ -1246,7 +1546,56 @@ impl Arrivals {
                     #[trigger] newcomers.unclear@[j],
                 ),
     {
-        Newcomers { entered: Vec::new(), unclear: Vec::new() }
+        let newcomers = match self.range.since() {
+            Some(since_ms) => {
+                let seen = self.seen();
+                let newcomers = newcomers_by(act, since_ms, seen.as_slice());
+                proof {
+                    lemma_seen(self@, self@.events.len() as int);
+                    assert forall|one: u64, other: u64| #[trigger]
+                        spec_sooner(
+                            since_ms,
+                            seen@,
+                            Some(false),
+                            one,
+                            other,
+                        ) implies spec_came_later(self@, one, other) by {
+                        lemma_came_later(self@, since_ms, one, other);
+                    }
+                    assert forall|one: u64, other: u64| #[trigger]
+                        spec_sooner(since_ms, seen@, None, one, other) implies spec_open_later(
+                        self@,
+                        one,
+                        other,
+                    ) by {
+                        lemma_open_later(self@, since_ms, one, other);
+                    }
+                }
+                newcomers
+            },
+            None => Newcomers { entered: Vec::new(), unclear: Vec::new() },
+        };
+        proof {
+            assert forall|user: u64| #[trigger]
+                newcomers.entered@.contains(user) <==> {
+                    &&& spec_is_for(act, self@, user)
+                    &&& exists|i: int| #[trigger]
+                        spec_came(self@, i) && self@.events[i].user == user
+                } by {
+                lemma_listed(act, self@, user);
+            }
+            assert forall|user: u64| #[trigger]
+                newcomers.unclear@.contains(user) <==> {
+                    &&& spec_is_for(act, self@, user)
+                    &&& exists|i: int| #[trigger]
+                        spec_may_have_come(self@, i) && self@.events[i].user == user
+                    &&& !exists|i: int| #[trigger]
+                        spec_came(self@, i) && self@.events[i].user == user
+                } by {
+                lemma_listed(act, self@, user);
+            }
+        }
+        newcomers
     }
 }
 
@@ -1270,6 +1619,26 @@ pub fn offers_to_delete(act: Act, answers: bool, may_delete: &[bool]) -> (offers
             &&& exists|i: int| 0 <= i < may_delete@.len() && #[trigger] may_delete@[i]
         },
 {
+    matches!(act, Act::Remove | Act::Ban) && !answers && allowed_somewhere(may_delete)
+}
+
+/// CU-13. Whether one of the rooms at least allows it.
+fn allowed_somewhere(may_delete: &[bool]) -> (allowed: bool)
+    ensures
+        allowed == may_delete@.contains(true),
+{
+    let mut i: usize = 0;
+    while i < may_delete.len()
+        invariant
+            i <= may_delete.len(),
+            forall|j: int| 0 <= j < i ==> !#[trigger] may_delete@[j],
+        decreases may_delete.len() - i,
+    {
+        if may_delete[i] {
+            return true;
+        }
+        i += 1;
+    }
     false
 }
 
@@ -2039,6 +2408,28 @@ pub proof fn lemma_cu11_a_wave_in_values()
             &&& open(false, silent.push(gone)) =~= seq![4u64]
         }),
 {
+    assert({
+        let first = spec_said(1, 1_900, Before::Absent, false, true);
+        let named = spec_said(2, 1_800, Before::In, true, true);
+        let hidden = spec_said(3, 1_700, Before::Absent, true, true);
+        let broken = spec_said(4, 1_600, Before::Unreadable, false, true);
+        let invited = spec_said(5, 1_500, Before::NotIn, false, true);
+        let quiet = spec_said(2, 1_800, Before::In, false, true);
+        let gone = spec_said(6, 10, Before::In, true, false);
+        let taken = |names: bool, events: Seq<Change>|
+            spec_taken(Act::Ban, spec_reading(names, events));
+        let open = |names: bool, events: Seq<Change>|
+            spec_left_open(Act::Ban, spec_reading(names, events));
+        let wave = seq![first, named, hidden, broken, invited];
+        let silent = seq![first, quiet, broken, invited];
+        &&& taken(true, wave) =~= seq![1u64, 5]
+        &&& open(true, wave) =~= seq![3u64, 4]
+        &&& taken(false, silent) =~= seq![5u64]
+        &&& open(false, silent) =~= seq![1u64, 4]
+        &&& taken(true, silent) =~= seq![1u64, 5]
+        &&& taken(false, silent.push(gone)) =~= seq![1u64, 5]
+        &&& open(false, silent.push(gone)) =~= seq![4u64]
+    }) by (compute);
 }
 
 /// CU-11. What a homeserver is known to say moves people from `unclear` to
@@ -2058,6 +2449,21 @@ pub proof fn lemma_cu11_knowing_more_takes_the_unclear(act: Act, reading: Arriva
             )
         }),
 {
+    let less = ArrivalsModel { names_replaced: false, ..reading };
+    let more = ArrivalsModel { names_replaced: true, ..reading };
+    lemma_listed(act, less, user);
+    lemma_listed(act, more, user);
+    assert forall|i: int|
+        #![trigger spec_came(less, i)]
+        #![trigger spec_came(more, i)]
+        #![trigger spec_may_have_come(less, i)]
+        #![trigger spec_may_have_come(more, i)]
+        {
+            &&& spec_came(less, i) ==> spec_came(more, i)
+            &&& spec_may_have_come(more, i) ==> spec_may_have_come(less, i)
+            &&& spec_came(less, i) || spec_may_have_come(less, i) <==> spec_came(more, i)
+                || spec_may_have_come(more, i)
+        } by {}
 }
 
 /// CU-7, in values: in a room where everybody has level 10. 1 is the account, 2 a
@@ -2093,6 +2499,31 @@ pub proof fn lemma_cu7_who_is_spared_in_values()
             &&& spec_left_open(Act::Ban, joins(Before::Unreadable)) =~= seq![4u64, 5]
         }),
 {
+    assert({
+        let joins = |before: Before|
+            {
+                let one = |user: u64, at_ms: u64| spec_said(user, at_ms, before, false, true);
+                ArrivalsModel {
+                    everybody: 10,
+                    ..spec_reading(
+                        false,
+                        seq![
+                            Change { own: true, ..one(1, 1_900) },
+                            Change { power: Power::Creator, ..one(2, 1_800) },
+                            Change { power: Power::Level(11), ..one(3, 1_700) },
+                            Change { power: Power::Level(10), ..one(4, 1_600) },
+                            one(5, 1_500),
+                            one(6, 1_400),
+                            Change { power: Power::Level(50), ..one(6, 1_300) },
+                        ],
+                    )
+                }
+            };
+        &&& spec_taken(Act::Remove, joins(Before::NotIn)) =~= seq![4u64, 5]
+        &&& spec_left_open(Act::Remove, joins(Before::NotIn)) =~= Seq::<u64>::empty()
+        &&& spec_taken(Act::Ban, joins(Before::Unreadable)) =~= Seq::<u64>::empty()
+        &&& spec_left_open(Act::Ban, joins(Before::Unreadable)) =~= seq![4u64, 5]
+    }) by (compute);
 }
 
 /// CU-12. Names and patterns only narrow: with them an act takes exactly those of
@@ -2119,6 +2550,31 @@ pub proof fn lemma_cu12_names_only_narrow(act: Act, reading: ArrivalsModel, user
             ).contains(user)
         }),
 {
+    let everyone = ArrivalsModel {
+        events: reading.events.map_values(|change: Change| Change { named: true, ..change }),
+        ..reading
+    };
+    lemma_listed(act, reading, user);
+    lemma_listed(act, everyone, user);
+    assert forall|i: int|
+        #![trigger everyone.events[i]]
+        #![trigger reading.events[i]]
+        0 <= i < reading.events.len() implies everyone.events[i] == (Change {
+        named: true,
+        ..reading.events[i]
+    }) by {}
+    assert forall|i: int|
+        #![trigger spec_came(reading, i)]
+        #![trigger spec_came(everyone, i)]
+        spec_came(reading, i) <==> spec_came(everyone, i) by {}
+    assert forall|i: int|
+        #![trigger spec_may_have_come(reading, i)]
+        #![trigger spec_may_have_come(everyone, i)]
+        spec_may_have_come(reading, i) <==> spec_may_have_come(everyone, i) by {}
+    assert forall|i: int|
+        #![trigger spec_newest_of(reading.events, i, user)]
+        #![trigger spec_newest_of(everyone.events, i, user)]
+        spec_newest_of(reading.events, i, user) <==> spec_newest_of(everyone.events, i, user) by {}
 }
 
 /// CU-8 and CU-4, in values: without a span nobody is taken and nobody unclear,
@@ -2152,6 +2608,29 @@ pub proof fn lemma_cu8_without_a_span_in_values()
             &&& spec_left_open(Act::Ban, span) =~= seq![2u64]
         }),
 {
+    assert({
+        let events = seq![
+            spec_said(1, 1_900, Before::NotIn, false, true),
+            spec_said(2, 1_800, Before::Unreadable, false, true),
+        ];
+        let all = ArrivalsModel {
+            range: RangeModel { since: None, last: None },
+            ..spec_reading(true, events)
+        };
+        let some = ArrivalsModel { range: RangeModel { since: None, last: Some(5) }, ..all };
+        let span = ArrivalsModel { range: RangeModel { since: Some(1_000), last: Some(1) }, ..all };
+        &&& spec_done(ArrivalsModel { events: Seq::empty(), ..all })
+        &&& spec_done(some)
+        &&& spec_taken(Act::Ban, all) =~= Seq::<u64>::empty()
+        &&& spec_left_open(Act::Ban, all) =~= Seq::<u64>::empty()
+        &&& spec_taken(Act::Ban, some) =~= Seq::<
+            u64,
+        >::empty()
+        // Of a range with both the number has no say.
+        &&& !spec_done(span)
+        &&& spec_taken(Act::Ban, span) =~= seq![1u64]
+        &&& spec_left_open(Act::Ban, span) =~= seq![2u64]
+    }) by (compute);
 }
 
 /// CU-13, in values: the choice is there where one of three rooms allows it, for a
