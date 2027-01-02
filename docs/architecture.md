@@ -10239,7 +10239,7 @@ gets a button that does the same.
   (`kyubi_core::status_bar::view_press`,
   [verification.md §109](verification.md#109-the-status-bar)).
 
-### D437. The inbox has tabs: notifications and invitations, and later requests to join (accepted; the choices listed as proposed are proposed; its third tab is there since D1080)
+### D437. The inbox has tabs: notifications and invitations, and later requests to join (accepted; the choices listed as proposed are proposed; its third tab is there since D1080, and D1247 names the first Messages and adds a fourth)
 
 The owner asked on 2026-12-23 for the inbox to be split into the tabs
 "Notifications", "Invites" and "Requests", as another client has them,
@@ -20566,6 +20566,31 @@ Reason: a zoom answers how well the screen can be read, which is the
 same in every profile. Changing only the application's would do nothing
 in a profile that has its own.
 
+### D1244. The inbox says how many unread messages are not loaded, and looks for them on request (accepted)
+
+2027-01-01, the second step of the
+[plan](plans/notifications-and-inbox.md). After a start an account
+counts messages that it has not loaded, and looks through the first 50
+rooms only (D434). The inbox said of the rest that there "may be older
+unread messages", and showed a heading with the room's latest message,
+which may be one that does not notify.
+
+- **The row under a room has a number**: "3 unread messages not loaded.
+  Look for them". It is what the account counts less what it has heard
+  (IB-42), and there is no row where that is nothing (IB-43). A heading
+  with no message under it shows none.
+- **One line ends the Messages tab**: "12 rooms were not checked further
+  back", with "Check them" (IB-44). Nothing waits there as far as the
+  account counts, but its count holds no replies in threads.
+- **"Check them" is a background task** (D420). It looks through one
+  room after another, those of one account in that account's order and
+  each once the last has answered, and can be paused and stopped. A room
+  that fails is left out, and the task says so.
+- **What homeservers learn.** The request is the one that scrolling up
+  makes, to the account's own homeserver and for its own rooms. Kyubi
+  makes it here only once the user has asked. Where rooms of several
+  accounts are left, their requests keep the core's gaps (D11).
+
 ### D1245. A direct chat's number looks like a mention's (accepted)
 
 2027-01-01, the owner's request: most messages in a direct chat are to
@@ -20592,6 +20617,34 @@ picture are read as one thing. So it is drawn only with
 `appearance.open_account_dot`. It is a small square then, on the left,
 where the unread dot is round and on the right (**proposed**). The
 account's name still tells a screen reader of its open tabs.
+
+### D1247. What others did to the user has a tab of its own in the inbox (accepted)
+
+2027-01-01, the third step of the
+[plan](plans/notifications-and-inbox.md). The first tab of the inbox
+listed messages, and between them that the account was removed from a
+room or banned (D438), the folded line of bans from rooms it was never
+in (D439), and the user's own messages that somebody else deleted
+(D1081).
+
+- **Four tabs: Messages, Invites, Requests, Removals.** The first was
+  called Notifications. Key bindings and scripts that name it
+  `notifications` go on working.
+- **Removals** has the three kinds of entries above, and no other tab
+  has them. Each is drawn, counted and read as it was. The tab has "Show
+  read" and no filters. Its number is a part of the button's, as the
+  other tabs' are, and the bans from unknown rooms are in neither.
+- **"Mark all read" is about the tab it is on.** On Removals it asks
+  nothing first: nothing is sent, and nobody but the user is told. On
+  Messages it no longer marks bans and deletions read, so its question
+  speaks of rooms alone.
+- **A room that one was put out of has no line under Messages** for it,
+  and "Mark read" on a room there leaves what is on Removals. Looking at
+  the room's bar still counts as seeing that one was put out.
+
+Reason: an entry of this kind asks for another thing than a message
+does. Somebody who clears their messages should not lose sight of a ban,
+and a burst of deletions should not push messages down.
 
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 

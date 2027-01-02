@@ -20,7 +20,7 @@ use kyubi_core::notify::{ContentLevel, NotifySettings, SharedEvent};
 use kyubi_core::quiet::Mute;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::links::{LinkCommand, LinkedEvent};
-use kyubi_matrix::account::look::LookEvent;
+use kyubi_matrix::account::look::{LookEvent, LookFurther};
 use kyubi_matrix::account::mark_read::{MarkRead, Marked, NotRead};
 use kyubi_matrix::account::notify::{NotifyFacts, ReadPart};
 use kyubi_matrix::account::quiet::Mutes;
@@ -117,7 +117,7 @@ impl AccountHandle for Marking {
 struct Late {
     acct: AcctId,
     asked: Mutex<Vec<oneshot::Sender<Option<LinkedEvent>>>>,
-    looks: Mutex<Vec<RoomKey>>,
+    looks: Mutex<Vec<LookFurther>>,
 }
 
 impl Late {
@@ -156,9 +156,9 @@ impl AccountHandle for Late {
                 let _told = done.send(answer);
                 return Ok(());
             }
-            Command::LookFurther(room) => {
+            Command::LookFurther(look) => {
                 let mut looks = self.looks.lock().unwrap_or_else(PoisonError::into_inner);
-                looks.push(room);
+                looks.push(look);
                 return Ok(());
             }
             _ => return Ok(()),
@@ -335,6 +335,7 @@ fn rows(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<String
     rows.iter()
         .map(|row| match row.kind {
             "message" => format!("  {}", row.text.as_deref().unwrap_or_default()),
+            "unchecked" => row.text.clone().unwrap_or_default(),
             kind => format!("{} {kind} {}", row.account, row.name),
         })
         .collect()
@@ -1488,7 +1489,7 @@ fn what_waited_before_the_start_is_looked_for(cx: &mut TestAppContext) {
     let handle: Arc<dyn AccountHandle> = Arc::<Late>::clone(&late);
     let (workspace, cx) = workspace_of(cx, vec![handle]);
     act(cx, OpenInbox);
-    list(&workspace, cx, 0, vec![room(1, "general", 1, 0)]);
+    list(&workspace, cx, 0, vec![room(1, "general", 3, 0)]);
     let level = RoomLevel {
         level: Level::All,
         from: LevelFrom::Room,
@@ -1521,6 +1522,7 @@ fn what_waited_before_the_start_is_looked_for(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("shift-g enter o");
     cx.run_until_parked();
     let asked = std::mem::take(&mut *late.looks.lock().unwrap_or_else(PoisonError::into_inner));
+    let asked: Vec<_> = asked.iter().map(|look| look.room).collect();
     assert_eq!(asked, [RoomKey(1)], "once");
     looks(cx, looked(None));
     assert_eq!(rows(&workspace, cx), offered[..2]);
@@ -1559,7 +1561,9 @@ fn a_room_that_may_have_older_messages_is_not_listed_for_that(cx: &mut TestAppCo
         };
         tell(&workspace, cx, 0, AccountEvent::Looks(looked));
     }
-    assert_eq!(rows(&workspace, cx), ["1 room loud", "1 older loud"]);
+    let unchecked = "1 room was not checked further back";
+    let listed = ["1 room loud", "1 older loud", unchecked];
+    assert_eq!(rows(&workspace, cx), listed);
     act(
         cx,
         SetFilter {
@@ -1567,7 +1571,7 @@ fn a_room_that_may_have_older_messages_is_not_listed_for_that(cx: &mut TestAppCo
         },
     );
     cx.run_until_parked();
-    assert_eq!(rows(&workspace, cx), Vec::<String>::new());
+    assert_eq!(rows(&workspace, cx), [unchecked]);
 }
 
 /// A room's line opens at its unread mention, and at its newest message

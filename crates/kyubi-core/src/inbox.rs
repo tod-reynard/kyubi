@@ -37,7 +37,7 @@
 //!   what the list of these holds, what a panel of the room says of it, and
 //!   what the homeserver is asked after connecting ([`removal`], D438);
 //! - which bans are listed quietly instead, and which of these the folded line
-//!   at the end of the Notifications tab covers ([`other_bans`], D439);
+//!   at the end of the Messages tab covers ([`other_bans`], D439);
 //! - which deletion of one's own message is listed, what the list of them holds,
 //!   and which of them make one entry together ([`deletions`], D1081), and how
 //!   these entries stand among the messages, of whose list they are no part
@@ -94,7 +94,11 @@ mod scan;
 
 mod sorting;
 
+pub mod parts;
+
 pub mod standing;
+
+pub mod unloaded;
 
 /// IB-1. Whether the inbox lists an event: the notification decision (NT-1 to
 /// NT-9) would show it as a new notification, were `notifications.enabled` on
@@ -247,7 +251,7 @@ pub closed spec fn spec_place_of(
 /// IB-10. Whether the account counts anything unread in a room: a message, an
 /// event that notifies, or a mention.
 pub closed spec fn spec_counts(room: InboxRoom) -> bool {
-    room.unread > 0 || room.notifying > 0 || room.mentions > 0
+    room.unread > 0 || room.missing > 0 || room.missing_mentions > 0
 }
 
 /// IB-4. Whether a message is one that its room is set to notify of: a muted
@@ -366,12 +370,13 @@ pub closed spec fn spec_more(
 }
 
 /// IB-6. Whether the room at place `r` holds older messages for the inbox that
-/// were not looked for: the shell says that it was not looked through, its
-/// account counts something there that notifies, and it is no invitation and
-/// not muted itself. That there may be older ones is no reason by itself: it is
+/// are not loaded: the shell says that it was not looked through, its account
+/// counts messages there that notify and are not held, and it is no invitation
+/// and not muted itself. That there may be older ones is no reason by itself: it
+/// is
 /// so of most rooms after a start.
 pub closed spec fn spec_further(rooms: Seq<InboxRoom>, r: int) -> bool {
-    !rooms[r].invited && !rooms[r].silenced && rooms[r].further && rooms[r].notifying > 0
+    !rooms[r].invited && !rooms[r].silenced && rooms[r].further && rooms[r].missing > 0
 }
 
 /// IB-6. Whether the group of the room at place `r` is unread: a message of
@@ -384,10 +389,10 @@ pub closed spec fn spec_room_unread(rooms: Seq<InboxRoom>, notes: Seq<Note>, r: 
 }
 
 /// IB-6. Whether the group of the room at place `r` has an unread mention: an
-/// unread message of it is one, or one is counted and may be among the older
-/// ones; whatever the filter.
+/// unread message of it is one, or one is counted and not loaded where such
+/// are to be looked for; whatever the filter.
 pub closed spec fn spec_room_mention(rooms: Seq<InboxRoom>, notes: Seq<Note>, r: int) -> bool {
-    spec_further(rooms, r) && rooms[r].mentions > 0 || exists|i: int| #[trigger]
+    spec_further(rooms, r) && rooms[r].missing_mentions > 0 || exists|i: int| #[trigger]
         spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i) && notes[i].mention
 }
 
@@ -459,10 +464,11 @@ pub closed spec fn spec_mentions(
 /// IB-7. Whether the room at place `r` has a group: it is the place that
 /// counts for its room, and the filter lists it. `Invites` lists each room that
 /// its account is invited to, muted or not. Every other filter lists a room for
-/// a message or for older messages that were not looked for, which an invited
-/// room has none of, and only where its account is not muted; `Mentions` for
-/// older ones only where a mention is counted, and `Threads` never. Of a room that is
-/// muted itself only an entry that stands is such a message (IB-37).
+/// a message or for some that are not loaded and were not looked for, which an
+/// invited room has none of, and only where its account is not muted;
+/// `Mentions` for the latter only where a mention is among them, and `Threads`
+/// never. Of a room that is muted itself only an entry that stands is such a
+/// message (IB-37).
 pub closed spec fn spec_grouped(
     rooms: Seq<InboxRoom>,
     notes: Seq<Note>,
@@ -476,7 +482,7 @@ pub closed spec fn spec_grouped(
     &&& filter is Invites || !room.muted
     &&& match filter {
         Filter::All => some || spec_further(rooms, r),
-        Filter::Mentions => some || spec_further(rooms, r) && room.mentions > 0,
+        Filter::Mentions => some || spec_further(rooms, r) && room.missing_mentions > 0,
         Filter::Direct => room.direct && (some || spec_further(rooms, r)),
         Filter::Threads => some,
         Filter::Invites => room.invited,
@@ -637,9 +643,9 @@ pub closed spec fn spec_awaits(
 }
 
 /// IB-10. Whether a mention waits in the room at place `r`: its account counts
-/// one, or an unread message of it is one.
+/// one that is not loaded, or an unread message of it is one.
 pub closed spec fn spec_calls(rooms: Seq<InboxRoom>, notes: Seq<Note>, r: int) -> bool {
-    rooms[r].mentions > 0 || exists|i: int| #[trigger]
+    rooms[r].missing_mentions > 0 || exists|i: int| #[trigger]
         spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i) && notes[i].mention
             && !notes[i].stands
 }
@@ -699,7 +705,7 @@ pub closed spec fn spec_next_unread(
     }
 }
 
-/// IB-11. The filters, in the order the head of the Notifications tab shows
+/// IB-11. The filters, in the order the head of the Messages tab shows
 /// them. `Invites` is none of them.
 pub closed spec fn spec_filters() -> Seq<Filter> {
     seq![Filter::All, Filter::Mentions, Filter::Direct, Filter::Threads]
@@ -708,7 +714,7 @@ pub closed spec fn spec_filters() -> Seq<Filter> {
 /// IB-23. The tabs, in the order they are shown. A new tab goes in here at its
 /// place, and [`spec_turned`] then says of it what it says of these.
 pub closed spec fn spec_tabs() -> Seq<Tab> {
-    seq![Tab::Notifications, Tab::Invites, Tab::Requests]
+    seq![Tab::Messages, Tab::Invites, Tab::Requests, Tab::Removals]
 }
 
 /// IB-11, IB-23. What stands after `held` in `round`, or, `back`, before it:
@@ -726,10 +732,11 @@ pub closed spec fn spec_stepped<T>(round: Seq<T>, held: T, back: bool) -> T {
 }
 
 /// IB-11, IB-23. What the inbox shows after a turn. The tab is changed by
-/// itself; a filter by name brings its tab with it; and the steps through the
-/// filters and "Show read" are the Notifications tab's own.
+/// itself; a filter by name brings its tab with it; the steps through the
+/// filters are the Messages tab's own, and "Show read" is its and the Removals
+/// tab's.
 pub closed spec fn spec_turned(view: View, turn: Turn) -> View {
-    let filters = view.tab is Notifications;
+    let filters = view.tab is Messages;
     match turn {
         Turn::Tab(tab) => View { tab, ..view },
         Turn::NextTab => View { tab: spec_stepped(spec_tabs(), view.tab, false), ..view },
@@ -737,7 +744,7 @@ pub closed spec fn spec_turned(view: View, turn: Turn) -> View {
         Turn::Filter(filter) => if filter is Invites {
             View { tab: Tab::Invites, ..view }
         } else {
-            View { tab: Tab::Notifications, filter, ..view }
+            View { tab: Tab::Messages, filter, ..view }
         },
         Turn::NextFilter => if filters {
             View { filter: spec_stepped(spec_filters(), view.filter, false), ..view }
@@ -749,7 +756,7 @@ pub closed spec fn spec_turned(view: View, turn: Turn) -> View {
         } else {
             view
         },
-        Turn::ShowRead => if filters {
+        Turn::ShowRead => if filters || view.tab is Removals {
             View { show_read: !view.show_read, ..view }
         } else {
             view
@@ -761,9 +768,10 @@ pub closed spec fn spec_turned(view: View, turn: Turn) -> View {
 /// `None` where it is made of no groups at all.
 pub closed spec fn spec_listed_by(view: View) -> Option<(Filter, bool)> {
     match view.tab {
-        Tab::Notifications => Some((view.filter, view.show_read)),
+        Tab::Messages => Some((view.filter, view.show_read)),
         Tab::Invites => Some((Filter::Invites, false)),
         Tab::Requests => None,
+        Tab::Removals => Some((Filter::All, view.show_read)),
     }
 }
 
@@ -836,7 +844,7 @@ pub closed spec fn spec_gone(before: Seq<Row>, after: Seq<Row>, from: int, to: i
     forall|i: int| from <= i < to ==> !after.contains(#[trigger] before[i])
 }
 
-/// IB-20. What the first `n` groups count for on the Notifications tab: each
+/// IB-20. What the first `n` groups count for on the Messages tab: each
 /// its wanted messages, listed or not. So one of which only older messages may
 /// wait counts nothing, since nobody knows of any.
 pub closed spec fn spec_waiting(groups: Seq<Group>, n: nat) -> nat
@@ -1013,6 +1021,9 @@ pub struct Note {
     /// makes an entry of which it is `true`, and [`standing::merged`] puts it
     /// among the messages where they are drawn.
     pub stands: bool,
+    /// Whether it says that the account was put out of a room (D438), so that
+    /// it is for the Removals tab (D1247).
+    pub out: bool,
 }
 
 /// One (account, room) of the room lists, in the order given, each account's
@@ -1049,13 +1060,11 @@ pub struct InboxRoom {
     /// which holds the replies in threads only where the account's client does
     /// not keep threads apart.
     pub unread: u64,
-    /// The unread messages that notify at the room's level, as
-    /// [`crate::levels::notifying`] has them; while that is not known, the events
-    /// that notify by the account's push rules, which can exceed `unread`, since
-    /// an edit can be one.
-    pub notifying: u64,
-    /// The unread mentions, counted as `unread` is.
-    pub mentions: u64,
+    /// How many of the messages that notify are counted and not loaded, as
+    /// [`unloaded::missing`] says; so none of them is among the messages held.
+    pub missing: u64,
+    /// How many mentions are among these.
+    pub missing_mentions: u64,
     /// The time of its latest activity, in milliseconds.
     pub at: u64,
 }
@@ -1075,12 +1084,16 @@ pub enum Receipt {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     /// The messages that would have notified, under one of the head's filters.
-    Notifications,
+    Messages,
     /// The invitations: the groups under [`Filter::Invites`].
     Invites,
     /// The requests to join a room that an account of the profile may answer.
     /// It lists no groups: its rows are the shell's lists of who asks.
     Requests,
+    /// What others did to the user (D1247): the removals, the bans and the
+    /// deletions of the user's messages, which [`parts::of_removals`] picks, and
+    /// the bans from rooms that they were never in.
+    Removals,
 }
 
 /// What the inbox lists.
@@ -1095,21 +1108,21 @@ pub enum Filter {
     /// Replies in threads.
     Threads,
     /// Invitations and nothing else: what the Invites tab lists. The head of
-    /// the Notifications tab does not offer it, and no other filter lists an
+    /// the Messages tab does not offer it, and no other filter lists an
     /// invitation.
     Invites,
 }
 
-/// What the inbox shows: its tab, and what the Notifications tab stands at,
+/// What the inbox shows: its tab, and what the Messages tab stands at,
 /// which it keeps while another tab is shown (D437).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct View {
     /// The tab that is shown.
     pub tab: Tab,
-    /// The filter of the Notifications tab. Never [`Filter::Invites`], as long
+    /// The filter of the Messages tab. Never [`Filter::Invites`], as long
     /// as [`turned`] alone changes it.
     pub filter: Filter,
-    /// Whether the Notifications tab lists the read messages too.
+    /// Whether the Messages tab lists the read messages too.
     pub show_read: bool,
 }
 
@@ -1122,7 +1135,7 @@ pub enum Turn {
     NextTab,
     /// The tab before this one.
     PrevTab,
-    /// This filter, on the Notifications tab. [`Filter::Invites`] is none of
+    /// This filter, on the Messages tab. [`Filter::Invites`] is none of
     /// that tab's: it asks for the Invites tab.
     Filter(Filter),
     /// The filter after this one.
@@ -1141,8 +1154,7 @@ pub struct Group {
     /// Whether a message of the room is unread, listed or not, or older ones
     /// may be.
     pub unread: bool,
-    /// Whether one of these is a mention, or, where older ones may be unread,
-    /// one is counted.
+    /// Whether one of these is a mention, loaded or not.
     pub mention: bool,
     /// How many unread mentions are held of the room that the filter lets
     /// through, listed or not: the number beside `@`.
@@ -1151,9 +1163,8 @@ pub struct Group {
     pub notes: Vec<usize>,
     /// How many more the filter wants: the number of the row "N more".
     pub more: usize,
-    /// Whether messages that notify are counted and older ones were not looked
-    /// for, so that some may be among them: whether
-    /// the row "Look for older unread messages" stands under the room.
+    /// Whether messages that notify are counted and not loaded, and were not
+    /// looked for: whether the row that looks for them stands under the room.
     pub further: bool,
     /// The message the heading opens, as a place in the messages given: the
     /// first unread mention, listed or not, or else the first message.
@@ -1163,7 +1174,7 @@ pub struct Group {
 /// What a tab of the inbox says, or the button in the status bar for them all.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Waiting {
-    /// How many wait: unread messages on the Notifications tab, invitations on
+    /// How many wait: unread messages on the Messages tab, invitations on
     /// the Invites tab, and people who ask to join on the Requests tab.
     pub count: usize,
     /// Whether an unread mention is among them. An invitation is none, and
@@ -1206,6 +1217,9 @@ pub enum Row {
     /// The folded line of the bans from rooms the accounts were never in
     /// ([`other_bans`]), open or not. There is one at most, for all accounts.
     Bans,
+    /// The last line of the Messages tab, about the rooms that were not looked
+    /// through ([`unloaded::unchecked`]). There is one at most, for all accounts.
+    Unchecked,
     /// Somebody who asks to join a room, on the Requests tab. It names no
     /// account: whichever of the profile's accounts answers ([`who_answers`]),
     /// it is this row.
@@ -1749,13 +1763,13 @@ pub fn inbox_groups(
             0 <= k < groups@.len() ==> {
                 let group = #[trigger] groups@[k];
                 let room = rooms@[group.room as int];
-                &&& group.further <==> room.further && room.notifying > 0 && !room.invited
+                &&& group.further <==> room.further && room.missing > 0 && !room.invited
                     && !room.silenced
                 &&& group.unread <==> group.further || !room.invited && exists|i: int|
                     0 <= i < notes@.len() && (#[trigger] notes@[i]).account == room.account
                         && notes@[i].room == room.room && !notes@[i].done && (notes@[i].stands
                         || !room.silenced && (notes@[i].loud || !room.mentions_only))
-                &&& group.mention <==> group.further && room.mentions > 0 || !room.invited
+                &&& group.mention <==> group.further && room.missing_mentions > 0 || !room.invited
                     && exists|i: int|
                     0 <= i < notes@.len() && (#[trigger] notes@[i]).account == room.account
                         && notes@[i].room == room.room && !notes@[i].done && notes@[i].mention && (
@@ -1816,7 +1830,7 @@ pub fn inbox_groups(
                 &&& !room.invited && room.silenced ==> group.notes@.len() > 0 && !group.further
                 &&& filter is Direct ==> room.direct
                 &&& filter is Threads ==> group.notes@.len() > 0
-                &&& filter is Mentions ==> group.notes@.len() > 0 || room.mentions > 0
+                &&& filter is Mentions ==> group.notes@.len() > 0 || room.missing_mentions > 0
                 &&& !show_read && !room.invited ==> group.unread
             },
         // IB-7. No (account, room) has two groups.
@@ -1831,11 +1845,11 @@ pub fn inbox_groups(
             #![trigger rooms@[r]]
             0 <= r < rooms@.len() && spec_place_of(rooms@, rooms@[r].account, rooms@[r].room, r)
                 && {
-                let older = !rooms@[r].invited && rooms@[r].further && rooms@[r].notifying > 0
+                let older = !rooms@[r].invited && rooms@[r].further && rooms@[r].missing > 0
                     && !rooms@[r].muted && !rooms@[r].silenced;
                 match filter {
                     Filter::All => older,
-                    Filter::Mentions => older && rooms@[r].mentions > 0,
+                    Filter::Mentions => older && rooms@[r].missing_mentions > 0,
                     Filter::Direct => older && rooms@[r].direct,
                     Filter::Threads => false,
                     Filter::Invites => rooms@[r].invited,
@@ -1905,7 +1919,7 @@ pub fn inbox_groups(
     groups
 }
 
-/// What the Notifications tab says, for the groups of [`inbox_groups`] under
+/// What the Messages tab says, for the groups of [`inbox_groups`] under
 /// [`Filter::All`] without the read messages.
 ///
 /// - IB-20: each group counts its messages, listed or not. A room of which only
@@ -2410,7 +2424,7 @@ pub fn takes_receipt(rooms: &[InboxRoom], notes: &[Note], at: usize) -> (takes: 
             at as int,
         ) ==> {
             let room = rooms@[at as int];
-            takes <==> !room.invited && !room.silenced && (room.further && room.notifying > 0
+            takes <==> !room.invited && !room.silenced && (room.further && room.missing > 0
                 || exists|i: int|
                 0 <= i < notes@.len() && (#[trigger] notes@[i]).account == room.account
                     && notes@[i].room == room.room && !notes@[i].done && !notes@[i].stands && (
@@ -2421,7 +2435,7 @@ pub fn takes_receipt(rooms: &[InboxRoom], notes: &[Note], at: usize) -> (takes: 
         return false;
     }
     let room = rooms[at];
-    if room.further && room.notifying > 0 && !room.silenced {
+    if room.further && room.missing > 0 && !room.silenced {
         return true;
     }
     let home = place_of(rooms, room.account, room.room);
@@ -2496,7 +2510,7 @@ pub fn next_unread(rooms: &[InboxRoom], notes: &[Note], focused: Option<(AcctRef
             &&& r < rooms@.len()
             &&& !room.muted && !room.silenced && !room.invited
             &&& focused matches Some(at) ==> at.0 != room.account || at.1 != room.room
-            &&& room.unread > 0 || room.notifying > 0 || room.mentions > 0 || exists|i: int|
+            &&& room.unread > 0 || room.missing > 0 || room.missing_mentions > 0 || exists|i: int|
                 0 <= i < notes@.len() && (#[trigger] notes@[i]).account == room.account
                     && notes@[i].room == room.room && !notes@[i].done && !notes@[i].stands && (
                 notes@[i].loud || !room.mentions_only)
@@ -2509,17 +2523,17 @@ pub fn next_unread(rooms: &[InboxRoom], notes: &[Note], focused: Option<(AcctRef
             0 <= q < rooms@.len() && spec_place_of(rooms@, rooms@[q].account, rooms@[q].room, q)
                 && !rooms@[q].muted && !rooms@[q].silenced && !rooms@[q].invited && focused != Some(
                 (rooms@[q].account, rooms@[q].room),
-            ) && (rooms@[q].unread > 0 || rooms@[q].notifying > 0 || rooms@[q].mentions > 0) ==> {
+            ) && (rooms@[q].unread > 0 || rooms@[q].missing > 0 || rooms@[q].missing_mentions > 0)
+                ==> {
                 &&& next is Some
-                &&& rooms@[q].mentions > 0 && rooms@[next->0 as int].mentions == 0 ==> exists|
-                    i: int,
-                |
+                &&& rooms@[q].missing_mentions > 0 && rooms@[next->0 as int].missing_mentions == 0
+                    ==> exists|i: int|
                     0 <= i < notes@.len() && (#[trigger] notes@[i]).account
                         == rooms@[next->0 as int].account && notes@[i].room
                         == rooms@[next->0 as int].room && notes@[i].mention && !notes@[i].done
                         && !notes@[i].stands
-                &&& rooms@[next->0 as int].mentions > 0 || rooms@[next->0 as int].at >= rooms@[q].at
-                    || exists|i: int|
+                &&& rooms@[next->0 as int].missing_mentions > 0 || rooms@[next->0 as int].at
+                    >= rooms@[q].at || exists|i: int|
                     0 <= i < notes@.len() && (#[trigger] notes@[i]).account
                         == rooms@[next->0 as int].account && notes@[i].room
                         == rooms@[next->0 as int].room && !notes@[i].done && !notes@[i].stands && (
@@ -2565,7 +2579,7 @@ pub fn next_unread(rooms: &[InboxRoom], notes: &[Note], focused: Option<(AcctRef
         };
         if firsts[r] && !room.muted && !room.silenced && !room.invited && !here {
             let held = held_of(rooms, notes, found.as_slice(), r);
-            let calls = room.mentions > 0 || held.mention;
+            let calls = room.missing_mentions > 0 || held.mention;
             let sooner = next.is_none() || if calls == next_calls {
                 held.time > next_time
             } else {
@@ -2574,9 +2588,9 @@ pub fn next_unread(rooms: &[InboxRoom], notes: &[Note], focused: Option<(AcctRef
             proof {
                 assert(calls == spec_calls(rooms@, notes@, r as int));
                 assert(spec_awaits(rooms@, notes@, focused, r as int) <==> room.unread > 0
-                    || room.notifying > 0 || calls || held.some);
+                    || room.missing > 0 || calls || held.some);
             }
-            if (room.unread > 0 || room.notifying > 0 || calls || held.some) && sooner {
+            if (room.unread > 0 || room.missing > 0 || calls || held.some) && sooner {
                 next = Some(r);
                 next_calls = calls;
                 next_time = held.time;
@@ -2609,83 +2623,90 @@ pub fn next_unread(rooms: &[InboxRoom], notes: &[Note], focused: Option<(AcctRef
 /// What the inbox shows after a turn: a tab or a filter by name, a step through
 /// either, or "Show read".
 ///
-/// - IB-23: the tabs go round, `Notifications`, `Invites`, `Requests`, one step
+/// - IB-23: the tabs go round, `Messages`, `Invites`, `Requests`, `Removals`, one step
 ///   on or back. A tab, by name or by a step, changes the tab alone.
 /// - IB-11: the filters go round, `All`, `Mentions`, `Direct`, `Threads`. A
-///   filter by name shows the Notifications tab with it, and `Invites` by name
+///   filter by name shows the Messages tab with it, and `Invites` by name
 ///   the Invites tab. A step through the filters and "Show read" change the
-///   Notifications tab, and nothing where another tab is shown.
+///   Messages tab, and nothing where another tab is shown.
 pub fn turned(view: View, turn: Turn) -> (next: View)
     ensures
         next == spec_turned(view, turn),
         // IB-23. A tab by name, and the steps, one by one.
         turn matches Turn::Tab(tab) ==> next.tab == tab,
-        turn is NextTab && view.tab is Notifications ==> next.tab is Invites,
+        turn is NextTab && view.tab is Messages ==> next.tab is Invites,
         turn is NextTab && view.tab is Invites ==> next.tab is Requests,
-        turn is NextTab && view.tab is Requests ==> next.tab is Notifications,
-        turn is PrevTab && view.tab is Notifications ==> next.tab is Requests,
+        turn is NextTab && view.tab is Requests ==> next.tab is Removals,
+        turn is NextTab && view.tab is Removals ==> next.tab is Messages,
+        turn is PrevTab && view.tab is Messages ==> next.tab is Removals,
+        turn is PrevTab && view.tab is Removals ==> next.tab is Requests,
         turn is PrevTab && view.tab is Requests ==> next.tab is Invites,
-        turn is PrevTab && view.tab is Invites ==> next.tab is Notifications,
+        turn is PrevTab && view.tab is Invites ==> next.tab is Messages,
         // IB-11. A filter by name.
         turn matches Turn::Filter(filter) ==> if filter is Invites {
             next.tab is Invites && next.filter == view.filter
         } else {
-            next.tab is Notifications && next.filter == filter
+            next.tab is Messages && next.filter == filter
         },
         // IB-11. The steps through the filters, one by one.
-        view.tab is Notifications && turn is NextFilter ==> match view.filter {
+        view.tab is Messages && turn is NextFilter ==> match view.filter {
             Filter::All => next.filter is Mentions,
             Filter::Mentions => next.filter is Direct,
             Filter::Direct => next.filter is Threads,
             Filter::Threads => next.filter is All,
             Filter::Invites => next.filter is All,
         },
-        view.tab is Notifications && turn is PrevFilter ==> match view.filter {
+        view.tab is Messages && turn is PrevFilter ==> match view.filter {
             Filter::All => next.filter is Threads,
             Filter::Threads => next.filter is Direct,
             Filter::Direct => next.filter is Mentions,
             Filter::Mentions => next.filter is All,
             Filter::Invites => next.filter is All,
         },
-        // IB-11. On another tab they do nothing, and "Show read" neither.
-        !(view.tab is Notifications) && (turn is NextFilter || turn is PrevFilter
-            || turn is ShowRead) ==> next == view,
+        // IB-11. On another tab they do nothing, and "Show read" nothing on
+        // those that list nothing read.
+        !(view.tab is Messages) && (turn is NextFilter || turn is PrevFilter) ==> next == view,
+        (view.tab is Invites || view.tab is Requests) && turn is ShowRead ==> next == view,
         // What each turn leaves alone.
         next.tab != view.tab ==> turn is Tab || turn is NextTab || turn is PrevTab
             || turn is Filter,
-        next.filter != view.filter ==> next.tab is Notifications && (turn is Filter
-            || turn is NextFilter || turn is PrevFilter),
-        next.show_read != view.show_read <==> turn is ShowRead && view.tab is Notifications,
-        // IB-11. No turn makes the Notifications tab stand at `Invites`.
+        next.filter != view.filter ==> next.tab is Messages && (turn is Filter || turn is NextFilter
+            || turn is PrevFilter),
+        next.show_read != view.show_read <==> turn is ShowRead && (view.tab is Messages
+            || view.tab is Removals),
+        // IB-11. No turn makes the Messages tab stand at `Invites`.
         !(view.filter is Invites) ==> !(next.filter is Invites),
 {
     proof {
         lemma_stepped_in_words(view);
     }
     let (tab, filter, show_read) = (view.tab, view.filter, view.show_read);
-    let shown = matches!(tab, Tab::Notifications);
+    let shown = matches!(tab, Tab::Messages);
+    let reads = matches!(tab, Tab::Messages | Tab::Removals);
     match turn {
         Turn::Tab(tab) => View { tab, filter, show_read },
         Turn::NextTab => View {
             tab: match tab {
-                Tab::Notifications => Tab::Invites,
+                Tab::Messages => Tab::Invites,
                 Tab::Invites => Tab::Requests,
-                Tab::Requests => Tab::Notifications,
+                Tab::Requests => Tab::Removals,
+                Tab::Removals => Tab::Messages,
             },
             filter,
             show_read,
         },
         Turn::PrevTab => View {
             tab: match tab {
-                Tab::Notifications => Tab::Requests,
-                Tab::Invites => Tab::Notifications,
+                Tab::Messages => Tab::Removals,
+                Tab::Invites => Tab::Messages,
                 Tab::Requests => Tab::Invites,
+                Tab::Removals => Tab::Requests,
             },
             filter,
             show_read,
         },
         Turn::Filter(Filter::Invites) => View { tab: Tab::Invites, filter, show_read },
-        Turn::Filter(filter) => View { tab: Tab::Notifications, filter, show_read },
+        Turn::Filter(filter) => View { tab: Tab::Messages, filter, show_read },
         Turn::NextFilter if shown => View {
             tab,
             filter: match filter {
@@ -2706,7 +2727,7 @@ pub fn turned(view: View, turn: Turn) -> (next: View)
             },
             show_read,
         },
-        Turn::ShowRead if shown => View { tab, filter, show_read: !show_read },
+        Turn::ShowRead if reads => View { tab, filter, show_read: !show_read },
         Turn::NextFilter | Turn::PrevFilter | Turn::ShowRead => view,
     }
 }
@@ -2715,19 +2736,22 @@ pub fn turned(view: View, turn: Turn) -> (next: View)
 /// read messages are listed too. `None` where it is not to be asked, since the
 /// tab lists no groups.
 ///
-/// IB-25: the Invites tab lists the invitations, the Notifications tab what its
-/// own filter and "Show read" say, and the Requests tab no group.
+/// IB-25: the Invites tab lists the invitations, the Messages tab what its
+/// own filter and "Show read" say, the Requests tab no group, and the Removals
+/// tab all of its entries, the seen ones too at "Show read".
 pub fn listed_by(view: View) -> (by: Option<(Filter, bool)>)
     ensures
         by == spec_listed_by(view),
         by is None <==> view.tab is Requests,
         view.tab is Invites ==> by == Some((Filter::Invites, false)),
-        view.tab is Notifications ==> by == Some((view.filter, view.show_read)),
+        view.tab is Messages ==> by == Some((view.filter, view.show_read)),
+        view.tab is Removals ==> by == Some((Filter::All, view.show_read)),
 {
     match view.tab {
-        Tab::Notifications => Some((view.filter, view.show_read)),
+        Tab::Messages => Some((view.filter, view.show_read)),
         Tab::Invites => Some((Filter::Invites, false)),
         Tab::Requests => None,
+        Tab::Removals => Some((Filter::All, view.show_read)),
     }
 }
 
@@ -2767,6 +2791,7 @@ fn same_row(a: Row, b: Row) -> (same: bool)
         (Row::Request { room, user }, Row::Request { room: of, user: who }) => user == who && room
             == of,
         (Row::Bans, Row::Bans) => true,
+        (Row::Unchecked, Row::Unchecked) => true,
         _ => false,
     }
 }
@@ -3169,10 +3194,10 @@ proof fn lemma_same_marks(one: Seq<InboxRoom>, other: Seq<InboxRoom>, notes: Seq
         spec_same_homes(one, other),
         0 <= r < one.len(),
         one[r].further == other[r].further,
-        one[r].further ==> (one[r].notifying > 0 <==> other[r].notifying > 0),
+        one[r].further ==> (one[r].missing > 0 <==> other[r].missing > 0),
     ensures
         spec_room_unread(one, notes, r) == spec_room_unread(other, notes, r),
-        one[r].mentions == other[r].mentions ==> spec_room_mention(one, notes, r)
+        one[r].missing_mentions == other[r].missing_mentions ==> spec_room_mention(one, notes, r)
             == spec_room_mention(other, notes, r),
 {
     assert(one[r].account == other[r].account);
@@ -3336,10 +3361,10 @@ proof fn lemma_next_in_words(
 /// What the next room `n` has before another that its account counts something
 /// in, in literal terms (IB-10).
 spec fn spec_goes_first(rooms: Seq<InboxRoom>, notes: Seq<Note>, n: int, q: int) -> bool {
-    &&& rooms[q].mentions > 0 && rooms[n].mentions == 0 ==> exists|i: int|
+    &&& rooms[q].missing_mentions > 0 && rooms[n].missing_mentions == 0 ==> exists|i: int|
         0 <= i < notes.len() && (#[trigger] notes[i]).account == rooms[n].account && notes[i].room
             == rooms[n].room && notes[i].mention && !notes[i].done && !notes[i].stands
-    &&& rooms[n].mentions > 0 || rooms[n].at >= rooms[q].at || exists|i: int|
+    &&& rooms[n].missing_mentions > 0 || rooms[n].at >= rooms[q].at || exists|i: int|
         0 <= i < notes.len() && (#[trigger] notes[i]).account == rooms[n].account && notes[i].room
             == rooms[n].room && !notes[i].done && !notes[i].stands && (notes[i].mention
             || notes[i].at >= rooms[q].at)
@@ -3363,7 +3388,7 @@ proof fn lemma_sooner_in_words(
         lemma_unread_time(rooms, notes, n, notes.len());
         lemma_unread_time(rooms, notes, q, notes.len());
         let time = spec_unread_time(rooms, notes, n, notes.len());
-        if spec_calls(rooms, notes, n) && rooms[n].mentions == 0 {
+        if spec_calls(rooms, notes, n) && rooms[n].missing_mentions == 0 {
             let i = choose|i: int| #[trigger]
                 spec_of_room(rooms, notes, n, i) && spec_unread(rooms, notes, i) && notes[i].mention
                     && !notes[i].stands;
@@ -3765,8 +3790,8 @@ pub proof fn lemma_ib23_each_tab_stands_once(tab: Tab)
             0 <= i < j < spec_tabs().len() ==> #[trigger] spec_tabs()[i]
                 != #[trigger] spec_tabs()[j],
 {
-    assert(spec_tabs()[0] is Notifications && spec_tabs()[1] is Invites
-        && spec_tabs()[2] is Requests);
+    assert(spec_tabs()[0] is Messages && spec_tabs()[1] is Invites && spec_tabs()[2] is Requests
+        && spec_tabs()[3] is Removals);
 }
 
 /// Where each step leads from the tab and from the filter of a view (IB-11,
@@ -3774,14 +3799,16 @@ pub proof fn lemma_ib23_each_tab_stands_once(tab: Tab)
 proof fn lemma_stepped_in_words(view: View)
     ensures
         spec_stepped(spec_tabs(), view.tab, false) == match view.tab {
-            Tab::Notifications => Tab::Invites,
+            Tab::Messages => Tab::Invites,
             Tab::Invites => Tab::Requests,
-            Tab::Requests => Tab::Notifications,
+            Tab::Requests => Tab::Removals,
+            Tab::Removals => Tab::Messages,
         },
         spec_stepped(spec_tabs(), view.tab, true) == match view.tab {
-            Tab::Notifications => Tab::Requests,
-            Tab::Invites => Tab::Notifications,
+            Tab::Messages => Tab::Removals,
+            Tab::Invites => Tab::Messages,
             Tab::Requests => Tab::Invites,
+            Tab::Removals => Tab::Requests,
         },
         spec_stepped(spec_filters(), view.filter, false) == match view.filter {
             Filter::All => Filter::Mentions,
@@ -3798,7 +3825,7 @@ proof fn lemma_stepped_in_words(view: View)
 {
     let tabs = spec_tabs();
     let filters = spec_filters();
-    assert(tabs[0] is Notifications && tabs[1] is Invites && tabs[2] is Requests);
+    assert(tabs[0] is Messages && tabs[1] is Invites && tabs[2] is Requests && tabs[3] is Removals);
     assert(filters[0] is All && filters[1] is Mentions && filters[2] is Direct
         && filters[3] is Threads);
 }
@@ -3833,8 +3860,8 @@ pub proof fn lemma_ib25_the_filter_named_is_listed(view: View, filter: Filter)
 }
 
 /// IB-25. The groups listed under a tab are that tab's: invitations and nothing
-/// else on the Invites tab, and none on the Notifications tab. The Requests tab
-/// lists no groups.
+/// else on the Invites tab, and none on the Messages and the Removals tab. The
+/// Requests tab lists no groups.
 pub proof fn lemma_ib25_a_tab_lists_its_own(
     rooms: Seq<InboxRoom>,
     notes: Seq<Note>,
@@ -4132,8 +4159,8 @@ pub closed spec fn spec_plain(account: AcctRef, room: u64, unread: u64, at: u64)
         whole: false,
         further: false,
         unread,
-        notifying: unread,
-        mentions: 0,
+        missing: unread,
+        missing_mentions: 0,
         at,
     }
 }
@@ -4150,6 +4177,7 @@ pub closed spec fn spec_said(event: u64, account: AcctRef, room: u64, at: u64) -
         at,
         done: false,
         stands: false,
+        out: false,
     }
 }
 
@@ -4161,13 +4189,13 @@ pub closed spec fn spec_said(event: u64, account: AcctRef, room: u64, at: u64) -
 pub closed spec fn spec_example_rooms(ana: AcctRef, ben: AcctRef) -> Seq<InboxRoom> {
     seq![
         InboxRoom { direct: true, ..spec_plain(ana, 1, 2, 40) },
-        InboxRoom { mentions: 1, ..spec_plain(ana, 2, 1, 30) },
+        InboxRoom { missing_mentions: 1, ..spec_plain(ana, 2, 1, 30) },
         spec_plain(ben, 1, 0, 20),
         InboxRoom { invited: true, ..spec_plain(ben, 3, 0, 10) },
         InboxRoom { muted: true, ..spec_plain(ana, 4, 9, 70) },
         spec_plain(ana, 5, 0, 5),
         spec_plain(ana, 1, 0, 90),
-        InboxRoom { mentions_only: true, notifying: 0, ..spec_plain(ben, 6, 4, 80) },
+        InboxRoom { mentions_only: true, missing: 0, ..spec_plain(ben, 6, 4, 80) },
         InboxRoom { further: true, ..spec_plain(ana, 7, 3, 3) },
     ]
 }
@@ -4336,23 +4364,29 @@ pub proof fn lemma_ib4_the_counts_have_no_say(
     r: int,
     i: int,
     unread: u64,
-    notifying: u64,
-    mentions: u64,
+    missing: u64,
+    missing_mentions: u64,
 )
     requires
         0 <= r < rooms.len(),
     ensures
         ({
-            let counted = rooms.update(r, InboxRoom { unread, notifying, mentions, ..rooms[r] });
+            let counted = rooms.update(
+                r,
+                InboxRoom { unread, missing, missing_mentions, ..rooms[r] },
+            );
             &&& spec_unread(counted, notes, i) == spec_unread(rooms, notes, i)
-            &&& (rooms[r].further ==> (notifying > 0 <==> rooms[r].notifying > 0))
-                ==> spec_room_unread(counted, notes, r) == spec_room_unread(rooms, notes, r)
+            &&& (rooms[r].further ==> (missing > 0 <==> rooms[r].missing > 0)) ==> spec_room_unread(
+                counted,
+                notes,
+                r,
+            ) == spec_room_unread(rooms, notes, r)
         }),
 {
-    let counted = rooms.update(r, InboxRoom { unread, notifying, mentions, ..rooms[r] });
+    let counted = rooms.update(r, InboxRoom { unread, missing, missing_mentions, ..rooms[r] });
     assert(spec_same_homes(rooms, counted));
     lemma_same_unread(rooms, counted, notes, i);
-    if rooms[r].further ==> (notifying > 0 <==> rooms[r].notifying > 0) {
+    if rooms[r].further ==> (missing > 0 <==> rooms[r].missing > 0) {
         lemma_same_marks(rooms, counted, notes, r);
     }
 }
@@ -4515,7 +4549,7 @@ pub proof fn lemma_ib37_in_values(ana: AcctRef)
             let room = InboxRoom {
                 direct: true,
                 further: true,
-                mentions: 2,
+                missing_mentions: 2,
                 silenced: true,
                 ..spec_plain(ana, 1, 3, 10)
             };
@@ -4544,7 +4578,7 @@ pub proof fn lemma_ib37_in_values(ana: AcctRef)
     let room = InboxRoom {
         direct: true,
         further: true,
-        mentions: 2,
+        missing_mentions: 2,
         silenced: true,
         ..spec_plain(ana, 1, 3, 10)
     };
@@ -4844,10 +4878,10 @@ pub proof fn lemma_ib6_in_values(ana: AcctRef, ben: AcctRef)
         ({
             let rooms = spec_example_rooms(ana, ben);
             let notes = spec_example_notes(ana, ben);
-            let counted = InboxRoom { mentions: 1, ..spec_plain(ana, 1, 1, 10) };
+            let counted = InboxRoom { missing_mentions: 1, ..spec_plain(ana, 1, 1, 10) };
             let unlooked = InboxRoom { further: true, ..counted };
             let uncounted = InboxRoom { further: true, ..spec_plain(ana, 1, 0, 10) };
-            let silent = InboxRoom { notifying: 0, further: true, ..spec_plain(ana, 1, 5, 10) };
+            let silent = InboxRoom { missing: 0, further: true, ..spec_plain(ana, 1, 5, 10) };
             &&& !spec_room_unread(seq![silent], Seq::empty(), 0)
             &&& !spec_grouped(seq![silent], Seq::empty(), Filter::All, true, 0)
             &&& !spec_grouped(seq![uncounted], Seq::empty(), Filter::All, true, 0)
@@ -5066,7 +5100,9 @@ pub proof fn lemma_ib8_the_message_and_not_the_room(ana: AcctRef)
 pub proof fn lemma_ib21_in_values(ana: AcctRef)
     ensures
         ({
-            let rooms = seq![InboxRoom { further: true, mentions: 9, ..spec_plain(ana, 1, 9, 10) }];
+            let rooms = seq![
+                InboxRoom { further: true, missing_mentions: 9, ..spec_plain(ana, 1, 9, 10) },
+            ];
             let of = |event: u64, thread: Option<u64>, done: bool|
                 Note { mention: true, loud: true, thread, done, ..spec_said(event, ana, 1, 5) };
             let notes = seq![
@@ -5082,7 +5118,7 @@ pub proof fn lemma_ib21_in_values(ana: AcctRef)
             &&& spec_room_mention(rooms, Seq::empty(), 0)
         }),
 {
-    let rooms = seq![InboxRoom { further: true, mentions: 9, ..spec_plain(ana, 1, 9, 10) }];
+    let rooms = seq![InboxRoom { further: true, missing_mentions: 9, ..spec_plain(ana, 1, 9, 10) }];
     let of = |event: u64, thread: Option<u64>, done: bool|
         Note { mention: true, loud: true, thread, done, ..spec_said(event, ana, 1, 5) };
     let notes = seq![

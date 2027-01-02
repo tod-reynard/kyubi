@@ -311,6 +311,7 @@ mod questions;
 mod quotes;
 mod rails;
 pub use poll_dialog::PollDraftSnap;
+mod look_rooms;
 mod own_deleted;
 mod put_out;
 mod read_only;

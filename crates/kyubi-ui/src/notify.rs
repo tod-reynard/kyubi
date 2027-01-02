@@ -85,12 +85,17 @@ pub mod actions {
     #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
     #[serde(rename_all = "snake_case")]
     pub enum TabArg {
-        /// The messages that would have notified.
-        Notifications,
+        /// The messages that would have notified. It was called
+        /// `notifications` until 2027, and key bindings may say so still.
+        #[serde(alias = "notifications")]
+        Messages,
         /// The invitations.
         Invites,
         /// Who asks to join a room (D742).
         Requests,
+        /// The rooms an account was removed or banned from, and its messages
+        /// that somebody else deleted (D1247).
+        Removals,
     }
 
     /// Show a tab of the inbox, and open the inbox where it is not shown.
@@ -141,6 +146,9 @@ pub mod actions {
         /// The folded line of the bans from other rooms, which goes without
         /// a room.
         Bans,
+        /// The line of the rooms that were not looked through, which goes
+        /// without a room, too.
+        Unchecked,
     }
 
     /// List all messages the inbox holds of a room, or only the newest five
@@ -233,6 +241,9 @@ pub mod actions {
             ToggleRead,
             /// Show or hide the bans from rooms you were never in (D439).
             ToggleBans,
+            /// Look further back in all rooms that were not looked through
+            /// (D1244).
+            CheckRooms,
             /// Let the person of the selected request into the room (D742).
             LetIn,
             /// Turn the selected request down, after a question that takes a

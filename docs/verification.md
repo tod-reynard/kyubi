@@ -298,7 +298,7 @@ attempt, successful or not, is recorded in
 | 106 | Identity reset | `kyubi-core::identity_reset` | IR-1 to IR-26 | Over any run of inputs an identity reset deletes the old key backup only after the server took the new keys in the same reset, and does nothing before a confirmation that was not refused; every end before the keys are taken leaves the account unchanged; after it nothing can be cancelled, a step that failed is tried again where it stopped, and the only end is the finished one, after all three steps in order; one request is out at a time and no answer is lost; no stage is a dead end; a backup in the way of the new one is deleted through the core before another try; the dialog leaves out a way that loses nothing only when that way is known not to exist; the keys count as taken only when the crypto store holds a new master key with its private keys, whatever the call said; nothing else touches the account's recovery while a reset runs; and a move is offered and the reset's button shown exactly where they count. IR-1 to IR-19 specified and frozen 2026-12-22, amended after the audit and proved the same day. An account whose own device reads as unverified while it holds its self-signing key asks for its own keys again after 5 s and after another 30, never more than twice until the device has read as verified or the account has come back online, and never while a reset runs ([D393](architecture.md#decision-records); IR-20 to IR-24, specified, frozen and proved the same day). Since 2026-12-23 every account also asks for them once, 5 s after each return of its connection, whatever its device reads as, and the core says with each request whether the account may sign after it ([D396](architecture.md#decision-records); IR-20 to IR-24 amended and IR-25 and IR-26 new, specified, frozen, audited and proved that day) |
 | 108 | Completion, the emoji grid and stored drafts | `kyubi-core::completion` | CM-1 to CM-14 | A menu opens only by a sign that starts its word, so an address, `:)` and `10:30` open nothing; what an entry replaces holds no white space and no mention and ends with the word the caret stands in, before a comma, a bracket or a full stop behind it; a command is completed only where the draft would be run as one; the arrows reach every cell of the emoji grid and never land on none; what was typed is never replaced by a stored draft, and an emptied draft takes the stored one away at once ([D410, D411, D412, D413](architecture.md#decision-records)); specified and proved 2026-12-22, CM-14 on 2026-12-26 |
 | 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-11 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22. A press on a view's button puts away the dock in which the view is on screen, by hiding it or, where it hides itself then, by moving focus to the centre, and otherwise opens the view ([D436](architecture.md#decision-records), BA-10 and BA-11); specified and proved 2026-12-23 |
-| 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-41 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions, newest first by the messages' own times; a message is read by a receipt that covers it, and by nothing that is only counted; of a full list the oldest read message goes first; an (account, room) has at most one group, for messages the filter wants or older messages not looked for, and lists five messages, or all on demand; its heading opens the newest unread mention, or else the first message; invitations are listed by themselves, on a tab of their own, the latest first, and requests to join on a third; one step decides the tab, the filter and "Show read" after a key or a click, so that a filter by name brings its tab with it and a step through the filters does nothing on another tab; rooms with an unread mention stand first, then the other unread rooms and the rest; each tab says how many wait on it, a muted invitation not counted but every request to join, and the status bar's button has the sum; a room's requests stand under an account that is not off, where there is one, and among such under the one that may give the most of the three answers; nobody is let in without a question within 700 ms after the rows moved, for whatever reason, or after the press before, unless the user chose a row since; when rows leave, the selection goes to the next row still there; and after a start, which rooms are looked through for what waits, what is unread there by the account's receipts, and when the look ends; which removals and bans from a room are told, once each, what the list of them keeps, what a panel of the room says, and what the homeserver is asked after connecting; which bans, from rooms the account was never in, are listed quietly instead, in a list of their own, and which of them one folded line covers; which deletions of the account's own messages by somebody else are listed, once each and the latest 100, which of them make one entry, and that such an entry is read by no receipt, stands in a muted room too, has no receipt sent for it, makes no room the next unread one, and is no part of the 500 messages, so that nothing done to these touches it ([D430, D431, D433, D434, D437, D438, D439, D500, D742, D1081](architecture.md#decision-records)); specified and verified on 2026-12-22 for D430; changed, audited, frozen and verified on 2026-12-23 for D433 and D434; IB-15 and IB-18 changed again, audited, frozen and verified the same day for D500; IB-7, IB-8, IB-11 and IB-20 changed and IB-23 to IB-25 added the same day for D437, audited, frozen again and verified; IB-26 to IB-29 added on 2026-12-26 for D438, audited, frozen and verified the same day; IB-30 and IB-31 added the same day for D439, specified with their proofs, frozen and verified, not audited yet; IB-12 and IB-23 to IB-25 changed and IB-32 added the same day for the tab "Requests" of D437 and D742, specified with their proofs, verified and audited; IB-12 changed again and IB-33 added after that audit, verified, not audited; IB-34 added the same day after a code review, specified with its proof, verified and audited; IB-33 and IB-34 changed after that audit, verified, not audited again; IB-3 to IB-7 changed and IB-35 to IB-38 added the same day for D1081, specified with their proofs, verified and audited; IB-10 and IB-35 to IB-37 changed and IB-39 and IB-40 added after that audit, specified with their proofs and verified, not audited again; IB-41 added the same day for D1082, one comparison, specified with its body, verified, not audited |
+| 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-45 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions, newest first by the messages' own times; a message is read by a receipt that covers it, and by nothing that is only counted; of a full list the oldest read message goes first; an (account, room) has at most one group, for messages the filter wants or older messages not looked for, and lists five messages, or all on demand; its heading opens the newest unread mention, or else the first message; invitations are listed by themselves, on a tab of their own, the latest first, and requests to join on a third; one step decides the tab, the filter and "Show read" after a key or a click, so that a filter by name brings its tab with it and a step through the filters does nothing on another tab; rooms with an unread mention stand first, then the other unread rooms and the rest; each tab says how many wait on it, a muted invitation not counted but every request to join, and the status bar's button has the sum; a room's requests stand under an account that is not off, where there is one, and among such under the one that may give the most of the three answers; nobody is let in without a question within 700 ms after the rows moved, for whatever reason, or after the press before, unless the user chose a row since; when rows leave, the selection goes to the next row still there; and after a start, which rooms are looked through for what waits, what is unread there by the account's receipts, and when the look ends; which removals and bans from a room are told, once each, what the list of them keeps, what a panel of the room says, and what the homeserver is asked after connecting; which bans, from rooms the account was never in, are listed quietly instead, in a list of their own, and which of them one folded line covers; which deletions of the account's own messages by somebody else are listed, once each and the latest 100, which of them make one entry, and that such an entry is read by no receipt, stands in a muted room too, has no receipt sent for it, makes no room the next unread one, and is no part of the 500 messages, so that nothing done to these touches it ([D430, D431, D433, D434, D437, D438, D439, D500, D742, D1081](architecture.md#decision-records)); specified and verified on 2026-12-22 for D430; changed, audited, frozen and verified on 2026-12-23 for D433 and D434; IB-15 and IB-18 changed again, audited, frozen and verified the same day for D500; IB-7, IB-8, IB-11 and IB-20 changed and IB-23 to IB-25 added the same day for D437, audited, frozen again and verified; IB-26 to IB-29 added on 2026-12-26 for D438, audited, frozen and verified the same day; IB-30 and IB-31 added the same day for D439, specified with their proofs, frozen and verified, not audited yet; IB-12 and IB-23 to IB-25 changed and IB-32 added the same day for the tab "Requests" of D437 and D742, specified with their proofs, verified and audited; IB-12 changed again and IB-33 added after that audit, verified, not audited; IB-34 added the same day after a code review, specified with its proof, verified and audited; IB-33 and IB-34 changed after that audit, verified, not audited again; IB-3 to IB-7 changed and IB-35 to IB-38 added the same day for D1081, specified with their proofs, verified and audited; IB-10 and IB-35 to IB-37 changed and IB-39 and IB-40 added after that audit, specified with their proofs and verified, not audited again; IB-41 added the same day for D1082, one comparison, specified with its body, verified, not audited; IB-6, IB-7 and IB-10 changed and IB-42 to IB-44 added on 2027-01-01 for [D1244](architecture.md#decision-records): a room says how many of its messages are counted and not loaded, and one line covers the rooms that were not looked through, specified with their proofs, verified, not audited; IB-11, IB-23, IB-25 and IB-31 changed and IB-45 added the same day for [D1247](architecture.md#decision-records): what others did to the user has a tab of its own, specified with their proofs, verified, not audited |
 | 94 | Message heads | `kyubi-core::message_heads` | MH-1 to MH-6 | A message drawn without its sender's name and avatar stands under a head that names its own sender, drawn alike, with nothing drawn between the two but messages of that sender; it has none exactly when it shows no quote and is no thread's reply among the room's messages, and the nearest drawn row above it is a message of the same sender, drawn alike and at most five minutes apart in either order, that is neither such a thread's reply nor a thread's root with its line about the thread; the first drawn row has a head; and a row that is not drawn changes nothing for the others ([D264](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-22 |
 | 111 | Person panel | `kyubi-core::person` | PV-1 to PV-39 | A panel that came back with a saved window asks the homeserver nothing; the profile is asked only when the user opened the panel or asked again, the mutual rooms only with it, where the server offers it and never of oneself, and a key query only on its own button and for a person whose device list matrix-sdk does not follow; a server's word adds no mutual room the account is not joined to; whether a device reads what the account sends, and if not why, is what kyubi's patched copy of matrix-sdk-crypto 0.20.1 does under each value of `encryption.send_to` ([D444](architecture.md#decision-records)): a blocked device never reads, and of the account's own user's other devices one held as verified and not blocked gets any key it asks for; a long text is cut to the longest beginning within its limits of characters and lines, a biography at 4,000 and 60, any other field at 256 and one ([D440, D441](architecture.md#decision-records)); specified, audited and amended 2026-12-22, proved 2026-12-22. PV-18 to PV-29, specified, audited and amended 2026-12-23, proved 2026-12-23: the rooms and spaces that an account of the profile shares with the person are listed, each once with every account joined to it, none of them gone or the person, and it opens as the account the user chose, else as the panel's where that one is in it; the devices' names come through one account on the person's homeserver, and only where one has none; another account asks only for something the user did, only while it is online, only what would be listed, and never about itself ([D442](architecture.md#decision-records)); PV-9 and PV-16 as amended and PV-30 to PV-38, specified, audited and amended 2026-12-23, proved 2026-12-23: another person's device can be blocked and the user's own cannot, but a block set on a device of another account's user before the window could tell whose it is can be lifted (PV-30, amended after its proof on 2026-12-23, [B388](bug-ledger.md#entries); proved again the same day); the second answer covers every account of the profile that shares a room with the person and does not block the device yet, and to lift a block every one that blocks it; each of them ends after at most one request for the person's devices, made only to set a block on a device it does not know, and does nothing once the user pressed again or the account left ([D444](architecture.md#decision-records)); PV-39, 2026-12-26: about somebody the panel's own account has not met, no other account is asked until the user asks again ([D714](architecture.md#decision-records)) |
 | 112 | Message text | `kyubi-core::message_text` | MT-1 to MT-16 | An address found in a message's text starts with `http://` or `https://` where no letter or digit stands before it, holds no character that ends one and no closing bracket that closes none of its own, and leaves out none that belongs to it: what follows it up to such a character is only the punctuation and the quotation marks that its end gives back to the sentence; no address is missed, and none starts inside another; the texts of a formatted body that are looked through are exactly those outside every `a`, `code` and `pre`; and a text is only emoji exactly when it holds one to ten emoji clusters and nothing else but white space ([D266](architecture.md#decision-records)); specified and frozen 2026-12-22, and proved the same day, one clause (that a link leaves out no character that belongs to it) after it was frozen in another form that says the same; and the `matrix:` URIs, user IDs and room aliases that somebody typed as plain text are found outside those addresses, none missed, none holding a character that its grammar does not allow, and each is linked only where the core's parsers accept it, to a target that reads back as exactly the user or alias in the text ([D269](architecture.md#decision-records), MT-9 to MT-16); specified, audited, frozen again and proved 2026-12-23 |
@@ -35028,10 +35028,11 @@ is written in the same change and was not there to read):
   was chosen, and `None` from then on: the count is of messages that
   have been read since (B378).
 - The groups that are counted: `waiting` gets those under `All` without
-  the read messages, whatever filter the Notifications tab stands at,
-  `invites_waiting` those under `Invites`, and `waiting_in_all` one
-  answer for each tab that is drawn. The groups under `Invites` are also
-  what the Invites tab draws. The shell change that lands with this
+  the read messages, whatever filter the Messages tab stands at, once
+  for that tab's entries and once for the Removals tab's (`notes_on`,
+  IB-45), `invites_waiting` those under `Invites`, and `waiting_in_all`
+  one answer for each tab that is drawn. The groups under `Invites` are
+  also what the Invites tab draws. The shell change that lands with this
   specification calls all three.
 - `totals`, for `requests_waiting`: `RoomRequests::total` of each list
   that `Workspace::requests` gives (`kyubi-ui`'s
@@ -35096,9 +35097,9 @@ is written in the same change and was not there to read):
   own key, as everywhere else.
 - `view`, for `turned` and `listed_by`: one for each window, kept for as
   long as the window is open, and changed by `turned` alone. A new
-  window starts at the Notifications tab, `All`, without the read
-  messages. Every key, click and palette entry of the inbox's head is a
-  `Turn`, and `inbox_groups` is asked for the list on screen with what
+  window starts at the Messages tab, `All`, without the read messages.
+  Every key, click and palette entry of the inbox's head is a `Turn`,
+  and `inbox_groups` is asked for the list on screen with what
   `listed_by` answers. The shell that calls them was not there to read.
 - `muted` or `silenced` of an invitation, where its account is muted.
   For a timed mute `muted` says so. A lasting one is the level `mute` of
@@ -35356,21 +35357,21 @@ is written in the same change and was not there to read):
   five, or all where the user asked for the whole, and says how many
   more there are. An invited room has none.
 - IB-6. A group's marks. `further`: the shell says that the room was not
-  looked through, its account counts something there that notifies at
-  the room's level (since 2026-12-31,
-  [D1145](architecture.md#decision-records)), and it is no invitation
+  looked through, its account counts messages there that notify at the
+  room's level and are not loaded (IB-42; since 2027-01-01,
+  [D1244](architecture.md#decision-records)), and it is no invitation
   and not muted itself. The group is unread when a message of the room
   is, listed or not, or it is `further`; it has a mention when an unread
-  message of the room is one, or it is `further` and its account counts
-  a mention. The filter has no say. What is only counted marks nothing
-  in a room that was looked through.
+  message of the room is one, or it is `further` and a mention is among
+  those that are not loaded. The filter has no say. What is only counted
+  marks nothing in a room that was looked through.
 - IB-7. Which rooms have a group. Under `Invites` the invited ones, and
   no other, also where the account or the room itself is muted. Under
   the other filters no invited room, none whose account is muted, and
   one that is muted itself for its entries that stand alone (IB-37):
   under `All` those with a wanted message and the `further` ones, under
   `Direct` the direct ones of these, under `Mentions` those with a
-  wanted message and the `further` ones that count a mention, and under
+  wanted message and the `further` ones that miss a mention, and under
   `Threads` those with a wanted message. So no list holds both messages
   and invitations. An (account, room) has at most one group, that of its
   first place in `rooms`.
@@ -35388,19 +35389,21 @@ is written in the same change and was not there to read):
   focused one, and its account counts something unread in it, notifying
   or not, or a message of it is unread; it need not have a group. That
   it is `further` does not make it one, and neither does an entry that
-  stands (IB-37). Next is one where a mention waits, by the account's
-  count or an unread message, before one without; then the latest, by
-  the later of the room's own time and its unread messages' times; then
-  the first given. None where no room can be.
+  stands (IB-37). Next is one where a mention waits, an unread message
+  or one that is counted and not loaded, before one without; then the
+  latest, by the later of the room's own time and its unread messages'
+  times; then the first given. None where no room can be.
 - IB-11. The filter and "Show read" after a turn (`turned`). They are
-  the Notifications tab's. On it the filters go round, `All`,
-  `Mentions`, `Direct`, `Threads`, one step on or back, also from the
-  last to the first and from the first to the last, and "Show read" is
-  turned over. On another tab the steps and "Show read" change nothing
-  at all. A filter by name shows the Notifications tab with it, from
-  whichever tab, and leaves "Show read"; `Invites` by name, which is no
-  filter of that tab, shows the Invites tab and leaves the filter. No
-  turn makes the filter `Invites` where it was not.
+  the Messages tab's, and "Show read" is the Removals tab's as well. On
+  the Messages tab the filters go round, `All`, `Mentions`, `Direct`,
+  `Threads`, one step on or back, also from the last to the first and
+  from the first to the last, and "Show read" is turned over. On another
+  tab the steps change nothing at all, and "Show read" changes nothing
+  on the Invites and the Requests tab. A filter by name shows the
+  Messages tab with it, from whichever tab, and leaves "Show read";
+  `Invites` by name, which is no filter of that tab, shows the Invites
+  tab and leaves the filter. No turn makes the filter `Invites` where it
+  was not.
 - IB-12. The selection stays at its row where that is still there; else
   it goes to the first row after it that is, else to the last before it
   that is, else to the first row. It is nowhere exactly where there is
@@ -35462,11 +35465,12 @@ is written in the same change and was not there to read):
 - IB-19. What a heading opens: the first wanted message that is an
   unread mention, listed or not; else the first wanted one; nothing
   where there is none.
-- IB-20. The number on the Notifications tab: over the groups given,
-  each its wanted messages, listed or not. A group that is there only
-  because older messages may wait counts nothing. A sum past the largest
-  number is that number. The tab has a mention where a group holds an
-  unread one (IB-21), so not for one that is only counted.
+- IB-20. The number on the Messages tab, and on the Removals tab: over
+  the groups given, each its wanted messages, listed or not. A group
+  that is there only because older messages may wait counts nothing. A
+  sum past the largest number is that number. The tab has a mention
+  where a group holds an unread one (IB-21), so not for one that is only
+  counted.
 - IB-21. The number of mentions at a heading: the unread mentions held
   of the room, listed or not; under `Threads` those in threads.
 - IB-22. When `further` goes. A receipt of the account's own for the
@@ -35474,12 +35478,12 @@ is written in the same change and was not there to read):
   names is no older than the event the look would go on from. A receipt
   for a thread, or for an older message, does not, and none brings it
   up.
-- IB-23. The tab after a turn (`turned`). The tabs go round,
-  `Notifications`, `Invites`, `Requests`, one step on or back, also from
-  the last to the first and from the first to the last. Every tab is in
-  the round, and there once. A tab by name is shown. Neither a step nor
-  a tab by name changes the filter or "Show read", so the Notifications
-  tab stands as it was left.
+- IB-23. The tab after a turn (`turned`). The tabs go round, `Messages`,
+  `Invites`, `Requests`, `Removals`, one step on or back, also from the
+  last to the first and from the first to the last. Every tab is in the
+  round, and there once. A tab by name is shown. Neither a step nor a
+  tab by name changes the filter or "Show read", so the Messages tab
+  stands as it was left.
 - IB-24. The number on the Invites tab, and the button's. An invitation
   counts one where neither its account nor the room itself is muted; a
   muted one is listed and counts nothing, and so does any other group.
@@ -35489,8 +35493,10 @@ is written in the same change and was not there to read):
   tabs.
 - IB-25. What a view lists (`listed_by`). The Invites tab lists what
   `inbox_groups` answers under `Invites`, without the read messages, and
-  the Notifications tab what it answers under the view's own filter and
-  "Show read". The Requests tab lists no groups at all (`None`).
+  the Messages tab what it answers under the view's own filter and "Show
+  read". The Removals tab lists what it answers under `All` and "Show
+  read", of its own entries (IB-45). The Requests tab lists no groups at
+  all (`None`).
 - IB-26. What a change of the own membership is (`step`). What the
   account itself or another account of its profile did is never told. Of
   the rest, a ban is told, whether the account was in the room, invited,
@@ -35551,10 +35557,9 @@ is written in the same change and was not there to read):
   at most 100, no room is in both, and the quiet one holds bans alone,
   stay so.
 - IB-31. What the folded line covers (`bans_listed`). Nothing but on the
-  Notifications tab under `All`. There it covers each quiet ban that is
-  not of a muted account and that is not seen, or, with "Show read",
-  seen or not: the latest first, those of one time in the order given,
-  each once.
+  Removals tab. There it covers each quiet ban that is not of a muted
+  account and that is not seen, or, with "Show read", seen or not: the
+  latest first, those of one time in the order given, each once.
 - IB-32. The number on the Requests tab (`requests_waiting`): how many
   ask to join, over all rooms given, those that are not listed included,
   or the largest number where the sum is past it. No mute has a say. A
@@ -35644,6 +35649,23 @@ is written in the same change and was not there to read):
   stays there when it has ended (`marks_listed`, D1082): exactly one of
   20 rooms (`MANY_ROOMS`) or more. One of fewer is quiet, as
   [component 138](#138-background-tasks) has it.
+- IB-42. How many messages of a room are missing (`missing`, D1244): of
+  those that notify at its level, and of the mentions, how many its
+  account counts and has not heard, or none. A reply in a thread is in
+  no count, so what was heard in threads has no say. The room's number
+  (HN-2) is what was heard there and notifies, and these.
+- IB-43. The number on the row under a room (`not_loaded`): what is
+  missing of what the filter wants, while the room can be looked through
+  further, and 0 for an invitation, a room muted itself and under
+  `Threads`. The row stands exactly where it is above 0.
+- IB-44. The rooms that the last line is about (`unchecked`): those that
+  can be looked through further and have no such row, each once and in
+  the order given; none of a muted account and no invitation.
+- IB-45. Which entries a tab is made of (`notes_on`, `rooms_on`). An
+  entry of an account that was put out of a room, and one of deletions
+  of its messages, is on the Removals tab and on no other; every other
+  entry is on the Messages tab. So their numbers add up to all there is.
+  No room of the Removals tab asks for older messages.
 
 **Second statements** ([D77](architecture.md#decision-records)).
 
@@ -35757,8 +35779,8 @@ is written in the same change and was not there to read):
   `lemma_ib24_the_button_in_values`.
 - IB-25: the literal clauses of `listed_by`, one a tab;
   `lemma_ib25_a_tab_lists_its_own`, which holds it against the groups:
-  each is an invitation on the Invites tab, and none is on the
-  Notifications tab, and there are none on the Requests tab; and
+  each is an invitation on the Invites tab, and none is on the Messages
+  or the Removals tab, and there are none on the Requests tab; and
   `lemma_ib25_the_filter_named_is_listed`, a relation to `turned`.
 - IB-26: the literal clause of `step` that says in one sentence what is
   told, and those on `notifies` and on how; the clauses on what is not
@@ -35862,6 +35884,13 @@ is written in the same change and was not there to read):
   `lemma_ib40_a_marking_sees_the_room_and_no_other`, what `seen` leaves
   then; and the last clauses of `lemma_ib36_in_values`.
 - IB-41: the numbers 19 and 20 in the clauses of `marks_listed`.
+- IB-42: `lemma_ib42_the_number_is_both`, by way of the room's number;
+  and `lemma_ib42_in_values`.
+- IB-43, IB-44: the literal clauses of `not_loaded` and `unchecked`, and
+  `lemma_ib44_in_values`;
+- IB-45: the literal clauses of `notes_on` and `rooms_on`;
+  `lemma_ib45_each_is_on_one_tab`; and `lemma_ib45_in_values`, a
+  message, a ban and a deletion.
 
 The values of IB-4 to IB-8 and IB-10 are one example, nine rooms of two
 accounts and seven messages (`spec_example_rooms`,
@@ -35964,11 +35993,11 @@ ui-and-keyboard.md are silent:
 - **Every request that is given counts**, by the total alone. How many
   are listed is no argument either: the core cannot hold the two against
   each other for the shell.
-- **The Notifications tab's number does not depend on the filter it
-  stands at**: it is that of `All`, as the button's was.
+- **The Messages tab's number does not depend on the filter it stands
+  at**: it is that of `All`, as the button's was.
 - **From a held `Invites` both steps of the filters lead to `All`** on
-  the Notifications tab. No turn puts a view there (IB-11), so this
-  answers a call that should not come.
+  the Messages tab. No turn puts a view there (IB-11), so this answers a
+  call that should not come.
 - **`Invites` by name shows the Invites tab**, and leaves the filter and
   "Show read" as they are. D437 says that the filter is gone and that it
   is the tab; a key that a user has bound to it still names it.
@@ -36116,8 +36145,8 @@ ui-and-keyboard.md are silent:
   tab's own name and the steps do.
 - **Whoever is answered gives way to the next person**, also where that
   one asks to join another room (IB-12), as every row does.
-- **From a held `Invites` on the Notifications tab the line covers
-  nothing** (IB-31). No turn puts a view there (IB-11).
+- **The Removals tab's folded line does not depend on the filter** that
+  the Messages tab stands at (IB-31): the tab has none.
 - **A deletion by nobody knows whom is not listed** (IB-35), unlike a
   ban (IB-26). D1081 lists what somebody else deleted, and what the
   account deleted itself, from any device, may not be listed, so without

@@ -28,7 +28,6 @@ use super::keys_mark::wedge;
 use super::membership::InvitationWords;
 use super::membership::actions::{AcceptInvitation, DeclineInvitation};
 use super::membership_view::waiting_text;
-use super::nav_style::LatestLine;
 use super::status_bar::Ways;
 use super::timeline_view::{RoundEdge, account_edge};
 use super::whole_time::{self, SENT};
@@ -69,10 +68,11 @@ const FILTERS: [(Filter, FilterArg); 4] = [
 ];
 
 /// The tabs, in the order the core steps through them (IB-23).
-const TABS: [(Tab, TabArg); 3] = [
-    (Tab::Notifications, TabArg::Notifications),
+const TABS: [(Tab, TabArg); 4] = [
+    (Tab::Messages, TabArg::Messages),
     (Tab::Invites, TabArg::Invites),
     (Tab::Requests, TabArg::Requests),
+    (Tab::Removals, TabArg::Removals),
 ];
 
 /// `count` of `one`, or of `many`.
@@ -85,7 +85,8 @@ fn nothing(inbox: &InboxUi) -> &'static str {
     let filter = match inbox.tab() {
         Tab::Invites => Filter::Invites,
         Tab::Requests => return "Nobody asks to join",
-        Tab::Notifications => inbox.filter(),
+        Tab::Removals => return "No removals, bans or deleted messages",
+        Tab::Messages => inbox.filter(),
     };
     match filter {
         Filter::Invites => "No invitations",
@@ -122,9 +123,10 @@ impl Workspace {
         .min_h(px(0.));
         let nothing = nothing(&self.inbox);
         let listed = match self.inbox.tab() {
-            Tab::Notifications => "Unread messages",
+            Tab::Messages => "Unread messages",
             Tab::Invites => "Invitations",
             Tab::Requests => "Requests to join",
+            Tab::Removals => "Removals, bans and deleted messages",
         };
         let empty = div()
             .id(SharedString::from(format!("inbox-{p}-empty")))
@@ -201,7 +203,8 @@ impl Workspace {
                     .children(tabs),
             );
         match self.inbox.tab() {
-            Tab::Notifications => self.render_inbox_filters(p, head),
+            Tab::Messages => self.render_inbox_filters(p, head),
+            Tab::Removals => head.child(self.render_inbox_marks(p)),
             Tab::Invites | Tab::Requests => head,
         }
     }
@@ -211,7 +214,7 @@ impl Workspace {
         let t = &self.tokens;
         let (name, title) = tab_name(tab);
         let Waiting { count, mention } = self.inbox.waits_on(tab);
-        let called = mention || tab == Tab::Notifications && self.inbox.calls();
+        let called = mention || tab == Tab::Messages && self.inbox.calls();
         let shown = self.inbox.tab() == tab;
         let label = match count {
             0 => title.to_owned(),
@@ -258,20 +261,8 @@ impl Workspace {
             .when(shown, |d| d.child(line))
     }
 
-    /// Adds what is about messages alone to the head.
-    fn render_inbox_filters(&self, p: u64, head: Div) -> Div {
-        let filters = FILTERS.map(|(filter, arg)| {
-            let (name, label) = filter_name(filter);
-            self.inbox_choice(
-                p,
-                format!("kyubi.panel.notifications.{p}.filter.{name}"),
-                label,
-                self.inbox.filter() == filter,
-                SetFilter { filter: arg },
-            )
-            .role(Role::Tab)
-            .aria_selected(self.inbox.filter() == filter)
-        });
+    /// "Show read" and "Mark all read", at the end of their line.
+    fn render_inbox_marks(&self, p: u64) -> Div {
         let show_read = self
             .inbox_choice(
                 p,
@@ -296,6 +287,30 @@ impl Workspace {
             )
             .role(Role::Button)
         });
+        div()
+            .flex_none()
+            .ml_auto()
+            .flex()
+            .flex_row()
+            .gap(scaled(8.))
+            .child(show_read)
+            .children(mark_all)
+    }
+
+    /// Adds what is about messages alone to the head.
+    fn render_inbox_filters(&self, p: u64, head: Div) -> Div {
+        let filters = FILTERS.map(|(filter, arg)| {
+            let (name, label) = filter_name(filter);
+            self.inbox_choice(
+                p,
+                format!("kyubi.panel.notifications.{p}.filter.{name}"),
+                label,
+                self.inbox.filter() == filter,
+                SetFilter { filter: arg },
+            )
+            .role(Role::Tab)
+            .aria_selected(self.inbox.filter() == filter)
+        });
         head.child(
             div()
                 .id(SharedString::from(format!("inbox-{p}-filters")))
@@ -307,17 +322,7 @@ impl Workspace {
                 .gap(scaled(2.))
                 .children(filters),
         )
-        .child(
-            // At the end of its line.
-            div()
-                .flex_none()
-                .ml_auto()
-                .flex()
-                .flex_row()
-                .gap(scaled(8.))
-                .child(show_read)
-                .children(mark_all),
-        )
+        .child(self.render_inbox_marks(p))
     }
 
     /// One of the head's buttons, drawn as chosen where it is `on`.
@@ -355,11 +360,7 @@ impl Workspace {
     fn render_mark_all_question(&self, p: u64) -> Option<AnyElement> {
         let asking = self.inbox.asking.as_ref()?;
         let t = &self.tokens;
-        let Asking {
-            rooms,
-            bans,
-            deleted,
-        } = asking;
+        let Asking { rooms } = asking;
         let mut accounts: Vec<usize> = rooms.iter().map(|(account, _)| *account).collect();
         accounts.sort_unstable();
         accounts.dedup();
@@ -369,17 +370,7 @@ impl Workspace {
             0 | 1 => String::new(),
             n => format!("They are in {n} of your accounts, which take turns. "),
         };
-        let bans = match bans.len() {
-            0 => "",
-            1 => "The ban from another room is marked read, too. ",
-            _ => "The bans from other rooms are marked read, too. ",
-        };
-        let deleted = match deleted.len() {
-            0 => "",
-            1 => "The message of yours that was deleted counts as seen, too. ",
-            _ => "The messages of yours that were deleted count as seen, too. ",
-        };
-        let line = format!("{across}{bans}{deleted}This can't be undone.");
+        let line = format!("{across}This can't be undone.");
         let base = format!("kyubi.panel.notifications.{p}.mark_all_question");
         Some(
             div()
@@ -451,6 +442,13 @@ impl Workspace {
                 },
                 "bans".to_owned(),
             ),
+            Line::Unchecked { .. } => (
+                Select {
+                    row: Some(RowArg::Unchecked),
+                    ..Select::default()
+                },
+                "unchecked".to_owned(),
+            ),
             Line::Note { event, .. } => (
                 Select {
                     message: Some(event),
@@ -489,13 +487,16 @@ impl Workspace {
             Line::Bans { .. } => self.bans_row(p, line)?,
             Line::Ban { .. } => self.ban_row(p, key, line)?,
             Line::Request { .. } => self.request_row(p, key, line)?,
-            Line::Older { at, looking } => {
-                self.inbox_act_row(at, older_words(looking).to_owned(), Icon::Clock)?
-            }
+            Line::Older {
+                at,
+                missing,
+                looking,
+            } => self.inbox_act_row(at, older_words(missing, looking), Icon::Clock)?,
+            Line::Unchecked { .. } => self.unchecked_row(p, line)?,
         };
         // The rows of one tab are of one height.
         let height = match self.inbox.tab() {
-            Tab::Notifications => high(),
+            Tab::Messages | Tab::Removals => high(),
             Tab::Invites | Tab::Requests => two_lines_high(),
         };
         let pick = select.clone();
@@ -504,6 +505,7 @@ impl Workspace {
             room: select.room,
             message: select.message,
             user: select.user,
+            row: select.row.filter(|row| *row == RowArg::Unchecked),
         };
         let entry = div()
             .id(SharedString::from(format!("inbox-{p}-{id}")))
@@ -574,7 +576,10 @@ impl Workspace {
                 .when(
                     !matches!(
                         line,
-                        Line::Room { .. } | Line::Bans { .. } | Line::Request { .. }
+                        Line::Room { .. }
+                            | Line::Bans { .. }
+                            | Line::Unchecked { .. }
+                            | Line::Request { .. }
                     ),
                     |d| d.pl(scaled(5. + INDENT)),
                 )
@@ -630,7 +635,6 @@ impl Workspace {
         let model = self.accounts.get(account)?;
         let entry = self.inbox_entry(at)?;
         let marking = self.inbox.is_marking(at);
-        let latest = self.inbox_latest(line);
         let mut said = vec![entry.name.clone()];
         let out = self.put_out_of(account, room).is_some();
         if waits > 0 {
@@ -646,7 +650,6 @@ impl Workspace {
         if marking {
             said.push("marking it read".to_owned());
         }
-        said.extend(latest.as_ref().map(LatestLine::said));
         said.push(model.label.clone());
         let several = self.live_accounts().len() > 1;
         let named = self.identity(Element::RoomListName, entry.face.seed);
@@ -679,15 +682,7 @@ impl Workspace {
                 .child(crate::emoji::text(entry.name.clone()))
                 .into_any_element(),
         );
-        body.push(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_size(scaled(12.))
-                .text_color(t.text_muted)
-                .children(latest.map(|line| line.draw(&format!("inbox-{p}-latest-{key}"))))
-                .into_any_element(),
-        );
+        body.push(div().flex_1().min_w_0().into_any_element());
         if mention {
             body.push(self.mention_pill(mentions as u64).into_any_element());
         }

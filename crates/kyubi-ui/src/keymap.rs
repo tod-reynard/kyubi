@@ -2319,6 +2319,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("b", inbox::ToggleBans, IN),
             bare("e", inbox::ShowMore::default(), IN),
             bare("o", inbox::LookFurther::default(), IN),
+            bare("shift-o", inbox::CheckRooms, IN),
             bare("a", inbox::LetIn, REQUESTS),
             all("secondary-enter", inbox::LetIn, REQUESTS),
             bare("d", inbox::TurnDown, REQUESTS),

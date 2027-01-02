@@ -482,6 +482,12 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         INBOX,
+        IN_INBOX,
+        "notifications::CheckRooms",
+        "Look further back in the rooms not checked yet",
+    ),
+    one(
+        INBOX,
         IN_REQUESTS,
         "notifications::LetIn",
         "Let the person who asks to join in",
@@ -2925,9 +2931,10 @@ fn split_from_inbox(_: &Offer) -> Vec<Filled> {
 fn inbox_tabs(_: &Offer) -> Vec<Filled> {
     use crate::notify::actions::{SetTab, TabArg};
     [
-        (TabArg::Notifications, "Show the inbox's notifications"),
+        (TabArg::Messages, "Show the unread messages in the inbox"),
         (TabArg::Invites, "Show the invitations in the inbox"),
         (TabArg::Requests, "Show who asks to join, in the inbox"),
+        (TabArg::Removals, "Show removals and deletions in the inbox"),
     ]
     .into_iter()
     .map(|(tab, title)| filled(SetTab { tab }, title))

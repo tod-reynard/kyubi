@@ -1065,7 +1065,7 @@ pub enum Command {
     MarkRead(MarkRead),
     /// Look further back for unread messages of a room, for the inbox
     /// (`super::look`, D434).
-    LookFurther(RoomKey),
+    LookFurther(super::look::LookFurther),
     /// Read a room's invitation from the account's store
     /// (`super::membership::Invitation`).
     ReadInvitation {
@@ -3281,7 +3281,7 @@ struct Actor {
     /// What a room is marked read with (D431).
     marks: MarkReader,
     /// Where the rooms to look further back through go (D434).
-    look_further: mpsc::UnboundedSender<RoomKey>,
+    look_further: mpsc::UnboundedSender<super::look::LookFurther>,
     /// The mutes, and what "Does this notify?" is answered from.
     quiet: Quiet,
     /// The rooms the account was put out of; `None` where the account
@@ -4431,9 +4431,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     let _gone = done.send(answer);
                 }
             },
-            Command::LookFurther(room) => {
+            Command::LookFurther(ask) => {
                 // Where nothing notifies, nothing is looked for.
-                let _asked = actor.look_further.send(room);
+                let _asked = actor.look_further.send(ask);
             }
             Command::Exposure(command) => actor.exposure(command),
             Command::RenameDevice(command) => {

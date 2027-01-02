@@ -7644,9 +7644,10 @@ debug_variants!(crate::device_trust::ThisDevice {
 });
 
 debug_variants!(crate::inbox::Tab {
-    Notifications,
+    Messages,
     Invites,
-    Requests
+    Requests,
+    Removals
 });
 
 impl fmt::Debug for crate::person::Local {
@@ -7794,6 +7795,7 @@ impl fmt::Debug for crate::inbox::Note {
             .field("at", &self.at)
             .field("done", &self.done)
             .field("stands", &self.stands)
+            .field("out", &self.out)
             .finish()
     }
 }
@@ -7811,8 +7813,8 @@ impl fmt::Debug for crate::inbox::InboxRoom {
             .field("whole", &self.whole)
             .field("further", &self.further)
             .field("unread", &self.unread)
-            .field("notifying", &self.notifying)
-            .field("mentions", &self.mentions)
+            .field("missing", &self.missing)
+            .field("missing_mentions", &self.missing_mentions)
             .field("at", &self.at)
             .finish()
     }
@@ -7889,6 +7891,7 @@ impl fmt::Debug for crate::inbox::Row {
                 .field("room", room)
                 .finish(),
             Self::Bans => f.write_str("Bans"),
+            Self::Unchecked => f.write_str("Unchecked"),
             Self::Request { room, user } => f
                 .debug_struct("Request")
                 .field("room", room)

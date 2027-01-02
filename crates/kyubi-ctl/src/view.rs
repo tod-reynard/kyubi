@@ -1472,6 +1472,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             waiting,
             invites,
             requests,
+            removals,
             to_look,
             rows,
             selected,
@@ -1502,6 +1503,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("waiting", waiting.to_string())
                 .attr("invites", invites.to_string())
                 .attr("requests", requests.to_string())
+                .attr("removals", removals.to_string())
                 .attr_opt("to_look", (*to_look > 0).then(|| to_look.to_string()))
                 .child(list);
             if let Some(rooms) = asking {

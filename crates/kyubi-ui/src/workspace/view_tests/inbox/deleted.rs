@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! View tests of the accounts' own messages that somebody else deleted (D1081):
+//! View tests of the accounts' own messages that somebody else deleted (D1081),
+//! on the Removals tab (D1247):
 //! what the inbox says of them and in which numbers they are, what reads them,
 //! and that no receipt is sent for them.
 
@@ -13,6 +14,7 @@ use kyubi_matrix::account::person::CutText;
 
 use super::super::{changes, message_row, source};
 use super::*;
+use crate::notify::actions::{SetTab, TabArg};
 use crate::workspace::people::UNNAMED_PERSON;
 use crate::workspace::people::tests::person;
 
@@ -86,7 +88,8 @@ fn gone(room: u64, event: u64, run: u64, reason: Option<&str>) -> DeletedByOther
     }
 }
 
-/// A window with one account of two rooms and its open inbox.
+/// A window with one account of two rooms and its open inbox, at the Removals
+/// tab.
 fn window(
     cx: &mut TestAppContext,
 ) -> (Entity<Workspace>, Arc<Mutex<Asked>>, &mut VisualTestContext) {
@@ -96,7 +99,8 @@ fn window(
         asked: Arc::clone(&asked),
     });
     let (workspace, cx) = workspace_of(cx, vec![handle]);
-    act(cx, OpenInbox);
+    let tab = TabArg::Removals;
+    act(cx, SetTab { tab });
     let rooms = vec![room(1, "general", 0, 0), room(2, "garden", 0, 0)];
     list(&workspace, cx, 0, rooms);
     (workspace, asked, cx)
@@ -141,11 +145,11 @@ fn it_says_who_deleted_how_many_and_why(cx: &mut TestAppContext) {
     ];
     assert_eq!(said(&workspace, cx), two);
     let snap = inbox(&workspace, cx);
-    assert_eq!(snap.waiting, 2);
+    assert_eq!((snap.waiting, snap.removals), (2, 2));
     assert!(snap.rows.iter().all(|row| !row.mention));
     assert!(!format!("{snap:?}").contains("@nameless"));
-    let filter = FilterArg::Mentions;
-    act(cx, SetFilter { filter });
+    let tab = TabArg::Messages;
+    act(cx, SetTab { tab });
     assert_eq!(said(&workspace, cx), Vec::<String>::new());
 }
 
@@ -225,9 +229,9 @@ fn opening_it_without_its_line_selects_the_message_after(cx: &mut TestAppContext
     assert_eq!(opened_where(cx, "none"), (Some(8), None));
 }
 
-/// Marking its room read, or everything, reads it with no receipt and no
-/// question where nothing else waits. Where a message waits too the question
-/// comes first, and names it.
+/// Marking its room read, or everything on its tab, reads it with no receipt
+/// and no question, also where a message waits in the same room. Marking the
+/// messages read leaves it.
 #[gpui::test]
 fn marking_read_sends_nothing_for_it(cx: &mut TestAppContext) {
     let (workspace, hand, cx) = window(cx);
@@ -250,13 +254,18 @@ fn marking_read_sends_nothing_for_it(cx: &mut TestAppContext) {
     let rooms = vec![room(1, "general", 1, 0), room(2, "garden", 0, 0)];
     list(&workspace, cx, 0, rooms);
     arrive(&workspace, cx, 0, message(1, 30, "hello"));
+    let tab = TabArg::Messages;
+    act(cx, SetTab { tab });
     act(cx, MarkAllRead);
     assert_eq!(inbox(&workspace, cx).asking, Some(1));
-    assert!(asked(&hand).seen.is_empty(), "nothing before the yes");
     act(cx, ConfirmMarkAll);
     let told = asked(&hand);
-    assert_eq!(told.marked, [RoomKey(1)]);
-    assert_eq!(told.seen.len(), 2);
+    assert_eq!((told.seen, told.marked), (vec![], vec![RoomKey(1)]));
+    let tab = TabArg::Removals;
+    act(cx, SetTab { tab });
+    act(cx, MarkAllRead);
+    let told = asked(&hand);
+    assert_eq!((told.seen.len(), told.marked), (2, vec![]));
 }
 
 /// A muted room shows it and nothing else; a paused account is told what was

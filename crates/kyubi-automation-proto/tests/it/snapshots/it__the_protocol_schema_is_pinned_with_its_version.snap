@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 91,
+  "protocol_version": 92,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2946,7 +2946,7 @@ expression: schema
                 "const": "inbox"
               },
               "tab": {
-                "description": "The tab shown (D437): `notifications`, `invites` or `requests`\n(protocol 80).",
+                "description": "The tab shown (D437): `messages`, which was `notifications` before\nprotocol 92, `invites`, `requests` (protocol 80) or `removals`\n(protocol 92).",
                 "type": "string"
               },
               "filter": {
@@ -2958,7 +2958,7 @@ expression: schema
                 "type": "boolean"
               },
               "waiting": {
-                "description": "How many messages, invitations and requests to join wait,\nwhatever the tab and the filter.",
+                "description": "How many messages, invitations, requests to join and removals\nwait, whatever the tab and the filter.",
                 "type": "integer",
                 "format": "uint",
                 "minimum": 0
@@ -2971,6 +2971,13 @@ expression: schema
               },
               "requests": {
                 "description": "How many of them are requests to join a room (protocol 80).",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0,
+                "default": 0
+              },
+              "removals": {
+                "description": "How many of them are removals from a room, bans and messages that\nsomebody else deleted (protocol 92).",
                 "type": "integer",
                 "format": "uint",
                 "minimum": 0,

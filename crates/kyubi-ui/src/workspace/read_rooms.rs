@@ -132,7 +132,7 @@ impl Workspace {
 
     /// The accounts in the order they go in, each with its wait after the
     /// one before.
-    fn turns_of(
+    pub(super) fn turns_of(
         &mut self,
         accounts: Vec<(usize, Vec<RoomKey>)>,
     ) -> Vec<(u32, usize, Vec<RoomKey>)> {
@@ -147,7 +147,7 @@ impl Workspace {
             let seed = kyubi_matrix::storage::keys::random_seed();
             let (Some(raw), Ok(seed)) = (raw, seed) else {
                 self.status = Some(StatusLine::failed(
-                    "No randomness to space the accounts' receipts: some rooms stay unread",
+                    "No randomness to space the accounts' requests: some rooms are left out",
                 ));
                 continue;
             };

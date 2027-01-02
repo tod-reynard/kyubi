@@ -256,6 +256,9 @@ pub(super) enum What {
     Messages { act: MessagesAct, events: bool },
     /// It marks rooms read, of one account or of several (D1082).
     Read,
+    /// It looks further back in rooms for unread messages, of one account or
+    /// of several (D1244).
+    Look,
     /// It saves settings of this room, and of the rooms of its space.
     Settings(RoomKey),
     /// It acts on ticked messages of this room.
@@ -292,7 +295,7 @@ impl What {
     const fn kind(&self) -> Kind {
         match self {
             Self::People { .. } => Kind::People,
-            Self::Rooms { .. } | Self::Ahead { .. } | Self::Read => Kind::Rooms,
+            Self::Rooms { .. } | Self::Ahead { .. } | Self::Read | Self::Look => Kind::Rooms,
             Self::Messages { .. } | Self::OnMessages { .. } => Kind::Messages,
             Self::Settings(_) | Self::Several(_) => Kind::Settings,
             Self::Broadcast { .. } => Kind::Broadcast,
@@ -647,6 +650,12 @@ impl TasksUi {
         self.list.iter().any(marks)
     }
 
+    /// Whether rooms are being looked through, be it paused (D1244).
+    pub(super) fn checks_rooms(&self) -> bool {
+        let looks = |task: &Task| matches!(task.what, What::Look) && task.over.is_none();
+        self.list.iter().any(looks)
+    }
+
     /// Forgets the tasks of a removed account, and the names of its rooms.
     pub(super) fn forget_account(&mut self, account: usize) {
         self.list.retain(|task| {
@@ -657,11 +666,12 @@ impl TasksUi {
             }
             stays
         });
-        // Marking rooms of several accounts read ends whole.
+        // Marking rooms of several accounts read, or looking through them, ends
+        // whole.
         let marks = self.list.iter_mut().filter(|task| {
             let of_it =
                 |s: &Step| matches!(s.about, About::Sent { account: of, .. } if of == account);
-            matches!(task.what, What::Read) && task.steps.iter().any(of_it)
+            matches!(task.what, What::Read | What::Look) && task.steps.iter().any(of_it)
         });
         for task in marks {
             if task.work.end()
@@ -1401,6 +1411,7 @@ impl Workspace {
             | What::Messages { .. }
             | What::OnMessages { .. }
             | What::Read
+            | What::Look
             | What::Settings(_)
             | What::Several(_)
             | What::Images(_)
@@ -1532,7 +1543,8 @@ impl Workspace {
                 };
                 self.delete_the_rest(id, wanted, window, cx);
             }
-            What::Read => {
+            What::Read | What::Look => {
+                let looks = matches!(task.what, What::Look);
                 let rooms: Vec<Place> = left
                     .filter_map(|step| match (&step.about, task.account) {
                         (About::Room(Which::Room(room)), Some(account)) => Some((account, *room)),
@@ -1540,7 +1552,11 @@ impl Workspace {
                         _ => None,
                     })
                     .collect();
-                self.read_the_rest(id, &rooms, cx);
+                if looks {
+                    self.look_through_the_rest(id, &rooms, cx);
+                } else {
+                    self.read_the_rest(id, &rooms, cx);
+                }
             }
             What::Settings(room) => {
                 // Its fields still hold what was not saved, where the view
@@ -1783,6 +1799,7 @@ impl Workspace {
                 format!("Delete {} in {place}", amount.words(*events))
             }
             What::Read => format!("Mark {} read", counted(steps, "room", "rooms")),
+            What::Look => format!("Look further back in {}", counted(steps, "room", "rooms")),
             What::Settings(room) => format!(
                 "Save {} of {}",
                 counted(steps, "setting", "settings"),

@@ -87,7 +87,7 @@ use super::actor::AccountEvent;
 use super::encrypted_state::set_name;
 use super::late_keys::{LateKeys, id_of, in_clear, is_encrypted};
 use super::levels::{self, Levels};
-use super::look::{LookAsk, Looks, is_read, read_by_sending};
+use super::look::{LookAsk, LookFurther, Looks, is_read, read_by_sending};
 use super::missed::{self, Flagged, Found, Gaps, Known, Part};
 use super::own_deleted;
 use super::own_reads::KeptReceipt;
@@ -424,7 +424,7 @@ pub struct Watch {
     pub quiet: Option<Quiet>,
     /// The rooms the user wants older unread messages of
     /// (`Command::LookFurther`).
-    pub further: mpsc::UnboundedReceiver<RoomKey>,
+    pub further: mpsc::UnboundedReceiver<LookFurther>,
     /// Where the facts go.
     pub events: mpsc::UnboundedSender<AccountEvent>,
     /// The receipts that are kept on this computer, which no sync brings
@@ -655,8 +655,8 @@ pub fn watch_from(
         while !watch.events.is_closed() {
             let heard = tokio::select! {
                 heard = rx.recv() => heard,
-                Some(room) = further.recv() => {
-                    let _asked = looks_tx.send(LookAsk::Further(room));
+                Some(ask) = further.recv() => {
+                    let _asked = looks_tx.send(LookAsk::Further(ask));
                     continue;
                 }
                 Some(found) = found_rx.recv() => {

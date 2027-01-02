@@ -1922,14 +1922,14 @@ pub(crate) mod facts {
     thread_local! {
         /// Where the next account made on this thread hears that older
         /// messages of a room are wanted.
-        static FURTHER: Cell<Option<mpsc::UnboundedReceiver<kyubi_matrix::account::rows::RoomKey>>> =
+        static FURTHER: Cell<Option<mpsc::UnboundedReceiver<kyubi_matrix::account::look::LookFurther>>> =
             const { Cell::new(None) };
     }
 
     /// Has the next account made on this thread, which is the test's own,
     /// take what the user asks for from `further`.
     pub(crate) fn ask_next_account_through(
-        further: mpsc::UnboundedReceiver<kyubi_matrix::account::rows::RoomKey>,
+        further: mpsc::UnboundedReceiver<kyubi_matrix::account::look::LookFurther>,
     ) {
         FURTHER.set(Some(further));
     }

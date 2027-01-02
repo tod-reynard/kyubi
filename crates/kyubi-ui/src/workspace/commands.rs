@@ -361,6 +361,7 @@ impl Workspace {
             line.is_some_and(|line| self.inbox_has_older(line)),
             &["notifications::LookFurther"],
         );
+        needs(self.can_check_rooms(), &["notifications::CheckRooms"]);
         needs(self.lists_bans(), &["notifications::ToggleBans"]);
         let asks = self
             .asker_in_inbox()

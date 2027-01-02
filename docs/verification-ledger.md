@@ -90328,6 +90328,55 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2027-01-02, The inbox (messages not loaded, and the Removals tab), verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox). For D1244: IB-6, IB-7
+  and IB-10 changed, IB-42 to IB-44 new. For D1247: IB-11, IB-23, IB-25
+  and IB-31 changed, IB-45 new.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies, proofs and shell by
+  `claude-opus-5-6` in Claude Code, a cloud thread, one session.
+
+- **Size**: about 600 changed lines, two new modules, `inbox::unloaded`
+  and `inbox::parts`.
+
+- **Effort**: runs of one module at a time, whose number was not kept.
+  The root module with its children, in the merged tree: 162 verified,
+  no errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: `lemma_ib42_the_number_is_both`, which goes by
+  way of the room's own number; the literal clauses of `not_loaded`,
+  `unchecked`, `notes_on` and `rooms_on`; the worked lists of
+  `inbox::cases`.
+
+- **Mutants**: none run.
+
+- **Second check**: the view tests of the inbox in `kyubi-ui`, which
+  state what each tab lists and counts, by the same author.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not audited yet.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that an account's look tells each room's end once
+  (`account/look.rs`), which `looks.rs` tests.
+
+- **Notes**: none.
+
 ### 2027-01-01, The wish to choose a profile, verified
 
 - **Component and properties**:

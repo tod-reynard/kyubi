@@ -22,6 +22,7 @@
 use jiff::civil::{Date, Weekday};
 use jiff::{Timestamp, tz::TimeZone};
 use kyubi_core::inbox::number::room_number;
+use kyubi_core::inbox::unloaded::{Missing, missing};
 use kyubi_core::layout::PanelId;
 use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::levels::{Level, direct_marks, level_marks, notifying, total_marks};
@@ -246,6 +247,16 @@ pub(super) fn entry_badge(
         model.heard.in_room(entry.room),
     );
     direct_marks(number, entry.direct, counts == DirectCounts::Mention)
+}
+
+/// How many of the messages that make the number of `entry` are counted alone,
+/// and were not heard (IB-42, D1244).
+pub(super) fn missing_in(model: &AccountModel, entry: &RoomEntry) -> Missing {
+    missing(
+        model.level(entry.room),
+        counted(model, entry),
+        model.heard.in_room(entry.room),
+    )
 }
 
 /// What the room list counts as unread in `entry`, and what of it notifies at
