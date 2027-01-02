@@ -3839,6 +3839,25 @@ What M6 built is under Done. What is left of the rules in
       places and views, the row in the property-test table says so, and
       the tests fail on the frozen stubs.
 
+- [ ] **The property test of the picture of a Tor circuit** (TR-1 to
+      TR-10,
+      [verification.md §227](docs/verification.md#227-what-the-picture-of-a-tor-circuit-says)),
+      in `kyubi-ui`, by neither Verus role and by somebody who has not
+      read `tor_circuit`'s specification functions (D77), from
+      [D1350 and D1351](docs/architecture.md#decision-records) and the
+      prose of the section. Built 2027-01-01 in
+      `tests/core/tor_circuit.rs`, with every input that the component's
+      row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      names, and it fails on the frozen stubs; but by the verus-prover,
+      who had read the specification functions. *Remains:* the
+      independent check. Done when somebody of neither Verus role who
+      has not read them has written the expected values anew from D1350,
+      D1351 and the section's prose, or gone through the test's tables
+      against these, and the row says so. *Also open:* the mutation pass
+      of `tor_circuit` by an agent of neither role (D84); the specifier
+      only tried its own wrong versions. Done when the ledger has it.
+
 - [ ] **The property test of how far the wheel scrolls** (WD-1 to WD-7,
       [verification.md §219](docs/verification.md#219-how-far-the-wheel-scrolls)),
       in `kyubi-ui`, by neither Verus role (D77), from D1310 and the
@@ -4295,6 +4314,19 @@ What M6 built is under Done. What is left of the rules in
       specification functions; the row says which. Done when the first
       fail on the frozen spec's stub and pass on the proved body, and
       the last passes on the shell that keeps the time of arrival.
+
+- [ ] The property test of the numbers of the map's controls, component
+      215 (MC-1 to MC-4;
+      [verification.md §215](docs/verification.md#215-the-numbers-of-the-maps-controls),
+      [D1293](docs/architecture.md#decision-records)). By neither Verus
+      role (D77), from D1293 and the prose, against a model that lists
+      the marks. Done when it is in `kyubi-ui` and passes.
+
+- [ ] The theme editor's sliders use the shared slider. *Problem:* the
+      network map's numbers have a slider of their own
+      (`kyubi-ui::workspace::slider`, D1293), written so that others can
+      use it; the theme editor draws its own. *Done when* there is one
+      slider in `kyubi-ui`.
 
 - [ ] The property test of one run at a time, component 211
       ([verification.md §211](docs/verification.md#211-one-run-at-a-time)),

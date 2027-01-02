@@ -14,7 +14,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use kyubi_net::tor::{HelperCommand, Supervisor, TorConfig, TorDirs, TorStatus};
+use kyubi_net::tor::{HelperCommand, Hop, Supervisor, TorConfig, TorDirs, TorStatus};
 
 fn supervisor(name: &str, extra: &[&str]) -> Supervisor {
     let dir = std::env::temp_dir().join(format!("kyubi-supervisor-{name}"));
@@ -138,4 +138,47 @@ async fn a_helper_that_cannot_start_gives_up_without_blaming_its_version() {
     .expect("the supervisor gives up within 40 s");
     assert!(!gave_up, "a failed spawn is not an outdated helper");
     assert!(lease.access().is_none(), "no gate is open after giving up");
+}
+
+/// The helper's answer about circuits reaches the account that asked, and a
+/// question that the helper never answers ends with the helper.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_about_circuits_is_answered_or_ends_with_the_helper() {
+    let limit = Duration::from_secs(10);
+    let sup = supervisor(
+        "circuits",
+        &[
+            "--report-port",
+            "40021",
+            "--circuit-through",
+            "192.0.2.1,192.0.2.2",
+        ],
+    );
+    let lease = sup.lease().expect("randomness");
+    let _access = lease.ready().await.expect("available");
+    let circuits = tokio::time::timeout(limit, lease.circuits())
+        .await
+        .expect("in time")
+        .expect("an answer");
+    let relay = |last: u8| Hop::Relay {
+        addresses: vec![[192, 0, 2, last].into()],
+    };
+    assert_eq!(circuits, [[relay(1), relay(2)]]);
+
+    let sup = supervisor(
+        "circuits-silent",
+        &[
+            "--report-port",
+            "40022",
+            "--exit-after-ready-ms",
+            "1000",
+            "--exit-only-first",
+        ],
+    );
+    let lease = sup.lease().expect("randomness");
+    let _access = lease.ready().await.expect("available");
+    tokio::time::timeout(limit, lease.circuits())
+        .await
+        .expect("it ends with the helper")
+        .expect_err("nobody answered");
 }

@@ -578,6 +578,41 @@ expression: s
         ]
       }
     },
+    "network.tor.circuit": {
+      "description": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+      "type": "string",
+      "enum": [
+        "addresses",
+        "countries",
+        "hidden"
+      ],
+      "enumDescriptions": [
+        "The country, the IP address and the network of each relay.",
+        "The country of each relay as well.",
+        "Only which relay is which."
+      ],
+      "markdownEnumDescriptions": [
+        "The country, the IP address and the network of each relay.",
+        "The country of each relay as well.",
+        "Only which relay is which."
+      ],
+      "title": "Tor circuit",
+      "markdownDescription": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+      "default": "countries",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "hidden",
+          "countries",
+          "addresses"
+        ]
+      }
+    },
     "notifications.details.content": {
       "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
       "type": "string",
@@ -2889,6 +2924,41 @@ expression: s
             ]
           }
         },
+        "tor.circuit": {
+          "description": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+          "type": "string",
+          "enum": [
+            "addresses",
+            "countries",
+            "hidden"
+          ],
+          "enumDescriptions": [
+            "The country, the IP address and the network of each relay.",
+            "The country of each relay as well.",
+            "Only which relay is which."
+          ],
+          "markdownEnumDescriptions": [
+            "The country, the IP address and the network of each relay.",
+            "The country of each relay as well.",
+            "Only which relay is which."
+          ],
+          "title": "Tor circuit",
+          "markdownDescription": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+          "default": "countries",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "hidden",
+              "countries",
+              "addresses"
+            ]
+          }
+        },
         "connections": {
           "type": "object",
           "properties": {
@@ -2953,6 +3023,47 @@ expression: s
                 "safest-first": [
                   "post-quantum",
                   "classical"
+                ]
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "tor": {
+          "type": "object",
+          "properties": {
+            "circuit": {
+              "description": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+              "type": "string",
+              "enum": [
+                "addresses",
+                "countries",
+                "hidden"
+              ],
+              "enumDescriptions": [
+                "The country, the IP address and the network of each relay.",
+                "The country of each relay as well.",
+                "Only which relay is which."
+              ],
+              "markdownEnumDescriptions": [
+                "The country, the IP address and the network of each relay.",
+                "The country of each relay as well.",
+                "Only which relay is which."
+              ],
+              "title": "Tor circuit",
+              "markdownDescription": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+              "default": "countries",
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "hidden",
+                  "countries",
+                  "addresses"
                 ]
               }
             }

@@ -1978,8 +1978,7 @@ fn a_search_closes_the_list_it_was_opened_over() {
     }
 }
 
-/// As the walk found it: a press in the theme editor chose the theme whose
-/// panels lie apart, and the walk took the gap around the groups for a hole
+/// As the walk found it: the theme was chosen whose panels lie apart, and the walk took the gap around the groups for a hole
 /// beside the centre.
 #[test]
 fn a_theme_with_gaps_is_arranged_too() {
@@ -1988,7 +1987,12 @@ fn a_theme_with_gaps_is_arranged_too() {
         &mut running,
         Box::new(crate::workspace::theme_editor::actions::Open),
     );
-    take(&mut running, &Step::Press(792, 105));
+    act(
+        &mut running,
+        Box::new(crate::actions::appearance::SelectTheme {
+            theme: "floating-cards".to_owned(),
+        }),
+    );
     assert_eq!(crate::theme::shape::gap(), Some(8.), "the theme has gaps");
     end(running);
 }

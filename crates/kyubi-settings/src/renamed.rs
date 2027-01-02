@@ -237,6 +237,7 @@ pub const RENAMED: &[(&str, &str)] = &[
     ),
     ("privacy.device_name", "accounts.names.device"),
     ("privacy.expect_vpn", "network.connections.expect_vpn"),
+    ("privacy.tor_circuit", "network.tor.circuit"),
     ("privacy.logs.to_file", "advanced.logs.to_file"),
     ("privacy.receipts.send", "privacy.activity.read_receipts"),
     ("privacy.typing.send", "privacy.activity.typing_notices"),

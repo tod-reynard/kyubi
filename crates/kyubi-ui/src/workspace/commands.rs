@@ -436,6 +436,10 @@ impl Workspace {
             (0..self.accounts.len()).any(|i| self.reroutes.left_stopped(i)),
             &["account::ConnectAsBefore"],
         );
+        needs(
+            self.relays_on_page(panel.raw(), cx).is_some(),
+            &["account::ToggleCircuitAddresses"],
+        );
         let devices = self.device_offers(panel.raw());
         needs(devices.rename, &["account_devices::Rename"]);
         needs(devices.sign_out, &["account_devices::SignOut"]);
@@ -566,6 +570,9 @@ impl Workspace {
             self.person_in_focus(),
             &["person::Open", "person::OpenRight"],
         );
+        let (room, person) = self.map_offers();
+        needs(room, &["network_map::ShowRoom"]);
+        needs(person, &["network_map::ShowPerson"]);
         needs(self.may_share_with_somebody(), &["share_history::Open"]);
         needs(
             self.has_offered_history(),
@@ -859,6 +866,7 @@ impl Workspace {
         let said = format!("Using the theme {}", theme.name);
         if self.save_look(&[(THEME_KEY, Some(id))], said, window, cx) {
             self.tell_theme_troubles(&library, id);
+            self.theme_was_chosen(window, cx);
         }
     }
 

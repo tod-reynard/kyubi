@@ -471,7 +471,8 @@ The interface's icons ([D210](architecture.md#decision-records)), added
 2026-12-22, are unmodified files of
 [Lucide](https://github.com/lucide-icons/lucide) in
 `crates/kyubi-ui/assets/icons/lucide/`, compiled into the binary by
-`kyubi_ui::assets`. `history`, added 2026-12-23, was not among those
+`kyubi_ui::assets`. `history`, added 2026-12-23, and `sun`, `moon`,
+`contrast` and `pipette`, added 2027-01-01, were not among those
 compared below. Kyubi's own mark, `kamon.svg` beside them, is not
 Lucide's.
 
@@ -1148,6 +1149,8 @@ workspace with its own `Cargo.lock`.
 | `rustls` | `0.23.46` | 2026-10-14 | Apache-2.0 OR ISC OR MIT | 1.71 | `kyubi-tor` (installs the crypto provider at startup) | defaults: `aws_lc_rs`, `logging`, `prefer-post-quantum`, `std`, `tls12`. Not `ring` | API for the version and features. tor-rtcompat 0.49.0 requires `rustls 0.23.46` (src) |
 | `tokio` | `1.54.1` | 2026-10-21 | MIT | 1.85 | `kyubi-tor` | `rt-multi-thread`, `net`, `io-util`, `io-std` (stdin and stdout, M4), `macros`, `sync`, `time`; `test-util` for the tests' paused clock | API; tor-rtcompat 0.49.0 requires `tokio 1.54.1` (src) |
 | `tor-rtcompat` | `0.49.0` | 2026-12-01 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` (M4, 2026-12-01): names `PreferredRuntime`, the runtime type of the helper's `TorClient`, which arti-client does not re-export | `default-features = false`; arti-client's `tokio` and `rustls` unify into it | API; already in the lockfile through arti-client |
+| `tor-proto` | `0.49.0` | 2026-12-01 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` (2027-01-01, D1351): names the handle of an open stream, through which the helper reads the circuit it uses. arti-client re-exports the stream, not this handle | `default-features = false`, `stream-ctrl`, which adds no crate | src; already in the lockfile through arti-client |
+| `tor-linkspec` | `0.49.0` | 2026-12-01 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` (2027-01-01, D1351): `HasAddrs`, the addresses of a relay of a circuit | `default-features = false` | src; already in the lockfile through arti-client |
 | `futures` | `0.3.34` | 2026-08-11 | MIT OR Apache-2.0 | 1.71 | `kyubi-tor` (M4): `StreamExt` over `TorClient::bootstrap_events()` | `default-features = false`, `std` | API; already in the lockfile through arti |
 | `serde`, `serde_json` | `1.0.229`, `1.0.154` | as in the root workspace | MIT OR Apache-2.0 | 1.56, 1.71 | `kyubi-tor` (M4): the protocol-v1 lines, and the `configure` and test-network configuration in the builder's serde form | `serde/derive` | API; already in the lockfile through arti |
 | `proptest` | `1.12.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: `kyubi-tor`'s property tests of `kyubi-socks` (M4) | default | API; new to `tor/Cargo.lock` (2026-12-01) with its own dependencies |

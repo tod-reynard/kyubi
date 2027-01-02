@@ -642,13 +642,13 @@ fn a_sender_line_draws_the_user_id_after_the_name_in_monospace(cx: &mut TestAppC
         code: "Example Mono".to_owned().try_into().expect("a font's name"),
         ..Default::default()
     };
-    cx.update(|cx| crate::theme::fonts::set(&wanted, &[None, None], cx));
+    cx.update(|cx| crate::theme::fonts::set(&wanted, &[None, None, None], cx));
     let example = || Some("Example Mono".into());
     assert_eq!(faces(), [None, example(), example()]);
     cx.update(|cx| {
         crate::theme::fonts::set(
             &kyubi_settings::groups::AppearanceFonts::default(),
-            &[None, None],
+            &[None, None, None],
             cx,
         )
     });
