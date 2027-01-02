@@ -11764,3 +11764,124 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none in Kyubi.
 - **Follow-up**: this entry's commit gives a reaction one.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, two tests of whole crates on a cloud thread's machine, environment
+
+- **Check**: all tests of `kyubi-settings` and of `kyubi-matrix`, one
+  crate at a time, as "Cloud threads" in
+  [testing-and-automation.md](testing-and-automation.md#cloud-threads)
+  asks for before a landing.
+- **Change under test**: the reasons in two log events (B1500).
+- **What failed**: `schema::the_generated_schemas_are_pinned`, 1 of 287,
+  and `restore::each_account_keeps_to_ipv4_by_its_own_setting`, 1 of
+  1,777.
+- **Cause**: neither is about the change. Built alone, `kyubi-settings`
+  sorts the keys of its schemas, as in the entry "the pinned protocol
+  schema after a build of one crate". And the machine has no IPv6, whose
+  loopback address the second test opens.
+- **Bug**: none.
+- **Follow-up**: the first passes with
+  `--features serde_json/preserve_order,schemars/preserve_order`. The
+  second is left to CI.
+- **Model**: Claude Opus 5.6, in a cloud thread.
+
+### 2027-01-01, `readers::a_form_that_is_not_taken_back_is_shown_again` expects nobody's name, wrong check
+
+- **Check**: an integration test of `kyubi-matrix`, run with the whole
+  crate's on a cloud thread's machine before the landing.
+- **Change under test**: a reaction's people hold the account itself too
+  (D1230).
+- **What failed**: it waited 30 seconds for the account's own reaction
+  with an empty list of people, where the list now has the account's
+  name.
+- **Cause**: two of the file's three tests of that list were changed
+  with the code and this one was overlooked.
+- **Bug**: none.
+- **Follow-up**: it expects the name, in this entry's commit.
+- **Model**: Claude Opus 5.6 in a Claude cloud thread.
+
+### 2027-01-01, a thread's latest reply taken by value, slip
+
+- **Check**: `cargo clippy` of the workspace, run by another agent on
+  the commit of a landing that held this change.
+- **Change under test**: a thread's latest reply as a quote's line
+  (D1250).
+- **What failed**: `clippy::needless_pass_by_value` on the argument of
+  `Quotes::latest_reply`.
+- **Cause**: the author had run clippy by hand before the landing and
+  read its exit code, which is 0 with warnings unless
+  `CARGO_BUILD_WARNINGS` is `deny`, as `just` and CI set it.
+- **Bug**: none.
+- **Follow-up**: the type is `Copy`, as it only borrows.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, a core method that returns its own type, slip
+
+- **Check**: clippy of `kyubi-core` in `just check`.
+- **Change under test**: one run at a time, component 211 (D1274).
+- **What failed**: `return_self_not_must_use`, on `Reruns::closed`.
+- **Cause**: the module was proved on its own and the tests of
+  `kyubi-ui` ran, but clippy had not.
+- **Bug**: none.
+- **Follow-up**: the attribute.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, the random walk picks a theme with gaps, wrong check
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` of
+  `kyubi-ui`, run with other seeds than CI's.
+- **Change under test**: none; it was tried on `master`.
+- **What failed**: "arrangement: the centre has 296 to 1400, and its
+  groups Some((304.0, 1392.0))", after a press in the theme editor.
+- **Cause**: the press chose Floating Cards, whose panels lie 8 pixels
+  apart and from the window's edges. The rule wanted the groups to reach
+  the edges of the centre.
+- **Bug**: none.
+- **Follow-up**: the rule leaves the theme's gap at both ends.
+  `walk_tests::a_theme_with_gaps_is_arranged_too` replays the steps, and
+  failed with the same numbers before.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, `is_ok` in an `assert!` of a new test, slip
+
+- **Check**: the `clippy` job of `check.yml`, run 53208747770.
+- **Change under test**: a video always needs a confirmation (AT-30 and
+  AT-31), with its tests in `kyubi-media`.
+- **What failed**: `clippy::assertions_on_result_states`, on the last
+  line of `a_video_is_never_permitted_without_a_confirmation`. The same
+  test passed in run 53208750386.
+- **Cause**: the lint is on for tests too, and nothing compiles before
+  CI.
+- **Bug**: none.
+- **Follow-up**: the test compares the answer with `Ok(())`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, `stored_avatars_keep_to_the_order_and_the_limit`, wrong check
+
+- **Check**: integration test of `kyubi-matrix`, run in a cloud thread.
+- **Change under test**: stored avatars keep to the order and the limit
+  of D1155 (B1461). The test is new with it.
+- **What failed**: the homeserver was asked for 236 avatars that the
+  store was to have.
+- **Cause**: the test's client kept its media in the SDK's store in
+  memory, which did not have them all any more.
+- **Bug**: none.
+- **Follow-up**: the test uses the stores on disk that kyubi gives an
+  account.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, clippy on the avatars' queue, slip
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread.
+- **Change under test**: the proved queue of avatars and the window's
+  side of it (D1155).
+- **What failed**: six warnings in `kyubi-core::avatar_queue`
+  (`should_implement_trait`, `single_match_else`,
+  `semicolon_if_nothing_returned`, `collapsible_if`, twice `ptr_arg`)
+  and one in `kyubi-ui` (`wrong_self_convention`).
+- **Cause**: the module had been through Verus and `verusfmt` only.
+- **Bug**: none.
+- **Follow-up**: mended, two of them expected with a reason; the module
+  was proved again.
+- **Model**: Claude Opus 5.6 in Claude Code.
