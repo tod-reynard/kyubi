@@ -3951,7 +3951,8 @@ Code made up: `git branch -m <task>`, then run it again
 ([D1402](architecture.md#decision-records)). Plain `gh` asks the guard
 there too, before it sends anything. Words that the guard should know
 and no cloud machine can, such as the user's name on their own computer,
-go into `privacy/words` in the project's folder, one a line.
+go into `privacy/words` in the project's folder, one a line. Run the
+script again after that list changed.
 
 **Then**:
 
