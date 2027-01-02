@@ -4293,12 +4293,12 @@ What M6 built is under Done. What is left of the rules in
       the marks. Done when it is in `kyubi-ui` and passes.
 
 - [ ] The property test of what of the network map is shown, component
-      216 (MV-1 to MV-7;
+      216 (MV-1 to MV-9;
       [verification.md §216](docs/verification.md#216-what-of-the-network-map-is-shown),
-      [D1290, D1291](docs/architecture.md#decision-records)). By neither
-      Verus role (D77), from the records and the prose: random small
-      maps against a search that walks every path. Done when it is in
-      `kyubi-ui` and passes.
+      [D1290, D1291, D1295, D1296](docs/architecture.md#decision-records)).
+      By neither Verus role (D77), from the records and the prose:
+      random small maps against a search that walks every path. Done
+      when it is in `kyubi-ui` and passes.
 
 - [ ] A chosen person is kept by the network map's people limits
       ([D1290](docs/architecture.md#decision-records)). *Problem:* the
