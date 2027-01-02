@@ -2507,6 +2507,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-x", network_map::ShowHidden, IN_PLAIN),
             bare("shift-o", network_map::ClearFilter, IN_PLAIN),
             bare("shift-m", network_map::SyncMembers, IN_PLAIN),
+            bare("shift-f", network_map::FetchSelectedMembers, IN_PLAIN),
             bare("l", network_map::CycleLabels, IN_PLAIN),
             bare("s", network_map::ToggleSignals, IN_PLAIN),
             bare("shift-s", network_map::BurstSignals, IN_PLAIN),

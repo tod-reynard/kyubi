@@ -14,26 +14,27 @@ use gpui::{
     Entity, Modifiers, MouseButton, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
     point, px,
 };
+use kyubi_core::member_lists::Coverage;
 use kyubi_core::network_map::{NodeKind, NodeRef};
-use kyubi_matrix::account::actor::{AccountHandle, AccountState, ActorGone, Command};
+use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::{AvatarAsk, AvatarKey, Face};
 use kyubi_matrix::account::network_map::{
-    NetworkMapSnapshot, NetworkMembersSyncProgress, NetworkMembership, NetworkPersonInfo,
-    NetworkPulse, NetworkRoomInfo, NetworkTalk,
+    NetworkMapSnapshot, NetworkMembership, NetworkPersonInfo, NetworkPulse, NetworkRoomInfo,
+    NetworkTalk,
 };
+use kyubi_matrix::account::network_members::FetchMembers;
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, UserKey};
-use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
 use kyubi_matrix::storage::AcctId;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::oneshot;
 
 use super::super::network_map::NetworkMapSnap;
 use super::super::network_map::actions::{
-    CancelChooseAccount, CancelSyncMembers, ClearSelection, CycleLabels, LabelsArg, NextSizeMode,
-    NodeKindArg, NumberArg, Open, OpenSelected, OpenSelectedAs, ResetForces, ResetLayout,
-    ResetLimits, SelectNode, SetAccountFilter, SetLabels, SetNumber, SetSizeMode, SetWindow,
-    SizeModeArg, StepNext, StepNumber, StepPrev, StepSpaceNext, SyncMembers, Toggle,
-    ToggleControls, ToggleHierarchy, ToggleHulls, ToggleInspector, ToggleLegend, TogglePeople,
-    TogglePin, WindowArg, ZoomIn,
+    CancelChooseAccount, ClearSelection, CycleLabels, LabelsArg, NextSizeMode, NodeKindArg,
+    NumberArg, Open, OpenSelected, OpenSelectedAs, ResetForces, ResetLayout, ResetLimits,
+    SelectNode, SetAccountFilter, SetLabels, SetNumber, SetSizeMode, SetWindow, SizeModeArg,
+    StepNext, StepNumber, StepPrev, StepSpaceNext, Toggle, ToggleControls, ToggleHierarchy,
+    ToggleHulls, ToggleInspector, ToggleLegend, TogglePeople, TogglePin, ToggleSignals, WindowArg,
+    ZoomIn,
 };
 use super::super::stage_tests::Config;
 use super::super::{PanelKind, Workspace};
@@ -48,19 +49,13 @@ mod pictures;
 /// Time and memory on a large made-up profile.
 mod scale;
 
-pub(super) struct SyncCall {
-    had_turn: bool,
-    turn: Option<oneshot::Receiver<()>>,
-    cancel: watch::Receiver<bool>,
-    progress: mpsc::UnboundedSender<NetworkMembersSyncProgress>,
-}
-
 #[derive(Default)]
 pub(super) struct Recorded {
     collects: usize,
+    change_watches: Vec<bool>,
     watch_calls: Vec<bool>,
-    sync_calls: Vec<SyncCall>,
-    snapshot: Option<NetworkMapSnapshot>,
+    pub(super) fetches: Vec<FetchMembers>,
+    pub(super) snapshot: Option<NetworkMapSnapshot>,
     /// Whether the readings that are asked for wait in `held`.
     slow: bool,
     held: Vec<oneshot::Sender<NetworkMapSnapshot>>,
@@ -102,18 +97,8 @@ impl AccountHandle for FakeAccount {
             Command::WatchNetworkPulses { enabled } => {
                 rec.watch_calls.push(enabled);
             }
-            Command::SyncNetworkMembers {
-                turn,
-                cancel,
-                progress,
-            } => {
-                rec.sync_calls.push(SyncCall {
-                    had_turn: turn.is_some(),
-                    turn,
-                    cancel,
-                    progress,
-                });
-            }
+            Command::WatchNetworkChanges { enabled } => rec.change_watches.push(enabled),
+            Command::FetchMembers(command) => rec.fetches.push(command),
             _ => {}
         }
         Ok(())
@@ -146,7 +131,7 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 is_space: true,
                 is_direct: false,
                 encrypted: false,
-                members_synced: true,
+                coverage: Coverage::Full,
                 members: 120,
                 msgs_in_window: 0,
                 observed_span_days: 7,
@@ -163,7 +148,7 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 is_space: true,
                 is_direct: false,
                 encrypted: false,
-                members_synced: false,
+                coverage: Coverage::Partial,
                 members: 30,
                 msgs_in_window: 0,
                 observed_span_days: 7,
@@ -180,7 +165,7 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 is_space: false,
                 is_direct: false,
                 encrypted: true,
-                members_synced: false,
+                coverage: Coverage::Partial,
                 members: 18,
                 msgs_in_window: 140,
                 observed_span_days: 7,
@@ -198,7 +183,7 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 is_space: false,
                 is_direct: false,
                 encrypted: false,
-                members_synced: false,
+                coverage: Coverage::Partial,
                 members: 420,
                 msgs_in_window: 4,
                 observed_span_days: 7,
@@ -250,7 +235,7 @@ fn snap_for_acct_2() -> NetworkMapSnapshot {
             is_space: false,
             is_direct: false,
             encrypted: true,
-            members_synced: false,
+            coverage: Coverage::Partial,
             members: 22, // Higher count -> merged via max, not sum (NM-4)
             msgs_in_window: 70,
             observed_span_days: 7,
@@ -288,7 +273,7 @@ pub(super) fn add_direct_chats(logs: &[Log]) {
             is_space: false,
             is_direct: true,
             encrypted: true,
-            members_synced: true,
+            coverage: Coverage::Full,
             members: 2,
             msgs_in_window: sent,
             observed_span_days: 7,
@@ -531,7 +516,7 @@ fn keyboard_stepping_pinning_and_reduced_motion(cx: &mut TestAppContext) {
     for log in &logs {
         let rec = log.lock().unwrap_or_else(PoisonError::into_inner);
         assert!(
-            !rec.watch_calls.contains(&true),
+            !rec.watch_calls.contains(&true) && rec.change_watches == [true],
             "reduced motion must not watch live pulses"
         );
     }
@@ -866,312 +851,11 @@ fn a_reading_without_news_builds_nothing(cx: &mut TestAppContext) {
     assert_eq!(map_snap(&ws, cx).people, people);
 }
 
-/// D1071: HUD/snapshot counts reflect partial member-list coverage, `SyncMembers`
-/// scopes to the active account filter, skips paused accounts, paces multiple
-/// accounts via `fan_out_schedule` turn tokens (D11), and `CancelSyncMembers`
-/// signals cancellation immediately.
+/// Display & Forces controls adjust physics/caps live, and `ResetLayout`
+/// clears manual pins.
 #[gpui::test]
-fn sync_members_tracks_coverage_uses_turns_for_multi_account_and_cancels(cx: &mut TestAppContext) {
-    let (ws, logs, cx) = setup_two_accounts(cx);
-    cx.dispatch_action(Open);
-    cx.run_until_parked();
-
-    // 4 total visible rooms/spaces (spaces 10, 11; rooms 101, 102); only space 10 is synced.
-    let s = map_snap(&ws, cx);
-    assert_eq!(s.members_total_rooms, 4);
-    assert_eq!(s.members_synced_rooms, 1);
-    assert!(!s.syncing_members);
-
-    // Filter to account 2: only room 101 (unsynced). Single-account SyncMembers
-    // must touch ONLY account 2 and send `turn: None`.
-    cx.dispatch_action(SetAccountFilter { account: Some(2) });
-    cx.run_until_parked();
-    let sf = map_snap(&ws, cx);
-    assert_eq!(sf.members_total_rooms, 1);
-    assert_eq!(sf.members_synced_rooms, 0);
-
-    cx.dispatch_action(SyncMembers);
-    cx.run_until_parked();
-    assert!(map_snap(&ws, cx).syncing_members);
-    {
-        let r1 = logs[0].lock().unwrap_or_else(PoisonError::into_inner);
-        assert!(
-            r1.sync_calls.is_empty(),
-            "filtered SyncMembers must not touch account 1"
-        );
-        let r2 = logs[1].lock().unwrap_or_else(PoisonError::into_inner);
-        assert_eq!(r2.sync_calls.len(), 1);
-        assert!(
-            !r2.sync_calls[0].had_turn,
-            "single-account sync needs no multi-account turn"
-        );
-    }
-
-    // Complete account 2's fetch and update its snapshot so room 101 is synced.
-    {
-        let mut r2 = logs[1].lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(snap) = r2.snapshot.as_mut() {
-            for r in &mut snap.rooms {
-                r.members_synced = true;
-            }
-        }
-        let call = r2.sync_calls.pop().expect("sync call");
-        let _closed = call.progress.send(NetworkMembersSyncProgress {
-            synced: 1,
-            failed: 0,
-            total: 1,
-            done: true,
-        });
-    }
-    cx.run_until_parked();
-    let done_s = map_snap(&ws, cx);
-    assert!(!done_s.syncing_members);
-    assert_eq!(done_s.members_synced_rooms, 1);
-
-    // Reset account 2 to unsynced, re-collect so the workspace snapshot reflects
-    // it, switch to All accounts, and verify BOTH accounts receive `turn: Some(...)`
-    // from `fan_out_schedule` (D11), then cancel.
-    {
-        let mut r2 = logs[1].lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(snap) = r2.snapshot.as_mut() {
-            for r in &mut snap.rooms {
-                r.members_synced = false;
-            }
-        }
-    }
-    ws.update(cx, Workspace::collect_network_map_now);
-    cx.dispatch_action(SetAccountFilter { account: None });
-    cx.run_until_parked();
-
-    cx.dispatch_action(SyncMembers);
-    cx.run_until_parked();
-    assert!(map_snap(&ws, cx).syncing_members);
-    for (idx, log) in logs.iter().enumerate() {
-        let rec = log.lock().unwrap_or_else(PoisonError::into_inner);
-        assert_eq!(
-            rec.sync_calls.len(),
-            1,
-            "account {idx} should receive one SyncNetworkMembers command"
-        );
-        assert!(
-            rec.sync_calls[0].had_turn,
-            "multi-account SyncMembers must gate every account on a fan_out_schedule turn (D11)"
-        );
-    }
-
-    // Cancel immediately sets cancel watch to true and clears syncing state.
-    cx.dispatch_action(CancelSyncMembers);
-    cx.run_until_parked();
-    assert!(!map_snap(&ws, cx).syncing_members);
-    for log in &logs {
-        let mut rec = log.lock().unwrap_or_else(PoisonError::into_inner);
-        let call = rec.sync_calls.pop().expect("call");
-        assert!(*call.cancel.borrow(), "cancel watch must be signalled");
-        drop(call.turn);
-    }
-
-    // Paused, SoftLoggedOut, SignedOut, and Unsupported accounts are never asked
-    // to hit the network (verified via kyubi_core::account_state::sync_phase).
-    for inactive in [
-        AccountState::Paused,
-        AccountState::SoftLoggedOut,
-        AccountState::SignedOut,
-        AccountState::Unsupported,
-    ] {
-        ws.update(cx, |w, _| {
-            w.accounts[0].state = inactive;
-            w.accounts[1].state = inactive;
-        });
-        cx.dispatch_action(SyncMembers);
-        cx.run_until_parked();
-        assert!(!map_snap(&ws, cx).syncing_members);
-        for log in &logs {
-            let rec = log.lock().unwrap_or_else(PoisonError::into_inner);
-            assert!(
-                rec.sync_calls.is_empty(),
-                "account in {inactive:?} must not receive SyncNetworkMembers"
-            );
-        }
-    }
-}
-
-/// D1071 / D11: multi-account `SyncMembers` gates turns strictly sequentially
-/// across `FAN_OUT_MIN_GAP_MS..=FAN_OUT_MAX_GAP_MS` — account 2 never receives
-/// its turn until account 1 finishes AND a fresh randomized gap elapses — and
-/// reports `failed > 0` in the status line.
-#[gpui::test]
-fn sync_members_multi_account_enforces_sequential_fan_out_gaps_and_failure_status(
-    cx: &mut TestAppContext,
-) {
-    let (ws, logs, cx) = setup_two_accounts(cx);
-    cx.dispatch_action(Open);
-    cx.run_until_parked();
-
-    cx.dispatch_action(SyncMembers);
-    cx.run_until_parked();
-    assert!(map_snap(&ws, cx).syncing_members);
-
-    // Pop both SyncCalls so we can inspect their `turn` receivers across fake clock steps.
-    let mut c0 = logs[0]
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .sync_calls
-        .pop()
-        .expect("account 0 call");
-    let mut c1 = logs[1]
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .sync_calls
-        .pop()
-        .expect("account 1 call");
-    let mut t0 = c0.turn.take().expect("account 0 turn");
-    let mut t1 = c1.turn.take().expect("account 1 turn");
-
-    // At t = 0, neither turn has fired yet (both wait at least FAN_OUT_MIN_GAP_MS).
-    assert!(t0.try_recv().is_err());
-    assert!(t1.try_recv().is_err());
-
-    // Advance just below FAN_OUT_MIN_GAP_MS: still neither has fired.
-    cx.executor()
-        .advance_clock(Duration::from_millis(u64::from(FAN_OUT_MIN_GAP_MS) - 1));
-    cx.run_until_parked();
-    assert!(t0.try_recv().is_err());
-    assert!(t1.try_recv().is_err());
-
-    // Advance past FAN_OUT_MAX_GAP_MS: EXACTLY ONE account receives its turn.
-    cx.executor().advance_clock(Duration::from_millis(
-        u64::from(FAN_OUT_MAX_GAP_MS - FAN_OUT_MIN_GAP_MS) + 50,
-    ));
-    cx.run_until_parked();
-    let r0 = t0.try_recv().is_ok();
-    let r1 = t1.try_recv().is_ok();
-    assert_ne!(
-        r0, r1,
-        "exactly one account must receive its turn first (r0={r0}, r1={r1})"
-    );
-
-    // Even after advancing another 10 seconds while the first account is still
-    // running, the second account MUST remain blocked.
-    cx.executor().advance_clock(Duration::from_secs(10));
-    cx.run_until_parked();
-    let (first_prog, mut second_turn, second_prog) = if r0 {
-        (c0.progress, t1, c1.progress)
-    } else {
-        (c1.progress, t0, c0.progress)
-    };
-    assert!(
-        second_turn.try_recv().is_err(),
-        "second account must stay gated until first account sends done: true"
-    );
-
-    // Complete first account (with 1 failure to verify status reporting).
-    let _closed = first_prog.send(NetworkMembersSyncProgress {
-        synced: 1,
-        failed: 1,
-        total: 2,
-        done: true,
-    });
-    cx.run_until_parked();
-
-    // Immediately after first finishes, second still waits its own gap.
-    assert!(second_turn.try_recv().is_err());
-    cx.executor()
-        .advance_clock(Duration::from_millis(u64::from(FAN_OUT_MAX_GAP_MS) + 50));
-    cx.run_until_parked();
-    assert!(
-        second_turn.try_recv().is_ok(),
-        "second account must receive its turn after its gap"
-    );
-
-    let _closed = second_prog.send(NetworkMembersSyncProgress {
-        synced: 1,
-        failed: 0,
-        total: 1,
-        done: true,
-    });
-    cx.run_until_parked();
-
-    assert!(!map_snap(&ws, cx).syncing_members);
-    let status = cx.update(|_, cx| ws.read(cx).status.as_ref().map(|s| s.text().clone()));
-    assert!(
-        status.as_deref().is_some_and(|s| s.contains("1 failed")),
-        "expected failure summary in status line, got {status:?}"
-    );
-}
-
-/// D1071: closing the Network Map via `panel::Close` (outside `Toggle`),
-/// stepping the profile back, or removing an account mid-sync cancels the
-/// in-flight member-list fetch immediately; triggering `SyncMembers` while the
-/// map is closed is refused.
-#[gpui::test]
-fn sync_members_cancels_on_panel_close_step_back_and_account_removal(cx: &mut TestAppContext) {
-    let (ws, logs, cx) = setup_two_accounts(cx);
-
-    // Refused when the map is not open.
-    cx.dispatch_action(SyncMembers);
-    cx.run_until_parked();
-    assert!(logs.iter().all(|l| {
-        l.lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .sync_calls
-            .is_empty()
-    }));
-
-    // Open map, start SyncMembers, then close via workspace `Close` (not `Toggle`).
-    cx.dispatch_action(Open);
-    cx.run_until_parked();
-    cx.dispatch_action(SyncMembers);
-    cx.run_until_parked();
-    assert!(map_snap(&ws, cx).syncing_members);
-
-    cx.dispatch_action(crate::actions::Close);
-    cx.run_until_parked();
-    assert!(cx.update(|_, cx| !ws.read(cx).network_map_is_open()));
-    for log in &logs {
-        let mut rec = log.lock().unwrap_or_else(PoisonError::into_inner);
-        let call = rec.sync_calls.pop().expect("call");
-        assert!(
-            *call.cancel.borrow(),
-            "closing the map panel via Close must cancel sync_missing_members"
-        );
-    }
-
-    // Re-open, start SyncMembers, and remove account 2 mid-sync: account 2's
-    // cancel watch fires immediately while account 1 remains unaffected until step_back.
-    cx.dispatch_action(Open);
-    cx.run_until_parked();
-    cx.dispatch_action(SyncMembers);
-    cx.run_until_parked();
-
-    ws.update(cx, |w, cx| w.empty_slot(1, cx));
-    cx.run_until_parked();
-    {
-        let mut r2 = logs[1].lock().unwrap_or_else(PoisonError::into_inner);
-        let c2 = r2.sync_calls.pop().expect("acct 2 call");
-        assert!(
-            *c2.cancel.borrow(),
-            "removing account 2 mid-sync must cancel its fetch immediately"
-        );
-    }
-
-    ws.update_in(cx, Workspace::step_back);
-    cx.run_until_parked();
-    {
-        let mut r1 = logs[0].lock().unwrap_or_else(PoisonError::into_inner);
-        let c1 = r1.sync_calls.pop().expect("acct 1 call");
-        assert!(
-            *c1.cancel.borrow(),
-            "step_back mid-sync must cancel remaining fetches"
-        );
-    }
-}
-
-/// Display & Forces controls adjust physics/caps live, `ResetLayout` clears
-/// manual pins, and member-list downloads register in Background Tasks so
-/// cancelling from Background Tasks stops the network fetch.
-#[gpui::test]
-fn controls_forces_caps_and_background_task_cancellation(cx: &mut TestAppContext) {
-    let (ws, logs, cx) = setup_two_accounts(cx);
+fn controls_forces_and_caps(cx: &mut TestAppContext) {
+    let (ws, _logs, cx) = setup_two_accounts(cx);
     cx.dispatch_action(Open);
     cx.run_until_parked();
 
@@ -1200,32 +884,6 @@ fn controls_forces_caps_and_background_task_cancellation(cx: &mut TestAppContext
     cx.dispatch_action(ResetLayout);
     cx.run_until_parked();
     assert!(!map_snap(&ws, cx).selected.expect("selected").pinned);
-
-    // SyncMembers creates a Background Tasks entry; cancelling that task stops the fetch.
-    cx.dispatch_action(SetAccountFilter { account: Some(2) });
-    cx.dispatch_action(SyncMembers);
-    cx.run_until_parked();
-    assert!(map_snap(&ws, cx).syncing_members);
-    let task_id = cx.update(|_, cx| {
-        ws.read(cx)
-            .tasks
-            .rows()
-            .first()
-            .map(|r| r.task)
-            .or_else(|| ws.read(cx).network_map.sync_members_task_id())
-    });
-    let task_id = task_id.expect("SyncMembers registers a Background Task");
-    cx.dispatch_action(super::super::tasks::actions::Cancel {
-        task: Some(task_id),
-    });
-    cx.run_until_parked();
-    assert!(!map_snap(&ws, cx).syncing_members);
-    let mut r2 = logs[1].lock().unwrap_or_else(PoisonError::into_inner);
-    let call = r2.sync_calls.pop().expect("sync call");
-    assert!(
-        *call.cancel.borrow(),
-        "cancelling the Background Task must cancel the member-list fetch"
-    );
 }
 
 /// Regression test for B1219: pointer move, drag/pan, mouse-up, and scroll
@@ -1395,6 +1053,91 @@ fn a_map_that_opens_again_waits_for_the_reading_on_its_way(cx: &mut TestAppConte
     ws.update_in(cx, Workspace::come_forward);
     cx.run_until_parked();
     assert_eq!(readings(&logs[1]), other + 1);
+}
+
+/// While the map is looked at each account says when something changed, without
+/// live signals and with reduced motion too, and is read again then; the
+/// others aren't (D1272).
+#[gpui::test]
+fn what_changes_is_followed_while_the_map_is_looked_at(cx: &mut TestAppContext) {
+    let (ws, logs, cx) = setup_two_accounts(cx);
+    let watches = |log: &Log| {
+        let log = log.lock().unwrap_or_else(PoisonError::into_inner);
+        (log.change_watches.clone(), log.watch_calls.clone())
+    };
+    cx.update(|_, cx| cx.set_reduce_motion(false));
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+    cx.dispatch_action(ToggleSignals);
+    cx.run_until_parked();
+    assert_eq!(watches(&logs[0]), (vec![true], vec![true, false]));
+    assert_eq!(readings(&logs[0]), 1);
+
+    // The account left all its rooms but one.
+    let mut fewer = snap_for_acct_1();
+    fewer.rooms.truncate(1);
+    fewer.people.clear();
+    fewer.memberships.clear();
+    logs[0]
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .snapshot = Some(fewer);
+    let (rooms, other) = (map_snap(&ws, cx).rooms, readings(&logs[1]));
+    ws.update(cx, |ws, cx| ws.network_map_changed(0, cx));
+    cx.executor().advance_clock(Duration::from_millis(500));
+    cx.run_until_parked();
+    assert!(map_snap(&ws, cx).rooms < rooms);
+    assert_eq!((readings(&logs[0]), readings(&logs[1])), (2, other));
+
+    ws.update_in(cx, Workspace::step_back);
+    assert_eq!(watches(&logs[0]).0, [true, false]);
+    ws.update_in(cx, Workspace::come_forward);
+    cx.dispatch_action(Toggle);
+    cx.run_until_parked();
+    assert_eq!(watches(&logs[0]).0, [true, false, true, false]);
+}
+
+/// The selected person stays on the map though others write more, and goes as
+/// the others do once nobody has them selected (D1273).
+#[gpui::test]
+fn the_selected_person_stays_on_the_map(cx: &mut TestAppContext) {
+    let (ws, _logs, cx) = setup_two_accounts(cx);
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+    let people = |ws: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        ws.update(cx, |ws, _| {
+            let nodes = &ws.network_map.graph.nodes;
+            let people = nodes.iter().filter(|node| node.kind == NodeKind::Person);
+            people
+                .map(|node| (node.msgs_in_window, node.id))
+                .collect::<Vec<_>>()
+        })
+    };
+    let all = people(&ws, cx);
+    let least = all.iter().min().expect("people").1;
+    assert!(all.len() > 1);
+    let only_one = |ws: &Entity<Workspace>, selected, cx: &mut VisualTestContext| {
+        ws.update(cx, |ws, cx| {
+            ws.network_map.selected = selected;
+            ws.network_map.max_people_total = 1;
+            ws.rebuild_network_map_graph(cx);
+        });
+        cx.run_until_parked();
+    };
+    let person = NodeRef {
+        kind: NodeKind::Person,
+        id: least,
+    };
+    only_one(&ws, Some(person), cx);
+    assert_eq!(
+        people(&ws, cx).iter().map(|of| of.1).collect::<Vec<_>>(),
+        [least]
+    );
+    only_one(&ws, None, cx);
+    assert_ne!(
+        people(&ws, cx).iter().map(|of| of.1).collect::<Vec<_>>(),
+        [least]
+    );
 }
 
 /// A notch of the wheel zooms the map by one step while scrolling is smooth

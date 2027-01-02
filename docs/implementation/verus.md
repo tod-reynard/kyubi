@@ -98,10 +98,11 @@ How a sum is spelled (component 164) is `sums`'s. Long messages
 176) is `sweep`'s. The account's own name and picture in one room
 (component 182) are `own_member`'s. The profile network map (component
 183) is `network_map`'s, the numbers of its controls (component 215) are
-`map_controls`'s, and what of it is shown (component 216) is
-`map_view`'s. The redacted source (component 188) is `source_copy`'s.
-One run at a time (component 211) is `reruns`'s. The message index
-(component 157) is `message_index`'s. Beyond the two crates,
+`map_controls`'s, what of it is shown (component 216) is `map_view`'s,
+and its member lists (component 212) are `member_lists`'s. The redacted
+source (component 188) is `source_copy`'s. One run at a time (component
+211) is `reruns`'s. The message index (component 157) is
+`message_index`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -402,6 +403,8 @@ From
   `task_line`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
   `reruns`).
+- **`ML-`** is the prefix of the network map's member lists (component
+  212, module `member_lists`).
 - **`OU-`** is the prefix of the settings outline (component 195, module
   `settings_outline`).
 - **`PM-`** is the prefix of what a paste puts in (component 223), and

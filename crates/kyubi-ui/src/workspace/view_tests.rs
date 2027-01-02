@@ -2036,6 +2036,7 @@ mod tasks;
 mod network_map;
 mod network_map_controls;
 mod network_map_filter;
+mod network_members;
 /// The privacy dashboard (`view_tests/privacy.rs`, D590 to D593).
 mod privacy;
 

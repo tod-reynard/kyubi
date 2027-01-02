@@ -113,6 +113,8 @@ mod matrix_uri;
 mod media;
 #[path = "../media_on_disk.rs"]
 mod media_on_disk;
+#[path = "../member_lists_properties.rs"]
+mod member_lists_properties;
 #[path = "../members.rs"]
 mod members;
 #[path = "../membership.rs"]
@@ -135,6 +137,8 @@ mod moderation_props;
 mod network_map;
 #[path = "../network_map_properties.rs"]
 mod network_map_properties;
+#[path = "../network_members.rs"]
+mod network_members;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../notify_apart.rs"]
@@ -209,6 +213,8 @@ mod removal_effects;
 mod reporting;
 #[path = "../require_tor.rs"]
 mod require_tor;
+#[path = "../reruns_properties.rs"]
+mod reruns_properties;
 #[path = "../resend_state.rs"]
 mod resend_state;
 #[path = "../restore.rs"]

@@ -3321,14 +3321,15 @@ What M6 built is under Done. What is left of the rules in
       "Background tasks (amended after its audit), not verified" and
       "Background tasks (what is kept, after a second audit), not
       verified", "Background tasks (the fetching of old messages), not
-      verified" and "Background tasks (the fetching of old messages,
-      amended after its audit), not verified", by neither Verus role;
-      and the owner's reading of the top-level statements. Done when
-      each mutant is rejected or answered and the ledger says that the
-      owner has read the statements.
+      verified", "Background tasks (the fetching of old messages,
+      amended after its audit), not verified" and "Background tasks
+      (what is listed is a setting), not verified", by neither Verus
+      role; and the owner's reading of the top-level statements. Done
+      when each mutant is rejected or answered and the ledger says that
+      the owner has read the statements.
 
 - [ ] The tests of background tasks and of a broadcast that is held
-      ([D681 to D683](docs/architecture.md#decision-records)), by
+      ([D681 to D683, D1362](docs/architecture.md#decision-records)), by
       neither Verus role and by an agent that has not read the
       specification functions of `kyubi-core::tasks`, `spec_went_on` or
       `spec_begins` (D77), in `kyubi-ui`. What they cover is in
@@ -4405,25 +4406,6 @@ What M6 built is under Done. What is left of the rules in
       (`kyubi-ui::workspace::slider`, D1293), written so that others can
       use it; the theme editor draws its own. *Done when* there is one
       slider in `kyubi-ui`.
-
-- [ ] The property test of one run at a time, component 211
-      ([verification.md §211](docs/verification.md#211-one-run-at-a-time)),
-      by neither Verus role
-      ([D77](docs/architecture.md#decision-records)), from D1274 and the
-      prose of RU-1 to RU-6. Done when it fails on a state that starts a
-      second run or loses a change, and passes on the core's.
-
-- [ ] The independent mutation pass of the profile network map,
-      component 183 (NM-1 to NM-13;
-      [verification.md §183](docs/verification.md#183-the-profile-network-map),
-      [D1070](docs/architecture.md#decision-records);
-      [D84](docs/architecture.md#decision-records)). The specification
-      is frozen and proved (`96616dd9a`), and the independent property
-      suite (`crates/kyubi-matrix/tests/network_map_properties.rs`, D77)
-      passes on CI. Left: run the mutants planned in the ledger entry
-      "The profile network map, not verified" and fix or explain any
-      surviving mutant. Done when each planned mutant is killed by Verus
-      or explained.
 
 - [ ] **The test of which servers a link names** (component 221, VS-1 to
       VS-8), by neither Verus role (D77), since 2027-01-01. Outcome: a
@@ -6293,25 +6275,32 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       their spikes and candidate decisions close).
 
 - [ ] The background tasks view: what is left
-      ([D680, D681, D682](docs/architecture.md#decision-records),
+      ([D680 to D682, D1360 to D1364](docs/architecture.md#decision-records),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#tasks); the
-      [plan](docs/plans/background-tasks-view.md) is older). Built
-      2026-12-23 on its branch: the list, its button in the status bar,
-      and commands on people and rooms, a room's settings, broadcasts,
-      saved files and slow images in it, with pause, go on, cancel and
-      try again. Built 2026-12-25: a command that a quit cut off is
-      offered again at the next start and sends nothing before the
-      answer (`kept_tasks_tests.rs`). Built 2026-12-26: the fetching of
-      old messages for the local search, one task for each account
-      (`view_tests/fetching.rs`). *Left:*
+      [plan](docs/plans/tasks-system.md)). *Problem:* some slow work is
+      not in Tasks, so nobody sees how far it is or can stop it.
+      *Intended outcome:* whatever may take long runs through the
+      system. Built: the list, a line for each account with ranks, one
+      way to run a job, the settings of what is listed, and two checks
+      for what goes past it. *Left:*
 
-      - uploads, larger downloads, the upload of the key backup, key
-        export and import, account removal and the start of Tor. An
-        upload can tell how far it is; matrix-sdk 0.20.1 gives a
-        download only when all of it is there.
+      - uploads, with how far they are (matrix-sdk tells that of an
+        upload, and gives a download only when all of it is there);
+      - the setting up of recovery, its key and the upload of the key
+        backup;
+      - the removal of an account and the start of Tor;
+      - a space that is left with many of its rooms, which also holds up
+        the account's other commands until the last one is left
+        (`Hierarchies::leave`, `crates/kyubi-matrix/src/account/spaces.rs`);
+      - a file that is fetched to be forwarded (`fetch_to_forward`);
+      - the check of older photos;
+      - the member lists of the network map, and the fetching of old
+        messages, which have rows but not the system's way to run;
+      - `Command::pace` (D1364), which is written and lands by itself;
+      - what is awaited and turns out to be slow.
 
-      *Done when:* each kind of work above is listed or has a reason
-      not to be.
+      *Done when:* no command says `Pace::NotYet`, and each kind of work
+      above is listed or has a reason not to be.
 
 - [ ] A save of the layout waits for every account
       (`Workspace::save_layout`,
@@ -7649,6 +7638,26 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] The property tests of one run at a time and of the network map's
+      member lists, components 211 and 212
+      ([verification.md §211](docs/verification.md#211-one-run-at-a-time),
+      [§212](docs/verification.md#212-member-lists-of-the-network-map)),
+      by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), 2027-01-02.
+      `reruns_properties.rs` and `member_lists_properties.rs` in
+      `kyubi-matrix/tests` pass on the core's functions, and the same
+      checks fail on two wrong ones each.
+
+- [x] The independent mutation pass of the profile network map,
+      component 183 (NM-1 to NM-13;
+      [verification.md §183](docs/verification.md#183-the-profile-network-map),
+      [D84](docs/architecture.md#decision-records)), and of components
+      211 and 212, 2027-01-02. All planned mutants of 183 and 211 were
+      rejected; nineteen misreadings passed, sixteen of 183 and three of
+      212, and each has a statement now that rejects it. Evidence:
+      [the ledger](docs/verification-ledger.md), "Mutation pass of the
+      network map".
 
 - [x] 2027-01-02: The composer's send key setting
       ([D1193](docs/architecture.md#decision-records)). With

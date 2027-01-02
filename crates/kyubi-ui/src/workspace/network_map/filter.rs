@@ -565,6 +565,7 @@ mod tests {
             show_people: true,
             max_people_per_room: 50,
             max_people_total: 50,
+            kept: None,
         }
     }
 

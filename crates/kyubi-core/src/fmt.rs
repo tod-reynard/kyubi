@@ -11082,7 +11082,7 @@ impl fmt::Debug for crate::broadcast_queue::Settled {
     }
 }
 
-// Background tasks (BT-1 to BT-19): kinds, states, flags, counts and times.
+// Background tasks (BT-1 to BT-21): kinds, states, flags, counts and times.
 // What a task is about never comes into the core.
 debug_variants!(crate::tasks::Kind {
     People,
@@ -11110,6 +11110,35 @@ debug_variants!(crate::tasks::Over {
     Stopped,
     Cut
 });
+
+debug_variants!(crate::tasks::Shows {
+    AtOnce,
+    OnceSlow,
+    Never,
+});
+
+impl fmt::Debug for crate::tasks::Limits {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Limits")
+            .field("after_ms", &self.after_ms)
+            .field("at_once_from", &self.at_once_from)
+            .field("marked_read_from", &self.marked_read_from)
+            .field("files_from", &self.files_from)
+            .field("keep_ended", &self.keep_ended)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::tasks::Does {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Does")
+            .field("kind", &self.kind)
+            .field("reads", &self.reads)
+            .field("steps", &self.steps)
+            .field("bytes", &self.bytes)
+            .finish()
+    }
+}
 
 impl fmt::Debug for crate::tasks::Can {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -11190,7 +11219,7 @@ impl fmt::Debug for crate::tasks::PutOff {
 impl fmt::Debug for crate::tasks::Entry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Entry")
-            .field("quiet", &self.quiet)
+            .field("shows", &self.shows)
             .field("began_ms", &self.began_ms)
             .field("over", &self.over)
             .field("seen", &self.seen)
@@ -14081,6 +14110,7 @@ impl fmt::Debug for crate::network_map::Filter {
             .field("show_people", &self.show_people)
             .field("max_people_per_room", &self.max_people_per_room)
             .field("max_people_total", &self.max_people_total)
+            .field("kept", &self.kept)
             .finish()
     }
 }

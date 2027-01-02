@@ -1198,6 +1198,7 @@ impl Workspace {
             this.privacy_settings_changed(cx);
             this.look_at_uses(cx);
             this.tabs_changed(cx);
+            this.task_limits_changed(cx);
         });
         let keymap = cx.observe_global::<crate::keymap::user::UserKeymap>(Self::keymap_read);
         let files = cx.observe_global_in::<crate::live_files::FilesRead>(window, Self::files_read);
@@ -1388,6 +1389,7 @@ impl Workspace {
         this.say_unread_settings(cx);
         this.say_lost(cx);
         this.tabs_changed(cx);
+        this.task_limits_changed(cx);
         this.say_keymap_problems(cx);
         this
     }
@@ -7615,6 +7617,10 @@ impl Workspace {
                 this.receive_network_pulse(index, pulse, cx);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::NetworkChanged => {
+                this.network_map_changed(index, cx);
+                None
+            }
             event => Some(event),
         };
         let place = this.nav_place();
@@ -7754,15 +7760,6 @@ impl Workspace {
                 this.account_synced(index, cx);
                 this.privacy_account_changed(index, cx);
                 this.network_map_changed(index, cx);
-            }
-            if let Some(s) = state
-                && matches!(
-                    kyubi_core::account_state::sync_phase(s),
-                    kyubi_core::gate::SyncPhase::TokenRejected
-                        | kyubi_core::gate::SyncPhase::Stopped
-                )
-            {
-                this.cancel_network_member_sync_for(index);
             }
             if let Some(batch) = spaces_batch {
                 this.spaces_changed(index, &batch);

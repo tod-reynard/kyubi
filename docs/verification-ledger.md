@@ -89455,6 +89455,23 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Human help**: none.
 
+### 2027-01-01, The profile network map (NM-8 and NM-9 for D1273, frozen spec)
+
+- **Component and properties**:
+  [183. The profile network map](verification.md#183-the-profile-network-map),
+  NM-8 and NM-9 specified again: people rank over the map by the sum of
+  their messages in all its rooms, one person can be kept
+  (`Filter::kept`), and spaces have a member score. Not proved in this
+  commit: the bodies are those of before, and the proofs fail for them.
+  The next commit holds the proof, the decision (D1273) and the section.
+- **Kind**: core (`kyubi-core`).
+- **Model**: `claude-opus-5-6` (Claude Code harness, a cloud machine, at
+  a reasoning-effort setting of 8), audited by `claude-fable-5-2` as the
+  verus-auditor.
+- **Known to be wrong**: two lemmas in values, of NM-3 and of NM-6 and
+  NM-7, still say that a space's member score is 0. The prover found
+  them, and the next commit corrects them.
+
 ### 2027-01-01, Formatted copy and paste, not verified
 
 - **Component and properties**: two new components from
@@ -90522,6 +90539,267 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   once more (`stands`); `begin` asks `may_begin`, so the two cannot come
   apart. `Place` has no `Debug`: no function gives one out.
 
+### 2027-01-02, Background tasks (what is listed is a setting), not verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), in
+  `kyubi-core::tasks`, amended for
+  [D1362](architecture.md#decision-records): BT-9 to BT-14 and BT-16
+  changed, BT-20 (how a task is listed) and BT-21 (a failure is seen)
+  new; BT-17 is as it was, and its specification function no longer
+  leans on what is listed. Specified and frozen. Not proved: the
+  contracts of `shows`, `on_list`, `turn`, `outlived` and `spoken`,
+  whose bodies are stubs: every task is listed once it is slow, none is
+  on the list, none turns, none is forgotten and nothing is said.
+  Everything else of the module is proved against its new contracts.
+  With it IB-41 of [110. The inbox](verification.md#110-the-inbox) is
+  withdrawn: `inbox::marks_listed` and `MANY_ROOMS` are gone, since only
+  the list of tasks used them and BT-20 says it now.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, a cloud container, Verus run there), at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started. The names, the types and the rules were given by that
+  session. No proof role yet.
+
+- **Size**: `tasks.rs` 907 lines more and 437 fewer, by
+  `git diff --numstat`: three types of plain data, `shows` in place of
+  `quiet`, five specification functions, `spec_defaults` for the lemmas,
+  and eight public lemmas, of which seven carry BT-20 and BT-21 and one
+  BT-12. Three old bodies were changed in one token each and not
+  stubbed, since their step did not change: `kept` asks for two steps
+  where it asked `quiet`, and `stays` and `summary` ask for `AtOnce`
+  where they asked for not quiet. `order`, `turns_in` and `summary` pass
+  the limits on. The private lemma about the fiftieth place,
+  `lemma_behind_the_last`, speaks of any place now.
+
+- **Effort**: one session. The frozen module alone, with the release's
+  `verus` binary on a file of its own: 125 verified and 5 errors, the
+  stubs, in 14 s, on the first run that compiled. The whole crate with
+  `--no-cheating`: 14,928 verified and the same 5 errors, in 16 min 15 s
+  with the build. The second freeze, after the audit, gives the same
+  numbers, in 14 min 49 s. On a copy outside the tree, with throw-away
+  bodies and one more lemma: 133 and 0, also with three other seeds of
+  the solver. The dearest function takes 4.8 million of the 30 million
+  units of the solver, and the new lemmas less than one each. verusfmt
+  and the API scan pass. clippy warns of the stubs alone: 17 arguments
+  that none reads, and two private functions.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: BT-20: the clauses of `shows`, which name no
+  specification function; `lemma_bt20_what_is_listed_at_once_in_values`;
+  `lemma_bt20_the_defaults_list_as_before`;
+  `lemma_bt20_a_small_file_is_never_heard_of`. BT-21:
+  `lemma_bt21_no_limit_hides_a_failure`;
+  `lemma_bt21_what_was_kept_is_listed`;
+  `lemma_bt20_an_end_only_brings_a_failure_up`; the clause of `outlived`
+  with the number 50. BT-9: the clauses of `on_list`, which subtract
+  where the rule adds, and its two lemmas. BT-10:
+  `lemma_bt10_an_order_in_values`, with a file that is never listed and
+  by three limits. BT-11: the clauses of `turns_in` that name the
+  moment. BT-12: the clauses of `outlived` with the number of entries
+  and with none kept; `lemma_bt12_so_many_are_kept_in_values`;
+  `lemma_bt12_a_failure_outlasts_the_others_in_values`; and the two
+  lemmas from before. BT-13 and BT-14: their clauses and their lemmas in
+  values, with the third way to be listed. BT-16:
+  `lemma_bt16_what_is_listed_at_once_can_be_stopped`, for any limits.
+
+- **Mutants**: those of the entries before that speak of five seconds,
+  two steps or fifty hold of the limits now. New misreadings, for the
+  specification function and the body together:
+  - BT-20: (91) a command is listed from *more* than the number; (92) 0
+    is a number, so that a command of no steps is listed; (93) marking
+    rooms read is listed by either number, or by that of the commands;
+    (94) a file of exactly the size is not listed; (95) nor one whose
+    size is not known; (96) images below the size are not either.
+  - BT-21: (97) an act on one that failed is listed at once; (98) a
+    cancelled command has failed; (99) a failure goes by the limits like
+    all else; (100) one that was cut off has not failed; (101) a failed
+    marking of a few rooms read is listed at once, or only one that was
+    cut off; (102) a file that failed is listed at once.
+  - BT-9: (103) two seconds count from the end, or not at all; (104) a
+    task that is never listed is once it is slow; (105) the time has to
+    be past and not reached.
+  - BT-12: (106) of failures fifty stay, though more are kept; (107) as
+    many as of the others; (108) never fewer than fifty of any; (109) of
+    what was cancelled fifty too; (110) a failure counts only failures
+    before it; (111) one more is kept than was chosen; (112) what was
+    cut off takes a place; (119) a file that is never listed is not
+    forgotten.
+  - BT-13: (113) a failed act on one is counted; (114) a file that is
+    never listed is counted while it goes on.
+  - BT-14: (115) what is said goes by what the task was before its end;
+    (116) the end of a slow task that is done is said; (117) the failure
+    of a file that is never listed is.
+  - BT-17: (118) an act on one is written to the session file.
+  - Slips, in one body alone: (120) `on_list` adds the two seconds to
+    the time that was chosen; (121) `outlived` looks for the place
+    before the first where none is kept; (122) `turn` forgets the two
+    seconds; (123) `turn` takes the end of the clock for a moment that
+    comes; (124) `shows` swaps the two numbers; (125) `turn` names a
+    moment for what is never listed; (126) `spoken` does not ask whether
+    an end was entered; (127) `outlived` takes the larger number for the
+    smaller; (128) `shows` does not ask whether rooms are marked read.
+
+  The specifier ran all of them on a copy outside the tree, with the
+  throw-away bodies. (101), which was the other way round in the first
+  freeze, and (128), with (97) to (100) again, were run on the second,
+  with a body of `shows` alone. Verus refused each. Each misreading was
+  refused by a literal clause or a helper of its function and by a
+  public lemma too, but (110), which was applied to the specification
+  function alone and broke the private lemmas that
+  `lemma_bt12_so_many_are_kept_in_values` rests on. (96) was refused by
+  one clause alone at first, and is in
+  `lemma_bt20_what_is_listed_at_once_in_values` since. Each slip was
+  refused in its function. That is no independent check (D84).
+
+- **Second check**: missing, as in the entries before. The row
+  "Background tasks" in verification.md's *Property tests in the shell*
+  asks for `shows` and for random limits now; the item of `TODO.md`,
+  "The tests of background tasks and of a broadcast that is held", stays
+  open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1362, D680, D682
+  and D1082 and part 3 of the [plan](plans/tasks-system.md), and against
+  the one user of these functions, `workspace/tasks.rs` in `kyubi-ui`,
+  as it was before this change; the session adapts it at the same time.
+  Readings 29 to 35 of the section are new, and 2, 11, 12, 15, 16, 20,
+  21 and 26 reworded. Two choices were added to D1362, as proposed: a
+  failure's place among the fifty, and that a file below the size is
+  never heard of. To look at: where the user raises a limit, what has
+  ended well may go at once and for good (34).
+
+  The freeze `1de12f20` was audited before its proof (D89) by the
+  verus-auditor, `claude-opus-5-6`, on 2027-01-02. The specifier had its
+  findings and what was decided on each from the session that writes the
+  shell, and not its report. No rule was wrong.
+  - Doubt: BT-21 listed a failed marking of a few rooms read, where
+    D1082 has it go at its end. Accepted, against what the session had
+    asked for: what was not marked is still unread in the inbox, so
+    nothing is hidden. `shows`, BT-20, BT-21, their lemmas and D1362
+    leave it out now, and the defaults list as before without an
+    exception.
+  - Doubt: two bullets of D1362 were written with the freeze. They are
+    the designer's, and marked as proposed.
+  - Weak: `Entry::shows` is taken on trust. The shell has one function
+    that makes an entry, and it computes it each time.
+  - Weak: `kept` does not know whether rooms are marked read, as before.
+    That these are not kept is decided in `workspace/tasks/kept.rs`.
+  - Weak: the core does not say what the defaults are. A test in the
+    shell pins them.
+
+  What the three weak ones say of the shell is that session's word: the
+  new shell code was not in the tree yet.
+
+  This second freeze is not audited. The component is on the high-stakes
+  list for BT-1, BT-4, BT-5, BT-7, BT-8, BT-17 and BT-18, none of whose
+  contracts changed; the owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the five bodies, the verus-prover's; and what the
+  shell supplies and does, listed in the section, that the limits are
+  the profile's and that `shows` is asked again with the end above all.
+
+- **Notes**: for the prover. `after_ms` may be any number, so neither
+  `began_ms + after_ms` nor `after_ms + LINGER_MS` may be added without
+  a check: a moment past the end of the clock never comes, for `turn`
+  too. In `outlived` the number kept differs by how the entry ended;
+  `lemma_behind_the_last` takes it, from 1 on, and where it is 0 every
+  such entry goes. The clause with the number of entries follows from
+  `lemma_ahead_of_few` with all entries as the few. The last clause, on
+  which of two goes, needs that no fewer stand before the later of two,
+  by an induction over `spec_ahead`. Until the bodies are there, `been`
+  and `stays` count as unused in a plain build.
+
+### 2027-01-02, Background tasks (what is listed is a setting), verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), in
+  `kyubi-core::tasks`: BT-9 to BT-14, BT-16, BT-20 and BT-21 as amended
+  for [D1362](architecture.md#decision-records). Proved: all of them,
+  and the rest of BT-1 to BT-21 with them, against the second freeze,
+  unchanged. The entry of the freeze is the one before this. The five
+  stubs have bodies: `shows`, `on_list`, `turn`, `outlived` and
+  `spoken`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as in the entry before.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that writes the shell (Claude Code harness, a cloud machine,
+    Verus run there, D1147), at a reasoning-effort setting of 8.
+  - Nothing went back to the specifier, and no model was switched.
+
+- **Size**: 177 lines more and 10 fewer in `tasks.rs`, by
+  `git diff --numstat`: the five bodies, one private function
+  (`behind`), and one private lemma of 12 lines (`lemma_ahead_grows`,
+  one induction). `shows`, `on_list`, `turn` and `spoken` need no hint.
+
+- **Effort**: one session, two runs to the proof, on the module in a
+  file of its own (12 s each).
+  1. 133 verified and 1 error: in `behind` the lemma's bound on the
+     number of entries was not known, since nothing had named the
+     slice's own length. One `assert` names it.
+  2. 134 verified and 0 errors, with `--no-cheating`.
+
+  Five runs more, each without one hint or with one hint simpler, each
+  failed, so all of them stay. The gate on the whole crate with
+  `--no-cheating`: 15,035 verified and 0 errors, in 16 min 19 s with the
+  build. (The freeze counted 14,928 before the branch stood on newer
+  commits of other modules.) `outlived` takes 0.36 million of the 30
+  million units of the solver, and each other new body less than 0.05
+  million. verusfmt, the API scan and clippy on the crate pass.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  entry before.
+
+- **Second check**: missing, as in the entry before: the item of
+  `TODO.md`, "The tests of background tasks and of a broadcast that is
+  held".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover found no gap. The second freeze is not
+  audited, and the owner has not read the top-level statements, as in
+  the entry before.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: no body. What the shell supplies and does is
+  listed in the section: that the limits are the profile's and that
+  `shows` is asked again with the end above all.
+
+- **Notes**: `on_list` adds `after_ms` to the beginning only once the
+  task's end is known to lie that far after it, so the sum is on the
+  clock. `turn` adds with a check, and a sum past the end of the clock
+  is a moment that never comes. The last clause of `outlived`, on which
+  of two goes, rests on `lemma_ahead_grows`: no fewer stand before the
+  later of two.
+
 ### 2027-01-01, The numbers of the map's controls, verified
 
 - **Component and properties**:
@@ -90615,7 +90893,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   errors, in 1.5 s.
 - **Exec bugs a failed proof exposed**: none.
 - **Second statements**: named under each property in verification.md.
-- **Mutants**: planned for the independent pass (D84), not run:
+- **Mutants**: planned for the independent pass (D84); all seven were
+  rejected on 2027-01-02, see "Mutation pass of the network map":
   - RU-1: (1) `asked` starts a run while one is on its way; (2) a view
     that closed forgets the run. `lemma_ru1_never_two_runs`.
   - RU-2: (3) a change during a run is not noted; (4) the end of a run
@@ -90626,8 +90905,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - RU-4: (6) a wish during a run is followed by a pause. The clauses of
     `ended`.
   - RU-5: (7) the end of a run starts a pause where nothing changed.
-- **Second check**: none yet: TODO.md, "The property test of one run at
-  a time".
+- **Second check**: `reruns_properties.rs` in `kyubi-matrix/tests`,
+  since 2027-01-02, by an agent of neither Verus role
+  (`claude-sonnet-5-6`) that had D1274, the prose and the signatures and
+  not the specification functions. It passes, and the same check fails
+  on a step that starts a second run and on one that loses a change. It
+  found that the prose did not say that a pause that was given up must
+  not report its end; section 211 says so now, and the shell drops the
+  timer.
 - **Human help**: none.
 - **Unsupported features met**: none.
 - **Trusted assumptions added**: none.
@@ -90644,6 +90929,185 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   were added.
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what section 211 lists under *Not proved*.
+- **Notes**: none.
+
+### 2027-01-01, The profile network map (NM-8 and NM-9 for D1273), verified
+
+- **Component and properties**:
+  [183. The profile network map](verification.md#183-the-profile-network-map),
+  NM-8 and NM-9 specified again for
+  [D1273](architecture.md#decision-records): people rank over the map by
+  the sum of their messages, one person can be kept, and spaces have a
+  member score. Proved: both, and the eleven others again.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6` (Claude
+  Code harness, a cloud machine, Verus run there, at a reasoning-effort
+  setting of 8), in the session that writes the shell. The bodies and
+  the proof, `claude-opus-5-6` as the verus-prover, a subagent of it at
+  high. No switch of model.
+- **Size**: by `git diff --numstat`, 1,679 lines more and 701 less in
+  `network_map.rs` and three of its submodules, much of it text that
+  moved with the formatting of longer contracts.
+- **Effort**: one session of the prover. 261 verified before, 274 after,
+  0 errors, with `--no-cheating` and no raised rlimit; the module alone,
+  45 to 80 s a run. Failed on the way: `build_cand_pr_and_stats` ran out
+  of its rlimit, until the sum over a slice had a lemma of its own
+  (`lemma_cand_person_msgs_from_slice`); two runs did not compile; two
+  lemmas in values needed `compute_only`. Two frozen clauses were false
+  and were corrected by the specifier: the lemmas in values of NM-3 and
+  of NM-6 and NM-7 still said that a space's member score is 0, where
+  the new rule gives 201 and 327.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: named under NM-8 and NM-9 in verification.md.
+- **Mutants**: planned for the independent pass (D84); all were rejected
+  on 2027-01-02, see the next entry: (1) the busiest room in place of
+  the sum; (2) a room counted once for each account that sees it; (3)
+  the kept person first in only one of the two steps; (4) a kept person
+  shown though a limit is 0; (5) the kept person's lower rank kept for
+  ties; (6) the sum wraps; (7) spaces scored by messages.
+- **Second check**: `network_map_properties.rs`, written by the session
+  that wrote the specification, so not an independent one.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: `claude-fable-5-2` as the verus-auditor, the same
+  day, before the proof. Left as they are: a person in many rooms can
+  lose the first step in each, as the limit per room says; and no lemma
+  in values has a tie at a number other than 0.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 183 lists.
+- **Notes**: the contracts of the `lemma_post_implies_*` lemmas changed
+  with the clauses they carry.
+
+### 2027-01-02, Mutation pass of the network map
+
+- **Component and properties**: the independent mutation pass (D84) of
+  183 (NM-1 to NM-13), 211 (RU-1 to RU-7) and 212 (ML-1 to ML-7), and
+  the statements that it asked for.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, a subagent that had neither
+  specified nor proved any of the three and read the decisions, the
+  sections, the contracts and the bodies. It wrote its own mutants
+  beside the planned ones. The statements were put in by the specifier's
+  session.
+- **Effort**: about 120 runs of Verus on copies, 90 minutes, each module
+  by itself: nothing else in the crate uses their lemmas.
+- **Mutants**: 112. Of 183, 82: the 52 planned were all rejected, also
+  those of the entries of 2026-12-28 and 2027-01-01, less the ones that
+  had become the rule (the sum over rooms); of 30 more, 16 misreadings
+  passed. Of 211, 14, all rejected. Of 212, 16: every slip was rejected,
+  three misreadings passed.
+- **What passed, and what rejects it now**:
+  - NM-1: an inactive account's list of a space's children, level, claim
+    of a parent or word that a room is a space counted.
+    `lemma_nm1_inactive_hierarchy_in_values`.
+  - NM-1: an account's own messages counted only as that account saw
+    them. `lemma_nm1_own_messages_from_any_account_in_values`.
+  - NM-2: an account that doesn't know a room as a space listed its
+    children or set its level.
+    `lemma_nm2_who_sees_no_space_lists_nothing_in_values`.
+  - NM-2: an invalid canonical claim beside a valid other one made the
+    edge canonical.
+    `lemma_nm2_the_canonical_claim_is_valid_itself_in_values`.
+  - NM-4: people sorted before rooms. `lemma_nm4_order_of_kinds`.
+  - NM-6: with one account chosen, only what that account saw made
+    edges. `lemma_nm6_a_filter_keeps_what_others_saw_in_values`.
+  - NM-8: places in a room went by messages elsewhere; rooms came before
+    messages; nobody was seen in a space.
+    `lemma_nm8_in_a_room_its_messages_count_in_values`,
+    `lemma_nm8_messages_before_rooms_in_values`,
+    `lemma_nm8_people_of_spaces_in_values`.
+  - NM-11: a hull held its children's children.
+    `lemma_nm11_a_hull_holds_direct_children`.
+  - NM-12: a node listed twice was stepped from its last place.
+    `lemma_nm12_first_of_duplicates_in_values`.
+  - ML-4: the last who can was named, not the first. A clause of
+    `of_room`.
+  - ML-6: the largest first, and two alike in reverse. A clause of
+    `to_fetch`. Each was seen to fail on its mutant and to pass on the
+    code. In all of them the code was right: only the specification said
+    too little.
+- **Exec bugs a failed proof exposed**: none.
+- **A fragile proof**: `lemma_nm8_totals_and_kept_in_values` ran out of
+  its rlimit in 43 of 79 runs of mutants that had nothing to do with it.
+  Its third part now follows from
+  `lemma_nm8_kept_elsewhere_changes_nothing`, and it has a solver of its
+  own (`spinoff_prover`).
+- **Result**: 183: 285 verified, 0 errors; 212: 16 verified, 0 errors;
+  both with `--no-cheating`.
+- **Human help**: none.
+- **Trusted assumptions added**: none.
+- **Left unverified**: that `build_graph` answers the same where all
+  that inactive accounts saw is taken out, as one statement over any
+  input. That would say NM-1 whole; it is stated case by case.
+
+### 2027-01-01, Member lists of the network map, verified
+
+- **Component and properties**:
+  [212. Member lists of the network map](verification.md#212-member-lists-of-the-network-map),
+  a new component, ML-1 to ML-7, for
+  [D1270 and D1271](architecture.md#decision-records), in a new module,
+  `kyubi-core::member_lists`. Specified and proved: all of them.
+  Specification and bodies are in one commit, which is also the frozen
+  spec.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, a cloud
+  machine, Verus run there, at a reasoning-effort setting of 8), in the
+  session that writes the shell, for the specification, the bodies and
+  the proof: all from one mind. No switch of model.
+- **Size**: `member_lists.rs` has 475 lines, by `wc`, documentation
+  included: three public exec functions, two private ones and one lemma.
+- **Effort**: one session, a few runs of seconds each, the module alone
+  in a file. Two gaps were closed with a witness each: that the list an
+  account holds best is one of the accounts', and that an empty answer
+  means nothing partial is left. After the audit: 16 verified, 0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: named under each property in verification.md.
+- **Mutants**: planned for the independent pass (D84) and run on
+  2027-01-02, see "Mutation pass of the network map", which found that
+  no clause caught (5), (9) and (10) as misreadings:
+  - ML-1: (1) a count of none makes a list full; (2) the mark is left
+    out. The clauses of `coverage`.
+  - ML-2: (3) a fetched list whose numbers differ is partial. The third
+    clause of `coverage` and `lemma_fetched_is_done`.
+  - ML-3: (4) the last account's list counts, not the best. The clauses
+    on `spec_amount`.
+  - ML-4: (5) the last that is connected is taken; (6) one that is not
+    connected is taken before one that is. The last clause of `of_room`.
+  - ML-5: (7) outdated lists are fetched beside partial ones; (8) a room
+    nobody can fetch keeps the outdated ones back.
+  - ML-6: (9) the largest first; (10) two alike in reverse.
+- **Second check**: `member_lists_properties.rs` in
+  `kyubi-matrix/tests`, since 2027-01-02, by an agent of neither Verus
+  role (`claude-sonnet-5-6`) that had D1270, D1271, the prose and the
+  signatures and not the specification functions. It passes, and the
+  same check fails on a body that fetches a room twice and on one that
+  forgets a fetched list. It found the prose silent on what a room's
+  `can` and `members` are; section 212 says so now.
+- **Human help**: none.
+- **Unsupported features met**: a struct named `View` hid the trait of
+  that name that `vstd`'s prelude brings; it was renamed.
+- **Trusted assumptions added**: none.
+- **Spec review**: `claude-fable-5-2` as the verus-auditor, the same
+  day. One finding was wrong: an account without a connection counted as
+  one that can fetch, so that a list was asked for through it though
+  another was connected. `Reach` has three values for that now. Four
+  were weak: the order by size holds only within one account's turn (now
+  said in D1270 and the section); rooms of an account that was not read
+  yet were passed as partial, so lists it had would have been offered
+  (now they have no holder); a fetch from Tasks asks through the same
+  account without the core (named under *Not proved*); and the lemma
+  about a fetched list repeated its own hypothesis (now it starts at the
+  accounts' stores). The message that nothing is left to fetch counted
+  rooms of accounts that are not shown: repaired in the shell.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 212 lists under *Not proved*.
 - **Notes**: none.
 
 ### 2027-01-01, Attachment decisions (a video always needs a confirmation), verified

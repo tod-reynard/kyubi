@@ -64,7 +64,7 @@ use matrix_sdk_ui::timeline::{
     TimelineReadReceiptTracking,
 };
 use secrecy::{ExposeSecret as _, SecretString};
-use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
@@ -122,7 +122,9 @@ use super::mentions::{self, DraftText};
 use super::message_acts::{self, MessagesAct, MessagesCommand};
 use super::message_index::{Following, MessageIndex};
 use super::moderation::{Failure, Moderation, ModerationCommand, ModerationEvent, Stop};
-use super::network_map::{self, NetworkMapSnapshot, NetworkMembersSyncProgress, NetworkPulse};
+use super::network_changes;
+use super::network_map::{self, NetworkMapSnapshot, NetworkPulse};
+use super::network_members::{self, FetchMembers, FetchedLists};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
 use super::own_deleted::{self, DeletedByOther, OwnDeleted};
@@ -1142,19 +1144,15 @@ pub enum Command {
         /// Whether live message pulses should be forwarded.
         enabled: bool,
     },
-    /// Fetch full joined-member lists (`GET /rooms/{roomId}/members`) for
-    /// joined rooms whose member list is still lazy-loaded, on the user's
-    /// explicit network-map request (D1071). When several accounts in one
-    /// profile fetch together, `turn` paces them via the core's
-    /// `fan_out_schedule` (D11, D134).
-    SyncNetworkMembers {
-        /// Wait for this turn before issuing any HTTP request, when `Some`.
-        turn: Option<oneshot::Receiver<()>>,
-        /// Stops waiting and further room fetches when `true` or dropped.
-        cancel: watch::Receiver<bool>,
-        /// Receives per-room progress and the final `done: true` update.
-        progress: mpsc::UnboundedSender<NetworkMembersSyncProgress>,
+    /// Say with [`AccountEvent::NetworkChanged`] when what the network map
+    /// reads may have changed, while one is open (D1272).
+    WatchNetworkChanges {
+        /// Whether to say it.
+        enabled: bool,
     },
+    /// Fetch the whole member lists of rooms, when the user asks for it on
+    /// the network map (D1071, D1270).
+    FetchMembers(FetchMembers),
     /// Stop as [`Command::Shutdown`] does, and answer once every task has
     /// ended and the key pool was told: a removal's `StopActor` step
     /// (`super::removal::stop_actor`), and an account "require Tor" refuses
@@ -1679,6 +1677,9 @@ pub enum AccountEvent {
     /// A live synced message signal for the profile network map (D1070),
     /// sent only while [`Command::WatchNetworkPulses`] is enabled.
     NetworkPulse(NetworkPulse),
+    /// What [`Command::CollectNetworkMap`] reads may have changed (D1272),
+    /// sent only while [`Command::WatchNetworkChanges`] is enabled.
+    NetworkChanged,
     /// A module's background service reported a status: a written-out
     /// word, never data.
     ServiceStatus {
@@ -2912,6 +2913,7 @@ pub async fn start_prepared(
         Arc::clone(&thread_key),
     );
     let reaction_uses = ReactionUses::new(client.clone(), Arc::clone(&thread_key));
+    let member_lists = FetchedLists::new(Arc::clone(&thread_key));
     let pins = Pins::new(client.clone(), keys.clone(), events.clone()).at(&turns, &read_only);
     let reaches = Reaches::new(acct, options.own_users.clone(), keys.clone());
     let members = Members::new(
@@ -3158,6 +3160,7 @@ pub async fn start_prepared(
             network_pulses,
             network_known: Arc::default(),
             pulse_rx,
+            network_changes: None,
             focused,
             links,
             threads,
@@ -3189,6 +3192,7 @@ pub async fn start_prepared(
             finds: super::saved::Finds::default(),
             drafts,
             reaction_uses,
+            member_lists,
             sharing,
             list_loaded,
             put_off: PutOff::new(),
@@ -3353,6 +3357,9 @@ struct Actor {
     network_known: Arc<tokio::sync::Mutex<network_map::Known>>,
     /// Bounded lossy queue carrying live synced message pulses (capacity 64).
     pulse_rx: mpsc::Receiver<NetworkPulse>,
+    /// Says when the network map has to read again, while one is open; gone
+    /// with its value.
+    network_changes: Option<network_changes::Watch>,
     /// The open event-focused timelines (D68).
     focused: Focused,
     /// The events Matrix links named that were not loaded.
@@ -3417,6 +3424,8 @@ struct Actor {
     drafts: DraftStore,
     /// How often the account sent each reaction from here (D516).
     reaction_uses: ReactionUses,
+    /// The rooms whose member list was fetched whole (D1271).
+    member_lists: FetchedLists,
     /// What it shares of rooms' older messages, and is offered.
     sharing: Sharing,
     /// Told once, when the room list is complete for this run.
@@ -4699,13 +4708,16 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let index = actor.index.clone();
                 let ids = actor.notify_ids.clone();
                 let keys = actor.keys.clone();
+                let lists = actor.member_lists.clone();
                 let known = Arc::clone(&actor.network_known);
                 actor.tasks.retain(|task| !task.is_finished());
                 actor.tasks.push(tokio::spawn(async move {
                     let collected = async {
                         let mut known = known.lock().await;
-                        network_map::collect(&client, &index, &ids, &keys, &mut known, cutoff_ms)
-                            .await
+                        network_map::collect(
+                            &client, &index, &ids, &keys, &mut known, &lists, cutoff_ms,
+                        )
+                        .await
                     };
                     // A map that has closed waits for no answer.
                     let snap = tokio::select! {
@@ -4725,19 +4737,12 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     while actor.pulse_rx.try_recv().is_ok() {}
                 }
             }
-            Command::SyncNetworkMembers {
-                turn,
-                cancel,
-                progress,
-            } => {
-                let client = actor.client.clone();
-                let busy = actor.busy.raise();
-                actor.tasks.retain(|task| !task.is_finished());
-                actor.tasks.push(tokio::spawn(async move {
-                    let _busy = busy;
-                    network_map::sync_missing_members(&client, turn, cancel, progress).await;
-                }));
+            Command::WatchNetworkChanges { enabled } => {
+                actor.network_changes = enabled.then(|| {
+                    network_changes::Watch::start(&actor.client, &actor.index, actor.events.clone())
+                });
             }
+            Command::FetchMembers(command) => actor.fetch_members(command),
             Command::Stop { done } => return Some(done),
             Command::Wake => {
                 actor.restart.wake();
@@ -5585,6 +5590,29 @@ impl Actor {
         self.tasks.push(tokio::spawn(
             async move {
                 sender.run(command).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`Command::FetchMembers`], on a task of its own.
+    fn fetch_members(&mut self, mut command: FetchMembers) {
+        command.stop = command.stop.at(&self.turns);
+        let (client, keys) = (self.client.clone(), self.keys.clone());
+        let lists = self.member_lists.clone();
+        let busy = self.busy.raise();
+        let halts = self.halts.clone();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                // The actor's tasks end late in its stop, and by then the
+                // user may have asked for another way to the homeserver.
+                tokio::select! {
+                    biased;
+                    () = halts.wait() => {}
+                    () = network_members::fetch(&client, &keys, &lists, command) => {}
+                }
                 drop(busy);
             }
             .in_current_span(),

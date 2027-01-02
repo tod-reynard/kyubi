@@ -11782,6 +11782,48 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: it came back once; see the entry of 2027-01-02.
 - **Model**: Claude Opus 5.6 in T3 Code.
 
+### 2027-01-01, three new tests of fetching member lists, slip
+
+- **Check**: `cargo nextest` of `kyubi-ui` and `kyubi-matrix`.
+- **Change under test**: fetching member lists as a task (D1270).
+- **What failed**: `a_cancel_ends_the_fetch`,
+  `what_failed_is_fetched_again_from_tasks` and
+  `a_failure_ends_one_room_and_a_cancel_the_run`.
+- **Cause**: the first two named no task, which means the row selected
+  in Tasks, and Tasks was not open. The third took a 500 for a refusal,
+  and matrix-sdk asks again after one.
+- **Bug**: none.
+- **Follow-up**: they name the task, and the homeserver answers 403.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, a property test of the map forgets the account filter, wrong check
+
+- **Check**: `graph_invariants_hold_for_random_inputs` of `kyubi-matrix`
+  in a cloud container.
+- **Change under test**: the merge of the map's live view with the
+  restructured settings, which changes nothing that the test reads.
+- **What failed**: the check that a person who is kept stays on the map
+  (D1273). It had passed about ten times with other random inputs.
+- **Cause**: the test took everybody for visible whom any account of the
+  profile sees. With a filter on one account only the people whom that
+  account sees are shown (NM-6), and the map did that right.
+- **Bug**: none.
+- **Follow-up**: the test heeds the filter, and passed once with 20,000
+  inputs in place of 128.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on two features of the map merged, slip
+
+- **Check**: `cargo clippy` of `kyubi-matrix` in a cloud container.
+- **Change under test**: what was fetched (D1271) and the members that
+  are kept (D1282), which each gave the map's reading one more argument.
+- **What failed**: `too_many_arguments` on `collect_at`, eight of seven.
+- **Cause**: each feature had seven by itself.
+- **Bug**: none.
+- **Follow-up**: an `#[expect]` with its reason, as for other calls that
+  take the parts of one job.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, a test goes by the order in which people were numbered, wrong check
 
 - **Check**: the map's tests of `kyubi-matrix` in a cloud container.

@@ -3266,6 +3266,66 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "interface.tasks.keep_ended": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000,
+      "title": "Finished tasks to keep",
+      "description": "How many finished tasks stay on the list until you clear them (0 to\n1000). Those that were not done for everything stay up to 50 at\nleast, and those that were cut off always.",
+      "markdownDescription": "How many finished tasks stay on the list until you clear them (0 to\n1000). Those that were not done for everything stay up to 50 at\nleast, and those that were cut off always.",
+      "default": 50,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "interface.tasks.list_after_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3600,
+      "title": "List slow tasks after",
+      "description": "How many seconds a task takes before it is listed (0 to 3600), where\nit isn't listed from its start.",
+      "markdownDescription": "How many seconds a task takes before it is listed (0 to 3600), where\nit isn't listed from its start.",
+      "default": 5,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "interface.tasks.list_bulk_from": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10000,
+      "title": "List bulk commands from",
+      "description": "A command on this many people, rooms, settings or messages is listed\nfrom its start (1 to 10000), and stays after its end until you clear\nit. A smaller one is listed only if it takes long. One on several that\nis not done for all of them is always listed.",
+      "markdownDescription": "A command on this many people, rooms, settings or messages is listed\nfrom its start (1 to 10000), and stays after its end until you clear\nit. A smaller one is listed only if it takes long. One on several that\nis not done for all of them is always listed.",
+      "default": 2,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "interface.tasks.list_files_from_mb": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000,
+      "title": "List saved files from",
+      "description": "How many megabytes a file has that is listed while it is fetched to\nbe saved (0 to 100000). A smaller one is never listed, however long it\ntakes.",
+      "markdownDescription": "How many megabytes a file has that is listed while it is fetched to\nbe saved (0 to 100000). A smaller one is never listed, however long it\ntakes.",
+      "default": 0,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "interface.tasks.list_marked_read_from": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10000,
+      "title": "List marking as read from",
+      "description": "The same for marking rooms as read, counted in rooms (1 to 10000).",
+      "markdownDescription": "The same for marking rooms as read, counted in rooms (1 to 10000).",
+      "default": 20,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "labs.encrypted_state": {
       "type": "boolean",
       "title": "Encrypt room names and topics",
@@ -11170,6 +11230,66 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "tasks.keep_ended": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "title": "Finished tasks to keep",
+          "description": "How many finished tasks stay on the list until you clear them (0 to\n1000). Those that were not done for everything stay up to 50 at\nleast, and those that were cut off always.",
+          "markdownDescription": "How many finished tasks stay on the list until you clear them (0 to\n1000). Those that were not done for everything stay up to 50 at\nleast, and those that were cut off always.",
+          "default": 50,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "tasks.list_after_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600,
+          "title": "List slow tasks after",
+          "description": "How many seconds a task takes before it is listed (0 to 3600), where\nit isn't listed from its start.",
+          "markdownDescription": "How many seconds a task takes before it is listed (0 to 3600), where\nit isn't listed from its start.",
+          "default": 5,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "tasks.list_bulk_from": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "title": "List bulk commands from",
+          "description": "A command on this many people, rooms, settings or messages is listed\nfrom its start (1 to 10000), and stays after its end until you clear\nit. A smaller one is listed only if it takes long. One on several that\nis not done for all of them is always listed.",
+          "markdownDescription": "A command on this many people, rooms, settings or messages is listed\nfrom its start (1 to 10000), and stays after its end until you clear\nit. A smaller one is listed only if it takes long. One on several that\nis not done for all of them is always listed.",
+          "default": 2,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "tasks.list_files_from_mb": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000,
+          "title": "List saved files from",
+          "description": "How many megabytes a file has that is listed while it is fetched to\nbe saved (0 to 100000). A smaller one is never listed, however long it\ntakes.",
+          "markdownDescription": "How many megabytes a file has that is listed while it is fetched to\nbe saved (0 to 100000). A smaller one is never listed, however long it\ntakes.",
+          "default": 0,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "tasks.list_marked_read_from": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "title": "List marking as read from",
+          "description": "The same for marking rooms as read, counted in rooms (1 to 10000).",
+          "markdownDescription": "The same for marking rooms as read, counted in rooms (1 to 10000).",
+          "default": 20,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "navigator": {
           "type": "object",
           "properties": {
@@ -11741,6 +11861,72 @@ expression: s
               "description": "Whether a pinned tab shows its name beside its icon. Without it, the\nname shows while the pointer is over the tab.",
               "markdownDescription": "Whether a pinned tab shows its name beside its icon. Without it, the\nname shows while the pointer is over the tab.",
               "default": false,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        },
+        "tasks": {
+          "type": "object",
+          "properties": {
+            "keep_ended": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000,
+              "title": "Finished tasks to keep",
+              "description": "How many finished tasks stay on the list until you clear them (0 to\n1000). Those that were not done for everything stay up to 50 at\nleast, and those that were cut off always.",
+              "markdownDescription": "How many finished tasks stay on the list until you clear them (0 to\n1000). Those that were not done for everything stay up to 50 at\nleast, and those that were cut off always.",
+              "default": 50,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "list_after_seconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3600,
+              "title": "List slow tasks after",
+              "description": "How many seconds a task takes before it is listed (0 to 3600), where\nit isn't listed from its start.",
+              "markdownDescription": "How many seconds a task takes before it is listed (0 to 3600), where\nit isn't listed from its start.",
+              "default": 5,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "list_bulk_from": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "title": "List bulk commands from",
+              "description": "A command on this many people, rooms, settings or messages is listed\nfrom its start (1 to 10000), and stays after its end until you clear\nit. A smaller one is listed only if it takes long. One on several that\nis not done for all of them is always listed.",
+              "markdownDescription": "A command on this many people, rooms, settings or messages is listed\nfrom its start (1 to 10000), and stays after its end until you clear\nit. A smaller one is listed only if it takes long. One on several that\nis not done for all of them is always listed.",
+              "default": 2,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "list_files_from_mb": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000,
+              "title": "List saved files from",
+              "description": "How many megabytes a file has that is listed while it is fetched to\nbe saved (0 to 100000). A smaller one is never listed, however long it\ntakes.",
+              "markdownDescription": "How many megabytes a file has that is listed while it is fetched to\nbe saved (0 to 100000). A smaller one is never listed, however long it\ntakes.",
+              "default": 0,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "list_marked_read_from": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "title": "List marking as read from",
+              "description": "The same for marking rooms as read, counted in rooms (1 to 10000).",
+              "markdownDescription": "The same for marking rooms as read, counted in rooms (1 to 10000).",
+              "default": 20,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"

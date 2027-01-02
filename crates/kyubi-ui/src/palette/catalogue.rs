@@ -790,6 +790,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         NETWORK_MAP,
         IN_NETWORK_MAP,
+        "network_map::FetchSelectedMembers",
+        "Fetch the member list of the selected room",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
         "network_map::CancelSyncMembers",
         "Cancel fetching room member lists",
     ),
