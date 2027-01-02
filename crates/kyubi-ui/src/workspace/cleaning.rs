@@ -23,7 +23,7 @@ use kyubi_core::sweep::{Range, range};
 use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::deleting::{Found, Outcome, Search, Told, Who};
-use kyubi_matrix::account::moderation::{Answer, ModerationCommand, stopper};
+use kyubi_matrix::account::moderation::{Answer, ModerationCommand};
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::reason::Reason;
 
@@ -34,6 +34,7 @@ use super::deleting::{self, Left, messages_of};
 use super::room_commands::Which;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::tasks::job::{Doing, Job, Ready};
 use super::tasks::{About, What};
 
 /// The span back from now that `text` names, or what it has to be.
@@ -194,9 +195,9 @@ impl Workspace {
         }
         let wanted = Rc::new(wanted);
         let search = wanted.search(wanted.rooms.clone());
-        let (stopper, stop) = stopper();
+        let (ready, stop) = Ready::new();
         if paused {
-            stopper.hold();
+            ready.hold();
         }
         let mut wish = stop.clone();
         let (told, mut come) = tokio::sync::mpsc::unbounded_channel();
@@ -209,20 +210,16 @@ impl Workspace {
             return false;
         }
         let steps = wanted.rooms.iter();
-        let task = self.begin_task(
-            Some(wanted.account),
-            What::LookFor(Rc::clone(&wanted)),
-            steps.map(|room| About::Room(Which::Room(*room))).collect(),
-            Some(stopper),
-            cx,
-        );
-        if paused {
-            self.hold_task(task, cx);
-        }
+        let job = Job {
+            account: Some(wanted.account),
+            what: What::LookFor(Rc::clone(&wanted)),
+            steps: steps.map(|room| About::Room(Which::Room(*room))).collect(),
+            ready,
+        };
         self.deleting.raise();
-        cx.spawn_in(window, async move |this, cx| {
+        let task = self.run_job_in(job, window, cx, async move |doing, this, cx| {
             let mut outcome = None;
-            while let Some(told) = come.recv().await {
+            while let Some(told) = doing.wait(come.recv(), cx).await {
                 if let Told::Over(found) = told {
                     outcome = Some(found);
                 }
@@ -233,15 +230,17 @@ impl Workspace {
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.deleting.lower();
                 if goes {
-                    this.looked_for(task, &wanted, outcome, window, cx);
+                    this.looked_for(doing, &wanted, outcome, window, cx);
                 } else {
-                    this.task_gone(task, cx);
+                    doing.over(this, cx);
                 }
                 this.data_revision += 1;
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        if paused {
+            self.hold_task(task, cx);
+        }
         true
     }
 
@@ -271,14 +270,14 @@ impl Workspace {
     /// meanwhile.
     fn looked_for(
         &mut self,
-        task: u64,
+        doing: &Doing,
         wanted: &CleanUp,
         outcome: Option<Outcome>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let Some(outcome) = outcome else {
-            self.task_gone(task, cx);
+            doing.over(self, cx);
             self.status = Some(StatusLine::failed(
                 "Their messages are not deleted: the account stopped",
             ));
@@ -289,9 +288,9 @@ impl Workspace {
             let (item, why) = missed.map_or((Item::Done, None), |(_, failure)| {
                 (Item::Failed, Some(answer_text(Answer::Failed(*failure))))
             });
-            self.task_heard(task, at, item, why, cx);
+            doing.heard(self, at, (item, why), cx);
         }
-        self.task_gone(task, cx);
+        doing.over(self, cx);
         let (messages, refused): (Vec<_>, Vec<_>) =
             messages_of(wanted.takes(&outcome.found), outcome.senders)
                 .into_iter()
