@@ -43,6 +43,7 @@ use super::super::drafts::ReplyTo;
 use super::super::layouts::ROOMS_DROPPED;
 use super::super::open_by_mouse_tests::{BACK, FORWARD, side_button};
 use super::attaching::picture;
+use super::forward::same;
 use super::{draft, workspace_of};
 
 /// One fake account: its rooms, and the sends it holds.
@@ -62,6 +63,10 @@ pub(super) struct Account {
     asks: Mutex<Vec<RoomKey>>,
     /// Whether something is found in the files it is given.
     finds: AtomicBool,
+    /// Whether a received file may go as it is, and the rooms it was asked
+    /// about last.
+    pub(super) shares: AtomicBool,
+    pub(super) same_for: Mutex<Vec<(AcctId, RoomKey)>>,
     /// The items it was told to forget.
     forgotten: Mutex<Vec<u64>>,
 }
@@ -98,6 +103,8 @@ impl Account {
             rooms: Mutex::new(rooms),
             sends: Mutex::new(Vec::new()),
             silent: AtomicBool::new(false),
+            shares: AtomicBool::new(false),
+            same_for: Mutex::new(Vec::new()),
             waiting: Mutex::new(Vec::new()),
             busy: AtomicBool::new(false),
             unnamed: Mutex::new(Vec::new()),
@@ -236,6 +243,14 @@ impl AccountHandle for Handle {
             } => {
                 let found = self.0.finds.load(Ordering::SeqCst);
                 let _answered = done.send(Ok(picture(ITEM, &attachment.name, found)));
+            }
+            Command::SameFile(ask) if self.0.shares.load(Ordering::SeqCst) => {
+                self.0
+                    .same_for
+                    .lock()
+                    .expect("the rooms")
+                    .clone_from(&ask.to);
+                let _answered = ask.done.send(Some(same(self.0.acct, "notes.txt")));
             }
             Command::FetchFile { done, .. } => {
                 let _answered = done.send(Ok(ReceivedFile::new(b"abc".to_vec(), "notes.txt")));

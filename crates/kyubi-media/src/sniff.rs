@@ -239,3 +239,29 @@ mod model_check {
         sniffing_answers::<20>();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{TYPES, declared, mime_type};
+
+    /// Every type Kyubi declares is read back as itself, whatever its case
+    /// and its parameters; any other is no type at all.
+    #[test]
+    fn a_declared_type_is_read_back() {
+        for mime in TYPES {
+            let said = mime_type(Some(mime));
+            for said in [said.to_owned(), format!("{}; a=b", said.to_uppercase())] {
+                assert_eq!(declared(&said).mime, Some(mime), "{said}");
+            }
+        }
+        for said in [
+            "",
+            "image",
+            "image/jpeg2",
+            "text/html",
+            "application/octet-stream",
+        ] {
+            assert_eq!(declared(said).mime, None, "{said}");
+        }
+    }
+}

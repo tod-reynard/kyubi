@@ -1102,6 +1102,22 @@ expression: s
         ]
       }
     },
+    "privacy.attachments.forward_without_copying": {
+      "type": "boolean",
+      "title": "Forward encrypted files without copying",
+      "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+      "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
     "privacy.attachments.jpeg_quality": {
       "type": "integer",
       "minimum": 1,
@@ -3034,6 +3050,22 @@ expression: s
             ]
           }
         },
+        "attachments.forward_without_copying": {
+          "type": "boolean",
+          "title": "Forward encrypted files without copying",
+          "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "attachments.jpeg_quality": {
           "type": "integer",
           "minimum": 1,
@@ -3468,6 +3500,22 @@ expression: s
                   "hash",
                   "original"
                 ]
+              }
+            },
+            "forward_without_copying": {
+              "type": "boolean",
+              "title": "Forward encrypted files without copying",
+              "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
               }
             },
             "jpeg_quality": {
@@ -4814,6 +4862,22 @@ expression: s
               "hash",
               "original"
             ]
+          }
+        },
+        "privacy.attachments.forward_without_copying": {
+          "type": "boolean",
+          "title": "Forward encrypted files without copying",
+          "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
           }
         },
         "privacy.attachments.jpeg_quality": {
@@ -6188,6 +6252,22 @@ expression: s
                 ]
               }
             },
+            "attachments.forward_without_copying": {
+              "type": "boolean",
+              "title": "Forward encrypted files without copying",
+              "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
             "attachments.jpeg_quality": {
               "type": "integer",
               "minimum": 1,
@@ -6560,6 +6640,22 @@ expression: s
                       "hash",
                       "original"
                     ]
+                  }
+                },
+                "forward_without_copying": {
+                  "type": "boolean",
+                  "title": "Forward encrypted files without copying",
+                  "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                  "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
                   }
                 },
                 "jpeg_quality": {
@@ -7827,6 +7923,22 @@ expression: s
               "hash",
               "original"
             ]
+          }
+        },
+        "privacy.attachments.forward_without_copying": {
+          "type": "boolean",
+          "title": "Forward encrypted files without copying",
+          "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
           }
         },
         "privacy.attachments.jpeg_quality": {
@@ -9200,6 +9312,22 @@ expression: s
                 ]
               }
             },
+            "attachments.forward_without_copying": {
+              "type": "boolean",
+              "title": "Forward encrypted files without copying",
+              "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
             "attachments.jpeg_quality": {
               "type": "integer",
               "minimum": 1,
@@ -9572,6 +9700,22 @@ expression: s
                       "hash",
                       "original"
                     ]
+                  }
+                },
+                "forward_without_copying": {
+                  "type": "boolean",
+                  "title": "Forward encrypted files without copying",
+                  "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                  "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
                   }
                 },
                 "jpeg_quality": {
@@ -10851,6 +10995,22 @@ expression: s
                   "hash",
                   "original"
                 ]
+              }
+            },
+            "privacy.attachments.forward_without_copying": {
+              "type": "boolean",
+              "title": "Forward encrypted files without copying",
+              "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
               }
             },
             "privacy.attachments.jpeg_quality": {
@@ -12224,6 +12384,22 @@ expression: s
                     ]
                   }
                 },
+                "attachments.forward_without_copying": {
+                  "type": "boolean",
+                  "title": "Forward encrypted files without copying",
+                  "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                  "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                },
                 "attachments.jpeg_quality": {
                   "type": "integer",
                   "minimum": 1,
@@ -12596,6 +12772,22 @@ expression: s
                           "hash",
                           "original"
                         ]
+                      }
+                    },
+                    "forward_without_copying": {
+                      "type": "boolean",
+                      "title": "Forward encrypted files without copying",
+                      "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                      "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                      "default": false,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safe": false
                       }
                     },
                     "jpeg_quality": {
@@ -13923,6 +14115,22 @@ expression: s
               "hash",
               "original"
             ]
+          }
+        },
+        "privacy.attachments.forward_without_copying": {
+          "type": "boolean",
+          "title": "Forward encrypted files without copying",
+          "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
           }
         },
         "privacy.attachments.jpeg_quality": {
@@ -15362,6 +15570,22 @@ expression: s
                 ]
               }
             },
+            "attachments.forward_without_copying": {
+              "type": "boolean",
+              "title": "Forward encrypted files without copying",
+              "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
             "attachments.jpeg_quality": {
               "type": "integer",
               "minimum": 1,
@@ -15734,6 +15958,22 @@ expression: s
                       "hash",
                       "original"
                     ]
+                  }
+                },
+                "forward_without_copying": {
+                  "type": "boolean",
+                  "title": "Forward encrypted files without copying",
+                  "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                  "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
                   }
                 },
                 "jpeg_quality": {
@@ -17013,6 +17253,22 @@ expression: s
                   "hash",
                   "original"
                 ]
+              }
+            },
+            "privacy.attachments.forward_without_copying": {
+              "type": "boolean",
+              "title": "Forward encrypted files without copying",
+              "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
               }
             },
             "privacy.attachments.jpeg_quality": {
@@ -18386,6 +18642,22 @@ expression: s
                     ]
                   }
                 },
+                "attachments.forward_without_copying": {
+                  "type": "boolean",
+                  "title": "Forward encrypted files without copying",
+                  "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                  "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                },
                 "attachments.jpeg_quality": {
                   "type": "integer",
                   "minimum": 1,
@@ -18758,6 +19030,22 @@ expression: s
                           "hash",
                           "original"
                         ]
+                      }
+                    },
+                    "forward_without_copying": {
+                      "type": "boolean",
+                      "title": "Forward encrypted files without copying",
+                      "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                      "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                      "default": false,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safe": false
                       }
                     },
                     "jpeg_quality": {
