@@ -270,8 +270,12 @@ pub const ACCOUNT_SERVICES_STOPPED: &str = "account.services_stopped";
 /// rail (D940), or no answer came.
 pub const ACCOUNT_SPACE_ORDER_SENT: &str = "account.space_order_sent";
 /// A page of a space's hierarchy was asked for under a permit; `ok` says
-/// whether the request succeeded and `end` whether the last page is loaded.
+/// whether the request succeeded, `end` whether the last page is loaded, and
+/// `ms` how long the homeserver took.
 pub const ACCOUNT_HIERARCHY_PAGED: &str = "account.hierarchy_paged";
+/// What the homeserver said of a space's rooms could not be kept for the next
+/// time, or not deleted once the space was left (D1440).
+pub const ACCOUNT_SPACE_LIST_NOT_KEPT: &str = "account.space_list.not_kept";
 /// A thread timeline was opened.
 pub const ACCOUNT_THREAD_OPENED: &str = "account.thread_opened";
 /// A threaded read receipt was asked for (MSC3771); `public` says which
@@ -1294,7 +1298,12 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_HIERARCHY_PAGED,
         level: "debug|warn",
-        fields: &[("ok", "boolean"), ("end", "boolean")],
+        fields: &[("ok", "boolean"), ("end", "boolean"), ("ms", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_SPACE_LIST_NOT_KEPT,
+        level: "warn",
+        fields: &[("why", "string")],
     },
     EventDecl {
         name: ACCOUNT_THREAD_OPENED,

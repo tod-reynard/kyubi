@@ -61,3 +61,19 @@ jobs:
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
+
+  # The next of master's slow checks (D1179). The end of a run that GitHub's own
+  # token started starts nothing by itself, so this asks for it.
+  next:
+    needs: [analyze]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/master' }}
+    continue-on-error: true
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run master-checks.yml --ref master -f after=codeql.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

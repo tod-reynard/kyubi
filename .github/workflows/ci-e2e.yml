@@ -140,3 +140,19 @@ jobs:
         if: failure()
         run: |
           find "${XDG_DATA_HOME:-$HOME/.local/share}/kyubi-ctl" -name launch-stderr.log -exec sh -c 'echo "== $1"; tail -n 60 "$1"' _ {} \; 2>/dev/null || true
+
+  # The next of master's slow checks (D1179). The end of a run that GitHub's own
+  # token started starts nothing by itself, so this asks for it.
+  next:
+    needs: [e2e, leak-os-linux, gui-linux]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/master' }}
+    continue-on-error: true
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run master-checks.yml --ref master -f after=ci-e2e.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

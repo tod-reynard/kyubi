@@ -136,6 +136,7 @@ pub mod several_rooms;
 pub mod shared_rooms;
 mod space_children;
 pub mod space_edits;
+mod space_list;
 pub mod spaces;
 mod state_writes;
 pub mod steer;

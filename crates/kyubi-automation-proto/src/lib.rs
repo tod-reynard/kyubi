@@ -1160,7 +1160,10 @@ pub enum PanelModel {
         space_name: String,
         /// `more`, `loading`, `end` or `failed`.
         paging: String,
-        /// The children loaded so far, in the SDK's order.
+        /// How many more rooms the space names, of which nothing is known
+        /// until the homeserver has answered (protocol 99).
+        waiting: usize,
+        /// The children with a row, in the space's order.
         entries: Vec<SpaceEntrySnapshot>,
         /// `room:<k>`: the child the browser asks to join, while it waits.
         confirm: Option<String>,

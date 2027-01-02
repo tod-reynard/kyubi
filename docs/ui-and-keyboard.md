@@ -6291,15 +6291,18 @@ move the selection and leave the ticks alone.
 
 | With the mouse | With the keys | What it does |
 |---|---|---|
-| click the box in the margin at the row's left, or `secondary` and a click on the row | `x`; `space` without Vim keys; `secondary-shift-x` in `standard` (`members::Mark`, `timeline::Mark`) | tick the row, or take the tick off |
+| click the box at the row's left, or `secondary` and a click on the row | `x`; `space` without Vim keys; `secondary-shift-x` in `standard` (`members::Mark`, `timeline::Mark`) | tick the row, or take the tick off |
 | `shift` and a click, on the row or its box | `shift-j` and `shift-k`, `shift` and an arrow (`MarkNext`, `MarkPrev`) | tick everything from the selected row to there; again, from the same start |
 | the box on the bar | `secondary-a` (`MarkAll`) | tick every row shown, or none |
 | the X on the bar | `escape` (`ClearMarks`) | take every tick off; the next `escape` does what it always does |
 | *Select* in the row's menu | the same | tick the row beside those that are |
 
 - **The box** shows on the row under the pointer, and on every row while
-  anything is ticked. Its whole margin takes the click, and no row moves
-  when it comes. It stands in the middle of its row, a message's too
+  anything is ticked. The whole side it stands in takes the click, and
+  no row moves when it comes. A message has it inside its frame, in a
+  side as wide as the one for the encryption
+  ([D1430](architecture.md#decision-records)). It stands in the middle
+  of its row, a message's too
   ([D1401](architecture.md#decision-records)); where that middle is
   scrolled out of sight, it stays at the nearest place where it is seen
   whole.
@@ -7854,9 +7857,11 @@ who have read up to a message stand at its right edge, level with its
 last line: of its text, or of the reactions or the thread's line after
 it ([D185, D1400](architecture.md#decision-records)).
 
-- The column they stand in is as wide on every row and free on every
-  line of it, so the text wraps before the avatars, and a receipt that
-  moves changes no row's height.
+- The text has the message's whole width. Its last line leaves room for
+  the avatars, on every message, read or not, so a receipt that moves
+  changes no row's height. Where that line is too full, they stand on an
+  empty one under it, and never over the text
+  ([D1431](architecture.md#decision-records)).
 - Each person stands once, at the last drawn message they have read. The
   account itself is never among them, nor a message's sender at that
   message. Whoever read a reaction, an edit, a deletion or a vote stands

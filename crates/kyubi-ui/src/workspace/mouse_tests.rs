@@ -958,6 +958,24 @@ fn a_messages_buttons_leave_its_marks_alone(cx: &mut TestAppContext) {
 /// the message above, clear of the chosen one's words (D700).
 #[gpui::test]
 fn a_messages_buttons_have_one_place(cx: &mut TestAppContext) {
+    buttons_have_one_place(cx, ["", r#""appearance.shape.spacing": 200"#]);
+}
+
+/// The same on cards. The two are apart since one of both, run 50 times as
+/// the nightly run does, would come near its limit.
+#[gpui::test]
+fn a_messages_buttons_have_one_place_on_cards(cx: &mut TestAppContext) {
+    buttons_have_one_place(
+        cx,
+        [
+            r#""appearance.shape.message_cards": true"#,
+            r#""appearance.shape.message_cards": true, "appearance.shape.message_gaps": 20"#,
+            r#""appearance.shape.message_cards": true, "appearance.shape.card_padding": 20"#,
+        ],
+    );
+}
+
+fn buttons_have_one_place<const N: usize>(cx: &mut TestAppContext, looks: [&str; N]) {
     use super::stage_tests::Config;
     use crate::settings::SettingsGlobal;
 
@@ -970,13 +988,7 @@ fn a_messages_buttons_have_one_place(cx: &mut TestAppContext) {
         };
         row
     };
-    for look in [
-        "",
-        r#""appearance.shape.spacing": 200"#,
-        r#""appearance.shape.message_cards": true"#,
-        r#""appearance.shape.message_cards": true, "appearance.shape.message_gaps": 20"#,
-        r#""appearance.shape.message_cards": true, "appearance.shape.card_padding": 20"#,
-    ] {
+    for look in looks {
         let config = Config::new(&[]);
         config.write("settings.jsonc", &format!("{{ {look} }}"));
         let settings = config.load();
@@ -1002,7 +1014,7 @@ fn a_messages_buttons_have_one_place(cx: &mut TestAppContext) {
                 row == 1
             );
             for chosen in [false, true] {
-                let at = point(frame.left() + px(60.), frame.bottom() - px(3.));
+                let at = point(frame.left() + px(90.), frame.bottom() - px(3.));
                 point_at(cx, at);
                 if chosen {
                     clicks(cx, at, 1);
@@ -1021,7 +1033,7 @@ fn a_messages_buttons_have_one_place(cx: &mut TestAppContext) {
             point_at(cx, before.center());
             clicks(
                 cx,
-                point(before.left() + px(60.), before.bottom() - px(3.)),
+                point(before.left() + px(90.), before.bottom() - px(3.)),
                 1,
             );
             cx.simulate_keystrokes("j");

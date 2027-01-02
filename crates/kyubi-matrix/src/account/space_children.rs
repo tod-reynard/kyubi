@@ -8,11 +8,11 @@
 use std::collections::{BTreeMap, HashMap};
 
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
-use matrix_sdk::ruma::OwnedRoomId;
 use matrix_sdk::ruma::events::SyncStateEvent;
 use matrix_sdk::ruma::events::space::child::{
     OriginalSyncSpaceChildEvent, SpaceChildEventContent, SpaceChildOrd as _,
 };
+use matrix_sdk::ruma::{OwnedRoomId, OwnedServerName};
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::spaces::SpaceService;
 
@@ -65,18 +65,56 @@ pub(super) async fn listed_children(space: &Room) -> Vec<OwnedRoomId> {
 /// them. Where the store cannot be read there are none, and the space's
 /// children are ordered by room ID.
 async fn child_events(space: &Room) -> HashMap<OwnedRoomId, OriginalSyncSpaceChildEvent> {
-    space
+    held_child_events(space).await.unwrap_or_default()
+}
+
+/// The same, or `None` where the store holds no such event at all or can't be
+/// read. A space whose rooms were all taken away still has the emptied events
+/// that did it, so it names nothing, which is not the same (CH-2).
+async fn held_child_events(
+    space: &Room,
+) -> Option<HashMap<OwnedRoomId, OriginalSyncSpaceChildEvent>> {
+    let held = space
         .get_state_events_static::<SpaceChildEventContent>()
         .await
-        .unwrap_or_default()
-        .into_iter()
+        .ok()?;
+    let events = held
+        .iter()
         .filter_map(|event| match event.deserialize().ok()? {
             SyncOrStrippedState::Sync(SyncStateEvent::Original(event)) => {
                 Some((event.state_key.clone(), event))
             }
             _ => None,
         })
-        .collect()
+        .collect();
+    (!held.is_empty()).then_some(events)
+}
+
+/// A room that a space's own state names.
+pub(super) struct Named {
+    /// The room.
+    pub(super) room: OwnedRoomId,
+    /// The servers to join it over.
+    pub(super) via: Vec<OwnedServerName>,
+    /// Whether the space's administrators suggest it.
+    pub(super) suggested: bool,
+}
+
+/// What the state of `space` names, in the space's order and without the space
+/// itself, or `None` where the store has no such state.
+pub(super) async fn named_children(space: &Room) -> Option<Vec<Named>> {
+    let mut events = held_child_events(space).await?;
+    events.retain(|child, event| !event.content.via.is_empty() && child != space.room_id());
+    let order = in_space_order(events.keys().cloned().collect(), &events);
+    let named = order.into_iter().filter_map(|room| {
+        let content = events.remove(&room)?.content;
+        Some(Named {
+            room,
+            via: content.via,
+            suggested: content.suggested,
+        })
+    });
+    Some(named.collect())
 }
 
 /// A space's children in its own order: ruma's comparison of their child

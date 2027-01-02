@@ -2,8 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Start the slow check of master that is due, if one is (D1179).
 
-    start_checks.py            start it
-    start_checks.py --dry-run  only say what it would do
+    start_checks.py [--after CHECK] [--dry-run]
 
 No landing waits for the checks in CHECKS, and they would take the runners of
 the next landing if each landing started them. So master-checks.yml runs this
@@ -14,12 +13,16 @@ time: the one that waits longest, of those that
 - have something to check: master changed it since their last good run, or
   they last ran a week ago.
 
+A check's last job asks for the next one, while its own run is not over yet:
+--after names it. With --dry-run nothing is started.
+
 It names the landings each would cover. What the checks then find is listed by
 scripts/attention.py. Standard library, git and gh only.
 """
 
 from __future__ import annotations
 
+import argparse
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -66,14 +69,14 @@ def since_good(env: dict[str, str], name: str, paths: tuple[str, ...]) -> tuple[
     return changed, attention.range_since(good, landings)
 
 
-def choose(env: dict[str, str], now: datetime) -> str:
-    """The check to start now, or "". Says why."""
+def choose(env: dict[str, str], now: datetime, after: str = "") -> str:
+    """The check to start now, or "". Says why. `after` is ending."""
     started: dict[str, datetime] = {}
     for name in CHECKS:
         runs = attention.gh(env, "run", "list", "--workflow", name, "--branch", "master", "--limit", "20",
                             "--json", "status,conclusion,createdAt")
-        if any(run["status"] != "completed" for run in runs):
-            print(f"{name} is running; its end starts the next")
+        if name != after and any(run["status"] != "completed" for run in runs):
+            print(f"{name} is running; its last job asks for the next")
             return ""
         # A run that was cancelled checked nothing.
         started[name] = max((datetime.fromisoformat(run["createdAt"]) for run in runs
@@ -92,16 +95,17 @@ def choose(env: dict[str, str], now: datetime) -> str:
     return ""
 
 
-def main(args: list[str]) -> int:
-    if args not in ([], ["--dry-run"]):
-        print(__doc__)
-        return 2
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--after", choices=["", *CHECKS], default="", metavar="CHECK")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
     env = origin_repo.environment()
-    name = choose(env, datetime.now(timezone.utc))
-    if name and not args:
+    name = choose(env, datetime.now(timezone.utc), args.after)
+    if name and not args.dry_run:
         return subprocess.run(["gh", "workflow", "run", name, "--ref", "master"], cwd=origin_repo.ROOT, env=env).returncode
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

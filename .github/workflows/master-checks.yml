@@ -18,13 +18,17 @@ on:
   push:
     branches: [master]
     paths-ignore: ["docs/**", "*.md", ".agents/**", ".claude/**"]
-  # The end of a check, for the next one; and the end of kani, which runs each
-  # night, for what landed last the day before.
+  # The end of kani, which runs each night, for what landed last the day before.
   workflow_run:
-    workflows: [ci-windows, ci-e2e, codeql, release-check, kani]
+    workflows: [kani]
     types: [completed]
     branches: [master]
+  # The end of a check, for the next one: its last job starts this.
   workflow_dispatch:
+    inputs:
+      after:
+        description: The check that is ending, so it doesn't count as running
+        default: ""
 
 permissions: {}
 
@@ -50,6 +54,7 @@ jobs:
           ref: master
           fetch-depth: 0
           filter: blob:none
-      - run: python3 scripts/start_checks.py
+      - run: python3 scripts/start_checks.py --after "$AFTER"
         env:
+          AFTER: ${{ inputs.after }}
           GH_TOKEN: ${{ github.token }}
