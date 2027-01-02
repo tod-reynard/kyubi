@@ -24,6 +24,9 @@ verus! {
 /// The most pages that one step reads (D1267, proposed).
 pub const STEP_PAGES: u32 = 5;
 
+/// How many events a page has at most (D1267, proposed).
+pub const PAGE_EVENTS: u32 = 100;
+
 /// The number of entries after which a step ends (D1267, proposed).
 pub const STEP_ENTRIES: usize = 30;
 
@@ -31,14 +34,16 @@ pub const STEP_ENTRIES: usize = 30;
 /// was (D1267, proposed).
 pub const STEP_ASKED: usize = 20;
 
-/// What a membership event did to the person it is about.
+/// What a membership event did to the person it is about, by the membership
+/// before it and the one it sets. Where nothing is said of the one before, it is
+/// what it would be if they had not been in the room.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
     /// Joined, by themselves or after an invitation.
     Joined,
     /// Left.
     Left,
-    /// Was invited.
+    /// Was invited, also if they were already.
     Invited,
     /// Declined an invitation.
     Declined,
@@ -58,10 +63,42 @@ pub enum Deed {
     LetIn,
     /// Was turned away after they asked.
     TurnedAway,
-    /// It can't be told: the homeserver does not say what was before, or the
-    /// membership is the same as before. A change of a name or a picture is
-    /// this, by the person themselves.
+    /// It can't be told: the event was deleted, or it sets a membership other
+    /// than an invitation that was there before. A change of a name or a picture
+    /// is this, by the person themselves.
     Unclear,
+}
+
+/// What a membership event's `prev_content` says of the membership before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prev {
+    /// The event has none.
+    Absent,
+    /// It is there and its `membership` cannot be read.
+    Unreadable,
+    /// It names a membership.
+    Readable,
+}
+
+/// What the homeserver says of the time before a membership event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Before {
+    /// What the event's `prev_content` says.
+    pub prev: Prev,
+    /// The event names one that it replaced (`replaces_state`).
+    pub replaces: bool,
+    /// The homeserver is known to say so where an event replaced another one.
+    pub tells: bool,
+}
+
+/// What is known of the membership before an event.
+pub ghost enum Past {
+    /// It is known.
+    Said,
+    /// It is known that there was none.
+    Nothing,
+    /// The homeserver does not say.
+    Unsaid,
 }
 
 /// Who wrote a message that was deleted.
@@ -93,6 +130,8 @@ pub enum Happened {
         deed: Deed,
         /// Whoever sent it is the person it is about.
         own: bool,
+        /// What is said of the time before it.
+        before: Before,
     },
     /// It deleted a message.
     Deletion(Deletion),
@@ -234,6 +273,21 @@ pub open spec fn spec_act(deed: Deed) -> bool {
     }
 }
 
+/// WM-1. What is known of the membership before an event. `prev_content` says it
+/// if it can be read. Where there is none, there was nothing only if the event
+/// names none that it replaced and the homeserver is known to do so.
+pub open spec fn spec_past(before: Before) -> Past {
+    match before.prev {
+        Prev::Readable => Past::Said,
+        Prev::Unreadable => Past::Unsaid,
+        Prev::Absent => if before.tells && !before.replaces {
+            Past::Nothing
+        } else {
+            Past::Unsaid
+        },
+    }
+}
+
 /// WM-2. Whether a deleted message is taken for somebody else's.
 pub open spec fn spec_of_another(deletion: Deletion) -> bool {
     match deletion.author {
@@ -247,7 +301,8 @@ pub open spec fn spec_of_another(deletion: Deletion) -> bool {
 /// it.
 pub open spec fn spec_group(happened: Happened) -> Option<Group> {
     match happened {
-        Happened::Member { deed, own } => if !own && spec_act(deed) {
+        Happened::Member { deed, own, before } => if !own && (spec_past(before) is Unsaid
+            || spec_act(deed)) {
             Some(Group::People)
         } else {
             None
@@ -315,27 +370,38 @@ pub open spec fn spec_pages_read(seen: Seq<Seen>, pages: int) -> int
     }
 }
 
-/// WM-6. Whether the homeserver's word on whose message it was can change
-/// whether the list has the deletion.
-pub open spec fn spec_matters(deletion: Deletion) -> bool {
-    deletion.author is Unknown && deletion.may_others
-}
-
-/// WM-6. The deletions of which the homeserver is asked whose message it was,
-/// by their places, where `asked` were asked about before in this step: the
-/// first ones that matter, as many as the step has left.
-pub open spec fn spec_to_ask(deletions: Seq<Deletion>, asked: int) -> Seq<int>
+/// WM-6. The deletions whose author is not known, by their places: those whose
+/// deleter may delete the messages of others, or those whose deleter may not.
+pub open spec fn spec_unknown(deletions: Seq<Deletion>, may_others: bool) -> Seq<int>
     decreases deletions.len(),
 {
     if deletions.len() == 0 {
         Seq::empty()
     } else {
-        let before = spec_to_ask(deletions.drop_last(), asked);
-        if spec_matters(deletions.last()) && asked + before.len() < STEP_ASKED {
+        let before = spec_unknown(deletions.drop_last(), may_others);
+        if deletions.last().author is Unknown && deletions.last().may_others == may_others {
             before.push(deletions.len() - 1)
         } else {
             before
         }
+    }
+}
+
+/// WM-6. The deletions of which the homeserver is asked whose message it was,
+/// by their places, where `asked` were asked about before in this step: first
+/// those by somebody who may delete the messages of others, then the rest, as
+/// many as the step has left.
+pub open spec fn spec_to_ask(deletions: Seq<Deletion>, asked: int) -> Seq<int> {
+    let all = spec_unknown(deletions, true) + spec_unknown(deletions, false);
+    let left = if asked < STEP_ASKED {
+        STEP_ASKED - asked
+    } else {
+        0
+    };
+    if all.len() <= left {
+        all
+    } else {
+        all.take(left)
     }
 }
 
@@ -408,9 +474,10 @@ pub open spec fn spec_deletions(rows: Seq<Row>) -> int
 /// have it.
 ///
 /// - WM-1: what somebody did to another person: removed, banned, unbanned, an
-///   invitation taken back, let in, turned away, or a membership that they set
-///   and of which it can't be told what it did. Never what people do about
-///   themselves, and never an invitation.
+///   invitation taken back, let in, turned away, or what can't be told; and any
+///   membership that they set where the homeserver does not say what was before.
+///   Never what people do about themselves, and an invitation only where nothing
+///   is said of the time before it.
 /// - WM-2: a deletion of a message that somebody else wrote, or of which it is
 ///   not known who did and whose deleter may delete those of others.
 /// - WM-3: every change of the room's state for all, and none about its sender
@@ -421,10 +488,15 @@ pub fn group_of(happened: Happened) -> (group: Option<Group>)
         group == spec_group(happened),
         // WM-1 in literal terms.
         happened matches Happened::Member { own, .. } && own ==> group is None,
-        happened matches Happened::Member { deed, .. } && (deed is Joined || deed is Left
-            || deed is Invited || deed is Declined || deed is Knocked || deed is Unknocked)
-            ==> group is None,
-        happened matches Happened::Member { deed, own } && !own && (deed is Removed
+        happened matches Happened::Member { deed, before, .. } && (before.prev is Readable
+            || before.prev is Absent && !before.replaces && before.tells) && (deed is Joined
+            || deed is Left || deed is Invited || deed is Declined || deed is Knocked
+            || deed is Unknocked) ==> group is None,
+        happened matches Happened::Member { own, before, .. } && !own && (before.prev is Unreadable
+            || before.prev is Absent && (before.replaces || !before.tells)) ==> group == Some(
+            Group::People,
+        ),
+        happened matches Happened::Member { deed, own, .. } && !own && (deed is Removed
             || deed is Banned || deed is Unbanned || deed is Uninvited || deed is LetIn
             || deed is TurnedAway || deed is Unclear) ==> group == Some(Group::People),
         // WM-2 in literal terms.
@@ -437,8 +509,66 @@ pub fn group_of(happened: Happened) -> (group: Option<Group>)
         // WM-3 in literal terms.
         group == Some(Group::Room) <==> happened is State,
 {
-    let _ = happened;
-    None
+    match happened {
+        Happened::Member { deed, own, before } => if !own && (unsaid(before) || act(deed)) {
+            Some(Group::People)
+        } else {
+            None
+        },
+        Happened::Deletion(deletion) => if of_another(deletion) {
+            Some(Group::Messages)
+        } else {
+            None
+        },
+        Happened::State => Some(Group::Room),
+        Happened::Part => None,
+    }
+}
+
+/// WM-1. Whether this is something that a person does to another one.
+fn act(deed: Deed) -> (act: bool)
+    ensures
+        act == spec_act(deed),
+{
+    match deed {
+        Deed::Joined
+        | Deed::Left
+        | Deed::Invited
+        | Deed::Declined
+        | Deed::Knocked
+        | Deed::Unknocked => false,
+        Deed::Uninvited
+        | Deed::Removed
+        | Deed::Banned
+        | Deed::Unbanned
+        | Deed::LetIn
+        | Deed::TurnedAway
+        | Deed::Unclear => true,
+    }
+}
+
+/// WM-1. Whether the homeserver does not say what was before.
+fn unsaid(before: Before) -> (unsaid: bool)
+    ensures
+        unsaid == (spec_past(before) is Unsaid),
+{
+    match before.prev {
+        Prev::Readable => false,
+        Prev::Unreadable => true,
+        Prev::Absent => before.replaces || !before.tells,
+    }
+}
+
+/// WM-2. Whether a deleted message is taken for somebody else's.
+fn of_another(deletion: Deletion) -> (of_another: bool)
+    ensures
+        of_another == spec_of_another(deletion),
+{
+    match deletion.author {
+        Author::Unknown => deletion.may_others,
+        Author::Deleter => false,
+        Author::Other => true,
+    }
 }
 
 /// Says whether an entry is shown under what the user chose.
@@ -454,8 +584,13 @@ pub fn shown(choice: Choice, group: Group) -> (shown: bool)
         choice == Choice::Only(Group::Messages) ==> (shown <==> group is Messages),
         choice == Choice::Only(Group::Room) ==> (shown <==> group is Room),
 {
-    let _ = (choice, group);
-    false
+    matches!(
+        (choice, group),
+        (Choice::Everything, _) | (Choice::Only(Group::People), Group::People) | (
+            Choice::Only(Group::Messages),
+            Group::Messages,
+        ) | (Choice::Only(Group::Room), Group::Room)
+    )
 }
 
 /// Says which types of events the homeserver is asked for under what the user
@@ -474,15 +609,18 @@ pub fn types_asked(choice: Choice) -> (types: Types)
         types.deletions <==> choice is Everything || choice == Choice::Only(Group::Messages),
         types.state <==> choice is Everything || choice == Choice::Only(Group::Room),
 {
-    let _ = choice;
-    Types { members: false, deletions: false, state: false }
+    Types {
+        members: shown(choice, Group::People),
+        deletions: shown(choice, Group::Messages),
+        state: shown(choice, Group::Room),
+    }
 }
 
 /// Says whether a step goes on. It is asked before the first page and after
 /// each one. `pages` have been read in this step, and `found` is how many
 /// entries the list has more than before it; `more` is that the homeserver has
-/// more, which is true before the first page, and `stopped` that the user
-/// stopped the step or a request failed.
+/// more by its last answer, which is true before the first page, and `stopped`
+/// that the user stopped the step or the request for a page failed.
 ///
 /// - WM-5: another page is asked for exactly where the homeserver has more,
 ///   nobody stopped the step, fewer than five pages were read and fewer than 30
@@ -500,17 +638,21 @@ pub fn after_page(pages: u32, found: usize, more: bool, stopped: bool) -> (next:
         next matches Next::End { load_more } ==> load_more == more,
         pages <= 4 && found <= 29 && more && !stopped ==> next is Page,
 {
-    let _ = (pages, found, more, stopped);
-    Next::End { load_more: false }
+    if more && !stopped && pages < STEP_PAGES && found < STEP_ENTRIES {
+        Next::Page
+    } else {
+        Next::End { load_more: more }
+    }
 }
 
 /// Says of which deletions the homeserver is asked whose message it was, by
-/// their places in `deletions`, which has those of one page that were not asked
-/// about yet, in the order of the list. `asked` is how many were asked about
-/// before in this step.
+/// their places in `deletions`, which has those of a step that were not asked
+/// about yet, newest first. `asked` is how many were asked about before in this
+/// step. The places are in the order in which they are asked about.
 ///
-/// - WM-6: only where it is not known and the list would have the deletion
-///   because of that, the first ones first, and 20 in a step at most.
+/// - WM-6: every one of which it is not known, those first whose deleter may
+///   delete the messages of others, and each kind in the order given; 20 in a
+///   step at most.
 /// - WM-9: the function has no precondition and never panics.
 pub fn to_ask(deletions: &[Deletion], asked: usize) -> (places: Vec<usize>)
     ensures
@@ -519,15 +661,46 @@ pub fn to_ask(deletions: &[Deletion], asked: usize) -> (places: Vec<usize>)
         asked <= 20 ==> asked + places@.len() <= 20,
         asked >= 20 ==> places@.len() == 0,
         forall|i: int|
-            0 <= i < places@.len() ==> {
-                let at = #[trigger] places@[i] as int;
-                &&& at < deletions@.len()
-                &&& deletions@[at].author is Unknown
-                &&& deletions@[at].may_others
-            },
+            0 <= i < places@.len() ==> (#[trigger] places@[i]) < deletions@.len()
+                && deletions@[places@[i] as int].author is Unknown,
+        forall|i: int, j: int|
+            0 <= i < j < places@.len() && deletions@[#[trigger] places@[j] as int].may_others
+                ==> deletions@[#[trigger] places@[i] as int].may_others,
 {
-    let _ = (deletions, asked);
-    Vec::new()
+    let mut places: Vec<usize> = Vec::new();
+    let mut rest: Vec<usize> = Vec::new();
+    let mut at = 0;
+    while at < deletions.len()
+        invariant
+            at <= deletions@.len(),
+            spec_places(places@) == spec_unknown(deletions@.take(at as int), true),
+            spec_places(rest@) == spec_unknown(deletions@.take(at as int), false),
+        decreases deletions@.len() - at,
+    {
+        proof {
+            lemma_one_more_unknown(deletions@, true, at as int);
+            lemma_one_more_unknown(deletions@, false, at as int);
+        }
+        let deletion = deletions[at];
+        if matches!(deletion.author, Author::Unknown) {
+            if deletion.may_others {
+                places.push(at);
+            } else {
+                rest.push(at);
+            }
+        }
+        at += 1;
+    }
+    places.append(&mut rest);
+    places.truncate(STEP_ASKED.saturating_sub(asked));
+    proof {
+        assert(deletions@.take(at as int) =~= deletions@);
+        assert(spec_places(places@) =~= spec_to_ask(deletions@, asked as int));
+        lemma_wm6_what_is_asked(deletions@, asked as int);
+        assert(forall|i: int|
+            0 <= i < places@.len() ==> #[trigger] places@[i] == spec_places(places@)[i]);
+    }
+    places
 }
 
 /// Says which events of the list are one entry. `rows` are all events that the
@@ -562,37 +735,157 @@ pub fn entries(rows: &[Row]) -> (entries: Vec<Entry>)
             0 <= i && j == i + 1 && j < entries@.len() ==> (#[trigger] entries@[j]).at == (
             #[trigger] entries@[i]).at + entries@[i].events,
 {
-    let _ = rows;
-    Vec::new()
+    // All but the last entry, which the next event can still join.
+    let mut entries: Vec<Entry> = Vec::new();
+    if rows.is_empty() {
+        return entries;
+    }
+    let mut last = Entry { at: 0, events: 1 };
+    let mut at = 1;
+    proof {
+        lemma_one_more(rows@, 0);
+    }
+    while at < rows.len()
+        invariant
+            1 <= at <= rows@.len(),
+            last.at + last.events == at,
+            spec_entries(rows@.take(at as int)) == spec_models(entries@).push(last@),
+        decreases rows@.len() - at,
+    {
+        proof {
+            lemma_one_more(rows@, at as int);
+        }
+        if joins(rows[at - 1], rows[at]) {
+            last.events += 1;
+        } else {
+            entries.push(last);
+            last = Entry { at, events: 1 };
+        }
+        at += 1;
+    }
+    entries.push(last);
+    proof {
+        assert(rows@.take(at as int) =~= rows@);
+        lemma_wm8_the_list_in_pieces(rows@);
+        assert(forall|i: int|
+            0 <= i < entries@.len() ==> (#[trigger] entries@[i])@ == spec_entries(rows@)[i]);
+        assert forall|i: int|
+            0 <= i < entries@.len() && (#[trigger] entries@[i]).events
+                > 1 implies rows@[entries@[i].at as int] is Deletion by {
+            lemma_wm7_an_entry_says_one_thing(rows@, i, entries@[i].at as int);
+        }
+    }
+    entries
 }
 
-/// WM-1. Who is banned and by whom, in the words of the design: what somebody
-/// does about themselves is never in the list, whatever it is, and neither is
-/// an invitation or a join; what can't be told is, if somebody else did it.
-pub proof fn lemma_wm1_in_values()
+/// WM-7. Whether an event joins the entry of the one right before it.
+fn joins(before: Row, row: Row) -> (joins: bool)
     ensures
-        spec_group(Happened::Member { deed: Deed::Banned, own: false }) == Some(Group::People),
-        spec_group(Happened::Member { deed: Deed::Removed, own: false }) == Some(Group::People),
-        spec_group(Happened::Member { deed: Deed::Unbanned, own: false }) == Some(Group::People),
-        spec_group(Happened::Member { deed: Deed::Uninvited, own: false }) == Some(Group::People),
-        spec_group(Happened::Member { deed: Deed::LetIn, own: false }) == Some(Group::People),
-        spec_group(Happened::Member { deed: Deed::TurnedAway, own: false }) == Some(Group::People),
-        spec_group(Happened::Member { deed: Deed::Unclear, own: false }) == Some(Group::People),
-        spec_group(Happened::Member { deed: Deed::Invited, own: false }) is None,
-        spec_group(Happened::Member { deed: Deed::Joined, own: true }) is None,
-        spec_group(Happened::Member { deed: Deed::Left, own: true }) is None,
-        spec_group(Happened::Member { deed: Deed::Declined, own: true }) is None,
-        spec_group(Happened::Member { deed: Deed::Knocked, own: true }) is None,
-        spec_group(Happened::Member { deed: Deed::Unknocked, own: true }) is None,
-        // Never, whoever sent it.
+        joins == spec_joins(before, row),
+{
+    match (before, row) {
+        (Row::Deletion(one), Row::Deletion(other)) => one.by == other.by && one.author
+            == other.author && one.reason == other.reason,
+        _ => false,
+    }
+}
+
+/// WM-1. In values, where it is said what was before: what was done to somebody
+/// is in the list, and no invitation, no join and nothing that somebody does
+/// about themselves, such as another name.
+pub proof fn lemma_wm1_in_values(before: Before)
+    requires
+        before.prev is Readable,
+    ensures
+        spec_group(Happened::Member { deed: Deed::Banned, own: false, before }) == Some(
+            Group::People,
+        ),
+        spec_group(Happened::Member { deed: Deed::Removed, own: false, before }) == Some(
+            Group::People,
+        ),
+        spec_group(Happened::Member { deed: Deed::Unbanned, own: false, before }) == Some(
+            Group::People,
+        ),
+        spec_group(Happened::Member { deed: Deed::Uninvited, own: false, before }) == Some(
+            Group::People,
+        ),
+        spec_group(Happened::Member { deed: Deed::LetIn, own: false, before }) == Some(
+            Group::People,
+        ),
+        spec_group(Happened::Member { deed: Deed::TurnedAway, own: false, before }) == Some(
+            Group::People,
+        ),
+        spec_group(Happened::Member { deed: Deed::Unclear, own: false, before }) == Some(
+            Group::People,
+        ),
         forall|deed: Deed, own: bool|
             deed is Joined || deed is Left || deed is Invited || deed is Declined || deed is Knocked
                 || deed is Unknocked ==> (#[trigger] spec_group(
-                Happened::Member { deed, own },
+                Happened::Member { deed, own, before },
             )) is None,
-        // Another name or picture.
-        spec_group(Happened::Member { deed: Deed::Unclear, own: true }) is None,
-        forall|deed: Deed| (#[trigger] spec_group(Happened::Member { deed, own: true })) is None,
+{
+}
+
+/// WM-1. What the homeserver says of the time before, by an invitation that
+/// somebody else sent: it is in the list exactly where it may have let somebody
+/// in and nobody says so. In the order of the clauses: `prev_content` can be
+/// read; it can't; there is none, and the event replaced another one; there is
+/// none, and the homeserver would have said so; and it may not have.
+pub proof fn lemma_wm1_what_was_before(replaces: bool, tells: bool)
+    ensures
+        spec_group(
+            Happened::Member {
+                deed: Deed::Invited,
+                own: false,
+                before: Before { prev: Prev::Readable, replaces, tells },
+            },
+        ) is None,
+        spec_group(
+            Happened::Member {
+                deed: Deed::Invited,
+                own: false,
+                before: Before { prev: Prev::Unreadable, replaces, tells },
+            },
+        ) == Some(Group::People),
+        spec_group(
+            Happened::Member {
+                deed: Deed::Invited,
+                own: false,
+                before: Before { prev: Prev::Absent, replaces: true, tells },
+            },
+        ) == Some(Group::People),
+        spec_group(
+            Happened::Member {
+                deed: Deed::Invited,
+                own: false,
+                before: Before { prev: Prev::Absent, replaces: false, tells: true },
+            },
+        ) is None,
+        spec_group(
+            Happened::Member {
+                deed: Deed::Invited,
+                own: false,
+                before: Before { prev: Prev::Absent, replaces: false, tells: false },
+            },
+        ) == Some(Group::People),
+{
+}
+
+/// WM-1. What people do about themselves is never in the list, whatever it is
+/// and whatever is said of the time before. What somebody else did is missing
+/// only where it is said what was before or that nothing was; and knowing more
+/// of the homeserver only ever takes events out of the list.
+pub proof fn lemma_wm1_knowing_more_takes_out(deed: Deed, before: Before)
+    ensures
+        spec_group(Happened::Member { deed, own: true, before }) is None,
+        spec_group(
+            Happened::Member { deed, own: false, before: Before { tells: false, ..before } },
+        ) is None ==> before.prev is Readable && spec_group(
+            Happened::Member { deed, own: false, before },
+        ) is None,
+        spec_group(
+            Happened::Member { deed, own: false, before: Before { tells: true, ..before } },
+        ) is Some ==> spec_group(Happened::Member { deed, own: false, before }) is Some,
 {
 }
 
@@ -660,7 +953,11 @@ pub proof fn lemma_wm4_nothing_in_vain(choice: Choice)
     ensures
         spec_types(choice).members ==> spec_listed(
             choice,
-            Happened::Member { deed: Deed::Banned, own: false },
+            Happened::Member {
+                deed: Deed::Banned,
+                own: false,
+                before: Before { prev: Prev::Readable, replaces: true, tells: true },
+            },
         ),
         spec_types(choice).deletions ==> spec_listed(
             choice,
@@ -725,6 +1022,7 @@ pub proof fn lemma_wm5_load_more_loads(pages: int, seen: Seen)
 /// WM-5. The ends in values.
 pub proof fn lemma_wm5_in_values()
     ensures
+        STEP_PAGES * PAGE_EVENTS == 500,
         spec_next(0, Seen { found: 0, more: true, stopped: false }) is Page,
         spec_next(4, Seen { found: 29, more: true, stopped: false }) is Page,
         spec_next(5, Seen { found: 0, more: true, stopped: false }) == (Next::End {
@@ -745,24 +1043,78 @@ pub proof fn lemma_wm5_in_values()
 {
 }
 
-/// WM-6. The homeserver is asked about a deletion only where the answer decides:
-/// one author would put it in the list and the other would not, and without an
-/// answer the list would have it and not know whose it was.
-pub proof fn lemma_wm6_where_it_matters(deletion: Deletion)
+/// WM-6. Every question is worth it: whichever way an unknown author is taken, the
+/// other answer changes whether the list has the deletion. So none is left out
+/// because its deleter may not delete the messages of others any more.
+pub proof fn lemma_wm6_every_answer_counts(may_others: bool)
     ensures
-        spec_matters(deletion) <==> deletion.author is Unknown && spec_group(
-            Happened::Deletion(deletion),
-        ) is Some,
-        spec_matters(deletion) ==> spec_group(
-            Happened::Deletion(Deletion { author: Author::Deleter, ..deletion }),
-        ) is None,
+        ({
+            let unasked = spec_group(
+                Happened::Deletion(Deletion { author: Author::Unknown, may_others }),
+            );
+            let own = spec_group(
+                Happened::Deletion(Deletion { author: Author::Deleter, may_others }),
+            );
+            let other = spec_group(
+                Happened::Deletion(Deletion { author: Author::Other, may_others }),
+            );
+            &&& own != other
+            &&& may_others ==> unasked != own
+            &&& !may_others ==> unasked != other
+        }),
+        spec_to_ask(seq![Deletion { author: Author::Unknown, may_others }], 0).contains(0),
 {
+    let one = seq![Deletion { author: Author::Unknown, may_others }];
+    assert(spec_unknown(one.drop_last(), true) =~= Seq::empty());
+    assert(spec_unknown(one.drop_last(), false) =~= Seq::empty());
+    assert(spec_unknown(one, may_others) =~= seq![0int]);
+    assert(spec_unknown(one, !may_others) =~= Seq::empty());
+    assert(spec_to_ask(one, 0)[0] == 0);
+}
+
+/// The places of one kind: all of them, in order.
+pub proof fn lemma_unknown(deletions: Seq<Deletion>, may_others: bool)
+    ensures
+        ({
+            let places = spec_unknown(deletions, may_others);
+            &&& forall|i: int|
+                0 <= i < places.len() ==> 0 <= #[trigger] places[i] < deletions.len()
+                    && deletions[places[i]].author is Unknown && deletions[places[i]].may_others
+                    == may_others
+            &&& forall|i: int, j: int|
+                0 <= i < j < places.len() ==> #[trigger] places[i] < #[trigger] places[j]
+            &&& forall|at: int|
+                0 <= at < deletions.len() && (#[trigger] deletions[at]).author is Unknown
+                    && deletions[at].may_others == may_others ==> places.contains(at)
+        }),
+    decreases deletions.len(),
+{
+    if deletions.len() > 0 {
+        let shorter = deletions.drop_last();
+        let n = deletions.len() - 1;
+        lemma_unknown(shorter, may_others);
+        let before = spec_unknown(shorter, may_others);
+        let places = spec_unknown(deletions, may_others);
+        assert(forall|i: int| 0 <= i < before.len() ==> #[trigger] places[i] == before[i]);
+        assert forall|at: int|
+            0 <= at < deletions.len() && (#[trigger] deletions[at]).author is Unknown
+                && deletions[at].may_others == may_others implies places.contains(at) by {
+            if at < n {
+                assert(deletions[at] == shorter[at]);
+                let i = choose|i: int| 0 <= i < before.len() && before[i] == at;
+                assert(places[i] == at);
+            } else {
+                assert(places[places.len() - 1] == n);
+            }
+        }
+    }
 }
 
 /// WM-6. Which deletions are asked about, told by the list of places and not by
-/// how it comes about: places that matter, in order, 20 in the step at most, and
-/// one that matters is left out only where the step has none left, after all
-/// that are asked about.
+/// how it comes about: unknown authors only, 20 in the step at most, those first
+/// whose deleter may delete the messages of others, and of one kind the newest.
+/// One is left out only where the step has none left, and then it would have
+/// been behind all that are asked about.
 pub proof fn lemma_wm6_what_is_asked(deletions: Seq<Deletion>, asked: int)
     requires
         0 <= asked,
@@ -772,42 +1124,140 @@ pub proof fn lemma_wm6_what_is_asked(deletions: Seq<Deletion>, asked: int)
             &&& asked <= 20 ==> asked + places.len() <= 20
             &&& asked >= 20 ==> places.len() == 0
             &&& forall|i: int|
-                0 <= i < places.len() ==> 0 <= #[trigger] places[i] < deletions.len() && (
-                deletions[places[i]].author is Unknown && deletions[places[i]].may_others)
+                0 <= i < places.len() ==> 0 <= #[trigger] places[i] < deletions.len()
+                    && deletions[places[i]].author is Unknown
             &&& forall|i: int, j: int|
-                0 <= i < j < places.len() ==> #[trigger] places[i] < #[trigger] places[j]
+                0 <= i < j < places.len() ==> spec_asked_first(
+                    deletions,
+                    #[trigger] places[i],
+                    #[trigger] places[j],
+                )
             &&& forall|at: int|
                 0 <= at < deletions.len() && (#[trigger] deletions[at]).author is Unknown
-                    && deletions[at].may_others && !places.contains(at) ==> asked + places.len()
-                    >= 20 && forall|i: int| 0 <= i < places.len() ==> #[trigger] places[i] < at
+                    && !places.contains(at) ==> asked + places.len() >= 20 && forall|i: int|
+                    0 <= i < places.len() ==> spec_asked_first(deletions, #[trigger] places[i], at)
         }),
-    decreases deletions.len(),
 {
-    if deletions.len() > 0 {
-        let shorter = deletions.drop_last();
-        let n = deletions.len() - 1;
-        lemma_wm6_what_is_asked(shorter, asked);
-        let before = spec_to_ask(shorter, asked);
-        let places = spec_to_ask(deletions, asked);
-        assert(forall|i: int| 0 <= i < before.len() ==> #[trigger] places[i] == before[i]);
-        assert forall|at: int|
-            0 <= at < deletions.len() && (#[trigger] deletions[at]).author is Unknown
-                && deletions[at].may_others && !places.contains(at) implies asked + places.len()
-            >= 20 && forall|i: int| 0 <= i < places.len() ==> #[trigger] places[i] < at by {
-            if at < n {
-                assert(deletions[at] == shorter[at]);
-                if before.contains(at) {
-                    let i = choose|i: int| 0 <= i < before.len() && before[i] == at;
-                    assert(places[i] == at);
-                }
-                assert(!before.contains(at));
-                assert(asked + before.len() >= 20);
-                assert(places == before);
-            } else if asked + before.len() < 20 {
-                assert(places[places.len() - 1] == n);
-            }
+    let may = spec_unknown(deletions, true);
+    let rest = spec_unknown(deletions, false);
+    let all = may + rest;
+    let places = spec_to_ask(deletions, asked);
+    lemma_unknown(deletions, true);
+    lemma_unknown(deletions, false);
+    assert(forall|i: int| 0 <= i < may.len() ==> #[trigger] all[i] == may[i]);
+    assert(forall|i: int| may.len() <= i < all.len() ==> #[trigger] all[i] == rest[i - may.len()]);
+    assert(forall|i: int| 0 <= i < places.len() ==> #[trigger] places[i] == all[i]);
+    assert forall|i: int, j: int| 0 <= i < j < all.len() implies spec_asked_first(
+        deletions,
+        #[trigger] all[i],
+        #[trigger] all[j],
+    ) by {
+        if j < may.len() {
+            assert(may[i] < may[j]);
+        } else if i >= may.len() {
+            assert(rest[i - may.len()] < rest[j - may.len()]);
         }
     }
+    assert forall|at: int|
+        0 <= at < deletions.len() && (#[trigger] deletions[at]).author is Unknown
+            && !places.contains(at) implies asked + places.len() >= 20 && forall|i: int|
+        0 <= i < places.len() ==> spec_asked_first(deletions, #[trigger] places[i], at) by {
+        let k = if deletions[at].may_others {
+            choose|k: int| 0 <= k < may.len() && may[k] == at
+        } else {
+            may.len() + choose|k: int| 0 <= k < rest.len() && rest[k] == at
+        };
+        assert(all[k] == at);
+        if k < places.len() {
+            assert(places[k] == at);
+        }
+        assert forall|i: int| 0 <= i < places.len() implies spec_asked_first(
+            deletions,
+            #[trigger] places[i],
+            at,
+        ) by {
+            assert(spec_asked_first(deletions, all[i], all[k]));
+        }
+    }
+}
+
+/// WM-6. Whether one deletion is asked about before another one.
+pub open spec fn spec_asked_first(deletions: Seq<Deletion>, one: int, other: int) -> bool {
+    if deletions[one].may_others == deletions[other].may_others {
+        one < other
+    } else {
+        deletions[one].may_others
+    }
+}
+
+/// WM-6. In values: of five deletions, the second and the last are by somebody
+/// who may delete the messages of others, the first and the third by somebody who
+/// may not, and of the fourth it is known whose it was. With 17 asked about the
+/// step has three left, with 19 one, with 20 none.
+pub proof fn lemma_wm6_in_values()
+    ensures
+        ({
+            let may = Deletion { author: Author::Unknown, may_others: true };
+            let not = Deletion { author: Author::Unknown, may_others: false };
+            let known = Deletion { author: Author::Other, may_others: true };
+            let deletions = seq![not, may, not, known, may];
+            &&& spec_to_ask(deletions, 0) == seq![1int, 4, 0, 2]
+            &&& spec_to_ask(deletions, 17) == seq![1int, 4, 0]
+            &&& spec_to_ask(deletions, 19) == seq![1int]
+            &&& spec_to_ask(deletions, 20) == Seq::<int>::empty()
+        }),
+{
+    let may = Deletion { author: Author::Unknown, may_others: true };
+    let not = Deletion { author: Author::Unknown, may_others: false };
+    let known = Deletion { author: Author::Other, may_others: true };
+    let deletions = seq![not, may, not, known, may];
+    let empty = Seq::<int>::empty();
+    assert(spec_unknown(deletions.take(0), true) =~= empty);
+    assert(spec_unknown(deletions.take(0), false) =~= empty);
+    lemma_one_more_unknown(deletions, true, 0);
+    assert(spec_unknown(deletions.take(1), true) =~= empty);
+    lemma_one_more_unknown(deletions, false, 0);
+    assert(spec_unknown(deletions.take(1), false) =~= seq![0int]);
+    lemma_one_more_unknown(deletions, true, 1);
+    assert(spec_unknown(deletions.take(2), true) =~= seq![1int]);
+    lemma_one_more_unknown(deletions, false, 1);
+    assert(spec_unknown(deletions.take(2), false) =~= seq![0int]);
+    lemma_one_more_unknown(deletions, true, 2);
+    assert(spec_unknown(deletions.take(3), true) =~= seq![1int]);
+    lemma_one_more_unknown(deletions, false, 2);
+    assert(spec_unknown(deletions.take(3), false) =~= seq![0int, 2]);
+    lemma_one_more_unknown(deletions, true, 3);
+    assert(spec_unknown(deletions.take(4), true) =~= seq![1int]);
+    lemma_one_more_unknown(deletions, false, 3);
+    assert(spec_unknown(deletions.take(4), false) =~= seq![0int, 2]);
+    lemma_one_more_unknown(deletions, true, 4);
+    assert(spec_unknown(deletions.take(5), true) =~= seq![1int, 4]);
+    lemma_one_more_unknown(deletions, false, 4);
+    assert(spec_unknown(deletions.take(5), false) =~= seq![0int, 2]);
+    assert(deletions.take(5) =~= deletions);
+    assert(spec_to_ask(deletions, 0) =~= seq![1int, 4, 0, 2]);
+    assert(spec_to_ask(deletions, 17) =~= seq![1int, 4, 0]);
+    assert(spec_to_ask(deletions, 19) =~= seq![1int]);
+    assert(spec_to_ask(deletions, 20) =~= Seq::<int>::empty());
+}
+
+/// The places of one kind among the first deletions and one more, from those
+/// among the first. For the loop of [`to_ask`] too.
+pub proof fn lemma_one_more_unknown(deletions: Seq<Deletion>, may_others: bool, n: int)
+    requires
+        0 <= n < deletions.len(),
+    ensures
+        ({
+            let before = spec_unknown(deletions.take(n), may_others);
+            spec_unknown(deletions.take(n + 1), may_others) == if deletions[n].author is Unknown
+                && deletions[n].may_others == may_others {
+                before.push(n)
+            } else {
+                before
+            }
+        }),
+{
+    assert(deletions.take(n + 1).drop_last() =~= deletions.take(n));
 }
 
 /// WM-7 and WM-8. The entries of a list, told by where they begin and end: they

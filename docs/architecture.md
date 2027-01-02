@@ -24974,8 +24974,9 @@ only what it has loaded.
     homeserver does not say what was before, a membership that somebody
     else set does, since it can be any of these.
   - *Messages*: a message deleted by somebody other than its author.
-    Where the author is not known, it belongs there if whoever deleted
-    it may delete the messages of others, and else it was their own.
+    Where the author can't be found out, it belongs there if whoever
+    deleted it may delete the messages of others now, and else it counts
+    as their own.
   - *Room*: every other change of the room's state that a person makes
     for all: its name, topic, picture, rules, roles and permissions,
     addresses, servers, pinned messages, rules of ban lists, the rooms
@@ -24993,10 +24994,13 @@ only what it has loaded.
   nothing. Nothing is read before the user opens the page or asks for
   more.
 - **Deleted messages in a row are one entry**, if the same person
-  deleted them for the same reason and they are of one author: "Aoi
-  deleted 12 messages by Ren". Whose a message was is in the account's
-  own store, or the homeserver is asked for it, for at most 20 messages
-  a step (**proposed**); of the others it says that it does not know.
+  deleted them for the same reason and they are of one author, or of
+  none that is known: "Aoi deleted 12 messages by Ren". Whose a message
+  was is in the account's own store, or the homeserver is asked for it,
+  for at most 20 messages a step (**proposed**), those first that
+  somebody deleted who may delete the messages of others now. So what a
+  moderator deleted who is none any more is found too, as far as the
+  questions reach. Of the others it says that it does not know.
 - **From an entry** the user gets to the event in the room's timeline,
   and to the person it was done to, where "Unban" and the other acts
   are.
