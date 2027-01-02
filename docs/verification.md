@@ -418,7 +418,7 @@ attempt, successful or not, is recorded in
 | 229 | An account's line | `kyubi-core::task_line` | TQ-1 to TQ-10 | What the user waits for on screen is under way at once and is counted against nothing; of an account's commands and of what goes on behind no more than the line's width is under way together; a command goes before what goes on behind, and of one rank the one that stood first, so two commands take turns step by step; what goes on behind begins only once nothing awaited and no command has been in the line for half a second; the homeserver's pause holds for both, and never gets shorter; where there is room somebody is always next, at once or after exactly the time that is named, and nobody who left holds anybody up ([D1361](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 231 | The same file again | `kyubi-core::same_file` | SF-1 to SF-4 | A message to another room names the address and key of a received file only if the same account received it and sends it, the file is encrypted, on a server and not known to be altered, the setting is on for both rooms, the room it goes to is known to be encrypted and does not refuse what was not found clean; the permit is for one account, one room and one file, and is spent; and the review opens on the file itself only where this holds for every room it goes to ([D1372](architecture.md#decision-records)); specified and proved 2027-01-02 |
 | 234 | VPN exits | `kyubi-core::vpn_exits` | VX-1 to VX-10 | A list of exits holds only addresses inside its provider's VPN, and the user's own only private and loopback ones; an exit is drawn only from entries that are up and in an allowed country, never the one the account has nor one that another account has, and none exactly when nothing fits; one that no other account had comes first, then, where that is preferred, one in a country without another account's exit, and each of those alike can be drawn; an exit changes without a press exactly when its profile is activated and the setting says so; a list is fetched only after a press, by the proxy inside that VPN and under a permit for a third party by a proxy; and one that is too large or has no usable entry changes nothing ([D1390, D1391](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-02 |
-| 244 | Upgrading a room | `kyubi-core::room_upgrade` | UP-1 to UP-12 | A room is never upgraded without the user's yes to a question that says what it means in this room as it is now, and a yes to another question is none; offered is only a version that is known and newer than the room's, finished numbers first and from the newest down, and never chosen by itself is an unfinished one; only the creators of a room, or where its version has none with unlimited power the others who may upgrade it, can be made creators of the new one; the others are to be invited exactly where they can't all get in by themselves; and the new room is in a space before the old one is taken out, so that at no point neither is ([D1266](architecture.md#decision-records)); specified 2027-01-02, not proved yet |
+| 244 | Upgrading a room | `kyubi-core::room_upgrade` | UP-1 to UP-12 | A room is never upgraded without the user's yes to a question that says what it means in this room as it is now, and a yes to another question is none; offered is only a version that is known and newer than the room's, finished numbers first and from the newest down, and never chosen by itself is an unfinished one; only the creators of a room, or where its version has none with unlimited power the others who may upgrade it, can be made creators of the new one; the others are to be invited exactly where they can't all get in by themselves; and the new room is in a space before the old one is taken out, so that at no point neither is ([D1266](architecture.md#decision-records)); specified and proved 2027-01-02, audit under way |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -61235,13 +61235,15 @@ asked and what, and what follows after are choices over plain data
 them: `kyubi-core::room_upgrade`.
 
 **Status.** Specified on 2027-01-02 by the verus-specifier (ledger entry
-"Upgrading a room, not verified"). The six bodies are stubs, so nothing
-is proved of them yet; every lemma on the specification is. Not audited
-yet ([D89](architecture.md#decision-records)). It decides when a request
-goes out that cannot be undone, and who gets power that nobody can take
-away, so it is on the
+"Upgrading a room, not verified"), and proved the same day as frozen,
+with no assumption (ledger entry "Upgrading a room, verified"). The
+audit of the frozen spec ([D89](architecture.md#decision-records)) is
+under way. The independent mutation pass (D84) and the property test are
+owed. It decides when a request goes out that cannot be undone, and who
+gets power that nobody can take away, so it is on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule)
-with UP-1, UP-4 to UP-8 and UP-10.
+with UP-1, UP-4 to UP-8 and UP-10; the owner has not read its top-level
+statements.
 
 *Sketch (as frozen):*
 

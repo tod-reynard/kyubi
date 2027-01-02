@@ -94464,3 +94464,88 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   numbers. `lemma_up5_why_it_is_refused`, `lemma_up6_what_is_asked`,
   `lemma_up1_what_is_offered` and `lemma_each_once` give the literal
   clauses of `upgrade_step` from its first one.
+
+### 2027-01-02, Upgrading a room, verified
+
+- **Component and properties**:
+  [244. Upgrading a room](verification.md#244-upgrading-a-room), UP-1 to
+  UP-12, in `kyubi-core::room_upgrade`: the six bodies, `offers`,
+  `creators_offer`, `upgrade_step`, `invite_at_first`, `place_step` and
+  `line`, against the specification frozen in `c51855a1` (entry
+  "Upgrading a room, not verified"). All twelve proved. No clause,
+  specification function or lemma of it changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as its
+  entry says. The proof, `claude-opus-5-6`, as the verus-prover, a
+  subagent of the session that builds the shell (Claude Code harness,
+  cloud container), at a reasoning-effort setting of 8. Nothing went
+  back to the specifier and no other model took over.
+
+- **Size**: 459 exec lines, types and signatures included, and 1,709
+  proof lines (spec, lemmas, clauses, invariants and hints), ratio 3.7;
+  non-blank lines without comments and without the unit tests, counted
+  by a script. Most of the proof lines are the specifier's. New are 20
+  private functions, nearly each for one specification function, and one
+  private lemma, `lemma_put_in`: a place put in before the first one
+  that is not shown before it keeps the list in order.
+
+- **Effort**: one session. Runs of Verus in the container:
+  - The `verus` binary on the module, with stand-ins for what it
+    imports, about 4 s each. The first stopped before any proof, since
+    `u8::is_ascii_digit` has no specification. The second had 86
+    verified and 2 errors: the loops of `first` and `outsider` return
+    from inside, where what a lemma said before the loop is not known.
+    With the lemma called at the return, 88 verified, 0 errors.
+  - The same without one hint at a time, for each `assert`, `proof`
+    block and lemma call of the new code. Some ten were not needed and
+    are gone.
+  - Clippy then asked for other forms: two nested `if`s as one with a
+    `let` in its condition, which Verus refuses, so both became a
+    `match` with a guard. 88 verified, 0 errors, also with
+    `--no-cheating`.
+  - `cargo verus focus -p kyubi-core -- --verify-only-module room_upgrade`:
+    84 verified, 0 errors, 3 min 47 s with the build; the same of
+    `moderation`, 92 verified, 0 errors, 3 min 54 s.
+  - The whole crate's gate (`cargo verus verify -p kyubi-core` with
+    `--no-cheating` and `--check-toolchain`, as `just verus` runs it):
+    15,665 verified, 0 errors, 19 min 17 s, the first part of it with
+    other runs beside it.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the specifier's entry.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  specifier's entry, and the independent pass is still owed.
+
+- **Second check**: missing: the row "Upgrading a room" in
+  verification.md's *Property tests in the shell*, an item in
+  [TODO.md](../TODO.md). Eight unit tests in values stand at the bottom
+  of the module. The prover wrote them after reading the specification,
+  so they are not that check.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `let` in a condition beside another
+  (written as a `match` with a guard), and `u8::is_ascii_digit` (written
+  with `checked_sub`).
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit of the frozen spec (D89) is under way and
+  its findings are not in yet. The prover noticed no gap. On the
+  high-stakes list with UP-1, UP-4 to UP-8 and UP-10; the owner has not
+  read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies and what section 244
+  lists under *Not proved*.
+
+- **Notes**: these are the first unit tests in `kyubi-core` itself; the
+  tests of the other components are in the shell crates.
