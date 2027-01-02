@@ -25,7 +25,6 @@
 
 use std::cell::Cell;
 use std::collections::HashSet;
-use std::fmt::Write as _;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -512,8 +511,9 @@ fn style(
     for (name, value, important) in all {
         let end = if important { " !important" } else { "" };
         let separator = if style.is_empty() { "" } else { ";" };
-        // Writing to a `String` cannot fail.
-        let _ = write!(style, "{separator}{name}:{value}{end}");
+        for part in [separator, name, ":", value, end] {
+            style.push_str(part);
+        }
     }
     style
 }

@@ -32,6 +32,10 @@ mod saved;
     reason = "the tests read pictures they made"
 )]
 mod svg;
+#[path = "../svg_kept.rs"]
+mod svg_kept;
+#[path = "../svg_seeds.rs"]
+mod svg_seeds;
 #[path = "../traces.rs"]
 #[expect(clippy::disallowed_methods, reason = "the tests parse files they made")]
 mod traces;

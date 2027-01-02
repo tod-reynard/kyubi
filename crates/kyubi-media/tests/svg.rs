@@ -127,7 +127,7 @@ fn a_clean_file_holds_the_drawing_and_nothing_beside_it() {
     ] {
         assert!(found.contains(&kind));
     }
-    assert!(kinds(clean.as_bytes()).is_empty());
+    assert_eq!(kinds(clean.as_bytes()), []);
     assert_eq!(cleaned(&clean), clean, "a clean file stays as it is");
 }
 
@@ -217,7 +217,7 @@ fn an_embedded_picture_is_cleaned_too() {
     let address = format!("data:image/png;base64,{}", STANDARD.encode(&png));
     assert!(clean.contains(&address), "{clean}");
     assert!(kinds(place(&named).as_bytes()).contains(&FindingKind::Embedded));
-    assert!(kinds(clean.as_bytes()).is_empty());
+    assert_eq!(kinds(clean.as_bytes()), []);
     for not in [&b"<svg onload='x'/>"[..], b"%PDF-1.7", b"", &png[..40]] {
         let clean = cleaned(&place(not));
         assert!(clean.contains("<image/>"), "{clean}");
@@ -266,7 +266,7 @@ fn what_is_sent_of_an_svg() {
     let small = item.thumbnail().expect("a small picture");
     assert_eq!(small.dimensions, (800, 400));
     assert_eq!(sniff(&small.bytes).mime, Some(MimeKey::Webp));
-    assert!(item.inventory().findings.is_empty());
+    assert_eq!(item.inventory().findings, []);
 
     for original_quality in [false, true] {
         let item = Prepared::with(

@@ -52,6 +52,7 @@ fn claim(name: &str, declared: &str) -> TextClaim {
         Some(("text", "markdown" | "x-markdown")) => TextClaim::Markdown,
         Some(("text", _)) => TextClaim::Text,
         Some(("application", rest)) if on(APPLICATION, rest) => TextClaim::Text,
+        Some(("image", "svg+xml")) => TextClaim::Text,
         _ => TextClaim::Nothing,
     }
 }

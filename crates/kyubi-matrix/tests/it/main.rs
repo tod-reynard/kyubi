@@ -55,6 +55,8 @@ mod device_rename;
 mod device_trust_props;
 #[path = "../downloads.rs"]
 mod downloads;
+#[path = "../drawing_claims.rs"]
+mod drawing_claims;
 #[path = "../drawing_rules.rs"]
 mod drawing_rules;
 #[path = "../edit_account.rs"]
