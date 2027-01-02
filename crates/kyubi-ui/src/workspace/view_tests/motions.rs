@@ -110,6 +110,7 @@ fn image_row(key: u64, moves: Option<bool>, kind: ImageKind) -> TimelineRow {
             length: None,
             captioned: false,
             text: kyubi_core::text_file::TextClaim::Nothing,
+            drawing: None,
         });
         source.image = Some(RowImage {
             preview: PREVIEW,

@@ -6,10 +6,13 @@
 //! actor does: a dry run first, which sends nothing, and the act or the edit
 //! only once the user agreed to what was asked.
 
+mod addresses;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_core::addresses::Stands;
 use kyubi_core::attachment::Unstrippable;
 use kyubi_core::layout::OpenKind;
 use kyubi_core::membership::JoinRule;
@@ -25,6 +28,7 @@ use kyubi_matrix::account::moderation::{
 };
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::resend_state::Resent;
+use kyubi_matrix::account::room_addresses::{AddressRefusal, Addresses};
 use kyubi_matrix::account::room_admin::{
     EditAnswer, LevelName, Levels, MemberServer, Question, RoomAdmin, RoomChange, RoomEdit,
     RoomEvent, Servers,
@@ -47,6 +51,11 @@ use super::navigator::entry;
 use super::{workspace, workspace_of};
 use crate::snapshot::{ManageLineSnap, ModelSnap};
 use crate::workspace::ActingSnap;
+
+/// The address the fake account asks about before it is freed, and the one
+/// that leads to another room.
+const FREED: &str = "#old:home.example.org";
+const TAKEN: &str = "#taken:home.example.org";
 
 /// What the fake account heard.
 #[derive(Default)]
@@ -227,7 +236,8 @@ fn judged(act: Act, pair: &Pair) -> Answer {
 
 /// What the actor answers to `change`: a public room and a server shut out
 /// are asked about first, and so is encryption of the name, after which one
-/// setting is left. A topic does not come through.
+/// setting is left. A topic does not come through. Of the addresses one is
+/// taken by another room, and to free one is asked about.
 fn answer(change: &RoomChange, dry: bool) -> EditAnswer {
     let question = match &change.edit {
         RoomEdit::Join(JoinRule::Public, _) => Some(Question::Setting(Warning::AnyoneJoins)),
@@ -236,6 +246,15 @@ fn answer(change: &RoomChange, dry: bool) -> EditAnswer {
             room: change.room,
             names: vec!["spam.example.org".to_owned()],
         }),
+        RoomEdit::Addresses(edit) if edit.of(FREED) == Some(Stands::Gone) => {
+            Some(Question::Addresses {
+                room: change.room,
+                names: vec![FREED.to_owned()],
+            })
+        }
+        RoomEdit::Addresses(edit) if edit.of(TAKEN).is_some() => {
+            return EditAnswer::Address(AddressRefusal::Taken(TAKEN.to_owned()));
+        }
         _ => None,
     };
     match question {
@@ -759,6 +778,10 @@ pub(super) fn room(own: i64) -> RoomAdmin {
             listed: false,
         },
         listed: Some(false),
+        addresses: Ok(Addresses {
+            server: "home.example.org".to_owned(),
+            all: Vec::new(),
+        }),
         joins: vec![JoinRule::Invite, JoinRule::Knock, JoinRule::Public],
         let_in: Vec::new(),
         levels: Levels {

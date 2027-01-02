@@ -46,6 +46,9 @@ use crate::settings::SettingsGlobal;
 /// preset binds where it acts; the others are what the offered actions
 /// beside them do.
 const UNLISTED: &[(&str, &[&str])] = &[
+    ("composer::UseSuggestion", &["composer::SuggestSpelling"]),
+    ("dictionary::Save", &[]),
+    ("dictionary::Close", &[]),
     ("profile::UnloadSelected", &["profile::Unload"]),
     ("profile::RenameSelected", &["profile::Rename"]),
     ("profile::DeleteSelected", &["profile::Delete"]),
@@ -155,14 +158,20 @@ const UNLISTED: &[(&str, &[&str])] = &[
         "network_map::ResetNumber",
         &["network_map::ResetLimits", "network_map::ResetForces"],
     ),
+    ("network_map::FoundNext", &[]),
+    ("network_map::FoundPrev", &[]),
+    ("network_map::TakeFound", &[]),
+    ("network_map::LeaveFind", &[]),
     ("network_map::StepNext", &[]),
     ("network_map::StepPrev", &[]),
+    ("network_map::StepTowards", &[]),
     ("network_map::StepSpaceNext", &[]),
     ("network_map::StepSpacePrev", &[]),
     ("network_map::ClearSelection", &[]),
     ("network_map::CancelChooseAccount", &[]),
     ("network_map::CycleLabels", &["network_map::SetLabels"]),
     ("network_map::NextSizeMode", &["network_map::SetSizeMode"]),
+    ("network_map::NextDirects", &["network_map::SetDirects"]),
     (
         "network_map::OpenSelectedAs",
         &["network_map::OpenSelected"],
@@ -373,6 +382,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("manage::Edit", &[]),
     ("manage::LeaveField", &[]),
     ("manage::SetNumber", &[]),
+    ("manage::AddAddress", &[]),
     ("manage::ShutOut", &[]),
     ("manage::LetIn", &[]),
     ("manage::Confirm", &[]),
@@ -587,6 +597,8 @@ const LEFT_OUT: &[(&str, &[KeymapPreset], &str)] = {
         ("media_viewer::HalfPageUp", STANDARD, "whole pages"),
         ("media_viewer::HalfPageDown", STANDARD, "whole pages"),
         ("composer::Leave", STANDARD, "up, and ctrl-up"),
+        ("network_map::StepNext", STANDARD, "the arrows, by place"),
+        ("network_map::StepPrev", STANDARD, "the arrows, by place"),
         ("composer::Cancel", OTHERS, "composer::Leave"),
         ("composer::Up", OTHERS, "composer::Leave, and k in Vim"),
         ("composer::Paste", OTHERS, "the field's paste, once in it"),
@@ -632,7 +644,7 @@ const CLOSED_BY_PALETTE: &str = "MediaViewer && !Input && !link_asking";
 /// `is_superset` never takes an alternative inside `context` apart, so a
 /// binding of three panels would look wider than a row of the same three.
 fn covers(when: &KeyBindingContextPredicate, context: &KeyBindingContextPredicate) -> bool {
-    use KeyBindingContextPredicate::{And, Or};
+    use KeyBindingContextPredicate::{And, Descendant, Or};
     if let Or(one, other) = context {
         return covers(when, one) && covers(when, other);
     }
@@ -640,7 +652,7 @@ fn covers(when: &KeyBindingContextPredicate, context: &KeyBindingContextPredicat
         return covers(one, context) && covers(other, context);
     }
     let by_part = match context {
-        And(one, other) => covers(when, one) || covers(when, other),
+        And(one, other) | Descendant(one, other) => covers(when, one) || covers(when, other),
         _ => false,
     };
     by_part || when.is_superset(context)
@@ -790,6 +802,7 @@ fn window_at(
         .collect();
     let (workspace, cx) = workspace_in(cx, handles, KeymapPreset::Kyubi);
     workspace.update(cx, |ws, cx| {
+        ws.spelling.system = b"en-US".to_vec();
         for account in &mut ws.accounts {
             fill(account);
             account.strip.push_back(SpaceTab {
@@ -1157,7 +1170,7 @@ fn what_can_be_gone_to_is_offered_by_name(cx: &mut TestAppContext) {
     assert_eq!(
         named("Show the"),
         [
-            "Show the inbox's notifications",
+            "Show the unread messages in the inbox",
             "Show the invitations in the inbox",
             "Show the space Garden",
             "Show the direct messages",

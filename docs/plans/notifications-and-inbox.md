@@ -7,10 +7,11 @@ level has a number everywhere and is in the inbox; anything else unread
 has a dot and is not. This plan is what is left. Each step lands by
 itself, in this order.
 
-*Taken up on 2027-01-01.* Step 1 is built
-([D1240 to D1243](../architecture.md#decision-records)); what each
-section below says of the code is as it was before. The questions at the
-end have their answers.
+*Built on 2027-01-01 and 2027-01-02*, as
+[D1240 to D1249](../architecture.md#decision-records) say. What each
+section below says of the code is as it was before, and where a record
+differs from this plan, the record holds. The questions at the end have
+their answers.
 
 Facts about the code were read in the sources that day. Nothing here was
 tried in the running app.
@@ -100,8 +101,8 @@ for the second:
 
 | Setting | Values | Default |
 |---|---|---|
-| `notifications.invites` | `all`, `known` (somebody the account shares a direct chat with), `none` | question 3 |
-| `notifications.requests` | `on`, `off` | `on`, as today |
+| `notifications.messages.invites` | `all`, `known` (somebody the account shares a direct chat with), `none` | question 3 |
+| `notifications.messages.requests` | `on`, `off` | `on`, as today |
 
 - An invitation's sender chooses the room's name and their own, and
   anybody can send one. So its notification says "You were invited to a
@@ -141,7 +142,7 @@ receipts at the same moment tie them together, private ones included
 (`m.read.private` is private from the room, not from the server). That
 is what D11 and D134 guard against. So the default is local alone.
 
-`notifications.read_together`, max scope `profile`:
+`notifications.messages.read_together`, max scope `profile`:
 
 | Value | In the other accounts |
 |---|---|

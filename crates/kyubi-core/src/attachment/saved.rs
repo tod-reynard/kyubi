@@ -37,6 +37,8 @@
     clippy::manual_range_contains,
     reason = "the comparisons are the code-point ranges, written as their spec functions write them"
 )]
+#[cfg(verus_only)]
+use super::svg::ends_in_svg;
 use super::{MimeKey, Sniffed, extension, neutral_name};
 #[cfg(verus_only)]
 use super::{spec_extension, spec_neutral};
@@ -458,7 +460,8 @@ pub closed spec fn spec_type_extension(mime: MimeKey, ext: Seq<char>) -> bool {
             ||| ext == "cbz"@
             ||| ext == "3mf"@
         },
-        MimeKey::Text => spec_written_extension(ext) || spec_source_extension(ext),
+        // AT-68. An SVG is a text here.
+        MimeKey::Text | MimeKey::Svg => spec_written_extension(ext) || spec_source_extension(ext),
     }
 }
 
@@ -595,11 +598,22 @@ pub closed spec fn spec_listed(mime: Option<MimeKey>, ext: Seq<char>) -> bool {
 }
 
 /// AT-36. The extension a name gets when it keeps none: the sniffed type's
-/// own, or `bin` for a type without an entry.
+/// own, or `bin` for a type without an entry. An SVG gets a text's (AT-68).
 pub closed spec fn spec_own_extension(mime: Option<MimeKey>) -> Seq<char> {
     match mime {
+        Some(MimeKey::Svg) => spec_extension(MimeKey::Text),
         Some(mime) => spec_extension(mime),
         None => "bin"@,
+    }
+}
+
+/// AT-68. What a file is saved as that was sniffed so: an SVG as a text, and
+/// any other type as itself. A browser runs what an SVG holds (D300), and no
+/// received file is sniffed as one.
+pub open spec fn spec_taken_for(sniffed: Sniffed) -> Sniffed {
+    match sniffed.mime {
+        Some(MimeKey::Svg) => Sniffed { stem: sniffed.stem, mime: Some(MimeKey::Text) },
+        _ => sniffed,
     }
 }
 
@@ -626,13 +640,13 @@ pub closed spec fn spec_extended(sniffed: Sniffed, name: Seq<char>) -> Seq<char>
 /// AT-18, AT-26 to AT-29 and AT-33 to AT-41. The name the save dialog
 /// pre-fills, in this order. The offered name is cleaned (AT-27, AT-39 to
 /// AT-41) and cut (AT-29). A name that is then empty once its trailing dots
-/// and spaces are gone gives the neutral name of the sniffed type (AT-1). Any
-/// other is kept from being a reserved device name (AT-28), and keeps its
-/// extension or gets one after it (AT-36).
+/// and spaces are gone gives the neutral name of the sniffed type (AT-1), of a
+/// text for an SVG (AT-68). Any other is kept from being a reserved device
+/// name (AT-28), and keeps its extension or gets one after it (AT-36).
 pub closed spec fn spec_saved_name(sniffed: Sniffed, offered: Seq<char>) -> Seq<char> {
     let cut = spec_cut(spec_cleaned(offered));
     if spec_trimmed(vstd::utf8::encode_utf8(cut)).len() == 0 {
-        spec_neutral(sniffed)
+        spec_neutral(spec_taken_for(sniffed))
     } else {
         spec_extended(sniffed, spec_unreserved(cut))
     }
@@ -1035,7 +1049,7 @@ fn type_extension(mime: MimeKey, ext: &str) -> (r: bool)
         MimeKey::Zip => ext == "zip" || ext == "docx" || ext == "xlsx" || ext == "pptx" || ext
             == "odt" || ext == "ods" || ext == "odp" || ext == "odg" || ext == "epub" || ext
             == "cbz" || ext == "3mf",
-        MimeKey::Text => written_extension(ext) || source_extension(ext),
+        MimeKey::Text | MimeKey::Svg => written_extension(ext) || source_extension(ext),
     }
 }
 
@@ -1194,6 +1208,17 @@ fn dotfile(name: &str) -> (r: bool)
     !bytes.is_empty() && bytes[0] == 0x2e
 }
 
+/// What a file is saved as that was sniffed so (AT-68).
+fn taken_for(sniffed: Sniffed) -> (taken: Sniffed)
+    ensures
+        taken == spec_taken_for(sniffed),
+{
+    match sniffed.mime {
+        Some(MimeKey::Svg) => Sniffed { stem: sniffed.stem, mime: Some(MimeKey::Text) },
+        _ => sniffed,
+    }
+}
+
 /// A name that keeps its extension or gets one after it (AT-36).
 fn extended(sniffed: Sniffed, name: String) -> (extended: String)
     ensures
@@ -1211,6 +1236,7 @@ fn extended(sniffed: Sniffed, name: String) -> (extended: String)
     extended.push('.');
     extended.push_str(
         match sniffed.mime {
+            Some(MimeKey::Svg) => extension(MimeKey::Text),
             Some(mime) => extension(mime),
             None => "bin",
         },
@@ -1256,6 +1282,9 @@ fn extended(sniffed: Sniffed, name: String) -> (extended: String)
 /// - AT-29, AT-38: the name has at most 255 bytes of UTF-8. An offered name
 ///   of more than 240 is cut between two characters, and an extension it
 ///   would have kept is kept through the cut.
+/// - AT-68: for an SVG the name is the one for a text, so never one that ends
+///   in `.svg`. No received file is sniffed as an SVG; this keeps the answer
+///   safe if one were.
 /// - AT-8: no precondition, no panic.
 pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
     ensures
@@ -1299,6 +1328,9 @@ pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
         forall|k: int| 0 <= k < name@.len() ==> #[trigger] name@[k] != '%',
         // AT-28. No reserved device name.
         !spec_reserved(name@),
+        // AT-68. Whatever was sniffed, no `.svg` at the end, in any case: a
+        // browser would run what it holds.
+        !ends_in_svg(name@),
         // AT-29. Within the longest name the file systems allow.
         vstd::utf8::encode_utf8(name@).len() <= 255,
 {
@@ -1308,6 +1340,7 @@ pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
         lemma_saved_name_is_clean(sniffed, offered@);
         lemma_saved_name_front(sniffed, offered@);
         lemma_saved_name_is_listed(sniffed, offered@);
+        lemma_saved_name_is_no_svg(sniffed, offered@);
         lemma_at36_a_dotfile_never_stays(sniffed, offered@);
     }
     let cut = cut(cleaned(offered));
@@ -1317,7 +1350,7 @@ pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
         trimmed_len(bytes) == 0
     };
     if blank {
-        return neutral_name(sniffed);
+        return neutral_name(taken_for(sniffed));
     }
     let kept = unreserved(cut);
     extended(sniffed, text(kept.as_slice()))
@@ -1342,9 +1375,10 @@ pub proof fn lemma_at36_the_name_stays_or_gets_one_extension(sniffed: Sniffed, o
             let saved = spec_saved_name(sniffed, offered);
             let blank = spec_trimmed(vstd::utf8::encode_utf8(cut)).len() == 0;
             let listed = spec_listed(sniffed.mime, spec_folded(spec_name_extension(kept)));
-            &&& blank ==> saved == spec_neutral(sniffed)
+            &&& blank ==> saved == spec_neutral(spec_taken_for(sniffed))
             &&& !blank ==> (saved == kept <==> kept[0] != '.' && listed)
             &&& !blank && (kept[0] == '.' || !listed) ==> match sniffed.mime {
+                Some(MimeKey::Svg) => saved == (kept + seq!['.']) + spec_extension(MimeKey::Text),
                 Some(mime) => saved == (kept + seq!['.']) + spec_extension(mime),
                 None => saved == kept + ".bin"@,
             }
@@ -1370,6 +1404,60 @@ pub proof fn lemma_at36_the_name_stays_or_gets_one_extension(sniffed: Sniffed, o
         && spec_trimmed(vstd::utf8::encode_utf8(offered)).len() > 0 {
         lemma_cleaned(offered);
         lemma_extended(sniffed, offered);
+    }
+}
+
+/// AT-68. An SVG is saved just as a text is, whatever name was offered: where
+/// D300's own example has `drawing.svg.txt`, a file sniffed as an SVG has it
+/// too. Then in values: a name that stays, one that begins with a full stop,
+/// and a blank one.
+pub proof fn lemma_at68_an_svg_is_saved_as_a_text(stem: super::Stem, offered: Seq<char>)
+    ensures
+        ({
+            let svg = Sniffed { stem, mime: Some(MimeKey::Svg) };
+            let file = Sniffed { stem: super::Stem::File, mime: Some(MimeKey::Svg) };
+            &&& spec_saved_name(svg, offered) == spec_saved_name(
+                Sniffed { stem, mime: Some(MimeKey::Text) },
+                offered,
+            )
+            &&& spec_saved_name(svg, "drawing.svg"@) == "drawing.svg.txt"@
+            &&& spec_saved_name(svg, "notes.md"@) == "notes.md"@
+            &&& spec_saved_name(svg, ".bashrc"@) == ".bashrc.txt"@
+            &&& spec_saved_name(file, ""@) == "file.txt"@
+        }),
+{
+    lemma_value_drawing_svg_as_text(stem);
+    lemma_value_notes_md_as_text(stem);
+    lemma_value_dot_bashrc_as_text(stem);
+    reveal_strlit("");
+    reveal_strlit("file");
+    reveal_strlit("txt");
+    reveal_strlit("file.txt");
+    assert(spec_cleaned(""@) =~= Seq::<char>::empty());
+    assert(vstd::utf8::encode_utf8(Seq::<char>::empty()) =~= Seq::<u8>::empty());
+    assert(spec_neutral(Sniffed { stem: super::Stem::File, mime: Some(MimeKey::Text) })
+        =~= "file.txt"@);
+}
+
+/// No saved name ends in `.svg`, in any case, whatever was sniffed (AT-68).
+proof fn lemma_saved_name_is_no_svg(sniffed: Sniffed, offered: Seq<char>)
+    ensures
+        !ends_in_svg(spec_saved_name(sniffed, offered)),
+{
+    let name = spec_saved_name(sniffed, offered);
+    lemma_saved_name_is_listed(sniffed, offered);
+    if ends_in_svg(name) {
+        let stem = name.subrange(0, name.len() - 4);
+        let ext = name.subrange(name.len() - 3, name.len() as int);
+        assert(name =~= (stem + seq!['.']) + ext);
+        lemma_ext(stem, ext);
+        reveal_strlit("svg");
+        lemma_at35_left_out_on_purpose(sniffed.mime);
+        if stem.len() > 0 {
+            assert(spec_folded(ext) =~= "svg"@);
+        } else {
+            lemma_listed_chars(sniffed.mime, spec_folded(Seq::<char>::empty()));
+        }
     }
 }
 
@@ -1443,7 +1531,7 @@ pub proof fn lemma_at36_only_a_dotfile_gives_one(sniffed: Sniffed, name: Seq<cha
             &&& spec_cut(name)[0] == name[0]
             &&& spec_unreserved(name)[0] == '.' <==> name[0] == '.'
         },
-        spec_neutral(sniffed)[0] != '.',
+        spec_neutral(spec_taken_for(sniffed))[0] != '.',
         ({
             let cleaned = spec_cleaned(name);
             spec_saved_name(sniffed, name)[0] == '.' <==> {
@@ -1641,13 +1729,14 @@ pub proof fn lemma_at33_extensions_in_values()
     assert(spec_folded(seq!['@', '[', '\u{c4}']) =~= seq!['@', '[', '\u{c4}']);
 }
 
-/// AT-34, AT-35. What the lists are made of. Each type is known by its own
-/// extension, and `bin` is on the list of the further data; every extension
-/// listed has one to eight characters, each a small ASCII letter or a digit;
-/// and each stands on one list alone.
+/// AT-34, AT-35. What the lists are made of. Each type but the SVG, which is
+/// saved as a text (AT-68), is known by its own extension, and `bin` is on the
+/// list of the further data; every extension listed has one to eight
+/// characters, each a small ASCII letter or a digit; and each stands on one
+/// list alone.
 pub proof fn lemma_at34_the_lists_are_well_formed(a: MimeKey, b: MimeKey, ext: Seq<char>)
     ensures
-        spec_type_extension(a, spec_extension(a)),
+        !(a is Svg) ==> spec_type_extension(a, spec_extension(a)),
         spec_data_extension("bin"@),
         spec_listed(None, ext) ==> {
             &&& 1 <= ext.len() <= 8
@@ -1657,7 +1746,8 @@ pub proof fn lemma_at34_the_lists_are_well_formed(a: MimeKey, b: MimeKey, ext: S
                     ('a' <= c && c <= 'z') || ('0' <= c && c <= '9')
                 }
         },
-        spec_type_extension(a, ext) && spec_type_extension(b, ext) ==> a == b,
+        !(a is Svg) && !(b is Svg) && spec_type_extension(a, ext) && spec_type_extension(b, ext)
+            ==> a == b,
         spec_data_extension(ext) ==> !spec_type_extension(a, ext),
 {
     lemma_listed_chars(None, ext);
@@ -3100,7 +3190,7 @@ proof fn lemma_own_extension(mime: Option<MimeKey>)
         Some(MimeKey::Wav) => reveal_strlit("wav"),
         Some(MimeKey::Pdf) => reveal_strlit("pdf"),
         Some(MimeKey::Zip) => reveal_strlit("zip"),
-        Some(MimeKey::Text) => reveal_strlit("txt"),
+        Some(MimeKey::Text) | Some(MimeKey::Svg) => reveal_strlit("txt"),
         None => reveal_strlit("bin"),
     }
 }
@@ -3430,7 +3520,7 @@ proof fn lemma_type_chars(mime: MimeKey, ext: Seq<char>)
             reveal_strlit("cbz");
             reveal_strlit("3mf");
         },
-        MimeKey::Text => {
+        MimeKey::Text | MimeKey::Svg => {
             if spec_written_extension(ext) {
                 lemma_written_chars(ext);
             } else {
@@ -3785,8 +3875,8 @@ proof fn lemma_unreserved_front(name: Seq<char>)
 /// No neutral name begins with a full stop.
 proof fn lemma_neutral_front(sniffed: Sniffed)
     ensures
-        spec_neutral(sniffed).len() > 0,
-        spec_neutral(sniffed)[0] != '.',
+        spec_neutral(spec_taken_for(sniffed)).len() > 0,
+        spec_neutral(spec_taken_for(sniffed))[0] != '.',
 {
     lemma_neutral_parts(sniffed);
 }
@@ -5034,11 +5124,11 @@ proof fn lemma_neutral_parts(sniffed: Sniffed)
         ({
             let stem = spec_neutral_stem(sniffed);
             let own = spec_own_extension(sniffed.mime);
-            &&& spec_neutral(sniffed) == (stem + seq!['.']) + own
-            &&& spec_neutral(sniffed) == stem + (seq!['.'] + own)
+            &&& spec_neutral(spec_taken_for(sniffed)) == (stem + seq!['.']) + own
+            &&& spec_neutral(spec_taken_for(sniffed)) == stem + (seq!['.'] + own)
             &&& stem.len() > 0
             &&& stem[0] != '.'
-            &&& !spec_reserved(spec_neutral(sniffed))
+            &&& !spec_reserved(spec_neutral(spec_taken_for(sniffed)))
         }),
 {
     let stem = spec_neutral_stem(sniffed);
@@ -5055,8 +5145,8 @@ proof fn lemma_neutral_parts(sniffed: Sniffed)
     } else {
         lemma_stem_base(sniffed.stem, own);
     }
-    assert(spec_neutral(sniffed) =~= (stem + seq!['.']) + own);
-    assert(spec_neutral(sniffed) =~= stem + (seq!['.'] + own));
+    assert(spec_neutral(spec_taken_for(sniffed)) =~= (stem + seq!['.']) + own);
+    assert(spec_neutral(spec_taken_for(sniffed)) =~= stem + (seq!['.'] + own));
 }
 
 /// The neutral name of a sniffed type is clean: its characters stay, it is
@@ -5065,7 +5155,7 @@ proof fn lemma_neutral_parts(sniffed: Sniffed)
 proof fn lemma_neutral(sniffed: Sniffed)
     ensures
         ({
-            let neutral = spec_neutral(sniffed);
+            let neutral = spec_neutral(spec_taken_for(sniffed));
             let bytes = vstd::utf8::encode_utf8(neutral);
             &&& forall|k: int| 0 <= k < neutral.len() ==> spec_plain(#[trigger] neutral[k])
             &&& !spec_reserved(neutral)
@@ -5075,10 +5165,10 @@ proof fn lemma_neutral(sniffed: Sniffed)
             &&& spec_listed(sniffed.mime, spec_folded(spec_name_extension(neutral)))
         }),
 {
-    let neutral = spec_neutral(sniffed);
+    let neutral = spec_neutral(spec_taken_for(sniffed));
     let own = spec_own_extension(sniffed.mime);
     let stem = spec_neutral_stem(sniffed);
-    super::lemma_at1_names_are_few_and_plain(sniffed);
+    super::lemma_at1_names_are_few_and_plain(spec_taken_for(sniffed));
     assert(vstd::utf8::is_ascii_chars(neutral));
     vstd::utf8::is_ascii_chars_encode_utf8(neutral);
     lemma_neutral_parts(sniffed);

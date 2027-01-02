@@ -198,7 +198,7 @@ pub(super) fn refused(echo: &LocalEcho) -> Option<SendFailure> {
 
 /// Whether the file of `echo` is still being uploaded. Until then the SDK
 /// names it by an address of its own (`media.rs`, `LOCAL_MXC_SERVER_NAME`).
-fn uploads(echo: &LocalEcho) -> bool {
+pub(super) fn uploads(echo: &LocalEcho) -> bool {
     let LocalEchoContent::Event {
         serialized_event, ..
     } = &echo.content

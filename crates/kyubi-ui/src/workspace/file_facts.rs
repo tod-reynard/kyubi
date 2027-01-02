@@ -1551,7 +1551,12 @@ impl Workspace {
 
     /// The state of `account` is `state` now: one whose actor has ended, or
     /// ends, checks nothing any more.
-    pub(super) fn photos_follow(&mut self, account: usize, state: AccountState) {
+    pub(super) fn photos_follow(
+        &mut self,
+        account: usize,
+        state: AccountState,
+        cx: &mut Context<'_, Self>,
+    ) {
         use AccountState as S;
         match state {
             S::Starting | S::WaitingForTor | S::Syncing | S::Offline | S::Error => {}
@@ -1560,7 +1565,10 @@ impl Workspace {
             | S::Unsupported
             | S::SoftLoggedOut
             | S::SignedOut
-            | S::Stopped => self.file_facts.photos_unknown(account),
+            | S::Stopped => {
+                self.file_facts.photos_unknown(account);
+                self.photos_gone(account, cx);
+            }
         }
     }
 
@@ -1572,7 +1580,7 @@ impl Workspace {
     }
 
     /// Whether the account runs, and was asked.
-    fn ask_photos(&self, account: usize, ask: OlderPhotosAsk) -> bool {
+    pub(super) fn ask_photos(&self, account: usize, ask: OlderPhotosAsk) -> bool {
         let model = self.accounts.get(account).filter(|m| !m.removed);
         model.is_some_and(|m| m.handle.command(Command::OlderPhotos(ask)).is_ok())
     }
@@ -1645,6 +1653,7 @@ impl Workspace {
         // ([`FileFactsUi::photos_unknown`]).
         self.file_facts.asked_check.insert(account);
         self.file_facts.older.entry(account).or_default().running = true;
+        self.photos_begin(account, cx);
         self.data_revision += 1;
         self.say(
             "Checking your older photos. Those that are not on this computer are downloaded, \
@@ -1668,8 +1677,9 @@ impl Workspace {
             return self.say("No older photos are being checked", cx);
         }
         for account in checking {
-            // One that is gone checks nothing any more.
-            let _gone = self.ask_photos(account, OlderPhotosAsk::Stop);
+            // Its task asks the account. One whose task is being cancelled
+            // already was asked.
+            self.photos_stop(account, cx);
         }
         self.say("Stopped: no further photo is downloaded to be checked", cx);
     }
@@ -1691,6 +1701,7 @@ impl Workspace {
             return;
         }
         let before = self.file_facts.older.insert(account, older);
+        self.photos_moved(account, older, cx);
         self.data_revision += 1;
         if before.is_some_and(|before| before.running) && !older.running {
             let exposed = self

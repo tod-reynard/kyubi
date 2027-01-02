@@ -33,7 +33,7 @@ pub(super) fn exec_build_graph(
     filter: &Filter,
 ) -> (graph: NetworkGraph)
     ensures
-        spec_build_graph_post(active_accounts@, spec_rooms_model(rooms@), people@, *filter, graph@),
+        spec_build_graph_post(active_accounts@, spec_rooms_model(rooms@), people@, filter@, graph@),
 {
     let ghost accounts = active_accounts@;
     let ghost rm = spec_rooms_model(rooms@);
@@ -56,14 +56,14 @@ pub(super) fn exec_build_graph(
     while ai < idx.emitted_accounts.len()
         invariant
             ai <= idx.emitted_accounts@.len(),
-            super::rooms::spec_active_index_ok(accounts, *filter, idx),
+            super::rooms::spec_active_index_ok(accounts, filter@, idx),
             nodes@.len() == ai,
             forall|k: int|
                 0 <= k < ai ==> {
                     let n = #[trigger] spec_nodes_model(nodes@)[k];
                     &&& n.kind == NodeKind::Account
                     &&& n.id == idx.emitted_accounts@[k]
-                    &&& spec_node_matches(accounts, rm, people@, *filter, n)
+                    &&& spec_node_matches(accounts, rm, people@, filter@, n)
                 },
         decreases idx.emitted_accounts@.len() - ai,
     {
@@ -84,12 +84,12 @@ pub(super) fn exec_build_graph(
         proof {
             assert(idx.emitted_accounts@.contains(acct));
             assert(seen_by@ =~= seq![acct]);
-            assert(spec_node_matches(accounts, rm, people@, *filter, node@));
+            assert(spec_node_matches(accounts, rm, people@, filter@, node@));
             assert forall|k: int| 0 <= k < ai + 1 implies {
                 let n = #[trigger] spec_nodes_model(nodes@)[k];
                 &&& n.kind == NodeKind::Account
                 &&& n.id == idx.emitted_accounts@[k]
-                &&& spec_node_matches(accounts, rm, people@, *filter, n)
+                &&& spec_node_matches(accounts, rm, people@, filter@, n)
             } by {
                 if k < ai as int {
                     assert(nodes@[k] == prev[k]);
@@ -115,8 +115,8 @@ pub(super) fn exec_build_graph(
             }
         }
         assert forall|a: u64|
-            #![trigger spec_emitted_account(accounts, *filter, a)]
-            spec_emitted_account(accounts, *filter, a) implies spec_has_node(
+            #![trigger spec_emitted_account(accounts, filter@, a)]
+            spec_emitted_account(accounts, filter@, a) implies spec_has_node(
             nm,
             NodeKind::Account,
             a,
@@ -134,7 +134,7 @@ pub(super) fn exec_build_graph(
         invariant
             si <= aggs@.len(),
             rm == spec_rooms_model(rooms@),
-            super::rooms::spec_room_aggs_ok(accounts, rm, *filter, aggs@),
+            super::rooms::spec_room_aggs_ok(accounts, rm, filter@, aggs@),
             acct_end <= nodes@.len(),
             spec_nodes_sorted(spec_nodes_model(nodes@)),
             forall|k: int|
@@ -142,7 +142,7 @@ pub(super) fn exec_build_graph(
                     accounts,
                     rm,
                     people@,
-                    *filter,
+                    filter@,
                     #[trigger] spec_nodes_model(nodes@)[k],
                 ),
             forall|k: int|
@@ -151,8 +151,8 @@ pub(super) fn exec_build_graph(
                     && (si < aggs@.len() ==> spec_nodes_model(nodes@)[k].id
                     < aggs@[si as int].room))),
             forall|a: u64|
-                #![trigger spec_emitted_account(accounts, *filter, a)]
-                spec_emitted_account(accounts, *filter, a) ==> spec_has_node(
+                #![trigger spec_emitted_account(accounts, filter@, a)]
+                spec_emitted_account(accounts, filter@, a) ==> spec_has_node(
                     spec_nodes_model(nodes@),
                     NodeKind::Account,
                     a,
@@ -183,7 +183,7 @@ pub(super) fn exec_build_graph(
             nodes.push(node);
             proof {
                 let nm = spec_nodes_model(nodes@);
-                assert(spec_node_matches(accounts, rm, people@, *filter, node@));
+                assert(spec_node_matches(accounts, rm, people@, filter@, node@));
                 assert forall|k: int| 0 <= k < prev.len() implies nm[k] == prev_nm[k] by {
                     assert(nodes@[k] == prev[k]);
                 }
@@ -204,8 +204,8 @@ pub(super) fn exec_build_graph(
                     }
                 }
                 assert forall|a: u64|
-                    #![trigger spec_emitted_account(accounts, *filter, a)]
-                    spec_emitted_account(accounts, *filter, a) implies spec_has_node(
+                    #![trigger spec_emitted_account(accounts, filter@, a)]
+                    spec_emitted_account(accounts, filter@, a) implies spec_has_node(
                     nm,
                     NodeKind::Account,
                     a,
@@ -249,14 +249,14 @@ pub(super) fn exec_build_graph(
         invariant
             ri <= aggs@.len(),
             rm == spec_rooms_model(rooms@),
-            super::rooms::spec_room_aggs_ok(accounts, rm, *filter, aggs@),
+            super::rooms::spec_room_aggs_ok(accounts, rm, filter@, aggs@),
             spec_nodes_sorted(spec_nodes_model(nodes@)),
             forall|k: int|
                 0 <= k < nodes@.len() ==> spec_node_matches(
                     accounts,
                     rm,
                     people@,
-                    *filter,
+                    filter@,
                     #[trigger] spec_nodes_model(nodes@)[k],
                 ),
             forall|k: int|
@@ -265,8 +265,8 @@ pub(super) fn exec_build_graph(
                 spec_nodes_model(nodes@)[k].kind == NodeKind::Room && (ri < aggs@.len()
                     ==> spec_nodes_model(nodes@)[k].id < aggs@[ri as int].room))),
             forall|a: u64|
-                #![trigger spec_emitted_account(accounts, *filter, a)]
-                spec_emitted_account(accounts, *filter, a) ==> spec_has_node(
+                #![trigger spec_emitted_account(accounts, filter@, a)]
+                spec_emitted_account(accounts, filter@, a) ==> spec_has_node(
                     spec_nodes_model(nodes@),
                     NodeKind::Account,
                     a,
@@ -303,7 +303,7 @@ pub(super) fn exec_build_graph(
             nodes.push(node);
             proof {
                 let nm = spec_nodes_model(nodes@);
-                assert(spec_node_matches(accounts, rm, people@, *filter, node@));
+                assert(spec_node_matches(accounts, rm, people@, filter@, node@));
                 assert forall|k: int| 0 <= k < prev.len() implies nm[k] == prev_nm[k] by {
                     assert(nodes@[k] == prev[k]);
                 }
@@ -324,8 +324,8 @@ pub(super) fn exec_build_graph(
                     }
                 }
                 assert forall|a: u64|
-                    #![trigger spec_emitted_account(accounts, *filter, a)]
-                    spec_emitted_account(accounts, *filter, a) implies spec_has_node(
+                    #![trigger spec_emitted_account(accounts, filter@, a)]
+                    spec_emitted_account(accounts, filter@, a) implies spec_has_node(
                     nm,
                     NodeKind::Account,
                     a,
@@ -384,11 +384,11 @@ pub(super) fn exec_build_graph(
             pi <= person_nodes@.len(),
             rm == spec_rooms_model(rooms@),
             pnm == spec_nodes_model(person_nodes@),
-            super::rooms::spec_room_aggs_ok(accounts, rm, *filter, aggs@),
+            super::rooms::spec_room_aggs_ok(accounts, rm, filter@, aggs@),
             spec_nodes_sorted(pnm),
             forall|k: int|
                 0 <= k < pnm.len() ==> (#[trigger] pnm[k]).kind == NodeKind::Person
-                    && spec_node_matches(accounts, rm, people@, *filter, pnm[k]),
+                    && spec_node_matches(accounts, rm, people@, filter@, pnm[k]),
             nodes@.len() == pre_person_len + pi,
             spec_nodes_sorted(spec_nodes_model(nodes@)),
             forall|k: int|
@@ -400,12 +400,12 @@ pub(super) fn exec_build_graph(
                     accounts,
                     rm,
                     people@,
-                    *filter,
+                    filter@,
                     #[trigger] spec_nodes_model(nodes@)[k],
                 ),
             forall|a: u64|
-                #![trigger spec_emitted_account(accounts, *filter, a)]
-                spec_emitted_account(accounts, *filter, a) ==> spec_has_node(
+                #![trigger spec_emitted_account(accounts, filter@, a)]
+                spec_emitted_account(accounts, filter@, a) ==> spec_has_node(
                     spec_nodes_model(nodes@),
                     NodeKind::Account,
                     a,
@@ -460,8 +460,8 @@ pub(super) fn exec_build_graph(
                 }
             }
             assert forall|a: u64|
-                #![trigger spec_emitted_account(accounts, *filter, a)]
-                spec_emitted_account(accounts, *filter, a) implies spec_has_node(
+                #![trigger spec_emitted_account(accounts, filter@, a)]
+                spec_emitted_account(accounts, filter@, a) implies spec_has_node(
                 nm,
                 NodeKind::Account,
                 a,
@@ -514,7 +514,7 @@ pub(super) fn exec_build_graph(
                 0 <= k < person_edges@.len() ==> {
                     let e = #[trigger] person_edges@[k];
                     &&& e.member_kind == NodeKind::Person
-                    &&& spec_emitted_person_edge(accounts, rm, people@, *filter, e.member, e.room)
+                    &&& spec_emitted_person_edge(accounts, rm, people@, filter@, e.member, e.room)
                     &&& e.msgs_in_window == spec_person_room_msgs(
                         accounts,
                         rm,
@@ -534,7 +534,7 @@ pub(super) fn exec_build_graph(
                     ||| (e.member_kind == NodeKind::Account && spec_emitted_account_edge(
                         accounts,
                         rm,
-                        *filter,
+                        filter@,
                         e.member,
                         e.room,
                     ) && e.msgs_in_window == spec_account_room_msgs(
@@ -548,7 +548,7 @@ pub(super) fn exec_build_graph(
                         accounts,
                         rm,
                         people@,
-                        *filter,
+                        filter@,
                         e.member,
                         e.room,
                     ) && e.msgs_in_window == spec_person_room_msgs(
@@ -560,8 +560,8 @@ pub(super) fn exec_build_graph(
                     ))
                 },
             forall|a: u64, r: u64|
-                #![trigger spec_emitted_account_edge(accounts, rm, *filter, a, r)]
-                spec_emitted_account_edge(accounts, rm, *filter, a, r) ==> exists|k: int|
+                #![trigger spec_emitted_account_edge(accounts, rm, filter@, a, r)]
+                spec_emitted_account_edge(accounts, rm, filter@, a, r) ==> exists|k: int|
                     0 <= k < acct_edges_len && (#[trigger] member_edges@[k]).member_kind
                         == NodeKind::Account && member_edges@[k].member == a
                         && member_edges@[k].room == r,
@@ -587,8 +587,8 @@ pub(super) fn exec_build_graph(
                 }
             }
             assert forall|a: u64, r: u64|
-                #![trigger spec_emitted_account_edge(accounts, rm, *filter, a, r)]
-                spec_emitted_account_edge(accounts, rm, *filter, a, r) implies exists|k: int|
+                #![trigger spec_emitted_account_edge(accounts, rm, filter@, a, r)]
+                spec_emitted_account_edge(accounts, rm, filter@, a, r) implies exists|k: int|
                 0 <= k < acct_edges_len && (#[trigger] member_edges@[k]).member_kind
                     == NodeKind::Account && member_edges@[k].member == a && member_edges@[k].room
                     == r by {
@@ -605,8 +605,8 @@ pub(super) fn exec_build_graph(
     proof {
         let nm = spec_nodes_model(graph.nodes@);
         assert forall|r: u64|
-            #![trigger spec_emitted_space(accounts, rm, *filter, r)]
-            spec_emitted_space(accounts, rm, *filter, r) implies spec_has_node(
+            #![trigger spec_emitted_space(accounts, rm, filter@, r)]
+            spec_emitted_space(accounts, rm, filter@, r) implies spec_has_node(
             nm,
             NodeKind::Space,
             r,
@@ -615,8 +615,8 @@ pub(super) fn exec_build_graph(
             assert(aggs@[k].emitted && aggs@[k].is_space);
         }
         assert forall|r: u64|
-            #![trigger spec_emitted_room(accounts, rm, *filter, r)]
-            spec_emitted_room(accounts, rm, *filter, r) implies spec_has_node(
+            #![trigger spec_emitted_room(accounts, rm, filter@, r)]
+            spec_emitted_room(accounts, rm, filter@, r) implies spec_has_node(
             nm,
             NodeKind::Room,
             r,
@@ -625,8 +625,8 @@ pub(super) fn exec_build_graph(
             assert(aggs@[k].emitted && !aggs@[k].is_space);
         }
         assert forall|p: u64|
-            #![trigger spec_emitted_person(accounts, rm, people@, *filter, p)]
-            spec_emitted_person(accounts, rm, people@, *filter, p) implies spec_has_node(
+            #![trigger spec_emitted_person(accounts, rm, people@, filter@, p)]
+            spec_emitted_person(accounts, rm, people@, filter@, p) implies spec_has_node(
             nm,
             NodeKind::Person,
             p,
@@ -637,8 +637,8 @@ pub(super) fn exec_build_graph(
             assert(nm[pre_person_len + k] == pnm[k]);
         }
         assert forall|a: u64, r: u64|
-            #![trigger spec_emitted_account_edge(accounts, rm, *filter, a, r)]
-            spec_emitted_account_edge(accounts, rm, *filter, a, r) implies exists|i: int|
+            #![trigger spec_emitted_account_edge(accounts, rm, filter@, a, r)]
+            spec_emitted_account_edge(accounts, rm, filter@, a, r) implies exists|i: int|
             0 <= i < graph.member_edges@.len() && (#[trigger] graph.member_edges@[i]).member_kind
                 == NodeKind::Account && graph.member_edges@[i].member == a
                 && graph.member_edges@[i].room == r by {
@@ -649,8 +649,8 @@ pub(super) fn exec_build_graph(
             assert(0 <= k < graph.member_edges@.len());
         }
         assert forall|p: u64, r: u64|
-            #![trigger spec_emitted_person_edge(accounts, rm, people@, *filter, p, r)]
-            spec_emitted_person_edge(accounts, rm, people@, *filter, p, r) implies exists|i: int|
+            #![trigger spec_emitted_person_edge(accounts, rm, people@, filter@, p, r)]
+            spec_emitted_person_edge(accounts, rm, people@, filter@, p, r) implies exists|i: int|
             0 <= i < graph.member_edges@.len() && (#[trigger] graph.member_edges@[i]).member_kind
                 == NodeKind::Person && graph.member_edges@[i].member == p
                 && graph.member_edges@[i].room == r by {

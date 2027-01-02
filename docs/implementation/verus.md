@@ -97,12 +97,13 @@ How a sum is spelled (component 164) is `sums`'s. Long messages
 (component 135) are `long_message`'s. Deleting many messages (component
 176) is `sweep`'s. The account's own name and picture in one room
 (component 182) are `own_member`'s. The profile network map (component
-183) is `network_map`'s, and the numbers of its controls (component 215)
-are `map_controls`'s. The redacted source (component 188) is
-`source_copy`'s. One run at a time (component 211) is `reruns`'s. The
-network map's member lists (component 212) are `member_lists`'s. The
-message index (component 157) is `message_index`'s. Beyond the two
-crates, [D18](../architecture.md#decision-records) has agents also try
+183) is `network_map`'s, the numbers of its controls (component 215) are
+`map_controls`'s, what of it is shown (component 216) is `map_view`'s,
+and its member lists (component 212) are `member_lists`'s. The redacted
+source (component 188) is `source_copy`'s. One run at a time (component
+211) is `reruns`'s. The message index (component 157) is
+`message_index`'s. Beyond the two crates,
+[D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
 candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
@@ -140,7 +141,8 @@ How the rails are arranged (component 162) is `rail_order`'s.
 VPN exits (component 234) are `vpn_exits`'s.
 
 The settings of several rooms (component 175) are `several_rooms`'s.
-Cleaning up after a wave of spam (component 209) is `cleanup`'s.
+Cleaning up after a wave of spam (component 209) is `cleanup`'s, and
+changing a room's addresses (component 210) is `addresses`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
@@ -153,7 +155,8 @@ found (component 193) are `emoji_search`'s. Device trust (component 217)
 is `device_trust`'s.
 
 Received drawings (component 161) are `decoding`'s modules `drawing` and
-`code_block`.
+`code_block`. SVG files the user sends (component 232) are
+`attachment`'s module `svg`.
 
 Property tests of the verified crates do not live in them, so the crates
 keep `vstd` as their only dependency (**proposed**,
@@ -380,7 +383,8 @@ From
   forwarding (component 93).
 - **`MI-`** is the prefix of the message index (component 157).
 - **`DC-`** is the prefix of the decoding process (component 153).
-- **`DS-`** is the prefix of received drawings (component 161).
+- **`DS-`** is the prefix of received drawings (component 161), and
+  **`SG-`** of SVG files the user sends (component 232).
 - **`HF-`** is the prefix of fetching old messages (component 187),
   **`HL-`** of letting go of them (component 191), and **`KR-`** of
   which account keeps a shared room (component 192).
@@ -393,6 +397,7 @@ From
 - **`VS-`** is the prefix of the servers that a link names (component
   221, module `link_servers`).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).
+- **`SP-`** is the prefix of spell checking (component 233).
 - **`DV-`** is the prefix of device trust (component 217).
 - **`DL-`** is the prefix of deleting many messages (component 176).
 - **`WD-`** is the prefix of how far the wheel scrolls (component 219),
@@ -401,11 +406,13 @@ From
 - **`OM-`** is the prefix of the account's own name and picture in one
   room (component 182).
 - **`NM-`** is the prefix of the profile network map (component 183,
-  module `network_map`), and **`MC-`** of the numbers of its controls
-  (component 215).
+  module `network_map`), **`MC-`** of the numbers of its controls
+  (component 215), and **`MV-`** of what of it is shown (component 216).
 - **`RC-`** is the prefix of the redacted source (component 188).
 - **`CU-`** is the prefix of cleaning up after a wave of spam (component
   209).
+- **`AD-`** is the prefix of changing a room's addresses (component
+  210).
 - **`TQ-`** is the prefix of an account's line (component 229, module
   `task_line`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
@@ -2236,6 +2243,10 @@ Component 161 (received drawings) is on it too: DS-1 to DS-3, what may
 be asked of such a process for an SVG picture, which answer is believed,
 and for how long it is let work, and DS-6, which file is drawn.
 
+Component 232 (SVG files the user sends) is on it too: SG-1 to SG-5,
+what an SVG that leaves the machine as one still says, and of component
+17 AT-68, as what one is saved.
+
 Component 153 (the decoding process) is on it too: DC-1, which process
 may be given a file, DC-3 and DC-11, what may be asked of it, and DC-4,
 DC-5, DC-12 and DC-13, which of its answers are believed.
@@ -2276,6 +2287,9 @@ plain body may stand there instead. Component 209 (cleaning up after a
 wave of spam) is on it too: CU-1 to CU-3, whose messages are deleted
 after a removal or a ban, CU-4 to CU-7, CU-11 and CU-12, who is taken
 for a newcomer.
+
+Component 210 (changing a room's addresses) is on it too: AD-5, which
+address is given up for good, and AD-6, when the user is asked first.
 
 ### Checking a spec by mutating it
 

@@ -18,6 +18,11 @@ clipboard = { max-threads = 1 }
 filter = 'test(/^secret_clipboard::readback_tests::/)'
 test-group = "clipboard"
 
+# For a run that covers several landings (ci-windows.yml): one failure does not
+# hide the next.
+[profile.every-failure]
+fail-fast = false
+
 # The end-to-end tiers (`just e2e`, e2e/harness/e2e.sh): the default profile
 # with a JUnit report, target/nextest/e2e/junit.xml under the workspace
 # root (not under CARGO_TARGET_DIR), which the harness copies to

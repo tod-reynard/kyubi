@@ -939,6 +939,16 @@ expression: s
       "x-kyubi-sync": "never",
       "x-kyubi-session": true
     },
+    "notifications.messages.follow_other_apps": {
+      "type": "boolean",
+      "title": "Follow levels set in other apps",
+      "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+      "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "notifications.messages.from_own_accounts": {
       "type": "boolean",
       "title": "Notify for my own accounts",
@@ -946,6 +956,31 @@ expression: s
       "markdownDescription": "Notify for messages that another of your accounts here sent.",
       "default": false,
       "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.messages.invites": {
+      "description": "Whose invitations to a room show a desktop notification: those of\nall people, of known people, with whom the account has a direct\nchat, or of none. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+      "type": "string",
+      "enum": [
+        "all",
+        "known",
+        "none"
+      ],
+      "enumDescriptions": [
+        "Everybody's.",
+        "Those of people you have a direct chat with, in the account they\ninvite.",
+        "Nobody's."
+      ],
+      "markdownEnumDescriptions": [
+        "Everybody's.",
+        "Those of people you have a direct chat with, in the account they\ninvite.",
+        "Nobody's."
+      ],
+      "title": "Which invitations notify",
+      "markdownDescription": "Whose invitations to a room show a desktop notification: those of\n`all` people, of `known` people, with whom the account has a direct\nchat, or of `none`. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+      "default": "known",
+      "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -973,6 +1008,16 @@ expression: s
       "title": "Which messages notify",
       "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
       "default": "mentions",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.messages.requests": {
+      "type": "boolean",
+      "title": "Notify of requests to join",
+      "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+      "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+      "default": true,
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -1982,6 +2027,16 @@ expression: s
         "safe": true
       }
     },
+    "writing.spelling.enabled": {
+      "type": "boolean",
+      "title": "Check spelling",
+      "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+      "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "writing.spelling.languages": {
       "type": "array",
       "uniqueItems": true,
@@ -1989,8 +2044,8 @@ expression: s
         "type": "string"
       },
       "title": "Spelling languages",
-      "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-      "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+      "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+      "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
       "default": [],
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "union",
@@ -3812,6 +3867,16 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-session": true
         },
+        "messages.follow_other_apps": {
+          "type": "boolean",
+          "title": "Follow levels set in other apps",
+          "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "messages.from_own_accounts": {
           "type": "boolean",
           "title": "Notify for my own accounts",
@@ -3819,6 +3884,31 @@ expression: s
           "markdownDescription": "Notify for messages that another of your accounts here sent.",
           "default": false,
           "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "messages.invites": {
+          "description": "Whose invitations to a room show a desktop notification: those of\nall people, of known people, with whom the account has a direct\nchat, or of none. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+          "type": "string",
+          "enum": [
+            "all",
+            "known",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Everybody's.",
+            "Those of people you have a direct chat with, in the account they\ninvite.",
+            "Nobody's."
+          ],
+          "markdownEnumDescriptions": [
+            "Everybody's.",
+            "Those of people you have a direct chat with, in the account they\ninvite.",
+            "Nobody's."
+          ],
+          "title": "Which invitations notify",
+          "markdownDescription": "Whose invitations to a room show a desktop notification: those of\n`all` people, of `known` people, with whom the account has a direct\nchat, or of `none`. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+          "default": "known",
+          "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -3846,6 +3936,16 @@ expression: s
           "title": "Which messages notify",
           "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
           "default": "mentions",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "messages.requests": {
+          "type": "boolean",
+          "title": "Notify of requests to join",
+          "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -4168,6 +4268,16 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
             },
+            "follow_other_apps": {
+              "type": "boolean",
+              "title": "Follow levels set in other apps",
+              "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "from_own_accounts": {
               "type": "boolean",
               "title": "Notify for my own accounts",
@@ -4175,6 +4285,31 @@ expression: s
               "markdownDescription": "Notify for messages that another of your accounts here sent.",
               "default": false,
               "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "invites": {
+              "description": "Whose invitations to a room show a desktop notification: those of\nall people, of known people, with whom the account has a direct\nchat, or of none. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+              "type": "string",
+              "enum": [
+                "all",
+                "known",
+                "none"
+              ],
+              "enumDescriptions": [
+                "Everybody's.",
+                "Those of people you have a direct chat with, in the account they\ninvite.",
+                "Nobody's."
+              ],
+              "markdownEnumDescriptions": [
+                "Everybody's.",
+                "Those of people you have a direct chat with, in the account they\ninvite.",
+                "Nobody's."
+              ],
+              "title": "Which invitations notify",
+              "markdownDescription": "Whose invitations to a room show a desktop notification: those of\n`all` people, of `known` people, with whom the account has a direct\nchat, or of `none`. Anybody can send you one, and chooses the names it\nshows. The inbox lists every invitation either way.",
+              "default": "known",
+              "x-kyubi-max-scope": "account",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
@@ -4202,6 +4337,16 @@ expression: s
               "title": "Which messages notify",
               "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
               "default": "mentions",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -5884,6 +6029,16 @@ expression: s
             "safe": true
           }
         },
+        "spelling.enabled": {
+          "type": "boolean",
+          "title": "Check spelling",
+          "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "spelling.languages": {
           "type": "array",
           "uniqueItems": true,
@@ -5891,8 +6046,8 @@ expression: s
             "type": "string"
           },
           "title": "Spelling languages",
-          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
           "default": [],
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
@@ -6170,6 +6325,16 @@ expression: s
         "spelling": {
           "type": "object",
           "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "languages": {
               "type": "array",
               "uniqueItems": true,
@@ -6177,8 +6342,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -6715,6 +6880,16 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-session": true
         },
+        "notifications.messages.follow_other_apps": {
+          "type": "boolean",
+          "title": "Follow levels set in other apps",
+          "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "notifications.messages.from_own_accounts": {
           "type": "boolean",
           "title": "Notify for my own accounts",
@@ -6749,6 +6924,16 @@ expression: s
           "title": "Which messages notify",
           "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
           "default": "mentions",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "notifications.messages.requests": {
+          "type": "boolean",
+          "title": "Notify of requests to join",
+          "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -7562,6 +7747,16 @@ expression: s
             "safe": true
           }
         },
+        "writing.spelling.enabled": {
+          "type": "boolean",
+          "title": "Check spelling",
+          "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "writing.spelling.languages": {
           "type": "array",
           "uniqueItems": true,
@@ -7569,8 +7764,8 @@ expression: s
             "type": "string"
           },
           "title": "Spelling languages",
-          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
           "default": [],
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
@@ -8501,6 +8696,16 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
             },
+            "messages.follow_other_apps": {
+              "type": "boolean",
+              "title": "Follow levels set in other apps",
+              "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "messages.from_own_accounts": {
               "type": "boolean",
               "title": "Notify for my own accounts",
@@ -8535,6 +8740,16 @@ expression: s
               "title": "Which messages notify",
               "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
               "default": "mentions",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "messages.requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -8806,6 +9021,16 @@ expression: s
                   "x-kyubi-sync": "never",
                   "x-kyubi-session": true
                 },
+                "follow_other_apps": {
+                  "type": "boolean",
+                  "title": "Follow levels set in other apps",
+                  "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "from_own_accounts": {
                   "type": "boolean",
                   "title": "Notify for my own accounts",
@@ -8840,6 +9065,16 @@ expression: s
                   "title": "Which messages notify",
                   "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
                   "default": "mentions",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "requests": {
+                  "type": "boolean",
+                  "title": "Notify of requests to join",
+                  "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "default": true,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"
@@ -10126,6 +10361,16 @@ expression: s
                 "safe": true
               }
             },
+            "spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -10133,8 +10378,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -10402,6 +10647,16 @@ expression: s
             "spelling": {
               "type": "object",
               "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -10409,8 +10664,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",
@@ -10915,6 +11170,16 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-session": true
         },
+        "notifications.messages.follow_other_apps": {
+          "type": "boolean",
+          "title": "Follow levels set in other apps",
+          "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "notifications.messages.from_own_accounts": {
           "type": "boolean",
           "title": "Notify for my own accounts",
@@ -10949,6 +11214,16 @@ expression: s
           "title": "Which messages notify",
           "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
           "default": "mentions",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "notifications.messages.requests": {
+          "type": "boolean",
+          "title": "Notify of requests to join",
+          "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -11762,6 +12037,16 @@ expression: s
             "safe": true
           }
         },
+        "writing.spelling.enabled": {
+          "type": "boolean",
+          "title": "Check spelling",
+          "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "writing.spelling.languages": {
           "type": "array",
           "uniqueItems": true,
@@ -11769,8 +12054,8 @@ expression: s
             "type": "string"
           },
           "title": "Spelling languages",
-          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
           "default": [],
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
@@ -12700,6 +12985,16 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
             },
+            "messages.follow_other_apps": {
+              "type": "boolean",
+              "title": "Follow levels set in other apps",
+              "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "messages.from_own_accounts": {
               "type": "boolean",
               "title": "Notify for my own accounts",
@@ -12734,6 +13029,16 @@ expression: s
               "title": "Which messages notify",
               "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
               "default": "mentions",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "messages.requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -13005,6 +13310,16 @@ expression: s
                   "x-kyubi-sync": "never",
                   "x-kyubi-session": true
                 },
+                "follow_other_apps": {
+                  "type": "boolean",
+                  "title": "Follow levels set in other apps",
+                  "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "from_own_accounts": {
                   "type": "boolean",
                   "title": "Notify for my own accounts",
@@ -13039,6 +13354,16 @@ expression: s
                   "title": "Which messages notify",
                   "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
                   "default": "mentions",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "requests": {
+                  "type": "boolean",
+                  "title": "Notify of requests to join",
+                  "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "default": true,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"
@@ -14325,6 +14650,16 @@ expression: s
                 "safe": true
               }
             },
+            "spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -14332,8 +14667,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -14601,6 +14936,16 @@ expression: s
             "spelling": {
               "type": "object",
               "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -14608,8 +14953,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",
@@ -15126,6 +15471,16 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
             },
+            "notifications.messages.follow_other_apps": {
+              "type": "boolean",
+              "title": "Follow levels set in other apps",
+              "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "notifications.messages.from_own_accounts": {
               "type": "boolean",
               "title": "Notify for my own accounts",
@@ -15160,6 +15515,16 @@ expression: s
               "title": "Which messages notify",
               "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
               "default": "mentions",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "notifications.messages.requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -15973,6 +16338,16 @@ expression: s
                 "safe": true
               }
             },
+            "writing.spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "writing.spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -15980,8 +16355,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -16911,6 +17286,16 @@ expression: s
                   "x-kyubi-sync": "never",
                   "x-kyubi-session": true
                 },
+                "messages.follow_other_apps": {
+                  "type": "boolean",
+                  "title": "Follow levels set in other apps",
+                  "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "messages.from_own_accounts": {
                   "type": "boolean",
                   "title": "Notify for my own accounts",
@@ -16945,6 +17330,16 @@ expression: s
                   "title": "Which messages notify",
                   "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
                   "default": "mentions",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "messages.requests": {
+                  "type": "boolean",
+                  "title": "Notify of requests to join",
+                  "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "default": true,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"
@@ -17216,6 +17611,16 @@ expression: s
                       "x-kyubi-sync": "never",
                       "x-kyubi-session": true
                     },
+                    "follow_other_apps": {
+                      "type": "boolean",
+                      "title": "Follow levels set in other apps",
+                      "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                      "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                      "default": true,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never"
+                    },
                     "from_own_accounts": {
                       "type": "boolean",
                       "title": "Notify for my own accounts",
@@ -17250,6 +17655,16 @@ expression: s
                       "title": "Which messages notify",
                       "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
                       "default": "mentions",
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never"
+                    },
+                    "requests": {
+                      "type": "boolean",
+                      "title": "Notify of requests to join",
+                      "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                      "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                      "default": true,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
                       "x-kyubi-sync": "never"
@@ -18536,6 +18951,16 @@ expression: s
                     "safe": true
                   }
                 },
+                "spelling.enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "spelling.languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -18543,8 +18968,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",
@@ -18812,6 +19237,16 @@ expression: s
                 "spelling": {
                   "type": "object",
                   "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "title": "Check spelling",
+                      "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                      "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                      "default": true,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never"
+                    },
                     "languages": {
                       "type": "array",
                       "uniqueItems": true,
@@ -18819,8 +19254,8 @@ expression: s
                         "type": "string"
                       },
                       "title": "Spelling languages",
-                      "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                      "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                      "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                      "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                       "default": [],
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "union",
@@ -19385,6 +19820,16 @@ expression: s
           "x-kyubi-sync": "never",
           "x-kyubi-session": true
         },
+        "notifications.messages.follow_other_apps": {
+          "type": "boolean",
+          "title": "Follow levels set in other apps",
+          "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "notifications.messages.from_own_accounts": {
           "type": "boolean",
           "title": "Notify for my own accounts",
@@ -19419,6 +19864,16 @@ expression: s
           "title": "Which messages notify",
           "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
           "default": "mentions",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "notifications.messages.requests": {
+          "type": "boolean",
+          "title": "Notify of requests to join",
+          "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+          "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -20232,6 +20687,16 @@ expression: s
             "safe": true
           }
         },
+        "writing.spelling.enabled": {
+          "type": "boolean",
+          "title": "Check spelling",
+          "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "writing.spelling.languages": {
           "type": "array",
           "uniqueItems": true,
@@ -20239,8 +20704,8 @@ expression: s
             "type": "string"
           },
           "title": "Spelling languages",
-          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
           "default": [],
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
@@ -21302,6 +21767,16 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
             },
+            "messages.follow_other_apps": {
+              "type": "boolean",
+              "title": "Follow levels set in other apps",
+              "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "messages.from_own_accounts": {
               "type": "boolean",
               "title": "Notify for my own accounts",
@@ -21336,6 +21811,16 @@ expression: s
               "title": "Which messages notify",
               "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
               "default": "mentions",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "messages.requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -21607,6 +22092,16 @@ expression: s
                   "x-kyubi-sync": "never",
                   "x-kyubi-session": true
                 },
+                "follow_other_apps": {
+                  "type": "boolean",
+                  "title": "Follow levels set in other apps",
+                  "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "from_own_accounts": {
                   "type": "boolean",
                   "title": "Notify for my own accounts",
@@ -21641,6 +22136,16 @@ expression: s
                   "title": "Which messages notify",
                   "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
                   "default": "mentions",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "requests": {
+                  "type": "boolean",
+                  "title": "Notify of requests to join",
+                  "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "default": true,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"
@@ -22927,6 +23432,16 @@ expression: s
                 "safe": true
               }
             },
+            "spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -22934,8 +23449,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -23203,6 +23718,16 @@ expression: s
             "spelling": {
               "type": "object",
               "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -23210,8 +23735,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",
@@ -23728,6 +24253,16 @@ expression: s
               "x-kyubi-sync": "never",
               "x-kyubi-session": true
             },
+            "notifications.messages.follow_other_apps": {
+              "type": "boolean",
+              "title": "Follow levels set in other apps",
+              "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "notifications.messages.from_own_accounts": {
               "type": "boolean",
               "title": "Notify for my own accounts",
@@ -23762,6 +24297,16 @@ expression: s
               "title": "Which messages notify",
               "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
               "default": "mentions",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "notifications.messages.requests": {
+              "type": "boolean",
+              "title": "Notify of requests to join",
+              "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+              "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -24575,6 +25120,16 @@ expression: s
                 "safe": true
               }
             },
+            "writing.spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "writing.spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -24582,8 +25137,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -25513,6 +26068,16 @@ expression: s
                   "x-kyubi-sync": "never",
                   "x-kyubi-session": true
                 },
+                "messages.follow_other_apps": {
+                  "type": "boolean",
+                  "title": "Follow levels set in other apps",
+                  "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "messages.from_own_accounts": {
                   "type": "boolean",
                   "title": "Notify for my own accounts",
@@ -25547,6 +26112,16 @@ expression: s
                   "title": "Which messages notify",
                   "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
                   "default": "mentions",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "messages.requests": {
+                  "type": "boolean",
+                  "title": "Notify of requests to join",
+                  "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                  "default": true,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "never"
@@ -25818,6 +26393,16 @@ expression: s
                       "x-kyubi-sync": "never",
                       "x-kyubi-session": true
                     },
+                    "follow_other_apps": {
+                      "type": "boolean",
+                      "title": "Follow levels set in other apps",
+                      "description": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                      "markdownDescription": "Where another Matrix app set how much a single room notifies, follow\nthat here too, until the room is given a level here. Without this,\nsuch a room has the level it would have otherwise. Either way the\nother app keeps what it set.",
+                      "default": true,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never"
+                    },
                     "from_own_accounts": {
                       "type": "boolean",
                       "title": "Notify for my own accounts",
@@ -25852,6 +26437,16 @@ expression: s
                       "title": "Which messages notify",
                       "markdownDescription": "Which messages notify, and what marks a room shows. A room without a\nlevel of its own takes that of its space, then the account's, the\nprofile's and the one for all profiles. A number on a room always\ncounts mentions and keywords; `quiet` is `mentions` without the dot\nfor other unread messages. `mute` for an account silences its direct\nmessages too.",
                       "default": "mentions",
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never"
+                    },
+                    "requests": {
+                      "type": "boolean",
+                      "title": "Notify of requests to join",
+                      "description": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                      "markdownDescription": "Notify when somebody asks to join a room and you may let them in. The\nnotification names nobody. The inbox lists every request either way.",
+                      "default": true,
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
                       "x-kyubi-sync": "never"
@@ -27138,6 +27733,16 @@ expression: s
                     "safe": true
                   }
                 },
+                "spelling.enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "spelling.languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -27145,8 +27750,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",
@@ -27414,6 +28019,16 @@ expression: s
                 "spelling": {
                   "type": "object",
                   "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "title": "Check spelling",
+                      "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                      "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                      "default": true,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never"
+                    },
                     "languages": {
                       "type": "array",
                       "uniqueItems": true,
@@ -27421,8 +28036,8 @@ expression: s
                         "type": "string"
                       },
                       "title": "Spelling languages",
-                      "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                      "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                      "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                      "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                       "default": [],
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "union",

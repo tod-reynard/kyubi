@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use kyubi_core::notify::ListState;
 use kyubi_matrix::account::actor::AccountEvent;
-use kyubi_matrix::account::look::LookEvent;
+use kyubi_matrix::account::look::{LookEnd, LookEvent, LookFurther};
 use kyubi_matrix::account::notify::{NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
 use kyubi_matrix::account::room_settings::{RoomRequest, RoomSettingsLookups, RoomsOwn};
 use kyubi_matrix::account::rows::RoomKey;
@@ -27,7 +27,7 @@ use matrix_sdk::test_utils::wiremock::ResponseTemplate;
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::mock_server::Server;
 use crate::notify::facts;
@@ -191,7 +191,7 @@ struct Account {
     client: Client,
     ids: ProfileIds,
     states: mpsc::UnboundedSender<ListState>,
-    further: mpsc::UnboundedSender<RoomKey>,
+    further: mpsc::UnboundedSender<LookFurther>,
     heard: mpsc::UnboundedReceiver<AccountEvent>,
 }
 
@@ -288,6 +288,18 @@ impl Account {
                 builder.add_custom_global_account_data(rules);
             })
             .await;
+    }
+
+    /// The user wants older messages of the room, and waits for the end of the
+    /// look.
+    fn look_further(&self, room: RoomKey) -> oneshot::Receiver<LookEnd> {
+        let (done, end) = oneshot::channel();
+        let ask = LookFurther {
+            room,
+            done: Some(done),
+        };
+        self.further.send(ask).expect("the task listens");
+        end
     }
 
     /// The session's first sync is through.
@@ -559,10 +571,64 @@ async fn it_stops_after_three_requests_until_the_user_asks() {
     assert_eq!(told.further(), [Some(3_000)]);
 
     let (key, _) = told.looked[0];
-    account.further.send(key).expect("the task listens");
+    let end = account.look_further(key);
     let told = account.told().await;
     assert_eq!(told.texts(), ["a"]);
     assert_eq!(told.looked, [(key, None)]);
+    let end = end.await.expect("an answer");
+    assert!(!end.further && !end.failed, "{end:?}");
+}
+
+/// Once nobody waits for a look that the user asked for, it asks for nothing
+/// more, and can be gone on with from where it stopped. One that was called
+/// off before the account took it up asks for nothing at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_that_is_called_off_asks_no_further() {
+    let server = Server::new().await;
+    let mut account = Account::new(&server).await;
+    let newest = before(garden());
+    for (from, name, at, end) in [
+        (newest.as_str(), "f", 7_000, "p2"),
+        ("p2", "e", 6_000, "p3"),
+        ("p3", "d", 5_000, "p4"),
+    ] {
+        server
+            .mock_room_messages()
+            .match_from(from)
+            .ok(older(vec![said(name, at)], Some(end)))
+            .expect(1)
+            .mount()
+            .await;
+    }
+    let slow = json!({ "start": "p4", "end": "p5", "chunk": [said("c", 4_000)] });
+    server
+        .mock_room_messages()
+        .match_from("p4")
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(slow)
+                .set_delay(Duration::from_millis(600)),
+        )
+        .expect(1)
+        .mount()
+        .await;
+    let room = opened(garden(), said("g", 9_000), 40, 0);
+    account.sync(&server, room).await;
+    account.started();
+    let (key, further) = account.told().await.looked[0];
+    assert_eq!(further, Some(5_000));
+
+    drop(account.look_further(key));
+    let told = account.told().await;
+    assert!(told.unread.is_empty() && told.looked.is_empty());
+    // The mock server knows no request from "p5".
+    let end = account.look_further(key);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    drop(end);
+    let told = account.told().await;
+    let got = (told.texts(), told.looked.as_slice());
+    let want = [(key, Some(4_000))];
+    assert_eq!(got, (vec!["c"], want.as_slice()), "the request ends");
 }
 
 /// The homeserver's count is of the time before the look. Where the user
@@ -599,10 +665,12 @@ async fn a_look_ends_once_the_user_reads_the_room() {
     );
     account.sync(&server, read).await;
     // The mock server knows no request from "p4".
-    account.further.send(key).expect("the task listens");
+    let end = account.look_further(key);
     let told = account.told().await;
     assert_eq!(told.texts(), Vec::<&str>::new());
     assert_eq!(told.looked, [(key, None)]);
+    let end = end.await.expect("an answer");
+    assert!(!end.further && !end.failed, "{end:?}");
 }
 
 /// Older events that an open timeline loaded are gone over like those the
@@ -638,10 +706,12 @@ async fn what_a_timeline_loaded_meanwhile_is_not_passed_over() {
     let page = cache.pagination().run_backwards_once(30).await;
     assert_eq!(page.expect("a page").events.len(), 1);
     let (key, _) = told.looked[0];
-    account.further.send(key).expect("the task listens");
+    let end = account.look_further(key);
     let told = account.told().await;
     assert_eq!(told.texts(), ["a", "b"]);
     assert_eq!(told.looked, [(key, None)]);
+    let end = end.await.expect("an answer");
+    assert!(!end.further && !end.failed, "{end:?}");
 }
 
 /// A look that waits its turn goes by what was so when its room was chosen:

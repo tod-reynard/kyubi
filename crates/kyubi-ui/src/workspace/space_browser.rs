@@ -372,12 +372,13 @@ impl LeaveUi {
         true
     }
 
-    /// The rooms to leave with the space: the chosen ones but the space.
+    /// What is left: the chosen rooms in the SDK's order, the deepest first,
+    /// and the space last.
     fn to_leave(&self) -> Vec<RoomKey> {
         self.rooms
             .iter()
             .zip(&self.chosen)
-            .filter(|(r, chosen)| **chosen && !r.is_target)
+            .filter(|(_, chosen)| **chosen)
             .map(|(r, _)| r.room)
             .collect()
     }
@@ -797,7 +798,7 @@ impl Workspace {
                     .leaving_space_reason(self.layout.focused_panel())
                     .and_then(|field| typed(field, cx));
                 self.keys_from_reason(window, cx);
-                self.browser_confirm_leave(context, reason, cx)
+                self.browser_confirm_leave(context, reason, window, cx)
             }
             (HostRequest::CancelLeaveSpace, Some(context)) => {
                 self.keys_from_reason(window, cx);
@@ -1909,12 +1910,13 @@ impl Workspace {
         Ok(())
     }
 
-    /// `spaces::ConfirmLeave`: leaves the space and the chosen rooms
-    /// through the browser's own account, and says how it went.
+    /// `spaces::ConfirmLeave`: leaves the chosen rooms and then the space
+    /// through the browser's own account, as a background task.
     fn browser_confirm_leave(
         &mut self,
         context: u64,
         reason: Option<Reason>,
+        window: &Window,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), HostError> {
         let Some((account, rooms)) =
@@ -1931,46 +1933,12 @@ impl Workspace {
             self.refuse("Refused: no leave question is ready", cx);
             return Err(HostError::NothingSelected);
         };
-        let Some(model) = self.accounts.get(account) else {
-            return Err(HostError::NotHere);
-        };
-        let count = rooms.len();
-        let (done, answer) = space_reply();
-        if model
-            .handle
-            .command(Command::LeaveSpace {
-                browser: context,
-                rooms,
-                reason,
-                done,
-            })
-            .is_err()
-        {
-            self.refuse("Refused: the account is not connected", cx);
+        if self.accounts.get(account).is_none_or(|m| m.removed) {
             return Err(HostError::NotHere);
         }
-        cx.spawn(async move |this, cx| {
-            let outcome = answer.await;
-            let _updated = this.update(cx, |this, cx| {
-                match outcome {
-                    Ok(Ok(())) if count == 0 => this.notice = Some("Left the space".into()),
-                    Ok(Ok(())) => {
-                        this.notice =
-                            Some(format!("Left the space and {count} of its rooms").into());
-                    }
-                    // The SDK stops at the first failure: what came before
-                    // it was left.
-                    _ => {
-                        this.status = Some(StatusLine::failed(
-                            "Leave failed; rooms listed before the failure were left",
-                        ));
-                    }
-                }
-                this.data_revision += 1;
-                cx.notify();
-            });
-        })
-        .detach();
+        self.leave_space_and(account, rooms, reason, window, cx);
+        self.data_revision += 1;
+        cx.notify();
         Ok(())
     }
 
@@ -1985,17 +1953,10 @@ impl Workspace {
         (*drawn_in == panel).then_some(field)
     }
 
-    /// `spaces::CancelLeave`: drops the leave question here and on the
-    /// account's actor.
+    /// `spaces::CancelLeave`: drops the leave question.
     fn browser_cancel_leave(&mut self, context: u64) {
-        let Some(ui) = self.browsers.get_mut(&context) else {
-            return;
-        };
-        ui.leave = None;
-        if let Some(model) = self.accounts.get(ui.account) {
-            let _sent = model
-                .handle
-                .command(Command::CancelLeave { browser: context });
+        if let Some(ui) = self.browsers.get_mut(&context) {
+            ui.leave = None;
         }
     }
 
@@ -2684,21 +2645,21 @@ mod tests {
     }
 
     /// The leave question starts with the space alone chosen; a room can
-    /// be chosen and unchosen, the space never; and only the chosen rooms
-    /// but the space are sent, as the space is always left.
+    /// be chosen and unchosen, the space never; and what is left is the
+    /// chosen rooms and then the space.
     #[test]
     fn the_leave_question_keeps_the_space_chosen() {
         let mut leave = LeaveUi::listing(vec![room(1, false), room(2, false), room(9, true)]);
         assert_eq!(leave.chosen, [false, false, true]);
-        assert_eq!(leave.to_leave(), Vec::<RoomKey>::new());
+        assert_eq!(leave.to_leave(), [RoomKey(9)]);
         assert!(leave.toggle(), "the first room");
         leave.cursor = 2;
         assert!(!leave.toggle(), "the space stays chosen");
         assert_eq!(leave.chosen, [true, false, true]);
-        assert_eq!(leave.to_leave(), [RoomKey(1)]);
+        assert_eq!(leave.to_leave(), [RoomKey(1), RoomKey(9)]);
         leave.cursor = 0;
         assert!(leave.toggle());
-        assert_eq!(leave.to_leave(), Vec::<RoomKey>::new());
+        assert_eq!(leave.to_leave(), [RoomKey(9)]);
         leave.cursor = 7;
         assert!(!leave.toggle(), "no room there");
     }

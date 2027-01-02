@@ -16,9 +16,9 @@ use jiff::civil::date;
 use jiff::tz::TimeZone;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::levels::everyone::RoomMentions;
-use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
+use kyubi_core::levels::{Level, LevelFacts, LevelFrom, RoomLevel};
 use kyubi_core::notify::{ContentLevel, NotifySettings, SharedEvent};
-use kyubi_core::quiet::{Mute, PushRule, QuietHours, RoomPush};
+use kyubi_core::quiet::{Mute, PushRule, QuietHours, RoomMode, RoomPush};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::focused::FocusTarget;
@@ -77,6 +77,10 @@ struct Told {
     asked: Option<(Shown, RowKey)>,
     /// The levels it was told to keep, by the room's or space's key.
     levels: Vec<(RoomKey, Option<serde_json::Value>)>,
+    /// Whether it was told to follow another app's level, likewise.
+    follows: Vec<(RoomKey, Option<serde_json::Value>)>,
+    /// What decides the level of a room, as it answers.
+    decides: Option<LevelFacts>,
     /// What it was told `@room` counts as, likewise.
     everyone: Vec<(RoomKey, Option<serde_json::Value>)>,
     /// Whether a question about a room waits in `waiting` for its answer.
@@ -110,6 +114,9 @@ impl AccountHandle for Keeper {
                 for change in changes {
                     match change.key.as_str() {
                         "notifications.messages.level" => told.levels.push((room, change.value)),
+                        "notifications.messages.follow_other_apps" => {
+                            told.follows.push((room, change.value));
+                        }
                         "notifications.messages.room_mentions" => {
                             told.everyone.push((room, change.value));
                         }
@@ -133,6 +140,9 @@ impl AccountHandle for Keeper {
             } => {
                 told.asked = Some((shown, row));
                 let _answered = done.send(told.message);
+            }
+            QuietCommand::Level { done, .. } => {
+                let _answered = done.send(told.decides);
             }
             QuietCommand::Room { done, .. } if told.slow => told.waiting.push(done),
             QuietCommand::Room { done, .. } => {
@@ -1050,6 +1060,141 @@ fn a_level_is_chosen_by_keys(cx: &mut TestAppContext) {
     assert_eq!(open.text, "This room has a level of its own.");
     press(cx, "k k k enter");
     assert_eq!(levels_told(&told), [(GENERAL, None)], "the default again");
+}
+
+/// D1444: a level that another app set is ticked as what it is, and the
+/// default is named as what it is. Choosing the default leaves the other app's
+/// level behind, and the menu then offers the way back. What the account is
+/// told is only its own: Kyubi sends no change of a push rule.
+#[gpui::test]
+fn another_apps_level_is_not_the_default(cx: &mut TestAppContext) {
+    let (workspace, told, cx) = window(cx);
+    let follows = |told: &Shared| std::mem::take(&mut told.lock().expect("the lock").follows);
+    let decides = |told: &Shared, follows, rule| {
+        told.lock().expect("the lock").decides = Some(LevelFacts {
+            own: None,
+            rule,
+            follows,
+            direct: false,
+            direct_level: Some(Level::All),
+            outer: Level::Mentions,
+            account_muted: false,
+            pinned: false,
+        });
+    };
+    let says = |cx: &mut VisualTestContext, id: &str| {
+        let of = |ws: &Workspace, cx: &gpui::App| {
+            let dialog = ws.quiet.dialog.as_ref()?.read(cx);
+            dialog.says(id).map(ToOwned::to_owned)
+        };
+        cx.update(|_, cx| of(workspace.read(cx), cx))
+    };
+    reports(&workspace, GENERAL, false, &[], None, cx);
+    decides(&told, true, Some(RoomMode::Every));
+    level_is(&workspace, Level::All, LevelFrom::Homeserver, cx);
+    press(cx, "space q n");
+    let open = dialog(&workspace, cx).expect("the dialog");
+    assert_eq!((open.current, open.selected), (Some("all"), 1));
+    assert!(
+        open.text
+            .starts_with("Another app set this room to: All messages.")
+    );
+    assert!(!open.choices.contains(&"other_app"), "it applies already");
+    let all = says(cx, "all").expect("what it means");
+    assert!(
+        all.starts_with("Set for this room in another app. Every"),
+        "{all}"
+    );
+    let default = says(cx, "default").expect("which it is");
+    assert!(
+        default.starts_with("Mentions and keywords. Kyubi then"),
+        "{default}"
+    );
+
+    press(cx, "k enter");
+    assert_eq!(levels_told(&told), [(GENERAL, None)]);
+    assert_eq!(follows(&told), [(GENERAL, Some(json!(false)))]);
+
+    // Left behind, the default applies, and the way back is at the end.
+    decides(&told, false, Some(RoomMode::Every));
+    level_is(&workspace, Level::Mentions, LevelFrom::Outer, cx);
+    press(cx, "space q n");
+    let open = dialog(&workspace, cx).expect("the dialog");
+    assert_eq!(open.current, Some("default"));
+    assert!(
+        open.text.ends_with("Here the default applies instead."),
+        "{}",
+        open.text
+    );
+    assert_eq!(says(cx, "other_app").as_deref(), Some("All messages"));
+    click(cx, ".other_app");
+    assert_eq!(levels_told(&told), [(GENERAL, None)]);
+    assert_eq!(follows(&told), [(GENERAL, Some(json!(true)))]);
+
+    // A level of the room's own leaves that choice as it is.
+    press(cx, "space q n");
+    click(cx, ".quiet");
+    assert_eq!(levels_told(&told), [(GENERAL, Some(json!("quiet")))]);
+    assert_eq!(follows(&told), []);
+
+    // Where no other app set anything, there is nothing to leave or follow.
+    decides(&told, true, None);
+    let level = actions::LevelArg::Default;
+    run(
+        cx,
+        actions::SetLevel {
+            level,
+            space: false,
+        },
+    );
+    assert_eq!(levels_told(&told), [(GENERAL, None)]);
+    assert_eq!(follows(&told), [(GENERAL, None)]);
+    let level = actions::LevelArg::OtherApp;
+    run(
+        cx,
+        actions::SetLevel {
+            level,
+            space: false,
+        },
+    );
+    assert_eq!(levels_told(&told), []);
+    let said = status(&workspace, cx);
+    assert!(said.is_some_and(|said| said.starts_with("Refused: no other app")));
+}
+
+/// Where the room has a level of its own, the default is the one under it, and
+/// for a direct chat the one of direct chats.
+#[gpui::test]
+fn the_default_is_named_under_a_level_of_its_own(cx: &mut TestAppContext) {
+    let (workspace, told, cx) = window(cx);
+    let layers = [
+        (Origin::Profile("work".to_owned()), "quiet"),
+        (Origin::Room(String::new()), "all"),
+    ];
+    reports(&workspace, GENERAL, false, &layers, Some("all"), cx);
+    level_is(&workspace, Level::All, LevelFrom::Room, cx);
+    for (direct, says) in [
+        (false, "Mentions and keywords, no unread dot"),
+        (true, "Mute"),
+    ] {
+        told.lock().expect("the lock").decides = Some(LevelFacts {
+            own: Some(Level::All),
+            rule: None,
+            follows: true,
+            direct,
+            direct_level: Some(Level::Mute),
+            outer: Level::All,
+            account_muted: false,
+            pinned: false,
+        });
+        run(cx, actions::Levels::default());
+        let said = cx.update(|_, cx| {
+            let dialog = workspace.read(cx).quiet.dialog.as_ref()?.read(cx);
+            dialog.says("default").map(ToOwned::to_owned)
+        });
+        assert_eq!(said.as_deref(), Some(says));
+        press(cx, "escape");
+    }
 }
 
 /// What the dialog says where nothing is set for the room.
